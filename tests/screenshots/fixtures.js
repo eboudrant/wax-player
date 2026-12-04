@@ -131,6 +131,23 @@ const LIBRARIES = {
   scan: { running: false, phase: 'idle', total: 0, done: 0, started_at: NOW - 400, finished_at: NOW - 300, error: '', changes: { files: 14044, albums: 1162 } },
 };
 
+/** Visualizer data in the server's format (server/spectrum.py): invented, smooth bands, louder in the bass. */
+function spectrumBlob(duration) {
+  const fps = 10, bands = 32, frames = Math.round(duration * fps);
+  const buf = Buffer.alloc(14 + frames * bands);
+  buf.write('WXS1', 0, 'latin1');
+  buf.writeFloatLE(fps, 4);
+  buf.writeUInt16LE(bands, 8);
+  buf.writeUInt32LE(frames, 10);
+  for (let f = 0; f < frames; f++) {
+    for (let b = 0; b < bands; b++) {
+      const v = 210 * Math.exp(-b / 16) * (0.65 + 0.35 * Math.sin(f / 6 + b / 2.5));
+      buf[14 + f * bands + b] = Math.max(0, Math.min(255, Math.round(v)));
+    }
+  }
+  return buf;
+}
+
 function coverSvg(hash) {
   const n = parseInt(hash.slice(-2), 10) || 0;
   const [a, b] = PALETTES[n % PALETTES.length];
@@ -156,6 +173,9 @@ async function mockApi(page, opts = {}) {
     const p = url.pathname;
     const m = p.match(/^\/api\/albums\/(\d+)$/);
     if (p === '/api/albums') return json(route, albums);
+    if (/^\/api\/tracks\/\d+\/spectrum$/.test(p)) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: spectrumBlob(221) });
+    }
     if (m) return json(route, albumDetail(Number(m[1])));
     if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false } });
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), track: null, renderer: null, queue_length: 0 } : player(opts.player));

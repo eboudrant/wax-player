@@ -58,6 +58,9 @@ RENDERER_HOSTS = os.environ.get("RENDERER_HOSTS", "")
 # Host the renderer uses to fetch media and art (default: this machine's LAN IP towards the renderer)
 PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "")
 
+# Visualizer: spectrum of the playing track, computed with ffmpeg on first play and cached in data/spectrum
+SPECTRUM = os.environ.get("SPECTRUM", "1").lower() not in ("0", "false", "no", "off")
+
 AUDIO_EXTENSIONS = {".flac", ".mp3", ".wav", ".aif", ".aiff"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 # Synology and macOS housekeeping folders

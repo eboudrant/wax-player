@@ -105,6 +105,20 @@ test.describe('Player', () => {
     expect(seeks[0].position).toBe(166);  // 75% of 3:41
   });
 
+  test('visualizer bars follow the playing track', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the visualizer is shown from tablet width up');
+    await openLibrary(page);
+    const canvas = page.locator('#np-viz');
+    await expect(canvas).toBeVisible();
+    // something is drawn: some pixels of the canvas are not transparent
+    await expect.poll(() => canvas.evaluate(c => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let lit = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 100) lit++;
+      return lit;
+    })).toBeGreaterThan(200);
+  });
+
   test('up next', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#np-queue').click();

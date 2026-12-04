@@ -234,6 +234,7 @@
       <p id="np-artist" class="text-xs text-on-surface-v truncate"></p>
       <p id="np-time" class="font-label text-[10px] text-outline tabular-nums"></p>
     </div>
+    <canvas id="np-viz" class="np-viz hidden md:block shrink-0" aria-hidden="true"></canvas>
     <div class="flex items-center gap-1 shrink-0">
       <button id="np-prev" class="np-btn" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
@@ -273,6 +274,7 @@
 <script src="/static/js/library.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/player.js"></script>
+<script src="/static/js/visualizer.js"></script>
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>
 <script src="/static/js/settings.js"></script>
