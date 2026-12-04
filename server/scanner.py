@@ -145,6 +145,7 @@ def scan(root: Path | None = None) -> dict:
 
         _set(phase="grouping albums")
         albums = rebuild_albums()
+        database.rebuild_search_index()
         _set(phase="cover art")
         arts = refresh_art(root)
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}

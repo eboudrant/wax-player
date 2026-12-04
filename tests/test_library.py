@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -115,6 +116,18 @@ class LibraryTest(unittest.TestCase):
         finally:
             config.MUSIC_DIR_DISPLAY = saved
         self.assertIn("folder", json.loads(self.get("/api/albums")[2])[0])  # cards and filter use it
+
+    def search(self, q):
+        return json.loads(self.get(f"/api/search?q={urllib.parse.quote(q)}")[2])["tracks"]
+
+    def test_search_tracks(self):
+        self.assertEqual([t["title"] for t in self.search("kala")], ["Kala"])  # cue-sheet title of an untagged WAV
+        self.assertEqual({t["title"] for t in self.search("son")}, {"Song 1", "Song 2"})  # prefix match
+        self.assertEqual([t["title"] for t in self.search("boards 2")], ["Song 2"])  # every word must match (artist + title)
+        hit = self.search("disc 2 opener")[0]
+        self.assertEqual((hit["album"], hit["disc_no"]), ("Drukqs", 2))  # album info for the result row
+        self.assertEqual(self.search(""), [])
+        self.assertEqual(self.search('"); DROP TABLE tracks; --'), [])  # quotes and operators are plain words
 
     def test_art_is_content_addressed_and_cached(self):
         h = self.albums()["Hi Scores"]["art_hash"]

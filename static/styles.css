@@ -358,3 +358,6 @@ body.has-now-playing main { padding-bottom: 12rem; }
   letter-spacing: 0.15em;
   color: #fddcb1;
 }
+
+/* ── search ─────────────────────────────────────────────── */
+.track-actions-always { display: inline-flex; gap: 2px; }

@@ -5,6 +5,7 @@ One connection shared by the HTTP threads and the scanner thread, serialized wit
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -35,6 +36,11 @@ CREATE TABLE IF NOT EXISTS tracks (
     album_id     INTEGER
 );
 CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_id);
+
+-- full-text search over tracks (external content: rebuilt after each scan)
+CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
+    title, artist, album, album_artist, content='tracks', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
+);
 
 CREATE TABLE IF NOT EXISTS albums (
     id            INTEGER PRIMARY KEY,
@@ -109,6 +115,31 @@ def get_album(album_id: int) -> dict | None:
         (album_id,),
     )
     return album
+
+
+def rebuild_search_index() -> None:
+    with _lock:
+        c = conn()
+        c.execute("INSERT INTO tracks_fts(tracks_fts) VALUES ('rebuild')")
+        c.commit()
+
+
+def _fts_query(text: str) -> str:
+    """User text -> FTS5 query: every word must match, as a prefix ("digi lov" finds "Digital Love")."""
+    words = re.findall(r"\w+", text.lower())
+    return " ".join(f'"{w}"*' for w in words[:8])
+
+
+def search_tracks(text: str, limit: int = 50) -> list[dict]:
+    q = _fts_query(text)
+    if not q:
+        return []
+    return query(
+        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.disc_no, t.album_id, a.title AS album, a.art_hash"
+        " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
+        " WHERE tracks_fts MATCH ? ORDER BY bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
+        (q, int(limit)),
+    )
 
 
 def get_tracks(track_ids: list[int]) -> dict[int, dict]:
