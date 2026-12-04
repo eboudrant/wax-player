@@ -274,3 +274,50 @@ body { overscroll-behavior: none; }
   background: linear-gradient(90deg, #fddcb1, #e0c097);
   transition: width 0.4s ease;
 }
+
+/* ── player ─────────────────────────────────────────────── */
+#now-playing { bottom: 0; }
+@media (max-width: 767px) {
+  #now-playing { bottom: 76px; }  /* above the bottom nav */
+}
+body.has-now-playing main { padding-bottom: 12rem; }
+
+.np-progress-track {
+  height: 4px;
+  background: rgba(78, 69, 60, 0.35);
+  cursor: pointer;
+}
+.np-progress-track:hover { height: 6px; }
+.np-progress {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #fddcb1, #e0c097);
+  transition: width 0.9s linear;
+}
+.np-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #e5e2e1;
+  transition: color 0.15s, background 0.15s;
+}
+.np-btn:hover { color: #fddcb1; }
+.np-btn:disabled { opacity: 0.3; pointer-events: none; }
+.np-btn-main {
+  width: 44px;
+  height: 44px;
+  background: linear-gradient(135deg, #fddcb1, #e0c097);
+  color: #402d0f;
+}
+.np-btn-main:hover { color: #402d0f; filter: brightness(1.08); }
+.np-volume { accent-color: #fddcb1; }
+
+.track-playable { cursor: pointer; }
+.track-play { display: none; color: #fddcb1; }
+.track-playable:hover .track-no { display: none; }
+.track-playable:hover .track-play { display: inline; }
+.track-current p:first-child { color: #fddcb1; }
+.track-current .track-no { color: #fddcb1; }

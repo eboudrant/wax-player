@@ -6,13 +6,15 @@ Entry point. Run with: python3 server.py
 
 import http.server
 
-from server import config, database, scanner
+from server import config, database, player, renderers, scanner
 from server.handler import Handler
 
 
 def main():
     database.connect()
     scanner.start_background()
+    renderers.start()
+    player.get()
     httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
     httpd.daemon_threads = True
     print("\n  wax-player is running")

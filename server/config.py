@@ -44,6 +44,13 @@ SCAN_WORKERS = int(os.environ.get("SCAN_WORKERS", 8))
 # Rescan the share periodically (minutes, 0 = only at startup and on demand)
 SCAN_INTERVAL_MIN = int(os.environ.get("SCAN_INTERVAL_MIN", 60))
 
+# Renderers: only devices whose manufacturer/model/name contains this are listed ("" = every MediaRenderer)
+RENDERER_FILTER = os.environ.get("RENDERER_FILTER", "cambridge")
+# Extra renderer IPs to probe (comma separated), for networks where discovery is blocked
+RENDERER_HOSTS = os.environ.get("RENDERER_HOSTS", "")
+# Host the renderer uses to fetch media and art (default: this machine's LAN IP towards the renderer)
+PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "")
+
 AUDIO_EXTENSIONS = {".flac", ".mp3", ".wav", ".aif", ".aiff"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 # Synology and macOS housekeeping folders

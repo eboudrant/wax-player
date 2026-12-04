@@ -14,15 +14,15 @@ function _tracklistHtml(album) {
   const multiDisc = discs.size > 1;
   let lastDisc = null;
   const various = album.artist === 'Various Artists' || album.tracks.some(t => t.artist && t.artist !== album.artist);
-  return album.tracks.map(t => {
+  return album.tracks.map((t, i) => {
     let header = '';
     if (multiDisc && t.disc_no !== lastDisc) {
       lastDisc = t.disc_no;
       header = `<div class="pt-4 pb-1 font-label text-[10px] uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}</div>`;
     }
     return `${header}
-      <div class="track-row">
-        <span class="font-label text-xs text-outline text-right tabular-nums">${t.track_no || ''}</span>
+      <div class="track-row track-playable" data-track-id="${t.id}" onclick="playAlbum(${album.id}, ${i})" title="Play from here">
+        <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">${t.track_no || ''}</span><i class="bi bi-play-fill track-play"></i></span>
         <div class="min-w-0">
           <p class="text-sm text-on-surface truncate">${esc(t.title)}</p>
           ${various && t.artist ? `<p class="text-xs text-on-surface-v truncate">${esc(t.artist)}</p>` : ''}
@@ -55,6 +55,10 @@ function _renderAlbumBody(album) {
           <h3 class="font-headline font-bold text-2xl sm:text-3xl text-on-surface tracking-tight leading-tight line-clamp-2 break-words">${esc(album.title)}</h3>
           <p class="font-headline italic text-lg text-on-surface-v mt-1 truncate">${esc(album.artist)}</p>
         </div>
+        <div class="flex items-center gap-3">
+          <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
+          <span class="text-xs text-outline truncate">${playerState?.renderer ? `on ${esc(playerState.renderer.name)}` : 'choose a device first'}</span>
+        </div>
         <div class="flex flex-wrap gap-1.5">
           ${album.year ? _chip(album.year) : ''}
           ${album.format ? _chip(album.format) : ''}
@@ -67,6 +71,7 @@ function _renderAlbumBody(album) {
       </div>
     </div>`;
   document.getElementById('detail-body').scrollTop = 0;
+  if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
 }
 
 async function showAlbum(id) {

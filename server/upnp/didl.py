@@ -1,0 +1,30 @@
+"""DIDL-Lite metadata sent with SetAVTransportURI / SetNextAVTransportURI (title, artist, album, art, duration)."""
+
+from __future__ import annotations
+
+from xml.sax.saxutils import escape
+
+from server.upnp.device import hms
+
+# Streaming transfer, byte seek supported (OP=01): what the Evo accepted in the Phase 0 spike
+DLNA_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+
+
+def didl(url: str, mime: str, title: str, artist: str, album: str, art_url: str = "", duration: float = 0, item_id: str = "1") -> str:
+    art = f"<upnp:albumArtURI>{escape(art_url)}</upnp:albumArtURI>" if art_url else ""
+    dur = f' duration="{hms(duration)}.000"' if duration else ""
+    return (
+        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
+        'xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">'
+        f'<item id="{escape(item_id)}" parentID="0" restricted="1">'
+        f"<dc:title>{escape(title)}</dc:title>"
+        f"<upnp:artist>{escape(artist)}</upnp:artist>"
+        f"<dc:creator>{escape(artist)}</dc:creator>"
+        f"<upnp:album>{escape(album)}</upnp:album>"
+        f"{art}"
+        "<upnp:class>object.item.audioItem.musicTrack</upnp:class>"
+        f'<res protocolInfo="http-get:*:{mime}:{DLNA_FEATURES}"{dur}>{escape(url)}</res>'
+        "</item></DIDL-Lite>"
+    )

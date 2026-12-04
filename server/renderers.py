@@ -1,0 +1,186 @@
+"""
+wax-player: renderer registry
+Finds MediaRenderers on the LAN three ways, because devices differ:
+  1. SSDP M-SEARCH (most renderers, e.g. a Cambridge CXN100)
+  2. SSDP NOTIFY listener (the Evo 150 SE does not answer M-SEARCH but announces itself)
+  3. StreamMagic probe: GET http://<ip>/smoip/system/info on the local /24, for Cambridge devices that stay quiet
+Only devices matching RENDERER_FILTER are listed (default "cambridge"; empty = every MediaRenderer).
+The selected renderer is remembered in data/settings.json.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import threading
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+
+from server import config
+from server.upnp import ssdp
+from server.upnp.device import AVT, MEDIA_RENDERER, Device, UpnpError, http_get, load
+
+SETTINGS_FILE = config.DATA_DIR / "settings.json"
+
+_lock = threading.RLock()
+_devices: dict[str, Device] = {}  # udn -> device
+_seen_at: dict[str, float] = {}  # udn -> last time seen
+_rejected: dict[str, float] = {}  # location -> time (not a matching renderer; retry after a while)
+_state = {"searching": False, "last_search": 0.0, "listener_error": ""}
+
+
+# ── settings ──────────────────────────────────────────────
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(**changes) -> dict:
+    with _lock:
+        s = load_settings()
+        s.update(changes)
+        tmp = SETTINGS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(s, indent=2))
+        tmp.replace(SETTINGS_FILE)
+        return s
+
+
+# ── registry ──────────────────────────────────────────────
+
+
+def matches(dev: Device) -> bool:
+    if not dev.has(AVT):
+        return False
+    f = config.RENDERER_FILTER.strip().lower()
+    return not f or f in f"{dev.manufacturer} {dev.model} {dev.name}".lower()
+
+
+def add_location(location: str, force: bool = False) -> Device | None:
+    """Load a description URL and register it if it is a matching renderer."""
+    with _lock:
+        for dev in _devices.values():
+            if dev.location == location:
+                _seen_at[dev.udn] = time.time()
+                return dev
+        if not force and time.time() - _rejected.get(location, 0) < 600:
+            return None
+    try:
+        dev = load(location)
+    except (UpnpError, OSError, ValueError) as e:
+        with _lock:
+            _rejected[location] = time.time()
+        if force:
+            print(f"  renderer at {location} not usable: {e}")
+        return None
+    if not matches(dev):
+        with _lock:
+            _rejected[location] = time.time()
+        return None
+    with _lock:
+        _devices[dev.udn] = dev
+        _seen_at[dev.udn] = time.time()
+    print(f"  renderer found: {dev.name} ({dev.manufacturer} {dev.model}) at {dev.host}")
+    return dev
+
+
+def get(udn: str) -> Device | None:
+    with _lock:
+        return _devices.get(udn)
+
+
+def all_devices() -> list[Device]:
+    with _lock:
+        return sorted(_devices.values(), key=lambda d: d.name.lower())
+
+
+def status() -> dict:
+    selected = load_settings().get("renderer_udn", "")
+    with _lock:
+        return {
+            "renderers": [{**d.to_json(), "selected": d.udn == selected, "last_seen": _seen_at.get(d.udn, 0)} for d in all_devices()],
+            "selected": selected,
+            "searching": _state["searching"],
+            "last_search": _state["last_search"],
+            "filter": config.RENDERER_FILTER,
+            "listener_error": _state["listener_error"],
+        }
+
+
+# ── discovery ─────────────────────────────────────────────
+
+
+def streammagic_location(ip: str, timeout: float = 0.8) -> str | None:
+    """Cambridge StreamMagic API -> UPnP description URL, or None if ip is not a StreamMagic device."""
+    try:
+        info = json.loads(http_get(f"http://{ip}/smoip/system/info", timeout=timeout)).get("data", {})
+    except (OSError, ValueError, UpnpError):
+        return None
+    udn = str(info.get("udn") or "")
+    if not udn:
+        return None
+    return f"http://{ip}:8050/{urllib.parse.quote(udn)}/description.xml"
+
+
+def streammagic_sweep(local_ip: str) -> set[str]:
+    try:
+        net = ipaddress.ip_network(f"{local_ip}/24", strict=False)
+    except ValueError:
+        return set()
+    if not net.is_private:
+        return set()
+    hosts = [str(h) for h in net.hosts() if str(h) != local_ip]
+    with ThreadPoolExecutor(max_workers=64) as pool:
+        return {loc for loc in pool.map(streammagic_location, hosts) if loc}
+
+
+def search(sweep: bool = True) -> None:
+    """One discovery round (blocking): M-SEARCH, saved renderer, configured IPs, StreamMagic sweep."""
+    with _lock:
+        if _state["searching"]:
+            return
+        _state["searching"] = True
+    try:
+        local_ip = ssdp.local_ip_towards()
+        locations = ssdp.msearch(MEDIA_RENDERER, timeout=3, source_ip=local_ip)
+        saved = load_settings().get("renderer_location")
+        if saved:
+            locations.add(saved)
+        for ip in filter(None, (h.strip() for h in config.RENDERER_HOSTS.split(","))):
+            loc = streammagic_location(ip, timeout=3)
+            if loc:
+                locations.add(loc)
+        if sweep:
+            locations |= streammagic_sweep(local_ip)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(lambda loc: add_location(loc, force=True), locations))
+    finally:
+        with _lock:
+            _state["searching"] = False
+            _state["last_search"] = time.time()
+
+
+def request_search(sweep: bool = True) -> None:
+    threading.Thread(target=search, kwargs={"sweep": sweep}, name="renderer-search", daemon=True).start()
+
+
+def _on_notify(location: str, nt: str) -> None:
+    if "MediaRenderer" in nt or nt == "upnp:rootdevice" or "AVTransport" in nt:
+        add_location(location)
+
+
+def start() -> None:
+    """Start the NOTIFY listener, then a first search in the background."""
+    listener = ssdp.NotifyListener(_on_notify)
+    listener.start()
+
+    def first():
+        time.sleep(0.5)
+        _state["listener_error"] = listener.error
+        search(sweep=True)
+
+    threading.Thread(target=first, name="renderer-first-search", daemon=True).start()
