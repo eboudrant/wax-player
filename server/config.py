@@ -33,7 +33,8 @@ MUSIC_DIR = Path(os.environ.get("MUSIC_DIR", "/music"))
 # e.g. /volume1/music (set MUSIC_DIR_DISPLAY in the compose file)
 MUSIC_DIR_DISPLAY = os.environ.get("MUSIC_DIR_DISPLAY") or str(MUSIC_DIR)
 ART_DIR = DATA_DIR / "art"
-DB_FILE = DATA_DIR / "library.db"
+DB_FILE = DATA_DIR / "library.db"  # cache of the music files: safe to delete, a scan rebuilds it
+USER_DB_FILE = DATA_DIR / "user.db"  # the owner's tags, likes and plays: back this one up
 ART_DIR.mkdir(exist_ok=True)
 
 HTTP_PORT = int(os.environ.get("HTTP_PORT", 8780))

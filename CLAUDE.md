@@ -60,7 +60,11 @@ A good gapless test album: `/Volumes/music/Cd collection/Ken Ishii - Mix-Up, Vol
 ## Immediate next step
 Phase 2 player engine works (renderer picker, play from the web UI, gapless); see PLAN for what is left.
 Phase 1 leftovers: search (FTS5), artist view, Home view. Code map: `server/renderers.py` (discovery),
-`server/player.py` (queue, gapless, polling), `server/upnp/` (SSDP, SOAP, DIDL), `static/js/player.js` (picker, bar).
+`server/player.py` (queue, gapless, polling, play counting), `server/upnp/` (SSDP, SOAP, DIDL),
+`server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids),
+`static/js/player.js` (picker, bar, queue), `search.js`, `stats.js`.
+Backlog from the owner: settings page to configure the scan folder(s), several folders; online album metadata like
+Roon (MusicBrainz / Discogs); Screenshot Tests with fake data only (no real library content in the public repo).
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).
 

@@ -13,10 +13,11 @@ from __future__ import annotations
 import itertools
 import re
 import threading
+import time
 import urllib.parse
 from dataclasses import dataclass
 
-from server import config, database, renderers
+from server import config, database, renderers, userdata
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -52,6 +53,11 @@ class Player:
         self.user_stopped = True
         self.next_queued: int | None = None  # entry id already sent with SetNextAVTransportURI
         self.was_playing = False
+        # play counting: time actually heard of the current entry, counted once per start
+        self.listen_entry: int | None = None
+        self.listened = 0.0
+        self.counted = False
+        self._last_poll = time.time()
         self._wake = threading.Event()
         threading.Thread(target=self._loop, name="player", daemon=True).start()
 
@@ -137,6 +143,7 @@ class Player:
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
         self.index, self.position, self.next_queued = pos, 0.0, None
+        self.listen_entry = None  # a new start of the same entry counts again
         self.user_stopped, self.external, self.error = False, False, ""
         self._wake.set()
         return self.state()
@@ -313,6 +320,7 @@ class Player:
                     t = database.get_track(self.queue[self.index].track)
                     self.duration = t["duration"] if t else 0  # the Evo reports 0:00:00 for WAV
             playing = self.transport == "PLAYING" and ours
+            self._count_listening(playing)
             if playing:
                 self.error = ""
                 self._queue_next()
@@ -326,6 +334,23 @@ class Player:
                 else:
                     self.user_stopped = True  # end of the queue
             self.was_playing = playing
+
+    def _count_listening(self, playing: bool):
+        """Add the time since the last poll to the current entry; record one play past half the track or 4 min."""
+        now = time.time()
+        elapsed = min(now - self._last_poll, 3.0)  # a stalled poll must not count as listening
+        self._last_poll = now
+        entry = self.queue[self.index] if 0 <= self.index < len(self.queue) and not self.external else None
+        if (entry.entry if entry else None) != self.listen_entry:
+            self.listen_entry, self.listened, self.counted = (entry.entry if entry else None), 0.0, False
+        if not entry or not playing:
+            return
+        self.listened += elapsed
+        if not self.counted:
+            t = database.get_track(entry.track)
+            if t and userdata.counts_as_play(self.listened, t["duration"]):
+                self.counted = True
+                userdata.record_play(entry.track, self.device.name if self.device else "")
 
     def _is_our_host(self, uri: str) -> bool:
         try:
@@ -366,6 +391,7 @@ class Player:
                         "album_id": t["album_id"],
                         "art_hash": album.get("art_hash", ""),
                         "duration": self.duration or t["duration"],
+                        "liked": bool(database.query("SELECT 1 FROM u.likes WHERE kind = 'track' AND key = ?", (t["path"],))),
                     }
             dev = self.device
             return {

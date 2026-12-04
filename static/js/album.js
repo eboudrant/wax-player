@@ -32,6 +32,8 @@ function _tracklistHtml(album) {
             <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
             <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
           </span>
+          ${t.plays ? `<span class="font-label text-[10px] text-outline tabular-nums" title="Plays">${t.plays}×</span>` : ''}
+          <span onclick="event.stopPropagation()">${heartButton('track', t.id, t.liked)}</span>
           <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>
         </span>
       </div>`;
@@ -65,6 +67,7 @@ function _renderAlbumBody(album) {
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
           <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'next')" title="Play after the current track"><i class="bi bi-arrow-return-right"></i> Play next</button>
           <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue"><i class="bi bi-plus-lg"></i> Add to queue</button>
+          ${heartButton('album', album.id, album.liked, 'text-xl')}
           <span class="text-xs text-outline truncate">${playerState?.renderer ? `on ${esc(playerState.renderer.name)}` : 'choose a device first'}</span>
         </div>
         <div class="flex flex-wrap gap-1.5">
@@ -73,7 +76,9 @@ function _renderAlbumBody(album) {
           ${_chip(`${album.track_count} tracks`)}
           ${_chip(fmtLength(album.duration))}
           ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
+          ${album.plays ? _chip(`${album.plays} plays`) : ''}
         </div>
+        ${_tagEditorHtml(album)}
         <div class="bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>
         <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
           <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
@@ -86,6 +91,73 @@ function _renderAlbumBody(album) {
     </div>`;
   document.getElementById('detail-body').scrollTop = 0;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
+}
+
+// ── likes and tags ───────────────────────────────────────
+
+function heartButton(kind, id, liked, size = '') {
+  return `<button class="heart-btn ${liked ? 'liked' : ''}" data-like="${kind}:${id}" onclick="toggleLike('${kind}', ${id}, this)" title="${liked ? 'Unlike' : 'Like'}">
+    <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'} ${size}"></i></button>`;
+}
+
+async function toggleLike(kind, id, btn) {
+  const liked = !btn.classList.contains('liked');
+  try {
+    await apiPost('/api/like', { kind, id, liked });
+  } catch (e) {
+    toast('Could not save the like', 'error');
+    return;
+  }
+  // every heart for this item on screen (album page, track rows, search results, now-playing bar)
+  document.querySelectorAll(`[data-like="${kind}:${id}"]`).forEach(b => {
+    b.classList.toggle('liked', liked);
+    b.title = liked ? 'Unlike' : 'Like';
+    const i = b.querySelector('i');
+    i.classList.toggle('bi-heart-fill', liked);
+    i.classList.toggle('bi-heart', !liked);
+  });
+  if (kind === 'album') {
+    const a = albums.find(x => x.id === id);
+    if (a) a.liked = liked;
+  }
+  if (typeof onLikesChanged === 'function') onLikesChanged();
+}
+
+function _tagEditorHtml(album) {
+  const chips = album.tags.map(t => `
+    <span class="tag-chip">${esc(t)}<button data-tag="${esc(t)}" onclick="removeAlbumTag(${album.id}, this.dataset.tag)" title="Remove tag"><i class="bi bi-x"></i></button></span>`).join('');
+  return `
+    <div class="flex flex-wrap items-center gap-1.5" id="album-tags" data-album-id="${album.id}">
+      <i class="bi bi-tags text-outline mr-1"></i>
+      ${chips}
+      <input class="tag-input" list="tag-suggestions" placeholder="${album.tags.length ? 'Add a tag' : 'Add a tag (e.g. late night)'}"
+             onkeydown="if(event.key==='Enter'&&this.value.trim()){addAlbumTag(${album.id}, this.value);this.value=''}">
+    </div>`;
+}
+
+let _currentAlbum = null;
+
+async function _saveAlbumTags(albumId, tags) {
+  try {
+    const album = await apiPost(`/api/albums/${albumId}/tags`, { tags });
+    _currentAlbum = album;
+    const a = albums.find(x => x.id === albumId);
+    if (a) a.tags = album.tags;
+    document.getElementById('album-tags').outerHTML = _tagEditorHtml(album);
+    document.querySelector('#album-tags .tag-input')?.focus();
+    if (typeof loadTags === 'function') loadTags();
+  } catch (e) {
+    toast('Could not save the tags', 'error');
+  }
+}
+
+function addAlbumTag(albumId, tag) {
+  const tags = [...(_currentAlbum?.tags || []), tag.trim()];
+  _saveAlbumTags(albumId, tags);
+}
+
+function removeAlbumTag(albumId, tag) {
+  _saveAlbumTags(albumId, (_currentAlbum?.tags || []).filter(t => t !== tag));
 }
 
 async function copyAlbumPath() {
@@ -114,6 +186,7 @@ async function showAlbum(id) {
     toast('Album not found', 'error');
     return;
   }
+  _currentAlbum = album;
   _renderAlbumBody(album);
   if (location.hash !== `#album/${id}`) history.replaceState(null, '', `#album/${id}`);
   if (!AppModal.getInstance('detail-modal')) AppModal.show('detail-modal');

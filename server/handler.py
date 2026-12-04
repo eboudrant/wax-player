@@ -8,6 +8,11 @@ GET  /api/albums            album list for the cover wall
 GET  /api/albums/<id>       album with its tracks
 GET  /api/status            library counts and scan progress
 GET  /api/search?q=...      tracks matching every word (title, artist, album), best first
+GET  /api/tags              tags in use with album counts
+POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
+POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
+GET  /api/liked/tracks      liked tracks, most recent first
+GET  /api/stats?days=n      listening statistics (all time without days)
 POST /api/scan              start a rescan
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
 GET  /api/renderers         renderers found on the LAN, and the selected one
@@ -31,7 +36,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, database, player, renderers, scanner
+from server import art, config, database, player, renderers, scanner, userdata
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -133,6 +138,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(player.get().state())
         if p == "/api/player/queue":
             return self.send_json(player.get().queue_view())
+        if p == "/api/tags":
+            return self.send_json(userdata.all_tags())
+        if p == "/api/liked/tracks":
+            return self.send_json(userdata.liked_tracks())
+        if p == "/api/stats":
+            days = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("days", [""])[0]
+            return self.send_json(userdata.stats(int(days) if days.isdigit() and int(days) > 0 else None))
         if p == "/api/search":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             return self.send_json({"query": q, "tracks": database.search_tracks(q)})
@@ -148,6 +160,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/scan":
             scanner.request_scan()
             return self.send_json({"ok": True, "scan": scanner.state()}, 202)
+        m = re.fullmatch(r"/api/albums/(\d+)/tags", p)
+        if m:
+            try:
+                tags = body.get("tags", [])
+                if not isinstance(tags, list):
+                    raise ValueError("tags must be a list")
+                userdata.set_album_tags(int(m.group(1)), [str(t) for t in tags])
+            except KeyError:
+                return self._404()
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(database.get_album(int(m.group(1))))
+        if p == "/api/like":
+            try:
+                liked = userdata.set_like(str(body.get("kind")), int(body.get("id", 0)), bool(body.get("liked")))
+            except KeyError:
+                return self._404()
+            except (TypeError, ValueError) as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
         if p == "/api/renderers/search":
             renderers.request_search()
             return self.send_json(renderers.status(), 202)

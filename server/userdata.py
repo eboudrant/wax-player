@@ -1,0 +1,185 @@
+"""
+wax-player: the owner's own data (tags, likes, plays)
+Kept in data/user.db, apart from library.db, which is only a cache of the music files and can be deleted to rescan.
+Rows are keyed by album key (folder + album title) and track path, never by internal ids, so they survive rescans.
+The file is attached to the library connection as schema "u", so queries can join both.
+"""
+
+from __future__ import annotations
+
+import time
+
+from server import database
+
+USER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS u.album_tags (
+    album_key TEXT NOT NULL,
+    tag       TEXT NOT NULL,
+    created   REAL NOT NULL,
+    PRIMARY KEY (album_key, tag)
+);
+CREATE INDEX IF NOT EXISTS u.album_tags_tag ON album_tags(tag);
+
+CREATE TABLE IF NOT EXISTS u.likes (
+    kind    TEXT NOT NULL CHECK (kind IN ('album', 'track')),
+    key     TEXT NOT NULL,             -- album key or track path
+    created REAL NOT NULL,
+    PRIMARY KEY (kind, key)
+);
+
+-- One row per listen that counted (half the track or 4 minutes). Title, artist and album are copied so the history
+-- and the statistics survive files being renamed or removed.
+CREATE TABLE IF NOT EXISTS u.plays (
+    id         INTEGER PRIMARY KEY,
+    track_path TEXT NOT NULL,
+    album_key  TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    artist     TEXT NOT NULL,
+    album      TEXT NOT NULL,
+    duration   REAL NOT NULL,
+    played_at  REAL NOT NULL,
+    renderer   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS u.plays_track ON plays(track_path);
+CREATE INDEX IF NOT EXISTS u.plays_album ON plays(album_key);
+CREATE INDEX IF NOT EXISTS u.plays_time ON plays(played_at);
+"""
+
+MAX_TAG_LENGTH = 40
+MAX_TAGS_PER_ALBUM = 30
+
+
+def clean_tag(tag: str) -> str:
+    return " ".join(str(tag).split())[:MAX_TAG_LENGTH]
+
+
+# ── tags ──────────────────────────────────────────────────
+
+
+def album_key(album_id: int) -> str:
+    rows = database.query("SELECT key FROM albums WHERE id = ?", (album_id,))
+    if not rows:
+        raise KeyError("album not found")
+    return rows[0]["key"]
+
+
+def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
+    key = album_key(album_id)
+    clean: list[str] = []
+    for t in tags:
+        t = clean_tag(t)
+        if t and t.casefold() not in {c.casefold() for c in clean}:
+            clean.append(t)
+    clean = clean[:MAX_TAGS_PER_ALBUM]
+    now = time.time()
+    with database.lock():
+        c = database.conn()
+        c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (key,))
+        c.executemany("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, ?, ?)", [(key, t, now) for t in clean])
+        c.commit()
+    return clean
+
+
+def all_tags() -> list[dict]:
+    """Tags in use, with how many albums of the current library carry them (most used first)."""
+    return database.query(
+        "SELECT t.tag, COUNT(a.id) AS count FROM u.album_tags t JOIN albums a ON a.key = t.album_key GROUP BY t.tag ORDER BY count DESC, t.tag COLLATE NOCASE"
+    )
+
+
+# ── likes ─────────────────────────────────────────────────
+
+
+def set_like(kind: str, item_id: int, liked: bool) -> bool:
+    if kind == "album":
+        key = album_key(item_id)
+    elif kind == "track":
+        rows = database.query("SELECT path FROM tracks WHERE id = ?", (item_id,))
+        if not rows:
+            raise KeyError("track not found")
+        key = rows[0]["path"]
+    else:
+        raise ValueError("kind must be album or track")
+    with database.lock():
+        c = database.conn()
+        if liked:
+            c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) VALUES (?, ?, ?)", (kind, key, time.time()))
+        else:
+            c.execute("DELETE FROM u.likes WHERE kind = ? AND key = ?", (kind, key))
+        c.commit()
+    return liked
+
+
+def liked_tracks() -> list[dict]:
+    """Liked tracks still in the library, most recently liked first."""
+    return database.query(
+        "SELECT t.id, t.title, t.artist, t.duration, t.album_id, a.title AS album, a.art_hash"
+        " FROM u.likes l JOIN tracks t ON t.path = l.key JOIN albums a ON a.id = t.album_id"
+        " WHERE l.kind = 'track' ORDER BY l.created DESC"
+    )
+
+
+# ── plays ─────────────────────────────────────────────────
+
+
+def counts_as_play(listened: float, duration: float) -> bool:
+    """Last.fm rule: half the track or 4 minutes, whichever comes first; tracks under 30 s never count."""
+    if duration and duration < 30:
+        return False
+    return listened >= min(duration / 2 if duration else 240, 240)
+
+
+def record_play(track_id: int, renderer: str = "") -> None:
+    rows = database.query(
+        "SELECT t.path, t.title, t.artist, t.duration, a.key, a.title AS album FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id = ?",
+        (track_id,),
+    )
+    if not rows:
+        return
+    r = rows[0]
+    with database.lock():
+        c = database.conn()
+        c.execute(
+            "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at, renderer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (r["path"], r["key"], r["title"], r["artist"], r["album"], r["duration"], time.time(), renderer),
+        )
+        c.commit()
+
+
+def stats(days: int | None = None, limit: int = 20) -> dict:
+    """Listening statistics, over everything or the last `days` days."""
+    since = time.time() - days * 86400 if days else 0
+    one = database.query(
+        "SELECT COUNT(*) AS plays, COALESCE(SUM(duration), 0) AS seconds, COUNT(DISTINCT track_path) AS tracks,"
+        " COUNT(DISTINCT album_key) AS albums, COUNT(DISTINCT artist) AS artists, MIN(played_at) AS first"
+        " FROM u.plays WHERE played_at >= ?",
+        (since,),
+    )[0]
+    top_albums = database.query(
+        "SELECT p.album_key, MAX(p.album) AS album, COUNT(*) AS plays, a.id, a.artist, a.art_hash"
+        " FROM u.plays p LEFT JOIN albums a ON a.key = p.album_key WHERE p.played_at >= ?"
+        " GROUP BY p.album_key ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
+        (since, limit),
+    )
+    top_tracks = database.query(
+        "SELECT p.track_path, MAX(p.title) AS title, MAX(p.artist) AS artist, MAX(p.album) AS album, COUNT(*) AS plays,"
+        " t.id, t.album_id, a.art_hash FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path"
+        " LEFT JOIN albums a ON a.id = t.album_id WHERE p.played_at >= ?"
+        " GROUP BY p.track_path ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
+        (since, limit),
+    )
+    top_artists = database.query(
+        "SELECT artist, COUNT(*) AS plays, COUNT(DISTINCT track_path) AS tracks FROM u.plays"
+        " WHERE played_at >= ? AND artist != '' GROUP BY artist ORDER BY plays DESC LIMIT ?",
+        (since, limit),
+    )
+    recent = database.query(
+        "SELECT p.title, p.artist, p.album, p.played_at, t.id, t.album_id, a.art_hash FROM u.plays p"
+        " LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
+        " ORDER BY p.played_at DESC LIMIT ?",
+        (limit,),
+    )
+    for row in top_albums + top_tracks:
+        row.pop("album_key", None)
+        row.pop("track_path", None)
+    return {"days": days, "totals": one, "top_albums": top_albums, "top_tracks": top_tracks, "top_artists": top_artists, "recent": recent}
