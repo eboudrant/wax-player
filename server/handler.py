@@ -23,7 +23,8 @@ GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also 
 GET  /api/renderers         renderers found on the LAN, and the selected one
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}
-GET  /api/player            playback state for the UI
+GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
+GET  /api/player/art        cover of that other source, fetched by the server
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v}
 GET  /api/player/queue      queue entries with track and album info
@@ -38,6 +39,7 @@ import json
 import mimetypes
 import re
 import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -49,6 +51,8 @@ AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", 
 DLNA_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 CHUNK = 256 * 1024
 MAX_BODY_BYTES = 64 * 1024
+MAX_ART_BYTES = 5 * 1024 * 1024
+_art_cache: dict[str, tuple[str, bytes]] = {}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -171,6 +175,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(renderers.status())
         if p == "/api/player":
             return self.send_json(player.get().state())
+        if p == "/api/player/art":
+            return self._device_art()
         if p == "/api/player/queue":
             return self.send_json(player.get().queue_view())
         if p == "/api/libraries":
@@ -282,6 +288,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if cmd == "queue/clear":
             return pl.clear_upcoming()
         raise ValueError(f"unknown command {cmd}")
+
+    def _device_art(self):
+        """Cover of what the device plays from another source: fetched by the server, so the browser only ever talks
+        to wax-player (the URL comes from the device: a radio logo, a Spotify cover, or our own art)."""
+        url = player.now_art_url(player.get())
+        if not url.startswith(("http://", "https://")):
+            return self._404()
+        cached = _art_cache.get(url)
+        if cached is None:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "wax-player"})
+                with urllib.request.urlopen(req, timeout=5) as r:  # nosec B310 - http(s) only, checked above
+                    ctype = r.headers.get("Content-Type", "")
+                    data = r.read(MAX_ART_BYTES + 1)
+            except (OSError, ValueError):
+                return self._404()
+            if not ctype.startswith("image/") or len(data) > MAX_ART_BYTES:
+                return self._404()
+            cached = (ctype, data)
+            _art_cache.clear()  # only the current cover is kept
+            _art_cache[url] = cached
+        ctype, data = cached
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     # ── media ─────────────────────────────────────────────────
 

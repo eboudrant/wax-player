@@ -199,14 +199,19 @@ function _applyState(s) {
   if (!visible) return;
 
   const art = document.getElementById('np-art');
-  const src = t && t.art_hash ? `/art/${t.art_hash}-300.jpg` : '';
+  const now = !t && s.external ? s.now : null;  // the device's own playback (radio, Spotify...), when it tells
+  const src = t && t.art_hash ? `/art/${t.art_hash}-300.jpg` : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}` : '';
   if (art.dataset.src !== src) {
     art.dataset.src = src;
     art.innerHTML = src ? `<img src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
   }
   const idleQueue = !t && !s.external;
-  document.getElementById('np-title').textContent = t ? t.title : (idleQueue ? `${s.queue_length} tracks queued` : 'Playing from another source');
-  document.getElementById('np-artist').textContent = t ? `${t.artist} · ${t.album}` : (idleQueue ? 'Press play to start' : s.renderer.name);
+  document.getElementById('np-title').textContent = t ? t.title
+    : now ? (now.title || now.source || 'Playing from another source')
+    : (idleQueue ? `${s.queue_length} tracks queued` : 'Playing from another source');
+  document.getElementById('np-artist').textContent = t ? `${t.artist} · ${t.album}`
+    : now ? [now.artist, now.source || s.renderer.name].filter(Boolean).join(' · ')
+    : (idleQueue ? 'Press play to start' : s.renderer.name);
   document.getElementById('np-art').onclick = t ? () => showAlbum(t.album_id) : null;
   const heart = document.getElementById('np-heart');
   const heartKey = t ? `${t.id}:${t.liked}` : '';
@@ -215,14 +220,15 @@ function _applyState(s) {
     heart.innerHTML = t ? heartButton('track', t.id, t.liked, 'text-lg') : '';
   }
 
-  const dur = t?.duration || 0;
-  document.getElementById('np-seek').classList.toggle('no-track', !dur);
+  const dur = t?.duration || now?.duration || 0;  // another source: progress shown, seeking stays with our tracks
+  document.getElementById('np-seek').classList.toggle('no-track', !t?.duration);
+  document.getElementById('np-seek').classList.toggle('no-length', !dur);  // live radio: nothing to show
   if (!_seeking) {
     _showPosition(s.position || 0, dur);
-    document.getElementById('np-time').textContent = t ? `${fmtDuration(s.position)} / ${fmtDuration(dur)}` : '';
+    document.getElementById('np-time').textContent = dur ? `${fmtDuration(s.position)} / ${fmtDuration(dur)}` : '';
   }
   document.getElementById('np-play').innerHTML = `<i class="bi ${s.playing ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i>`;
-  document.getElementById('np-prev').disabled = !t;
+  document.getElementById('np-prev').disabled = !t && !s.has_previous;
   document.getElementById('np-next').disabled = !s.has_next;
 
   const vol = document.getElementById('np-volume');
