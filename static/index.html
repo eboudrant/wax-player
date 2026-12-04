@@ -222,7 +222,10 @@
 
 <!-- ── NOW PLAYING BAR ─────────────────────────────────────── -->
 <div id="now-playing" class="hidden fixed left-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-t border-outline-v/20">
-  <div class="np-progress-track" onclick="seekTo(event)" title="Seek"><div id="np-progress" class="np-progress"></div></div>
+  <div id="np-seek" class="np-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+    <div class="np-seek-line"><div id="np-progress" class="np-progress"></div></div>
+    <div id="np-thumb" class="np-thumb"></div>
+  </div>
   <div class="max-w-7xl mx-auto flex items-center gap-3 px-4 py-2">
     <div id="np-art" class="w-12 h-12 rounded bg-surface-low overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"></div>
     <span id="np-heart" class="shrink-0"></span>

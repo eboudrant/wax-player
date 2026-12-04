@@ -298,18 +298,48 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
   body.has-now-playing #queue-list { padding-bottom: 84px; }
 }
 
-.np-progress-track {
+/* seek bar: a thin line on top of the bar, with a thumb that can be dragged (mouse, touch, arrow keys) */
+.np-seek {
+  position: relative;
   height: 4px;
-  background: rgba(78, 69, 60, 0.35);
   cursor: pointer;
+  touch-action: none;
+  outline: none;
 }
-.np-progress-track:hover { height: 6px; }
+.np-seek::before {  /* larger hit area than the 4px line */
+  content: '';
+  position: absolute;
+  inset: -8px 0 -6px;
+}
+.np-seek-line {
+  height: 100%;
+  background: rgba(78, 69, 60, 0.35);
+  transition: transform 0.15s;
+}
+.np-seek:hover .np-seek-line, .np-seek.dragging .np-seek-line { transform: scaleY(1.5); }
 .np-progress {
   height: 100%;
   width: 0;
   background: linear-gradient(90deg, #fddcb1, #e0c097);
   transition: width 0.9s linear;
 }
+.np-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fddcb1;
+  box-shadow: 0 0 0 3px rgba(253, 220, 177, 0.18), 0 1px 4px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+  transition: left 0.9s linear, width 0.15s, height 0.15s;
+  pointer-events: none;
+}
+.np-seek:hover .np-thumb, .np-seek:focus-visible .np-thumb, .np-seek.dragging .np-thumb { width: 16px; height: 16px; }
+.np-seek.dragging .np-progress, .np-seek.dragging .np-thumb { transition: none; }
+.np-seek.no-track { cursor: default; }
+.np-seek.no-track .np-thumb { display: none; }
 .np-btn {
   width: 40px;
   height: 40px;
@@ -329,7 +359,18 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
   color: #402d0f;
 }
 .np-btn-main:hover { color: #402d0f; filter: brightness(1.08); }
-.np-volume { accent-color: #fddcb1; }
+.np-volume {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.np-volume::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fddcb1 var(--fill, 0%), rgba(78, 69, 60, 0.6) var(--fill, 0%)); }
+.np-volume::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(78, 69, 60, 0.6); }
+.np-volume::-moz-range-progress { height: 4px; border-radius: 2px; background: #fddcb1; }
+.np-volume::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fddcb1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.np-volume::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fddcb1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
 
 .track-playable { cursor: pointer; }
 .track-play { display: none; color: #fddcb1; }

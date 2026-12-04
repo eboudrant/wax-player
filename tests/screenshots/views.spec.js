@@ -85,6 +85,26 @@ test.describe('Player', () => {
     await expect(page).toHaveScreenshot('device-picker.png');
   });
 
+  test('drag the seek thumb', async ({ page }) => {
+    await openLibrary(page);
+    const seeks = [];
+    await page.route('**/api/player/seek', route => {
+      seeks.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    const box = await page.locator('#np-seek').boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * 0.37, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, y, { steps: 5 });
+    await page.mouse.move(box.x + box.width * 0.75, y, { steps: 5 });
+    await expect(page.locator('#np-time')).toHaveText('2:46 / 3:41');  // preview while dragging, nothing sent yet
+    expect(seeks).toHaveLength(0);
+    await page.mouse.up();
+    await expect.poll(() => seeks.length).toBe(1);
+    expect(seeks[0].position).toBe(166);  // 75% of 3:41
+  });
+
   test('up next', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#np-queue').click();
