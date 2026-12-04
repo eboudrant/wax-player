@@ -147,6 +147,12 @@ as a fallback for renderers without SetNext.
 - Remote: Cloudflare Tunnel ingress `player.example.com -> http://<nas-ip>:8780`.
   Requests then come from the tunnel host, so the LAN bypass must use Cloudflare headers.
 
+### Personal data  <- first version done
+- [x] Album tags (free text, autocomplete), likes on albums and tracks, filter chips (Liked, tags), liked tracks list
+- [x] Play counting (half the track or 4 minutes), Stats page (totals, top albums / tracks / artists, recent; all time,
+  30 days, 7 days)
+- Stored in `data/user.db`, separate from the `library.db` cache, keyed by album key and track path
+
 ### Phase 5: Enrichment and loose More'Wax link
 - Optional MusicBrainz / Discogs enrichment (credits, labels, years)
 - "On vinyl" badge via More'Wax HTTP API (read-only, matched on Discogs master ID)

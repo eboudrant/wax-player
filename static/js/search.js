@@ -40,6 +40,7 @@ function _trackResultHtml(t) {
       </div>
       <div class="flex items-center gap-2">
         <span class="track-actions-always" onclick="event.stopPropagation()">
+          ${heartButton('track', t.id, !!t.liked)}
           <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
           <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
         </span>
@@ -53,6 +54,7 @@ function _renderTrackResults(q) {
   if (!q || q.length < 2) {
     box.classList.add('hidden');
     box.innerHTML = '';
+    if (typeof _renderLikedTracks === 'function') _renderLikedTracks();
     return;
   }
   box.classList.remove('hidden');

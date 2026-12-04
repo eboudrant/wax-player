@@ -64,16 +64,23 @@ _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
 
 
-def connect(db_file: Path | None = None) -> sqlite3.Connection:
-    """Open (or reopen, e.g. in tests) the shared connection."""
+def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sqlite3.Connection:
+    """Open (or reopen, e.g. in tests) the shared connection, with the owner's data attached as schema "u"."""
     global _conn
+    from server.userdata import USER_SCHEMA
+
+    db_file = db_file or config.DB_FILE
+    user_db_file = user_db_file or (db_file.parent / "user.db" if db_file != config.DB_FILE else config.USER_DB_FILE)
     with _lock:
         if _conn is not None:
             _conn.close()
-        _conn = sqlite3.connect(str(db_file or config.DB_FILE), check_same_thread=False)
+        _conn = sqlite3.connect(str(db_file), check_same_thread=False)
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.executescript(SCHEMA)
+        _conn.execute("ATTACH DATABASE ? AS u", (str(user_db_file),))
+        _conn.execute("PRAGMA u.journal_mode=WAL")
+        _conn.executescript(USER_SCHEMA)
         return _conn
 
 
@@ -99,19 +106,37 @@ def display_path(folder: str) -> str:
     return f"{root}/{folder}" if folder and folder != "." else root
 
 
+# The owner's data per album: tags (joined with the unit separator), liked, play count
+_ALBUM_USER_COLUMNS = (
+    "(SELECT group_concat(tag, char(31)) FROM u.album_tags t WHERE t.album_key = albums.key) AS tags,"
+    " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'album' AND l.key = albums.key) AS liked,"
+    " (SELECT COUNT(*) FROM u.plays p WHERE p.album_key = albums.key) AS plays"
+)
+
+
+def _with_user_data(album: dict) -> dict:
+    album["tags"] = sorted(album["tags"].split("\x1f"), key=str.casefold) if album.get("tags") else []
+    album["liked"] = bool(album.get("liked"))
+    return album
+
+
 def list_albums() -> list[dict]:
-    # SQL is safe here: column list is a module constant, values are bound parameters
-    return query(f"SELECT {ALBUM_LIST_COLUMNS} FROM albums ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE")  # nosec B608
+    # SQL is safe here: column lists are module constants, values are bound parameters
+    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, {_ALBUM_USER_COLUMNS} FROM albums ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE")  # nosec B608
+    return [_with_user_data(r) for r in rows]
 
 
 def get_album(album_id: int) -> dict | None:
-    rows = query(f"SELECT {ALBUM_LIST_COLUMNS} FROM albums WHERE id = ?", (album_id,))  # nosec B608
+    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, {_ALBUM_USER_COLUMNS} FROM albums WHERE id = ?", (album_id,))  # nosec B608
     if not rows:
         return None
-    album = rows[0]
+    album = _with_user_data(rows[0])
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
-        "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no, path",
+        "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path,"
+        " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = tracks.path) AS liked,"
+        " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = tracks.path) AS plays"
+        " FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no, path",
         (album_id,),
     )
     return album

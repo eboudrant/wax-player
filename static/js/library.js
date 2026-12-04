@@ -5,10 +5,81 @@
 let albums = [];
 let sortMode = localStorage.getItem('wp.sort') || 'artist';
 let viewMode = localStorage.getItem('wp.view') || 'grid';
+let likedOnly = false;
+let tagFilter = '';
+let allTags = [];
+let likedTracks = [];
 
 async function loadAlbums() {
   albums = await apiGet('/api/albums');
   renderLibrary();
+  loadTags();
+}
+
+// ── filter chips: liked, tags ────────────────────────────
+
+async function loadTags() {
+  try {
+    allTags = await apiGet('/api/tags');
+  } catch (e) {
+    allTags = [];
+  }
+  document.getElementById('tag-suggestions').innerHTML = allTags.map(t => `<option value="${esc(t.tag)}">`).join('');
+  if (tagFilter && !allTags.some(t => t.tag === tagFilter)) tagFilter = '';
+  renderChips();
+}
+
+function renderChips() {
+  const chip = (label, active, onclick, icon = '') =>
+    `<button class="filter-chip ${active ? 'active' : ''}" onclick="${onclick}">${icon}${label}</button>`;
+  const html = [
+    chip('Liked', likedOnly, 'toggleLikedOnly()', `<i class="bi ${likedOnly ? 'bi-heart-fill' : 'bi-heart'}"></i>`),
+    ...allTags.map(t => chip(`${esc(t.tag)} <span class="opacity-60">${t.count}</span>`, tagFilter === t.tag, `setTagFilter(this.dataset.tag)`)
+      .replace('<button ', `<button data-tag="${esc(t.tag)}" `)),
+  ];
+  document.getElementById('library-chips').innerHTML = html.join('');
+}
+
+function setTagFilter(tag) {
+  tagFilter = tagFilter === tag ? '' : tag;
+  renderChips();
+  renderLibrary();
+}
+
+async function toggleLikedOnly() {
+  likedOnly = !likedOnly;
+  renderChips();
+  if (likedOnly) await loadLikedTracks();
+  renderLibrary();
+}
+
+async function loadLikedTracks() {
+  try {
+    likedTracks = await apiGet('/api/liked/tracks');
+  } catch (e) {
+    likedTracks = [];
+  }
+}
+
+function onLikesChanged() {
+  if (likedOnly) loadLikedTracks().then(renderLibrary);
+}
+
+/** Liked tracks above the wall, when the Liked chip is on and no search is typed. */
+function _renderLikedTracks() {
+  const box = document.getElementById('library-tracks');
+  const q = (document.getElementById('filter-input')?.value || '').trim();
+  if (!likedOnly || q.length >= 2) return;
+  box.classList.remove('hidden');
+  box.innerHTML = likedTracks.length
+    ? `<div class="flex items-baseline gap-3 mb-3">
+        <h3 class="font-headline font-bold text-2xl text-on-surface">Liked tracks</h3>
+        <span class="font-label text-xs text-outline uppercase tracking-widest">${likedTracks.length}</span>
+        <button class="ml-auto btn-ghost-new" onclick="playerCommand('play', {track_ids: likedTracks.map(t => t.id)})"><i class="bi bi-play-fill"></i> Play all</button>
+      </div>
+      <div class="space-y-0.5">${likedTracks.map(_trackResultHtml).join('')}</div>
+      <h3 class="font-headline font-bold text-2xl text-on-surface mt-10">Liked albums</h3>`
+    : '<p class="text-sm text-outline mb-6">No liked track yet: use the heart on a track.</p><h3 class="font-headline font-bold text-2xl text-on-surface">Liked albums</h3>';
 }
 
 function setSort(mode) {
@@ -28,10 +99,12 @@ const _cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined,
 function sortedFiltered() {
   const q = (document.getElementById('filter-input')?.value || '').trim().toLowerCase();
   let items = albums;
+  if (likedOnly) items = items.filter(a => a.liked);
+  if (tagFilter) items = items.filter(a => a.tags.includes(tagFilter));
   if (q) {
     const words = q.split(/\s+/);
     items = items.filter(a => {
-      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder}`.toLowerCase();
+      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')}`.toLowerCase();
       return words.every(w => hay.includes(w));
     });
   }
@@ -85,6 +158,10 @@ function wallCardHtml(a) {
 }
 
 function renderLibrary() {
+  _renderLikedTracks();
+  if (!likedOnly && (document.getElementById('filter-input')?.value || '').trim().length < 2) {
+    document.getElementById('library-tracks').classList.add('hidden');
+  }
   const grid = document.getElementById('library-grid');
   const empty = document.getElementById('library-empty');
   document.getElementById('loading').classList.add('hidden');

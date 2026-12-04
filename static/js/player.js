@@ -149,6 +149,12 @@ function _applyState(s) {
   document.getElementById('np-title').textContent = t ? t.title : (idleQueue ? `${s.queue_length} tracks queued` : 'Playing from another source');
   document.getElementById('np-artist').textContent = t ? `${t.artist} · ${t.album}` : (idleQueue ? 'Press play to start' : s.renderer.name);
   document.getElementById('np-art').onclick = t ? () => showAlbum(t.album_id) : null;
+  const heart = document.getElementById('np-heart');
+  const heartKey = t ? `${t.id}:${t.liked}` : '';
+  if (heart.dataset.key !== heartKey) {  // redraw only on change, so a click is never swallowed
+    heart.dataset.key = heartKey;
+    heart.innerHTML = t ? heartButton('track', t.id, t.liked, 'text-lg') : '';
+  }
 
   const dur = t?.duration || 0;
   if (!_seeking) document.getElementById('np-progress').style.width = dur ? `${Math.min(100, (s.position / dur) * 100)}%` : '0%';

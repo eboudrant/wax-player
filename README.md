@@ -39,7 +39,7 @@ Web UI at `http://<nas-ip>:8780`. Edit the music volume in `docker-compose.synol
 |---|---|---|
 | `MUSIC_DIR` | `/music` | Music folder to scan |
 | `MUSIC_DIR_DISPLAY` | `MUSIC_DIR` | How album folders are shown in the UI (in Docker: the host path, e.g. `/volume1/music`) |
-| `DATA_DIR` | `./data` | Library database and cover art |
+| `DATA_DIR` | `./data` | `library.db` (cache of the files, safe to delete), `user.db` (your tags, likes and plays: back it up), cover art |
 | `HTTP_PORT` | `8780` | Web UI, API and media port |
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
 | `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
