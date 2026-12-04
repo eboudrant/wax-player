@@ -80,6 +80,7 @@ function _renderAlbumBody(album) {
         </div>
         ${_tagEditorHtml(album)}
         <div class="bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>
+        <div id="album-info">${_albumInfoHtml(album)}</div>
         <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
           <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
           <span class="flex-1 min-w-0 font-mono text-xs text-on-surface-v break-all select-all" id="album-path">${esc(album.path)}</span>
@@ -91,6 +92,64 @@ function _renderAlbumBody(album) {
     </div>`;
   document.getElementById('detail-body').scrollTop = 0;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
+}
+
+// ── about this album (MusicBrainz + Wikipedia, fetched by the server after scans) ──
+
+function _paragraphs(text) {
+  return text.split(/\n{1,}/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
+}
+
+function _albumInfoHtml(album) {
+  const info = album.info;
+  const refresh = `<button class="text-xs text-outline hover:text-primary transition-colors" onclick="refreshAlbumInfo(${album.id}, this)" title="Look this album up again online">
+    <i class="bi bi-arrow-repeat"></i> Refresh info</button>`;
+  if (!info) {
+    return `<div class="flex items-center justify-between text-xs text-outline"><span><i class="bi bi-hourglass-split mr-1"></i>Album info not fetched yet.</span>${refresh}</div>`;
+  }
+  if (info.status !== 'found') {
+    const why = info.status === 'error' ? 'Could not reach the online sources; it will be retried.' : 'No information found online for this album.';
+    return `<div class="flex items-center justify-between text-xs text-outline"><span>${why}</span>${refresh}</div>`;
+  }
+  const facts = [];
+  if (info.first_release_date) facts.push(`Released ${esc(info.first_release_date)}`);
+  if (info.primary_type) facts.push(esc(info.primary_type));
+  const genres = (info.genres || []).map(g => `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(g)}</span>`).join('');
+  const sections = (info.sections || []).map(s => `
+    <details class="about-section"><summary>${esc(s.title)}</summary><div class="about-text">${_paragraphs(s.text)}</div></details>`).join('');
+  const links = (info.links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="about-link">${esc(l.type)} <i class="bi bi-box-arrow-up-right"></i></a>`).join('');
+  const source = info.wikipedia_url
+    ? `Text from <a href="${esc(info.wikipedia_url)}" target="_blank" rel="noopener" class="underline hover:text-primary">Wikipedia${info.wikipedia_lang && info.wikipedia_lang !== 'en' ? ` (${esc(info.wikipedia_lang)})` : ''}</a>,
+       <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener" class="underline hover:text-primary">CC BY-SA 4.0</a>. Album data from MusicBrainz.`
+    : 'Album data from MusicBrainz. No Wikipedia article found.';
+  return `
+    <section class="space-y-3 pt-2">
+      <div class="flex items-baseline justify-between gap-3">
+        <h4 class="font-headline font-bold text-xl text-on-surface">About this album</h4>
+        ${refresh}
+      </div>
+      ${facts.length ? `<p class="font-label text-xs text-outline uppercase tracking-widest">${facts.join(' · ')}</p>` : ''}
+      ${genres ? `<div class="flex flex-wrap gap-1.5">${genres}</div>` : ''}
+      ${info.lead ? `<div class="about-text">${_paragraphs(info.lead)}</div>` : ''}
+      ${sections}
+      ${links ? `<div class="flex flex-wrap gap-2 pt-1">${links}</div>` : ''}
+      <p class="text-[11px] text-outline-v">${source}</p>
+    </section>`;
+}
+
+async function refreshAlbumInfo(albumId, btn) {
+  btn.disabled = true;
+  btn.innerHTML = '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Looking up…';
+  try {
+    const album = await apiPost(`/api/albums/${albumId}/info/refresh`);
+    if (_currentAlbum && _currentAlbum.id === albumId) {
+      _currentAlbum = album;
+      document.getElementById('album-info').innerHTML = _albumInfoHtml(album);
+    }
+  } catch (e) {
+    toast('Could not look the album up', 'error');
+    btn.disabled = false;
+  }
 }
 
 // ── likes and tags ───────────────────────────────────────

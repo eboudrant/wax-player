@@ -150,6 +150,9 @@ def scan(root: Path | None = None) -> dict:
         arts = refresh_art(root)
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}
         _set(running=False, phase="idle", finished_at=time.time(), changes=changes)
+        from server import metadata
+
+        metadata.request_pass()  # album editorial for new albums, in the background
         return changes
     except Exception as e:  # noqa: BLE001 - report scan errors in the status, keep the server up
         _set(running=False, phase="error", finished_at=time.time(), error=str(e))

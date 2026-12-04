@@ -154,6 +154,9 @@ as a fallback for renderers without SetNext.
 - Stored in `data/user.db`, separate from the `library.db` cache, keyed by album key and track path
 
 ### Phase 5: Enrichment and loose More'Wax link
+- [x] Album editorial after each scan: MusicBrainz match (date, type, genres, links to Discogs, AllMusic, reviews),
+  Wikipedia introduction and prose sections via Wikidata (CC BY-SA, attributed), stored in `user.db`; Refresh per album.
+  AllMusic is linked only: no public API, scraping is against its terms.
 - Optional MusicBrainz / Discogs enrichment (credits, labels, years)
 - "On vinyl" badge via More'Wax HTTP API (read-only, matched on Discogs master ID)
 - Listening history
