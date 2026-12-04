@@ -288,8 +288,8 @@ body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 88px; }
 body.has-now-playing .app-modal-content,
 body.has-now-playing .app-modal-scrollable .app-modal-content,
 body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh - 72px); }
-/* the waveform makes the bar 46px taller (phones: full-screen dialogs, see below) */
-@media (min-width: 640px) {
+/* below lg the waveform makes the bar 46px taller (phones: full-screen dialogs, see below) */
+@media (min-width: 640px) and (max-width: 1023px) {
   body.has-now-playing.np-has-wave .app-modal.app-modal-visible { padding-bottom: 134px; }
   body.has-now-playing.np-has-wave .app-modal-content,
   body.has-now-playing.np-has-wave .app-modal-scrollable .app-modal-content,
@@ -349,7 +349,17 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 .np-seek.dragging .np-progress, .np-seek.dragging .np-thumb { transition: none; }
 /* waveform mode (static/js/waveform.js): the bars are the seek bar, SoundCloud style */
 .np-wave, .np-wave-time { display: none; }
-.np-seek.wave { height: 44px; margin-top: 6px; }
+/* below lg the seek bar is the first line of the bar, edge to edge; from lg it sits in the row, between title and
+   controls (index.html) */
+@media (max-width: 1023px) {
+  .np-seek { order: -1; flex: 0 0 calc(100% + 2rem); margin: -0.5rem -1rem 0.5rem; }
+  .np-seek.wave { margin-top: -0.125rem; }
+}
+@media (min-width: 1024px) {
+  .np-seek { flex: 1 1 auto; min-width: 0; }
+  body.np-has-wave #np-time { display: none; }  /* the times are on the waveform */
+}
+.np-seek.wave { height: 44px; }
 .np-seek.wave::before { inset: 0; }
 .np-seek.wave .np-seek-line, .np-seek.wave .np-thumb { display: none; }
 .np-seek.wave .np-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
