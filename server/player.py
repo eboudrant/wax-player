@@ -121,11 +121,15 @@ class Player:
             self.version += 1
             return self._play_at(max(0, min(start, len(self.queue) - 1)))
 
-    def play_album(self, album_id: int, start: int = 0) -> dict:
+    def play_album(self, album_id: int, start: int = 0, track_id: int | None = None) -> dict:
+        """Play an album from position start, or from track_id when given (e.g. a search result)."""
         album = database.get_album(album_id)
         if not album:
             raise UpnpError("album not found")
-        return self.play_tracks([t["id"] for t in album["tracks"]], start)
+        ids = [t["id"] for t in album["tracks"]]
+        if track_id is not None and track_id in ids:
+            start = ids.index(track_id)
+        return self.play_tracks(ids, start)
 
     def _play_at(self, pos: int) -> dict:
         dev = self._dev()

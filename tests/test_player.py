@@ -157,7 +157,7 @@ class PlayerTest(unittest.TestCase):
         pl = player.Player()
         state = pl.select(dev.udn)
         self.assertEqual(state["renderer"]["udn"], dev.udn)
-        s = pl.play_album(self.album_id, 1)
+        s = pl.play_album(self.album_id, track_id=self.tracks()[1])  # e.g. a search result: start at that track
         self.assertEqual((s["index"], s["track"]["title"], s["has_previous"], s["has_next"]), (1, "Tone 2", True, True))
         self.assertEqual(pl.pause()["transport"], "PAUSED_PLAYBACK")
         self.assertEqual(pl.resume()["transport"], "PLAYING")

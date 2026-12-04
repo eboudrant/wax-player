@@ -7,6 +7,7 @@ GET  /art/<hash>-<size>.jpg cover art, content-addressed, cached forever
 GET  /api/albums            album list for the cover wall
 GET  /api/albums/<id>       album with its tracks
 GET  /api/status            library counts and scan progress
+GET  /api/search?q=...      tracks matching every word (title, artist, album), best first
 POST /api/scan              start a rescan
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
 GET  /api/renderers         renderers found on the LAN, and the selected one
@@ -132,6 +133,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(player.get().state())
         if p == "/api/player/queue":
             return self.send_json(player.get().queue_view())
+        if p == "/api/search":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
+            return self.send_json({"query": q, "tracks": database.search_tracks(q)})
         if p == "/api/status":
             return self.send_json({**database.counts(), "scan": scanner.state(), "music_dir": str(config.MUSIC_DIR)})
         if p.startswith("/media/"):
@@ -164,7 +168,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if cmd == "play":
             index = int(body.get("index", 0))
             if "album_id" in body:
-                return pl.play_album(int(body["album_id"]), index)
+                track_id = int(body["track_id"]) if "track_id" in body else None
+                return pl.play_album(int(body["album_id"]), index, track_id)
             return pl.play_tracks([int(t) for t in body.get("track_ids", [])], index)
         simple = {"pause": pl.pause, "resume": pl.resume, "stop": pl.stop, "next": pl.next, "previous": pl.previous}
         if cmd in simple:

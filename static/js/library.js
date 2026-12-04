@@ -100,6 +100,11 @@ function renderLibrary() {
   }
   empty.classList.add('hidden');
 
+  if (!items.length) {
+    grid.className = '';
+    grid.innerHTML = '<p class="text-sm text-outline">No album matches.</p>';
+    return;
+  }
   if (viewMode === 'wall') {
     grid.className = 'grid grid-cols-4 md:grid-cols-6 lg:grid-cols-10 gap-1';
     grid.innerHTML = items.map(wallCardHtml).join('');

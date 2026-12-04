@@ -121,7 +121,8 @@ as a fallback for renderers without SetNext.
 - [x] Art: folder image (any name), then embedded art, then placeholder; 300 and 800 px JPEGs, content-addressed
 - [x] Media endpoint: Range, correct MIME, `contentFeatures.dlna.org` / `transferMode.dlna.org`
 - [x] API: albums, album detail, status, rescan; UI: cover grid / wall, album detail with tracklist
-- [ ] Search (FTS5), artists, Home view (recently added)
+- [x] Track search (SQLite FTS5: title, artist, album; prefixes, accents ignored), results above the album wall
+- [ ] Artists view, Home view (recently added)
 
 ### Phase 2: Player engine  <- first version done
 - [x] Renderer registry, standard library: SSDP M-SEARCH, SSDP NOTIFY listener (the Evo only announces itself),
