@@ -1,0 +1,176 @@
+"""
+wax-player: music folders (several can be scanned)
+Tracks are stored with a virtual path. The primary folder keeps plain relative paths ("Artist - Album/01.flac"), as
+before there were several folders, so tags, likes, plays and album info keyed by path stay attached. Every other folder
+gets a short name and its paths are prefixed with it ("@bandcamp/Artist - Album/01.flac"), so folders never collide.
+The list lives in data/settings.json; without it, MUSIC_DIR is the only (primary) folder.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from server import config, renderers
+
+
+@dataclass(frozen=True)
+class Root:
+    name: str  # "" for the primary folder
+    path: Path
+    display: str  # how the folder is shown (MUSIC_DIR_DISPLAY for the primary folder in Docker)
+
+    @property
+    def prefix(self) -> str:
+        return f"@{self.name}/" if self.name else ""
+
+    def to_json(self) -> dict:
+        return {"name": self.name, "path": str(self.path), "display": self.display, "primary": not self.name, "available": self.path.is_dir()}
+
+
+def _primary_display(path: Path) -> str:
+    return config.MUSIC_DIR_DISPLAY if path == config.MUSIC_DIR else str(path)
+
+
+def roots() -> list[Root]:
+    saved = renderers.load_settings().get("music_dirs")
+    if not saved:
+        return [Root("", config.MUSIC_DIR, config.MUSIC_DIR_DISPLAY)]
+    out = []
+    for r in saved:
+        path = Path(r["path"])
+        out.append(Root(r.get("name", ""), path, _primary_display(path) if not r.get("name") else str(path)))
+    return out
+
+
+def single(path: Path) -> list[Root]:
+    """One primary folder (tests, explicit scans)."""
+    return [Root("", path, str(path) if path != config.MUSIC_DIR else config.MUSIC_DIR_DISPLAY)]
+
+
+def split(virtual: str, libs: list[Root] | None = None) -> tuple[Root, str] | None:
+    """Virtual path -> (folder, path relative to it)."""
+    libs = libs if libs is not None else roots()
+    if virtual.startswith("@"):
+        name, _, rel = virtual[1:].partition("/")
+        root = next((r for r in libs if r.name == name), None)
+        return (root, rel) if root else None
+    root = next((r for r in libs if not r.name), None)
+    return (root, virtual) if root else None
+
+
+def real(virtual: str, libs: list[Root] | None = None) -> Path | None:
+    parts = split(virtual, libs)
+    if not parts:
+        return None
+    root, rel = parts
+    return root.path / rel if rel and rel != "." else root.path
+
+
+def resolve(virtual: str) -> Path | None:
+    """Real file for a virtual path, only if it exists inside its folder (safe for serving over HTTP)."""
+    parts = split(virtual)
+    if not parts:
+        return None
+    root, rel = parts
+    try:
+        base = root.path.resolve()
+        p = (base / rel).resolve()
+    except (OSError, ValueError):
+        return None
+    return p if p.is_file() and p.is_relative_to(base) else None
+
+
+def virtual_of(path: Path, libs: list[Root]) -> str | None:
+    for r in libs:
+        try:
+            rel = path.relative_to(r.path).as_posix()
+        except ValueError:
+            continue
+        return r.prefix + rel if rel != "." else r.prefix.rstrip("/")
+    return None
+
+
+def display(virtual_folder: str) -> str:
+    parts = split(virtual_folder)
+    if not parts:
+        return virtual_folder
+    root, rel = parts
+    base = root.display.rstrip("/")
+    return f"{base}/{rel}" if rel and rel != "." else base
+
+
+def status() -> list[dict]:
+    """Folders with their track counts, for the settings page."""
+    from server import database
+
+    out = []
+    for r in roots():
+        if r.name:
+            n = database.query("SELECT COUNT(*) AS n FROM tracks WHERE path LIKE ? ESCAPE '\\'", (r.prefix.replace("_", "\\_").replace("%", "\\%") + "%",))[0][
+                "n"
+            ]
+        else:
+            n = database.query("SELECT COUNT(*) AS n FROM tracks WHERE path NOT LIKE '@%'")[0]["n"]
+        out.append({**r.to_json(), "tracks": n})
+    return out
+
+
+# ── editing (settings page) ───────────────────────────────
+
+
+class FolderError(ValueError):
+    pass
+
+
+def _save(libs: list[Root]) -> None:
+    renderers.save_settings(music_dirs=[{"name": r.name, "path": str(r.path)} for r in libs])
+
+
+def _name_for(path: Path, taken: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", path.name.lower()).strip("-") or "music"
+    name, n = base, 2
+    while name in taken:
+        name, n = f"{base}-{n}", n + 1
+    return name
+
+
+def add(path_text: str) -> Root:
+    path = Path(os.path.expanduser(path_text.strip())).resolve()
+    if not path_text.strip() or not path.is_dir():
+        raise FolderError(f"not a folder: {path_text}")
+    libs = roots()
+    for r in libs:
+        existing = r.path.resolve()
+        if path == existing:
+            raise FolderError("this folder is already in the library")
+        if path.is_relative_to(existing) or existing.is_relative_to(path):
+            raise FolderError(f"overlaps with {r.path}: choose folders that are not inside each other")
+    has_primary = any(not r.name for r in libs)
+    root = Root("" if not has_primary else _name_for(path, {r.name for r in libs}), path, str(path))
+    _save([*libs, root])
+    return root
+
+
+def remove(name: str) -> None:
+    """Stop scanning a folder. Its tracks leave the library at the next scan; tags, likes and plays are kept."""
+    libs = roots()
+    if not any(r.name == name for r in libs):
+        raise FolderError("unknown folder")
+    if len(libs) == 1:
+        raise FolderError("the library needs at least one folder")
+    _save([r for r in libs if r.name != name])
+
+
+def browse(path_text: str) -> dict:
+    """Sub-folders of a folder, for the folder picker (folders only, hidden and system folders left out)."""
+    path = Path(os.path.expanduser(path_text or "/")).resolve()
+    if not path.is_dir():
+        raise FolderError(f"not a folder: {path_text}")
+    try:
+        subs = sorted((p.name for p in path.iterdir() if p.is_dir() and not p.name.startswith((".", "@", "#"))), key=str.casefold)
+    except OSError as e:
+        raise FolderError(str(e)) from None
+    return {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "folders": subs[:500]}

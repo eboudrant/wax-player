@@ -8,6 +8,9 @@ GET  /api/albums            album list for the cover wall
 GET  /api/albums/<id>       album with its tracks
 GET  /api/status            library counts and scan progress
 GET  /api/search?q=...      tracks matching every word (title, artist, album), best first
+GET  /api/libraries         music folders with track counts
+POST /api/libraries/add     {"path": "/Volumes/other"}, then rescans; /remove {"name": ...} stops scanning a folder
+GET  /api/fs?path=...       sub-folders of a folder, for the folder picker
 GET  /api/tags              tags in use with album counts
 POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
 POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
@@ -37,7 +40,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, database, metadata, player, renderers, scanner, userdata
+from server import art, config, database, libraries, metadata, player, renderers, scanner, userdata
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -139,6 +142,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(player.get().state())
         if p == "/api/player/queue":
             return self.send_json(player.get().queue_view())
+        if p == "/api/libraries":
+            return self.send_json({"folders": libraries.status(), "scan": scanner.state()})
+        if p == "/api/fs":
+            path = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("path", [""])[0]
+            try:
+                return self.send_json(libraries.browse(path or str(libraries.roots()[0].path)))
+            except libraries.FolderError as e:
+                return self.send_json({"error": str(e)}, 400)
         if p == "/api/tags":
             return self.send_json(userdata.all_tags())
         if p == "/api/liked/tracks":
@@ -186,6 +197,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
+        if p in ("/api/libraries/add", "/api/libraries/remove"):
+            try:
+                if p.endswith("/add"):
+                    libraries.add(str(body.get("path", "")))
+                else:
+                    libraries.remove(str(body.get("name", "")))
+            except libraries.FolderError as e:
+                return self.send_json({"error": str(e)}, 400)
+            scanner.request_scan()
+            return self.send_json({"folders": libraries.status(), "scan": scanner.state()})
         if p == "/api/renderers/search":
             renderers.request_search()
             return self.send_json(renderers.status(), 202)
@@ -236,7 +257,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _media(self, p: str):
         m = re.fullmatch(r"/media/(\d+)(\.\w+)?", p)
         track = database.get_track(int(m.group(1))) if m else None
-        f = self._inside(config.MUSIC_DIR, track["path"]) if track else None
+        f = libraries.resolve(track["path"]) if track else None
         if not f:
             return self._404()
         size = f.stat().st_size

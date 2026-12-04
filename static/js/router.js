@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────
 //  VIEW ROUTER (hash based, same pattern as More'Wax)
 // ─────────────────────────────────────────────────────────────────
-const VIEWS = ['library', 'stats'];
+const VIEWS = ['library', 'stats', 'settings'];
 let currentView = 'library';
 
 function navigateTo(view) {
@@ -13,6 +13,7 @@ function navigateTo(view) {
     if (a.dataset.view) a.classList.toggle('active', a.dataset.view === view);
   });
   if (view === 'stats') renderStats();
+  if (view === 'settings') renderSettings();
 }
 
 function routeFromHash(hash = location.hash) {

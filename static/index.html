@@ -67,7 +67,7 @@
       <nav class="hidden md:flex items-center gap-6 font-body text-sm font-medium mr-4">
         <a href="#library" class="nav-link-top" data-view="library">Library</a>
         <a href="#stats" class="nav-link-top" data-view="stats">Stats</a>
-        <a href="#" class="nav-link-top" onclick="startScan();return false">Rescan</a>
+        <a href="#settings" class="nav-link-top" data-view="settings">Settings</a>
       </nav>
       <button id="renderer-btn" onclick="openRendererPicker()" class="flex items-center gap-1.5 text-sm text-on-surface-v hover:text-primary transition-colors max-w-[11rem]" title="Choose the device to play on">
         <i class="bi bi-speaker-fill"></i><span id="renderer-name" class="truncate font-label text-xs font-bold uppercase tracking-wider">Choose a device</span>
@@ -142,6 +142,41 @@
   </main>
 </div>
 
+<!-- ── VIEW: SETTINGS ──────────────────────────────────────── -->
+<div id="view-settings" class="view hidden">
+  <main class="px-6 pt-8 pb-32 max-w-3xl mx-auto w-full space-y-12">
+    <section>
+      <h2 class="font-headline font-bold text-3xl text-on-surface mb-2">Music folders</h2>
+      <p class="text-sm text-outline mb-6">wax-player scans these folders for FLAC, MP3, WAV and AIFF files. Removing a folder keeps your tags,
+        likes and plays: they come back if you add it again.</p>
+      <div id="settings-folders" class="space-y-2"></div>
+    </section>
+    <section>
+      <h3 class="font-headline font-bold text-2xl text-on-surface mb-3">Add a folder</h3>
+      <div class="flex gap-2">
+        <div class="relative group flex-1 min-w-0">
+          <span class="absolute left-0 bottom-0 w-full h-px bg-outline-v/40 group-focus-within:bg-primary transition-colors"></span>
+          <input id="folder-input" type="text" autocomplete="off" spellcheck="false" placeholder="/Volumes/music2"
+                 class="w-full bg-transparent border-none focus:ring-0 font-mono text-sm py-2 px-0 placeholder:text-outline text-on-surface"
+                 onkeydown="if(event.key==='Enter')addFolder()">
+        </div>
+        <button class="btn-ghost-new" onclick="browseFolders()"><i class="bi bi-folder2"></i> Browse</button>
+        <button class="btn-primary-new" onclick="addFolder()"><i class="bi bi-plus-lg"></i> Add</button>
+      </div>
+      <div id="folder-browser" class="hidden mt-3 bg-surface-low rounded-lg p-2"></div>
+      <p class="text-xs text-outline mt-3">In Docker, a folder must be mounted into the container first (a <code>volumes:</code> line in the
+        compose file); then add its path inside the container, e.g. <code>/music2</code>.</p>
+    </section>
+    <section>
+      <h3 class="font-headline font-bold text-2xl text-on-surface mb-3">Library</h3>
+      <div class="flex flex-wrap items-center gap-3">
+        <button class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
+        <span id="settings-scan" class="text-xs text-outline"></span>
+      </div>
+    </section>
+  </main>
+</div>
+
 <!-- ── BOTTOM NAV (mobile) ──────────────────────────────────── -->
 <nav id="bottom-nav" class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-6 pt-3 bg-surface/80 backdrop-blur-xl shadow-[0_-4px_20px_rgba(14,14,14,0.4)]">
   <a href="#library" data-view="library" class="bottom-nav-item active">
@@ -152,9 +187,9 @@
     <i class="bi bi-bar-chart-fill text-xl"></i>
     <span class="font-label text-[10px] uppercase tracking-[0.1em] font-bold">Stats</span>
   </a>
-  <a href="#" onclick="startScan();return false" class="bottom-nav-item">
-    <i class="bi bi-arrow-repeat text-xl"></i>
-    <span class="font-label text-[10px] uppercase tracking-[0.1em] font-bold">Rescan</span>
+  <a href="#settings" data-view="settings" class="bottom-nav-item">
+    <i class="bi bi-gear-fill text-xl"></i>
+    <span class="font-label text-[10px] uppercase tracking-[0.1em] font-bold">Settings</span>
   </a>
 </nav>
 
@@ -237,6 +272,7 @@
 <script src="/static/js/player.js"></script>
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>
+<script src="/static/js/settings.js"></script>
 <script src="/static/js/router.js"></script>
 <script src="/static/js/init.js"></script>
 </body>

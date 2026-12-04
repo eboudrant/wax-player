@@ -15,7 +15,7 @@ from server import config
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
     id           INTEGER PRIMARY KEY,
-    path         TEXT NOT NULL UNIQUE,      -- relative to MUSIC_DIR
+    path         TEXT NOT NULL UNIQUE,      -- virtual path: relative to its music folder, "@name/" prefix for extra folders
     folder       TEXT NOT NULL,             -- relative parent folder
     mtime        REAL NOT NULL,
     size         INTEGER NOT NULL,
@@ -105,8 +105,9 @@ ALBUM_LIST_COLUMNS = "id, title, artist, year, genre, track_count, duration, for
 
 def display_path(folder: str) -> str:
     """Album folder as the owner knows it, e.g. /volume1/music/Artist - Album."""
-    root = config.MUSIC_DIR_DISPLAY.rstrip("/")
-    return f"{root}/{folder}" if folder and folder != "." else root
+    from server import libraries
+
+    return libraries.display(folder)
 
 
 # The owner's data per album: tags (joined with the unit separator), liked, play count
