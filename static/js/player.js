@@ -121,6 +121,9 @@ function _showPosition(pos, dur) {
   seek.setAttribute('aria-valuemax', String(Math.round(dur)));
   seek.setAttribute('aria-valuenow', String(Math.round(pos)));
   seek.setAttribute('aria-valuetext', `${fmtDuration(pos)} of ${fmtDuration(dur)}`);
+  document.getElementById('np-wave-pos').textContent = dur ? fmtDuration(pos) : '';
+  document.getElementById('np-wave-dur').textContent = dur ? fmtDuration(dur) : '';
+  if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur);
 }
 
 function _seekCommand(position) {
@@ -192,7 +195,7 @@ function _applyState(s) {
   const visible = !!(s.renderer && (t || s.external || s.queue_length));
   bar.classList.toggle('hidden', !visible);
   document.body.classList.toggle('has-now-playing', visible);
-  if (typeof Visualizer !== 'undefined') Visualizer.update(visible ? s : null);
+  if (typeof Waveform !== 'undefined') Waveform.update(visible ? s : null);
   if (!visible) return;
 
   const art = document.getElementById('np-art');

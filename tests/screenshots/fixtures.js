@@ -131,21 +131,14 @@ const LIBRARIES = {
   scan: { running: false, phase: 'idle', total: 0, done: 0, started_at: NOW - 400, finished_at: NOW - 300, error: '', changes: { files: 14044, albums: 1162 } },
 };
 
-/** Visualizer data in the server's format (server/spectrum.py): invented, smooth bands, louder in the bass. */
-function spectrumBlob(duration) {
-  const fps = 10, bands = 32, frames = Math.round(duration * fps);
-  const buf = Buffer.alloc(14 + frames * bands);
-  buf.write('WXS1', 0, 'latin1');
-  buf.writeFloatLE(fps, 4);
-  buf.writeUInt16LE(bands, 8);
-  buf.writeUInt32LE(frames, 10);
-  for (let f = 0; f < frames; f++) {
-    for (let b = 0; b < bands; b++) {
-      const v = 210 * Math.exp(-b / 16) * (0.65 + 0.35 * Math.sin(f / 6 + b / 2.5));
-      buf[14 + f * bands + b] = Math.max(0, Math.min(255, Math.round(v)));
-    }
-  }
-  return buf;
+/** Waveform in the server's format (server/waveform.py): invented, a quiet intro, a louder middle, a fade out. */
+function waveformJson(duration) {
+  const points = Array.from({ length: 1000 }, (_, i) => {
+    const x = i / 1000;
+    const shape = x < 0.1 ? 0.45 + x * 3 : x > 0.85 ? 0.75 - (x - 0.85) * 4 : 0.75 + 0.2 * Math.sin(x * 9);
+    return Math.max(0, Math.min(255, Math.round(255 * shape * (0.82 + 0.18 * Math.sin(i * 1.7)))));
+  });
+  return { duration, points };
 }
 
 function coverSvg(hash) {
@@ -173,9 +166,7 @@ async function mockApi(page, opts = {}) {
     const p = url.pathname;
     const m = p.match(/^\/api\/albums\/(\d+)$/);
     if (p === '/api/albums') return json(route, albums);
-    if (/^\/api\/tracks\/\d+\/spectrum$/.test(p)) {
-      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: spectrumBlob(221) });
-    }
+    if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
     if (m) return json(route, albumDetail(Number(m[1])));
     if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false } });
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), track: null, renderer: null, queue_length: 0 } : player(opts.player));
