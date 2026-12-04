@@ -9,6 +9,12 @@ GET  /api/albums/<id>       album with its tracks
 GET  /api/status            library counts and scan progress
 POST /api/scan              start a rescan
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
+GET  /api/renderers         renderers found on the LAN, and the selected one
+POST /api/renderers/search  search again (SSDP + StreamMagic probe)
+POST /api/renderers/select  {"udn": ...}
+GET  /api/player            playback state for the UI
+POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
+POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v}
 """
 
 from __future__ import annotations
@@ -21,12 +27,14 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, database, scanner
+from server import art, config, database, player, renderers, scanner
+from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 # DLNA: streaming transfer, byte seek supported (OP=01), as served in the Phase 0 spike
 DLNA_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 CHUNK = 256 * 1024
+MAX_BODY_BYTES = 64 * 1024
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -62,6 +70,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+
+    def read_json(self) -> dict:
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            return {}
+        if n <= 0 or n > MAX_BODY_BYTES:
+            return {}
+        try:
+            data = json.loads(self.rfile.read(n))
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def _404(self):
         self.send_json({"error": "not found"}, 404)
@@ -102,6 +123,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             album = database.get_album(int(m.group(1)))
             return self.send_json(album) if album else self._404()
+        if p == "/api/renderers":
+            return self.send_json(renderers.status())
+        if p == "/api/player":
+            return self.send_json(player.get().state())
         if p == "/api/status":
             return self.send_json({**database.counts(), "scan": scanner.state(), "music_dir": str(config.MUSIC_DIR)})
         if p.startswith("/media/"):
@@ -110,10 +135,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.path_only()
+        body = self.read_json()
         if p == "/api/scan":
             scanner.request_scan()
             return self.send_json({"ok": True, "scan": scanner.state()}, 202)
+        if p == "/api/renderers/search":
+            renderers.request_search()
+            return self.send_json(renderers.status(), 202)
+        try:
+            if p == "/api/renderers/select":
+                return self.send_json(player.get().select(str(body.get("udn", ""))))
+            if p.startswith("/api/player/"):
+                return self.send_json(self._player_command(p[len("/api/player/") :], body))
+        except UpnpError as e:
+            return self.send_json({"error": str(e), **player.get().state()}, 409)
+        except (TypeError, ValueError) as e:
+            return self.send_json({"error": f"bad request: {e}"}, 400)
         return self._404()
+
+    @staticmethod
+    def _player_command(cmd: str, body: dict) -> dict:
+        pl = player.get()
+        if cmd == "play":
+            index = int(body.get("index", 0))
+            if "album_id" in body:
+                return pl.play_album(int(body["album_id"]), index)
+            return pl.play_tracks([int(t) for t in body.get("track_ids", [])], index)
+        simple = {"pause": pl.pause, "resume": pl.resume, "stop": pl.stop, "next": pl.next, "previous": pl.previous}
+        if cmd in simple:
+            return simple[cmd]()
+        if cmd == "seek":
+            return pl.seek(float(body.get("position", 0)))
+        if cmd == "volume":
+            return pl.set_volume(int(body.get("volume", 0)))
+        raise ValueError(f"unknown command {cmd}")
 
     # ── media ─────────────────────────────────────────────────
 

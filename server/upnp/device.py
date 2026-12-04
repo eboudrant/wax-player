@@ -1,0 +1,189 @@
+"""
+UPnP devices: description parsing and SOAP actions (urllib + ElementTree).
+Responses come from devices on the LAN; documents declaring a DTD or entities are refused before parsing.
+"""
+
+from __future__ import annotations
+
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET  # nosec B405 - DTD/entity documents are refused in parse_xml()
+from dataclasses import dataclass, field
+from xml.sax.saxutils import escape
+
+AVT = "urn:schemas-upnp-org:service:AVTransport:1"
+RC = "urn:schemas-upnp-org:service:RenderingControl:1"
+CM = "urn:schemas-upnp-org:service:ConnectionManager:1"
+MEDIA_RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
+TIMEOUT = 5
+
+
+class UpnpError(Exception):
+    def __init__(self, message: str, code: str = ""):
+        super().__init__(message)
+        self.code = code
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def parse_xml(data: bytes) -> ET.Element:
+    head = data[:2048].lower()
+    if b"<!doctype" in head or b"<!entity" in head:
+        raise UpnpError("refusing XML with a DTD")
+    return ET.fromstring(data)  # nosec B314 - no DTD or entities (checked above)
+
+
+def http_get(url: str, timeout: float = TIMEOUT) -> bytes:
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise UpnpError(f"unsupported URL: {url}")
+    with urllib.request.urlopen(url, timeout=timeout) as r:  # nosec B310 - scheme checked above
+        return r.read()
+
+
+@dataclass
+class Service:
+    service_type: str
+    control_url: str
+    event_url: str
+    scpd_url: str = ""
+
+
+@dataclass
+class Device:
+    location: str
+    udn: str
+    name: str
+    manufacturer: str
+    model: str
+    device_type: str
+    services: dict[str, Service] = field(default_factory=dict)
+
+    @property
+    def host(self) -> str:
+        return urllib.parse.urlparse(self.location).hostname or ""
+
+    def has(self, service_type: str) -> bool:
+        return service_type in self.services
+
+    def to_json(self) -> dict:
+        return {"udn": self.udn, "name": self.name, "manufacturer": self.manufacturer, "model": self.model, "host": self.host}
+
+    # ── SOAP ──────────────────────────────────────────────
+
+    def call(self, service_type: str, action: str, **args) -> dict[str, str]:
+        svc = self.services.get(service_type)
+        if not svc:
+            raise UpnpError(f"{self.name} has no {service_type.split(':')[-2]} service")
+        body = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            f'<s:Body><u:{action} xmlns:u="{service_type}">'
+            + "".join(f"<{k}>{escape(str(v))}</{k}>" for k, v in args.items())
+            + f"</u:{action}></s:Body></s:Envelope>"
+        ).encode()
+        if urllib.parse.urlparse(svc.control_url).scheme != "http":
+            raise UpnpError(f"unsupported control URL: {svc.control_url}")
+        req = urllib.request.Request(
+            svc.control_url,
+            data=body,
+            method="POST",
+            headers={"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": f'"{service_type}#{action}"'},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # nosec B310 - http scheme checked above
+                data = r.read()
+        except urllib.error.HTTPError as e:
+            raise _soap_fault(action, e.read()) from None
+        except OSError as e:
+            raise UpnpError(f"{self.name} unreachable: {e}") from None
+        out: dict[str, str] = {}
+        for el in parse_xml(data).iter():
+            if _local(el.tag) == f"{action}Response":
+                for child in el:
+                    out[_local(child.tag)] = child.text or ""
+        return out
+
+
+def _soap_fault(action: str, data: bytes) -> UpnpError:
+    code = desc = ""
+    try:
+        for el in parse_xml(data).iter():
+            if _local(el.tag) == "errorCode":
+                code = el.text or ""
+            elif _local(el.tag) == "errorDescription":
+                desc = el.text or ""
+    except (ET.ParseError, UpnpError):
+        pass
+    return UpnpError(f"{action} failed: {desc or 'UPnP error'} {code}".strip(), code)
+
+
+def load(location: str) -> Device:
+    """Fetch and parse a device description. Raises UpnpError or OSError."""
+    root = parse_xml(http_get(location))
+    base = location
+    for el in root:
+        if _local(el.tag) == "URLBase" and el.text:
+            base = el.text.strip()
+    dev_el = next((el for el in root.iter() if _local(el.tag) == "device"), None)
+    if dev_el is None:
+        raise UpnpError("no device in description")
+
+    def text(el, name):
+        child = next((c for c in el if _local(c.tag) == name), None)
+        return (child.text or "").strip() if child is not None else ""
+
+    services: dict[str, Service] = {}
+    for svc in root.iter():
+        if _local(svc.tag) != "service":
+            continue
+        st = text(svc, "serviceType")
+        services.setdefault(
+            st,
+            Service(
+                st,
+                urllib.parse.urljoin(base, text(svc, "controlURL")),
+                urllib.parse.urljoin(base, text(svc, "eventSubURL")),
+                urllib.parse.urljoin(base, text(svc, "SCPDURL")),
+            ),
+        )
+    return Device(
+        location=location,
+        udn=text(dev_el, "UDN"),
+        name=text(dev_el, "friendlyName"),
+        manufacturer=text(dev_el, "manufacturer"),
+        model=text(dev_el, "modelName"),
+        device_type=text(dev_el, "deviceType"),
+        services=services,
+    )
+
+
+def action_names(dev: Device, service_type: str) -> set[str]:
+    """Action names from a service description (SCPD); empty if it cannot be read."""
+    svc = dev.services.get(service_type)
+    if not svc or not svc.scpd_url:
+        return set()
+    try:
+        root = parse_xml(http_get(svc.scpd_url))
+    except (UpnpError, OSError):
+        return set()
+    return {(el.text or "").strip() for el in root.iter() if _local(el.tag) == "name" and el.text}
+
+
+def hms(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+
+
+def seconds(value: str) -> float:
+    """'0:04:24' or '0:04:24.500' -> seconds; anything else -> 0."""
+    try:
+        parts = [float(p) for p in (value or "").split(":")]
+    except ValueError:
+        return 0.0
+    total = 0.0
+    for p in parts:
+        total = total * 60 + p
+    return total

@@ -66,4 +66,5 @@ async function startScan() {
   }
   routeFromHash();  // after the list is loaded, so an #album/<id> link can page through it
   pollStatus();
+  pollPlayer();
 })();

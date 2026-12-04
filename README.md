@@ -42,6 +42,17 @@ Web UI at `http://<nas-ip>:8780`. Edit the music volume in `docker-compose.synol
 | `HTTP_PORT` | `8780` | Web UI, API and media port |
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
 | `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
+| `RENDERER_FILTER` | `cambridge` | Devices listed in the picker (match on manufacturer, model or name; empty = every UPnP renderer) |
+| `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
+| `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
+
+## Playing music
+
+Pick a device with the speaker button in the header: wax-player lists the Cambridge devices it finds on the network
+(SSDP search, SSDP announcements, and a StreamMagic probe of the local /24, so devices that ignore searches, like the
+Evo 150 SE, still show up). Then press **Play** on an album, or click a track to play from there. The queue lives in
+wax-player, so playback continues with your phone asleep; the next track is queued on the device for gapless playback.
+The server must reach the device and the device must reach the server on port 8780 (host networking in Docker).
 
 ## Phase 0 tools: probe a renderer
 

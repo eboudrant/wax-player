@@ -123,12 +123,14 @@ as a fallback for renderers without SetNext.
 - [x] API: albums, album detail, status, rescan; UI: cover grid / wall, album detail with tracklist
 - [ ] Search (FTS5), artists, Home view (recently added)
 
-### Phase 2: Player engine
-- Renderer registry (Evo first; other DLNA renderers, such as an AV receiver, should also appear)
-- Server-owned queue so playback continues with the phone asleep
-- Gapless strategy from Phase 0
-- State from events plus `GetPositionInfo` polling, pushed to the UI over SSE
-- Volume via RenderingControl
+### Phase 2: Player engine  <- first version done
+- [x] Renderer registry, standard library: SSDP M-SEARCH, SSDP NOTIFY listener (the Evo only announces itself),
+  StreamMagic probe of the /24 (`/smoip/system/info`); filtered to Cambridge devices (`RENDERER_FILTER`); choice saved
+- [x] Server-owned queue so playback continues with the phone asleep
+- [x] Gapless: SetNextAVTransportURI as each track starts; server advance on STOPPED as the fallback
+- [x] State from `GetTransportInfo`/`GetPositionInfo` polling (1 s); the UI polls `/api/player` (no SSE, like More'Wax)
+- [x] Volume via RenderingControl (slider on desktop; the knob keeps working)
+- [ ] GENA events instead of polling; queue view and "play next"; detect a renderer that went away
 
 ### Phase 3: UI (More'Wax look)
 - Home (recently added/played), Library (cover wall), Album (tracklist), Artist, Search

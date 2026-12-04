@@ -58,7 +58,9 @@ Test music is on the NAS share mounted at `/Volumes/music` (e.g. `Bandcamp/`, `C
 A good gapless test album: `/Volumes/music/Cd collection/Ken Ishii - Mix-Up, Volume 3` (continuous mix, WAV + cue).
 
 ## Immediate next step
-Phase 1 continues: search (FTS5), artist view, Home view; then Phase 2 (stdlib UPnP player engine).
+Phase 2 player engine works (renderer picker, play from the web UI, gapless); see PLAN for what is left.
+Phase 1 leftovers: search (FTS5), artist view, Home view. Code map: `server/renderers.py` (discovery),
+`server/player.py` (queue, gapless, polling), `server/upnp/` (SSDP, SOAP, DIDL), `static/js/player.js` (picker, bar).
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).
 

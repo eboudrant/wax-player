@@ -68,7 +68,10 @@
         <a href="#library" class="nav-link-top" data-view="library">Library</a>
         <a href="#" class="nav-link-top" onclick="startScan();return false">Rescan</a>
       </nav>
-      <span id="nav-badge" class="text-xs px-2 py-0.5 rounded-full bg-surface-high text-outline font-label">Loading…</span>
+      <button id="renderer-btn" onclick="openRendererPicker()" class="flex items-center gap-1.5 text-sm text-on-surface-v hover:text-primary transition-colors max-w-[11rem]" title="Choose the device to play on">
+        <i class="bi bi-speaker-fill"></i><span id="renderer-name" class="truncate font-label text-xs font-bold uppercase tracking-wider">Choose a device</span>
+      </button>
+      <span id="nav-badge" class="hidden sm:inline text-xs px-2 py-0.5 rounded-full bg-surface-high text-outline font-label">Loading…</span>
     </div>
   </div>
   <div id="scan-progress" class="hidden"><div class="scan-bar" style="width:0%"></div></div>
@@ -141,6 +144,46 @@
   </div>
 </div>
 
+<!-- ── RENDERER PICKER MODAL ────────────────────────────────── -->
+<div class="app-modal" id="renderer-modal">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div class="p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-headline font-bold text-2xl text-on-surface">Play on</h3>
+          <button data-dismiss="modal" class="detail-overlay-btn" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        </div>
+        <div id="renderer-list" class="space-y-1"></div>
+        <div class="flex justify-center pt-2">
+          <button id="renderer-search" class="btn-ghost-new" onclick="searchRenderers()"><i class="bi bi-arrow-repeat"></i> Search again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── NOW PLAYING BAR ─────────────────────────────────────── -->
+<div id="now-playing" class="hidden fixed left-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-t border-outline-v/20">
+  <div class="np-progress-track" onclick="seekTo(event)" title="Seek"><div id="np-progress" class="np-progress"></div></div>
+  <div class="max-w-7xl mx-auto flex items-center gap-3 px-4 py-2">
+    <div id="np-art" class="w-12 h-12 rounded bg-surface-low overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"></div>
+    <div class="flex-1 min-w-0">
+      <p id="np-title" class="text-sm text-on-surface truncate font-medium"></p>
+      <p id="np-artist" class="text-xs text-on-surface-v truncate"></p>
+      <p id="np-time" class="font-label text-[10px] text-outline tabular-nums"></p>
+    </div>
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="np-prev" class="np-btn" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
+      <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
+      <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
+    </div>
+    <div id="np-volume-wrap" class="hidden md:flex items-center gap-2 shrink-0 w-32">
+      <i class="bi bi-volume-down text-outline"></i>
+      <input id="np-volume" type="range" min="0" max="100" class="np-volume w-full" oninput="setVolume(this.value)">
+    </div>
+  </div>
+</div>
+
 <div id="toast-container"></div>
 
 <script src="/static/js/helpers.js"></script>
@@ -148,6 +191,7 @@
 <script src="/static/js/modal.js"></script>
 <script src="/static/js/library.js"></script>
 <script src="/static/js/album.js"></script>
+<script src="/static/js/player.js"></script>
 <script src="/static/js/router.js"></script>
 <script src="/static/js/init.js"></script>
 </body>
