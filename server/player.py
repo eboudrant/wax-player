@@ -3,15 +3,18 @@ wax-player: player engine
 The queue lives on the server, so playback continues with the phone asleep. Gapless (docs/PLAN.md, Phase 0):
 each time the renderer starts a track from our queue, the following one is queued with SetNextAVTransportURI and the
 renderer chains on its own. Renderers without SetNext, or that stop anyway, are advanced by the server on STOPPED.
-A poll thread (GetTransportInfo + GetPositionInfo, every second) follows the renderer; media URLs carry the queue
-position (?q=<n>) so the current track maps back to the queue even when a track appears twice.
+A poll thread (GetTransportInfo + GetPositionInfo, every second) follows the renderer. Queue entries have stable ids
+and media URLs carry them (?e=<entry>), so the current track maps back to the queue even when a track appears twice
+and after the queue is edited. Editing what comes next re-sends SetNextAVTransportURI, so gapless follows the new order.
 """
 
 from __future__ import annotations
 
+import itertools
 import re
 import threading
 import urllib.parse
+from dataclasses import dataclass
 
 from server import config, database, renderers
 from server.upnp import ssdp
@@ -20,13 +23,25 @@ from server.upnp.didl import didl
 
 MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 POLL_SECONDS = 1.0
+_entry_ids = itertools.count(1)
+
+
+@dataclass
+class Entry:
+    entry: int  # stable id, carried in the media URL
+    track: int  # library track id
+
+
+def _entries(track_ids: list[int]) -> list[Entry]:
+    return [Entry(next(_entry_ids), int(t)) for t in track_ids]
 
 
 class Player:
     def __init__(self):
         self.lock = threading.RLock()
         self.device: Device | None = None
-        self.queue: list[int] = []  # track ids
+        self.queue: list[Entry] = []
+        self.version = 0  # bumped on every queue change, so the UI knows when to reload the list
         self.index = -1
         self.transport = "NO_MEDIA_PRESENT"
         self.position = 0.0
@@ -35,7 +50,7 @@ class Player:
         self.error = ""
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.user_stopped = True
-        self.next_queued = -1  # queue position already sent with SetNextAVTransportURI
+        self.next_queued: int | None = None  # entry id already sent with SetNextAVTransportURI
         self.was_playing = False
         self._wake = threading.Event()
         threading.Thread(target=self._loop, name="player", daemon=True).start()
@@ -49,9 +64,10 @@ class Player:
         with self.lock:
             if self.device and self.device.udn != udn:
                 self.queue, self.index = [], -1
+                self.version += 1
             self.device = dev
             self.error = ""
-            self.next_queued = -1
+            self.next_queued = None
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
         self._wake.set()
         return self.state()
@@ -75,23 +91,25 @@ class Player:
 
     def _item(self, pos: int) -> tuple[str, str]:
         """(url, DIDL-Lite) for queue position pos."""
-        t = database.get_track(self.queue[pos])
+        e = self.queue[pos]
+        t = database.get_track(e.track)
         if not t:
             raise UpnpError("track no longer in the library")
         album = database.get_album(t["album_id"]) or {}
         ext = "." + t["path"].rsplit(".", 1)[-1].lower()
         base = self._base_url()
-        url = f"{base}/media/{t['id']}{ext}?q={pos}"
+        url = f"{base}/media/{t['id']}{ext}?e={e.entry}"
         art = f"{base}/art/{album['art_hash']}-800.jpg" if album.get("art_hash") else ""
         meta = didl(url, MIME.get(ext, "audio/*"), t["title"], t["artist"], album.get("title", t["album"]), art, t["duration"], item_id=str(t["id"]))
         return url, meta
 
-    @staticmethod
-    def _queue_pos(uri: str) -> int | None:
-        m = re.search(r"/media/\d+\.\w+\?q=(\d+)", uri or "")
+    def _queue_pos(self, uri: str) -> int | None:
+        """Queue position of the entry a media URL points to, or None if it is not (or no longer) in the queue."""
+        m = re.search(r"/media/\d+\.\w+\?e=(\d+)", uri or "")
         if not m:
             return None
-        return int(m.group(1))
+        entry = int(m.group(1))
+        return next((i for i, e in enumerate(self.queue) if e.entry == entry), None)
 
     # ── commands ──────────────────────────────────────────
 
@@ -99,7 +117,8 @@ class Player:
         if not track_ids:
             raise UpnpError("nothing to play")
         with self.lock:
-            self.queue = list(track_ids)
+            self.queue = _entries(track_ids)
+            self.version += 1
             return self._play_at(max(0, min(start, len(self.queue) - 1)))
 
     def play_album(self, album_id: int, start: int = 0) -> dict:
@@ -113,26 +132,106 @@ class Player:
         url, meta = self._item(pos)
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
-        self.index, self.position, self.next_queued = pos, 0.0, -1
+        self.index, self.position, self.next_queued = pos, 0.0, None
         self.user_stopped, self.external, self.error = False, False, ""
         self._wake.set()
         return self.state()
 
     def _queue_next(self):
-        """Send the following track with SetNextAVTransportURI (once per position)."""
+        """Send the following entry with SetNextAVTransportURI, again whenever the queue edit changed it."""
         dev = self.device
         nxt = self.index + 1
-        if not dev or nxt >= len(self.queue) or self.next_queued == nxt or not dev.has(AVT):
+        if not dev or not dev.has(AVT) or "SetNextAVTransportURI" not in _actions(dev):
             return
-        if "SetNextAVTransportURI" not in _actions(dev):
+        wanted = self.queue[nxt].entry if nxt < len(self.queue) else None
+        if wanted == self.next_queued:
+            return
+        current = self.queue[self.index].entry if 0 <= self.index < len(self.queue) else None
+        if wanted is None and self.next_queued in (None, current):
+            self.next_queued = None  # natural end of the queue: nothing was queued beyond it, nothing to clear
             return
         try:
-            url, meta = self._item(nxt)
-            dev.call(AVT, "SetNextAVTransportURI", InstanceID=0, NextURI=url, NextURIMetaData=meta)
-            self.next_queued = nxt
+            if wanted is None:  # the next entry was removed: clear it on the renderer
+                dev.call(AVT, "SetNextAVTransportURI", InstanceID=0, NextURI="", NextURIMetaData="")
+            else:
+                url, meta = self._item(nxt)
+                dev.call(AVT, "SetNextAVTransportURI", InstanceID=0, NextURI=url, NextURIMetaData=meta)
         except UpnpError as e:
-            self.error = str(e)
-            self.next_queued = nxt  # do not retry every second; the STOPPED fallback still advances
+            if wanted is not None:
+                self.error = str(e)  # some renderers refuse an empty NextURI: harmless, the queue ends there anyway
+        self.next_queued = wanted  # once per change; the STOPPED fallback still advances if the renderer refused
+
+    # ── queue editing ─────────────────────────────────────
+
+    def _edited(self) -> dict:
+        self.version += 1
+        if self.transport in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING") and not self.external:
+            try:
+                self._queue_next()
+            except UpnpError as e:
+                self.error = str(e)
+        return self.state()
+
+    def add(self, track_ids: list[int], where: str = "end") -> dict:
+        """Add tracks after the current one ("next") or at the end ("end")."""
+        if not track_ids:
+            raise UpnpError("nothing to add")
+        with self.lock:
+            items = _entries(track_ids)
+            at = self.index + 1 if where == "next" and self.index >= 0 else len(self.queue)
+            self.queue[at:at] = items
+            return self._edited()
+
+    def add_album(self, album_id: int, where: str = "end") -> dict:
+        album = database.get_album(album_id)
+        if not album:
+            raise UpnpError("album not found")
+        return self.add([t["id"] for t in album["tracks"]], where)
+
+    def remove(self, pos: int) -> dict:
+        with self.lock:
+            if not 0 <= pos < len(self.queue):
+                raise UpnpError("no such queue entry")
+            if pos == self.index:
+                raise UpnpError("this track is playing; skip it instead")
+            del self.queue[pos]
+            if pos < self.index:
+                self.index -= 1
+            return self._edited()
+
+    def move(self, pos: int, to: int) -> dict:
+        with self.lock:
+            n = len(self.queue)
+            if not (0 <= pos < n and 0 <= to < n):
+                raise UpnpError("no such queue entry")
+            current = self.queue[self.index].entry if 0 <= self.index < n else None
+            self.queue.insert(to, self.queue.pop(pos))
+            if current is not None:
+                self.index = next(i for i, e in enumerate(self.queue) if e.entry == current)
+            return self._edited()
+
+    def jump(self, pos: int) -> dict:
+        with self.lock:
+            if not 0 <= pos < len(self.queue):
+                raise UpnpError("no such queue entry")
+            return self._play_at(pos)
+
+    def clear_upcoming(self) -> dict:
+        with self.lock:
+            del self.queue[self.index + 1 :]
+            return self._edited()
+
+    def queue_view(self) -> dict:
+        with self.lock:
+            entries = list(self.queue)
+            index, version = self.index, self.version
+        tracks = database.get_tracks([e.track for e in entries])
+        items = []
+        for pos, e in enumerate(entries):
+            t = tracks.get(e.track)
+            if t:
+                items.append({"pos": pos, "entry": e.entry, **t, "current": pos == index})
+        return {"index": index, "version": version, "items": items}
 
     def pause(self) -> dict:
         self._dev().call(AVT, "Pause", InstanceID=0)
@@ -140,8 +239,8 @@ class Player:
 
     def resume(self) -> dict:
         with self.lock:
-            if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") and 0 <= self.index < len(self.queue):
-                return self._play_at(self.index)
+            if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") and self.queue:
+                return self._play_at(min(max(self.index, 0), len(self.queue) - 1))
         self._dev().call(AVT, "Play", InstanceID=0, Speed="1")
         self.user_stopped = False
         return self._refresh()
@@ -202,12 +301,12 @@ class Player:
             if self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
                 self.external = not ours and bool(pos.get("TrackURI"))
             if ours and qpos != self.index:
-                # the renderer moved on by itself (gapless SetNext)
-                self.index, self.next_queued = qpos, max(self.next_queued, qpos)
+                self.index = qpos  # the renderer moved on by itself (gapless SetNext)
+                self.version += 1
             if ours:
                 self.duration = seconds(pos.get("TrackDuration", ""))
                 if self.duration <= 0 and 0 <= self.index < len(self.queue):
-                    t = database.get_track(self.queue[self.index])
+                    t = database.get_track(self.queue[self.index].track)
                     self.duration = t["duration"] if t else 0  # the Evo reports 0:00:00 for WAV
             playing = self.transport == "PLAYING" and ours
             if playing:
@@ -252,7 +351,7 @@ class Player:
         with self.lock:
             track = None
             if 0 <= self.index < len(self.queue) and not self.external:
-                t = database.get_track(self.queue[self.index])
+                t = database.get_track(self.queue[self.index].track)
                 if t:
                     album = database.get_album(t["album_id"]) or {}
                     track = {
@@ -274,6 +373,7 @@ class Player:
                 "position": self.position,
                 "index": self.index,
                 "queue_length": len(self.queue),
+                "queue_version": self.version,
                 "has_next": self.index + 1 < len(self.queue),
                 "has_previous": self.index > 0,
                 "volume": self.volume,

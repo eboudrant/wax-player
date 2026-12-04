@@ -27,7 +27,13 @@ function _tracklistHtml(album) {
           <p class="text-sm text-on-surface truncate">${esc(t.title)}</p>
           ${various && t.artist ? `<p class="text-xs text-on-surface-v truncate">${esc(t.artist)}</p>` : ''}
         </div>
-        <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>
+        <span class="flex items-center gap-2">
+          <span class="track-actions" onclick="event.stopPropagation()">
+            <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
+            <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
+          </span>
+          <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>
+        </span>
       </div>`;
   }).join('');
 }
@@ -55,8 +61,10 @@ function _renderAlbumBody(album) {
           <h3 class="font-headline font-bold text-2xl sm:text-3xl text-on-surface tracking-tight leading-tight line-clamp-2 break-words">${esc(album.title)}</h3>
           <p class="font-headline italic text-lg text-on-surface-v mt-1 truncate">${esc(album.artist)}</p>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2">
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
+          <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'next')" title="Play after the current track"><i class="bi bi-arrow-return-right"></i> Play next</button>
+          <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue"><i class="bi bi-plus-lg"></i> Add to queue</button>
           <span class="text-xs text-outline truncate">${playerState?.renderer ? `on ${esc(playerState.renderer.name)}` : 'choose a device first'}</span>
         </div>
         <div class="flex flex-wrap gap-1.5">

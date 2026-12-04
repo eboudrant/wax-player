@@ -134,7 +134,7 @@ function _applyState(s) {
   _rendererLabel();
   const bar = document.getElementById('now-playing');
   const t = s.track;
-  const visible = !!(s.renderer && (t || s.external));
+  const visible = !!(s.renderer && (t || s.external || s.queue_length));
   bar.classList.toggle('hidden', !visible);
   document.body.classList.toggle('has-now-playing', visible);
   if (!visible) return;
@@ -145,8 +145,9 @@ function _applyState(s) {
     art.dataset.src = src;
     art.innerHTML = src ? `<img src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
   }
-  document.getElementById('np-title').textContent = t ? t.title : 'Playing from another source';
-  document.getElementById('np-artist').textContent = t ? `${t.artist} · ${t.album}` : s.renderer.name;
+  const idleQueue = !t && !s.external;
+  document.getElementById('np-title').textContent = t ? t.title : (idleQueue ? `${s.queue_length} tracks queued` : 'Playing from another source');
+  document.getElementById('np-artist').textContent = t ? `${t.artist} · ${t.album}` : (idleQueue ? 'Press play to start' : s.renderer.name);
   document.getElementById('np-art').onclick = t ? () => showAlbum(t.album_id) : null;
 
   const dur = t?.duration || 0;
@@ -162,6 +163,8 @@ function _applyState(s) {
   if (s.volume !== null && document.activeElement !== vol) vol.value = s.volume;
 
   _markCurrentTrack();
+  // keep an open Up next panel in sync (track changes, edits from another phone)
+  if (AppModal.getInstance('queue-modal') && s.queue_version !== _queueVersion) _loadQueue();
 }
 
 /** Highlight the playing track in an open album page. */
@@ -182,4 +185,98 @@ async function pollPlayer() {
 function _schedulePoll(ms) {
   clearTimeout(_playerPoll);
   _playerPoll = setTimeout(pollPlayer, ms);
+}
+
+// ── queue ────────────────────────────────────────────────
+
+let _queueVersion = -1;
+
+async function _queueCommand(op, body = {}) {
+  const r = await fetch(`/api/player/queue/${op}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const s = await r.json();
+  if (!r.ok) {
+    toast(s.error || 'The queue could not be changed', 'error');
+    return null;
+  }
+  _applyState(s);
+  return s;
+}
+
+async function _queueAdd(body, where) {
+  const s = await _queueCommand('add', { ...body, where });
+  if (!s) return;
+  const idle = !s.playing && !s.external;
+  if (where === 'next') toast(idle ? 'Added to the queue: press play' : 'Plays next', 'success');
+  else toast(idle ? 'Added to the queue: press play' : 'Added to the queue', 'success');
+  if (AppModal.getInstance('queue-modal')) _loadQueue(true);
+}
+
+function queueAlbum(albumId, where) { _queueAdd({ album_id: albumId }, where); }
+function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where); }
+
+function _queueRowHtml(it, total) {
+  const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
+  const cls = it.current ? 'current' : (it.played ? 'played' : '');
+  const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos - 1})" ${it.pos === 0 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos + 1})" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueRemove(${it.pos})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
+  return `
+    <div class="queue-row ${cls}" onclick="queueJump(${it.pos})" title="Play this track">
+      ${art}
+      <div class="min-w-0">
+        <p class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
+        <p class="text-xs text-on-surface-v truncate">${esc(it.artist)} · ${esc(it.album)} · ${fmtDuration(it.duration)}</p>
+      </div>
+      <div class="flex items-center">${buttons}</div>
+    </div>`;
+}
+
+async function _loadQueue(force = false) {
+  const q = await apiGet('/api/player/queue');
+  if (!force && q.version === _queueVersion) return;
+  _queueVersion = q.version;
+  const list = document.getElementById('queue-list');
+  if (!q.items.length) {
+    list.innerHTML = '<div class="text-center py-10 text-outline"><i class="bi bi-music-note-list text-4xl text-outline-v block mb-3"></i>The queue is empty. Use “Play next” or “Add to queue” on an album or a track.</div>';
+    document.getElementById('queue-clear').disabled = true;
+    return;
+  }
+  const items = q.items.map(it => ({ ...it, played: q.index >= 0 && it.pos < q.index }));
+  const upcoming = items.filter(it => it.pos > q.index).length;
+  document.getElementById('queue-clear').disabled = upcoming === 0;
+  let html = '';
+  items.forEach(it => {
+    if (it.pos === q.index) html += '<div class="queue-section">Now playing</div>';
+    if (it.pos === q.index + 1) html += `<div class="queue-section">Up next · ${upcoming}</div>`;
+    if (q.index < 0 && it.pos === 0) html += `<div class="queue-section">Queued · ${items.length}</div>`;
+    html += _queueRowHtml(it, items.length);
+  });
+  list.innerHTML = html;
+  list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+}
+
+function openQueue() {
+  AppModal.show('queue-modal');
+  _loadQueue(true);
+}
+
+async function queueJump(pos) {
+  if (await _queueCommand('jump', { pos })) _loadQueue(true);
+}
+async function queueMove(pos, to) {
+  if (await _queueCommand('move', { pos, to })) _loadQueue(true);
+}
+async function queueRemove(pos) {
+  if (await _queueCommand('remove', { pos })) _loadQueue(true);
+}
+async function clearUpcoming() {
+  if (await _queueCommand('clear')) {
+    toast('Cleared what comes next');
+    _loadQueue(true);
+  }
 }
