@@ -168,6 +168,17 @@ test.describe('Pages', () => {
     await expect(page).toHaveScreenshot('stats.png');
   });
 
+  test('library stats', async ({ page }) => {
+    await mockApi(page);
+    await page.addInitScript(() => localStorage.setItem('wp.statsTab', 'library'));
+    await page.goto('/#stats');
+    await expect(page.locator('#stats-body')).toContainText('Audio quality');
+    await expect(page.locator('#stats-body')).toContainText('413 GB');
+    await expect(page.locator('#stats-periods')).toBeHidden();  // the listening period does not apply here
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('stats-library.png');
+  });
+
   test('settings', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings');

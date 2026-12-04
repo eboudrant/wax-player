@@ -130,9 +130,12 @@
 <!-- ── VIEW: STATS ─────────────────────────────────────────── -->
 <div id="view-stats" class="view hidden">
   <main class="px-6 pt-8 pb-32 max-w-7xl mx-auto w-full">
-    <div class="flex flex-wrap items-baseline gap-4 mb-10">
-      <h2 class="font-headline font-bold text-3xl text-on-surface">Listening</h2>
-      <div class="flex gap-2">
+    <div class="flex flex-wrap items-baseline gap-x-6 gap-y-4 mb-10">
+      <div class="flex gap-6" role="tablist">
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="listening" role="tab" onclick="setStatsTab('listening')">Listening</button>
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="library" role="tab" onclick="setStatsTab('library')">Library</button>
+      </div>
+      <div id="stats-periods" class="flex gap-2">
         <button class="filter-chip stats-period" data-days="0" onclick="setStatsPeriod(0)">All time</button>
         <button class="filter-chip stats-period" data-days="30" onclick="setStatsPeriod(30)">Last 30 days</button>
         <button class="filter-chip stats-period" data-days="7" onclick="setStatsPeriod(7)">Last 7 days</button>

@@ -383,6 +383,11 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 .np-seek.no-track { cursor: default; }
 .np-seek.no-length { visibility: hidden; }  /* keeps its place in the one-row bar */
 .np-seek.no-track .np-thumb { display: none; }
+.stats-tab { color: #9a8f83; transition: color 0.15s; }
+.stats-tab:hover { color: #e5e2e1; }
+.stats-tab.active { color: #e5e2e1; }
+.lib-bar { height: 6px; border-radius: 3px; background: rgba(78, 69, 60, 0.45); overflow: hidden; }
+.lib-bar > span { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e1c198, #fddcb1); }
 .np-btn {
   width: 40px;
   height: 40px;

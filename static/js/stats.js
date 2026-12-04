@@ -3,6 +3,13 @@
 // ─────────────────────────────────────────────────────────────────
 
 let statsDays = Number(localStorage.getItem('wp.statsDays') || 0);  // 0 = all time
+let statsTab = localStorage.getItem('wp.statsTab') === 'library' ? 'library' : 'listening';
+
+function setStatsTab(tab) {
+  statsTab = tab;
+  localStorage.setItem('wp.statsTab', tab);
+  renderStats();
+}
 
 function setStatsPeriod(days) {
   statsDays = days;
@@ -45,6 +52,12 @@ function _cover(hash) {
 }
 
 async function renderStats() {
+  document.querySelectorAll('.stats-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === statsTab);
+    b.setAttribute('aria-selected', String(b.dataset.tab === statsTab));
+  });
+  document.getElementById('stats-periods').classList.toggle('hidden', statsTab !== 'listening');
+  if (statsTab === 'library') return renderLibraryStats();
   const box = document.getElementById('stats-body');
   document.querySelectorAll('.stats-period').forEach(b => b.classList.toggle('active', Number(b.dataset.days) === statsDays));
   let s;
@@ -73,5 +86,90 @@ async function renderStats() {
       ${section('Top artists', s.top_artists.map((ar, i) => _statRow(i + 1, '<div class="w-10 h-10 rounded-full bg-surface-high flex items-center justify-center"><i class="bi bi-person text-outline"></i></div>',
         ar.artist, `${ar.tracks} tracks`, `${ar.plays}×`, '')).join(''))}
       ${section('Recently played', s.recent.map(r => _statRow(0, _cover(r.art_hash), r.title, `${esc(r.artist)} · ${esc(r.album)}`, _ago(r.played_at), r.album_id ? `showAlbum(${r.album_id})` : '')).join(''))}
+    </div>`;
+}
+
+// ── library: what the collection holds ───────────────────
+
+/** 453216735016 -> "453 GB" (decimal units, as disks are sold) */
+function fmtSize(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = bytes || 0;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+/** 4399391 s -> "51 days" */
+function _playTime(seconds) {
+  const h = seconds / 3600;
+  return h >= 48 ? `${Math.round(h / 24)} days` : _hours(seconds);
+}
+
+function _barRow(label, value, max, right) {
+  const pct = max ? Math.max(1, Math.round((value / max) * 100)) : 0;
+  return `<div class="py-1.5">
+    <div class="flex items-baseline justify-between gap-3 text-sm"><span class="text-on-surface truncate">${esc(label)}</span>
+      <span class="font-label text-xs text-outline tabular-nums whitespace-nowrap">${right}</span></div>
+    <div class="lib-bar mt-1.5"><span style="width:${pct}%"></span></div>
+  </div>`;
+}
+
+function _bars(items, right = it => it.count.toLocaleString()) {
+  const max = Math.max(0, ...items.map(it => it.count));
+  return items.map(it => _barRow(it.label, it.count, max, right(it))).join('');
+}
+
+function _albumRef(a, detail) {
+  if (!a) return '';
+  return `<div class="queue-row" onclick="showAlbum(${a.id})">${_cover(a.art_hash)}
+    <div class="min-w-0"><p class="text-sm text-on-surface truncate">${esc(a.title)}</p><p class="text-xs text-on-surface-v truncate">${esc(a.artist)}</p></div>
+    <span class="font-label text-xs text-outline tabular-nums whitespace-nowrap">${detail}</span></div>`;
+}
+
+async function renderLibraryStats() {
+  const box = document.getElementById('stats-body');
+  let s;
+  try {
+    s = await apiGet('/api/stats/library');
+  } catch (e) {
+    box.innerHTML = '<p class="text-danger">Could not load the library statistics.</p>';
+    return;
+  }
+  if (statsTab !== 'library') return;  // switched back meanwhile
+  const t = s.totals;
+  if (!t.tracks) {
+    box.innerHTML = '<div class="text-center py-20 text-outline"><i class="bi bi-collection text-5xl text-outline-v block mb-4"></i><p>The library is empty: add a music folder in Settings.</p></div>';
+    return;
+  }
+  const section = (title, body, note = '') => `<section><h3 class="font-headline font-bold text-2xl text-on-surface mb-3">${title}</h3>${body}${note}</section>`;
+  const pct = n => `${Math.round((n / t.tracks) * 100)}%`;
+  const y = s.yours;
+  const yours = [
+    [y.liked_albums, 'liked albums'], [y.liked_tracks, 'liked tracks'], [y.tagged_albums, 'tagged albums'],
+    [y.info_found, 'albums with info'], [y.never_played, 'albums never played'], [y.no_cover, 'albums without cover'],
+  ];
+  const records = [
+    ...s.biggest_albums.slice(0, 3).map(a => _albumRef(a, fmtSize(a.size))),
+    s.longest_album ? _albumRef(s.longest_album, `longest album · ${fmtDuration(s.longest_album.duration)}`) : '',
+    s.longest_track?.album ? _albumRef({ ...s.longest_track.album, title: s.longest_track.title }, `longest track · ${fmtDuration(s.longest_track.duration)}`) : '',
+  ].join('');
+  box.innerHTML = `
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-12">
+      ${_statTile(fmtSize(t.size), 'on disk')}${_statTile(t.albums.toLocaleString(), 'albums')}${_statTile(t.tracks.toLocaleString(), 'tracks')}
+      ${_statTile(t.artists.toLocaleString(), 'artists')}${_statTile(_playTime(t.duration), 'of music')}
+    </div>
+    <div class="grid md:grid-cols-2 gap-x-12 gap-y-12">
+      ${section('Formats', s.formats.map(f => _barRow(f.label, f.tracks, s.formats[0].tracks,
+        `${f.tracks.toLocaleString()} tracks · ${pct(f.tracks)} · ${fmtSize(f.size)}`)).join(''))}
+      ${section('Audio quality', _bars(s.quality, q => `${q.count.toLocaleString()} · ${pct(q.count)}`),
+        s.resolutions.length ? `<p class="font-label text-[10px] uppercase tracking-widest text-outline mt-6 mb-1">Lossless resolutions</p>${_bars(s.resolutions)}` : '')}
+      ${section('Decades', _bars(s.decades, d => `${d.count} albums`))}
+      ${section('Genres', s.genres.length ? _bars(s.genres, g => `${g.count} albums`) : '<p class="text-sm text-outline">No genre tags.</p>')}
+      ${section('Most albums', _bars(s.artists, a => `${a.count} albums`))}
+      ${section('Added to the library', _bars(s.added, a => `${a.count} albums`), '<p class="text-xs text-outline-v mt-2">By the date of the files.</p>')}
+      ${section('Your collection', `<div class="grid grid-cols-2 gap-3">${yours.map(([n, label]) => _statTile(n.toLocaleString(), label)).join('')}</div>`)}
+      ${section('Records', `<div class="space-y-0.5">${records}</div>`)}
+      ${s.folders.length > 1 ? section('Folders', s.folders.map(f => _barRow(f.display, f.tracks, t.tracks, `${f.tracks.toLocaleString()} tracks · ${fmtSize(f.size)}`)).join('')) : ''}
     </div>`;
 }
