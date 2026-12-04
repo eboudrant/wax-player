@@ -53,6 +53,8 @@ play files served by our own HTTP server, show cover art and track info, and cha
 
 - Real Evo 150 SE (firmware v142-b-008): art visible, metadata correct after the AIFF fix, gapless by ear on
   Ken Ishii, Mix-Up Volume 3 (WAV) played through with SetNext chaining.
+- Art caching: with the fixed `/art/cover.jpg`, the Ken Ishii album showed the previous album's cover on the Evo and in
+  StreamMagic. After the switch to content-addressed URLs, the replay showed the right cover on both (2026-12-04).
 - `pytest -q`: 2 passed (needs ffmpeg). `ruff check .`: clean.
 
 ## Files modified
