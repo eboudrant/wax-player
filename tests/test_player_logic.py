@@ -1,13 +1,19 @@
 """Player decisions against a scripted renderer (no network, no audio files): stop on the device, end of track,
 duration reset, a renderer found again at a new address, a damaged queue file."""
 
+import http.server
 import json
 import tempfile
+import threading
 import time
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
-from server import config, database, player, renderers
+from server import config, database, player, renderers, streammagic
+from server.handler import Handler
 from server.upnp.device import AVT, RC, Device, Service
 
 
@@ -64,6 +70,7 @@ class PlayerLogicTest(unittest.TestCase):
 
     def setUp(self):
         self.dev = ScriptedRenderer()
+        streammagic._known[self.dev.udn] = False  # the scripted renderer has no StreamMagic API
         with renderers._lock:
             renderers._devices[self.dev.udn] = self.dev
         player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play"}  # no SetNext: the server advances
@@ -157,6 +164,128 @@ class PlayerLogicTest(unittest.TestCase):
         self.dev.uri = f"http://127.0.0.1:{config.HTTP_PORT}/media/3.flac?e=987655"  # another of our tracks, not the current one
         pl._poll()
         self.assertTrue(pl.state()["external"])
+
+
+class FakeStreamMagic(http.server.BaseHTTPRequestHandler):
+    """/smoip/system/info, /smoip/zone/play_state (from .play_state), /smoip/zone/play_control (recorded), a cover."""
+
+    play_state: dict = {}
+    controls: list[str] = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        if url.path == "/cover.jpg":
+            body, ctype = b"\xff\xd8fake-jpeg", "image/jpeg"
+        else:
+            if url.path == "/smoip/system/info":
+                data = {"udn": "uuid:sm", "name": "Evo"}
+            elif url.path == "/smoip/zone/play_state":
+                data = FakeStreamMagic.play_state
+            elif url.path == "/smoip/zone/play_control":
+                FakeStreamMagic.controls.append(urllib.parse.parse_qs(url.query)["action"][0])
+                data = {}
+            else:
+                self.send_error(404)
+                return
+            body, ctype = json.dumps({"zone": "ZONE1", "data": data}).encode(), "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class OtherSourceTest(unittest.TestCase):
+    """The device plays something wax-player did not send (radio, Spotify...): the bar shows it, controls go to it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.saved = (config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS, streammagic.PORT, player.player)
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE = "127.0.0.1", root / "settings.json"
+        player.POLL_SECONDS = 3600
+        database.connect(root / "library.db", root / "user.db")
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'A\x1fa', 'Album', 'Artist', 'A')")
+        c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+                  " VALUES (1, 'A/01.flac', 'A', 0, 0, 'Song 1', 'Artist', 'Album', 1, 200, 1)")  # fmt: skip
+        c.commit()
+        cls.fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeStreamMagic)
+        streammagic.PORT = cls.fake.server_address[1]
+        threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fake.shutdown()
+        cls.httpd.shutdown()
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS, streammagic.PORT, player.player = cls.saved
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.dev = ScriptedRenderer(udn="uuid:sm", host="127.0.0.1")
+        streammagic._known.pop(self.dev.udn, None)
+        self.pl = player.Player()
+        self.pl.device = self.dev
+        player.player = self.pl
+        FakeStreamMagic.controls = []
+        FakeStreamMagic.play_state = {
+            "state": "play",
+            "position": 42,
+            "metadata": {"source": "IR", "name": "Internet Radio", "title": "Morning Show", "artist": "FIP",
+                         "art_url": f"http://127.0.0.1:{streammagic.PORT}/cover.jpg", "duration": 0},
+        }  # fmt: skip
+
+    def test_radio_is_shown(self):
+        self.dev.transport, self.dev.uri = "STOPPED", ""  # UPnP knows nothing about the radio
+        self.pl._poll()
+        s = self.pl.state()
+        self.assertTrue(s["external"])
+        self.assertTrue(s["playing"])  # the device plays: the button shows pause
+        self.assertEqual((s["now"]["title"], s["now"]["artist"], s["now"]["source"]), ("Morning Show", "FIP", "Internet Radio"))
+        self.assertEqual(s["position"], 42)
+        self.assertIsNone(s["track"])
+        self.assertTrue(s["has_next"] and s["has_previous"])
+        with urllib.request.urlopen(f"{self.base}/api/player/art?v={s['now']['art']}") as r:  # the cover, via the server
+            self.assertEqual((r.headers["Content-Type"], r.read()), ("image/jpeg", b"\xff\xd8fake-jpeg"))
+
+    def test_controls_go_to_the_device(self):
+        self.pl._poll()
+        self.pl.pause()
+        FakeStreamMagic.play_state["state"] = "pause"
+        self.pl._poll()
+        self.assertFalse(self.pl.state()["playing"])
+        self.pl.resume()
+        self.pl.next()
+        self.pl.previous()
+        self.assertEqual(FakeStreamMagic.controls, ["pause", "play", "next", "previous"])
+        self.assertNotIn("Pause", self.dev.calls)  # not through UPnP
+
+    def test_idle_device_is_not_another_source(self):
+        FakeStreamMagic.play_state = {"state": "stop", "metadata": {}}
+        self.pl._poll()
+        s = self.pl.state()
+        self.assertFalse(s["external"])
+        self.assertIsNone(s["now"])
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(f"{self.base}/api/player/art")
+
+    def test_back_to_our_queue(self):
+        self.pl._poll()
+        self.assertTrue(self.pl.state()["external"])
+        self.pl.play_tracks([1], 0)  # wax-player takes over
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 5, 200
+        self.pl._poll()
+        s = self.pl.state()
+        self.assertFalse(s["external"])
+        self.assertIsNone(s["now"])
+        self.assertEqual(s["track"]["title"], "Song 1")
 
 
 if __name__ == "__main__":

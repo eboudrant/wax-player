@@ -130,6 +130,16 @@ test.describe('Player', () => {
     await expect(page.locator('#now-playing')).toHaveScreenshot('seek-line.png');
   });
 
+  test('another source on the device', async ({ page }) => {
+    const now = { title: 'Morning Show', artist: 'Radio Example', album: '', source: 'Internet Radio', duration: 0, encoding: '', state: 'play', art: 'abc123' };
+    await openLibrary(page, { player: { track: null, external: true, now, playing: true, position: 1260, has_next: true, has_previous: true } });
+    await expect(page.locator('#np-title')).toHaveText('Morning Show');
+    await expect(page.locator('#np-artist')).toHaveText('Radio Example · Internet Radio');
+    await expect(page.locator('#np-play i')).toHaveClass(/bi-pause-fill/);
+    await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
+    await expect(page.locator('#now-playing')).toHaveScreenshot('another-source.png');
+  });
+
   test('up next', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#np-queue').click();

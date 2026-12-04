@@ -10,6 +10,7 @@ and after the queue is edited. Editing what comes next re-sends SetNextAVTranspo
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import re
@@ -19,13 +20,14 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from server import config, database, libraries, renderers, userdata, waveform
+from server import config, database, libraries, renderers, streammagic, userdata, waveform
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
 
 MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 POLL_SECONDS = 1.0
+ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
 END_MARGIN = 5.0  # seconds before the end of a track where a STOPPED renderer is taken as "finished the track"
 _entry_ids = itertools.count(1)
 
@@ -61,6 +63,7 @@ class Player:
         self.volume: int | None = None
         self.error = ""
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
+        self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.user_stopped = True
         self.next_queued: int | None = None  # entry id already sent with SetNextAVTransportURI
         self.was_playing = False
@@ -319,11 +322,22 @@ class Player:
                 items.append({"pos": pos, "entry": e.entry, **t, "current": pos == index})
         return {"index": index, "version": version, "items": items}
 
+    def _device_control(self, action: str) -> dict | None:
+        """Another source plays (radio, Spotify...): drive the device itself when it allows it."""
+        if not (self.external and streammagic.supported(self.device)):
+            return None
+        streammagic.control(self._dev(), action)
+        return self._refresh()
+
     def pause(self) -> dict:
+        if (done := self._device_control("pause")) is not None:
+            return done
         self._dev().call(AVT, "Pause", InstanceID=0)
         return self._refresh()
 
     def resume(self) -> dict:
+        if (done := self._device_control("play")) is not None:
+            return done
         with self.lock:
             if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") and self.queue:
                 return self._play_at(min(max(self.index, 0), len(self.queue) - 1))
@@ -338,12 +352,16 @@ class Player:
         return self._refresh()
 
     def next(self) -> dict:
+        if (done := self._device_control("next")) is not None:
+            return done
         with self.lock:
             if self.index + 1 >= len(self.queue):
                 raise UpnpError("end of the queue")
             return self._play_at(self.index + 1)
 
     def previous(self) -> dict:
+        if (done := self._device_control("previous")) is not None:
+            return done
         with self.lock:
             if self.position > 3 or self.index <= 0:
                 return self.seek(0)
@@ -372,6 +390,9 @@ class Player:
             return
         info = dev.call(AVT, "GetTransportInfo", InstanceID=0)
         pos = dev.call(AVT, "GetPositionInfo", InstanceID=0)
+        uri = pos.get("TrackURI", "")
+        # not one of our URLs: ask the device itself what it plays (any source), outside the lock
+        other = streammagic.now_playing(dev) if self._queue_pos(uri) is None or not self._is_our_host(uri) else None
         vol = None
         if dev.has(RC):
             try:
@@ -384,8 +405,15 @@ class Player:
             self.volume = vol
             qpos = self._queue_pos(pos.get("TrackURI", ""))
             ours = qpos is not None and qpos < len(self.queue) and self._is_our_host(pos.get("TrackURI", ""))
-            if self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
+            if other is not None and not ours:
+                self.external = other["state"] in ACTIVE_STATES
+                self.now = other if self.external else None
+                if self.external:
+                    self.position = other["position"]
+            elif self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
                 self.external = not ours and bool(pos.get("TrackURI"))
+            if ours:
+                self.now = None
             if ours and qpos != self.index:
                 self.index = qpos  # the renderer moved on by itself (gapless SetNext)
                 self.version += 1
@@ -479,22 +507,38 @@ class Player:
                         "liked": bool(database.query("SELECT 1 FROM u.likes WHERE kind = 'track' AND key = ?", (t["path"],))),
                     }
             dev = self.device
+            now = None
+            if self.external and self.now:
+                n = self.now
+                now = {k: n[k] for k in ("title", "artist", "album", "source", "duration", "encoding", "state")}
+                # a short key of the cover URL: the browser asks /api/player/art?v=<key>, a new cover gets a new key
+                now["art"] = hashlib.sha1(n["art_url"].encode(), usedforsecurity=False).hexdigest()[:12] if n["art_url"] else ""
+            if now:
+                playing = now["state"] == "play"
+            else:
+                playing = self.transport in ("PLAYING", "TRANSITIONING") and not self.external
             return {
                 "renderer": dev.to_json() if dev else None,
                 "transport": self.transport,
-                "playing": self.transport in ("PLAYING", "TRANSITIONING") and not self.external,
+                "playing": playing,
                 "external": self.external,
+                "now": now,  # the device's own playback (another source), when it tells
                 "track": track,
                 "position": self.position,
                 "index": self.index,
                 "queue_length": len(self.queue),
                 "queue_version": self.version,
-                "has_next": self.index + 1 < len(self.queue),
-                "has_previous": self.index > 0,
+                "has_next": bool(now) or (not self.external and self.index + 1 < len(self.queue)),
+                "has_previous": bool(now) or (not self.external and self.index > 0),
                 "volume": self.volume,
                 "can_volume": bool(dev and dev.has(RC)),
                 "error": self.error,
             }
+
+
+def now_art_url(pl: Player) -> str:
+    with pl.lock:
+        return (pl.now or {}).get("art_url", "") if pl.external else ""
 
 
 _action_cache: dict[str, set[str]] = {}

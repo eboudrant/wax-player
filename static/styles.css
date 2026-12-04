@@ -381,6 +381,7 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 .np-seek.wave .np-wave-time:empty { display: none; }
 @media (max-width: 767px) { .np-seek.wave { height: 36px; } }
 .np-seek.no-track { cursor: default; }
+.np-seek.no-length { visibility: hidden; }  /* keeps its place in the one-row bar */
 .np-seek.no-track .np-thumb { display: none; }
 .np-btn {
   width: 40px;
