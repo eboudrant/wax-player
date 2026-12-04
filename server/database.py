@@ -187,6 +187,23 @@ def get_tracks(track_ids: list[int]) -> dict[int, dict]:
     return {r["id"]: r for r in rows}
 
 
+def track_paths(track_ids: list[int]) -> dict[int, str]:
+    ids = sorted(set(track_ids))
+    if not ids:
+        return {}
+    rows = query(f"SELECT id, path FROM tracks WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))  # nosec B608 - placeholders only
+    return {r["id"]: r["path"] for r in rows}
+
+
+def track_ids_by_path(paths: list[str]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for i in range(0, len(paths), 500):  # stay under SQLite's variable limit
+        chunk = paths[i : i + 500]
+        rows = query(f"SELECT id, path FROM tracks WHERE path IN ({','.join('?' * len(chunk))})", tuple(chunk))  # nosec B608
+        out.update({r["path"]: r["id"] for r in rows})
+    return out
+
+
 def get_track(track_id: int) -> dict | None:
     rows = query("SELECT * FROM tracks WHERE id = ?", (track_id,))
     return rows[0] if rows else None
