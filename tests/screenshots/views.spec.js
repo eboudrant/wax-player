@@ -127,6 +127,7 @@ test.describe('Player', () => {
     await page.waitForLoadState('networkidle');
     await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
     await expect(page.locator('#np-thumb')).toBeVisible();
+    await expect(page.locator('#now-playing')).toHaveScreenshot('seek-line.png');
   });
 
   test('up next', async ({ page }) => {

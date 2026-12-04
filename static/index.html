@@ -222,20 +222,21 @@
 
 <!-- ── NOW PLAYING BAR ─────────────────────────────────────── -->
 <div id="now-playing" class="hidden fixed left-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-t border-outline-v/20">
-  <div id="np-seek" class="np-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-    <div class="np-seek-line"><div id="np-progress" class="np-progress"></div></div>
-    <div id="np-thumb" class="np-thumb"></div>
-    <canvas id="np-wave" class="np-wave" aria-hidden="true"></canvas>
-    <span id="np-wave-pos" class="np-wave-time left-2"></span>
-    <span id="np-wave-dur" class="np-wave-time right-2"></span>
-  </div>
-  <div class="max-w-7xl mx-auto flex items-center gap-3 px-4 py-2">
+  <!-- one row from lg up (cover, title, waveform, controls, volume); below, the seek bar spans the top of the bar -->
+  <div class="np-row max-w-7xl mx-auto flex flex-wrap lg:flex-nowrap items-center gap-x-3 px-4 py-2">
     <div id="np-art" class="w-12 h-12 rounded bg-surface-low overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"></div>
     <span id="np-heart" class="shrink-0"></span>
-    <div class="flex-1 min-w-0">
+    <div class="flex-1 min-w-0 lg:flex-none lg:w-60">
       <p id="np-title" class="text-sm text-on-surface truncate font-medium"></p>
       <p id="np-artist" class="text-xs text-on-surface-v truncate"></p>
       <p id="np-time" class="font-label text-[10px] text-outline tabular-nums"></p>
+    </div>
+    <div id="np-seek" class="np-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+      <div class="np-seek-line"><div id="np-progress" class="np-progress"></div></div>
+      <div id="np-thumb" class="np-thumb"></div>
+      <canvas id="np-wave" class="np-wave" aria-hidden="true"></canvas>
+      <span id="np-wave-pos" class="np-wave-time left-2"></span>
+      <span id="np-wave-dur" class="np-wave-time right-2"></span>
     </div>
     <div class="flex items-center gap-1 shrink-0">
       <button id="np-prev" class="np-btn" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
