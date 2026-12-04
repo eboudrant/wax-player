@@ -2,8 +2,9 @@
 # Host networking is required: SSDP discovery and UPnP events do not work behind Docker's bridge network.
 services:
   spike:
-    build: .
-    image: wax-player-spike
+    # Private image from GHCR. One-time on the NAS: sudo docker login ghcr.io -u eboudrant
+    # (password: a GitHub PAT with read:packages). Or build locally with: build: .
+    image: ghcr.io/eboudrant/wax-player:latest
     network_mode: host
     volumes:
       - /volume1/music:/music:ro          # adjust to your music share

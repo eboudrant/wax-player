@@ -29,7 +29,9 @@ StreamMagic, and whether the track change was gap-free. Use an album that is tru
 
 ```bash
 git clone https://github.com/eboudrant/wax-player.git && cd wax-player
-sudo docker compose -f docker-compose.synology.yml build
+# The image is private on GHCR. One-time login with a GitHub PAT that has read:packages:
+sudo docker login ghcr.io -u eboudrant
+sudo docker compose -f docker-compose.synology.yml pull
 sudo docker compose -f docker-compose.synology.yml run --rm spike --list
 sudo docker compose -f docker-compose.synology.yml run --rm spike --name Evo --album-dir "/music/Artist/Album"
 ```
@@ -46,6 +48,10 @@ The report lands in `/volume1/docker/wax-player/spike-report.json`. Edit the mus
 | `--port / --event-port` | Media and event callback ports (default 8780 / 8781) |
 | `--yes` | Non-interactive |
 | `--keep-playing` | Do not stop playback at the end |
+
+## Images
+
+CI publishes a private `linux/amd64` image (DS1621+) to `ghcr.io/eboudrant/wax-player` on every push to `main`.
 
 ## Development
 
