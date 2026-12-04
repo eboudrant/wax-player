@@ -83,7 +83,10 @@ UI at http://localhost:8780. Library data in `data/` (gitignored).
      (auto-merge is enabled on the repo; there is no merge queue, GitHub only offers it to organization repos).
 - CI checks, same names as More'Wax (`.github/workflows/ci.yml`): **Python** (unittest on 3.12, 3.13, 3.14, with ffmpeg),
   **Python Lint** (`ruff check` + `ruff format --check`), **Python Security** (`bandit -r server/ -ll --skip B104`),
-  **JavaScript** (`node --check`, no `eval`), **HTML** (script references in `static/index.html`).
+  **JavaScript** (`node --check`, no `eval`), **HTML** (script references in `static/index.html`),
+  **Screenshot Tests** (Playwright in Docker, `Dockerfile.test`; fake data only in `tests/screenshots/fixtures.js`, the
+  whole API is mocked). After a UI change: `npm run test:screenshots:build && npm run test:screenshots:update`, look at
+  the new PNGs, commit them.
   The "PR checks" ruleset on `main` requires all of them. `docker.yml` publishes the GHCR image after a merge.
   Before pushing: `ruff format . && ruff check . && python -m unittest discover -s tests`.
 - Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `python -m unittest discover -s tests` (pytest also runs them).

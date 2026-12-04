@@ -100,6 +100,11 @@ pip install -r requirements.txt ruff bandit   # requirements.txt: tools only
 ruff format --check . && ruff check .
 bandit -r server/ server.py -ll --skip B104
 python -m unittest discover -s tests   # tags, library scan + HTTP API, spike vs fake renderer (needs ffmpeg)
+
+# Screenshot tests (Playwright in Docker, fake data only)
+npm run test:screenshots:build
+npm run test:screenshots            # compare with tests/screenshots/{mobile,desktop}
+npm run test:screenshots:update     # after a UI change: regenerate, review, commit the PNGs
 ```
 
 ## License

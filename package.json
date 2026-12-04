@@ -1,0 +1,12 @@
+{
+  "name": "wax-player",
+  "private": true,
+  "scripts": {
+    "test:screenshots:build": "docker build -f Dockerfile.test -t waxplayer-test .",
+    "test:screenshots": "docker run --rm -e CI=true waxplayer-test npx playwright test",
+    "test:screenshots:update": "docker run --rm -v ./tests/screenshots:/app/tests/screenshots waxplayer-test npx playwright test --update-snapshots"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1"
+  }
+}
