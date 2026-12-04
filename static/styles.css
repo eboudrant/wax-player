@@ -276,11 +276,27 @@ body { overscroll-behavior: none; }
 }
 
 /* ── player ─────────────────────────────────────────────── */
-#now-playing { bottom: 0; }
+/* The bar stays sharp and usable above dialogs (album, queue, device picker): above their blurred backdrop (1040)
+   and the dialogs themselves (1050), which leave room for it at the bottom. */
+#now-playing { bottom: 0; z-index: 1060; }
 @media (max-width: 767px) {
   #now-playing { bottom: 76px; }  /* above the bottom nav */
+  body:has(.app-modal-visible) #now-playing { bottom: 0; }  /* full-screen dialogs cover the nav */
 }
 body.has-now-playing main { padding-bottom: 12rem; }
+body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 88px; }
+body.has-now-playing .app-modal-content,
+body.has-now-playing .app-modal-scrollable .app-modal-content,
+body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh - 72px); }
+@media (max-width: 639px) {
+  body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 0; }
+  body.has-now-playing .app-modal-content,
+  body.has-now-playing .app-modal-scrollable .app-modal-content,
+  body.has-now-playing .app-modal-scrollable #detail-body { max-height: 100dvh; min-height: 100dvh; }
+  /* the scrolling areas end above the bar, so the last tracks stay reachable */
+  body.has-now-playing #detail-body,
+  body.has-now-playing #queue-list { padding-bottom: 84px; }
+}
 
 .np-progress-track {
   height: 4px;
