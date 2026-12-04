@@ -1,6 +1,7 @@
 """End-to-end: run the spike against the fake renderer, with and without gapless support."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -49,7 +50,8 @@ def test_gapless_renderer(album, tmp_path):
     assert r["play_ok"] and r["events_subscribed"]
     assert r["has_set_next"] and r["set_next_accepted"] and r["gapless_transition"]
     assert r["art_source"] == "folder.jpg"
-    assert any("/art/cover.jpg" in line for line in r["http_requests_from_renderer"])
+    # art URLs are content-addressed (/art/cover-<sha1>.jpg) because renderers cache art by URL
+    assert any(re.search(r"/art/cover-[0-9a-f]{12}\.jpg", line) for line in r["http_requests_from_renderer"])
 
 
 def test_renderer_without_set_next(album, tmp_path):
