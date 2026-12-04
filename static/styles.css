@@ -449,3 +449,7 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
   color: #d1c4b8;
 }
 .about-link:hover { color: #fddcb1; }
+
+/* ── disabled buttons ───────────────────────────────────── */
+.btn-ghost-new:disabled { opacity: 0.35; cursor: not-allowed; }
+.btn-ghost-new:disabled:hover { border-color: rgba(78, 69, 60, 0.3); color: #d1c4b8; }
