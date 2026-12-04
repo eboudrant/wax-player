@@ -82,9 +82,10 @@ CI publishes a private `linux/amd64` image (DS1621+) to `ghcr.io/eboudrant/wax-p
 ## Development
 
 ```bash
-pip install -r requirements.txt pytest ruff   # requirements.txt: tools only
-ruff check .
-pytest -q   # unittest suites: tags, library scan + HTTP API, spike vs fake renderer (needs ffmpeg)
+pip install -r requirements.txt ruff bandit   # requirements.txt: tools only
+ruff format --check . && ruff check .
+bandit -r server/ server.py -ll --skip B104
+python -m unittest discover -s tests   # tags, library scan + HTTP API, spike vs fake renderer (needs ffmpeg)
 ```
 
 ## License

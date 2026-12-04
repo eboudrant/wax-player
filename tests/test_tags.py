@@ -53,16 +53,21 @@ class FallbackTest(unittest.TestCase):
         return tags.read_cue(self.folder)
 
     def test_cue_sheet(self):
-        cue = self._cue('REM DATE 1996\nPERFORMER "Ken Ishii"\nTITLE "Mix-Up, Volume 3"\nFILE "01 - Ken Ishii - Kala.wav" WAVE\n'
-                        '  TRACK 01 AUDIO\n    TITLE "Kala"\n    PERFORMER "Ken Ishii"\n')
+        cue = self._cue(
+            'REM DATE 1996\nPERFORMER "Ken Ishii"\nTITLE "Mix-Up, Volume 3"\nFILE "01 - Ken Ishii - Kala.wav" WAVE\n'
+            '  TRACK 01 AUDIO\n    TITLE "Kala"\n    PERFORMER "Ken Ishii"\n'
+        )
         t = tags.fill_fallbacks(self.folder / "01 - Ken Ishii - Kala.wav", EMPTY, cue)
-        self.assertEqual((t["title"], t["artist"], t["album"], t["album_artist"], t["track_no"], t["year"]),
-                         ("Kala", "Ken Ishii", "Mix-Up, Volume 3", "Ken Ishii", 1, 1996))
+        self.assertEqual(
+            (t["title"], t["artist"], t["album"], t["album_artist"], t["track_no"], t["year"]), ("Kala", "Ken Ishii", "Mix-Up, Volume 3", "Ken Ishii", 1, 1996)
+        )
 
     def test_cue_placeholder_loses_to_file_name(self):
         """EAC writes '....' for names it cannot encode; the file name has the real one."""
-        cue = self._cue('PERFORMER "Ken Ishii"\nTITLE "Mix-Up, Volume 3"\nFILE "15 - .... - Riot in Lagos.wav" WAVE\n'
-                        '  TRACK 15 AUDIO\n    TITLE "Riot in Lagos"\n    PERFORMER "...."\n')
+        cue = self._cue(
+            'PERFORMER "Ken Ishii"\nTITLE "Mix-Up, Volume 3"\nFILE "15 - .... - Riot in Lagos.wav" WAVE\n'
+            '  TRACK 15 AUDIO\n    TITLE "Riot in Lagos"\n    PERFORMER "...."\n'
+        )
         name = unicodedata.normalize("NFD", "15 - 坂本龍一 - Riot in Lagos.wav")  # SMB can return NFD names
         t = tags.fill_fallbacks(self.folder / name, EMPTY, cue)
         self.assertEqual((t["title"], t["artist"], t["track_no"]), ("Riot in Lagos", "坂本龍一", 15))

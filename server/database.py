@@ -88,17 +88,17 @@ ALBUM_LIST_COLUMNS = "id, title, artist, year, genre, track_count, duration, for
 
 
 def list_albums() -> list[dict]:
-    return query(f"SELECT {ALBUM_LIST_COLUMNS} FROM albums ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE")
+    # SQL is safe here: column list is a module constant, values are bound parameters
+    return query(f"SELECT {ALBUM_LIST_COLUMNS} FROM albums ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE")  # nosec B608
 
 
 def get_album(album_id: int) -> dict | None:
-    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, folder FROM albums WHERE id = ?", (album_id,))
+    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, folder FROM albums WHERE id = ?", (album_id,))  # nosec B608
     if not rows:
         return None
     album = rows[0]
     album["tracks"] = query(
-        "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path FROM tracks"
-        " WHERE album_id = ? ORDER BY disc_no, track_no, path",
+        "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no, path",
         (album_id,),
     )
     return album

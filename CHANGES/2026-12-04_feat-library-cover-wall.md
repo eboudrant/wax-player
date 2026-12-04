@@ -55,12 +55,14 @@ art thumbnails, and show the albums in a cover wall with an album page, in the M
 - `Dockerfile`: `python:3.14-slim` + ffmpeg, runs `server.py` as a non-root user, healthcheck on `/api/status`.
 - `docker-compose.synology.yml`: long-running `wax-player` service (host network, music read-only, `/data`).
 - `pyproject.toml`: no server dependencies, `tools` extra, pytest `pythonpath`. `requirements.txt`: tools only.
-- CI on Python 3.14 (same as the image). `.claude/launch.json`: local preview of the server.
+- `.claude/launch.json`: local preview of the server. Code passes the More'Wax checks: ruff format, bandit (SQL built
+  only from constant column names is marked `nosec B608`; the SHA-1 for art file names uses `usedforsecurity=False`).
 - `CLAUDE.md`, `docs/PLAN.md`, `README.md`: stack decision (More'Wax architecture), Phase 1 status, how to run.
 
 ## Verification
 
-- `pytest -q`: 18 passed (tags, library + HTTP API, Phase 0 spike vs fake renderer); `ruff check .` clean.
+- `python -m unittest discover -s tests`: 18 tests pass (tags, library + HTTP API, Phase 0 spike vs fake renderer);
+  `ruff check .`, `ruff format --check .`, `bandit -r server/ server.py -ll --skip B104` and `node --check` clean.
 - Real share from the Mac Mini over SMB: 16,244 tracks, 1,338 albums, 1,070 with a cover (126 MB of thumbnails).
   Formats: FLAC 16/44.1 (723 albums), MP3 (412), AIFF and FLAC hi-res, 23 mixed. A rescan with no changes takes
   44 s (folder walk over SMB, no file read). Cover wall, sorting, filter and album pages (multi-disc, compilations)
@@ -75,6 +77,6 @@ art thumbnails, and show the albums in a cover wall with an album page, in the M
 | `static/*` | New UI in the More'Wax look |
 | `tests/test_tags.py`, `tests/test_library.py` | New unittest suites |
 | `Dockerfile`, `docker-compose.synology.yml` | Image and NAS service run the server |
-| `pyproject.toml`, `requirements.txt`, `.github/workflows/ci.yml` | No server dependencies; CI on 3.14 |
+| `pyproject.toml`, `requirements.txt` | No server dependencies; tools-only requirements |
 | `.claude/launch.json` | Local preview config |
 | `CLAUDE.md`, `docs/PLAN.md`, `README.md` | Stack decision, Phase 1 status, how to run |

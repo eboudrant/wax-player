@@ -71,7 +71,7 @@ def make_thumbnails(src: Path) -> str:
     largest = _ffmpeg_jpeg(src, max(config.ART_SIZES))
     if not largest:
         return ""
-    digest = hashlib.sha1(largest).hexdigest()[:16]
+    digest = hashlib.sha1(largest, usedforsecurity=False).hexdigest()[:16]  # a file name, not a security hash
     for size in config.ART_SIZES:
         dest = config.ART_DIR / f"{digest}-{size}.jpg"
         if dest.exists():

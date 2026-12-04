@@ -39,7 +39,7 @@ The Evo (<evo-ip>) does not answer SSDP M-SEARCH: use its description URL
 `http://<evo>:8050/<udn>/description.xml` (UDN from `GET http://<evo>/smoip/system/info`).
 
 `main` is pushed to `github.com/eboudrant/wax-player` (private); `origin` uses HTTPS with the owner's `gh` login
-(`gh auth setup-git`), so `git push` works from this Mac. Each push to `main` runs CI (ruff, pytest, GHCR image publish).
+(`gh auth setup-git`), so `git push` works from this Mac. PRs run the CI checks listed under Conventions; merges to `main` publish the GHCR image.
 The Claude GitHub app has no access to this repo, so pushes from claude.ai chats do not work.
 
 Files:
@@ -49,7 +49,7 @@ Files:
 - `tools/play_album.py`: plays a whole album folder on a renderer, chaining tracks with SetNext; tags from
   ID3/Vorbis, then `.cue`, then file names. Logs track changes and renderer fetches with timestamps.
 - `tests/fake_renderer.py`, `tests/test_spike_e2e.py`: spike against a fake MediaRenderer. Need ffmpeg (not installed on this Mac).
-- `Dockerfile`, `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`), `.github/workflows/ci.yml` (ruff, pytest, GHCR publish).
+- `Dockerfile`, `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`), `.github/workflows/ci.yml` (checks) and `docker.yml` (GHCR publish).
 
 ## Running against the Evo from this Mac Mini
 Run natively, not in Docker Desktop. Use a venv (`.venv`, Python 3.14 works). Terminal.app lacks macOS Local
@@ -79,6 +79,6 @@ UI at http://localhost:8780. Library data in `data/` (gitignored).
   **JavaScript** (`node --check`, no `eval`), **HTML** (script references in `static/index.html`).
   The "PR checks" ruleset on `main` requires all of them. `docker.yml` publishes the GHCR image after a merge.
   Before pushing: `ruff format . && ruff check . && python -m unittest discover -s tests`.
-- Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `pytest -q`.
+- Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `python -m unittest discover -s tests` (pytest also runs them).
 - Commit trailers used so far: `Co-Authored-By: Claude ...`.
 - Owner preference: do not use em dashes in drafted text (docs, commit messages, UI copy).

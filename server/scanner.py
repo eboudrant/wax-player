@@ -73,8 +73,20 @@ def _probe_one(root: Path, rel: str, cue_cache: dict, cue_lock: threading.Lock) 
 
 
 TRACK_FIELDS = (
-    "title", "artist", "album", "album_artist", "track_no", "disc_no", "year", "genre",
-    "duration", "codec", "sample_rate", "bits", "channels", "has_art",
+    "title",
+    "artist",
+    "album",
+    "album_artist",
+    "track_no",
+    "disc_no",
+    "year",
+    "genre",
+    "duration",
+    "codec",
+    "sample_rate",
+    "bits",
+    "channels",
+    "has_art",
 )
 
 
@@ -99,7 +111,8 @@ def scan(root: Path | None = None) -> dict:
             with database.lock():
                 c = database.conn()
                 c.executemany(
-                    f"INSERT INTO tracks (path, folder, mtime, size, {', '.join(TRACK_FIELDS)}) VALUES ({', '.join('?' * (4 + len(TRACK_FIELDS)))})"
+                    # SQL is safe here: column names come from the TRACK_FIELDS constant, values are bound parameters
+                    f"INSERT INTO tracks (path, folder, mtime, size, {', '.join(TRACK_FIELDS)}) VALUES ({', '.join('?' * (4 + len(TRACK_FIELDS)))})"  # nosec B608
                     f" ON CONFLICT(path) DO UPDATE SET folder=excluded.folder, mtime=excluded.mtime, size=excluded.size, "
                     + ", ".join(f"{f}=excluded.{f}" for f in TRACK_FIELDS),
                     pending,
@@ -188,10 +201,12 @@ def rebuild_albums() -> int:
                 "added_at": max(t["mtime"] for t in tracks),
             }
             if key in existing:
-                c.execute(f"UPDATE albums SET {', '.join(f'{k}=?' for k in values)} WHERE id=?", (*values.values(), existing[key]))
+                # SQL is safe here: column names are the fixed keys of `values` built above, values are bound parameters
+                c.execute(f"UPDATE albums SET {', '.join(f'{k}=?' for k in values)} WHERE id=?", (*values.values(), existing[key]))  # nosec B608
                 album_id = existing[key]
             else:
-                cur = c.execute(f"INSERT INTO albums (key, {', '.join(values)}) VALUES (?, {', '.join('?' * len(values))})", (key, *values.values()))
+                sql = f"INSERT INTO albums (key, {', '.join(values)}) VALUES (?, {', '.join('?' * len(values))})"  # nosec B608
+                cur = c.execute(sql, (key, *values.values()))
                 album_id = cur.lastrowid
             c.executemany("UPDATE tracks SET album_id=?, disc_no=? WHERE id=?", [(album_id, t["disc_no"], t["id"]) for t in tracks])
         gone = [(k,) for k in existing if k not in groups]
