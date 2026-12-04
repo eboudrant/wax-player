@@ -222,8 +222,9 @@
 
 <!-- ── NOW PLAYING BAR ─────────────────────────────────────── -->
 <div id="now-playing" class="hidden fixed left-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-t border-outline-v/20">
-  <!-- one row from lg up (cover, title, waveform, controls, volume); below, the seek bar spans the top of the bar -->
-  <div class="np-row max-w-7xl mx-auto flex flex-wrap lg:flex-nowrap items-center gap-x-3 px-4 py-2">
+  <!-- one row from lg up (cover, title, waveform, controls, volume), the full width of the window: the waveform takes
+       what is left. Below lg the seek bar spans the top of the bar -->
+  <div class="np-row flex flex-wrap lg:flex-nowrap items-center gap-x-3 px-4 py-2">
     <div id="np-art" class="w-12 h-12 rounded bg-surface-low overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"></div>
     <span id="np-heart" class="shrink-0"></span>
     <div class="flex-1 min-w-0 lg:flex-none lg:w-60">

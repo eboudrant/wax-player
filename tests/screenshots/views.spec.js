@@ -119,6 +119,17 @@ test.describe('Player', () => {
     await expect(page.locator('#now-playing')).toHaveScreenshot('waveform.png');
   });
 
+  test('waveform uses the full width of a wide window', async ({ page }) => {
+    test.skip(!isDesktop(page), 'one-row bar from 1024 px');
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await openLibrary(page);
+    await expect(page.locator('#np-seek')).toHaveClass(/wave/);
+    const bar = await page.locator('#now-playing').boundingBox();
+    const wave = await page.locator('#np-seek').boundingBox();
+    expect(wave.width).toBeGreaterThan(bar.width - 800);  // cover, title, controls and volume take the rest
+    await expect(page.locator('#now-playing')).toHaveScreenshot('waveform-wide.png');
+  });
+
   test('no waveform: plain seek line', async ({ page }) => {
     await mockApi(page);
     await page.route('**/api/tracks/*/waveform', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
