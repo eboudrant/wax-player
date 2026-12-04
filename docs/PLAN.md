@@ -130,7 +130,9 @@ as a fallback for renderers without SetNext.
 - [x] Gapless: SetNextAVTransportURI as each track starts; server advance on STOPPED as the fallback
 - [x] State from `GetTransportInfo`/`GetPositionInfo` polling (1 s); the UI polls `/api/player` (no SSE, like More'Wax)
 - [x] Volume via RenderingControl (slider on desktop; the knob keeps working)
-- [ ] GENA events instead of polling; queue view and "play next"; detect a renderer that went away
+- [x] Queue: play next, add to queue (albums and tracks), Up next panel (reorder, remove, jump, clear upcoming);
+  stable queue entry ids in media URLs, SetNext re-sent when the next entry changes
+- [ ] GENA events instead of polling; detect a renderer that went away
 
 ### Phase 3: UI (More'Wax look)
 - Home (recently added/played), Library (cover wall), Album (tracklist), Artist, Search

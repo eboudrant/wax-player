@@ -15,6 +15,9 @@ POST /api/renderers/select  {"udn": ...}
 GET  /api/player            playback state for the UI
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v}
+GET  /api/player/queue      queue entries with track and album info
+POST /api/player/queue/<op> add {"album_id"|"track_ids", "where": "next"|"end"}, remove {"pos"}, move {"pos", "to"},
+                            jump {"pos"}, clear (drops what comes after the current track)
 """
 
 from __future__ import annotations
@@ -127,6 +130,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(renderers.status())
         if p == "/api/player":
             return self.send_json(player.get().state())
+        if p == "/api/player/queue":
+            return self.send_json(player.get().queue_view())
         if p == "/api/status":
             return self.send_json({**database.counts(), "scan": scanner.state(), "music_dir": str(config.MUSIC_DIR)})
         if p.startswith("/media/"):
@@ -149,7 +154,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(self._player_command(p[len("/api/player/") :], body))
         except UpnpError as e:
             return self.send_json({"error": str(e), **player.get().state()}, 409)
-        except (TypeError, ValueError) as e:
+        except (TypeError, ValueError, KeyError) as e:
             return self.send_json({"error": f"bad request: {e}"}, 400)
         return self._404()
 
@@ -168,6 +173,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return pl.seek(float(body.get("position", 0)))
         if cmd == "volume":
             return pl.set_volume(int(body.get("volume", 0)))
+        if cmd == "queue/add":
+            where = "next" if body.get("where") == "next" else "end"
+            if "album_id" in body:
+                return pl.add_album(int(body["album_id"]), where)
+            return pl.add([int(t) for t in body.get("track_ids", [])], where)
+        if cmd == "queue/remove":
+            return pl.remove(int(body["pos"]))
+        if cmd == "queue/move":
+            return pl.move(int(body["pos"]), int(body["to"]))
+        if cmd == "queue/jump":
+            return pl.jump(int(body["pos"]))
+        if cmd == "queue/clear":
+            return pl.clear_upcoming()
         raise ValueError(f"unknown command {cmd}")
 
     # ── media ─────────────────────────────────────────────────

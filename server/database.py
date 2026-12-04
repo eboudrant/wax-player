@@ -111,6 +111,20 @@ def get_album(album_id: int) -> dict | None:
     return album
 
 
+def get_tracks(track_ids: list[int]) -> dict[int, dict]:
+    """Track id -> track with its album's title and art, for the queue view."""
+    ids = sorted(set(track_ids))
+    if not ids:
+        return {}
+    marks = ",".join("?" * len(ids))
+    rows = query(
+        "SELECT t.id, t.title, t.artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - placeholders only
+        f" FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id IN ({marks})",
+        tuple(ids),
+    )
+    return {r["id"]: r for r in rows}
+
+
 def get_track(track_id: int) -> dict | None:
     rows = query("SELECT * FROM tracks WHERE id = ?", (track_id,))
     return rows[0] if rows else None

@@ -321,3 +321,40 @@ body.has-now-playing main { padding-bottom: 12rem; }
 .track-playable:hover .track-play { display: inline; }
 .track-current p:first-child { color: #fddcb1; }
 .track-current .track-no { color: #fddcb1; }
+
+/* ── queue ──────────────────────────────────────────────── */
+.track-actions { display: none; gap: 2px; }
+.track-row:hover .track-actions { display: inline-flex; }
+@media (hover: none) { .track-actions { display: inline-flex; } }  /* touch screens: always visible */
+.track-action {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #9a8f83;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s, background 0.15s;
+}
+.track-action:hover { color: #fddcb1; background: rgba(42, 42, 42, 0.8); }
+
+.queue-row {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.queue-row:hover { background: rgba(42, 42, 42, 0.6); }
+.queue-row.played { opacity: 0.45; }
+.queue-row.current { background: rgba(253, 220, 177, 0.08); }
+.queue-row.current .queue-title { color: #fddcb1; }
+.queue-section {
+  padding: 1rem 0.5rem 0.25rem;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: #fddcb1;
+}

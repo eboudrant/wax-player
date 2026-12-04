@@ -100,11 +100,57 @@ class PlayerTest(unittest.TestCase):
 
     def test_gapless_with_set_next(self):
         pl = self.play_through(9410, set_next=True)
-        self.assertEqual(pl.next_queued, 2)  # tracks 2 and 3 were queued on the renderer
+        self.assertIsNone(pl.next_queued)  # end of the queue: nothing left queued on the renderer
         self.assertEqual(pl.state()["track"]["title"], "Tone 3")
 
     def test_server_advances_without_set_next(self):
         self.play_through(9420, set_next=False)
+
+    def tracks(self):
+        album = database.get_album(self.album_id)
+        return [t["id"] for t in album["tracks"]]  # Tone 1, Tone 2, Tone 3
+
+    def test_queue_editing_without_a_renderer(self):
+        t1, t2, t3 = self.tracks()
+        pl = player.Player()
+        pl.add([t1, t2], "end")
+        pl.add([t3], "next")  # nothing playing: "next" means at the front of what is left, i.e. the end
+        self.assertEqual([e.track for e in pl.queue], [t1, t2, t3])
+        pl.index = 0  # pretend Tone 1 plays
+        pl.add([t3], "next")
+        self.assertEqual([e.track for e in pl.queue], [t1, t3, t2, t3])
+        pl.move(3, 1)  # last Tone 3 up to right after the current track
+        self.assertEqual([e.track for e in pl.queue], [t1, t3, t3, t2])
+        pl.move(0, 2)  # moving the current track keeps it current
+        self.assertEqual((pl.index, pl.queue[pl.index].track), (2, t1))
+        pl.remove(0)  # removing before the current track shifts the index
+        self.assertEqual((pl.index, pl.queue[pl.index].track), (1, t1))
+        with self.assertRaises(player.UpnpError):
+            pl.remove(1)  # the playing track cannot be removed
+        pl.clear_upcoming()
+        self.assertEqual([e.track for e in pl.queue], [t3, t1])
+        view = pl.queue_view()
+        self.assertEqual([(i["title"], i["current"]) for i in view["items"]], [("Tone 3", False), ("Tone 1", True)])
+        self.assertEqual(len({e.entry for e in pl.queue}), 2)  # entries keep their own ids
+
+    def test_play_next_is_followed_gaplessly(self):
+        t1, t2, t3 = self.tracks()
+        dev = self.start_fake(9440)
+        pl = player.Player()
+        pl.select(dev.udn)
+        pl.play_tracks([t1, t2])
+        wait_until(lambda: pl.next_queued is not None)  # Tone 2 queued on the renderer
+        pl.add([t3], "next")  # Tone 3 must now come before Tone 2: SetNext is sent again
+        played = []
+
+        def follow():
+            s = pl.state()
+            if s["track"] and (not played or played[-1] != s["track"]["title"]):
+                played.append(s["track"]["title"])
+            return s["index"] == 2 and s["transport"] == "STOPPED"
+
+        self.assertTrue(wait_until(follow, timeout=40), f"stuck at {pl.state()}")
+        self.assertEqual(played, ["Tone 1", "Tone 3", "Tone 2"])
 
     def test_commands_and_state(self):
         dev = self.start_fake(9430)
