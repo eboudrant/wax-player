@@ -12,8 +12,13 @@ after the restart wax-player showed it as "Playing from another source" and lost
 - A media URL is only matched to an entry when the track id in the URL matches too. When the entry id is unknown
   (queue files written before this change), the current entry still matches if it is the same track.
 
+- Found by CI on this PR: a poll that asked the renderer just before a track change could apply its stale answer
+  afterwards and jump back to the previous track (a flaky test, and a possible flicker after a skip). A poll begun
+  before a track start is now dropped. Test players no longer run their own poll thread unless the test needs it.
+
 ## Changes
-- `server/player.py`: entry ids saved and restored, id counter above restored ids, safer `_queue_pos`.
+- `server/player.py`: entry ids saved and restored, id counter above restored ids, safer `_queue_pos`, stale polls
+  dropped, `Player(poll=False)` for tests.
 
 ## Verification
 - `tests/test_player_logic.py`: a restart while the renderer plays keeps the track (same ids, new ids higher, not

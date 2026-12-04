@@ -47,7 +47,7 @@ def _reserve_entry_ids(used: list[int]) -> None:
 
 
 class Player:
-    def __init__(self, queue_file: Path | None = None):
+    def __init__(self, queue_file: Path | None = None, poll: bool = True):
         self.lock = threading.RLock()
         self.queue_file = queue_file  # where the queue is kept across restarts (None: not kept, e.g. in tests)
         self._saved_version = -1
@@ -71,8 +71,10 @@ class Player:
         self.counted = False
         self._last_poll = time.time()
         self._wake = threading.Event()
+        self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
         self._load_queue()
-        threading.Thread(target=self._loop, name="player", daemon=True).start()
+        if poll:  # tests drive _poll() themselves
+            threading.Thread(target=self._loop, name="player", daemon=True).start()
 
     # ── queue persistence ─────────────────────────────────
 
@@ -219,6 +221,7 @@ class Player:
         self.index, self.position, self.duration, self.next_queued = pos, 0.0, 0.0, None
         self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
+        self._started += 1
         self.user_stopped, self.external, self.error = False, False, ""
         self._wake.set()
         return self.state()
@@ -370,6 +373,7 @@ class Player:
         dev = self.device
         if not dev:
             return
+        started = self._started
         info = dev.call(AVT, "GetTransportInfo", InstanceID=0)
         pos = dev.call(AVT, "GetPositionInfo", InstanceID=0)
         vol = None
@@ -379,6 +383,8 @@ class Player:
             except (UpnpError, ValueError):
                 vol = None
         with self.lock:
+            if started != self._started:
+                return  # a track was started while we asked: this answer describes the previous one
             self.transport = info.get("CurrentTransportState", "")
             self.position = seconds(pos.get("RelTime", ""))
             self.volume = vol
