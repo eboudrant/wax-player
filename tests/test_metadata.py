@@ -163,7 +163,9 @@ class StorageTest(unittest.TestCase):
 
         answers = {"release-group/?": mb_search(), "release-group/rg-1": MB_DETAIL, "wikidata.org": wikidata("en"), "en.wikipedia.org": wiki_page()}
         with mock.patch.object(metadata, "http_json", fake_http(answers)):
-            req = urllib.request.Request(f"{self.base}/api/albums/{self.album_id}/info/refresh", data=b"{}", method="POST")
+            req = urllib.request.Request(
+                f"{self.base}/api/albums/{self.album_id}/info/refresh", data=b"{}", method="POST", headers={"Content-Type": "application/json"}
+            )
             with urllib.request.urlopen(req) as r:
                 album = json.loads(r.read())
         self.assertEqual(album["info"]["status"], "found")
@@ -171,7 +173,13 @@ class StorageTest(unittest.TestCase):
         self.assertNotIn("key", album)
         self.assertEqual(metadata.albums_to_fetch(), [])  # found: not looked up again
 
-    def test_2_status_reports_progress(self):
+    def test_2_failed_refresh_keeps_what_was_found(self):
+        with mock.patch.object(metadata, "http_json", fake_http({"musicbrainz.org": OSError("network down")})):
+            info = metadata.enrich(self.album_id)
+        self.assertEqual(info["status"], "found")
+        self.assertTrue(info["lead"].startswith("The Fake Album is"))
+
+    def test_3_status_reports_progress(self):
         with urllib.request.urlopen(f"{self.base}/api/status") as r:
             self.assertIn("album_info", json.loads(r.read()))
 

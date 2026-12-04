@@ -89,6 +89,8 @@ class UserDataTest(unittest.TestCase):
         self.api("/api/like", {"kind": "track", "id": track["id"], "liked": False})
         self.assertEqual(self.api("/api/liked/tracks"), [])
         self.api("/api/like", {"kind": "track", "id": track["id"], "liked": True})  # liked again for the survival test
+        found = {t["title"]: t["liked"] for t in self.api("/api/search?q=first%20song")["tracks"]}
+        self.assertEqual(found, {"First Album song 1": 0, "First Album song 2": 1})  # search shows the heart too
 
     def test_3_plays_and_stats(self):
         first = self.api(f"/api/albums/{self.album('First Album')['id']}")

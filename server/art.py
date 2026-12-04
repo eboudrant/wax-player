@@ -30,7 +30,14 @@ def find_folder_image(folder: Path) -> Path | None:
         for p in images:
             if p.stem.lower() == name:
                 return p
-    return max(images, key=lambda p: p.stat().st_size)
+
+    def size(p: Path) -> int:
+        try:
+            return p.stat().st_size
+        except OSError:
+            return -1  # gone or unreadable since the listing
+
+    return max(images, key=size)
 
 
 def _ffmpeg_jpeg(src: Path, size: int) -> bytes | None:

@@ -246,8 +246,11 @@ async function pollPlayer() {
   try {
     _applyState(await apiGet('/api/player'));
   } catch (e) { /* offline: keep the last state */ }
-  _schedulePoll(playerState?.playing ? 1000 : 4000);
+  // a background tab only needs to notice a track change now and then
+  _schedulePoll(document.hidden ? 15000 : playerState?.playing ? 1000 : 4000);
 }
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) _schedulePoll(0); });
 
 function _schedulePoll(ms) {
   clearTimeout(_playerPoll);

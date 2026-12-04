@@ -268,6 +268,9 @@ def enrich(album_id: int) -> dict | None:
         info = fetch_album_info(a["title"], a["artist"])
         store(a["key"], info)
     except Exception as e:  # noqa: BLE001 - network or parsing problem: record it, retry later
+        old = get_info(a["key"])
+        if old and old.get("status") == "found":
+            return old  # a failed refresh keeps the editorial found earlier
         store(a["key"], {}, error=str(e) or e.__class__.__name__)
     return get_info(a["key"])
 
