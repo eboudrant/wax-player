@@ -250,7 +250,7 @@ class OtherSourceTest(unittest.TestCase):
     def setUp(self):
         self.dev = ScriptedRenderer(udn="uuid:sm", host="127.0.0.1")
         streammagic._known.pop(self.dev.udn, None)
-        self.pl = player.Player()
+        self.pl = player.Player(poll=False)
         self.pl.device = self.dev
         player.player = self.pl
         FakeStreamMagic.controls = []
