@@ -40,6 +40,12 @@ def _entries(track_ids: list[int]) -> list[Entry]:
     return [Entry(next(_entry_ids), int(t)) for t in track_ids]
 
 
+def _reserve_entry_ids(used: list[int]) -> None:
+    """New entries get ids above the restored ones, so no two entries ever share an id."""
+    global _entry_ids
+    _entry_ids = itertools.count(max([*used, 0]) + 1)
+
+
 class Player:
     def __init__(self, queue_file: Path | None = None):
         self.lock = threading.RLock()
@@ -79,18 +85,28 @@ class Player:
         except (OSError, ValueError):
             return
         paths = [p for p in saved.get("paths", []) if isinstance(p, str)]
+        saved_entries = saved.get("entries")
+        if not (isinstance(saved_entries, list) and len(saved_entries) == len(paths) and all(isinstance(e, int) for e in saved_entries)):
+            saved_entries = None  # queue files from before entry ids were kept
         ids = database.track_ids_by_path(paths)
         try:
             index = int(saved.get("index", -1))
         except (TypeError, ValueError):
             index = -1
-        queue, new_index = [], -1
+        queue, kept_entries, new_index = [], [], -1
         for i, p in enumerate(paths):
             if p in ids:
                 if i == index:
                     new_index = len(queue)
                 queue.append(ids[p])
-        self.queue = _entries(queue)
+                if saved_entries:
+                    kept_entries.append(saved_entries[i])
+        if saved_entries:
+            # same entry ids as before the restart: the renderer may still be playing one of our URLs (?e=<entry>)
+            _reserve_entry_ids(kept_entries)
+            self.queue = [Entry(e, t) for e, t in zip(kept_entries, queue, strict=True)]
+        else:
+            self.queue = _entries(queue)
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
         self.version += 1
         self._saved_version = self.version
@@ -99,10 +115,11 @@ class Player:
         if not self.queue_file or self.version == self._saved_version:
             return
         with self.lock:
-            tracks = [e.track for e in self.queue]
+            entries = list(self.queue)
             index, version = self.index, self.version
-        paths = database.track_paths(tracks)
-        data = {"index": index, "paths": [paths[t] for t in tracks if t in paths]}
+        paths = database.track_paths([e.track for e in entries])
+        kept = [e for e in entries if e.track in paths]
+        data = {"index": index, "paths": [paths[e.track] for e in kept], "entries": [e.entry for e in kept]}
         tmp = self.queue_file.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(data))
@@ -162,11 +179,17 @@ class Player:
 
     def _queue_pos(self, uri: str) -> int | None:
         """Queue position of the entry a media URL points to, or None if it is not (or no longer) in the queue."""
-        m = re.search(r"/media/\d+\.\w+\?e=(\d+)", uri or "")
+        m = re.search(r"/media/(\d+)\.\w+\?e=(\d+)", uri or "")
         if not m:
             return None
-        entry = int(m.group(1))
-        return next((i for i, e in enumerate(self.queue) if e.entry == entry), None)
+        track, entry = int(m.group(1)), int(m.group(2))
+        pos = next((i for i, e in enumerate(self.queue) if e.entry == entry), None)
+        if pos is not None and self.queue[pos].track == track:
+            return pos
+        # an entry id we do not know (queue restored from an older file): the current track if it is that track
+        if 0 <= self.index < len(self.queue) and self.queue[self.index].track == track:
+            return self.index
+        return None
 
     # ── commands ──────────────────────────────────────────
 

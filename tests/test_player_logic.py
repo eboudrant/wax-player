@@ -122,6 +122,42 @@ class PlayerLogicTest(unittest.TestCase):
         self.assertEqual([e.track for e in pl.queue], [1, 3])
         self.assertEqual(pl.index, 1)  # the missing current track: the next one that is still there
 
+    def test_restart_while_the_renderer_plays(self):
+        """After a server restart the renderer still plays our URL: the track must stay ours, not "another source"."""
+        qfile = Path(self.tmp.name) / "queue-restart.json"
+        first = player.Player(queue_file=qfile)
+        first.select(self.dev.udn)
+        first.play_tracks([1, 2, 3], 1)  # the renderer now plays Song 2 with ?e=<entry>
+        first._save_queue()
+        entries = [e.entry for e in first.queue]
+
+        again = player.Player(queue_file=qfile)  # the restart
+        self.assertEqual([e.entry for e in again.queue], entries)  # same entry ids as before
+        again.add([1], "end")
+        self.assertGreater(again.queue[-1].entry, max(entries))  # new entries never reuse an id
+        again.select(self.dev.udn)
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 30, 200
+        again._poll()
+        s = again.state()
+        self.assertFalse(s["external"])
+        self.assertEqual((s["index"], s["track"]["title"]), (1, "Song 2"))
+
+    def test_restart_from_an_older_queue_file(self):
+        """Queue files without entry ids: the playing track is still recognized by its track id."""
+        qfile = Path(self.tmp.name) / "queue-old.json"
+        qfile.write_text(json.dumps({"index": 1, "paths": ["A/01.flac", "A/02.flac", "A/03.flac"]}))
+        pl = player.Player(queue_file=qfile)
+        pl.device = self.dev
+        self.dev.uri = f"http://127.0.0.1:{config.HTTP_PORT}/media/2.flac?e=987654"  # an id from before the restart
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 30, 200
+        pl._poll()
+        s = pl.state()
+        self.assertFalse(s["external"])
+        self.assertEqual(s["track"]["title"], "Song 2")
+        self.dev.uri = f"http://127.0.0.1:{config.HTTP_PORT}/media/3.flac?e=987655"  # another of our tracks, not the current one
+        pl._poll()
+        self.assertTrue(pl.state()["external"])
+
 
 if __name__ == "__main__":
     unittest.main()
