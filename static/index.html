@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="wax-player">
+  <meta name="theme-color" content="#131313">
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+  <link rel="apple-touch-icon" href="/static/logo.svg">
+  <title>wax-player</title>
+
+  <!-- Tailwind CSS (design tokens copied from More'Wax) -->
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'bg':           '#131313',
+            'surface':      '#201f1f',
+            'surface-low':  '#1c1b1b',
+            'surface-high': '#2a2a2a',
+            'surface-top':  '#353534',
+            'primary':      '#fddcb1',
+            'primary-dim':  '#e1c198',
+            'primary-ctr':  '#e0c097',
+            'on-primary':   '#402d0f',
+            'on-surface':   '#e5e2e1',
+            'on-surface-v': '#d1c4b8',
+            'outline':      '#9a8f83',
+            'outline-v':    '#4e453c',
+            'danger':       '#f87171',
+            'green':        '#4ade80',
+            'amber':        '#f59e0b',
+          },
+          fontFamily: {
+            'headline': ['"Noto Serif"', 'Georgia', 'serif'],
+            'body':     ['Manrope', 'system-ui', 'sans-serif'],
+            'label':    ['Manrope', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="bg-bg text-on-surface font-body min-h-screen">
+
+<!-- ── HEADER ───────────────────────────────────────────────── -->
+<header class="sticky top-0 z-50 w-full bg-bg/80 backdrop-blur-xl border-b border-outline-v/10">
+  <div class="flex justify-between items-center px-6 py-3">
+    <div class="flex items-center gap-3 cursor-pointer" onclick="_titleTap()">
+      <img src="/static/logo.svg" alt="wax-player" class="h-8 w-8 rounded-full">
+      <h1 class="font-headline italic font-bold text-on-surface tracking-tighter text-xl">wax-player</h1>
+    </div>
+    <div class="flex items-center gap-4">
+      <nav class="hidden md:flex items-center gap-6 font-body text-sm font-medium mr-4">
+        <a href="#library" class="nav-link-top" data-view="library">Library</a>
+        <a href="#" class="nav-link-top" onclick="startScan();return false">Rescan</a>
+      </nav>
+      <span id="nav-badge" class="text-xs px-2 py-0.5 rounded-full bg-surface-high text-outline font-label">Loading…</span>
+    </div>
+  </div>
+  <div id="scan-progress" class="hidden"><div class="scan-bar" style="width:0%"></div></div>
+</header>
+
+<!-- ── VIEW: LIBRARY ───────────────────────────────────────── -->
+<div id="view-library" class="view">
+  <main class="px-6 pt-8 pb-32 max-w-7xl mx-auto w-full">
+    <section class="sticky top-[57px] z-40 bg-bg/80 backdrop-blur-xl -mx-6 px-6 py-3 mb-6">
+      <div class="flex items-center gap-3">
+        <div class="relative group flex-1 min-w-0">
+          <span class="absolute left-0 bottom-0 w-full h-px bg-outline-v/40 group-focus-within:bg-primary transition-colors"></span>
+          <input id="filter-input" type="text" autocomplete="off"
+                 class="w-full bg-transparent border-none focus:ring-0 font-body py-2 px-0 pr-6 placeholder:text-outline text-on-surface"
+                 placeholder="Filter albums, artists, genres…"
+                 oninput="renderLibrary();document.getElementById('filter-clear').style.display=this.value?'block':'none'">
+          <button id="filter-clear" onclick="document.getElementById('filter-input').value='';this.style.display='none';renderLibrary()"
+                  class="absolute right-0 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors"
+                  style="display:none" title="Clear filter">
+            <i class="bi bi-x text-lg"></i>
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <i class="bi bi-sort-down text-primary text-sm"></i>
+          <select id="sort-select" class="bg-transparent border-none focus:ring-0 font-label text-xs font-bold uppercase tracking-wider text-on-surface-v cursor-pointer pr-4" onchange="setSort(this.value)">
+            <option value="artist">Artist</option>
+            <option value="added">Recent</option>
+            <option value="title">Title</option>
+            <option value="year">Year</option>
+          </select>
+        </div>
+        <button id="view-toggle" class="hidden md:inline-flex items-center justify-center w-8 h-8 text-on-surface-v hover:text-primary transition-colors shrink-0" onclick="toggleViewMode()" title="Toggle wall view">
+          <i class="bi bi-grid-3x3"></i>
+        </button>
+      </div>
+    </section>
+
+    <div id="loading" class="text-center py-12 text-outline">
+      <div class="inline-block w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div>
+    </div>
+
+    <div id="library-empty" class="hidden text-center py-20 text-outline">
+      <i class="bi bi-vinyl text-5xl text-outline-v block mb-4"></i>
+      <h4 class="text-on-surface-v font-medium text-lg">No albums yet</h4>
+      <p id="library-empty-subtitle" class="text-outline mt-2"></p>
+    </div>
+
+    <div id="library-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-12"></div>
+  </main>
+</div>
+
+<!-- ── BOTTOM NAV (mobile) ──────────────────────────────────── -->
+<nav id="bottom-nav" class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-6 pt-3 bg-surface/80 backdrop-blur-xl shadow-[0_-4px_20px_rgba(14,14,14,0.4)]">
+  <a href="#library" data-view="library" class="bottom-nav-item active">
+    <i class="bi bi-collection-fill text-xl"></i>
+    <span class="font-label text-[10px] uppercase tracking-[0.1em] font-bold">Library</span>
+  </a>
+  <a href="#" onclick="startScan();return false" class="bottom-nav-item">
+    <i class="bi bi-arrow-repeat text-xl"></i>
+    <span class="font-label text-[10px] uppercase tracking-[0.1em] font-bold">Rescan</span>
+  </a>
+</nav>
+
+<!-- ── ALBUM DETAIL MODAL ───────────────────────────────────── -->
+<div class="app-modal" id="detail-modal">
+  <div class="app-modal-dialog app-modal-lg app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div id="detail-body" class="overflow-x-clip overflow-y-auto"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="/static/js/helpers.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/modal.js"></script>
+<script src="/static/js/library.js"></script>
+<script src="/static/js/album.js"></script>
+<script src="/static/js/router.js"></script>
+<script src="/static/js/init.js"></script>
+</body>
+</html>

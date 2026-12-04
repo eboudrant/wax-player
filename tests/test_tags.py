@@ -1,0 +1,89 @@
+"""Tag parsing and fallbacks for untagged rips (no ffmpeg needed)."""
+
+import tempfile
+import unicodedata
+import unittest
+from pathlib import Path
+
+from server import tags
+from server.scanner import album_folder
+
+
+def _probe_json(fmt_tags=None, codec="flac", bits="16", art=False):
+    streams = [{"codec_type": "audio", "codec_name": codec, "sample_rate": "44100", "bits_per_raw_sample": bits, "channels": 2}]
+    if art:
+        streams.append({"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}})
+    return {"format": {"duration": "264.22", "tags": fmt_tags or {}}, "streams": streams}
+
+
+EMPTY = tags.parse_probe(_probe_json())
+
+
+class ParseProbeTest(unittest.TestCase):
+    def test_flac_uppercase_keys(self):
+        raw = {"TITLE": "Hi Scores", "ARTIST": "Boards of Canada", "ALBUM": "Hi Scores", "track": "6/12", "disc": "1", "DATE": "1996-10-21"}
+        t = tags.parse_probe(_probe_json(raw))
+        self.assertEqual((t["title"], t["artist"], t["album"]), ("Hi Scores", "Boards of Canada", "Hi Scores"))
+        self.assertEqual((t["track_no"], t["disc_no"], t["year"]), (6, 1, 1996))
+        self.assertEqual((t["codec"], t["sample_rate"], t["bits"]), ("flac", 44100, 16))
+        self.assertAlmostEqual(t["duration"], 264.22)
+
+    def test_aiff_id3_album_artist_and_art(self):
+        raw = {"title": "PREY", "artist": "SZARY", "album_artist": "Modeselektor", "track": "1"}
+        t = tags.parse_probe(_probe_json(raw, codec="pcm_s24be", bits="24", art=True))
+        self.assertEqual(t["album_artist"], "Modeselektor")
+        self.assertTrue(t["has_art"])
+        self.assertEqual(t["bits"], 24)
+
+    def test_untagged(self):
+        self.assertEqual((EMPTY["title"], EMPTY["artist"], EMPTY["track_no"], EMPTY["has_art"]), ("", "", 0, False))
+
+
+class FallbackTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name) / "Ken Ishii - Mix-Up, Volume 3"
+        self.folder.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _cue(self, text):
+        (self.folder / "Mix-Up, Volume 3.cue").write_text(text, encoding="utf-8")
+        return tags.read_cue(self.folder)
+
+    def test_cue_sheet(self):
+        cue = self._cue('REM DATE 1996\nPERFORMER "Ken Ishii"\nTITLE "Mix-Up, Volume 3"\nFILE "01 - Ken Ishii - Kala.wav" WAVE\n'
+                        '  TRACK 01 AUDIO\n    TITLE "Kala"\n    PERFORMER "Ken Ishii"\n')
+        t = tags.fill_fallbacks(self.folder / "01 - Ken Ishii - Kala.wav", EMPTY, cue)
+        self.assertEqual((t["title"], t["artist"], t["album"], t["album_artist"], t["track_no"], t["year"]),
+                         ("Kala", "Ken Ishii", "Mix-Up, Volume 3", "Ken Ishii", 1, 1996))
+
+    def test_cue_placeholder_loses_to_file_name(self):
+        """EAC writes '....' for names it cannot encode; the file name has the real one."""
+        cue = self._cue('PERFORMER "Ken Ishii"\nTITLE "Mix-Up, Volume 3"\nFILE "15 - .... - Riot in Lagos.wav" WAVE\n'
+                        '  TRACK 15 AUDIO\n    TITLE "Riot in Lagos"\n    PERFORMER "...."\n')
+        name = unicodedata.normalize("NFD", "15 - 坂本龍一 - Riot in Lagos.wav")  # SMB can return NFD names
+        t = tags.fill_fallbacks(self.folder / name, EMPTY, cue)
+        self.assertEqual((t["title"], t["artist"], t["track_no"]), ("Riot in Lagos", "坂本龍一", 15))
+
+    def test_file_and_folder_names(self):
+        t = tags.fill_fallbacks(self.folder / "03. Some Title.flac", EMPTY, ({}, {}))
+        self.assertEqual((t["title"], t["track_no"], t["album"]), ("Some Title", 3, "Mix-Up, Volume 3"))
+
+    def test_tags_win_over_fallbacks(self):
+        t = dict(EMPTY, title="Real", artist="Tagged", album="Tagged Album", track_no=7)
+        t = tags.fill_fallbacks(self.folder / "01 - Other - Name.flac", t, ({"album": "Cue Album"}, {}))
+        self.assertEqual((t["title"], t["artist"], t["album"], t["track_no"]), ("Real", "Tagged", "Tagged Album", 7))
+
+
+class AlbumFolderTest(unittest.TestCase):
+    def test_disc_subfolders(self):
+        self.assertEqual(album_folder("Aphex Twin - Drukqs/CD2"), ("Aphex Twin - Drukqs", 2))
+        self.assertEqual(album_folder("X/Disc 1"), ("X", 1))
+        self.assertEqual(album_folder("Artist - Album"), ("Artist - Album", 0))
+        self.assertEqual(album_folder("CD1"), ("CD1", 0))  # a top-level folder is an album, not a disc
+
+
+if __name__ == "__main__":
+    unittest.main()

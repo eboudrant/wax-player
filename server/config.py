@@ -1,0 +1,51 @@
+"""
+wax-player: configuration
+Paths and settings from environment variables (same pattern as More'Wax: data/.env, then defaults).
+"""
+
+import os
+import shutil
+from pathlib import Path
+
+BASE_DIR = Path(__file__).parent.parent
+STATIC_DIR = BASE_DIR / "static"
+DATA_DIR = Path(os.environ["DATA_DIR"]) if "DATA_DIR" in os.environ else BASE_DIR / "data"
+
+
+def _load_env_file(path: Path):
+    """Load a .env file into os.environ (setdefault: never overrides the real environment)."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+_load_env_file(DATA_DIR / ".env")
+
+# Music share, mounted read-only (/volume1/music:/music:ro in the NAS compose file)
+MUSIC_DIR = Path(os.environ.get("MUSIC_DIR", "/music"))
+ART_DIR = DATA_DIR / "art"
+DB_FILE = DATA_DIR / "library.db"
+ART_DIR.mkdir(exist_ok=True)
+
+HTTP_PORT = int(os.environ.get("HTTP_PORT", 8780))
+
+# ffprobe/ffmpeg read tags, durations and cover art (no Python audio libraries, like More'Wax's image path)
+FFPROBE = os.environ.get("FFPROBE") or shutil.which("ffprobe") or "ffprobe"
+FFMPEG = os.environ.get("FFMPEG") or shutil.which("ffmpeg") or "ffmpeg"
+
+# Parallel ffprobe calls during a scan (I/O bound over SMB/NFS, cheap on the NAS disk)
+SCAN_WORKERS = int(os.environ.get("SCAN_WORKERS", 8))
+# Rescan the share periodically (minutes, 0 = only at startup and on demand)
+SCAN_INTERVAL_MIN = int(os.environ.get("SCAN_INTERVAL_MIN", 60))
+
+AUDIO_EXTENSIONS = {".flac", ".mp3", ".wav", ".aif", ".aiff"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+# Synology and macOS housekeeping folders
+SKIP_DIRS = {"#recycle", "@eaDir", "#snapshot", ".AppleDouble", ".Trashes", ".Spotlight-V100", ".fseventsd"}
+ART_SIZES = (300, 800)

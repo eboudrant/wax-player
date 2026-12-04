@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""
+wax-player: self-hosted music library and UPnP player
+Entry point. Run with: python3 server.py
+"""
+
+import http.server
+
+from server import config, database, scanner
+from server.handler import Handler
+
+
+def main():
+    database.connect()
+    scanner.start_background()
+    httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
+    httpd.daemon_threads = True
+    print("\n  wax-player is running")
+    print(f"    library: {config.MUSIC_DIR}")
+    print(f"    data:    {config.DATA_DIR}")
+    print(f"    web UI:  http://localhost:{config.HTTP_PORT}\n")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  stopped")
+
+
+if __name__ == "__main__":
+    main()

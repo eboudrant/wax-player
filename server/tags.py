@@ -1,0 +1,161 @@
+"""
+wax-player: tag reading
+ffprobe for tags and stream info, then fallbacks for untagged rips: .cue sheet, "NN - Artist - Title" file names,
+folder name. Findings behind each fallback are in docs/PLAN.md (Phase 0).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import unicodedata
+from pathlib import Path
+
+from server import config
+
+
+def nfc(s: str) -> str:
+    """SMB/APFS can return NFD names while cue sheets and tags are NFC: compare in NFC."""
+    return unicodedata.normalize("NFC", s or "")
+
+
+def _first_int(value) -> int:
+    m = re.match(r"\s*(\d+)", str(value or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _year(value) -> int:
+    m = re.search(r"(1[89]\d\d|20\d\d)", str(value or ""))
+    return int(m.group(1)) if m else 0
+
+
+def probe(path: Path) -> dict | None:
+    """Run ffprobe; return None if the file is not readable audio."""
+    try:
+        out = subprocess.run(
+            [
+                config.FFPROBE,
+                "-v",
+                "quiet",
+                "-print_format",
+                "json",
+                "-show_entries",
+                "format=duration,format_name:format_tags:stream=codec_type,codec_name,sample_rate,bits_per_raw_sample,bits_per_sample,channels"
+                ":stream_disposition=attached_pic",
+                str(path),
+            ],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        return json.loads(out.stdout or b"{}")
+    except ValueError:
+        return None
+
+
+def parse_probe(data: dict) -> dict:
+    """Normalize ffprobe JSON into track fields (keys are case-insensitive across formats)."""
+    fmt = data.get("format") or {}
+    tags = {k.lower(): str(v).strip() for k, v in (fmt.get("tags") or {}).items()}
+    audio = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), {})
+    has_art = any(s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") for s in data.get("streams") or [])
+    bits = _first_int(audio.get("bits_per_raw_sample")) or _first_int(audio.get("bits_per_sample"))
+    try:
+        duration = float(fmt.get("duration") or 0)
+    except ValueError:
+        duration = 0.0
+    return {
+        "title": tags.get("title", ""),
+        "artist": tags.get("artist", ""),
+        "album": tags.get("album", ""),
+        "album_artist": tags.get("album_artist") or tags.get("albumartist") or tags.get("album artist", ""),
+        "track_no": _first_int(tags.get("track") or tags.get("tracknumber")),
+        "disc_no": _first_int(tags.get("disc") or tags.get("discnumber")),
+        "year": _year(tags.get("date") or tags.get("year") or tags.get("originaldate")),
+        "genre": tags.get("genre", ""),
+        "duration": duration,
+        "codec": audio.get("codec_name", ""),
+        "sample_rate": _first_int(audio.get("sample_rate")),
+        "bits": bits,
+        "channels": _first_int(audio.get("channels")),
+        "has_art": has_art,
+    }
+
+
+def read_cue(folder: Path) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Album-level and per-file tags from a .cue sheet (EAC style, one FILE per track)."""
+    album: dict[str, str] = {}
+    per_file: dict[str, dict[str, str]] = {}
+    for cue in sorted(folder.glob("*.cue")):
+        try:
+            raw = cue.read_bytes()
+        except OSError:
+            continue
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")
+        current: dict[str, str] | None = None
+        for line in text.splitlines():
+            m = re.match(r'\s*(FILE|TITLE|PERFORMER)\s+"(.*)"', line)
+            if m:
+                key, val = m.groups()
+                if key == "FILE":
+                    current = per_file.setdefault(nfc(val), {})
+                elif current is None:
+                    album["album" if key == "TITLE" else "album_artist"] = val
+                else:
+                    current["title" if key == "TITLE" else "artist"] = val
+                continue
+            m = re.match(r"\s*REM DATE\s+(\d{4})", line)
+            if m and current is None:
+                album["year"] = m.group(1)
+        break
+    return album, per_file
+
+
+def _placeholder(s: str) -> bool:
+    """EAC writes '....' for names it could not encode."""
+    return not s.strip(". ?")
+
+
+def fill_fallbacks(path: Path, t: dict, cue: tuple[dict[str, str], dict[str, dict[str, str]]]) -> dict:
+    """Fill missing title/artist/album/track from the cue sheet, then the file name, then the folder name."""
+    album_tags, per_file = cue
+    t = dict(t)
+    c = per_file.get(nfc(path.name), {})
+    stem = nfc(path.stem)
+    if not t["title"] and c.get("title") and not _placeholder(c["title"]):
+        t["title"] = c["title"]
+    if not t["artist"] and c.get("artist") and not _placeholder(c["artist"]):
+        t["artist"] = c["artist"]
+    if not t["album"]:
+        t["album"] = album_tags.get("album", "")
+    if not t["album_artist"] and album_tags.get("album_artist") and not _placeholder(album_tags["album_artist"]):
+        t["album_artist"] = album_tags["album_artist"]
+    if not t["year"]:
+        t["year"] = _year(album_tags.get("year"))
+    # "01 - Artist - Title"
+    m = re.match(r"(\d+)\s*[-.]\s*(.+?)\s+-\s+(.+)$", stem)
+    if m:
+        t["track_no"] = t["track_no"] or int(m.group(1))
+        t["artist"] = t["artist"] or m.group(2)
+        t["title"] = t["title"] or m.group(3)
+    else:
+        m = re.match(r"(\d+)\s*[-.]?\s+(.+)$", stem)  # "01 Title" / "01. Title"
+        if m:
+            t["track_no"] = t["track_no"] or int(m.group(1))
+            t["title"] = t["title"] or m.group(2)
+    t["title"] = t["title"] or stem
+    if not t["album"]:
+        folder = nfc(path.parent.name)
+        t["album"] = folder.split(" - ", 1)[1] if " - " in folder else folder
+    if not t["artist"]:
+        t["artist"] = t["album_artist"]
+    return t

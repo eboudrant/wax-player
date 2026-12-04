@@ -1,0 +1,138 @@
+"""End-to-end library: scan a generated music folder with ffmpeg, then query the HTTP API."""
+
+import http.server
+import json
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from server import config, database, scanner
+from server.handler import Handler
+
+FFMPEG = shutil.which("ffmpeg")
+
+
+def _tone(path: Path, seconds=2, tags=None, cover: Path | None = None):
+    args = [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}"]
+    if cover:
+        args += ["-i", str(cover), "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic"]
+    for k, v in (tags or {}).items():
+        args += ["-metadata", f"{k}={v}"]
+    subprocess.run([*args, str(path)], check=True)
+
+
+@unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
+class LibraryTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        music = root / "music"
+        cls.saved = (config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS)
+        config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS = music, root / "art", 4
+        config.ART_DIR.mkdir()
+        database.connect(root / "library.db")
+
+        # Tagged FLAC album with embedded art
+        cover = root / "cover.jpg"
+        subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=c=orange:s=200x200", "-frames:v", "1", str(cover)], check=True)
+        a = music / "Boards of Canada - Hi Scores"
+        a.mkdir(parents=True)
+        for n in (1, 2):
+            _tone(a / f"0{n}.flac", tags={"title": f"Song {n}", "artist": "Boards of Canada", "album": "Hi Scores", "track": n, "date": "1996"}, cover=cover)
+
+        # Untagged WAV rip with a cue sheet and an "Artist - Album.jpg" image
+        b = music / "Ken Ishii - Mix-Up, Volume 3"
+        b.mkdir()
+        _tone(b / "01 - Ken Ishii - Kala.wav")
+        (b / "Mix-Up, Volume 3.cue").write_text(
+            'PERFORMER "Ken Ishii"\nTITLE "Mix-Up, Volume 3"\nFILE "01 - Ken Ishii - Kala.wav" WAVE\n  TRACK 01 AUDIO\n    TITLE "Kala"\n'
+        )
+        shutil.copy(cover, b / "Ken Ishii - Mix-Up, Volume 3.jpg")
+
+        # Two disc folders, one album
+        for d in (1, 2):
+            c = music / "Aphex Twin - Drukqs" / f"CD{d}"
+            c.mkdir(parents=True)
+            _tone(c / "01.flac", tags={"title": f"Disc {d} opener", "artist": "Aphex Twin", "album": "Drukqs", "track": 1})
+
+        # Synology housekeeping folder: must be skipped
+        (music / "@eaDir").mkdir()
+        _tone(music / "@eaDir" / "junk.flac")
+
+        cls.changes = scanner.scan(music)
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS = cls.saved
+        cls.tmp.cleanup()
+
+    def get(self, path, headers=None):
+        req = urllib.request.Request(self.base + path, headers=headers or {})
+        with urllib.request.urlopen(req) as r:
+            return r.status, dict(r.headers), r.read()
+
+    def albums(self):
+        return {a["title"]: a for a in json.loads(self.get("/api/albums")[2])}
+
+    def test_scan_counts(self):
+        self.assertEqual(self.changes["files"], 5)  # @eaDir skipped
+        self.assertEqual(self.changes["albums"], 3)
+
+    def test_albums(self):
+        albums = self.albums()
+        self.assertEqual(set(albums), {"Hi Scores", "Mix-Up, Volume 3", "Drukqs"})
+        hi = albums["Hi Scores"]
+        self.assertEqual((hi["artist"], hi["year"], hi["track_count"], hi["format"]), ("Boards of Canada", 1996, 2, "FLAC 16/44.1"))
+        self.assertTrue(hi["art_hash"])
+        self.assertTrue(albums["Mix-Up, Volume 3"]["art_hash"])  # folder image with any name
+        self.assertEqual(albums["Drukqs"]["track_count"], 2)
+
+    def test_album_detail_and_discs(self):
+        drukqs = json.loads(self.get(f"/api/albums/{self.albums()['Drukqs']['id']}")[2])
+        self.assertEqual([(t["disc_no"], t["title"]) for t in drukqs["tracks"]], [(1, "Disc 1 opener"), (2, "Disc 2 opener")])
+        kala = json.loads(self.get(f"/api/albums/{self.albums()['Mix-Up, Volume 3']['id']}")[2])["tracks"][0]
+        self.assertEqual((kala["title"], kala["track_no"]), ("Kala", 1))
+
+    def test_art_is_content_addressed_and_cached(self):
+        h = self.albums()["Hi Scores"]["art_hash"]
+        status, headers, body = self.get(f"/art/{h}-300.jpg")
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"\xff\xd8"))
+        self.assertIn("immutable", headers["Cache-Control"])
+
+    def test_media_range_and_dlna_headers(self):
+        track = json.loads(self.get(f"/api/albums/{self.albums()['Hi Scores']['id']}")[2])["tracks"][0]
+        status, headers, body = self.get(f"/media/{track['id']}.flac", {"Range": "bytes=0-99"})
+        self.assertEqual((status, len(body)), (206, 100))
+        self.assertEqual(headers["Content-Type"], "audio/flac")
+        self.assertTrue(headers["Content-Range"].startswith("bytes 0-99/"))
+        self.assertIn("DLNA.ORG_OP=01", headers["contentFeatures.dlna.org"])
+
+    def test_not_found_and_traversal(self):
+        for path in ("/api/albums/999999", "/media/999999.flac", "/static/../server/config.py", "/static/%2e%2e/server.py", "/art/../library.db"):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self.get(path)
+            self.assertEqual(ctx.exception.code, 404, path)
+
+    def test_ui_served(self):
+        status, _, body = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"wax-player", body)
+
+    def test_rescan_is_incremental(self):
+        changes = scanner.scan(config.MUSIC_DIR)
+        self.assertEqual((changes["probed"], changes["art_updated"]), (0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

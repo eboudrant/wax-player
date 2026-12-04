@@ -17,7 +17,11 @@ Owner: GitHub `eboudrant`.
   detail view pattern, hash router.
 - **Runs on the NAS** in Docker with `network_mode: host` (SSDP discovery and UPnP events do not work behind the bridge network).
 - Fat server / thin client (same rule as More'Wax): the browser only talks to wax-player; wax-player talks to the Evo.
-- Stack: Python 3.12, `aiohttp`, `async-upnp-client`, `mutagen`, later `Pillow`; SQLite (FTS5) for the library;
+- Stack: **same architecture and libraries as More'Wax** (owner decision, 2026-12-04): Python standard library only
+  (`http.server.ThreadingHTTPServer` + `BaseHTTPRequestHandler`, `server.py` entry point + `server/` package, `unittest`),
+  `sqlite3` for the library, `ffprobe`/`ffmpeg` subprocesses for tags, durations and cover art (no mutagen, no Pillow).
+  UPnP control in Phase 2 will also be stdlib (sockets for SSDP, urllib for SOAP, http.server for GENA events).
+  The Phase 0 tools in `tools/` keep aiohttp/async-upnp-client/mutagen as dev-only dependencies (`pip install -e .[tools]`);
   frontend is Tailwind CDN + vanilla JS modules, no build step.
 - Images: CI publishes a private `linux/amd64` image to `ghcr.io/eboudrant/wax-player` on push to `main`.
 - Remote access later via the owner's existing Cloudflare Tunnel (terminated on another host on the LAN):
@@ -54,8 +58,9 @@ Test music is on the NAS share mounted at `/Volumes/music` (e.g. `Bandcamp/`, `C
 A good gapless test album: `/Volumes/music/Cd collection/Ken Ishii - Mix-Up, Volume 3` (continuous mix, WAV + cue).
 
 ## Immediate next step
-Phase 1: library scanner (mutagen + cue/file-name fallbacks, see PLAN findings), SQLite with FTS5,
-media endpoint (Range, DLNA headers) and content-addressed art endpoint.
+Phase 1 continues: search (FTS5), artist view, Home view; then Phase 2 (stdlib UPnP player engine).
+Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
+UI at http://localhost:8780. Library data in `data/` (gitignored).
 
 ## Related context on this machine
 - More'Wax lives in `~/more-wax` (dev) and `~/more-wax-prod`. Do not modify them for this project.

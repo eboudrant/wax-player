@@ -1,0 +1,100 @@
+// ─────────────────────────────────────────────────────────────────
+//  ALBUM DETAIL: modal with cover, tags and tracklist (More'Wax detail pattern)
+// ─────────────────────────────────────────────────────────────────
+
+let _detailList = [];
+let _detailIndex = 0;
+
+function _chip(text) {
+  return `<span class="bg-surface-high/60 px-2.5 py-0.5 text-xs font-label rounded-full text-on-surface-v">${esc(text)}</span>`;
+}
+
+function _tracklistHtml(album) {
+  const discs = new Set(album.tracks.map(t => t.disc_no || 0));
+  const multiDisc = discs.size > 1;
+  let lastDisc = null;
+  const various = album.artist === 'Various Artists' || album.tracks.some(t => t.artist && t.artist !== album.artist);
+  return album.tracks.map(t => {
+    let header = '';
+    if (multiDisc && t.disc_no !== lastDisc) {
+      lastDisc = t.disc_no;
+      header = `<div class="pt-4 pb-1 font-label text-[10px] uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}</div>`;
+    }
+    return `${header}
+      <div class="track-row">
+        <span class="font-label text-xs text-outline text-right tabular-nums">${t.track_no || ''}</span>
+        <div class="min-w-0">
+          <p class="text-sm text-on-surface truncate">${esc(t.title)}</p>
+          ${various && t.artist ? `<p class="text-xs text-on-surface-v truncate">${esc(t.artist)}</p>` : ''}
+        </div>
+        <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>
+      </div>`;
+  }).join('');
+}
+
+function _renderAlbumBody(album) {
+  const cover = artUrl(album, 800);
+  const coverHtml = cover
+    ? `<img src="${esc(cover)}" class="w-full max-h-[50vh] object-contain bg-black sm:max-h-[340px]" onerror="this.style.display='none'">`
+    : `<div class="w-full h-44 bg-surface-high flex items-center justify-center text-outline-v"><i class="bi bi-vinyl text-5xl"></i></div>`;
+  const prev = _detailIndex > 0;
+  const next = _detailIndex < _detailList.length - 1;
+
+  document.getElementById('detail-body').innerHTML = `
+    <div class="sticky top-0 z-10 flex justify-between items-center px-3 py-2 pointer-events-none" style="margin-bottom:-48px">
+      <div class="flex items-center gap-1.5 mr-auto pointer-events-auto">
+        <button class="hidden sm:flex detail-overlay-btn" onclick="_navigateAlbum(-1)" ${prev ? '' : 'disabled'} title="Previous"><i class="bi bi-chevron-left text-sm"></i></button>
+        <button class="hidden sm:flex detail-overlay-btn" onclick="_navigateAlbum(1)" ${next ? '' : 'disabled'} title="Next"><i class="bi bi-chevron-right text-sm"></i></button>
+      </div>
+      <button data-dismiss="modal" class="detail-overlay-btn pointer-events-auto" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+    </div>
+    <div class="detail-panel">
+      ${coverHtml}
+      <div class="p-4 pb-6 space-y-4">
+        <div class="overflow-hidden">
+          <h3 class="font-headline font-bold text-2xl sm:text-3xl text-on-surface tracking-tight leading-tight line-clamp-2 break-words">${esc(album.title)}</h3>
+          <p class="font-headline italic text-lg text-on-surface-v mt-1 truncate">${esc(album.artist)}</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${album.year ? _chip(album.year) : ''}
+          ${album.format ? _chip(album.format) : ''}
+          ${_chip(`${album.track_count} tracks`)}
+          ${_chip(fmtLength(album.duration))}
+          ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
+        </div>
+        <div class="bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>
+        <p class="font-label text-[10px] text-outline-v truncate" title="${esc(album.folder)}"><i class="bi bi-folder2 mr-1"></i>${esc(album.folder)}</p>
+      </div>
+    </div>`;
+  document.getElementById('detail-body').scrollTop = 0;
+}
+
+async function showAlbum(id) {
+  _detailList = sortedFiltered();
+  _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === id));
+  let album;
+  try {
+    album = await apiGet(`/api/albums/${id}`);
+  } catch (e) {
+    toast('Album not found', 'error');
+    return;
+  }
+  _renderAlbumBody(album);
+  if (location.hash !== `#album/${id}`) history.replaceState(null, '', `#album/${id}`);
+  if (!AppModal.getInstance('detail-modal')) AppModal.show('detail-modal');
+}
+
+function _navigateAlbum(delta) {
+  const next = _detailList[_detailIndex + delta];
+  if (next) showAlbum(next.id);
+}
+
+document.addEventListener('keydown', e => {
+  if (!AppModal.getInstance('detail-modal')) return;
+  if (e.key === 'ArrowLeft') _navigateAlbum(-1);
+  if (e.key === 'ArrowRight') _navigateAlbum(1);
+});
+
+document.getElementById('detail-modal').addEventListener('modal:hidden', () => {
+  if (location.hash.startsWith('#album/')) history.replaceState(null, '', '#library');
+});
