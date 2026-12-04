@@ -66,6 +66,7 @@ async function startScan() {
     toast('Could not load the library', 'error');
   }
   initSeekBar();
+  Waveform.init();
   await pollPlayer();  // before opening an album, so it knows the selected device
   routeFromHash(startHash);  // after the list is loaded, so an #album/<id> link can page through it
   pollStatus();

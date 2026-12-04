@@ -44,7 +44,7 @@ Web UI at `http://<nas-ip>:8780`. Edit the music volume in `docker-compose.synol
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
 | `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
 | `METADATA_ONLINE` | `1` | Fetch album editorial from MusicBrainz and Wikipedia after scans (sends album titles and artists to them) |
-| `SPECTRUM` | `1` | Visualizer: compute each played track's spectrum with ffmpeg (cached in `data/spectrum`, `SPECTRUM_CACHE_MB` caps it, default 300) |
+| `WAVEFORM` | `1` | Waveform seek bar: compute each played track's outline with ffmpeg (cached in `data/waveform`, about 4 KB a track, `WAVEFORM_CACHE_MB` caps it, default 100) |
 | `METADATA_LANG` | `en` | Wikipedia language for the editorial (English, then other languages, as fallbacks) |
 | `RENDERER_FILTER` | `cambridge` | Devices listed in the picker (match on manufacturer, model or name; empty = every UPnP renderer) |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |

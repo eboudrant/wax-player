@@ -288,6 +288,13 @@ body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 88px; }
 body.has-now-playing .app-modal-content,
 body.has-now-playing .app-modal-scrollable .app-modal-content,
 body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh - 72px); }
+/* the waveform makes the bar 46px taller (phones: full-screen dialogs, see below) */
+@media (min-width: 640px) {
+  body.has-now-playing.np-has-wave .app-modal.app-modal-visible { padding-bottom: 134px; }
+  body.has-now-playing.np-has-wave .app-modal-content,
+  body.has-now-playing.np-has-wave .app-modal-scrollable .app-modal-content,
+  body.has-now-playing.np-has-wave .app-modal-scrollable #detail-body { max-height: calc(90vh - 118px); }
+}
 @media (max-width: 639px) {
   body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 0; }
   body.has-now-playing .app-modal-content,
@@ -296,6 +303,8 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
   /* the scrolling areas end above the bar, so the last tracks stay reachable */
   body.has-now-playing #detail-body,
   body.has-now-playing #queue-list { padding-bottom: 84px; }
+  body.has-now-playing.np-has-wave #detail-body,
+  body.has-now-playing.np-has-wave #queue-list { padding-bottom: 126px; }
 }
 
 /* seek bar: a thin line on top of the bar, with a thumb that can be dragged (mouse, touch, arrow keys) */
@@ -338,10 +347,31 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 }
 .np-seek:hover .np-thumb, .np-seek:focus-visible .np-thumb, .np-seek.dragging .np-thumb { width: 16px; height: 16px; }
 .np-seek.dragging .np-progress, .np-seek.dragging .np-thumb { transition: none; }
+/* waveform mode (static/js/waveform.js): the bars are the seek bar, SoundCloud style */
+.np-wave, .np-wave-time { display: none; }
+.np-seek.wave { height: 44px; margin-top: 6px; }
+.np-seek.wave::before { inset: 0; }
+.np-seek.wave .np-seek-line, .np-seek.wave .np-thumb { display: none; }
+.np-seek.wave .np-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.np-seek.wave .np-wave-time {
+  display: block;
+  position: absolute;
+  top: 68%;
+  transform: translateY(-50%);
+  padding: 0 4px;
+  background: rgba(19, 19, 19, 0.85);
+  color: #e5e2e1;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.np-seek.wave .np-wave-time.left-2 { left: 0; }
+.np-seek.wave .np-wave-time.right-2 { right: 0; }
+.np-seek.wave .np-wave-time:empty { display: none; }
+@media (max-width: 767px) { .np-seek.wave { height: 36px; } }
 .np-seek.no-track { cursor: default; }
 .np-seek.no-track .np-thumb { display: none; }
-.np-viz { width: 168px; height: 36px; }
-.np-viz.viz-off { visibility: hidden; }
 .np-btn {
   width: 40px;
   height: 40px;

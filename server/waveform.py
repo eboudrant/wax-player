@@ -1,0 +1,150 @@
+"""
+wax-player: track waveform (SoundCloud style seek bar)
+ffmpeg measures the loudness (RMS) of POINTS equal slices of the track once, in decibels, scaled to the loudest slice.
+The UI draws them as the seek bar: the whole track at a glance, the played part in the accent color.
+
+Served at /api/tracks/<id>/waveform as JSON: {"duration": seconds, "points": [0..255, ...]} (normalized per track).
+Cached in data/waveform/, keyed by the file's path, size and mtime; the least recently used are pruned past CACHE_MB.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import threading
+from pathlib import Path
+
+from server import config
+
+POINTS = 1000
+RATE = 8000  # Hz: plenty for an outline, and a light filter
+CACHE_MB = int(os.environ.get("WAVEFORM_CACHE_MB", 100))
+
+_compute = threading.Semaphore(2)  # at most two ffmpeg runs at a time (scans also use ffmpeg)
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def cache_dir() -> Path:
+    return config.DATA_DIR / "waveform"
+
+
+def _key(path: Path) -> str | None:
+    try:
+        path = path.resolve()  # one cache file per file, however it is reached
+        st = path.stat()
+    except OSError:
+        return None
+    sig = f"{path}|{st.st_size}|{st.st_mtime}|{POINTS}".encode()
+    return hashlib.sha1(sig, usedforsecurity=False).hexdigest()[:24]  # a file name, not a security hash
+
+
+RANGE_DB = 36.0  # loudness shown, below the loudest slice of the track
+
+
+def levels(rms_db: list[float], points: int = POINTS) -> list[int]:
+    """RMS levels in dB -> 0..255 bars, relative to the loudest slice (36 dB range), padded to `points`."""
+    rms_db = (rms_db + [-math.inf] * points)[:points]
+    top = max(rms_db)
+    if top == -math.inf:
+        return [0] * points
+    return [max(0, min(255, round((v - (top - RANGE_DB)) / RANGE_DB * 255))) if v != -math.inf else 0 for v in rms_db]
+
+
+def _parse_rms(text: str) -> list[float]:
+    out = []
+    for m in re.finditer(r"RMS_level=(\S+)", text):
+        try:
+            out.append(float(m.group(1)))
+        except ValueError:
+            out.append(-math.inf)
+    return out
+
+
+def compute(path: Path, duration: float) -> dict | None:
+    """Run ffmpeg (loudness of POINTS equal slices, astats filter) and return the waveform, or None if it fails."""
+    if duration <= 0:
+        return None
+    per = max(1, math.ceil(duration * RATE / POINTS))
+    graph = (
+        f"aformat=channel_layouts=mono,aresample={RATE},asetnsamples=n={per}:p=0,"
+        "astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,ametadata=print:file=-"
+    )
+    try:
+        out = subprocess.run(
+            [config.FFMPEG, "-v", "error", "-i", str(path), "-af", graph, "-f", "null", "-"],
+            capture_output=True,
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    rms = _parse_rms(out.stdout.decode(errors="replace"))
+    if out.returncode != 0 or not rms:
+        return None
+    return {"duration": duration, "points": levels(rms)}
+
+
+def get(path: Path, duration: float) -> dict | None:
+    """Cached waveform of a track, computed on first use (well under a second per track)."""
+    key = _key(path)
+    if not key:
+        return None
+    dest = cache_dir() / f"{key}.json"
+    with _locks_guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    try:
+        with lock:  # two requests for the same track compute it once
+            try:
+                data = json.loads(dest.read_text())
+                os.utime(dest)  # recently used: pruned last
+                return data
+            except (OSError, ValueError):
+                pass
+            with _compute:
+                data = compute(path, duration)
+            if data is None:
+                return None
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f".{dest.name}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(data, separators=(",", ":")))
+            tmp.replace(dest)
+    finally:
+        with _locks_guard:
+            _locks.pop(key, None)
+    prune()
+    return data
+
+
+def prefetch(path: Path | None, duration: float) -> None:
+    """Compute in the background (the next track in the queue), so the waveform is ready when it starts."""
+    if path is None or not config.WAVEFORM:
+        return
+    threading.Thread(target=get, args=(path, duration), name="waveform", daemon=True).start()
+
+
+def prune(limit_mb: int | None = None) -> int:
+    """Delete the least recently used files once the cache is over its size limit; returns how many went."""
+    limit = (CACHE_MB if limit_mb is None else limit_mb) * 1024 * 1024
+    try:
+        files = [(p, p.stat()) for p in cache_dir().glob("*.json")]
+    except OSError:
+        return 0
+    total = sum(st.st_size for _, st in files)
+    if total <= limit:
+        return 0
+    removed = 0
+    for p, st in sorted(files, key=lambda f: f[1].st_mtime):
+        if total <= limit * 0.8:
+            break
+        try:
+            p.unlink()
+        except OSError:
+            continue
+        total -= st.st_size
+        removed += 1
+    return removed

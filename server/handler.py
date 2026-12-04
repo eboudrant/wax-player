@@ -18,7 +18,7 @@ POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wik
 GET  /api/liked/tracks      liked tracks, most recent first
 GET  /api/stats?days=n      listening statistics (all time without days)
 POST /api/scan              start a rescan
-GET  /api/tracks/<id>/spectrum  spectrum of a track for the visualizer (binary, see server/spectrum.py)
+GET  /api/tracks/<id>/waveform  outline of a track for the waveform seek bar (see server/waveform.py)
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
 GET  /api/renderers         renderers found on the LAN, and the selected one
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
@@ -41,7 +41,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, database, libraries, metadata, player, renderers, scanner, spectrum, userdata
+from server import art, config, database, libraries, metadata, player, renderers, scanner, userdata, waveform
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -161,9 +161,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             album = database.get_album(int(m.group(1)))
             return self.send_json(album) if album else self._404()
-        m = re.fullmatch(r"/api/tracks/(\d+)/spectrum", p)
+        m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
         if m:
-            return self._spectrum(int(m.group(1)))
+            track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
+            f = libraries.resolve(track["path"]) if track else None
+            data = waveform.get(f, track["duration"]) if f else None
+            return self.send_json(data) if data else self._404()
         if p == "/api/renderers":
             return self.send_json(renderers.status())
         if p == "/api/player":
@@ -279,20 +282,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if cmd == "queue/clear":
             return pl.clear_upcoming()
         raise ValueError(f"unknown command {cmd}")
-
-    def _spectrum(self, track_id: int):
-        track = database.get_track(track_id) if config.SPECTRUM else None
-        f = libraries.resolve(track["path"]) if track else None
-        blob = spectrum.get(f, track["duration"]) if f else None
-        if not blob:
-            return self._404()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("Content-Length", str(len(blob)))
-        self.send_header("Cache-Control", "private, max-age=3600")
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(blob)
 
     # ── media ─────────────────────────────────────────────────
 

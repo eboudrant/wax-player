@@ -19,7 +19,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from server import config, database, libraries, renderers, spectrum, userdata
+from server import config, database, libraries, renderers, userdata, waveform
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -157,7 +157,7 @@ class Player:
         url = f"{base}/media/{t['id']}{ext}?e={e.entry}"
         art = f"{base}/art/{album['art_hash']}-800.jpg" if album.get("art_hash") else ""
         meta = didl(url, MIME.get(ext, "audio/*"), t["title"], t["artist"], album.get("title", t["album"]), art, t["duration"], item_id=str(t["id"]))
-        spectrum.prefetch(libraries.resolve(t["path"]), t["duration"])  # the visualizer is ready when the track starts
+        waveform.prefetch(libraries.resolve(t["path"]), t["duration"])  # the seek bar is ready when the track starts
         return url, meta
 
     def _queue_pos(self, uri: str) -> int | None:
