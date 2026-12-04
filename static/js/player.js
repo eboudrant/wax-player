@@ -111,17 +111,72 @@ function togglePlay() {
   playerCommand(playerState.playing ? 'pause' : 'resume');
 }
 
-function seekTo(event) {
-  const s = playerState;
-  if (!s?.track?.duration) return;
-  const bar = event.currentTarget.getBoundingClientRect();
-  const ratio = Math.min(1, Math.max(0, (event.clientX - bar.left) / bar.width));
+// ── seek bar: click or drag the thumb; the seek is sent once, on release ──
+
+function _showPosition(pos, dur) {
+  const pct = dur ? `${Math.min(100, Math.max(0, (pos / dur) * 100))}%` : '0%';
+  document.getElementById('np-progress').style.width = pct;
+  document.getElementById('np-thumb').style.left = pct;
+  const seek = document.getElementById('np-seek');
+  seek.setAttribute('aria-valuemax', String(Math.round(dur)));
+  seek.setAttribute('aria-valuenow', String(Math.round(pos)));
+  seek.setAttribute('aria-valuetext', `${fmtDuration(pos)} of ${fmtDuration(dur)}`);
+}
+
+function _seekCommand(position) {
   _seeking = true;
-  playerCommand('seek', { position: Math.round(ratio * s.track.duration) }).finally(() => { _seeking = false; });
+  playerCommand('seek', { position: Math.round(position) }).finally(() => { _seeking = false; });
+}
+
+function initSeekBar() {
+  const seek = document.getElementById('np-seek');
+  if (!seek) return;
+  let drag = null;  // { pointerId, pos }
+  const duration = () => playerState?.track?.duration || 0;
+  const posAt = e => {
+    const r = seek.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * duration();
+  };
+  const preview = pos => {
+    drag.pos = pos;
+    _showPosition(pos, duration());
+    document.getElementById('np-time').textContent = `${fmtDuration(pos)} / ${fmtDuration(duration())}`;
+  };
+  const end = (e, commit) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    seek.classList.remove('dragging');
+    const pos = drag.pos;
+    drag = null;
+    if (commit) _seekCommand(pos);
+    else _seeking = false;
+  };
+  seek.addEventListener('pointerdown', e => {
+    if (!duration() || e.button > 0) return;
+    e.preventDefault();
+    seek.setPointerCapture(e.pointerId);
+    seek.classList.add('dragging');
+    _seeking = true;  // polling must not move the thumb under the pointer
+    drag = { pointerId: e.pointerId, pos: 0 };
+    preview(posAt(e));
+  });
+  seek.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.pointerId) preview(posAt(e)); });
+  seek.addEventListener('pointerup', e => end(e, true));
+  seek.addEventListener('pointercancel', e => end(e, false));
+  seek.addEventListener('keydown', e => {
+    const dur = duration();
+    const step = { ArrowLeft: -10, ArrowRight: 10, PageDown: -60, PageUp: 60 }[e.key];
+    if (!dur || !step || drag) return;
+    e.preventDefault();
+    const pos = Math.min(dur - 1, Math.max(0, (playerState.position || 0) + step));
+    playerState.position = pos;
+    _showPosition(pos, dur);
+    _seekCommand(pos);
+  });
 }
 
 let _volumeTimer = null;
 function setVolume(v) {
+  document.getElementById('np-volume').style.setProperty('--fill', `${v}%`);
   clearTimeout(_volumeTimer);
   _volumeTimer = setTimeout(() => playerCommand('volume', { volume: Number(v) }), 200);
 }
@@ -157,8 +212,11 @@ function _applyState(s) {
   }
 
   const dur = t?.duration || 0;
-  if (!_seeking) document.getElementById('np-progress').style.width = dur ? `${Math.min(100, (s.position / dur) * 100)}%` : '0%';
-  document.getElementById('np-time').textContent = t ? `${fmtDuration(s.position)} / ${fmtDuration(dur)}` : '';
+  document.getElementById('np-seek').classList.toggle('no-track', !dur);
+  if (!_seeking) {
+    _showPosition(s.position || 0, dur);
+    document.getElementById('np-time').textContent = t ? `${fmtDuration(s.position)} / ${fmtDuration(dur)}` : '';
+  }
   document.getElementById('np-play').innerHTML = `<i class="bi ${s.playing ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i>`;
   document.getElementById('np-prev').disabled = !t;
   document.getElementById('np-next').disabled = !s.has_next;
@@ -168,6 +226,7 @@ function _applyState(s) {
   // keep 'hidden' (phones) and only allow the desktop layout when the device has a volume
   volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
   if (s.volume !== null && document.activeElement !== vol) vol.value = s.volume;
+  vol.style.setProperty('--fill', `${vol.value}%`);
 
   _markCurrentTrack();
   // keep an open Up next panel in sync (track changes, edits from another phone)
