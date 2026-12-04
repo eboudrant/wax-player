@@ -1,6 +1,6 @@
 """
 wax-player: library scanner
-Walks MUSIC_DIR, probes new or changed files (by mtime and size) with ffprobe in a thread pool, drops deleted files,
+Walks every music folder (server/libraries.py), probes new or changed files (by mtime and size) with ffprobe in a thread pool, drops deleted files,
 then regroups albums and refreshes cover art. Albums are grouped by folder and album title.
 """
 
@@ -14,7 +14,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from server import art, config, database, tags
+from server import art, config, database, libraries, tags
 
 _state_lock = threading.Lock()
 _state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
@@ -57,8 +57,10 @@ def _format_label(t: dict) -> str:
     return f"{codec} {t['bits']}/{khz}" if t["bits"] else f"{codec} {khz}"
 
 
-def _probe_one(root: Path, rel: str, cue_cache: dict, cue_lock: threading.Lock) -> dict | None:
-    path = root / rel
+def _probe_one(libs: list, vpath: str, cue_cache: dict, cue_lock: threading.Lock) -> dict | None:
+    path = libraries.real(vpath, libs)
+    if path is None:
+        return None
     data = tags.probe(path)
     if data is None:
         return None
@@ -91,16 +93,26 @@ TRACK_FIELDS = (
 
 
 def scan(root: Path | None = None) -> dict:
-    """Run one scan synchronously; returns the change counts."""
-    root = root or config.MUSIC_DIR
+    """Run one scan synchronously over every music folder (or only `root`); returns the change counts."""
+    libs = libraries.single(root) if root else libraries.roots()
     _set(running=True, phase="walking", total=0, done=0, started_at=time.time(), error="")
     try:
-        if not root.is_dir():
-            raise FileNotFoundError(f"music folder not found: {root}")
-        found = walk(root)
+        found: dict[str, tuple[float, int]] = {}
+        missing = [r for r in libs if not r.path.is_dir()]
+        if len(missing) == len(libs):
+            raise FileNotFoundError(f"music folder not found: {', '.join(str(r.path) for r in missing)}")
+        for r in libs:
+            if r not in missing:
+                found.update({r.prefix + rel: sig for rel, sig in walk(r.path).items()})
         known = {r["path"]: (r["mtime"], r["size"]) for r in database.query("SELECT path, mtime, size FROM tracks")}
         changed = [rel for rel, sig in found.items() if known.get(rel) != sig]
-        removed = [rel for rel in known if rel not in found]
+
+        def unavailable(vpath: str) -> bool:
+            # a folder that is not mounted right now keeps its tracks (an unplugged share must not empty the library)
+            return any((vpath.startswith(r.prefix) if r.name else not vpath.startswith("@")) for r in missing)
+
+        # gone files leave the library; so do files of a folder taken out of the settings
+        removed = [rel for rel in known if rel not in found and not unavailable(rel)]
         _set(phase="reading tags", total=len(changed), done=0)
 
         cue_cache: dict = {}
@@ -121,7 +133,7 @@ def scan(root: Path | None = None) -> dict:
             pending.clear()
 
         with ThreadPoolExecutor(max_workers=max(1, config.SCAN_WORKERS)) as pool:
-            futures = {rel: pool.submit(_probe_one, root, rel, cue_cache, cue_lock) for rel in changed}
+            futures = {rel: pool.submit(_probe_one, libs, rel, cue_cache, cue_lock) for rel in changed}
             for i, (rel, fut) in enumerate(futures.items(), 1):
                 t = fut.result()
                 if t is not None:
@@ -133,7 +145,7 @@ def scan(root: Path | None = None) -> dict:
                 if i % 1000 == 0:  # show albums and covers while a long first scan is still running
                     flush()
                     rebuild_albums()
-                    refresh_art(root, progress=False)
+                    refresh_art(libs, progress=False)
                 _set(done=i)
         flush()
 
@@ -147,9 +159,10 @@ def scan(root: Path | None = None) -> dict:
         albums = rebuild_albums()
         database.rebuild_search_index()
         _set(phase="cover art")
-        arts = refresh_art(root)
+        arts = refresh_art(libs)
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}
-        _set(running=False, phase="idle", finished_at=time.time(), changes=changes)
+        warning = f"not available, kept as is: {', '.join(str(r.path) for r in missing)}" if missing else ""
+        _set(running=False, phase="idle", finished_at=time.time(), changes=changes, error=warning)
         from server import metadata
 
         metadata.request_pass()  # album editorial for new albums, in the background
@@ -219,24 +232,28 @@ def rebuild_albums() -> int:
         return len(groups)
 
 
-def _art_source(root: Path, album: dict) -> Path | None:
-    img = art.find_folder_image(root / album["folder"])
+def _art_source(libs: list, album: dict) -> Path | None:
+    folder = libraries.real(album["folder"], libs)
+    if folder is None:
+        return None
+    img = art.find_folder_image(folder)
     if img:
         return img
     # disc subfolders (CD1/...) may hold the image instead of the album folder
     for (sub,) in {(r["folder"],) for r in database.query("SELECT DISTINCT folder FROM tracks WHERE album_id=?", (album["id"],))}:
-        if sub != album["folder"] and (img := art.find_folder_image(root / sub)):
+        sub_dir = libraries.real(sub, libs)
+        if sub != album["folder"] and sub_dir and (img := art.find_folder_image(sub_dir)):
             return img
     rows = database.query("SELECT path FROM tracks WHERE album_id=? AND has_art=1 ORDER BY disc_no, track_no LIMIT 1", (album["id"],))
-    return root / rows[0]["path"] if rows else None
+    return libraries.real(rows[0]["path"], libs) if rows else None
 
 
-def refresh_art(root: Path, progress: bool = True) -> int:
+def refresh_art(libs: list, progress: bool = True) -> int:
     """(Re)make thumbnails for albums whose art source is new or changed."""
     albums = database.query("SELECT id, folder, art_hash, art_src, art_src_mtime FROM albums")
     todo = []
     for a in albums:
-        src = _art_source(root, a)
+        src = _art_source(libs, a)
         if src is None:
             if a["art_hash"]:
                 todo.append((a, None, 0.0))
@@ -245,7 +262,7 @@ def refresh_art(root: Path, progress: bool = True) -> int:
             mtime = src.stat().st_mtime
         except OSError:
             continue
-        rel = src.relative_to(root).as_posix()
+        rel = libraries.virtual_of(src, libs)
         if a["art_src"] == rel and a["art_src_mtime"] == mtime:
             continue  # unchanged source; also covers sources ffmpeg could not decode (no retry until the file changes)
         todo.append((a, src, mtime))
@@ -256,7 +273,7 @@ def refresh_art(root: Path, progress: bool = True) -> int:
     def work(item):
         a, src, mtime = item
         digest = art.make_thumbnails(src) if src else ""
-        return a["id"], digest, src.relative_to(root).as_posix() if src else "", mtime
+        return a["id"], digest, (libraries.virtual_of(src, libs) or "") if src else "", mtime
 
     updated = 0
     with ThreadPoolExecutor(max_workers=max(1, config.SCAN_WORKERS)) as pool:
