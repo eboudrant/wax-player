@@ -60,7 +60,7 @@ tests/           pytest, fake renderer, Playwright screenshots
 
 ## Phases
 
-### Phase 0: Evo spike (go/no-go)  <- current
+### Phase 0: Evo spike (go/no-go)  <- done: GO
 
 `tools/spike_evo.py` checks discovery, accepted formats, playback with DIDL metadata and cover art,
 `SetNextAVTransportURI` gapless queueing, and event subscriptions. Run it from a laptop, then from
@@ -71,6 +71,44 @@ Decisions that depend on it:
 - `false` -> server advances on `STOPPED` events (small gap between tracks)
 - `art_visible` -> confirms `upnp:albumArtURI` from our own server works
 - `sink_formats` -> whether AIFF/WAV need transcoding
+
+#### Findings, 2026-12-03 (Mac Mini, Evo 150 SE at <evo-ip>, firmware v142-b-008)
+
+Test albums: Modeselektor, DJ-Kicks (AIFF 44.1 kHz, embedded art; its tracks are not mixed into each other,
+so they cannot reveal a gap), then Ken Ishii, Mix-Up Volume 3 (EAC CD rip: untagged WAV + .cue + `Artist - Album.jpg`,
+a continuous DJ mix split into 21 tracks). Tools: `tools/spike_evo.py`, then `tools/play_album.py` (whole album).
+
+- **Discovery: the Evo does not answer SSDP M-SEARCH**, even when awake (the CXN100 next to it does).
+  Its description URL works: `http://<evo>:8050/<udn>/description.xml`, with the UDN from the StreamMagic
+  API (`GET http://<evo>/smoip/system/info`). wax-player must remember renderer locations and fall back
+  to a StreamMagic probe (or a manually configured IP), not rely on M-SEARCH alone.
+  Hosts with two interfaces on one subnet (the Mac Mini: Ethernet + Wi-Fi) also need the SSDP socket bound
+  to a LAN IP, otherwise macOS fails with "No route to host".
+- **Art: works.** `upnp:albumArtURI` served by us shows on the Evo screen and in StreamMagic. It is fetched
+  by the Evo (`Mozilla/5.0 (X11; Linux aarch64)`) and by each StreamMagic app (iOS, `Stream Magic/...`).
+  **Both cache art by URL**: a fixed `/art/cover.jpg` showed the previous album's cover. Art URLs must be
+  content-addressed (`/art/{album_id}-{hash}.jpg`), never reused for different images.
+- **Metadata:** the Evo shows exactly what DIDL-Lite carries. AIFF/WAV tags are ID3 frames that mutagen's
+  `easy=True` does not map; the scanner must read `TIT2`/`TPE1`/`TPE2`/`TALB` directly.
+  Untagged CD rips need fallbacks: `.cue` sheet (TITLE/PERFORMER per FILE, compared after NFC normalization,
+  since SMB returns NFD file names), then `NN - Artist - Title` file names, then the folder name. EAC cues can
+  hold `....` for non-Latin names, so a file name wins over a cue placeholder. Folder art may have any name
+  (`Artist - Album.jpg`). An untagged file is falsy in mutagen: test `f is not None`, not `if f`.
+- **Formats: no transcoding needed.** FLAC, MP3, WAV, AIFF (and DSF/DFF, AAC, Ogg) are all accepted.
+  The Evo reports `0:00:00` duration for WAV, so durations come from our own scan, not from the renderer.
+- **Gapless: works.** With `SetNextAVTransportURI` queued as each track starts, the Evo chains tracks on
+  its own with **no audible gap** (Ken Ishii mix, WAV, by ear). The Evo prefetches: before the end of a track it
+  re-requests the rest of the current file (ranged GET) and then GETs the next file, a few seconds ahead of the change.
+  The first spike run heard a gap only because it seeked to 12 s before the end, which leaves no time to prefetch.
+- **Events:** GENA subscription works; `CurrentTrackMetaData` is `NOT_IMPLEMENTED`, so now-playing
+  metadata must come from our own queue, not from the renderer.
+- **Requests:** the Evo sends HEAD then GET without a range, then a ranged GET when seeking.
+  User-Agent `StreamMagic/v142-b-008 (Model 4013)`.
+- **RenderingControl:** `SetVolume`/`SetMute` available (volume was 15); leave volume to the knob by default.
+
+Decision: the player engine queues the next track with `SetNextAVTransportURI` each time the renderer reports
+a new current track (the renderer chains on its own, no server round trip), with advance-on-`STOPPED` kept only
+as a fallback for renderers without SetNext.
 
 ### Phase 1: Library server
 - Scanner: full scan, then incremental by mtime; group by album artist + album + disc

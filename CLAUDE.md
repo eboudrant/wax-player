@@ -1,0 +1,66 @@
+# wax-player: context for Claude Code
+
+## What this is
+A self-hosted, Roon-like music library and player. It replaces a cancelled Roon subscription.
+- Music files live on a **Synology DS1621+** (amd64, Ryzen V1500B), on a share such as `/volume1/music`.
+- Playback goes to a **Cambridge Audio Evo 150 SE** over **UPnP/DLNA** (the Evo is a MediaRenderer; StreamMagic is Cambridge's app).
+- The UI must reuse the **look and feel of More'Wax** (github.com/eboudrant/more-wax, the owner's vinyl collection app).
+- Formats in the library: FLAC, MP3, WAV, AIFF.
+
+Owner: GitHub `eboudrant`.
+
+## Hard decisions already made
+- **Separate repo** from More'Wax: `eboudrant/wax-player`, **private**. No shared code with More'Wax.
+  The More'Wax design system is **copied**, not imported: Tailwind config and `static/styles.css` tokens
+  (bg `#131313`, surface `#201f1f`/`#2a2a2a`, primary `#fddcb1`, primary-dim `#e1c198`, text `#e5e2e1`,
+  outline `#9a8f83`, outline-v `#4e453c`), bottom/top nav, custom modal system, cover wall (`view-shelf.js`),
+  detail view pattern, hash router.
+- **Runs on the NAS** in Docker with `network_mode: host` (SSDP discovery and UPnP events do not work behind the bridge network).
+- Fat server / thin client (same rule as More'Wax): the browser only talks to wax-player; wax-player talks to the Evo.
+- Stack: Python 3.12, `aiohttp`, `async-upnp-client`, `mutagen`, later `Pillow`; SQLite (FTS5) for the library;
+  frontend is Tailwind CDN + vanilla JS modules, no build step.
+- Images: CI publishes a private `linux/amd64` image to `ghcr.io/eboudrant/wax-player` on push to `main`.
+- Remote access later via the owner's existing Cloudflare Tunnel (terminated on another host on the LAN):
+  e.g. `player.example.com -> http://<nas-ip>:8780`. Requests then arrive from the tunnel host's IP, so any
+  LAN-bypass auth must rely on Cloudflare headers, not the peer IP.
+- Port 8780 (media/API), 8781 (UPnP event callback). Avoid DSM ports 5000/5001 and Synology Media Server DLNA ports.
+
+Full phased plan: `docs/PLAN.md`.
+
+## Current state (Phase 0 done: GO)
+Phase 0 ran against the real Evo on 2026-12-03; findings are in `docs/PLAN.md` (Phase 0, "Findings").
+In short: art from our own server shows (URLs must be content-addressed, the Evo caches by URL), no transcoding
+needed for FLAC/MP3/WAV/AIFF, and gapless works by queueing the next track with `SetNextAVTransportURI`.
+The Evo (<evo-ip>) does not answer SSDP M-SEARCH: use its description URL
+`http://<evo>:8050/<udn>/description.xml` (UDN from `GET http://<evo>/smoip/system/info`).
+
+Commits are local on `main`, not pushed. The GitHub repo exists but is empty; the Claude GitHub app was not granted access to it.
+To push from this Mac: `git remote add origin git@github.com:eboudrant/wax-player.git && git push -u origin main`.
+
+Files:
+- `tools/spike_evo.py`: probe for a renderer. SSDP discovery bound to the LAN IP (or `--location`), AVTransport
+  actions, `GetProtocolInfo`, serves two tracks + art, plays with DIDL-Lite, tests `SetNextAVTransportURI`
+  (`--seek-lead 0` plays through instead of seeking), GENA events, writes `spike-report.json`.
+- `tools/play_album.py`: plays a whole album folder on a renderer, chaining tracks with SetNext; tags from
+  ID3/Vorbis, then `.cue`, then file names. Logs track changes and renderer fetches with timestamps.
+- `tests/fake_renderer.py`, `tests/test_spike_e2e.py`: spike against a fake MediaRenderer. Need ffmpeg (not installed on this Mac).
+- `Dockerfile`, `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`), `.github/workflows/ci.yml` (ruff, pytest, GHCR publish).
+
+## Running against the Evo from this Mac Mini
+Run natively, not in Docker Desktop. Use a venv (`.venv`, Python 3.14 works). Terminal.app lacks macOS Local
+Network permission ("No route to host" to LAN devices); the Claude app's Terminal panel has it.
+Test music is on the NAS share mounted at `/Volumes/music` (e.g. `Bandcamp/`, `Cd collection/`).
+A good gapless test album: `/Volumes/music/Cd collection/Ken Ishii - Mix-Up, Volume 3` (continuous mix, WAV + cue).
+
+## Immediate next step
+Phase 1: library scanner (mutagen + cue/file-name fallbacks, see PLAN findings), SQLite with FTS5,
+media endpoint (Range, DLNA headers) and content-addressed art endpoint.
+
+## Related context on this machine
+- More'Wax lives in `~/more-wax` (dev) and `~/more-wax-prod`. Do not modify them for this project.
+- The owner also has a fork `eboudrant/WiimKnob` (ESP32 knob controlling the Evo via its StreamMagic local API); wax-player must not break it (use UPnP RenderingControl or leave volume to the knob).
+
+## Conventions
+- Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `pytest -q`.
+- Commit trailers used so far: `Co-Authored-By: Claude ...`.
+- Owner preference: do not use em dashes in drafted text (docs, commit messages, UI copy).

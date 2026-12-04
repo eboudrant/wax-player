@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import mimetypes
 import socket
@@ -66,7 +67,7 @@ def log(msg: str) -> None:
 # ── Discovery ──────────────────────────────────────────────────────────────
 
 
-async def discover(timeout: int) -> list[dict[str, str]]:
+async def discover(timeout: int, source_ip: str | None = None) -> list[dict[str, str]]:
     found: dict[str, dict[str, str]] = {}
 
     async def on_response(headers: Any) -> None:
@@ -74,7 +75,10 @@ async def discover(timeout: int) -> list[dict[str, str]]:
         if loc and loc not in found:
             found[loc] = {"location": loc, "server": headers.get("server", ""), "usn": headers.get("usn", "")}
 
-    await async_search(on_response, timeout=timeout, search_target=RENDERER_ST)
+    # Bind to a concrete LAN IP: with two interfaces on one subnet (Ethernet + Wi-Fi),
+    # macOS refuses multicast sends from 0.0.0.0 with "No route to host".
+    source_ip = source_ip or local_ip_towards("239.255.255.250")
+    await async_search(on_response, timeout=timeout, search_target=RENDERER_ST, source=(source_ip, 0))
     return list(found.values())
 
 
@@ -137,7 +141,9 @@ def find_folder_art(track: Path) -> Path | None:
         p = track.parent / name
         if p.exists():
             return p
-    return None
+    # CD rips often name the image after the album ("Artist - Album.jpg"): take the largest image
+    images = [p for p in track.parent.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png") and not p.name.startswith(".")]
+    return max(images, key=lambda p: p.stat().st_size) if images else None
 
 
 def read_tags(track: Path) -> dict[str, str]:
@@ -151,6 +157,18 @@ def read_tags(track: Path) -> dict[str, str]:
                 v = f.tags.get(k)
                 if v:
                     out[k] = str(v[0])
+        # easy=True has no key mapping for AIFF/WAV: their ID3 tags come back as raw frames.
+        raw = mutagen.File(track)
+        id3 = {"title": ("TIT2",), "artist": ("TPE1", "TPE2"), "album": ("TALB",)}
+        if raw is not None and raw.tags is not None and hasattr(raw.tags, "getall"):
+            for k, frames in id3.items():
+                if out[k] and out[k] != track.stem:
+                    continue
+                for fr in frames:
+                    vals = raw.tags.getall(fr)
+                    if vals and vals[0].text:
+                        out[k] = str(vals[0].text[0])
+                        break
     except Exception:  # noqa: BLE001
         pass
     return out
@@ -161,7 +179,8 @@ def track_duration(track: Path) -> float | None:
         import mutagen
 
         f = mutagen.File(track)
-        return float(f.info.length) if f and f.info else None
+        # not "if f": a FileType with no tags is falsy (len(tags) == 0), e.g. an untagged WAV
+        return float(f.info.length) if f is not None and f.info else None
     except Exception:  # noqa: BLE001
         return None
 
@@ -184,11 +203,14 @@ class MediaServer:
         if not self.art:
             return None
         ext = ".png" if "png" in self.art[1] else ".jpg"
-        return f"http://{self.host_ip}:{self.port}/art/cover{ext}"
+        # Content-addressed: the Evo and StreamMagic cache art by URL, so a fixed URL shows the previous cover
+        digest = hashlib.sha1(self.art[0]).hexdigest()[:12]
+        return f"http://{self.host_ip}:{self.port}/art/cover-{digest}{ext}"
 
     async def _media(self, req: web.Request) -> web.StreamResponse:
         i = int(req.match_info["idx"])
-        self.requests.append(f"{req.method} {req.path} range={req.headers.get('Range', '-')} ua={req.headers.get('User-Agent', '-')}")
+        stamp = time.strftime("%H:%M:%S")
+        self.requests.append(f"{stamp} {req.method} {req.path} range={req.headers.get('Range', '-')} ua={req.headers.get('User-Agent', '-')}")
         path = self.tracks[i]
         mime = MIME.get(path.suffix.lower(), mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         resp = web.FileResponse(path, headers={
@@ -200,7 +222,7 @@ class MediaServer:
         return resp
 
     async def _art(self, req: web.Request) -> web.Response:
-        self.requests.append(f"{req.method} {req.path} ua={req.headers.get('User-Agent', '-')}")
+        self.requests.append(f"{time.strftime('%H:%M:%S')} {req.method} {req.path} ua={req.headers.get('User-Agent', '-')}")
         assert self.art
         return web.Response(body=self.art[0], content_type=self.art[1].split(";")[0])
 
@@ -208,7 +230,7 @@ class MediaServer:
         app = web.Application()
         app.router.add_route("GET", r"/media/{idx:\d+}{ext:\.\w+}", self._media)
         app.router.add_route("HEAD", r"/media/{idx:\d+}{ext:\.\w+}", self._media)
-        app.router.add_get(r"/art/cover{ext:\.\w+}", self._art)
+        app.router.add_get(r"/art/cover{ext:(-[0-9a-f]+)?\.\w+}", self._art)
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         await web.TCPSite(self.runner, "0.0.0.0", self.port).start()
@@ -321,7 +343,7 @@ async def run(args: argparse.Namespace) -> int:
         entries = [{"location": args.location}]
     else:
         log(f"searching for MediaRenderers ({args.timeout}s)...")
-        entries = await discover(args.timeout)
+        entries = await discover(args.timeout, args.host_ip)
     devices = await load_devices(factory, entries)
     log(f"found {len(devices)} renderer(s):")
     for d in devices:
@@ -435,8 +457,8 @@ async def run(args: argparse.Namespace) -> int:
                 log(f"SetNextAVTransportURI rejected: {ex}")
 
             dur = track_duration(tracks[0])
-            if dur and dur > 30:
-                target = int(dur) - 12
+            if dur and dur > 30 and args.seek_lead > 0:
+                target = max(1, int(dur) - args.seek_lead)
                 h, rem = divmod(target, 3600)
                 m, s = divmod(rem, 60)
                 try:
@@ -450,6 +472,7 @@ async def run(args: argparse.Namespace) -> int:
                 wait = (dur - target if target else dur) + 25
             else:
                 wait = (dur or 60) + 25
+                log(f"no seek: letting track 1 play to its end (up to {int(wait)} s)...")
 
             # Use a distinct path for track 2 so a transition is detectable even if both files are the same
             t2 = server.track_url(1)
@@ -508,6 +531,8 @@ def main() -> None:
     ap.add_argument("--timeout", type=int, default=5, help="SSDP search seconds")
     ap.add_argument("--report", default="spike-report.json")
     ap.add_argument("--yes", action="store_true", help="non-interactive, skip the questions")
+    ap.add_argument("--seek-lead", type=int, default=12,
+                    help="seek to this many seconds before the end of track 1; 0 = no seek, play through (default 12)")
     ap.add_argument("--keep-playing", action="store_true", help="do not Stop at the end")
     args = ap.parse_args()
     try:
