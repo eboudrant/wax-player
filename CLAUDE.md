@@ -34,8 +34,9 @@ needed for FLAC/MP3/WAV/AIFF, and gapless works by queueing the next track with 
 The Evo (<evo-ip>) does not answer SSDP M-SEARCH: use its description URL
 `http://<evo>:8050/<udn>/description.xml` (UDN from `GET http://<evo>/smoip/system/info`).
 
-Commits are local on `main`, not pushed. The GitHub repo exists but is empty; the Claude GitHub app was not granted access to it.
-To push from this Mac: `git remote add origin git@github.com:eboudrant/wax-player.git && git push -u origin main`.
+`main` is pushed to `github.com/eboudrant/wax-player` (private); `origin` uses HTTPS with the owner's `gh` login
+(`gh auth setup-git`), so `git push` works from this Mac. Each push to `main` runs CI (ruff, pytest, GHCR image publish).
+The Claude GitHub app has no access to this repo, so pushes from claude.ai chats do not work.
 
 Files:
 - `tools/spike_evo.py`: probe for a renderer. SSDP discovery bound to the LAN IP (or `--location`), AVTransport
