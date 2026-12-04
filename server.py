@@ -6,12 +6,13 @@ Entry point. Run with: python3 server.py
 
 import http.server
 
-from server import config, database, player, renderers, scanner
+from server import config, database, metadata, player, renderers, scanner
 from server.handler import Handler
 
 
 def main():
     database.connect()
+    metadata.start_background()
     scanner.start_background()
     renderers.start()
     player.get()

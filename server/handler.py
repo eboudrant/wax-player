@@ -11,6 +11,7 @@ GET  /api/search?q=...      tracks matching every word (title, artist, album), b
 GET  /api/tags              tags in use with album counts
 POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
 POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
+POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
 GET  /api/stats?days=n      listening statistics (all time without days)
 POST /api/scan              start a rescan
@@ -36,7 +37,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, database, player, renderers, scanner, userdata
+from server import art, config, database, metadata, player, renderers, scanner, userdata
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -149,7 +150,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             return self.send_json({"query": q, "tracks": database.search_tracks(q)})
         if p == "/api/status":
-            return self.send_json({**database.counts(), "scan": scanner.state(), "music_dir": str(config.MUSIC_DIR)})
+            return self.send_json({**database.counts(), "scan": scanner.state(), "album_info": metadata.state(), "music_dir": str(config.MUSIC_DIR)})
         if p.startswith("/media/"):
             return self._media(p)
         return self._404()
@@ -160,6 +161,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/scan":
             scanner.request_scan()
             return self.send_json({"ok": True, "scan": scanner.state()}, 202)
+        m = re.fullmatch(r"/api/albums/(\d+)/info/refresh", p)
+        if m:
+            if not metadata.enrich(int(m.group(1))):
+                return self._404()
+            return self.send_json(database.get_album(int(m.group(1))))
         m = re.fullmatch(r"/api/albums/(\d+)/tags", p)
         if m:
             try:

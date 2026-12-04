@@ -47,6 +47,9 @@ FFMPEG = os.environ.get("FFMPEG") or shutil.which("ffmpeg") or "ffmpeg"
 SCAN_WORKERS = int(os.environ.get("SCAN_WORKERS", 8))
 # Rescan the share periodically (minutes, 0 = only at startup and on demand)
 SCAN_INTERVAL_MIN = int(os.environ.get("SCAN_INTERVAL_MIN", 60))
+# Album editorial from MusicBrainz + Wikipedia after each scan (album titles and artists are sent to those services)
+METADATA_ONLINE = os.environ.get("METADATA_ONLINE", "1").lower() not in ("0", "false", "no", "off")
+METADATA_LANG = os.environ.get("METADATA_LANG", "en")  # Wikipedia language, English as the fallback
 
 # Renderers: only devices whose manufacturer/model/name contains this are listed ("" = every MediaRenderer)
 RENDERER_FILTER = os.environ.get("RENDERER_FILTER", "cambridge")

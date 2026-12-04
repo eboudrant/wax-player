@@ -407,3 +407,29 @@ body.has-now-playing main { padding-bottom: 12rem; }
 .filter-chip.active { background: linear-gradient(135deg, #fddcb1, #e0c097); color: #402d0f; border-color: transparent; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* ── about this album ───────────────────────────────────── */
+.about-text p { font-size: 0.875rem; line-height: 1.6; color: #d1c4b8; margin-bottom: 0.75rem; }
+.about-section { border-top: 1px solid rgba(78, 69, 60, 0.25); padding: 0.5rem 0; }
+.about-section summary {
+  cursor: pointer;
+  list-style: none;
+  font-family: Manrope, system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #e1c198;
+}
+.about-section summary::-webkit-details-marker { display: none; }
+.about-section summary::after { content: " +"; color: #9a8f83; }
+.about-section[open] summary::after { content: " \2212"; }
+.about-section .about-text { padding-top: 0.5rem; }
+.about-link {
+  font-size: 0.75rem;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  background: rgba(42, 42, 42, 0.8);
+  color: #d1c4b8;
+}
+.about-link:hover { color: #fddcb1; }

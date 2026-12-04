@@ -43,6 +43,8 @@ Web UI at `http://<nas-ip>:8780`. Edit the music volume in `docker-compose.synol
 | `HTTP_PORT` | `8780` | Web UI, API and media port |
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
 | `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
+| `METADATA_ONLINE` | `1` | Fetch album editorial from MusicBrainz and Wikipedia after scans (sends album titles and artists to them) |
+| `METADATA_LANG` | `en` | Wikipedia language for the editorial (English, then other languages, as fallbacks) |
 | `RENDERER_FILTER` | `cambridge` | Devices listed in the picker (match on manufacturer, model or name; empty = every UPnP renderer) |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |

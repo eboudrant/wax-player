@@ -81,6 +81,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         _conn.execute("ATTACH DATABASE ? AS u", (str(user_db_file),))
         _conn.execute("PRAGMA u.journal_mode=WAL")
         _conn.executescript(USER_SCHEMA)
+        from server.metadata import INFO_SCHEMA
+
+        _conn.executescript(INFO_SCHEMA)
         return _conn
 
 
@@ -127,10 +130,13 @@ def list_albums() -> list[dict]:
 
 
 def get_album(album_id: int) -> dict | None:
-    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, {_ALBUM_USER_COLUMNS} FROM albums WHERE id = ?", (album_id,))  # nosec B608
+    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, key, {_ALBUM_USER_COLUMNS} FROM albums WHERE id = ?", (album_id,))  # nosec B608
     if not rows:
         return None
     album = _with_user_data(rows[0])
+    from server.metadata import get_info
+
+    album["info"] = get_info(album.pop("key"))
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
         "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path,"
