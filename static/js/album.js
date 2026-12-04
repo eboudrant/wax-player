@@ -55,6 +55,13 @@ function _renderAlbumBody(album) {
           <h3 class="font-headline font-bold text-2xl sm:text-3xl text-on-surface tracking-tight leading-tight line-clamp-2 break-words">${esc(album.title)}</h3>
           <p class="font-headline italic text-lg text-on-surface-v mt-1 truncate">${esc(album.artist)}</p>
         </div>
+        <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
+          <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
+          <span class="flex-1 min-w-0 font-mono text-xs text-on-surface-v break-all select-all" id="album-path">${esc(album.path)}</span>
+          <button class="shrink-0 text-outline hover:text-primary transition-colors" onclick="copyAlbumPath()" title="Copy the folder path">
+            <i class="bi bi-clipboard text-sm"></i>
+          </button>
+        </div>
         <div class="flex items-center gap-3">
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
           <span class="text-xs text-outline truncate">${playerState?.renderer ? `on ${esc(playerState.renderer.name)}` : 'choose a device first'}</span>
@@ -67,11 +74,26 @@ function _renderAlbumBody(album) {
           ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
         </div>
         <div class="bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>
-        <p class="font-label text-[10px] text-outline-v truncate" title="${esc(album.folder)}"><i class="bi bi-folder2 mr-1"></i>${esc(album.folder)}</p>
       </div>
     </div>`;
   document.getElementById('detail-body').scrollTop = 0;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
+}
+
+async function copyAlbumPath() {
+  const text = document.getElementById('album-path')?.textContent || '';
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Folder path copied', 'success');
+  } catch (e) {
+    // clipboard API needs HTTPS or localhost: fall back to selecting the text
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('album-path'));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    toast('Path selected, copy it with the keyboard');
+  }
 }
 
 async function showAlbum(id) {

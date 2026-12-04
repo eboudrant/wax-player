@@ -84,7 +84,13 @@ def query(sql: str, args: tuple = ()) -> list[dict]:
         return [dict(r) for r in conn().execute(sql, args).fetchall()]
 
 
-ALBUM_LIST_COLUMNS = "id, title, artist, year, genre, track_count, duration, format, added_at, art_hash"
+ALBUM_LIST_COLUMNS = "id, title, artist, year, genre, track_count, duration, format, added_at, art_hash, folder"
+
+
+def display_path(folder: str) -> str:
+    """Album folder as the owner knows it, e.g. /volume1/music/Artist - Album."""
+    root = config.MUSIC_DIR_DISPLAY.rstrip("/")
+    return f"{root}/{folder}" if folder and folder != "." else root
 
 
 def list_albums() -> list[dict]:
@@ -93,10 +99,11 @@ def list_albums() -> list[dict]:
 
 
 def get_album(album_id: int) -> dict | None:
-    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, folder FROM albums WHERE id = ?", (album_id,))  # nosec B608
+    rows = query(f"SELECT {ALBUM_LIST_COLUMNS} FROM albums WHERE id = ?", (album_id,))  # nosec B608
     if not rows:
         return None
     album = rows[0]
+    album["path"] = display_path(album["folder"])
     album["tracks"] = query(
         "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no, path",
         (album_id,),

@@ -31,7 +31,7 @@ function sortedFiltered() {
   if (q) {
     const words = q.split(/\s+/);
     items = items.filter(a => {
-      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format}`.toLowerCase();
+      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder}`.toLowerCase();
       return words.every(w => hay.includes(w));
     });
   }
@@ -53,7 +53,7 @@ function _coverHtml(a, cls) {
 
 function albumCardHtml(a) {
   return `
-    <div class="flex flex-col gap-3 group cursor-pointer" onclick="showAlbum(${a.id})">
+    <div class="flex flex-col gap-3 group cursor-pointer" onclick="showAlbum(${a.id})" title="${esc(a.folder)}">
       <div class="aspect-square bg-surface-low rounded-lg overflow-hidden relative shadow-2xl transition-transform duration-500 hover:scale-[1.02] flex items-center justify-center">
         ${_coverHtml(a, 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-700')}
       </div>
@@ -70,7 +70,7 @@ function albumCardHtml(a) {
 
 function wallCardHtml(a) {
   return `
-    <div class="wall-card aspect-square" onclick="showAlbum(${a.id})">
+    <div class="wall-card aspect-square" onclick="showAlbum(${a.id})" title="${esc(a.folder)}">
       <div class="wall-card-inner">
         <div class="wall-card-front flex items-center justify-center bg-surface-low">
           ${_coverHtml(a, 'w-full h-full object-cover')}

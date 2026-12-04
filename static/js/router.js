@@ -14,17 +14,17 @@ function navigateTo(view) {
   });
 }
 
-function routeFromHash() {
-  const m = location.hash.match(/^#album\/(\d+)/);
+function routeFromHash(hash = location.hash) {
+  const m = hash.match(/^#album\/(\d+)/);
   if (m) {
     navigateTo('library');
     showAlbum(Number(m[1]));
     return;
   }
-  navigateTo(location.hash.replace('#', '') || 'library');
+  navigateTo(hash.replace('#', '') || 'library');
 }
 
-window.addEventListener('hashchange', routeFromHash);
+window.addEventListener('hashchange', () => routeFromHash());
 
 /** Title tap: scroll to top if scrolled, else go to the library. */
 function _titleTap() {

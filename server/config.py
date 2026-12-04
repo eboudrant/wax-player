@@ -29,6 +29,9 @@ _load_env_file(DATA_DIR / ".env")
 
 # Music share, mounted read-only (/volume1/music:/music:ro in the NAS compose file)
 MUSIC_DIR = Path(os.environ.get("MUSIC_DIR", "/music"))
+# How the music folder is shown in the UI: in Docker the share is mounted at /music, while the owner knows it as
+# e.g. /volume1/music (set MUSIC_DIR_DISPLAY in the compose file)
+MUSIC_DIR_DISPLAY = os.environ.get("MUSIC_DIR_DISPLAY") or str(MUSIC_DIR)
 ART_DIR = DATA_DIR / "art"
 DB_FILE = DATA_DIR / "library.db"
 ART_DIR.mkdir(exist_ok=True)
