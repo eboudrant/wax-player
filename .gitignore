@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+data/
+spike-report*.json
+.DS_Store

@@ -1,0 +1,17 @@
+[project]
+name = "wax-player"
+version = "0.0.1"
+description = "Self-hosted music library and UPnP player for a Synology NAS, styled like More'Wax"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp>=3.10",
+    "async-upnp-client>=0.44",
+    "mutagen>=1.47",
+]
+
+[tool.ruff]
+line-length = 160
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]

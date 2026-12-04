@@ -1,0 +1,14 @@
+# Run on the DS1621+ (amd64) with Container Manager or `docker compose`.
+# Host networking is required: SSDP discovery and UPnP events do not work behind Docker's bridge network.
+services:
+  spike:
+    build: .
+    image: wax-player-spike
+    network_mode: host
+    volumes:
+      - /volume1/music:/music:ro          # adjust to your music share
+      - /volume1/docker/wax-player:/data
+    working_dir: /data
+    stdin_open: true
+    tty: true
+    # Example: docker compose -f docker-compose.synology.yml run --rm spike --album-dir "/music/Artist/Album"
