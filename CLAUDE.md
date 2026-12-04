@@ -62,6 +62,12 @@ media endpoint (Range, DLNA headers) and content-addressed art endpoint.
 - The owner also has a fork `eboudrant/WiimKnob` (ESP32 knob controlling the Evo via its StreamMagic local API); wax-player must not break it (use UPnP RenderingControl or leave volume to the knob).
 
 ## Conventions
+- **Workflow (same as More'Wax): every change goes through a PR, never a direct push to `main`.**
+  1. Branch from `main`: `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`.
+  2. Add a change note `CHANGES/YYYY-MM-DD_<type>-<slug>.md` in the same PR (format: see any file in `CHANGES/`,
+     sections Intent with a prompts summary, Design, Changes, Verification, Files modified).
+  3. Commit messages use the same prefix: `feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`.
+  4. Push the branch, open the PR with `gh pr create`, check that the CI checks pass. The owner merges.
 - Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `pytest -q`.
 - Commit trailers used so far: `Co-Authored-By: Claude ...`.
 - Owner preference: do not use em dashes in drafted text (docs, commit messages, UI copy).
