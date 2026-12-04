@@ -67,7 +67,13 @@ media endpoint (Range, DLNA headers) and content-addressed art endpoint.
   2. Add a change note `CHANGES/YYYY-MM-DD_<type>-<slug>.md` in the same PR (format: see any file in `CHANGES/`,
      sections Intent with a prompts summary, Design, Changes, Verification, Files modified).
   3. Commit messages use the same prefix: `feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`.
-  4. Push the branch, open the PR with `gh pr create`, check that the CI checks pass. The owner merges.
+  4. Push the branch, open the PR with `gh pr create`, check that the CI checks pass. The owner merges
+     (auto-merge is enabled on the repo; there is no merge queue, GitHub only offers it to organization repos).
+- CI checks, same names as More'Wax (`.github/workflows/ci.yml`): **Python** (unittest on 3.12, 3.13, 3.14, with ffmpeg),
+  **Python Lint** (`ruff check` + `ruff format --check`), **Python Security** (`bandit -r server/ -ll --skip B104`),
+  **JavaScript** (`node --check`, no `eval`), **HTML** (script references in `static/index.html`).
+  The "PR checks" ruleset on `main` requires all of them. `docker.yml` publishes the GHCR image after a merge.
+  Before pushing: `ruff format . && ruff check . && python -m unittest discover -s tests`.
 - Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `pytest -q`.
 - Commit trailers used so far: `Co-Authored-By: Claude ...`.
 - Owner preference: do not use em dashes in drafted text (docs, commit messages, UI copy).

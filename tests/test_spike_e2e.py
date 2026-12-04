@@ -1,60 +1,82 @@
-"""End-to-end: run the spike against the fake renderer, with and without gapless support."""
+"""End-to-end: run the Phase 0 spike against the fake renderer, with and without gapless support.
 
+Needs ffmpeg (to make test tracks) and the tools' dependencies (requirements.txt); skipped otherwise.
+"""
+
+import importlib.util
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import unittest
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg needed to make test tracks")
+TOOLS_DEPS = all(importlib.util.find_spec(m) for m in ("aiohttp", "async_upnp_client", "mutagen"))
 
 
-@pytest.fixture(scope="module")
-def album(tmp_path_factory):
-    d = tmp_path_factory.mktemp("album")
-    for i in (1, 2):
-        subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={440 * i}:duration=40",
-             "-metadata", f"title=Tone {i}", "-metadata", "artist=Test", "-metadata", "album=Spike",
-             "-c:a", "flac", str(d / f"0{i}.flac")],
-            check=True)
-    (d / "folder.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
-    return d
+@unittest.skipIf(shutil.which("ffmpeg") is None, "ffmpeg needed to make test tracks")
+@unittest.skipUnless(TOOLS_DEPS, "tools dependencies not installed (pip install -r requirements.txt)")
+class SpikeEndToEndTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.album = Path(cls.tmp.name) / "album"
+        cls.album.mkdir()
+        for i in (1, 2):
+            subprocess.run(
+                [
+                    "ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={440 * i}:duration=40",
+                    "-metadata", f"title=Tone {i}", "-metadata", "artist=Test", "-metadata", "album=Spike",
+                    "-c:a", "flac", str(cls.album / f"0{i}.flac"),
+                ],
+                check=True,
+            )  # fmt: skip
+        (cls.album / "folder.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_spike(self, port: int, set_next: bool) -> dict:
+        fake_args = [sys.executable, str(ROOT / "tests/fake_renderer.py"), "--port", str(port), "--track-seconds", "40"]
+        if not set_next:
+            fake_args.append("--no-set-next")
+        fake = subprocess.Popen(fake_args)
+        try:
+            time.sleep(1.5)
+            report = Path(self.tmp.name) / f"report-{port}.json"
+            subprocess.run(
+                [
+                    sys.executable, str(ROOT / "tools/spike_evo.py"), "--location", f"http://127.0.0.1:{port}/description.xml",
+                    "--album-dir", str(self.album), "--yes", "--report", str(report),
+                    "--port", str(port + 1), "--event-port", str(port + 2),
+                ],
+                check=True,
+                timeout=120,
+            )  # fmt: skip
+            return json.loads(report.read_text())
+        finally:
+            fake.terminate()
+            fake.wait(timeout=10)
+
+    def test_gapless_renderer(self):
+        r = self.run_spike(9200, set_next=True)
+        self.assertTrue(r["play_ok"] and r["events_subscribed"])
+        self.assertTrue(r["has_set_next"] and r["set_next_accepted"] and r["gapless_transition"])
+        self.assertEqual(r["art_source"], "folder.jpg")
+        # art URLs are content-addressed (/art/cover-<sha1>.jpg) because renderers cache art by URL
+        self.assertTrue(any(re.search(r"/art/cover-[0-9a-f]{12}\.jpg", line) for line in r["http_requests_from_renderer"]))
+
+    def test_renderer_without_set_next(self):
+        r = self.run_spike(9300, set_next=False)
+        self.assertTrue(r["play_ok"])
+        self.assertIs(r["has_set_next"], False)
+        self.assertIs(r["gapless_transition"], False)
 
 
-def run_spike(album: Path, tmp_path: Path, port: int, set_next: bool) -> dict:
-    fake_args = [sys.executable, str(ROOT / "tests/fake_renderer.py"), "--port", str(port), "--track-seconds", "40"]
-    if not set_next:
-        fake_args.append("--no-set-next")
-    fake = subprocess.Popen(fake_args)
-    try:
-        time.sleep(1.5)
-        report = tmp_path / "report.json"
-        subprocess.run(
-            [sys.executable, str(ROOT / "tools/spike_evo.py"), "--location", f"http://127.0.0.1:{port}/description.xml",
-             "--album-dir", str(album), "--yes", "--report", str(report),
-             "--port", str(port + 1), "--event-port", str(port + 2)],
-            check=True, timeout=120)
-        return json.loads(report.read_text())
-    finally:
-        fake.terminate()
-
-
-def test_gapless_renderer(album, tmp_path):
-    r = run_spike(album, tmp_path, 9200, set_next=True)
-    assert r["play_ok"] and r["events_subscribed"]
-    assert r["has_set_next"] and r["set_next_accepted"] and r["gapless_transition"]
-    assert r["art_source"] == "folder.jpg"
-    # art URLs are content-addressed (/art/cover-<sha1>.jpg) because renderers cache art by URL
-    assert any(re.search(r"/art/cover-[0-9a-f]{12}\.jpg", line) for line in r["http_requests_from_renderer"])
-
-
-def test_renderer_without_set_next(album, tmp_path):
-    r = run_spike(album, tmp_path, 9300, set_next=False)
-    assert r["play_ok"]
-    assert r["has_set_next"] is False and r["gapless_transition"] is False
+if __name__ == "__main__":
+    unittest.main()
