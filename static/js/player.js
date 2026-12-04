@@ -192,6 +192,7 @@ function _applyState(s) {
   const visible = !!(s.renderer && (t || s.external || s.queue_length));
   bar.classList.toggle('hidden', !visible);
   document.body.classList.toggle('has-now-playing', visible);
+  if (typeof Visualizer !== 'undefined') Visualizer.update(visible ? s : null);
   if (!visible) return;
 
   const art = document.getElementById('np-art');

@@ -340,6 +340,8 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 .np-seek.dragging .np-progress, .np-seek.dragging .np-thumb { transition: none; }
 .np-seek.no-track { cursor: default; }
 .np-seek.no-track .np-thumb { display: none; }
+.np-viz { width: 168px; height: 36px; }
+.np-viz.viz-off { visibility: hidden; }
 .np-btn {
   width: 40px;
   height: 40px;
