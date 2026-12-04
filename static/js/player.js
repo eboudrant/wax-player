@@ -178,10 +178,45 @@ function initSeekBar() {
 }
 
 let _volumeTimer = null;
+let _volumeTouched = 0;  // last local change: polls in flight still carry the old level for a moment
 function setVolume(v) {
-  document.getElementById('np-volume').style.setProperty('--fill', `${v}%`);
+  v = Math.max(0, Math.min(100, Math.round(Number(v))));
+  const vol = document.getElementById('np-volume');
+  vol.value = v;
+  vol.style.setProperty('--fill', `${v}%`);
+  _volumeTouched = Date.now();
+  showVolumeOsd(v);
   clearTimeout(_volumeTimer);
-  _volumeTimer = setTimeout(() => playerCommand('volume', { volume: Number(v) }), 200);
+  _volumeTimer = setTimeout(() => playerCommand('volume', { volume: v }), 200);
+}
+
+// big level in the middle of the screen while it changes; only reachable when the device has a volume
+let _osdTimer = null;
+function showVolumeOsd(v) {
+  if (!playerState.can_volume) return;
+  const osd = document.getElementById('volume-osd');
+  const icon = v === 0 ? 'bi-volume-mute-fill' : v < 50 ? 'bi-volume-down-fill' : 'bi-volume-up-fill';
+  osd.querySelector('i').className = `bi ${icon} text-4xl text-primary`;
+  document.getElementById('volume-osd-value').textContent = v;
+  document.getElementById('volume-osd-fill').style.width = `${v}%`;
+  osd.classList.add('show');
+  clearTimeout(_osdTimer);
+  _osdTimer = setTimeout(() => osd.classList.remove('show'), 1200);
+}
+
+// mouse wheel over the volume: up louder, down quieter (a wheel notch is 2 steps, trackpads add up)
+function initVolumeWheel() {
+  let acc = 0;
+  document.getElementById('np-volume-wrap').addEventListener('wheel', e => {
+    if (!playerState.can_volume) return;
+    e.preventDefault();
+    const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    acc -= px;
+    const steps = Math.trunc(acc / 50);
+    if (!steps) return;
+    acc -= steps * 50;
+    setVolume(Number(document.getElementById('np-volume').value) + steps);
+  }, { passive: false });
 }
 
 // ── now-playing bar ──────────────────────────────────────
@@ -235,7 +270,7 @@ function _applyState(s) {
   const volWrap = document.getElementById('np-volume-wrap');
   // keep 'hidden' (phones) and only allow the desktop layout when the device has a volume
   volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
-  if (s.volume !== null && document.activeElement !== vol) vol.value = s.volume;
+  if (s.volume !== null && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;
   vol.style.setProperty('--fill', `${vol.value}%`);
 
   _markCurrentTrack();
