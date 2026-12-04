@@ -4,3 +4,4 @@ __pycache__/
 data/
 spike-report*.json
 .DS_Store
+.claude/settings.local.json
