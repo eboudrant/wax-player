@@ -90,6 +90,7 @@ class NotifyListener(threading.Thread):
             try:
                 data, _addr = s.recvfrom(8192)
             except OSError:
+                time.sleep(1)  # a broken socket must not spin a core
                 continue
             text = data.decode(errors="replace")
             if not text.startswith("NOTIFY") or _header(text, "nts").lower() != "ssdp:alive":

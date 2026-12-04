@@ -10,9 +10,16 @@ let tagFilter = '';
 let allTags = [];
 let likedTracks = [];
 
+let _albumsJson = '';
+
 async function loadAlbums() {
-  albums = await apiGet('/api/albums');
-  renderLibrary();
+  const list = await apiGet('/api/albums');
+  const json = JSON.stringify(list);
+  if (json !== _albumsJson) {  // the hourly rescan of an unchanged library does not redraw the wall
+    _albumsJson = json;
+    albums = list;
+    renderLibrary();
+  }
   loadTags();
 }
 

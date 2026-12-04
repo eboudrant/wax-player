@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────────
 const AppModal = (() => {
   const _instances = {};   // id -> { el, backdrop, options, visible }
+  const _stack = [];       // open modals, last on top (the queue can open over an album)
   let _scrollY = 0;
 
   function _getOrCreate(id) {
@@ -29,12 +30,15 @@ const AppModal = (() => {
     document.body.appendChild(bd);
     inst.backdrop = bd;
 
-    // Lock body scroll
-    _scrollY = window.scrollY;
-    document.body.style.overflow = 'hidden';
-    document.body.style.position = 'fixed';
-    document.body.style.top = `-${_scrollY}px`;
-    document.body.style.width = '100%';
+    // Lock body scroll (once: a second modal over the first must not lose the page position)
+    if (!_stack.length) {
+      _scrollY = window.scrollY;
+      document.body.style.overflow = 'hidden';
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${_scrollY}px`;
+      document.body.style.width = '100%';
+    }
+    _stack.push(id);
 
     // Show modal
     inst.el.classList.add('app-modal-visible');
@@ -45,7 +49,7 @@ const AppModal = (() => {
 
     // Escape key
     inst._escHandler = (e) => {
-      if (e.key === 'Escape') hide(id);
+      if (e.key === 'Escape' && _stack[_stack.length - 1] === id) hide(id);  // only the top modal closes
     };
     document.addEventListener('keydown', inst._escHandler);
 
@@ -69,6 +73,7 @@ const AppModal = (() => {
     const inst = _instances[id];
     if (!inst || !inst.visible) return;
     inst.visible = false;
+    _stack.splice(_stack.lastIndexOf(id), 1);
 
     // Animate out
     inst.el.classList.remove('active');
@@ -82,12 +87,14 @@ const AppModal = (() => {
         inst.backdrop = null;
       }
 
-      // Restore scroll
-      document.body.style.overflow = '';
-      document.body.style.position = '';
-      document.body.style.top = '';
-      document.body.style.width = '';
-      window.scrollTo(0, _scrollY);
+      // Restore scroll when the last modal closes
+      if (!_stack.length) {
+        document.body.style.overflow = '';
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.width = '';
+        window.scrollTo(0, _scrollY);
+      }
 
       // Remove listeners
       if (inst._escHandler) {
@@ -114,5 +121,7 @@ const AppModal = (() => {
     return { hide: () => hide(id), el: inst.el, visible: inst.visible };
   }
 
-  return { show, hide, getInstance };
+  const top = () => _stack[_stack.length - 1] || null;
+
+  return { show, hide, getInstance, top };
 })();

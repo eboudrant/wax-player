@@ -26,6 +26,7 @@ from server.upnp.didl import didl
 
 MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 POLL_SECONDS = 1.0
+END_MARGIN = 5.0  # seconds before the end of a track where a STOPPED renderer is taken as "finished the track"
 _entry_ids = itertools.count(1)
 
 
@@ -57,6 +58,7 @@ class Player:
         self.user_stopped = True
         self.next_queued: int | None = None  # entry id already sent with SetNextAVTransportURI
         self.was_playing = False
+        self.last_playing_position = 0.0  # where the renderer was at the last poll that saw it playing
         # play counting: time actually heard of the current entry, counted once per start
         self.listen_entry: int | None = None
         self.listened = 0.0
@@ -78,7 +80,10 @@ class Player:
             return
         paths = [p for p in saved.get("paths", []) if isinstance(p, str)]
         ids = database.track_ids_by_path(paths)
-        index = int(saved.get("index", -1))
+        try:
+            index = int(saved.get("index", -1))
+        except (TypeError, ValueError):
+            index = -1
         queue, new_index = [], -1
         for i, p in enumerate(paths):
             if p in ids:
@@ -188,7 +193,8 @@ class Player:
         url, meta = self._item(pos)
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
-        self.index, self.position, self.next_queued = pos, 0.0, None
+        self.index, self.position, self.duration, self.next_queued = pos, 0.0, 0.0, None
+        self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
         self.user_stopped, self.external, self.error = False, False, ""
         self._wake.set()
@@ -370,8 +376,10 @@ class Player:
             if playing:
                 self.error = ""
                 self._queue_next()
-            # fallback: the renderer stopped at the end of a track without chaining
-            if self.transport == "STOPPED" and self.was_playing and not self.user_stopped and not self.external:
+            # fallback: the renderer stopped at the end of a track without chaining. Only at the end: a Stop from
+            # the device itself (its remote, the StreamMagic app) mid-track must not start the next track.
+            near_end = self.duration <= 0 or self.last_playing_position >= self.duration - END_MARGIN
+            if self.transport == "STOPPED" and self.was_playing and near_end and not self.user_stopped and not self.external:
                 if self.index + 1 < len(self.queue):
                     try:
                         self._play_at(self.index + 1)
@@ -379,6 +387,10 @@ class Player:
                         self.error = str(e)
                 else:
                     self.user_stopped = True  # end of the queue
+            if self.transport == "STOPPED" and self.was_playing and not near_end:
+                self.user_stopped = True  # stopped on the device: stay stopped
+            if playing:
+                self.last_playing_position = self.position
             self.was_playing = playing
 
     def _count_listening(self, playing: bool):
@@ -412,6 +424,9 @@ class Player:
             if not self.device:
                 self.restore()
                 continue
+            fresh = renderers.get(self.device.udn)
+            if fresh is not None and fresh is not self.device:
+                self.device = fresh  # found again at a new address (DHCP, reboot): follow it
             try:
                 self._poll()
             except UpnpError as e:

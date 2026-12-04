@@ -167,7 +167,8 @@ def search_tracks(text: str, limit: int = 50) -> list[dict]:
     if not q:
         return []
     return query(
-        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.disc_no, t.album_id, a.title AS album, a.art_hash"
+        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.disc_no, t.album_id, a.title AS album, a.art_hash,"
+        " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
         " WHERE tracks_fts MATCH ? ORDER BY bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
         (q, int(limit)),

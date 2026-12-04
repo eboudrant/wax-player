@@ -11,6 +11,7 @@ function searchTracks(text) {
   clearTimeout(_searchTimer);
   const q = (text || '').trim();
   if (q.length < 2) {
+    ++_searchSeq;  // a search still in flight must not bring its results back after the box was cleared
     _searchResults = [];
     _renderTrackResults(q);
     return;
@@ -64,7 +65,7 @@ function _renderTrackResults(q) {
   }
   const shown = _searchShowAll ? _searchResults : _searchResults.slice(0, 6);
   const more = _searchResults.length > shown.length
-    ? `<button class="mt-2 text-sm text-primary hover:text-primary-dim" onclick="_searchShowAll=true;_renderTrackResults('${esc(q).replace(/'/g, "\\'")}')">Show all ${_searchResults.length}${_searchResults.length >= 50 ? '+' : ''} tracks</button>`
+    ? `<button class="mt-2 text-sm text-primary hover:text-primary-dim" onclick="_searchShowAll=true;_renderTrackResults(document.getElementById('filter-input').value.trim())">Show all ${_searchResults.length}${_searchResults.length >= 50 ? '+' : ''} tracks</button>`
     : '';
   box.innerHTML = `
     <div class="flex items-baseline gap-3 mb-3">

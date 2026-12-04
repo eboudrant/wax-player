@@ -69,7 +69,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def send_file(self, path: Path, cache: str = "no-cache"):
         try:
@@ -122,6 +123,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.do_GET()
 
     def do_GET(self):
+        self._safely(self._get)
+
+    def do_POST(self):
+        # Only JSON posts: a page on another site can send a "simple" cross-site POST (text/plain, forms) to this
+        # LAN server, but not one with an application/json body without a CORS preflight, which is never allowed here.
+        if not self.headers.get("Content-Type", "").lower().startswith("application/json"):
+            return self.send_json({"error": "send JSON (Content-Type: application/json)"}, 415)
+        self._safely(self._post)
+
+    def _safely(self, route):
+        """Answer 500 with a message instead of dropping the connection when a route raises."""
+        try:
+            route()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
+            print(f"  error on {self.command} {self.path}: {e!r}")
+            try:
+                self.send_json({"error": f"server error: {e}"}, 500)
+            except OSError:
+                pass
+
+    def _get(self):
         p = self.path_only()
         if p in ("/", "/index.html"):
             return self.send_file(config.STATIC_DIR / "index.html")
@@ -170,7 +194,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._media(p)
         return self._404()
 
-    def do_POST(self):
+    def _post(self):
         p = self.path_only()
         body = self.read_json()
         if p == "/api/scan":

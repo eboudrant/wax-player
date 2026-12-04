@@ -156,8 +156,11 @@ def scan(root: Path | None = None) -> dict:
                 c.commit()
 
         _set(phase="grouping albums")
-        albums = rebuild_albums()
-        database.rebuild_search_index()
+        if changed or removed or not database.counts()["albums"]:
+            albums = rebuild_albums()
+            database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
+        else:
+            albums = database.counts()["albums"]
         _set(phase="cover art")
         arts = refresh_art(libs)
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}

@@ -235,16 +235,20 @@ async function copyAlbumPath() {
   }
 }
 
+let _showSeq = 0;
+
 async function showAlbum(id) {
+  const seq = ++_showSeq;
   _detailList = sortedFiltered();
   _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === id));
   let album;
   try {
     album = await apiGet(`/api/albums/${id}`);
   } catch (e) {
-    toast('Album not found', 'error');
+    if (seq === _showSeq) toast('Album not found', 'error');
     return;
   }
+  if (seq !== _showSeq) return;  // paging fast: only the last album asked for is shown
   _currentAlbum = album;
   _renderAlbumBody(album);
   if (location.hash !== `#album/${id}`) history.replaceState(null, '', `#album/${id}`);
@@ -257,7 +261,9 @@ function _navigateAlbum(delta) {
 }
 
 document.addEventListener('keydown', e => {
-  if (!AppModal.getInstance('detail-modal')) return;
+  if (!AppModal.getInstance('detail-modal') || AppModal.top() !== 'detail-modal') return;
+  // arrows move the cursor in a text field, and seek on the focused seek bar: not the album
+  if (e.target.closest?.('input, textarea, select, [role="slider"]')) return;
   if (e.key === 'ArrowLeft') _navigateAlbum(-1);
   if (e.key === 'ArrowRight') _navigateAlbum(1);
 });

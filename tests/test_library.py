@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from server import config, database, scanner
 from server.handler import Handler
@@ -157,7 +158,41 @@ class LibraryTest(unittest.TestCase):
 
     def test_rescan_is_incremental(self):
         changes = scanner.scan(config.MUSIC_DIR)
-        self.assertEqual((changes["probed"], changes["art_updated"]), (0, 0))
+        self.assertEqual((changes["probed"], changes["art_updated"], changes["albums"]), (0, 0, 3))
+        self.assertEqual([t["title"] for t in database.search_tracks("kala")], ["Kala"])  # index kept without a rebuild
+
+    def post(self, path, body=b"{}", content_type="application/json"):
+        headers = {"Content-Type": content_type} if content_type else {}
+        req = urllib.request.Request(self.base + path, data=body, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_posts_must_be_json(self):
+        # a cross-site form or text/plain POST (no CORS preflight) is refused before it does anything
+        with mock.patch.object(scanner, "request_scan") as scan:
+            self.assertEqual(self.post("/api/scan", b"x=1", "application/x-www-form-urlencoded"), 415)
+            self.assertEqual(self.post("/api/scan", b"{}", "text/plain"), 415)
+            self.assertEqual(self.post("/api/scan", b"", None), 415)
+            scan.assert_not_called()
+            self.assertEqual(self.post("/api/scan"), 202)
+            scan.assert_called_once()
+
+    def test_route_error_answers_500(self):
+        with mock.patch.object(database, "counts", side_effect=RuntimeError("boom")):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self.get("/api/status")
+        self.assertEqual(ctx.exception.code, 500)
+        self.assertIn("boom", json.loads(ctx.exception.read())["error"])
+        self.assertEqual(self.get("/api/status")[0], 200)  # the server is still fine
+
+    def test_head_sends_no_body(self):
+        req = urllib.request.Request(self.base + "/api/albums", method="HEAD")
+        with urllib.request.urlopen(req) as r:
+            self.assertEqual((r.status, r.read()), (200, b""))
+            self.assertGreater(int(r.headers["Content-Length"]), 0)
 
 
 if __name__ == "__main__":
