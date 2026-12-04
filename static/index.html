@@ -130,9 +130,12 @@
 <!-- ── VIEW: STATS ─────────────────────────────────────────── -->
 <div id="view-stats" class="view hidden">
   <main class="px-6 pt-8 pb-32 max-w-7xl mx-auto w-full">
-    <div class="flex flex-wrap items-baseline gap-4 mb-10">
-      <h2 class="font-headline font-bold text-3xl text-on-surface">Listening</h2>
-      <div class="flex gap-2">
+    <div class="flex flex-wrap items-baseline gap-x-6 gap-y-4 mb-10">
+      <div class="flex gap-6" role="tablist">
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="listening" role="tab" onclick="setStatsTab('listening')">Listening</button>
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="library" role="tab" onclick="setStatsTab('library')">Library</button>
+      </div>
+      <div id="stats-periods" class="flex gap-2">
         <button class="filter-chip stats-period" data-days="0" onclick="setStatsPeriod(0)">All time</button>
         <button class="filter-chip stats-period" data-days="30" onclick="setStatsPeriod(30)">Last 30 days</button>
         <button class="filter-chip stats-period" data-days="7" onclick="setStatsPeriod(7)">Last 7 days</button>
@@ -245,11 +248,18 @@
       <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
       <button id="np-queue" class="np-btn" onclick="openQueue()" title="Up next"><i class="bi bi-music-note-list text-xl"></i></button>
     </div>
-    <div id="np-volume-wrap" class="hidden md:flex items-center gap-2 shrink-0 w-32">
+    <div id="np-volume-wrap" class="hidden md:flex items-center gap-2 shrink-0 w-32" title="Volume (scroll to change)">
       <i class="bi bi-volume-down text-outline"></i>
       <input id="np-volume" type="range" min="0" max="100" class="np-volume w-full" oninput="setVolume(this.value)">
     </div>
   </div>
+</div>
+
+<!-- volume level shown in the middle of the screen while it changes -->
+<div id="volume-osd" class="volume-osd" aria-hidden="true">
+  <i class="bi bi-volume-up-fill text-4xl text-primary"></i>
+  <span id="volume-osd-value" class="font-headline font-bold text-4xl text-on-surface tabular-nums">0</span>
+  <div class="volume-osd-bar"><div id="volume-osd-fill"></div></div>
 </div>
 
 <!-- ── QUEUE MODAL ──────────────────────────────────────────── -->

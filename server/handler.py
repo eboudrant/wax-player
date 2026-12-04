@@ -17,6 +17,7 @@ POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|fal
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
 GET  /api/stats?days=n      listening statistics (all time without days)
+GET  /api/stats/library     library statistics: size, formats, quality, decades, genres, folders
 POST /api/scan              start a rescan
 GET  /api/tracks/<id>/waveform  outline of a track for the waveform seek bar (see server/waveform.py)
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
@@ -43,7 +44,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, database, libraries, metadata, player, renderers, scanner, userdata, waveform
+from server import art, config, database, libraries, libstats, metadata, player, renderers, scanner, userdata, waveform
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -191,6 +192,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(userdata.all_tags())
         if p == "/api/liked/tracks":
             return self.send_json(userdata.liked_tracks())
+        if p == "/api/stats/library":
+            return self.send_json(libstats.library_stats())
         if p == "/api/stats":
             days = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("days", [""])[0]
             return self.send_json(userdata.stats(int(days) if days.isdigit() and int(days) > 0 else None))

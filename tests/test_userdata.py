@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from server import config, database, scanner, userdata
+from server import config, database, libstats, scanner, userdata
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -107,6 +107,34 @@ class UserDataTest(unittest.TestCase):
         self.assertEqual(self.album("First Album")["plays"], 3)
         self.assertEqual([t["plays"] for t in self.api(f"/api/albums/{first['id']}")["tracks"]], [2, 1])
         self.assertEqual(self.api("/api/stats?days=7")["totals"]["plays"], 4)
+
+    def test_5_library_stats(self):
+        s = self.api("/api/stats/library")
+        self.assertEqual({k: s["totals"][k] for k in ("albums", "tracks", "artists", "folders")}, {"albums": 2, "tracks": 4, "artists": 2, "folders": 1})
+        self.assertAlmostEqual(s["totals"]["duration"], 160, delta=2)
+        self.assertGreater(s["totals"]["size"], 0)
+        self.assertEqual([(f["label"], f["tracks"]) for f in s["formats"]], [("FLAC", 4)])
+        self.assertEqual(s["quality"], [{"label": "CD quality", "count": 4}])
+        self.assertEqual(s["resolutions"], [{"label": "16 bit / 44.1 kHz", "count": 4}])
+        self.assertEqual(s["decades"], [{"label": "Unknown", "count": 2}])  # no date tags
+        self.assertEqual(sorted(a["label"] for a in s["artists"]), ["Alpha", "Beta"])
+        self.assertEqual(s["yours"]["liked_albums"], 1)
+        self.assertEqual(s["yours"]["liked_tracks"], 1)
+        self.assertEqual(s["yours"]["tagged_albums"], 2)
+        self.assertEqual(s["yours"]["never_played"], 0)
+        self.assertEqual(s["folders"][0]["tracks"], 4)
+        self.assertIn(s["longest_album"]["title"], ("First Album", "Second Album"))
+
+    def test_6_quality_and_genres(self):
+        self.assertEqual(libstats.quality_of("MP3", 44100, 0), "Lossy")
+        self.assertEqual(libstats.quality_of("FLAC", 44100, 16), "CD quality")
+        self.assertEqual(libstats.quality_of("FLAC", 48000, 24), "Hi-res")
+        self.assertEqual(libstats.quality_of("WAV", 96000, 16), "Hi-res")
+        self.assertEqual(libstats.quality_of("FLAC", 0, 0), "Unknown")
+        database.conn().execute("UPDATE albums SET genre = 'electronic, Ambient' WHERE title = 'First Album'")
+        database.conn().execute("UPDATE albums SET genre = 'Electronic' WHERE title = 'Second Album'")
+        genres = {g["label"]: g["count"] for g in libstats.library_stats()["genres"]}
+        self.assertEqual(genres, {"Electronic": 2, "Ambient": 1})  # split on commas, one genre whatever the case
 
     def test_4_survives_a_rebuilt_library(self):
         """library.db is a cache: deleting it and rescanning must keep tags, likes and plays."""

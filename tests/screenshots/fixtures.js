@@ -123,6 +123,25 @@ const STATS = {
   recent: tracksFor(ALBUMS[0]).slice(0, 4).map((t, i) => ({ title: t.title, artist: t.artist, album: ALBUMS[0].title, played_at: NOW - (i + 1) * 1800, id: t.id, album_id: 1, art_hash: ALBUMS[0].art_hash })),
 };
 
+const LIBRARY_STATS = {
+  totals: { albums: 1162, tracks: 14044, artists: 2210, size: 412.6e9, duration: 3.9e6, folders: 2 },
+  formats: [
+    { label: 'FLAC', tracks: 8120, size: 301.2e9, duration: 2.2e6 }, { label: 'MP3', tracks: 5210, size: 44.0e9, duration: 1.4e6 },
+    { label: 'AIFF', tracks: 590, size: 55.1e9, duration: 0.25e6 }, { label: 'WAV', tracks: 124, size: 12.3e9, duration: 0.05e6 },
+  ],
+  quality: [{ label: 'Hi-res', count: 1510 }, { label: 'CD quality', count: 7324 }, { label: 'Lossy', count: 5210 }],
+  resolutions: [{ label: '16 bit / 44.1 kHz', count: 7200 }, { label: '24 bit / 96 kHz', count: 610 }, { label: '24 bit / 44.1 kHz', count: 540 }],
+  decades: [{ label: '1970s', count: 14 }, { label: '1980s', count: 40 }, { label: '1990s', count: 310 }, { label: '2000s', count: 420 }, { label: '2010s', count: 200 }, { label: '2020s', count: 150 }, { label: 'Unknown', count: 28 }],
+  added: [{ label: '2024', count: 520 }, { label: '2025', count: 380 }, { label: '2026', count: 262 }],
+  genres: [{ label: 'Electronic', count: 340 }, { label: 'Ambient', count: 90 }, { label: 'Jazz', count: 60 }, { label: 'Soul', count: 41 }],
+  artists: [{ label: 'The Quiet Harbour', count: 22 }, { label: 'Velvet Static', count: 17 }, { label: 'Kite Theory', count: 12 }],
+  folders: [{ display: '/volume1/music', tracks: 12840, size: 380.1e9, available: true }, { display: '/music2', tracks: 1204, size: 32.5e9, available: true }],
+  yours: { liked_albums: 2, liked_tracks: 1, tagged_albums: 2, never_played: 1101, no_cover: 31, info_found: 849, info_pending: 0 },
+  biggest_albums: [1, 2, 3].map(id => ({ id, title: ALBUMS[id - 1].title, artist: ALBUMS[id - 1].artist, art_hash: ALBUMS[id - 1].art_hash, size: (14 - id) * 1e9 })),
+  longest_album: { id: 4, title: ALBUMS[3].title, artist: ALBUMS[3].artist, art_hash: ALBUMS[3].art_hash, duration: 22 * 3600 },
+  longest_track: { title: 'A Very Long Mix', duration: 4 * 3600, album: { id: 5, title: ALBUMS[4].title, artist: ALBUMS[4].artist, art_hash: ALBUMS[4].art_hash, duration: 4 * 3600 } },
+};
+
 const LIBRARIES = {
   folders: [
     { name: '', path: '/music', display: '/volume1/music', primary: true, available: true, tracks: 12840 },
@@ -175,6 +194,7 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/renderers') return json(route, RENDERERS);
     if (p === '/api/tags') return json(route, [{ tag: 'late night', count: 2 }, { tag: 'own on vinyl', count: 1 }]);
     if (p === '/api/liked/tracks') return json(route, tracksFor(ALBUMS[0]).slice(2, 3).map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash })));
+    if (p === '/api/stats/library') return json(route, LIBRARY_STATS);
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/libraries') return json(route, LIBRARIES);
     if (p === '/api/search') {

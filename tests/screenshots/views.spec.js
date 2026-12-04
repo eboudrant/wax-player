@@ -151,6 +151,33 @@ test.describe('Player', () => {
     await expect(page.locator('#now-playing')).toHaveScreenshot('another-source.png');
   });
 
+  test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await page.locator('#np-volume-wrap').hover();
+    await page.mouse.wheel(0, -100);  // one notch up: 2 steps
+    await page.mouse.wheel(0, -100);
+    await expect(page.locator('#volume-osd')).toHaveClass(/show/);
+    await expect(page.locator('#volume-osd-value')).toHaveText('36');
+    await expect(page.locator('#np-volume')).toHaveValue('36');
+    await expect.poll(() => sent.at(-1)?.volume).toBe(36);
+    await page.mouse.wheel(0, 100);
+    await expect(page.locator('#volume-osd-value')).toHaveText('34');
+    await expect(page.locator('#volume-osd')).toHaveScreenshot('volume-osd.png', { animations: 'disabled' });
+    await expect(page.locator('#volume-osd')).not.toHaveClass(/show/, { timeout: 3000 });  // fades out on its own
+  });
+
+  test('no volume control on the device: no slider', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page, { player: { volume: null, can_volume: false } });
+    await expect(page.locator('#np-volume-wrap')).toBeHidden();
+  });
+
   test('up next', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#np-queue').click();
@@ -166,6 +193,17 @@ test.describe('Pages', () => {
     await expect(page.locator('#stats-body')).toContainText('Top albums');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('stats.png');
+  });
+
+  test('library stats', async ({ page }) => {
+    await mockApi(page);
+    await page.addInitScript(() => localStorage.setItem('wp.statsTab', 'library'));
+    await page.goto('/#stats');
+    await expect(page.locator('#stats-body')).toContainText('Audio quality');
+    await expect(page.locator('#stats-body')).toContainText('413 GB');
+    await expect(page.locator('#stats-periods')).toBeHidden();  // the listening period does not apply here
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('stats-library.png');
   });
 
   test('settings', async ({ page }) => {

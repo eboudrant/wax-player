@@ -383,6 +383,11 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 .np-seek.no-track { cursor: default; }
 .np-seek.no-length { visibility: hidden; }  /* keeps its place in the one-row bar */
 .np-seek.no-track .np-thumb { display: none; }
+.stats-tab { color: #9a8f83; transition: color 0.15s; }
+.stats-tab:hover { color: #e5e2e1; }
+.stats-tab.active { color: #e5e2e1; }
+.lib-bar { height: 6px; border-radius: 3px; background: rgba(78, 69, 60, 0.45); overflow: hidden; }
+.lib-bar > span { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e1c198, #fddcb1); }
 .np-btn {
   width: 40px;
   height: 40px;
@@ -414,6 +419,30 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 .np-volume::-moz-range-progress { height: 4px; border-radius: 2px; background: #fddcb1; }
 .np-volume::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fddcb1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
 .np-volume::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fddcb1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+
+.volume-osd {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 160px;
+  padding: 1.25rem 1rem 1.25rem;
+  border-radius: 1rem;
+  background: rgba(32, 31, 31, 0.88);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.96);
+  transition: opacity 0.25s, transform 0.25s;
+  pointer-events: none;
+}
+.volume-osd.show { opacity: 1; transform: translate(-50%, -50%) scale(1); transition-duration: 0.08s; }
+.volume-osd-bar { width: 100%; height: 4px; border-radius: 2px; background: rgba(78, 69, 60, 0.6); overflow: hidden; }
+#volume-osd-fill { height: 100%; background: #fddcb1; }
 
 .track-playable { cursor: pointer; }
 .track-play { display: none; color: #fddcb1; }
