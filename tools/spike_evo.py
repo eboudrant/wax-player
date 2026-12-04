@@ -213,12 +213,15 @@ class MediaServer:
         self.requests.append(f"{stamp} {req.method} {req.path} range={req.headers.get('Range', '-')} ua={req.headers.get('User-Agent', '-')}")
         path = self.tracks[i]
         mime = MIME.get(path.suffix.lower(), mimetypes.guess_type(path.name)[0] or "application/octet-stream")
-        resp = web.FileResponse(path, headers={
-            "Content-Type": mime,
-            "contentFeatures.dlna.org": DLNA_FLAGS,
-            "transferMode.dlna.org": "Streaming",
-            "Accept-Ranges": "bytes",
-        })
+        resp = web.FileResponse(
+            path,
+            headers={
+                "Content-Type": mime,
+                "contentFeatures.dlna.org": DLNA_FLAGS,
+                "transferMode.dlna.org": "Streaming",
+                "Accept-Ranges": "bytes",
+            },
+        )
         return resp
 
     async def _art(self, req: web.Request) -> web.Response:
@@ -294,8 +297,11 @@ class EventLog:
             if var.name == "LastChange" and var.value:
                 changes = parse_last_change(var.value)
                 self.state.update(changes)
-                interesting = {k: v for k, v in changes.items() if k in (
-                    "TransportState", "CurrentTrackURI", "AVTransportURI", "NextAVTransportURI", "CurrentTrackDuration")}
+                interesting = {
+                    k: v
+                    for k, v in changes.items()
+                    if k in ("TransportState", "CurrentTrackURI", "AVTransportURI", "NextAVTransportURI", "CurrentTrackDuration")
+                }
                 if interesting:
                     log(f"  event: {interesting}")
                 self.events.append({"t": time.time(), **changes})
@@ -348,15 +354,11 @@ async def run(args: argparse.Namespace) -> int:
     log(f"found {len(devices)} renderer(s):")
     for d in devices:
         log(f"  - {d.friendly_name} | {d.manufacturer} {d.model_name} | {d.device_url}")
-    report["renderers"] = [
-        {"name": d.friendly_name, "manufacturer": d.manufacturer, "model": d.model_name, "location": d.device_url}
-        for d in devices
-    ]
+    report["renderers"] = [{"name": d.friendly_name, "manufacturer": d.manufacturer, "model": d.model_name, "location": d.device_url} for d in devices]
     if args.list:
         return 0
 
-    matches = [d for d in devices if args.name.lower() in (d.friendly_name or "").lower()
-               or args.name.lower() in (d.model_name or "").lower()]
+    matches = [d for d in devices if args.name.lower() in (d.friendly_name or "").lower() or args.name.lower() in (d.model_name or "").lower()]
     if not matches:
         log(f"no renderer matching '{args.name}'")
         return 1
@@ -436,8 +438,8 @@ async def run(args: argparse.Namespace) -> int:
         await call(avt, "SetAVTransportURI", InstanceID=0, CurrentURI=server.track_url(0), CurrentURIMetaData=metas[0])
         await call(avt, "Play", InstanceID=0, Speed="1")
         playing = await wait_for(
-            lambda: events.state.get("TransportState") == "PLAYING" or events.state.get("_poll_RelTime", "0:00:00") not in ("", "0:00:00", "00:00:00"),
-            20, poll)
+            lambda: events.state.get("TransportState") == "PLAYING" or events.state.get("_poll_RelTime", "0:00:00") not in ("", "0:00:00", "00:00:00"), 20, poll
+        )
         report["play_ok"] = playing
         log("playback started" if playing else "playback did not start within 20s")
 
@@ -448,8 +450,7 @@ async def run(args: argparse.Namespace) -> int:
         # 5. gapless
         if report["has_set_next"]:
             try:
-                await call(avt, "SetNextAVTransportURI", InstanceID=0,
-                           NextURI=server.track_url(1), NextURIMetaData=metas[1])
+                await call(avt, "SetNextAVTransportURI", InstanceID=0, NextURI=server.track_url(1), NextURIMetaData=metas[1])
                 report["set_next_accepted"] = True
                 log("SetNextAVTransportURI accepted")
             except Exception as ex:  # noqa: BLE001
@@ -477,12 +478,16 @@ async def run(args: argparse.Namespace) -> int:
             # Use a distinct path for track 2 so a transition is detectable even if both files are the same
             t2 = server.track_url(1)
             moved = await wait_for(
-                lambda: t2 in (events.state.get("CurrentTrackURI", ""), events.state.get("AVTransportURI", ""),
-                               events.state.get("_poll_TrackURI", "")),
-                wait, poll)
+                lambda: t2 in (events.state.get("CurrentTrackURI", ""), events.state.get("AVTransportURI", ""), events.state.get("_poll_TrackURI", "")),
+                wait,
+                poll,
+            )
             report["gapless_transition"] = moved
-            log("renderer advanced to track 2 by itself: gapless queueing works" if moved
-                else "renderer did NOT advance to track 2: plan on server-side advance")
+            log(
+                "renderer advanced to track 2 by itself: gapless queueing works"
+                if moved
+                else "renderer did NOT advance to track 2: plan on server-side advance"
+            )
             if moved and not args.yes:
                 ans = await asyncio.to_thread(input, ">>> Was the transition gap-free to your ears? [y/n] ")
                 report["gap_free_by_ear"] = ans.strip().lower().startswith("y")
@@ -511,9 +516,10 @@ async def run(args: argparse.Namespace) -> int:
         Path(args.report).write_text(json.dumps(report, indent=2))
         log(f"report written to {args.report}")
 
-    summary = {k: report.get(k) for k in (
-        "play_ok", "art_visible", "has_set_next", "set_next_accepted", "gapless_transition",
-        "gap_free_by_ear", "events_subscribed", "sink_formats")}
+    summary = {
+        k: report.get(k)
+        for k in ("play_ok", "art_visible", "has_set_next", "set_next_accepted", "gapless_transition", "gap_free_by_ear", "events_subscribed", "sink_formats")
+    }
     print(json.dumps(summary, indent=2))
     return 0
 
@@ -531,8 +537,7 @@ def main() -> None:
     ap.add_argument("--timeout", type=int, default=5, help="SSDP search seconds")
     ap.add_argument("--report", default="spike-report.json")
     ap.add_argument("--yes", action="store_true", help="non-interactive, skip the questions")
-    ap.add_argument("--seek-lead", type=int, default=12,
-                    help="seek to this many seconds before the end of track 1; 0 = no seek, play through (default 12)")
+    ap.add_argument("--seek-lead", type=int, default=12, help="seek to this many seconds before the end of track 1; 0 = no seek, play through (default 12)")
     ap.add_argument("--keep-playing", action="store_true", help="do not Stop at the end")
     args = ap.parse_args()
     try:

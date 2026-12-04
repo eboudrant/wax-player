@@ -169,8 +169,7 @@ async def run(args: argparse.Namespace) -> int:
     cue = read_cue(album)
     tags = [fill_tags(t, read_tags(t), cue) for t in tracks]
     durs = [track_duration(t) for t in tracks]
-    metas = [didl(server.track_url(i), MIME.get(t.suffix.lower(), "audio/*"), tags[i], server.art_url(), durs[i])
-             for i, t in enumerate(tracks)]
+    metas = [didl(server.track_url(i), MIME.get(t.suffix.lower(), "audio/*"), tags[i], server.art_url(), durs[i]) for i, t in enumerate(tracks)]
     total = sum(d or 0 for d in durs[start:])
     log(f"album: {tags[0]['album'] or album.name} | {len(tracks)} tracks | playing {start + 1}..{len(tracks)} ({fmt(total)})")
     for i in range(start, len(tracks)):

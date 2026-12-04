@@ -1,9 +1,29 @@
-FROM python:3.12-slim
+FROM python:3.14-slim
+
+# ffprobe/ffmpeg read tags, durations and cover art (the server itself is standard library only)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN groupadd -r wax && useradd -r -g wax -d /app wax
+
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY tools ./tools
-COPY tests ./tests
-# Phase 0: the image only runs the spike. The real server lands in Phase 1.
-ENTRYPOINT ["python", "tools/spike_evo.py"]
-CMD ["--list"]
+COPY server/ server/
+COPY static/ static/
+COPY server.py .
+
+RUN mkdir -p /data && chown -R wax:wax /app /data
+
+ENV PYTHONUNBUFFERED=1 \
+    DATA_DIR=/data \
+    MUSIC_DIR=/music \
+    HTTP_PORT=8780
+
+USER wax
+EXPOSE 8780
+VOLUME /data
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://localhost:{os.environ.get(\"HTTP_PORT\", 8780)}/api/status')" || exit 1
+
+CMD ["python3", "server.py"]

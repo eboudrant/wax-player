@@ -21,8 +21,7 @@ import aiohttp
 from aiohttp import web
 
 SERVICES = {
-    "AVTransport": ["SetAVTransportURI", "SetNextAVTransportURI", "Play", "Stop", "Pause", "Seek",
-                    "GetPositionInfo", "GetTransportInfo"],
+    "AVTransport": ["SetAVTransportURI", "SetNextAVTransportURI", "Play", "Stop", "Pause", "Seek", "GetPositionInfo", "GetTransportInfo"],
     "ConnectionManager": ["GetProtocolInfo"],
     "RenderingControl": ["GetVolume", "SetVolume"],
 }
@@ -34,8 +33,7 @@ ARGS = {
     "Stop": (["InstanceID"], []),
     "Pause": (["InstanceID"], []),
     "Seek": (["InstanceID", "Unit", "Target"], []),
-    "GetPositionInfo": (["InstanceID"], ["Track", "TrackDuration", "TrackMetaData", "TrackURI", "RelTime",
-                                          "AbsTime", "RelCount", "AbsCount"]),
+    "GetPositionInfo": (["InstanceID"], ["Track", "TrackDuration", "TrackMetaData", "TrackURI", "RelTime", "AbsTime", "RelCount", "AbsCount"]),
     "GetTransportInfo": (["InstanceID"], ["CurrentTransportState", "CurrentTransportStatus", "CurrentSpeed"]),
     "GetProtocolInfo": ([], ["Source", "Sink"]),
     "GetVolume": (["InstanceID", "Channel"], ["CurrentVolume"]),
@@ -58,11 +56,13 @@ def scpd(actions: list[str]) -> str:
             args.append(f"<argument><name>{n}</name><direction>out</direction><relatedStateVariable>{v}</relatedStateVariable></argument>")
         acts.append(f"<action><name>{a}</name><argumentList>{''.join(args)}</argumentList></action>")
     sv = "".join(
-        f'<stateVariable sendEvents="{"yes" if k == "LastChange" else "no"}"><name>{k}</name><dataType>{t}</dataType></stateVariable>'
-        for k, t in vars_.items())
-    return ('<?xml version="1.0"?><scpd xmlns="urn:schemas-upnp-org:service-1-0">'
-            '<specVersion><major>1</major><minor>0</minor></specVersion>'
-            f'<actionList>{"".join(acts)}</actionList><serviceStateTable>{sv}</serviceStateTable></scpd>')
+        f'<stateVariable sendEvents="{"yes" if k == "LastChange" else "no"}"><name>{k}</name><dataType>{t}</dataType></stateVariable>' for k, t in vars_.items()
+    )
+    return (
+        '<?xml version="1.0"?><scpd xmlns="urn:schemas-upnp-org:service-1-0">'
+        "<specVersion><major>1</major><minor>0</minor></specVersion>"
+        f"<actionList>{''.join(acts)}</actionList><serviceStateTable>{sv}</serviceStateTable></scpd>"
+    )
 
 
 class Fake:
@@ -88,25 +88,33 @@ class Fake:
                 f"<service><serviceType>urn:schemas-upnp-org:service:{name}:1</serviceType>"
                 f"<serviceId>urn:upnp-org:serviceId:{name}</serviceId>"
                 f"<SCPDURL>/{name}.xml</SCPDURL><controlURL>/ctl/{name}</controlURL>"
-                f"<eventSubURL>/evt/{name}</eventSubURL></service>")
-        return ('<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0">'
-                '<specVersion><major>1</major><minor>0</minor></specVersion><device>'
-                '<deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>'
-                '<friendlyName>Fake Evo</friendlyName><manufacturer>Test</manufacturer>'
-                f'<modelName>Evo 150 Fake</modelName><UDN>{self.udn}</UDN>'
-                f'<serviceList>{"".join(svcs)}</serviceList></device></root>')
+                f"<eventSubURL>/evt/{name}</eventSubURL></service>"
+            )
+        return (
+            '<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0">'
+            "<specVersion><major>1</major><minor>0</minor></specVersion><device>"
+            "<deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>"
+            "<friendlyName>Fake Evo</friendlyName><manufacturer>Test</manufacturer>"
+            f"<modelName>Evo 150 Fake</modelName><UDN>{self.udn}</UDN>"
+            f"<serviceList>{''.join(svcs)}</serviceList></device></root>"
+        )
 
     async def notify(self, changes: dict[str, str]) -> None:
         inner = "".join(f'<{k} val="{escape(v, {chr(34): "&quot;"})}"/>' for k, v in changes.items())
         lc = f'<Event xmlns="urn:schemas-upnp-org:metadata-1-0/AVT/"><InstanceID val="0">{inner}</InstanceID></Event>'
-        body = ('<?xml version="1.0"?><e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0">'
-                f"<e:property><LastChange>{escape(lc)}</LastChange></e:property></e:propertyset>")
+        body = (
+            '<?xml version="1.0"?><e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0">'
+            f"<e:property><LastChange>{escape(lc)}</LastChange></e:property></e:propertyset>"
+        )
         async with aiohttp.ClientSession() as s:
             for sid, cb in list(self.subs.items()):
                 try:
-                    await s.request("NOTIFY", cb, data=body, headers={
-                        "CONTENT-TYPE": 'text/xml; charset="utf-8"', "NT": "upnp:event", "NTS": "upnp:propchange",
-                        "SID": sid, "SEQ": str(self.seq)})
+                    await s.request(
+                        "NOTIFY",
+                        cb,
+                        data=body,
+                        headers={"CONTENT-TYPE": 'text/xml; charset="utf-8"', "NT": "upnp:event", "NTS": "upnp:propchange", "SID": sid, "SEQ": str(self.seq)},
+                    )
                     self.seq += 1
                 except Exception as ex:  # noqa: BLE001
                     print("notify failed", ex)
@@ -125,8 +133,7 @@ class Fake:
                     if self.next_uri:
                         self.uri, self.next_uri, self.pos = self.next_uri, "", 0
                         await self.fetch(self.uri)
-                        await self.notify({"CurrentTrackURI": self.uri, "AVTransportURI": self.uri,
-                                           "TransportState": "PLAYING"})
+                        await self.notify({"CurrentTrackURI": self.uri, "AVTransportURI": self.uri, "TransportState": "PLAYING"})
                     else:
                         self.state = "STOPPED"
                         await self.notify({"TransportState": "STOPPED"})
@@ -167,9 +174,16 @@ class Fake:
             # fake renderer: seeking means "a few seconds left"
             self.pos = max(self.pos, self.track_seconds - 5)
         elif action == "GetPositionInfo":
-            out = {"Track": "1", "TrackDuration": "0:00:00", "TrackMetaData": "", "TrackURI": self.uri,
-                   "RelTime": f"0:00:{self.pos:02d}" if self.pos < 60 else "0:01:00", "AbsTime": "", "RelCount": "0",
-                   "AbsCount": "0"}
+            out = {
+                "Track": "1",
+                "TrackDuration": "0:00:00",
+                "TrackMetaData": "",
+                "TrackURI": self.uri,
+                "RelTime": f"0:00:{self.pos:02d}" if self.pos < 60 else "0:01:00",
+                "AbsTime": "",
+                "RelCount": "0",
+                "AbsCount": "0",
+            }
         elif action == "GetTransportInfo":
             out = {"CurrentTransportState": self.state, "CurrentTransportStatus": "OK", "CurrentSpeed": "1"}
         elif action == "GetProtocolInfo":
@@ -177,10 +191,12 @@ class Fake:
         elif action == "GetVolume":
             out = {"CurrentVolume": "30"}
         resp_args = "".join(f"<{k}>{escape(v)}</{k}>" for k, v in out.items())
-        xml = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
-               's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
-               f'<u:{action}Response xmlns:u="urn:schemas-upnp-org:service:{svc}:1">{resp_args}</u:{action}Response>'
-               "</s:Body></s:Envelope>")
+        xml = (
+            '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
+            f'<u:{action}Response xmlns:u="urn:schemas-upnp-org:service:{svc}:1">{resp_args}</u:{action}Response>'
+            "</s:Body></s:Envelope>"
+        )
         return web.Response(text=xml, content_type="text/xml")
 
     async def subscribe(self, req: web.Request) -> web.Response:

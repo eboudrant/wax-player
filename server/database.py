@@ -1,0 +1,118 @@
+"""
+wax-player: library database (sqlite3 from the standard library)
+One connection shared by the HTTP threads and the scanner thread, serialized with a lock.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from pathlib import Path
+
+from server import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tracks (
+    id           INTEGER PRIMARY KEY,
+    path         TEXT NOT NULL UNIQUE,      -- relative to MUSIC_DIR
+    folder       TEXT NOT NULL,             -- relative parent folder
+    mtime        REAL NOT NULL,
+    size         INTEGER NOT NULL,
+    title        TEXT NOT NULL DEFAULT '',
+    artist       TEXT NOT NULL DEFAULT '',
+    album        TEXT NOT NULL DEFAULT '',
+    album_artist TEXT NOT NULL DEFAULT '',
+    track_no     INTEGER NOT NULL DEFAULT 0,
+    disc_no      INTEGER NOT NULL DEFAULT 0,
+    year         INTEGER NOT NULL DEFAULT 0,
+    genre        TEXT NOT NULL DEFAULT '',
+    duration     REAL NOT NULL DEFAULT 0,
+    codec        TEXT NOT NULL DEFAULT '',
+    sample_rate  INTEGER NOT NULL DEFAULT 0,
+    bits         INTEGER NOT NULL DEFAULT 0,
+    channels     INTEGER NOT NULL DEFAULT 0,
+    has_art      INTEGER NOT NULL DEFAULT 0,
+    album_id     INTEGER
+);
+CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_id);
+
+CREATE TABLE IF NOT EXISTS albums (
+    id            INTEGER PRIMARY KEY,
+    key           TEXT NOT NULL UNIQUE,     -- folder + album title: stable id across rescans
+    title         TEXT NOT NULL,
+    artist        TEXT NOT NULL,
+    year          INTEGER NOT NULL DEFAULT 0,
+    genre         TEXT NOT NULL DEFAULT '',
+    folder        TEXT NOT NULL,
+    track_count   INTEGER NOT NULL DEFAULT 0,
+    duration      REAL NOT NULL DEFAULT 0,
+    format        TEXT NOT NULL DEFAULT '', -- e.g. "FLAC 16/44.1"
+    added_at      REAL NOT NULL DEFAULT 0,  -- newest file mtime in the album
+    art_hash      TEXT NOT NULL DEFAULT '', -- content hash: art URLs change when the image changes
+    art_src       TEXT NOT NULL DEFAULT '', -- file the art came from (image or track)
+    art_src_mtime REAL NOT NULL DEFAULT 0
+);
+"""
+
+_lock = threading.RLock()
+_conn: sqlite3.Connection | None = None
+
+
+def connect(db_file: Path | None = None) -> sqlite3.Connection:
+    """Open (or reopen, e.g. in tests) the shared connection."""
+    global _conn
+    with _lock:
+        if _conn is not None:
+            _conn.close()
+        _conn = sqlite3.connect(str(db_file or config.DB_FILE), check_same_thread=False)
+        _conn.row_factory = sqlite3.Row
+        _conn.execute("PRAGMA journal_mode=WAL")
+        _conn.executescript(SCHEMA)
+        return _conn
+
+
+def conn() -> sqlite3.Connection:
+    return _conn or connect()
+
+
+def lock() -> threading.RLock:
+    return _lock
+
+
+def query(sql: str, args: tuple = ()) -> list[dict]:
+    with _lock:
+        return [dict(r) for r in conn().execute(sql, args).fetchall()]
+
+
+ALBUM_LIST_COLUMNS = "id, title, artist, year, genre, track_count, duration, format, added_at, art_hash"
+
+
+def list_albums() -> list[dict]:
+    # SQL is safe here: column list is a module constant, values are bound parameters
+    return query(f"SELECT {ALBUM_LIST_COLUMNS} FROM albums ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE")  # nosec B608
+
+
+def get_album(album_id: int) -> dict | None:
+    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, folder FROM albums WHERE id = ?", (album_id,))  # nosec B608
+    if not rows:
+        return None
+    album = rows[0]
+    album["tracks"] = query(
+        "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no, path",
+        (album_id,),
+    )
+    return album
+
+
+def get_track(track_id: int) -> dict | None:
+    rows = query("SELECT * FROM tracks WHERE id = ?", (track_id,))
+    return rows[0] if rows else None
+
+
+def counts() -> dict:
+    with _lock:
+        c = conn()
+        return {
+            "albums": c.execute("SELECT COUNT(*) FROM albums").fetchone()[0],
+            "tracks": c.execute("SELECT COUNT(*) FROM tracks").fetchone()[0],
+        }

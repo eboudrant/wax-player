@@ -1,15 +1,17 @@
 # Run on the DS1621+ (amd64) with Container Manager or `docker compose`.
-# Host networking is required: SSDP discovery and UPnP events do not work behind Docker's bridge network.
+# Host networking is required: SSDP discovery and UPnP events (Phase 2) do not work behind Docker's bridge network.
 services:
-  spike:
+  wax-player:
     # Private image from GHCR. One-time on the NAS: sudo docker login ghcr.io -u eboudrant
     # (password: a GitHub PAT with read:packages). Or build locally with: build: .
     image: ghcr.io/eboudrant/wax-player:latest
+    container_name: wax-player
     network_mode: host
+    restart: unless-stopped
+    environment:
+      - HTTP_PORT=8780
+      - SCAN_INTERVAL_MIN=60
     volumes:
       - /volume1/music:/music:ro          # adjust to your music share
-      - /volume1/docker/wax-player:/data
-    working_dir: /data
-    stdin_open: true
-    tty: true
-    # Example: docker compose -f docker-compose.synology.yml run --rm spike --album-dir "/music/Artist/Album"
+      - /volume1/docker/wax-player:/data  # library.db and cover art
+    # Web UI: http://<nas-ip>:8780

@@ -32,21 +32,26 @@ Phone / desktop browser
 
 ## Stack
 
-- Python 3.12: `aiohttp` (API, SSE, media), `async-upnp-client` (SSDP, SOAP, events), `mutagen` (tags, art), `Pillow` (thumbnails)
-- SQLite with FTS5 for search
+Same architecture and libraries as More'Wax (decided 2026-12-04):
+- Python standard library only: `http.server.ThreadingHTTPServer` with a `BaseHTTPRequestHandler`, threads, `unittest`
+- `sqlite3` (standard library) for the library; FTS5 for search later
+- `ffprobe` / `ffmpeg` subprocesses for tags, durations and cover art thumbnails (More'Wax also shells out to ffmpeg)
+- UPnP control point (Phase 2) in the standard library too: UDP sockets for SSDP, `urllib` for SOAP, the HTTP server for GENA
+- The Phase 0 tools keep `aiohttp`, `async-upnp-client`, `mutagen` as dev-only dependencies
 - Frontend: Tailwind CDN, vanilla JS modules, hash router, no build step (same as More'Wax)
 - Docker image for linux/amd64 (DS1621+ is a Ryzen V1500B)
 
 ## Target layout
 
 ```
+server.py        entry point (ThreadingHTTPServer)
 server/
-  app.py         aiohttp app, routes, SSE
+  handler.py     routes: UI, API, art, media (Range, DLNA headers)
   config.py
-  db.py          SQLite schema + queries
-  scanner.py     walk the music share, read tags, extract art
-  media.py       file serving: Range, MIME, DLNA headers
-  art.py         embedded / folder.jpg / sized thumbnails
+  database.py    sqlite3 schema + queries
+  tags.py        ffprobe tags + cue / file name / folder fallbacks
+  scanner.py     walk the music share, incremental by mtime, group albums
+  art.py         folder image or embedded art, ffmpeg thumbnails, content-addressed
   upnp/
     discovery.py SSDP, renderer registry
     renderer.py  AVTransport + RenderingControl wrapper
@@ -55,7 +60,7 @@ server/
   auth.py        Google OAuth + LAN bypass (rewritten, not imported)
 static/          index.html, styles.css, js/ (router, api, state, library, album, nowplaying, queue, search)
 tools/           spike_evo.py
-tests/           pytest, fake renderer, Playwright screenshots
+tests/           unittest (run with pytest), fake renderer, Playwright screenshots later
 ```
 
 ## Phases
@@ -110,11 +115,13 @@ Decision: the player engine queues the next track with `SetNextAVTransportURI` e
 a new current track (the renderer chains on its own, no server round trip), with advance-on-`STOPPED` kept only
 as a fallback for renderers without SetNext.
 
-### Phase 1: Library server
-- Scanner: full scan, then incremental by mtime; group by album artist + album + disc
-- Art: embedded, then folder.jpg/cover.jpg, then placeholder; cached 300 and 800 px JPEGs
-- Media endpoint: Range, correct MIME, `contentFeatures.dlna.org` / `transferMode.dlna.org`
-- API: albums, artists, album detail, search
+### Phase 1: Library server  <- in progress
+- [x] Scanner: full scan, then incremental by mtime and size; ffprobe in a thread pool; albums grouped by folder + album
+  title, disc subfolders (`CD1`, `Disc 2`) merged into one album; Synology `@eaDir`/`#recycle` skipped
+- [x] Art: folder image (any name), then embedded art, then placeholder; 300 and 800 px JPEGs, content-addressed
+- [x] Media endpoint: Range, correct MIME, `contentFeatures.dlna.org` / `transferMode.dlna.org`
+- [x] API: albums, album detail, status, rescan; UI: cover grid / wall, album detail with tracklist
+- [ ] Search (FTS5), artists, Home view (recently added)
 
 ### Phase 2: Player engine
 - Renderer registry (Evo first; other DLNA renderers, such as an AV receiver, should also appear)

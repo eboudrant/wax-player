@@ -4,9 +4,49 @@ Self-hosted music library and UPnP player. Your files stay on the NAS, playback 
 renderer (built for the Cambridge Audio Evo), and the UI shares the look of
 [More'Wax](https://github.com/eboudrant/more-wax).
 
-Status: **Phase 0**, probing the renderer. See [docs/PLAN.md](docs/PLAN.md) for the full plan.
+Status: **Phase 1**, library and cover wall. Phase 0 (Evo spike) is done: art, formats and gapless playback work.
+See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
-## Phase 0: run the Evo spike
+Same architecture as More'Wax: Python standard library only (`http.server`, `sqlite3`), plus `ffprobe`/`ffmpeg`
+for tags and cover art. No pip install needed to run the server.
+
+## Run the server
+
+### Locally (macOS, music share mounted)
+
+```bash
+brew install ffmpeg
+MUSIC_DIR=/Volumes/music python3 server.py
+```
+
+Open http://localhost:8780. The first scan reads every file once (about 0.2 s per file over SMB, 8 in parallel);
+later scans only read new or changed files. Library data goes to `data/` (`DATA_DIR` to change it).
+
+### On the DS1621+
+
+```bash
+# The image is private on GHCR. One-time login with a GitHub PAT that has read:packages:
+sudo docker login ghcr.io -u eboudrant
+sudo docker compose -f docker-compose.synology.yml pull
+sudo docker compose -f docker-compose.synology.yml up -d
+```
+
+Web UI at `http://<nas-ip>:8780`. Edit the music volume in `docker-compose.synology.yml` if your share is not `/volume1/music`.
+
+### Settings (environment variables, or `data/.env`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MUSIC_DIR` | `/music` | Music folder to scan |
+| `DATA_DIR` | `./data` | Library database and cover art |
+| `HTTP_PORT` | `8780` | Web UI, API and media port |
+| `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
+| `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
+
+## Phase 0 tools: probe a renderer
+
+The tools need the dev dependencies: `pip install -r requirements.txt`. To play a whole album with gapless chaining,
+use `tools/play_album.py --location <description URL> --album-dir <folder>`.
 
 The spike discovers the renderer, plays two tracks with cover art from a small built-in HTTP server,
 and tests gapless queueing (`SetNextAVTransportURI`) and event subscriptions. It writes `spike-report.json`.
@@ -25,20 +65,6 @@ The spike asks two questions during playback: whether the cover art shows on the
 StreamMagic, and whether the track change was gap-free. Use an album that is truly gapless
 (a live album or a DJ mix) to judge the second one.
 
-### On the DS1621+ (host networking)
-
-```bash
-git clone https://github.com/eboudrant/wax-player.git && cd wax-player
-# The image is private on GHCR. One-time login with a GitHub PAT that has read:packages:
-sudo docker login ghcr.io -u eboudrant
-sudo docker compose -f docker-compose.synology.yml pull
-sudo docker compose -f docker-compose.synology.yml run --rm spike --list
-sudo docker compose -f docker-compose.synology.yml run --rm spike --name Evo --album-dir "/music/Artist/Album"
-```
-
-The report lands in `/volume1/docker/wax-player/spike-report.json`. Edit the music volume in
-`docker-compose.synology.yml` if your share is not `/volume1/music`.
-
 ### Useful flags
 
 | Flag | Purpose |
@@ -56,9 +82,10 @@ CI publishes a private `linux/amd64` image (DS1621+) to `ghcr.io/eboudrant/wax-p
 ## Development
 
 ```bash
-pip install -r requirements.txt pytest ruff
-ruff check .
-pytest -q   # runs the spike against tests/fake_renderer.py (needs ffmpeg)
+pip install -r requirements.txt ruff bandit   # requirements.txt: tools only
+ruff format --check . && ruff check .
+bandit -r server/ server.py -ll --skip B104
+python -m unittest discover -s tests   # tags, library scan + HTTP API, spike vs fake renderer (needs ffmpeg)
 ```
 
 ## License

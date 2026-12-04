@@ -1,0 +1,110 @@
+// ─────────────────────────────────────────────────────────────────
+//  LIBRARY: cover grid / cover wall (card markup follows More'Wax collection cards)
+// ─────────────────────────────────────────────────────────────────
+
+let albums = [];
+let sortMode = localStorage.getItem('wp.sort') || 'artist';
+let viewMode = localStorage.getItem('wp.view') || 'grid';
+
+async function loadAlbums() {
+  albums = await apiGet('/api/albums');
+  renderLibrary();
+}
+
+function setSort(mode) {
+  sortMode = mode;
+  localStorage.setItem('wp.sort', mode);
+  renderLibrary();
+}
+
+function toggleViewMode() {
+  viewMode = viewMode === 'wall' ? 'grid' : 'wall';
+  localStorage.setItem('wp.view', viewMode);
+  renderLibrary();
+}
+
+const _cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
+
+function sortedFiltered() {
+  const q = (document.getElementById('filter-input')?.value || '').trim().toLowerCase();
+  let items = albums;
+  if (q) {
+    const words = q.split(/\s+/);
+    items = items.filter(a => {
+      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format}`.toLowerCase();
+      return words.every(w => hay.includes(w));
+    });
+  }
+  const sorters = {
+    artist: (a, b) => _cmp(a.artist, b.artist) || (a.year - b.year) || _cmp(a.title, b.title),
+    title: (a, b) => _cmp(a.title, b.title),
+    year: (a, b) => (b.year - a.year) || _cmp(a.artist, b.artist),
+    added: (a, b) => b.added_at - a.added_at,
+  };
+  return [...items].sort(sorters[sortMode] || sorters.artist);
+}
+
+function _coverHtml(a, cls) {
+  const src = artUrl(a, 300);
+  return src
+    ? `<img src="${esc(src)}" loading="lazy" class="${cls}" onerror="this.parentElement.innerHTML='<i class=\\'bi bi-vinyl text-3xl text-outline-v\\'></i>'">`
+    : `<i class="bi bi-vinyl text-3xl text-outline-v"></i>`;
+}
+
+function albumCardHtml(a) {
+  return `
+    <div class="flex flex-col gap-3 group cursor-pointer" onclick="showAlbum(${a.id})">
+      <div class="aspect-square bg-surface-low rounded-lg overflow-hidden relative shadow-2xl transition-transform duration-500 hover:scale-[1.02] flex items-center justify-center">
+        ${_coverHtml(a, 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-700')}
+      </div>
+      <div class="flex flex-col gap-1">
+        <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate">${esc(a.title)}</h3>
+        <p class="font-body text-xs text-on-surface-v truncate">${esc(a.artist)}</p>
+        <div class="flex items-center gap-2 mt-1 min-w-0">
+          ${a.year ? `<span class="font-label text-[10px] text-outline uppercase tracking-widest">${a.year}</span><span class="w-1 h-1 bg-outline-v rounded-full shrink-0"></span>` : ''}
+          <span class="font-label text-[10px] text-outline uppercase tracking-widest truncate">${esc(a.format)}</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function wallCardHtml(a) {
+  return `
+    <div class="wall-card aspect-square" onclick="showAlbum(${a.id})">
+      <div class="wall-card-inner">
+        <div class="wall-card-front flex items-center justify-center bg-surface-low">
+          ${_coverHtml(a, 'w-full h-full object-cover')}
+        </div>
+        <div class="wall-card-back">
+          <p class="font-headline font-bold text-xs text-on-surface leading-tight text-center px-2 line-clamp-2">${esc(a.title)}</p>
+          <p class="font-body text-[10px] text-on-surface-v text-center px-2 truncate w-full mt-1">${esc(a.artist)}</p>
+          ${a.year ? `<span class="mt-2 text-[9px] font-label uppercase tracking-widest text-outline">${a.year}</span>` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderLibrary() {
+  const grid = document.getElementById('library-grid');
+  const empty = document.getElementById('library-empty');
+  document.getElementById('loading').classList.add('hidden');
+  document.getElementById('sort-select').value = sortMode;
+  const toggle = document.getElementById('view-toggle');
+  if (toggle) toggle.innerHTML = `<i class="bi ${viewMode === 'wall' ? 'bi-grid' : 'bi-grid-3x3'}"></i>`;
+
+  const items = sortedFiltered();
+  if (!albums.length) {
+    grid.innerHTML = '';
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+
+  if (viewMode === 'wall') {
+    grid.className = 'grid grid-cols-4 md:grid-cols-6 lg:grid-cols-10 gap-1';
+    grid.innerHTML = items.map(wallCardHtml).join('');
+  } else {
+    grid.className = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-12';
+    grid.innerHTML = items.map(albumCardHtml).join('');
+  }
+}

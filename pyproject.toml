@@ -1,13 +1,21 @@
 [project]
 name = "wax-player"
-version = "0.0.1"
+version = "0.1.0"
 description = "Self-hosted music library and UPnP player for a Synology NAS, styled like More'Wax"
 requires-python = ">=3.12"
-dependencies = [
+# The server uses the standard library only (like More'Wax), plus ffmpeg/ffprobe on the PATH.
+dependencies = []
+
+[project.optional-dependencies]
+# Phase 0 probes in tools/ (spike_evo.py, play_album.py) and their e2e tests
+tools = [
     "aiohttp>=3.10",
     "async-upnp-client>=0.44",
     "mutagen>=1.47",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 160

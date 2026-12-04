@@ -1,3 +1,4 @@
+# Dev-only: the Phase 0 tools in tools/ and their e2e tests. The server needs no packages (standard library + ffmpeg).
 aiohttp>=3.10
 async-upnp-client>=0.44
 mutagen>=1.47
