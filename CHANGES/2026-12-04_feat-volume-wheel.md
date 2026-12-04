@@ -26,8 +26,8 @@ volume level in the center of the screen while adjusting it when the device supp
 ## Verification
 - Screenshot tests: two wheel notches up from 32 give 36 (slider, panel and the command sent), one down gives 34, the
   panel hides by itself (new baseline `volume-osd.png`); with `can_volume: false` the volume control is hidden.
-- Checked on the local server against the Evo: the page loads with no errors and the volume control works (real
-  volume left unchanged).
+- Checked on the local server with the Evo selected: the page loads with no errors, the panel and the wheel handler are in place (the real
+  volume was not changed).
 
 ## Files modified
 - `static/js/player.js`, `static/js/init.js`, `static/index.html`, `static/styles.css`
