@@ -5,6 +5,7 @@ Needs ffmpeg and the fake renderer's dependency (aiohttp, from requirements.txt)
 
 import http.server
 import importlib.util
+import json
 import shutil
 import subprocess
 import sys
@@ -132,6 +133,27 @@ class PlayerTest(unittest.TestCase):
         view = pl.queue_view()
         self.assertEqual([(i["title"], i["current"]) for i in view["items"]], [("Tone 3", False), ("Tone 1", True)])
         self.assertEqual(len({e.entry for e in pl.queue}), 2)  # entries keep their own ids
+
+    def test_queue_survives_a_restart(self):
+        t1, t2, t3 = self.tracks()
+        qfile = Path(self.tmp.name) / "queue.json"
+        pl = player.Player(queue_file=qfile)
+        pl.add([t1, t2, t3, t1])
+        pl.index = 2
+        pl._save_queue()
+        saved = json.loads(qfile.read_text())
+        self.assertEqual(saved["index"], 2)
+        self.assertTrue(all(p.endswith(".flac") for p in saved["paths"]))  # paths, not ids: survives a rebuilt library
+
+        restored = player.Player(queue_file=qfile)
+        self.assertEqual(([e.track for e in restored.queue], restored.index), ([t1, t2, t3, t1], 2))
+        self.assertEqual(restored.state()["transport"], "NO_MEDIA_PRESENT")  # restored paused: nothing starts by itself
+
+        saved["paths"][1] = "Gone Artist - Gone Album/01.flac"  # a track no longer in the library is skipped
+        qfile.write_text(json.dumps(saved))
+        restored = player.Player(queue_file=qfile)
+        self.assertEqual(([e.track for e in restored.queue], restored.index), ([t1, t3, t1], 1))
+        self.assertEqual(player.Player().queue, [])  # without a file nothing is restored (tests stay independent)
 
     def test_play_next_is_followed_gaplessly(self):
         t1, t2, t3 = self.tracks()

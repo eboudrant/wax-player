@@ -11,11 +11,13 @@ and after the queue is edited. Editing what comes next re-sends SetNextAVTranspo
 from __future__ import annotations
 
 import itertools
+import json
 import re
 import threading
 import time
 import urllib.parse
 from dataclasses import dataclass
+from pathlib import Path
 
 from server import config, database, renderers, userdata
 from server.upnp import ssdp
@@ -38,8 +40,10 @@ def _entries(track_ids: list[int]) -> list[Entry]:
 
 
 class Player:
-    def __init__(self):
+    def __init__(self, queue_file: Path | None = None):
         self.lock = threading.RLock()
+        self.queue_file = queue_file  # where the queue is kept across restarts (None: not kept, e.g. in tests)
+        self._saved_version = -1
         self.device: Device | None = None
         self.queue: list[Entry] = []
         self.version = 0  # bumped on every queue change, so the UI knows when to reload the list
@@ -59,7 +63,48 @@ class Player:
         self.counted = False
         self._last_poll = time.time()
         self._wake = threading.Event()
+        self._load_queue()
         threading.Thread(target=self._loop, name="player", daemon=True).start()
+
+    # ── queue persistence ─────────────────────────────────
+
+    def _load_queue(self):
+        """Restore the queue saved before a restart, at the same position, paused (never starts playing by itself)."""
+        if not self.queue_file:
+            return
+        try:
+            saved = json.loads(self.queue_file.read_text())
+        except (OSError, ValueError):
+            return
+        paths = [p for p in saved.get("paths", []) if isinstance(p, str)]
+        ids = database.track_ids_by_path(paths)
+        index = int(saved.get("index", -1))
+        queue, new_index = [], -1
+        for i, p in enumerate(paths):
+            if p in ids:
+                if i == index:
+                    new_index = len(queue)
+                queue.append(ids[p])
+        self.queue = _entries(queue)
+        self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
+        self.version += 1
+        self._saved_version = self.version
+
+    def _save_queue(self):
+        if not self.queue_file or self.version == self._saved_version:
+            return
+        with self.lock:
+            tracks = [e.track for e in self.queue]
+            index, version = self.index, self.version
+        paths = database.track_paths(tracks)
+        data = {"index": index, "paths": [paths[t] for t in tracks if t in paths]}
+        tmp = self.queue_file.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps(data))
+            tmp.replace(self.queue_file)
+            self._saved_version = version
+        except OSError as e:
+            self.error = f"could not save the queue: {e}"
 
     # ── renderer selection ────────────────────────────────
 
@@ -362,6 +407,7 @@ class Player:
         while True:
             self._wake.wait(timeout=POLL_SECONDS)
             self._wake.clear()
+            self._save_queue()
             if not self.device:
                 self.restore()
                 continue
@@ -428,5 +474,5 @@ player: Player | None = None
 def get() -> Player:
     global player
     if player is None:
-        player = Player()
+        player = Player(queue_file=config.DATA_DIR / "queue.json")
     return player
