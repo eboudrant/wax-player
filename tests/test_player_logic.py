@@ -67,7 +67,7 @@ class PlayerLogicTest(unittest.TestCase):
         with renderers._lock:
             renderers._devices[self.dev.udn] = self.dev
         player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play"}  # no SetNext: the server advances
-        self.pl = player.Player()
+        self.pl = player.Player(poll=False)
         self.pl.select(self.dev.udn)
         self.pl.play_tracks([1, 2, 3], 0)
 
@@ -86,6 +86,23 @@ class PlayerLogicTest(unittest.TestCase):
         self.assertEqual(s["index"], 1)  # the renderer finished Song 1: Song 2 started
         self.assertEqual(self.dev.transport, "PLAYING")
 
+    def test_a_poll_from_before_a_track_change_is_dropped(self):
+        self.poll("PLAYING", 197)
+        real_call = self.dev.call
+
+        def slow_answer(service_type, action, **args):
+            out = real_call(service_type, action, **args)
+            if action == "GetPositionInfo":
+                self.pl.next()  # the user skips while this poll waits for the renderer
+                return {**out, "TrackURI": self.first_uri, "RelTime": "0:03:17"}  # describes Song 1
+            return out
+
+        self.first_uri = self.dev.uri
+        self.dev.call = slow_answer
+        self.pl._poll()
+        self.dev.call = real_call
+        self.assertEqual(self.pl.state()["index"], 1)  # still Song 2: the stale answer was ignored
+
     def test_stop_on_the_device_stays_stopped(self):
         self.poll("PLAYING", 60)
         s = self.poll("STOPPED", 60)
@@ -101,6 +118,8 @@ class PlayerLogicTest(unittest.TestCase):
         self.assertEqual(self.pl.state()["track"]["duration"], 200)  # Song 2's own length until the renderer reports
 
     def test_follows_a_renderer_at_a_new_address(self):
+        self.pl = player.Player()  # this one needs the poll thread
+        self.pl.select(self.dev.udn)
         moved = ScriptedRenderer(host="10.0.0.99")
         with renderers._lock:
             renderers._devices[moved.udn] = moved
@@ -115,12 +134,48 @@ class PlayerLogicTest(unittest.TestCase):
         qfile = Path(self.tmp.name) / "queue.json"
         for content in ('{"index": "x", "paths": ["A/01.flac"]}', '{"index": null}', "not json"):
             qfile.write_text(content)
-            pl = player.Player(queue_file=qfile)  # must not raise
+            pl = player.Player(queue_file=qfile, poll=False)  # must not raise
             self.assertIn(pl.index, (-1, 0))
         qfile.write_text(json.dumps({"index": 1, "paths": ["A/01.flac", "gone.flac", "A/03.flac"]}))
-        pl = player.Player(queue_file=qfile)
+        pl = player.Player(queue_file=qfile, poll=False)
         self.assertEqual([e.track for e in pl.queue], [1, 3])
         self.assertEqual(pl.index, 1)  # the missing current track: the next one that is still there
+
+    def test_restart_while_the_renderer_plays(self):
+        """After a server restart the renderer still plays our URL: the track must stay ours, not "another source"."""
+        qfile = Path(self.tmp.name) / "queue-restart.json"
+        first = player.Player(queue_file=qfile, poll=False)
+        first.select(self.dev.udn)
+        first.play_tracks([1, 2, 3], 1)  # the renderer now plays Song 2 with ?e=<entry>
+        first._save_queue()
+        entries = [e.entry for e in first.queue]
+
+        again = player.Player(queue_file=qfile, poll=False)  # the restart
+        self.assertEqual([e.entry for e in again.queue], entries)  # same entry ids as before
+        again.add([1], "end")
+        self.assertGreater(again.queue[-1].entry, max(entries))  # new entries never reuse an id
+        again.select(self.dev.udn)
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 30, 200
+        again._poll()
+        s = again.state()
+        self.assertFalse(s["external"])
+        self.assertEqual((s["index"], s["track"]["title"]), (1, "Song 2"))
+
+    def test_restart_from_an_older_queue_file(self):
+        """Queue files without entry ids: the playing track is still recognized by its track id."""
+        qfile = Path(self.tmp.name) / "queue-old.json"
+        qfile.write_text(json.dumps({"index": 1, "paths": ["A/01.flac", "A/02.flac", "A/03.flac"]}))
+        pl = player.Player(queue_file=qfile, poll=False)
+        pl.device = self.dev
+        self.dev.uri = f"http://127.0.0.1:{config.HTTP_PORT}/media/2.flac?e=987654"  # an id from before the restart
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 30, 200
+        pl._poll()
+        s = pl.state()
+        self.assertFalse(s["external"])
+        self.assertEqual(s["track"]["title"], "Song 2")
+        self.dev.uri = f"http://127.0.0.1:{config.HTTP_PORT}/media/3.flac?e=987655"  # another of our tracks, not the current one
+        pl._poll()
+        self.assertTrue(pl.state()["external"])
 
 
 if __name__ == "__main__":
