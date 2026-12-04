@@ -57,6 +57,7 @@ async function startScan() {
 }
 
 (async function init() {
+  const startHash = location.hash;  // navigateTo() rewrites the hash; keep an #album/<id> link for after loading
   navigateTo('library');
   try {
     await loadAlbums();
@@ -64,7 +65,7 @@ async function startScan() {
     document.getElementById('loading').classList.add('hidden');
     toast('Could not load the library', 'error');
   }
-  routeFromHash();  // after the list is loaded, so an #album/<id> link can page through it
+  routeFromHash(startHash);  // after the list is loaded, so an #album/<id> link can page through it
   pollStatus();
   pollPlayer();
 })();

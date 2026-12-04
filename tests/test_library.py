@@ -33,8 +33,8 @@ class LibraryTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         root = Path(cls.tmp.name)
         music = root / "music"
-        cls.saved = (config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS)
-        config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS = music, root / "art", 4
+        cls.saved = (config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS, config.MUSIC_DIR_DISPLAY)
+        config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS, config.MUSIC_DIR_DISPLAY = music, root / "art", 4, str(music)
         config.ART_DIR.mkdir()
         database.connect(root / "library.db")
 
@@ -73,7 +73,7 @@ class LibraryTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
-        config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS = cls.saved
+        config.MUSIC_DIR, config.ART_DIR, config.SCAN_WORKERS, config.MUSIC_DIR_DISPLAY = cls.saved
         cls.tmp.cleanup()
 
     def get(self, path, headers=None):
@@ -100,8 +100,21 @@ class LibraryTest(unittest.TestCase):
     def test_album_detail_and_discs(self):
         drukqs = json.loads(self.get(f"/api/albums/{self.albums()['Drukqs']['id']}")[2])
         self.assertEqual([(t["disc_no"], t["title"]) for t in drukqs["tracks"]], [(1, "Disc 1 opener"), (2, "Disc 2 opener")])
-        kala = json.loads(self.get(f"/api/albums/{self.albums()['Mix-Up, Volume 3']['id']}")[2])["tracks"][0]
+        mixup = json.loads(self.get(f"/api/albums/{self.albums()['Mix-Up, Volume 3']['id']}")[2])
+        self.assertEqual(mixup["path"], f"{config.MUSIC_DIR}/Ken Ishii - Mix-Up, Volume 3")  # full folder path for the UI
+        self.assertEqual(drukqs["path"], f"{config.MUSIC_DIR}/Aphex Twin - Drukqs")  # disc folders: the album folder
+        kala = mixup["tracks"][0]
         self.assertEqual((kala["title"], kala["track_no"]), ("Kala", 1))
+
+    def test_display_path_uses_the_host_path(self):
+        saved = config.MUSIC_DIR_DISPLAY
+        try:
+            config.MUSIC_DIR_DISPLAY = "/volume1/music/"
+            self.assertEqual(database.display_path("Artist - Album"), "/volume1/music/Artist - Album")
+            self.assertEqual(database.display_path("."), "/volume1/music")  # files at the share root
+        finally:
+            config.MUSIC_DIR_DISPLAY = saved
+        self.assertIn("folder", json.loads(self.get("/api/albums")[2])[0])  # cards and filter use it
 
     def test_art_is_content_addressed_and_cached(self):
         h = self.albums()["Hi Scores"]["art_hash"]
