@@ -159,7 +159,8 @@ function _applyState(s) {
 
   const vol = document.getElementById('np-volume');
   const volWrap = document.getElementById('np-volume-wrap');
-  volWrap.classList.toggle('hidden', !s.can_volume || s.volume === null);
+  // keep 'hidden' (phones) and only allow the desktop layout when the device has a volume
+  volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
   if (s.volume !== null && document.activeElement !== vol) vol.value = s.volume;
 
   _markCurrentTrack();
