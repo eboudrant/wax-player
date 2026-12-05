@@ -186,10 +186,11 @@ class PlayerLogicTest(unittest.TestCase):
 
 
 class FakeStreamMagic(http.server.BaseHTTPRequestHandler):
-    """/smoip/system/info, /smoip/zone/play_state (from .play_state), /smoip/zone/play_control (recorded), a cover."""
+    """/smoip/system/info, /smoip/zone/play_state (from .play_state), /smoip/zone/play_control and volume (recorded), a cover."""
 
     play_state: dict = {}
     controls: list[str] = []
+    volumes: list[int] = []
 
     def log_message(self, *args):
         pass
@@ -203,6 +204,9 @@ class FakeStreamMagic(http.server.BaseHTTPRequestHandler):
                 data = {"udn": "uuid:sm", "name": "Evo"}
             elif url.path == "/smoip/zone/play_state":
                 data = FakeStreamMagic.play_state
+            elif url.path == "/smoip/zone/state":
+                FakeStreamMagic.volumes += [int(v) for v in urllib.parse.parse_qs(url.query).get("volume_percent", [])]
+                data = {"volume_percent": FakeStreamMagic.volumes[-1] if FakeStreamMagic.volumes else 0}
             elif url.path == "/smoip/zone/play_control":
                 FakeStreamMagic.controls.append(urllib.parse.parse_qs(url.query)["action"][0])
                 data = {}
@@ -254,12 +258,29 @@ class OtherSourceTest(unittest.TestCase):
         self.pl.device = self.dev
         player.player = self.pl
         FakeStreamMagic.controls = []
+        FakeStreamMagic.volumes = []
         FakeStreamMagic.play_state = {
             "state": "play",
             "position": 42,
             "metadata": {"source": "IR", "name": "Internet Radio", "title": "Morning Show", "artist": "FIP",
                          "art_url": f"http://127.0.0.1:{streammagic.PORT}/cover.jpg", "duration": 0},
         }  # fmt: skip
+
+    def test_volume_goes_through_streammagic(self):
+        # the Evo halves UPnP SetVolume; its own API sets the level the device shows
+        self.pl.set_volume(42)
+        self.assertEqual(FakeStreamMagic.volumes, [42])
+        self.assertNotIn("SetVolume", self.dev.calls)
+        self.pl.set_volume(150)
+        self.assertEqual(FakeStreamMagic.volumes[-1], 100)
+
+    def test_volume_on_other_renderers_uses_upnp(self):
+        dev = ScriptedRenderer(udn="uuid:other", host="127.0.0.2")  # nothing answers StreamMagic there
+        streammagic._known[dev.udn] = False
+        self.pl.device = dev
+        self.pl.set_volume(42)
+        self.assertIn("SetVolume", dev.calls)
+        self.assertEqual(FakeStreamMagic.volumes, [])
 
     def test_radio_is_shown(self):
         self.dev.transport, self.dev.uri = "STOPPED", ""  # UPnP knows nothing about the radio

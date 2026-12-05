@@ -3,6 +3,8 @@ wax-player: Cambridge StreamMagic local API (http://<device>/smoip/...)
 UPnP only describes what wax-player itself sent to the renderer: for any other source (radio, Spotify Connect,
 AirPlay, the StreamMagic app) the Evo answers NOT_IMPLEMENTED for the metadata. StreamMagic reports the device's own
 playback for every source, so the player bar can show what the device is really doing, and its controls work there.
+Volume goes through StreamMagic too: the Evo halves the level given to UPnP SetVolume (SetVolume 8 gives step 4,
+which GetVolume then reports as 4), while zone/state?volume_percent=N sets exactly N.
 Only used for devices that answer /smoip/system/info (checked once per device).
 """
 
@@ -88,3 +90,12 @@ def control(dev: Device, action: str) -> None:
         http_get(f"{_base(dev)}/smoip/zone/play_control?{q}", timeout=TIMEOUT)
     except OSError as e:
         raise UpnpError(f"{dev.name} did not take {action}: {e}") from None
+
+
+def set_volume(dev: Device, volume: int) -> None:
+    """Volume 0-100, as the device and its own app show it."""
+    q = urllib.parse.urlencode({"volume_percent": max(0, min(100, int(volume)))})
+    try:
+        http_get(f"{_base(dev)}/smoip/zone/state?{q}", timeout=TIMEOUT)
+    except OSError as e:
+        raise UpnpError(f"{dev.name} did not take the volume: {e}") from None
