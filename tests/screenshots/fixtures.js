@@ -84,8 +84,8 @@ function albumDetail(id) {
 
 const RENDERERS = {
   renderers: [
-    { udn: 'uuid:fake-1', name: 'Living Room', manufacturer: 'Cambridge Audio', model: 'Evo 150', host: '10.0.0.20', selected: true, last_seen: NOW },
-    { udn: 'uuid:fake-2', name: 'Studio', manufacturer: 'Cambridge Audio', model: 'CXN', host: '10.0.0.21', selected: false, last_seen: NOW },
+    { udn: 'uuid:fake-1', name: 'Living Room', manufacturer: 'Cambridge Audio', model: 'Evo 150', host: '10.0.0.20', selected: true, last_seen: NOW, max_volume: 50 },
+    { udn: 'uuid:fake-2', name: 'Studio', manufacturer: 'Cambridge Audio', model: 'CXN', host: '10.0.0.21', selected: false, last_seen: NOW, max_volume: 100 },
   ],
   selected: 'uuid:fake-1', searching: false, last_search: NOW, filter: 'cambridge', listener_error: '',
 };
@@ -98,7 +98,7 @@ function player(opts = {}) {
     transport: 'PLAYING', playing: true, external: false,
     track: { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: false },
     position: 83, index: 1, queue_length: 8, queue_version: 3, has_next: true, has_previous: true,
-    volume: 32, can_volume: true, error: '',
+    volume: 32, can_volume: true, max_volume: 50, error: '',
     ...opts,
   };
 }

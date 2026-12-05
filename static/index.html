@@ -171,6 +171,11 @@
         compose file); then add its path inside the container, e.g. <code>/music2</code>.</p>
     </section>
     <section>
+      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Devices</h3>
+      <p class="text-sm text-outline mb-4">The highest volume wax-player sets on each device. The device's own knob and app can still go higher.</p>
+      <div id="settings-devices" class="space-y-2"></div>
+    </section>
+    <section>
       <h3 class="font-headline font-bold text-2xl text-on-surface mb-3">Library</h3>
       <div class="flex flex-wrap items-center gap-3">
         <button class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
@@ -287,6 +292,7 @@
   <i class="bi bi-volume-up-fill text-4xl text-primary"></i>
   <span id="volume-osd-value" class="font-headline font-bold text-4xl text-on-surface tabular-nums">0</span>
   <div class="volume-osd-bar"><div id="volume-osd-fill"></div></div>
+  <span id="volume-osd-limit" class="font-label text-[10px] uppercase tracking-[0.12em] text-outline -mb-2"></span>
 </div>
 
 <!-- ── QUEUE MODAL ──────────────────────────────────────────── -->

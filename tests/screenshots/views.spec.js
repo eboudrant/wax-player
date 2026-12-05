@@ -183,8 +183,24 @@ test.describe('Player', () => {
     await expect.poll(() => sent.at(-1)?.volume).toBe(36);
     await page.mouse.wheel(0, 100);
     await expect(page.locator('#volume-osd-value')).toHaveText('34');
+    await expect(page.locator('#volume-osd-limit')).toHaveText('max 50');
     await expect(page.locator('#volume-osd')).toHaveScreenshot('volume-osd.png', { animations: 'disabled' });
     await expect(page.locator('#volume-osd')).not.toHaveClass(/show/, { timeout: 3000 });  // fades out on its own
+  });
+
+  test('volume limit: the wheel stops at the device maximum', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page, { player: { volume: 46 } });
+    const sent = [];
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await expect(page.locator('#np-volume')).toHaveAttribute('max', '50');
+    await page.locator('#np-volume-wrap').hover();
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+    await expect(page.locator('#volume-osd-value')).toHaveText('50');
+    await expect.poll(() => sent.at(-1)?.volume).toBe(50);
   });
 
   test('no volume control on the device: no slider', async ({ page }) => {
@@ -225,7 +241,12 @@ test.describe('Pages', () => {
     await mockApi(page);
     await page.goto('/#settings');
     await expect(page.locator('#settings-folders')).toContainText('/volume1/music');
+    await expect(page.locator('#settings-devices')).toContainText('Living Room');
+    await expect(page.locator('#settings-devices [data-max-label]').first()).toHaveText('50');
+    await expect(page.locator('#settings-devices [data-max-label]').nth(1)).toHaveText('No limit');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings.png');
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section
+    await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-devices.png');
   });
 });

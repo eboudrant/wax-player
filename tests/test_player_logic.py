@@ -274,6 +274,23 @@ class OtherSourceTest(unittest.TestCase):
         self.pl.set_volume(150)
         self.assertEqual(FakeStreamMagic.volumes[-1], 100)
 
+    def test_volume_limit_per_device(self):
+        renderers.set_max_volume(self.dev.udn, 50)
+        try:
+            self.pl.set_volume(80)
+            self.assertEqual(FakeStreamMagic.volumes[-1], 50)
+            self.pl.set_volume(30)
+            self.assertEqual(FakeStreamMagic.volumes[-1], 30)
+            self.assertEqual(self.pl.state()["max_volume"], 50)
+            self.assertEqual(renderers.max_volume("uuid:another"), 100)  # per device
+            with self.assertRaises(ValueError):
+                renderers.set_max_volume(self.dev.udn, 0)
+        finally:
+            renderers.set_max_volume(self.dev.udn, 100)  # 100 removes the limit
+        self.assertNotIn(self.dev.udn, renderers.load_settings().get("max_volume", {}))
+        self.pl.set_volume(80)
+        self.assertEqual(FakeStreamMagic.volumes[-1], 80)
+
     def test_volume_on_other_renderers_uses_upnp(self):
         dev = ScriptedRenderer(udn="uuid:other", host="127.0.0.2")  # nothing answers StreamMagic there
         streammagic._known[dev.udn] = False
