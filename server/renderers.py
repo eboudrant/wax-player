@@ -50,6 +50,26 @@ def save_settings(**changes) -> dict:
         return s
 
 
+def max_volume(udn: str) -> int:
+    """Highest volume wax-player sets on this device (100: no limit). Other controls (the knob, the app) are free."""
+    v = load_settings().get("max_volume", {}).get(udn, 100)
+    return v if isinstance(v, int) and 1 <= v <= 100 else 100
+
+
+def set_max_volume(udn: str, value: int) -> int:
+    value = int(value)
+    if not 1 <= value <= 100:
+        raise ValueError("max volume must be between 1 and 100")
+    with _lock:
+        limits = dict(load_settings().get("max_volume", {}))
+        if value == 100:
+            limits.pop(udn, None)
+        else:
+            limits[udn] = value
+        save_settings(max_volume=limits)
+    return value
+
+
 # ── registry ──────────────────────────────────────────────
 
 
@@ -102,7 +122,9 @@ def status() -> dict:
     selected = load_settings().get("renderer_udn", "")
     with _lock:
         return {
-            "renderers": [{**d.to_json(), "selected": d.udn == selected, "last_seen": _seen_at.get(d.udn, 0)} for d in all_devices()],
+            "renderers": [
+                {**d.to_json(), "selected": d.udn == selected, "last_seen": _seen_at.get(d.udn, 0), "max_volume": max_volume(d.udn)} for d in all_devices()
+            ],
             "selected": selected,
             "searching": _state["searching"],
             "last_search": _state["last_search"],

@@ -376,6 +376,7 @@ class Player:
 
     def set_volume(self, volume: int) -> dict:
         dev = self._dev()
+        volume = min(int(volume), renderers.max_volume(dev.udn))  # the limit set for this device in Settings
         if streammagic.supported(dev):
             streammagic.set_volume(dev, volume)  # UPnP SetVolume on the Evo lands at half the level
         else:
@@ -542,6 +543,7 @@ class Player:
                 "has_previous": bool(now) or (not self.external and self.index > 0),
                 "volume": self.volume,
                 "can_volume": bool(dev and dev.has(RC)),
+                "max_volume": renderers.max_volume(dev.udn) if dev else 100,
                 "error": self.error,
             }
 

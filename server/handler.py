@@ -26,6 +26,7 @@ GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also 
 GET  /api/renderers         renderers found on the LAN, and the selected one
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}
+POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
 GET  /api/player/art        cover of that other source, fetched by the server
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
@@ -290,6 +291,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if p == "/api/renderers/select":
                 return self.send_json(player.get().select(str(body.get("udn", ""))))
+            if p == "/api/renderers/max_volume":
+                renderers.set_max_volume(str(body["udn"]), body["max_volume"])
+                return self.send_json(renderers.status())
             if p.startswith("/api/player/"):
                 return self.send_json(self._player_command(p[len("/api/player/") :], body))
         except UpnpError as e:

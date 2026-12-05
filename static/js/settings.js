@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  SETTINGS: music folders to scan (several allowed), rescan
+//  SETTINGS: music folders to scan (several allowed), rescan, volume limit per device
 // ─────────────────────────────────────────────────────────────────
 
 let _browsePath = '';
@@ -24,6 +24,53 @@ async function renderSettings() {
         <i class="bi bi-x-lg"></i> Remove</button>
     </div>`).join('');
   _renderScanSummary(s.scan);
+  renderDeviceSettings();
+}
+
+// ── devices: highest volume wax-player sets ──────────────
+
+async function renderDeviceSettings() {
+  const box = document.getElementById('settings-devices');
+  let r;
+  try {
+    r = await apiGet('/api/renderers');
+  } catch (e) {
+    box.innerHTML = '<p class="text-danger">Could not load the devices.</p>';
+    return;
+  }
+  if (!r.renderers.length) {
+    box.innerHTML = '<p class="text-sm text-outline">No device found yet.</p>';
+    return;
+  }
+  box.innerHTML = r.renderers.map(d => `
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+      <i class="bi bi-speaker text-xl text-primary"></i>
+      <div class="flex-1 min-w-[10rem]">
+        <p class="text-sm text-on-surface">${esc(d.name)}</p>
+        <p class="text-xs text-outline">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}</p>
+      </div>
+      <label class="flex items-center gap-3 text-xs text-outline">
+        <span>Max volume</span>
+        <input type="range" min="5" max="100" step="5" value="${d.max_volume}" class="np-volume w-32" style="--fill:${d.max_volume}%"
+          data-udn="${esc(d.udn)}" oninput="_showMaxVolume(this)" onchange="saveMaxVolume(this)" aria-label="Max volume for ${esc(d.name)}">
+        <span class="w-14 text-on-surface tabular-nums" data-max-label>${d.max_volume >= 100 ? 'No limit' : d.max_volume}</span>
+      </label>
+    </div>`).join('');
+}
+
+function _showMaxVolume(input) {
+  input.style.setProperty('--fill', `${input.value}%`);
+  input.parentElement.querySelector('[data-max-label]').textContent = Number(input.value) >= 100 ? 'No limit' : input.value;
+}
+
+async function saveMaxVolume(input) {
+  try {
+    await apiPost('/api/renderers/max_volume', { udn: input.dataset.udn, max_volume: Number(input.value) });
+    toast(Number(input.value) >= 100 ? 'No volume limit' : `Volume limited to ${input.value}`);
+    if (typeof _schedulePoll === 'function') _schedulePoll(0);  // the slider picks up the new limit
+  } catch (e) {
+    toast('Could not save the limit', 'error');
+  }
 }
 
 function _renderScanSummary(scan) {

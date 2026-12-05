@@ -179,11 +179,13 @@ function initSeekBar() {
 
 let _volumeTimer = null;
 let _volumeTouched = 0;  // last local change: polls in flight still carry the old level for a moment
+const _maxVolume = () => playerState?.max_volume || 100;  // the device's limit, set in Settings
+
 function setVolume(v) {
-  v = Math.max(0, Math.min(100, Math.round(Number(v))));
+  v = Math.max(0, Math.min(_maxVolume(), Math.round(Number(v))));
   const vol = document.getElementById('np-volume');
   vol.value = v;
-  vol.style.setProperty('--fill', `${v}%`);
+  vol.style.setProperty('--fill', `${v / _maxVolume() * 100}%`);
   _volumeTouched = Date.now();
   showVolumeOsd(v);
   clearTimeout(_volumeTimer);
@@ -197,8 +199,10 @@ function showVolumeOsd(v) {
   const osd = document.getElementById('volume-osd');
   const icon = v === 0 ? 'bi-volume-mute-fill' : v < 50 ? 'bi-volume-down-fill' : 'bi-volume-up-fill';
   osd.querySelector('i').className = `bi ${icon} text-4xl text-primary`;
+  const max = _maxVolume();
   document.getElementById('volume-osd-value').textContent = v;
-  document.getElementById('volume-osd-fill').style.width = `${v}%`;
+  document.getElementById('volume-osd-fill').style.width = `${Math.min(100, v / max * 100)}%`;
+  document.getElementById('volume-osd-limit').textContent = max < 100 ? `max ${max}` : '';
   osd.classList.add('show');
   clearTimeout(_osdTimer);
   _osdTimer = setTimeout(() => osd.classList.remove('show'), 1200);
@@ -270,8 +274,11 @@ function _applyState(s) {
   const volWrap = document.getElementById('np-volume-wrap');
   // keep 'hidden' (phones) and only allow the desktop layout when the device has a volume
   volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
-  if (s.volume !== null && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;
-  vol.style.setProperty('--fill', `${vol.value}%`);
+  const max = s.max_volume || 100;
+  if (vol.max !== String(max)) vol.max = max;  // the slider ends at the device's limit
+  if (s.volume !== null && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
+  vol.style.setProperty('--fill', `${vol.value / max * 100}%`);
+  document.getElementById('np-volume-wrap').title = max < 100 ? `Volume, up to ${max} (scroll to change)` : 'Volume (scroll to change)';
 
   _markCurrentTrack();
   // keep an open Up next panel in sync (track changes, edits from another phone)
