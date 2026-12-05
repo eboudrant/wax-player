@@ -182,7 +182,7 @@ function coverCandidates(source) {
   return [];
 }
 
-/** Mock every API wax-player calls. opts.player / opts.albums override the defaults. */
+/** Mock every API wax-player calls. opts.player / opts.albums / opts.status override the defaults. */
 async function mockApi(page, opts = {}) {
   await page.clock.setFixedTime(new Date(NOW * 1000));
   const albums = opts.albums || ALBUMS;
@@ -199,7 +199,7 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/albums') return json(route, albums);
     if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
     if (m) return json(route, albumDetail(Number(m[1])));
-    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false } });
+    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, ...opts.status });
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), track: null, renderer: null, queue_length: 0 } : player(opts.player));
     if (p === '/api/player/queue') return json(route, queue());
     if (p === '/api/player/art') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg('fake000000000007') });

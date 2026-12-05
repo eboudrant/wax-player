@@ -15,6 +15,8 @@ first", and asked that "re-sync library" also look for covers of albums without 
   case and a leading "The" ignored), so another artist's album of the same title stays apart, and two editions in
   their own folders stay two albums. The disc number comes from the marker first: discs ripped one at a time are
   often all tagged "disc 1". "Vol. 4", catalog numbers such as "ZENCD160E" and "XLCD" are not discs.
+- A library whose files did not change is regrouped once after this upgrade: `scanner.GROUPING_VERSION` is kept in
+  `library.db` (`PRAGMA user_version`); a scan regroups when it differs. Bump it when the grouping rules change.
 - The album keeps a real folder (the first disc's) for its art and path; the other discs' folders are searched for art
   as before.
 - The owner's data follows a merge: tags, likes, plays and a cover the owner picked move to the new album key.
@@ -38,6 +40,7 @@ first", and asked that "re-sync library" also look for covers of albums without 
 - `tests/test_multidisc.py` (new): a real scan of split discs (sibling folders all tagged disc 1, disc titles in one
   folder) gives one album with discs 1 and 2; volumes stay separate; tags, likes, plays and the owner's cover follow
   a merge, a lookup miss is dropped.
+- `tests/test_multidisc.py`: an unchanged library is regrouped once after an upgrade, not at every scan.
 - `tests/test_covers.py`: Apple first; a re-sync retries "nothing found" but not a removed cover.
 - Dry run on a copy of the real library: 1338 albums become 1312 (26 multi-disc releases merged), no tag left on a
   missing album.

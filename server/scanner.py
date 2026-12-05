@@ -156,7 +156,7 @@ def scan(root: Path | None = None) -> dict:
                 c.commit()
 
         _set(phase="grouping albums")
-        if changed or removed or not database.counts()["albums"]:
+        if changed or removed or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
             albums = rebuild_albums()
             database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
         else:
@@ -234,6 +234,14 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
+GROUPING_VERSION = 2  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+
+
+def _grouping_version() -> int:
+    with database.lock():
+        return database.conn().execute("PRAGMA main.user_version").fetchone()[0]
+
+
 def rebuild_albums() -> int:
     """Group tracks by (folder, album title) into albums, keeping album ids stable."""
     with database.lock():
@@ -289,6 +297,7 @@ def rebuild_albums() -> int:
         gone = [(k,) for k in existing if k not in groups]
         c.executemany("DELETE FROM albums WHERE key=?", gone)
         userdata.move_album_keys(c, moves)
+        c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
         c.commit()
         return len(groups)
 

@@ -178,9 +178,11 @@
     <section>
       <h3 class="font-headline font-bold text-2xl text-on-surface mb-3">Library</h3>
       <div class="flex flex-wrap items-center gap-3">
-        <button class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
+        <button id="settings-rescan" class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
         <span id="settings-scan" class="text-xs text-outline"></span>
       </div>
+      <!-- re-sync progress: files, album info, covers (filled by renderSyncProgress while one of them runs) -->
+      <div id="settings-sync" class="hidden mt-5 space-y-4 bg-surface-low rounded-lg px-4 py-4"></div>
     </section>
   </main>
 </div>
