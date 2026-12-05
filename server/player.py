@@ -375,7 +375,11 @@ class Player:
         return self._refresh()
 
     def set_volume(self, volume: int) -> dict:
-        self._dev().call(RC, "SetVolume", InstanceID=0, Channel="Master", DesiredVolume=max(0, min(100, int(volume))))
+        dev = self._dev()
+        if streammagic.supported(dev):
+            streammagic.set_volume(dev, volume)  # UPnP SetVolume on the Evo lands at half the level
+        else:
+            dev.call(RC, "SetVolume", InstanceID=0, Channel="Master", DesiredVolume=max(0, min(100, int(volume))))
         return self._refresh()
 
     # ── polling ───────────────────────────────────────────
