@@ -14,7 +14,15 @@ function _rendererLabel() {
   const r = playerState?.renderer;
   const el = document.getElementById('renderer-name');
   if (el) el.textContent = r ? r.name : 'Choose a device';
-  document.getElementById('renderer-btn')?.classList.toggle('text-primary', !!r);
+  const btn = document.getElementById('renderer-btn');
+  if (!btn) return;
+  const connected = !!r && !!playerState.connected;
+  btn.classList.toggle('connected', connected);
+  btn.classList.toggle('offline', !!r && !connected);
+  btn.title = !r ? 'Choose the device to play on'
+    : connected ? `Connected to ${r.name}. Choose the device to play on`
+    : playerState.standby ? `${r.name} is in standby. Choose the device to play on`
+    : `${r.name} is not answering. Choose the device to play on`;
 }
 
 function _rendererListHtml(s) {

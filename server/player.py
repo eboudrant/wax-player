@@ -62,6 +62,8 @@ class Player:
         self.duration = 0.0
         self.volume: int | None = None
         self.error = ""
+        self.connected = False  # the last poll of the device answered
+        self.standby = False  # the device says it is in standby (StreamMagic devices)
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.user_stopped = True
@@ -143,6 +145,8 @@ class Player:
             if self.device and self.device.udn != udn:
                 self.queue, self.index = [], -1
                 self.version += 1
+            if self.device is not dev:
+                self.connected = False  # until the first poll of the new device answers
             self.device = dev
             self.error = ""
             self.next_queued = None
@@ -402,6 +406,7 @@ class Player:
         uri = pos.get("TrackURI", "")
         # not one of our URLs: ask the device itself what it plays (any source), outside the lock
         other = streammagic.now_playing(dev) if self._queue_pos(uri) is None or not self._is_our_host(uri) else None
+        standby = streammagic.standby(dev)
         vol = None
         if dev.has(RC):
             try:
@@ -412,6 +417,7 @@ class Player:
             if started != self._started:
                 return  # a track was started while we asked: this answer describes the previous one
             self.transport = info.get("CurrentTransportState", "")
+            self.standby = standby
             self.position = seconds(pos.get("RelTime", ""))
             self.volume = vol
             qpos = self._queue_pos(pos.get("TrackURI", ""))
@@ -489,14 +495,20 @@ class Player:
             fresh = renderers.get(self.device.udn)
             if fresh is not None and fresh is not self.device:
                 self.device = fresh  # found again at a new address (DHCP, reboot): follow it
-            try:
-                self._poll()
-            except UpnpError as e:
-                with self.lock:
-                    self.error = str(e)
-            except Exception as e:  # noqa: BLE001 - never let the poll thread die
-                with self.lock:
-                    self.error = f"player error: {e}"
+            self.poll_once()
+
+    def poll_once(self):
+        """One poll of the device; an unreachable device is "not connected" until it answers again."""
+        try:
+            self._poll()
+            self.connected = True
+        except UpnpError as e:
+            with self.lock:
+                self.error = str(e)
+                self.connected = False
+        except Exception as e:  # noqa: BLE001 - never let the poll thread die
+            with self.lock:
+                self.error = f"player error: {e}"
 
     # ── state for the UI ──────────────────────────────────
 
@@ -542,8 +554,11 @@ class Player:
                 "has_next": bool(now) or (not self.external and self.index + 1 < len(self.queue)),
                 "has_previous": bool(now) or (not self.external and self.index > 0),
                 "volume": self.volume,
-                "can_volume": bool(dev and dev.has(RC)),
+                # no volume control while the device does not answer or sleeps: a change would not be heard
+                "can_volume": bool(dev and dev.has(RC)) and self.connected and not self.standby,
                 "max_volume": renderers.max_volume(dev.udn) if dev else 100,
+                "connected": bool(dev) and self.connected and not self.standby,
+                "standby": bool(dev) and self.connected and self.standby,
                 "error": self.error,
             }
 
