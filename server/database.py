@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     album        TEXT NOT NULL DEFAULT '',
     album_artist TEXT NOT NULL DEFAULT '',
     track_no     INTEGER NOT NULL DEFAULT 0,
-    disc_no      INTEGER NOT NULL DEFAULT 0,
+    disc_no      INTEGER NOT NULL DEFAULT 0,      -- as tagged (or from the disc folder)
     year         INTEGER NOT NULL DEFAULT 0,
     genre        TEXT NOT NULL DEFAULT '',
     duration     REAL NOT NULL DEFAULT 0,
@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     bits         INTEGER NOT NULL DEFAULT 0,
     channels     INTEGER NOT NULL DEFAULT 0,
     has_art      INTEGER NOT NULL DEFAULT 0,
-    album_id     INTEGER
+    album_id     INTEGER,
+    album_disc   INTEGER NOT NULL DEFAULT 0       -- disc in its album, set when grouping (a box set renumbers its discs)
 );
 CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_id);
 
@@ -78,6 +79,8 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.executescript(SCHEMA)
+        if "album_disc" not in {r[1] for r in _conn.execute("PRAGMA table_info(tracks)")}:  # libraries made before box sets
+            _conn.execute("ALTER TABLE tracks ADD COLUMN album_disc INTEGER NOT NULL DEFAULT 0")
         _conn.execute("ATTACH DATABASE ? AS u", (str(user_db_file),))
         _conn.execute("PRAGMA u.journal_mode=WAL")
         _conn.executescript(USER_SCHEMA)
@@ -87,6 +90,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server.covers import COVERS_SCHEMA
 
         _conn.executescript(COVERS_SCHEMA)
+        from server.boxsets import BOX_SCHEMA
+
+        _conn.executescript(BOX_SCHEMA)
         return _conn
 
 
@@ -146,10 +152,10 @@ def get_album(album_id: int) -> dict | None:
     album["cover_source"] = (chosen(key) or {}).get("source", "")  # set when the owner picked the cover
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
-        "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path,"
+        "SELECT id, title, artist, track_no, album_disc AS disc_no, album AS disc_title, duration, codec, sample_rate, bits, path,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = tracks.path) AS liked,"
         " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = tracks.path) AS plays"
-        " FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no, path",
+        " FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no, path",
         (album_id,),
     )
     return album
@@ -173,7 +179,7 @@ def search_tracks(text: str, limit: int = 50) -> list[dict]:
     if not q:
         return []
     return query(
-        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.disc_no, t.album_id, a.title AS album, a.art_hash,"
+        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.album_disc AS disc_no, t.album_id, a.title AS album, a.art_hash,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
         " WHERE tracks_fts MATCH ? ORDER BY bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",

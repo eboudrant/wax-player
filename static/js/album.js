@@ -9,6 +9,16 @@ function _chip(text) {
   return `<span class="bg-surface-high/60 px-2.5 py-0.5 text-xs font-label rounded-full text-on-surface-v">${esc(text)}</span>`;
 }
 
+// the disc's own album tag, when it says more than the album title ("Karmacoma" in "Singles 90/98"; not "Anthology [CD2]")
+function _discTitle(discTitle, albumTitle) {
+  const norm = x => (x || '').toLowerCase().replace(/[\s\-_,.]*[(\[]?\s*(cd|disc|disk|disque)\s*\d+\s*[)\]]?\s*$/i, '').replace(/\W+/g, ' ').trim();
+  return discTitle && norm(discTitle) && norm(discTitle) !== norm(albumTitle) ? discTitle : '';
+}
+
+function _discCount(album) {
+  return new Set((album.tracks || []).map(t => t.disc_no || 0)).size;
+}
+
 function _tracklistHtml(album) {
   const discs = new Set(album.tracks.map(t => t.disc_no || 0));
   const multiDisc = discs.size > 1;
@@ -18,7 +28,8 @@ function _tracklistHtml(album) {
     let header = '';
     if (multiDisc && t.disc_no !== lastDisc) {
       lastDisc = t.disc_no;
-      header = `<div class="pt-4 pb-1 font-label text-[10px] uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}</div>`;
+      const own = _discTitle(t.disc_title, album.title);  // a box set: each disc keeps its own title
+      header = `<div class="pt-4 pb-1 font-label text-[10px] uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}${own ? ` <span class="text-on-surface-v normal-case tracking-normal text-xs font-body ml-1">${esc(own)}</span>` : ''}</div>`;
     }
     return `${header}
       <div class="track-row track-playable" data-track-id="${t.id}" onclick="playAlbum(${album.id}, ${i})" title="Play from here">
@@ -75,6 +86,7 @@ function _renderAlbumBody(album) {
         <div class="flex flex-wrap gap-1.5">
           ${album.year ? _chip(album.year) : ''}
           ${album.format ? _chip(album.format) : ''}
+          ${_discCount(album) > 1 ? _chip(`${_discCount(album)} discs`) : ''}
           ${_chip(`${album.track_count} tracks`)}
           ${_chip(fmtLength(album.duration))}
           ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}

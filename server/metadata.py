@@ -315,6 +315,13 @@ def start_background() -> None:
             _trigger.wait()
             _trigger.clear()
             try:
+                from server import boxsets, libraries, scanner
+
+                if boxsets.run_pass():  # before the album info: a box set is looked up as one album
+                    scanner.rebuild_albums()
+                    database.rebuild_search_index()
+                    scanner.refresh_art(libraries.roots(), progress=False)
+                    print(f"  box sets: {boxsets.state()['found']} found, albums regrouped")
                 n = run_pass()
                 if n:
                     print(f"  album info: looked up {n} albums, {_state['found']} found")

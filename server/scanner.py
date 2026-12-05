@@ -234,7 +234,7 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
-GROUPING_VERSION = 2  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+GROUPING_VERSION = 3  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
 
 
 def _grouping_version() -> int:
@@ -242,20 +242,56 @@ def _grouping_version() -> int:
         return database.conn().execute("PRAGMA main.user_version").fetchone()[0]
 
 
+def track_disc(t: dict) -> tuple[str, int]:
+    """(album folder, disc) of a track before box sets: the folder or title marker wins over the tag, as discs ripped
+    one at a time are often all tagged "disc 1". Box sets (server/boxsets.py) are keyed by these values."""
+    return album_folder(t["folder"])[0], album_group(t["folder"], t["album"])[2] or t["disc_no"]
+
+
+def _same_title_discs(rows: list[dict]) -> set[str]:
+    """Album folders side by side that are discs of one album by their tags alone: same album title and artist,
+    each with its own disc numbers ("Les Inrocks - 20 ans/1986-1990" disc 1 ... "/2004-2006" disc 6)."""
+    by_title: dict[tuple, dict[str, set[int]]] = {}
+    for t in rows:
+        unit, disc = track_disc(t)
+        parent = unit.rpartition("/")[0]
+        if parent:
+            k = (parent, strip_disc(t["album"])[0].casefold(), _artist_key(strip_disc(t["album_artist"])[0]))
+            by_title.setdefault(k, {}).setdefault(unit, set()).add(disc)
+    out: set[str] = set()
+    for units in by_title.values():
+        discs = list(units.values())
+        if len(units) >= 2 and all(0 not in d for d in discs) and len(set().union(*discs)) == sum(len(d) for d in discs):
+            out.update(units)
+    return out
+
+
 def rebuild_albums() -> int:
-    """Group tracks by (folder, album title) into albums, keeping album ids stable."""
+    """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
+    (disc folders, disc titles, same-title discs side by side, box sets found online)."""
+    from server import boxsets
+
     with database.lock():
         c = database.conn()
         rows = [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
         old_keys = dict(c.execute("SELECT t.id, a.key FROM tracks t JOIN albums a ON a.id = t.album_id").fetchall())
+        boxes = boxsets.mapping(c)
+        side_by_side = _same_title_discs(rows)
         groups: dict[str, list[dict]] = {}
         for t in rows:
-            group, title, disc, by_parent = album_group(t["folder"], t["album"])
-            # the folder or title marker wins: discs ripped one at a time are often all tagged "disc 1"
-            t["disc_no"] = disc or t["disc_no"]
-            t["album"] = title
+            group, title, _, by_parent = album_group(t["folder"], t["album"])
+            unit, disc = track_disc(t)
+            t["album_folder"] = unit
             t["album_artist"] = strip_disc(t["album_artist"])[0]
-            t["album_folder"] = album_folder(t["folder"])[0]
+            box = boxes.get(f"{unit}\x1f{disc}")
+            if box:  # one disc of a box set: the box is the album
+                t["album"], t["album_artist"], t["album_disc"] = box["title"], box["artist"], box["position"]
+                groups.setdefault(f"{box['parent']}\x1f{box['title'].casefold()}\x1fbox", []).append(t)
+                continue
+            t["album_disc"] = disc
+            t["album"] = title
+            if unit in side_by_side:
+                group, by_parent = "/".join(strip_disc(p)[0] for p in unit.rpartition("/")[0].split("/")), True
             key = f"{group}\x1f{title.casefold()}"
             if by_parent:  # discs of one album sit side by side: another artist's album of the same title stays apart
                 key += f"\x1f{_artist_key(t['album_artist'])}"
@@ -263,10 +299,10 @@ def rebuild_albums() -> int:
         existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
         moves: dict[str, str] = {}  # album key of an earlier scan -> its new key (discs merged into one album)
         for key, tracks in groups.items():
-            if any(t["disc_no"] for t in tracks):
+            if any(t["album_disc"] for t in tracks):
                 for t in tracks:
-                    t["disc_no"] = t["disc_no"] or 1  # "Xen Cuts" next to "Xen Cuts - CD2": the first disc
-            tracks.sort(key=lambda t: (t["disc_no"], t["track_no"], t["path"]))
+                    t["album_disc"] = t["album_disc"] or 1  # "Xen Cuts" next to "Xen Cuts - CD2": the first disc
+            tracks.sort(key=lambda t: (t["album_disc"], t["track_no"], t["path"]))
             for t in tracks:
                 old = old_keys.get(t["id"])
                 if old and old != key and old not in groups:
@@ -293,7 +329,7 @@ def rebuild_albums() -> int:
                 sql = f"INSERT INTO albums (key, {', '.join(values)}) VALUES (?, {', '.join('?' * len(values))})"  # nosec B608
                 cur = c.execute(sql, (key, *values.values()))
                 album_id = cur.lastrowid
-            c.executemany("UPDATE tracks SET album_id=?, disc_no=? WHERE id=?", [(album_id, t["disc_no"], t["id"]) for t in tracks])
+            c.executemany("UPDATE tracks SET album_id=?, album_disc=? WHERE id=?", [(album_id, t["album_disc"], t["id"]) for t in tracks])
         gone = [(k,) for k in existing if k not in groups]
         c.executemany("DELETE FROM albums WHERE key=?", gone)
         userdata.move_album_keys(c, moves)
@@ -314,7 +350,7 @@ def _art_source(libs: list, album: dict) -> Path | None:
         sub_dir = libraries.real(sub, libs)
         if sub != album["folder"] and sub_dir and (img := art.find_folder_image(sub_dir)):
             return img
-    rows = database.query("SELECT path FROM tracks WHERE album_id=? AND has_art=1 ORDER BY disc_no, track_no LIMIT 1", (album["id"],))
+    rows = database.query("SELECT path FROM tracks WHERE album_id=? AND has_art=1 ORDER BY album_disc, track_no LIMIT 1", (album["id"],))
     return libraries.real(rows[0]["path"], libs) if rows else None
 
 

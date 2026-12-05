@@ -78,6 +78,16 @@ test.describe('Album', () => {
     await expect(page.locator('#detail-body img').first()).toHaveAttribute('src', /fake000000000011/);
   });
 
+  test('box set: discs keep their own titles', async ({ page }) => {
+    await openAlbum(page, 10);
+    await expect(page.locator('#detail-body')).toContainText('3 discs');
+    await expect(page.locator('#detail-body')).toContainText('Paper Moons');
+    const list = page.locator('#detail-body .track-row').first().locator('..');
+    await list.scrollIntoViewIfNeeded();
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await expect(list).toHaveScreenshot('album-box-set.png');
+  });
+
   test('about this album', async ({ page }) => {
     await openAlbum(page, 1);
     await page.locator('#album-info').scrollIntoViewIfNeeded();

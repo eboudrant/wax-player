@@ -48,8 +48,10 @@ function tracksFor(album) {
     id: album.id * 100 + n + 1,
     title: album.id === 8 ? `${t} (field mix)` : t,
     artist: album.id === 8 ? ['Nell Arbor', 'Quill', 'Tomas Reyes', 'The Lowlands', 'Ima Sato', 'Birch'][n] : album.artist,
-    track_no: n + 1,
-    disc_no: 0,
+    // album 10 is a box set of three singles: each disc keeps its own title
+    track_no: album.id === 10 ? (n % 2) + 1 : n + 1,
+    disc_no: album.id === 10 ? Math.floor(n / 2) + 1 : 0,
+    disc_title: album.id === 10 ? ['Harbour Lights', 'Paper Moons', 'Low Tide'][Math.floor(n / 2)] : album.title,
     duration: 180 + n * 41,
     codec: 'flac', sample_rate: 44100, bits: 16,
     path: `${album.folder}/0${n + 1}.flac`,

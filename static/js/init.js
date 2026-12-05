@@ -31,7 +31,7 @@ function _renderStatus(s) {
 let _syncAskedAt = 0;  // a re-sync was just asked: the scan thread may not have started yet
 
 function syncRunning(s) {
-  return !!(s.scan?.running || s.album_info?.running || s.covers?.running) || Date.now() - _syncAskedAt < 5000;
+  return !!(s.scan?.running || s.box_sets?.running || s.album_info?.running || s.covers?.running) || Date.now() - _syncAskedAt < 5000;
 }
 
 async function pollStatus() {
