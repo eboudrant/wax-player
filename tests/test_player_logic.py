@@ -11,10 +11,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from server import config, database, player, renderers, streammagic
 from server.handler import Handler
-from server.upnp.device import AVT, RC, Device, Service
+from server.upnp.device import AVT, RC, Device, Service, UpnpError
 
 
 class ScriptedRenderer(Device):
@@ -290,6 +291,19 @@ class OtherSourceTest(unittest.TestCase):
         self.assertNotIn(self.dev.udn, renderers.load_settings().get("max_volume", {}))
         self.pl.set_volume(80)
         self.assertEqual(FakeStreamMagic.volumes[-1], 80)
+
+    def test_connected_only_while_the_device_answers(self):
+        self.assertFalse(self.pl.state()["connected"])  # not polled yet
+        self.assertFalse(self.pl.state()["can_volume"])
+        self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
+        self.assertTrue(self.pl.state()["can_volume"])
+        with mock.patch.object(self.dev, "call", side_effect=UpnpError("Scripted unreachable")):
+            self.pl.poll_once()
+        self.assertFalse(self.pl.state()["connected"])
+        self.assertFalse(self.pl.state()["can_volume"])  # no volume control without the device
+        self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
 
     def test_volume_on_other_renderers_uses_upnp(self):
         dev = ScriptedRenderer(udn="uuid:other", host="127.0.0.2")  # nothing answers StreamMagic there

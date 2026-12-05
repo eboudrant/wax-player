@@ -209,6 +209,20 @@ test.describe('Player', () => {
     await expect(page.locator('#np-volume-wrap')).toBeHidden();
   });
 
+  test('device connected: shown in green', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#renderer-btn')).toHaveClass(/connected/);
+    await expect(page.locator('#renderer-btn')).toHaveCSS('color', 'rgb(74, 222, 128)');
+  });
+
+  test('device not answering: muted, no volume control', async ({ page }) => {
+    await openLibrary(page, { player: { connected: false, can_volume: false, playing: false, transport: 'STOPPED' } });
+    await expect(page.locator('#renderer-btn')).toHaveClass(/offline/);
+    await expect(page.locator('#renderer-btn')).toHaveAttribute('title', /not answering/);
+    await expect(page.locator('#np-volume-wrap')).toBeHidden();
+    await expect(page.locator('header')).toHaveScreenshot('header-device-offline.png');
+  });
+
   test('up next', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#np-queue').click();

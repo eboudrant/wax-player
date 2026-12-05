@@ -98,7 +98,7 @@ function player(opts = {}) {
     transport: 'PLAYING', playing: true, external: false,
     track: { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: false },
     position: 83, index: 1, queue_length: 8, queue_version: 3, has_next: true, has_previous: true,
-    volume: 32, can_volume: true, max_volume: 50, error: '',
+    volume: 32, can_volume: true, max_volume: 50, connected: true, error: '',
     ...opts,
   };
 }

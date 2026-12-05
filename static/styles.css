@@ -607,3 +607,8 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 .cover-choice.busy { opacity: 1; }
 .cover-choice.busy .cover-thumb { outline-color: #fddcb1; animation: cover-pulse 1s ease-in-out infinite; }
 @keyframes cover-pulse { 50% { opacity: 0.6; } }
+
+/* header device button: green while the chosen device answers, muted when it does not */
+#renderer-btn.connected { color: var(--green); }
+#renderer-btn.offline { color: var(--muted); }
+#renderer-btn:hover { color: var(--accent); }
