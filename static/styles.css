@@ -612,3 +612,8 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
 #renderer-btn.connected { color: var(--green); }
 #renderer-btn.offline { color: var(--muted); }
 #renderer-btn:hover { color: var(--accent); }
+
+/* settings: re-sync progress bars */
+.sync-bar { height: 3px; border-radius: 2px; background: rgba(78, 69, 60, 0.5); overflow: hidden; }
+.sync-bar > div { height: 100%; background: var(--accent); transition: width 0.4s ease; }
+.sync-step:not(.running) .sync-bar > div { background: var(--green); opacity: 0.6; }

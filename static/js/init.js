@@ -18,12 +18,20 @@ function _renderStatus(s) {
     badge.textContent = `${s.albums} albums`;
     bar.classList.add('hidden');
   }
+  if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
     sub.textContent = scan.error
       ? `Scan failed: ${scan.error}`
       : scan.running ? 'Scanning your music folder…' : `Nothing found in ${s.music_dir}`;
   }
+}
+
+// a re-sync: the scan, then the album info lookups, then the cover search (both in the background)
+let _syncAskedAt = 0;  // a re-sync was just asked: the scan thread may not have started yet
+
+function syncRunning(s) {
+  return !!(s.scan?.running || s.album_info?.running || s.covers?.running) || Date.now() - _syncAskedAt < 5000;
 }
 
 async function pollStatus() {
@@ -39,7 +47,7 @@ async function pollStatus() {
       await loadAlbums();
     }
     clearTimeout(_scanPoll);
-    _scanPoll = setTimeout(pollStatus, scan.running ? 1500 : 15000);
+    _scanPoll = setTimeout(pollStatus, syncRunning(s) ? 1500 : 15000);
   } catch (e) {
     document.getElementById('nav-badge').textContent = 'Offline';
     _scanPoll = setTimeout(pollStatus, 5000);
@@ -49,7 +57,8 @@ async function pollStatus() {
 async function startScan() {
   try {
     await apiPost('/api/scan');
-    toast('Rescanning the library');
+    _syncAskedAt = Date.now();
+    toast('Re-syncing the library');
     setTimeout(pollStatus, 500);
   } catch (e) {
     toast('Could not start a scan', 'error');

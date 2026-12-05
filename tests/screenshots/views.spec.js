@@ -270,4 +270,19 @@ test.describe('Pages', () => {
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section
     await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-devices.png');
   });
+
+  test('settings: re-sync progress', async ({ page }) => {
+    await mockApi(page, { status: {
+      album_info: { running: false, done: 12, total: 12, found: 9 },
+      covers: { running: true, done: 25, total: 69, found: 7 },
+    } });
+    await page.goto('/#settings');
+    const box = page.locator('#settings-sync');
+    await expect(box).toContainText('Re-sync in progress');
+    await expect(box).toContainText('25 / 69 · 7 found');
+    await expect(box).toContainText('9 found');
+    await expect(page.locator('#settings-rescan')).toBeDisabled();
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await expect(box).toHaveScreenshot('settings-sync.png');
+  });
 });

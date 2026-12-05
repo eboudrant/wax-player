@@ -86,6 +86,56 @@ function _renderScanSummary(scan) {
   }
 }
 
+// ── re-sync progress ─────────────────────────────────────
+
+let _syncWasRunning = false;
+
+function _syncStep(label, state, detail) {
+  const running = state && state.running;
+  const total = state?.total || 0;
+  const done = state?.done || 0;
+  const pct = running ? (total ? Math.round((done / total) * 100) : 0) : (total || done ? 100 : 0);
+  const icon = running
+    ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span>'
+    : (total || done) ? '<i class="bi bi-check2 text-green"></i>' : '<i class="bi bi-dot text-outline-v"></i>';
+  return `
+    <div class="sync-step ${running ? 'running' : ''}">
+      <div class="flex items-center gap-2 text-sm">
+        <span class="w-4 flex justify-center">${icon}</span>
+        <span class="text-on-surface">${label}</span>
+        <span class="ml-auto text-xs text-outline tabular-nums">${esc(detail)}</span>
+      </div>
+      <div class="sync-bar mt-1.5 ml-6"><div style="width:${pct}%"></div></div>
+    </div>`;
+}
+
+function renderSyncProgress(s) {
+  const box = document.getElementById('settings-sync');
+  if (!box) return;
+  const running = syncRunning(s);
+  const btn = document.getElementById('settings-rescan');
+  if (btn) btn.disabled = running;
+  if (!running && !_syncWasRunning) {
+    box.classList.add('hidden');
+    return;
+  }
+  const scan = s.scan || {}, info = s.album_info || {}, cov = s.covers || {};
+  const count = (st) => st.total ? `${(st.done || 0).toLocaleString()} / ${st.total.toLocaleString()}` : '';
+  const scanDetail = scan.running ? `${scan.phase}${scan.total ? ` · ${count(scan)}` : '…'}` : 'done';
+  const infoDetail = info.running ? count(info) : info.total ? `${info.found || 0} found` : (scan.running ? 'waiting' : 'nothing new');
+  const covDetail = cov.running ? `${count(cov)} · ${cov.found || 0} found` : cov.total ? `${cov.found || 0} of ${cov.total} found`
+    : (scan.running || info.running ? 'waiting' : 'nothing missing');
+  box.innerHTML = `
+    <p class="font-label text-[11px] uppercase tracking-[0.12em] font-bold ${running ? 'text-primary' : 'text-green'}">
+      ${running ? 'Re-sync in progress' : 'Re-sync finished'}</p>
+    ${_syncStep('Music files', scan.running ? scan : { done: 1 }, scanDetail)}
+    ${_syncStep('Album info (MusicBrainz, Wikipedia)', info.running || info.total ? info : null, infoDetail)}
+    ${_syncStep('Missing covers (Apple, MusicBrainz, Deezer)', cov.running || cov.total ? cov : null, covDetail)}`;
+  box.classList.remove('hidden');
+  if (_syncWasRunning && !running) _renderScanSummary(scan);  // the summary line shows the new totals
+  _syncWasRunning = running;
+}
+
 async function _folderCommand(op, body) {
   const r = await fetch(`/api/libraries/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const s = await r.json();
