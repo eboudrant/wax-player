@@ -63,6 +63,21 @@ test.describe('Album', () => {
     await expect(page).toHaveScreenshot('album.png');
   });
 
+  test('cover picker', async ({ page }) => {
+    await openAlbum(page, 1);
+    await page.locator('.cover-edit-btn').click();
+    await expect(page.locator('#cover-modal.active')).toBeVisible();
+    await expect(page.locator('#cover-src-musicbrainz .cover-choice')).toHaveCount(3);
+    await expect(page.locator('#cover-src-apple .cover-choice')).toHaveCount(2);
+    await expect(page.locator('#cover-src-deezer')).toContainText('Nothing found');
+    await expect(page.locator('#cover-src-files .cover-choice.current')).toHaveCount(1);  // the cover in use
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('cover-picker.png');
+    await page.locator('#cover-src-musicbrainz .cover-choice').first().click();
+    await expect(page.locator('#cover-modal.active')).toBeHidden();
+    await expect(page.locator('#detail-body img').first()).toHaveAttribute('src', /fake000000000011/);
+  });
+
   test('about this album', async ({ page }) => {
     await openAlbum(page, 1);
     await page.locator('#album-info').scrollIntoViewIfNeeded();

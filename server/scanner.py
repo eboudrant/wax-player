@@ -14,7 +14,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from server import art, config, database, libraries, tags
+from server import art, config, covers, database, libraries, tags
 
 _state_lock = threading.Lock()
 _state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
@@ -253,10 +253,23 @@ def _art_source(libs: list, album: dict) -> Path | None:
 
 def refresh_art(libs: list, progress: bool = True) -> int:
     """(Re)make thumbnails for albums whose art source is new or changed."""
-    albums = database.query("SELECT id, folder, art_hash, art_src, art_src_mtime FROM albums")
+    albums = database.query("SELECT id, key, folder, art_hash, art_src, art_src_mtime FROM albums")
+    chosen = covers.chosen_digests()  # a cover picked by the owner wins over the files; an automatic pick does not
     todo = []
     for a in albums:
         src = _art_source(libs, a)
+        if a["key"] in chosen:
+            digest, auto = chosen[a["key"]]
+            if auto and src is not None:
+                covers.forget_auto(a["key"])
+                a["art_src"] = ""  # make the files' art again below
+            else:
+                if a["art_hash"] != digest:
+                    with database.lock():
+                        c = database.conn()
+                        c.execute("UPDATE albums SET art_hash=? WHERE id=?", (digest, a["id"]))
+                        c.commit()
+                continue
         if src is None:
             if a["art_hash"]:
                 todo.append((a, None, 0.0))
@@ -289,6 +302,26 @@ def refresh_art(libs: list, progress: bool = True) -> int:
             if progress:
                 _set(done=i)
     return updated
+
+
+def refresh_album_art(album_id: int) -> str:
+    """Art of one album from its files, now (after its chosen cover is forgotten). Returns the art hash or ''."""
+    libs = libraries.roots()
+    rows = database.query("SELECT id, folder FROM albums WHERE id = ?", (album_id,))
+    if not rows:
+        return ""
+    src = _art_source(libs, rows[0])
+    digest = art.make_thumbnails(src) if src else ""
+    try:
+        mtime = src.stat().st_mtime if src else 0.0
+    except OSError:
+        mtime = 0.0
+    rel = (libraries.virtual_of(src, libs) or "") if src else ""
+    with database.lock():
+        c = database.conn()
+        c.execute("UPDATE albums SET art_hash=?, art_src=?, art_src_mtime=? WHERE id=?", (digest, rel, mtime, album_id))
+        c.commit()
+    return digest
 
 
 def request_scan():

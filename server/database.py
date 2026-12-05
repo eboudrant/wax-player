@@ -84,6 +84,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server.metadata import INFO_SCHEMA
 
         _conn.executescript(INFO_SCHEMA)
+        from server.covers import COVERS_SCHEMA
+
+        _conn.executescript(COVERS_SCHEMA)
         return _conn
 
 
@@ -135,9 +138,12 @@ def get_album(album_id: int) -> dict | None:
     if not rows:
         return None
     album = _with_user_data(rows[0])
+    from server.covers import chosen
     from server.metadata import get_info
 
-    album["info"] = get_info(album.pop("key"))
+    key = album.pop("key")
+    album["info"] = get_info(key)
+    album["cover_source"] = (chosen(key) or {}).get("source", "")  # set when the owner picked the cover
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
         "SELECT id, title, artist, track_no, disc_no, duration, codec, sample_rate, bits, path,"

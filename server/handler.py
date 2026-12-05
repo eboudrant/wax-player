@@ -13,6 +13,8 @@ POST /api/libraries/add     {"path": "/Volumes/other"}, then rescans; /remove {"
 GET  /api/fs?path=...       sub-folders of a folder, for the folder picker
 GET  /api/tags              tags in use with album counts
 POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
+GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer&q=  cover candidates; /api/covers/image?u= thumbnail proxy
+POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/reset goes back to the files' art
 POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
@@ -44,7 +46,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, database, libraries, libstats, metadata, player, renderers, scanner, userdata, waveform
+from server import art, config, covers, database, libraries, libstats, metadata, player, renderers, scanner, userdata, waveform
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -190,6 +192,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
         if p == "/api/tags":
             return self.send_json(userdata.all_tags())
+        m = re.fullmatch(r"/api/albums/(\d+)/covers", p)
+        if m:
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                found = covers.candidates(int(m.group(1)), qs.get("source", ["files"])[0], qs.get("q", [""])[0])
+            except KeyError:
+                return self._404()
+            except covers.CoverError as e:
+                return self.send_json({"error": str(e)}, 400)
+            except Exception as e:  # noqa: BLE001 - a source being down is not a server error
+                return self.send_json({"candidates": [], "error": str(e) or e.__class__.__name__})
+            return self.send_json({"candidates": found})
+        if p == "/api/covers/image":
+            return self._cover_image()
         if p == "/api/liked/tracks":
             return self.send_json(userdata.liked_tracks())
         if p == "/api/stats/library":
@@ -201,7 +217,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             return self.send_json({"query": q, "tracks": database.search_tracks(q)})
         if p == "/api/status":
-            return self.send_json({**database.counts(), "scan": scanner.state(), "album_info": metadata.state(), "music_dir": str(config.MUSIC_DIR)})
+            return self.send_json(
+                {
+                    **database.counts(),
+                    "scan": scanner.state(),
+                    "album_info": metadata.state(),
+                    "covers": covers.auto_state(),
+                    "music_dir": str(config.MUSIC_DIR),
+                }
+            )
         if p.startswith("/media/"):
             return self._media(p)
         return self._404()
@@ -217,6 +241,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not metadata.enrich(int(m.group(1))):
                 return self._404()
             return self.send_json(database.get_album(int(m.group(1))))
+        m = re.fullmatch(r"/api/albums/(\d+)/cover(/reset)?", p)
+        if m:
+            album_id = int(m.group(1))
+            try:
+                if m.group(2):
+                    covers.reset(album_id)
+                else:
+                    covers.choose(album_id, url=str(body.get("url", "")), digest=str(body.get("digest", "")), source=str(body.get("source", "")))
+            except KeyError:
+                return self._404()
+            except covers.CoverError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(database.get_album(album_id))
         m = re.fullmatch(r"/api/albums/(\d+)/tags", p)
         if m:
             try:
@@ -317,6 +354,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "private, max-age=3600")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _cover_image(self):
+        """A candidate cover thumbnail, fetched by the server from a known image host (the browser only talks to us)."""
+        url = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("u", [""])[0]
+        try:
+            ctype, data = covers.fetch_image(url)
+        except covers.CoverError:
+            return self._404()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=86400")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)

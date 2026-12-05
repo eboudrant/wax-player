@@ -170,6 +170,18 @@ function coverSvg(hash) {
     <rect x="24" y="240" width="${120 + (n * 13) % 120}" height="10" fill="${a}" opacity="0.6"/></svg>`;
 }
 
+// made-up cover candidates, one source at a time (the picker asks each source separately)
+function coverCandidates(source) {
+  const online = (n, label, detail) => Array.from({ length: n }, (_, i) => ({
+    source, label: `${label}${n > 1 ? ` ${i + 1}` : ''}`, detail,
+    thumb: `https://coverartarchive.org/release/fake/${source}00000000${i}`, url: `https://coverartarchive.org/release/fake/${source}-${i}`,
+  }));
+  if (source === 'files') return [{ source, label: 'folder.jpg', detail: '', digest: 'fake000000000000', thumb: '/art/fake000000000000-300.jpg' }];
+  if (source === 'musicbrainz') return online(3, 'Paper Moons', '1999 · UK · CD');
+  if (source === 'apple') return online(2, 'Paper Moons (Deluxe)', 'Example Artist · 2019');
+  return [];
+}
+
 /** Mock every API wax-player calls. opts.player / opts.albums override the defaults. */
 async function mockApi(page, opts = {}) {
   await page.clock.setFixedTime(new Date(NOW * 1000));
@@ -195,6 +207,11 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/tags') return json(route, [{ tag: 'late night', count: 2 }, { tag: 'own on vinyl', count: 1 }]);
     if (p === '/api/liked/tracks') return json(route, tracksFor(ALBUMS[0]).slice(2, 3).map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash })));
     if (p === '/api/stats/library') return json(route, LIBRARY_STATS);
+    const cv = p.match(/^\/api\/albums\/(\d+)\/covers$/);
+    if (cv) return json(route, { candidates: coverCandidates(url.searchParams.get('source')) });
+    if (p === '/api/covers/image') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(url.searchParams.get('u').slice(-16)) });
+    const ch = p.match(/^\/api\/albums\/(\d+)\/cover$/);
+    if (ch) return json(route, { ...albumDetail(Number(ch[1])), art_hash: 'fake000000000011', cover_source: 'musicbrainz' });
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/libraries') return json(route, LIBRARIES);
     if (p === '/api/search') {

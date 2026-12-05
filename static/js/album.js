@@ -43,8 +43,10 @@ function _tracklistHtml(album) {
 function _renderAlbumBody(album) {
   const cover = artUrl(album, 800);
   const coverHtml = cover
-    ? `<img src="${esc(cover)}" class="w-full max-h-[50vh] object-contain bg-black sm:max-h-[340px]" onerror="this.style.display='none'">`
-    : `<div class="w-full h-44 bg-surface-high flex items-center justify-center text-outline-v"><i class="bi bi-vinyl text-5xl"></i></div>`;
+    ? `<div class="relative group"><img src="${esc(cover)}" class="w-full max-h-[50vh] object-contain bg-black sm:max-h-[340px]" onerror="this.style.display='none'">
+        <button class="cover-edit-btn" onclick="openCoverPicker()" title="Choose another cover"><i class="bi bi-image"></i> Change cover</button></div>`
+    : `<div class="w-full h-44 bg-surface-high flex flex-col gap-3 items-center justify-center text-outline-v"><i class="bi bi-vinyl text-5xl"></i>
+        <button class="btn-ghost-new" onclick="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;
   const prev = _detailIndex > 0;
   const next = _detailIndex < _detailList.length - 1;
 
