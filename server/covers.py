@@ -90,7 +90,7 @@ def _from_files(album: dict) -> list[dict]:
         except OSError:
             images = []
         sources += [(p, p.name) for p in images[:MAX_PER_SOURCE]]
-    rows = database.query("SELECT path FROM tracks WHERE album_id=? AND has_art=1 ORDER BY disc_no, track_no LIMIT 1", (album["id"],))
+    rows = database.query("SELECT path FROM tracks WHERE album_id=? AND has_art=1 ORDER BY album_disc, track_no LIMIT 1", (album["id"],))
     if rows and (track := libraries.real(rows[0]["path"], libs)):
         sources.append((track, "Embedded in the tracks"))
     out, seen = [], set()

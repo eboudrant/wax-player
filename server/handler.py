@@ -47,7 +47,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, config, covers, database, libraries, libstats, metadata, player, renderers, scanner, userdata, waveform
+from server import art, boxsets, config, covers, database, libraries, libstats, metadata, player, renderers, scanner, userdata, waveform
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -224,6 +224,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "scan": scanner.state(),
                     "album_info": metadata.state(),
                     "covers": covers.auto_state(),
+                    "box_sets": boxsets.state(),
                     "music_dir": str(config.MUSIC_DIR),
                 }
             )
@@ -236,6 +237,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.read_json()
         if p == "/api/scan":
             covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
+            boxsets.request_retry()  # and for box sets
             scanner.request_scan()
             return self.send_json({"ok": True, "scan": scanner.state()}, 202)
         m = re.fullmatch(r"/api/albums/(\d+)/info/refresh", p)

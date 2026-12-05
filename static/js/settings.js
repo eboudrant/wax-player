@@ -119,9 +119,11 @@ function renderSyncProgress(s) {
     box.classList.add('hidden');
     return;
   }
-  const scan = s.scan || {}, info = s.album_info || {}, cov = s.covers || {};
+  const scan = s.scan || {}, info = s.album_info || {}, cov = s.covers || {}, boxes = s.box_sets || {};
   const count = (st) => st.total ? `${(st.done || 0).toLocaleString()} / ${st.total.toLocaleString()}` : '';
   const scanDetail = scan.running ? `${scan.phase}${scan.total ? ` · ${count(scan)}` : '…'}` : 'done';
+  const boxDetail = boxes.running ? `${count(boxes)} · ${boxes.found || 0} found` : boxes.total ? `${boxes.found || 0} found`
+    : (scan.running ? 'waiting' : 'nothing new');
   const infoDetail = info.running ? count(info) : info.total ? `${info.found || 0} found` : (scan.running ? 'waiting' : 'nothing new');
   const covDetail = cov.running ? `${count(cov)} · ${cov.found || 0} found` : cov.total ? `${cov.found || 0} of ${cov.total} found`
     : (scan.running || info.running ? 'waiting' : 'nothing missing');
@@ -129,6 +131,7 @@ function renderSyncProgress(s) {
     <p class="font-label text-[11px] uppercase tracking-[0.12em] font-bold ${running ? 'text-primary' : 'text-green'}">
       ${running ? 'Re-sync in progress' : 'Re-sync finished'}</p>
     ${_syncStep('Music files', scan.running ? scan : { done: 1 }, scanDetail)}
+    ${_syncStep('Box sets and multi-CD releases (MusicBrainz)', boxes.running || boxes.total ? boxes : null, boxDetail)}
     ${_syncStep('Album info (MusicBrainz, Wikipedia)', info.running || info.total ? info : null, infoDetail)}
     ${_syncStep('Missing covers (Apple, MusicBrainz, Deezer)', cov.running || cov.total ? cov : null, covDetail)}`;
   box.classList.remove('hidden');
