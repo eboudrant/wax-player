@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from server import config, database, scanner
 
@@ -64,6 +65,15 @@ class MultiDiscTest(unittest.TestCase):
         self.assertEqual(albums["Live in London"]["folder"], "Leonard Cohen - Live in London Disc 1")  # a real folder, for the art
         anthology = database.get_album(albums["Anthology"]["id"])
         self.assertEqual([(t["disc_no"], t["title"]) for t in anthology["tracks"]], [(1, "A1"), (2, "A2")])
+
+    def test_unchanged_library_regrouped_once_after_an_upgrade(self):
+        self.assertEqual(scanner._grouping_version(), scanner.GROUPING_VERSION)
+        with database.lock():
+            database.conn().execute("PRAGMA main.user_version = 1")  # grouped by an earlier version
+        with mock.patch.object(scanner, "rebuild_albums", wraps=scanner.rebuild_albums) as rebuild:
+            scanner.scan(self.music)
+            scanner.scan(self.music)
+        self.assertEqual(rebuild.call_count, 1)  # no file changed: only the first scan regroups
 
     def test_owner_data_follows_the_merge(self):
         # as an earlier version scanned it: two albums, one per disc title
