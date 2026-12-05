@@ -48,6 +48,14 @@ def supported(dev: Device | None) -> bool:
     return ok
 
 
+def standby(dev: Device) -> bool:
+    """True when the device says it is in standby (powered off, still on the network). False when it does not say."""
+    if not supported(dev):
+        return False
+    state = _get(dev, "zone/state")
+    return state is not None and state.get("power") is False
+
+
 def now_playing(dev: Device) -> dict | None:
     """What the device plays right now, from any source; None when it does not say (or is not StreamMagic)."""
     if not supported(dev):

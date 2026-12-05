@@ -223,6 +223,13 @@ test.describe('Player', () => {
     await expect(page.locator('header')).toHaveScreenshot('header-device-offline.png');
   });
 
+  test('device in standby: muted, no volume control', async ({ page }) => {
+    await openLibrary(page, { player: { connected: false, standby: true, can_volume: false, playing: false, transport: 'PAUSED_PLAYBACK' } });
+    await expect(page.locator('#renderer-btn')).toHaveClass(/offline/);
+    await expect(page.locator('#renderer-btn')).toHaveAttribute('title', /in standby/);
+    await expect(page.locator('#np-volume-wrap')).toBeHidden();
+  });
+
   test('up next', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#np-queue').click();

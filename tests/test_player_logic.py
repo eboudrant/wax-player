@@ -192,6 +192,7 @@ class FakeStreamMagic(http.server.BaseHTTPRequestHandler):
     play_state: dict = {}
     controls: list[str] = []
     volumes: list[int] = []
+    power = True
 
     def log_message(self, *args):
         pass
@@ -207,7 +208,7 @@ class FakeStreamMagic(http.server.BaseHTTPRequestHandler):
                 data = FakeStreamMagic.play_state
             elif url.path == "/smoip/zone/state":
                 FakeStreamMagic.volumes += [int(v) for v in urllib.parse.parse_qs(url.query).get("volume_percent", [])]
-                data = {"volume_percent": FakeStreamMagic.volumes[-1] if FakeStreamMagic.volumes else 0}
+                data = {"power": FakeStreamMagic.power, "volume_percent": FakeStreamMagic.volumes[-1] if FakeStreamMagic.volumes else 0}
             elif url.path == "/smoip/zone/play_control":
                 FakeStreamMagic.controls.append(urllib.parse.parse_qs(url.query)["action"][0])
                 data = {}
@@ -260,6 +261,7 @@ class OtherSourceTest(unittest.TestCase):
         player.player = self.pl
         FakeStreamMagic.controls = []
         FakeStreamMagic.volumes = []
+        FakeStreamMagic.power = True
         FakeStreamMagic.play_state = {
             "state": "play",
             "position": 42,
@@ -304,6 +306,15 @@ class OtherSourceTest(unittest.TestCase):
         self.assertFalse(self.pl.state()["can_volume"])  # no volume control without the device
         self.pl.poll_once()
         self.assertTrue(self.pl.state()["connected"])
+        FakeStreamMagic.power = False  # standby: still on the network, but nothing would be heard
+        self.pl.poll_once()
+        self.assertFalse(self.pl.state()["connected"])
+        self.assertTrue(self.pl.state()["standby"])
+        self.assertFalse(self.pl.state()["can_volume"])
+        FakeStreamMagic.power = True
+        self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
+        self.assertFalse(self.pl.state()["standby"])
 
     def test_volume_on_other_renderers_uses_upnp(self):
         dev = ScriptedRenderer(udn="uuid:other", host="127.0.0.2")  # nothing answers StreamMagic there

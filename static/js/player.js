@@ -21,6 +21,7 @@ function _rendererLabel() {
   btn.classList.toggle('offline', !!r && !connected);
   btn.title = !r ? 'Choose the device to play on'
     : connected ? `Connected to ${r.name}. Choose the device to play on`
+    : playerState.standby ? `${r.name} is in standby. Choose the device to play on`
     : `${r.name} is not answering. Choose the device to play on`;
 }
 
