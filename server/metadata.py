@@ -318,6 +318,11 @@ def start_background() -> None:
                 n = run_pass()
                 if n:
                     print(f"  album info: looked up {n} albums, {_state['found']} found")
+                from server import covers
+
+                n = covers.run_auto_pass()  # after the info pass: it uses the MusicBrainz matches
+                if n:
+                    print(f"  covers: looked for {n} albums, {covers.auto_state()['found']} found")
             except Exception as e:  # noqa: BLE001 - keep the worker alive
                 print(f"  album info pass failed: {e}")
 

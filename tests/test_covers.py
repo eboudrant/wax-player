@@ -1,0 +1,205 @@
+"""Cover picker: candidates from the files, choosing, rescans, the automatic pick, and the HTTP routes.
+Online sources are never reached: downloads and searches are replaced by local images."""
+
+import http.server
+import json
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from server import config, covers, database, libraries, metadata, renderers, scanner
+from server.handler import Handler
+
+FFMPEG = shutil.which("ffmpeg")
+
+
+def _image(path: Path, color: str) -> bytes:
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=200x200", "-frames:v", "1", str(path)], check=True)
+    return path.read_bytes()
+
+
+def _tone(path: Path, tags: dict):
+    args = [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1"]
+    for k, v in tags.items():
+        args += ["-metadata", f"{k}={v}"]
+    subprocess.run([*args, str(path)], check=True)
+
+
+class UrlTest(unittest.TestCase):
+    def test_only_known_https_image_hosts(self):
+        self.assertTrue(covers.allowed_image_url("https://coverartarchive.org/release/x/front-250"))
+        self.assertTrue(covers.allowed_image_url("https://ia800.us.archive.org/a.jpg"))
+        self.assertTrue(covers.allowed_image_url("https://is1-ssl.mzstatic.com/image/a/300x300bb.jpg"))
+        self.assertTrue(covers.allowed_image_url("https://cdn-images.dzcdn.net/images/cover/a/1000x1000.jpg"))
+        self.assertFalse(covers.allowed_image_url("http://coverartarchive.org/release/x/front"))  # not https
+        self.assertFalse(covers.allowed_image_url("https://evil.example/archive.org.jpg"))
+        self.assertFalse(covers.allowed_image_url("https://notarchive.org/a.jpg"))
+        self.assertFalse(covers.allowed_image_url("https://192.168.1.2/a.jpg"))
+        with self.assertRaises(covers.CoverError):
+            covers.fetch_image("https://example.com/a.jpg")
+
+    def test_strict_match_for_the_automatic_pick(self):
+        album = {"title": "Hi Scores (Remastered)", "artist": "Boards of Canada"}
+        self.assertTrue(covers._matches({"label": "Hi Scores", "artist": "Boards of Canada"}, album))
+        self.assertFalse(covers._matches({"label": "20 All-Time Greatest Hits!", "artist": "James Brown"}, album))
+        self.assertFalse(covers._matches({"label": "Hi Scores", "artist": "Someone Else"}, album))
+        self.assertTrue(covers._matches({"label": "Hi Scores", "artist": "Anyone"}, {"title": "Hi Scores", "artist": "Various Artists"}))
+
+
+@unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
+class CoversTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        music = root / "music"
+        cls.saved = (config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE)
+        config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE = music, root / "art", str(music), True
+        config.ART_DIR.mkdir()
+        cls.settings = mock.patch.object(renderers, "load_settings", return_value={})
+        cls.settings.start()
+        database.connect(root / "library.db")
+
+        a = music / "Aphex Twin - Drukqs"  # no art at all
+        a.mkdir(parents=True)
+        _tone(a / "01.flac", {"title": "Jynweythek", "artist": "Aphex Twin", "album": "Drukqs", "track": 1})
+        b = music / "Ken Ishii - Jelly Tones"  # two images in the folder
+        b.mkdir()
+        _tone(b / "01.flac", {"title": "Extra", "artist": "Ken Ishii", "album": "Jelly Tones", "track": 1})
+        _image(b / "back.jpg", "blue")
+        _image(b / "folder.jpg", "green")
+        cls.online = _image(root / "online.jpg", "red")
+        cls.music = music
+        scanner.scan(music)
+        cls.drukqs = database.query("SELECT id, key FROM albums WHERE title = 'Drukqs'")[0]
+        cls.jelly = database.query("SELECT id, key, art_hash FROM albums WHERE title = 'Jelly Tones'")[0]
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.settings.stop()
+        config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE = cls.saved
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        with database.lock():
+            database.conn().execute("DELETE FROM u.album_covers")
+            database.conn().commit()
+        scanner.refresh_art(libraries.roots(), progress=False)
+
+    def _art(self, album):
+        return database.get_album(album["id"])["art_hash"]
+
+    def _fake_download(self):
+        return mock.patch.object(covers, "fetch_image", return_value=("image/jpeg", self.online))
+
+    def test_1_files_offer_every_folder_image(self):
+        found = covers.candidates(self.jelly["id"], "files")
+        self.assertEqual([c["label"] for c in found], ["back.jpg", "folder.jpg"])
+        self.assertIn(self.jelly["art_hash"], [c["digest"] for c in found])  # folder.jpg is the automatic one
+        self.assertEqual(covers.candidates(self.drukqs["id"], "files"), [])
+
+    def test_2_chosen_cover_wins_and_survives_a_rescan(self):
+        back = covers.candidates(self.jelly["id"], "files")[0]["digest"]
+        covers.choose(self.jelly["id"], digest=back)
+        self.assertEqual(self._art(self.jelly), back)
+        self.assertEqual(database.get_album(self.jelly["id"])["cover_source"], "files")
+        scanner.refresh_art(libraries.roots(), progress=False)
+        self.assertEqual(self._art(self.jelly), back)
+        with self._fake_download():
+            online = covers.choose(self.jelly["id"], url="https://coverartarchive.org/release/x/front-1200", source="musicbrainz")
+        self.assertNotIn(online, (back, self.jelly["art_hash"]))
+        self.assertTrue((config.ART_DIR / f"{online}-300.jpg").is_file())
+        self.assertEqual(database.get_album(self.jelly["id"])["cover_source"], "musicbrainz")
+        covers.reset(self.jelly["id"])
+        self.assertEqual(self._art(self.jelly), self.jelly["art_hash"])  # back to folder.jpg
+        self.assertEqual(database.get_album(self.jelly["id"])["cover_source"], "")
+
+    def test_3_unknown_digest_refused(self):
+        with self.assertRaises(covers.CoverError):
+            covers.choose(self.jelly["id"], digest="0123456789abcdef")
+
+    def test_4_automatic_pick_only_for_albums_without_art(self):
+        todo = covers.albums_without_cover()
+        self.assertEqual([a["id"] for a in todo], [self.drukqs["id"]])
+        cands = [("apple", "https://is1-ssl.mzstatic.com/a/1200x1200bb.jpg")]
+        with self._fake_download(), mock.patch.object(covers, "auto_candidates", return_value=iter(cands)), mock.patch.object(covers.time, "sleep"):
+            self.assertEqual(covers.run_auto_pass(), 1)
+        self.assertTrue(self._art(self.drukqs))
+        self.assertEqual(covers.auto_state()["found"], 1)
+        self.assertEqual(covers.albums_without_cover(), [])
+        # files gain art later: they win over the automatic pick
+        folder = self.music / "Aphex Twin - Drukqs" / "cover.jpg"
+        _image(folder, "yellow")
+        try:
+            scanner.refresh_art(libraries.roots(), progress=False)
+            self.assertEqual(self._art(self.drukqs), covers.candidates(self.drukqs["id"], "files")[0]["digest"])
+            self.assertIsNone(covers.chosen(self.drukqs["key"]))
+        finally:
+            folder.unlink()
+            scanner.refresh_art(libraries.roots(), progress=False)
+
+    def test_5_nothing_found_or_reset_is_not_retried_at_once(self):
+        with mock.patch.object(covers, "auto_candidates", return_value=iter([])), mock.patch.object(covers.time, "sleep"):
+            covers.run_auto_pass()
+        self.assertEqual(self._art(self.drukqs), "")
+        self.assertEqual(covers.albums_without_cover(), [])  # tried again in 30 days
+        with database.lock():
+            database.conn().execute("DELETE FROM u.album_covers")
+            database.conn().commit()
+        with self._fake_download():
+            covers.choose(self.drukqs["id"], url="https://coverartarchive.org/x/front-1200", source="musicbrainz", auto=True)
+        covers.reset(self.drukqs["id"])  # the owner does not want it
+        self.assertEqual(self._art(self.drukqs), "")
+        self.assertEqual(covers.albums_without_cover(), [])
+
+    def test_6_auto_candidates_prefer_the_musicbrainz_match(self):
+        album = {"id": self.drukqs["id"], "key": self.drukqs["key"], "title": "Drukqs", "artist": "Aphex Twin"}
+        apple = [{"label": "Drukqs", "artist": "Aphex Twin", "url": "https://is1-ssl.mzstatic.com/d.jpg"}]
+        with (
+            mock.patch.object(metadata, "get_info", return_value={"mbid": "abc"}),
+            mock.patch.object(covers, "_apple", return_value=apple),
+            mock.patch.object(covers, "_deezer", return_value=[]),
+        ):
+            got = list(covers.auto_candidates(album))
+        self.assertEqual(got[0], ("musicbrainz", "https://coverartarchive.org/release-group/abc/front-1200"))
+        self.assertEqual(got[1], ("apple", "https://is1-ssl.mzstatic.com/d.jpg"))
+
+    def _post(self, path, body):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read())
+
+    def test_7_http_routes(self):
+        with urllib.request.urlopen(f"{self.base}/api/albums/{self.jelly['id']}/covers?source=files") as r:
+            found = json.loads(r.read())["candidates"]
+        self.assertEqual(len(found), 2)
+        album = self._post(f"/api/albums/{self.jelly['id']}/cover", {"digest": found[0]["digest"]})
+        self.assertEqual(album["art_hash"], found[0]["digest"])
+        album = self._post(f"/api/albums/{self.jelly['id']}/cover/reset", {})
+        self.assertEqual(album["art_hash"], self.jelly["art_hash"])
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._post(f"/api/albums/{self.jelly['id']}/cover", {"url": "https://example.com/a.jpg"})
+        self.assertEqual(e.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"{self.base}/api/albums/{self.jelly['id']}/covers?source=nope")
+        self.assertEqual(e.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"{self.base}/api/covers/image?u=https%3A%2F%2Fexample.com%2Fa.jpg")
+        self.assertEqual(e.exception.code, 404)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"{self.base}/api/albums/99999/covers?source=files")
+        self.assertEqual(e.exception.code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
