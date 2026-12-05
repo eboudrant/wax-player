@@ -53,6 +53,31 @@ def clean_tag(tag: str) -> str:
     return " ".join(str(tag).split())[:MAX_TAG_LENGTH]
 
 
+def move_album_keys(c, moves: dict[str, str]) -> None:
+    """Albums whose key changed (discs merged into one album): their tags, like, plays and the cover the owner picked
+    follow the new key. Online lookups that found something follow too; misses and automatic picks are dropped, so the
+    merged album is looked up again under its new title. `c` is the library connection, inside the caller's lock."""
+    for old, new in moves.items():
+        c.execute("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created) SELECT ?, tag, created FROM u.album_tags WHERE album_key = ?", (new, old))
+        c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (old,))
+        c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) SELECT kind, ?, created FROM u.likes WHERE kind = 'album' AND key = ?", (new, old))
+        c.execute("DELETE FROM u.likes WHERE kind = 'album' AND key = ?", (old,))
+        c.execute("UPDATE u.plays SET album_key = ? WHERE album_key = ?", (new, old))
+        c.execute(
+            "INSERT OR IGNORE INTO u.album_covers (album_key, digest, source, url, chosen_at, auto)"
+            " SELECT ?, digest, source, url, chosen_at, auto FROM u.album_covers"
+            " WHERE album_key = ? AND auto = 0 AND digest != ''",
+            (new, old),
+        )
+        c.execute("DELETE FROM u.album_covers WHERE album_key = ?", (old,))
+        c.execute(
+            "INSERT OR IGNORE INTO u.album_info (album_key, status, data, fetched_at, error)"
+            " SELECT ?, status, data, fetched_at, error FROM u.album_info WHERE album_key = ? AND status = 'found'",
+            (new, old),
+        )
+        c.execute("DELETE FROM u.album_info WHERE album_key = ?", (old,))
+
+
 # ── tags ──────────────────────────────────────────────────
 
 

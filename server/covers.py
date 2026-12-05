@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -282,15 +283,18 @@ def _matches(c: dict, album: dict) -> bool:
 
 
 def auto_candidates(album: dict):
-    """Covers that surely belong to the album, strictest source first: (source, url)."""
+    """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz, then Deezer. (source, url)"""
+    for c in _apple(album, ""):
+        if _matches(c, album):
+            yield "apple", c["url"]
+            break
     info = metadata.get_info(album["key"]) or {}
     if info.get("mbid"):  # matched on MusicBrainz by the album info pass: its release group's front cover
         yield "musicbrainz", f"https://coverartarchive.org/release-group/{info['mbid']}/front-1200"
-    for source, fn in (("apple", _apple), ("deezer", _deezer)):
-        for c in fn(album, ""):
-            if _matches(c, album):
-                yield source, c["url"]
-                break
+    for c in _deezer(album, ""):
+        if _matches(c, album):
+            yield "deezer", c["url"]
+            break
 
 
 def auto_pick(album: dict) -> str:
@@ -304,12 +308,22 @@ def auto_pick(album: dict) -> str:
     return ""
 
 
-def albums_without_cover() -> list[dict]:
-    """No art in the files, never picked (or nothing found a while ago); most recently added first."""
+_retry = threading.Event()  # set by a manual re-sync: look again for albums where nothing was found
+
+
+def request_retry() -> None:
+    """The next automatic pass also tries albums where nothing was found before (a re-sync asked by the owner)."""
+    _retry.set()
+
+
+def albums_without_cover(retry: bool = False) -> list[dict]:
+    """No art in the files, never picked (or nothing found a while ago, or at all with `retry`); newest first.
+    A cover the owner removed ("Use my files" with none there) is never looked for again."""
+    since = time.time() if retry else time.time() - RETRY_NOT_FOUND_DAYS * 86400
     return database.query(
         "SELECT a.id, a.key, a.title, a.artist, a.folder, a.art_hash FROM albums a LEFT JOIN u.album_covers c ON c.album_key = a.key"
-        " WHERE a.art_hash = '' AND (c.album_key IS NULL OR (c.source = 'none' AND c.chosen_at < ?)) ORDER BY a.added_at DESC",
-        (time.time() - RETRY_NOT_FOUND_DAYS * 86400,),
+        " WHERE a.art_hash = '' AND (c.album_key IS NULL OR (c.source = 'none' AND c.chosen_at <= ?)) ORDER BY a.added_at DESC",
+        (since,),
     )
 
 
@@ -317,7 +331,9 @@ def run_auto_pass() -> int:
     """Give a cover to every album that has none, when one surely matches. Runs after the album info pass."""
     if not config.METADATA_ONLINE:
         return 0
-    todo = albums_without_cover()
+    retry = _retry.is_set()
+    _retry.clear()
+    todo = albums_without_cover(retry)
     _auto_state.update(running=True, done=0, total=len(todo), found=0)
     try:
         for i, album in enumerate(todo, 1):

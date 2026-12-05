@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from server import tags
-from server.scanner import album_folder
+from server.scanner import album_folder, album_group, strip_disc
 
 
 def _probe_json(fmt_tags=None, codec="flac", bits="16", art=False):
@@ -88,6 +88,32 @@ class AlbumFolderTest(unittest.TestCase):
         self.assertEqual(album_folder("X/Disc 1"), ("X", 1))
         self.assertEqual(album_folder("Artist - Album"), ("Artist - Album", 0))
         self.assertEqual(album_folder("CD1"), ("CD1", 0))  # a top-level folder is an album, not a disc
+
+    def test_disc_markers_in_names(self):
+        self.assertEqual(strip_disc("Live in London Disc 2"), ("Live in London", 2))
+        self.assertEqual(strip_disc("Their Law (CD1)"), ("Their Law", 1))
+        self.assertEqual(strip_disc("We Are Skint [Disc 1]"), ("We Are Skint", 1))
+        self.assertEqual(strip_disc("Beastie Boys - Alive - CD2"), ("Beastie Boys - Alive", 2))
+        self.assertEqual(strip_disc("Logical Progression, Level 1 (2 of 2)"), ("Logical Progression, Level 1", 2))
+        self.assertEqual(strip_disc("Sounds Of The Universe (Disc 1"), ("Sounds Of The Universe", 1))
+        # not discs: volumes are releases of their own, catalog numbers, a name that is only a marker
+        self.assertEqual(strip_disc("Jazz Brakes, Volume 4"), ("Jazz Brakes, Volume 4", 0))
+        self.assertEqual(strip_disc("Ninja Tune XX - Xxclusives 1 ZENCD160E"), ("Ninja Tune XX - Xxclusives 1 ZENCD160E", 0))
+        self.assertEqual(strip_disc("Modeselektion Vol.01 #1"), ("Modeselektion Vol.01 #1", 0))
+        self.assertEqual(strip_disc("CD2"), ("CD2", 0))
+
+    def test_album_group(self):
+        self.assertEqual(album_group("Cd collection/Beastie Boys - Alive - CD1", "Alive"), ("Cd collection", "Alive", 1, True))
+        self.assertEqual(album_group("BB/Anthology", "Anthology [CD2]"), ("BB", "Anthology", 2, True))
+        self.assertEqual(album_group("H/Headz Part A Disc 2/Headz Part A Disc 2", "Headz Part A Disc 2"), ("H/Headz Part A", "Headz Part A", 2, True))
+        self.assertEqual(album_group("CB/Singles (Virgin)/Singles (CD2 - Virgin, 50999)", "Singles 93-03"), ("CB/Singles (Virgin)", "Singles 93-03", 2, True))
+        self.assertEqual(album_group("P/Their Law (XLCD 190X)", "Their Law"), ("P/Their Law (XLCD 190X)", "Their Law", 0, False))
+        self.assertEqual(album_group("Aphex Twin - Drukqs/CD2", "Drukqs"), ("Aphex Twin - Drukqs", "Drukqs", 2, False))
+        self.assertEqual(album_group("Artist - Album", "Album"), ("Artist - Album", "Album", 0, False))
+        self.assertEqual(
+            album_group("Compilations/Ninja Tune XX - Xxclusives 1 ZENCD160E", "Xxclusives"),
+            ("Compilations/Ninja Tune XX - Xxclusives 1 ZENCD160E", "Xxclusives", 0, False),
+        )
 
 
 if __name__ == "__main__":

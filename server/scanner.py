@@ -14,7 +14,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from server import art, config, covers, database, libraries, tags
+from server import art, config, covers, database, libraries, tags, userdata
 
 _state_lock = threading.Lock()
 _state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
@@ -176,6 +176,21 @@ def scan(root: Path | None = None) -> dict:
 
 
 DISC_FOLDER = re.compile(r"(cd|disc|disk|disque)\s*[-_.]?\s*(\d+)(\b.*)?", re.IGNORECASE)
+# a disc marker at the end of a folder name or album title: "Live in London Disc 2", "Their Law (CD1)",
+# "We Are Skint [Disc 1]", "Alive - CD2", "Logical Progression (2 of 2)". "Vol. 4" is a release of its own, not a disc.
+DISC_SUFFIX = re.compile(
+    r"[\s\-_,.]*[(\[]?\s*(?<![a-z])(?:cd|disc|disk|disque)\s*[-_.#]?\s*(\d{1,2})(?:\s*(?:of|/)\s*\d{1,2})?\s*[)\]]?\s*$"
+    r"|\s*[(\[]\s*(\d{1,2})\s*(?:of|/)\s*\d{1,2}\s*[)\]]\s*$",
+    re.IGNORECASE,
+)
+
+
+def strip_disc(name: str) -> tuple[str, int]:
+    """'Their Law (CD1)' -> ('Their Law', 1); a name without a disc marker is returned as is, with 0."""
+    m = DISC_SUFFIX.search(name)
+    if not m or m.start() == 0:
+        return name, 0
+    return name[: m.start()].rstrip(" -_,([") or name, int(m.group(1) or m.group(2))
 
 
 def album_folder(folder: str) -> tuple[str, int]:
@@ -185,6 +200,33 @@ def album_folder(folder: str) -> tuple[str, int]:
     if parent and m:
         return parent, int(m.group(2))
     return folder, 0
+
+
+DISC_IN_NAME = re.compile(r"(?<![a-z0-9])(?:cd|disc|disk|disque)\s*[-_.#]?\s*(\d{1,2})(?!\d)", re.IGNORECASE)
+
+
+def album_group(folder: str, title: str) -> tuple[str, str, int, bool]:
+    """Where a track belongs: (grouping folder, album title, disc number or 0, grouped by the parent folder).
+    Discs split over sibling folders ("Alive - CD1", "Singles 93-03 (CD1 - Virgin)") or titles ("Anthology [CD1]") make
+    one album: such discs are grouped by their parent folder, with the album title (and artist, see rebuild_albums)."""
+    folder, disc = album_folder(folder)
+    if disc:  # "Album/CD2": the album folder is known
+        return "/".join(strip_disc(p)[0] for p in folder.split("/")), strip_disc(title)[0], disc, False
+    parent, _, last = folder.rpartition("/")
+    stripped_title, title_disc = strip_disc(title)
+    last_name, last_disc = strip_disc(last)
+    m = DISC_IN_NAME.search(last)
+    disc = last_disc or (int(m.group(1)) if m and m.start() > 0 else 0) or title_disc
+    if not disc:
+        return folder, title, 0, False
+    parts = [strip_disc(p)[0] for p in parent.split("/")] if parent else []
+    return "/".join(parts), stripped_title, disc, True
+
+
+def _artist_key(artist: str) -> str:
+    """'The Prodigy ' and 'Prodigy', 'The Chemical Brothers' and 'Chemical Brothers': the same artist for disc grouping."""
+    name = " ".join(artist.casefold().split())
+    return name[4:] if name.startswith("the ") else name
 
 
 def _most_common(values: list[str]) -> str:
@@ -197,15 +239,30 @@ def rebuild_albums() -> int:
     with database.lock():
         c = database.conn()
         rows = [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
+        old_keys = dict(c.execute("SELECT t.id, a.key FROM tracks t JOIN albums a ON a.id = t.album_id").fetchall())
         groups: dict[str, list[dict]] = {}
         for t in rows:
-            folder, disc = album_folder(t["folder"])
-            t["disc_no"] = t["disc_no"] or disc
-            t["album_folder"] = folder
-            groups.setdefault(f"{folder}\x1f{t['album'].casefold()}", []).append(t)
+            group, title, disc, by_parent = album_group(t["folder"], t["album"])
+            # the folder or title marker wins: discs ripped one at a time are often all tagged "disc 1"
+            t["disc_no"] = disc or t["disc_no"]
+            t["album"] = title
+            t["album_artist"] = strip_disc(t["album_artist"])[0]
+            t["album_folder"] = album_folder(t["folder"])[0]
+            key = f"{group}\x1f{title.casefold()}"
+            if by_parent:  # discs of one album sit side by side: another artist's album of the same title stays apart
+                key += f"\x1f{_artist_key(t['album_artist'])}"
+            groups.setdefault(key, []).append(t)
         existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
+        moves: dict[str, str] = {}  # album key of an earlier scan -> its new key (discs merged into one album)
         for key, tracks in groups.items():
+            if any(t["disc_no"] for t in tracks):
+                for t in tracks:
+                    t["disc_no"] = t["disc_no"] or 1  # "Xen Cuts" next to "Xen Cuts - CD2": the first disc
             tracks.sort(key=lambda t: (t["disc_no"], t["track_no"], t["path"]))
+            for t in tracks:
+                old = old_keys.get(t["id"])
+                if old and old != key and old not in groups:
+                    moves[old] = key
             artists = {t["artist"] for t in tracks if t["artist"]}
             artist = _most_common([t["album_artist"] for t in tracks]) or (artists.pop() if len(artists) == 1 else "Various Artists")
             formats = {_format_label(t) for t in tracks}
@@ -231,6 +288,7 @@ def rebuild_albums() -> int:
             c.executemany("UPDATE tracks SET album_id=?, disc_no=? WHERE id=?", [(album_id, t["disc_no"], t["id"]) for t in tracks])
         gone = [(k,) for k in existing if k not in groups]
         c.executemany("DELETE FROM albums WHERE key=?", gone)
+        userdata.move_album_keys(c, moves)
         c.commit()
         return len(groups)
 

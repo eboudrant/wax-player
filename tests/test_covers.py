@@ -153,6 +153,7 @@ class CoversTest(unittest.TestCase):
             covers.run_auto_pass()
         self.assertEqual(self._art(self.drukqs), "")
         self.assertEqual(covers.albums_without_cover(), [])  # tried again in 30 days
+        self.assertEqual([a["id"] for a in covers.albums_without_cover(retry=True)], [self.drukqs["id"]])  # or at a re-sync
         with database.lock():
             database.conn().execute("DELETE FROM u.album_covers")
             database.conn().commit()
@@ -161,8 +162,9 @@ class CoversTest(unittest.TestCase):
         covers.reset(self.drukqs["id"])  # the owner does not want it
         self.assertEqual(self._art(self.drukqs), "")
         self.assertEqual(covers.albums_without_cover(), [])
+        self.assertEqual(covers.albums_without_cover(retry=True), [])  # not even at a re-sync
 
-    def test_6_auto_candidates_prefer_the_musicbrainz_match(self):
+    def test_6_auto_candidates_apple_first(self):
         album = {"id": self.drukqs["id"], "key": self.drukqs["key"], "title": "Drukqs", "artist": "Aphex Twin"}
         apple = [{"label": "Drukqs", "artist": "Aphex Twin", "url": "https://is1-ssl.mzstatic.com/d.jpg"}]
         with (
@@ -171,8 +173,8 @@ class CoversTest(unittest.TestCase):
             mock.patch.object(covers, "_deezer", return_value=[]),
         ):
             got = list(covers.auto_candidates(album))
-        self.assertEqual(got[0], ("musicbrainz", "https://coverartarchive.org/release-group/abc/front-1200"))
-        self.assertEqual(got[1], ("apple", "https://is1-ssl.mzstatic.com/d.jpg"))
+        self.assertEqual(got[0], ("apple", "https://is1-ssl.mzstatic.com/d.jpg"))  # the owner's order: Apple first
+        self.assertEqual(got[1], ("musicbrainz", "https://coverartarchive.org/release-group/abc/front-1200"))
 
     def _post(self, path, body):
         req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
