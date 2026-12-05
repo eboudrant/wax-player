@@ -235,6 +235,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path_only()
         body = self.read_json()
         if p == "/api/scan":
+            covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
             scanner.request_scan()
             return self.send_json({"ok": True, "scan": scanner.state()}, 202)
         m = re.fullmatch(r"/api/albums/(\d+)/info/refresh", p)
