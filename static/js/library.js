@@ -190,10 +190,10 @@ function renderLibrary() {
     return;
   }
   if (viewMode === 'wall') {
-    grid.className = 'grid grid-cols-4 md:grid-cols-6 lg:grid-cols-10 gap-1';
+    grid.className = 'grid grid-cols-4 md:grid-cols-6 lg:grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-1';
     grid.innerHTML = items.map(wallCardHtml).join('');
   } else {
-    grid.className = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-12';
+    grid.className = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-12';
     grid.innerHTML = items.map(albumCardHtml).join('');
   }
 }
