@@ -4,6 +4,7 @@
 
 let _scanPoll = null;
 let _lastScanFinished = 0;
+let _lastRegrouped = null;  // albums regrouped on the server (scanner.grouping_count)
 
 function _renderStatus(s) {
   const badge = document.getElementById('nav-badge');
@@ -39,13 +40,17 @@ async function pollStatus() {
     const s = await apiGet('/api/status');
     _renderStatus(s);
     const scan = s.scan || {};
-    // Reload albums when a scan finishes, or while the first scan fills an empty library
-    if (scan.finished_at && scan.finished_at !== _lastScanFinished) {
-      if (_lastScanFinished) await loadAlbums();
-      _lastScanFinished = scan.finished_at;
+    // Reload albums when a scan finishes, when albums were regrouped in the background (box sets found after the
+    // scan), or while the first scan fills an empty library
+    const finished = scan.finished_at && scan.finished_at !== _lastScanFinished;
+    const regrouped = s.regrouped !== undefined && s.regrouped !== _lastRegrouped;
+    if ((finished && _lastScanFinished) || (regrouped && _lastRegrouped !== null && !scan.running)) {
+      await loadAlbums();
     } else if (scan.running && albums.length !== s.albums) {
       await loadAlbums();
     }
+    if (finished) _lastScanFinished = scan.finished_at;
+    if (regrouped && !scan.running) _lastRegrouped = s.regrouped;
     clearTimeout(_scanPoll);
     _scanPoll = setTimeout(pollStatus, syncRunning(s) ? 1500 : 15000);
   } catch (e) {

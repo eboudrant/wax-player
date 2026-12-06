@@ -67,9 +67,10 @@ def candidates() -> dict[str, dict]:
     units: dict[str, dict] = {}
     for t in rows:
         unit, disc = scanner.track_disc(t)
-        u = units.setdefault(unit, {"discs": {}, "artists": Counter(), "albums": set()})
+        u = units.setdefault(unit, {"discs": {}, "artists": Counter(), "albums": set(), "tagged": 0})
         u["discs"].setdefault(disc, []).append((t["track_no"], t["path"], t["title"]))
         u["artists"][(t["album_artist"] or t["artist"]).strip()] += 1
+        u["tagged"] += bool(t["album_artist"].strip())
         u["albums"].add(t["album_id"])
     by_parent: dict[str, list[str]] = {}
     for unit in units:
@@ -80,18 +81,28 @@ def candidates() -> dict[str, dict]:
     for parent, kids in by_parent.items():
         if not MIN_ALBUMS <= len(kids) <= MAX_ALBUMS:
             continue
-        artists = {scanner._artist_key(units[k]["artists"].most_common(1)[0][0]) for k in kids}
+        artists = {scanner._artist_key(_unit_artist(units[k])) for k in kids}
         if len(artists) != 1:
             continue
-        artist = units[kids[0]]["artists"].most_common(1)[0][0]
+        artist = _unit_artist(units[kids[0]])
         discs = []
         for k in sorted(kids):
             for disc, tracks in sorted(units[k]["discs"].items()):
                 discs.append((k, disc, [title for _, _, title in sorted(tracks)]))
         signature = json.dumps([(k, d, len(titles)) for k, d, titles in discs])
         merged = len(set().union(*(units[k]["albums"] for k in kids))) == 1
-        out[parent] = {"artist": "" if artist.casefold() in VARIOUS else artist, "discs": discs, "signature": signature, "merged": merged}
+        out[parent] = {"artist": artist, "discs": discs, "signature": signature, "merged": merged}
     return out
+
+
+def _unit_artist(u: dict) -> str:
+    """The artist of one album of the folder, '' for a compilation: tagged "Various Artists" (or "VA", "Various"), or
+    without an album artist tag and no artist on most of its tracks."""
+    name, n = u["artists"].most_common(1)[0]
+    total = sum(u["artists"].values())
+    if name.casefold() in VARIOUS or (not u["tagged"] and n * 2 < total):
+        return ""
+    return name
 
 
 # ── MusicBrainz ───────────────────────────────────────────
@@ -229,7 +240,8 @@ def run_pass() -> bool:
     cands = candidates()
     todo = to_look_up(cands, retry)
     # a box whose folder no longer qualifies (another artist's album added, all but one album removed): forget it
-    stale = [r["parent"] for r in database.query("SELECT parent FROM u.box_sets WHERE status = 'found'") if r["parent"] not in cands]
+    found_before = {r["parent"] for r in database.query("SELECT parent FROM u.box_sets WHERE status = 'found'")}
+    stale = [p for p in found_before if p not in cands]
     _state.update(running=True, done=0, total=len(todo), found=0)
     changed = bool(stale)
     try:
@@ -243,7 +255,8 @@ def run_pass() -> bool:
                 found = lookup(parent, cand)
             except Exception as e:  # noqa: BLE001 - MusicBrainz down: try again later
                 print(f"  box set {parent!r}: {e}")
-                _store(parent, cand["signature"], "error")
+                if parent not in found_before:  # a box found earlier stays a box until MusicBrainz answers again
+                    _store(parent, cand["signature"], "error")
             else:
                 _store(parent, cand["signature"], "found" if found else "not_found", found)
                 if found:

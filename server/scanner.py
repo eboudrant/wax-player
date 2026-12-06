@@ -266,6 +266,13 @@ def _same_title_discs(rows: list[dict]) -> set[str]:
     return out
 
 
+_grouped = 0  # albums regrouped since the server started: the browser reloads its album list when this changes
+
+
+def grouping_count() -> int:
+    return _grouped
+
+
 def rebuild_albums() -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
     (disc folders, disc titles, same-title discs side by side, box sets found online)."""
@@ -297,7 +304,8 @@ def rebuild_albums() -> int:
                 key += f"\x1f{_artist_key(t['album_artist'])}"
             groups.setdefault(key, []).append(t)
         existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
-        moves: dict[str, str] = {}  # album key of an earlier scan -> its new key (discs merged into one album)
+        moves: dict[str, set[str]] = {}  # album key of an earlier scan -> the keys its tracks have now (merged or split)
+        track_keys: dict[str, str] = {}  # track path -> its new album key, for tracks that changed album
         for key, tracks in groups.items():
             if any(t["album_disc"] for t in tracks):
                 for t in tracks:
@@ -305,8 +313,9 @@ def rebuild_albums() -> int:
             tracks.sort(key=lambda t: (t["album_disc"], t["track_no"], t["path"]))
             for t in tracks:
                 old = old_keys.get(t["id"])
-                if old and old != key and old not in groups:
-                    moves[old] = key
+                if old and old != key:
+                    moves.setdefault(old, set()).add(key)
+                    track_keys[t["path"]] = key
             artists = {t["artist"] for t in tracks if t["artist"]}
             artist = _most_common([t["album_artist"] for t in tracks]) or (artists.pop() if len(artists) == 1 else "Various Artists")
             formats = {_format_label(t) for t in tracks}
@@ -332,9 +341,11 @@ def rebuild_albums() -> int:
             c.executemany("UPDATE tracks SET album_id=?, album_disc=? WHERE id=?", [(album_id, t["album_disc"], t["id"]) for t in tracks])
         gone = [(k,) for k in existing if k not in groups]
         c.executemany("DELETE FROM albums WHERE key=?", gone)
-        userdata.move_album_keys(c, moves)
+        userdata.move_album_keys(c, moves, track_keys, alive=set(groups))
         c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
         c.commit()
+        global _grouped
+        _grouped += 1
         return len(groups)
 
 
