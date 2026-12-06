@@ -109,7 +109,7 @@ def _musicbrainz(album: dict, query: str) -> list[dict]:
         mbid = info.get("mbid", "")
     if not mbid:
         artist, _, title = query.partition(" - ") if " - " in query else (album["artist"], "", query or album["title"])
-        rg = metadata.find_release_group(title, artist)
+        rg = metadata.find_release_group(title, artist, album.get("folder", "") if not query else "")
         mbid = rg["id"] if rg else ""
     if not mbid:
         return []
@@ -249,6 +249,22 @@ def _store(album_key: str, digest: str, source: str, url: str = "", auto: bool =
             (album_key, digest, source, url, time.time(), int(auto)),
         )
         c.commit()
+
+
+def forget_auto_musicbrainz(album_id: int) -> None:
+    """The album was matched to another MusicBrainz release: a cover picked automatically from the old one goes, and
+    the automatic pass looks again. A cover the owner chose stays."""
+    album = _album(album_id)
+    c = chosen(album["key"])
+    if not c or not c["auto"] or c["source"] != "musicbrainz":
+        return
+    from server import scanner
+
+    forget_auto(album["key"])
+    with database.lock():
+        database.conn().execute("UPDATE albums SET art_src = '', art_src_mtime = 0 WHERE id = ?", (album_id,))
+        database.conn().commit()
+    scanner.refresh_album_art(album_id)
 
 
 def reset(album_id: int) -> str:
