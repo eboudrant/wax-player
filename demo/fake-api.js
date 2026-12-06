@@ -34,7 +34,8 @@
       plays: Object.fromEntries(TRACKS.filter(t => t.plays).map(t => [t.id, t.plays])),
       lastPlayed: {},
       history: [],  // listens during the visit, as /api/history returns them
-      listen: null,  // the open listen: { track, started_at }
+      listen: null,  // the open listen: { track, started_at, quiet: started while incognito, never recorded }
+      incognito: false,
       cursor: null,  // Back past the start of the queue: the history listen played last
       historyLimit: 0,
       nextListen: 1,  // ids of the visit's listens, after the dataset's
@@ -69,7 +70,7 @@
     function closeListen(outcome, at = position()) {
       const l = s.listen;
       s.listen = null;
-      if (!l) return;
+      if (!l || l.quiet) return;
       const t = trackById.get(l.track);
       if (!t) return;
       const end = Math.min(at, t.duration);
@@ -102,7 +103,7 @@
       s.playing = true;
       s.stopped = false;
       const t = current();
-      s.listen = t ? { track: t.id, started_at: Math.floor(now()), from: pos } : null;
+      s.listen = t ? { track: t.id, started_at: Math.floor(now()), from: pos, quiet: s.incognito } : null;
       changed();
     }
 
@@ -116,7 +117,7 @@
           s.index += 1;
           s.posBase = over;
           s.posAt = now();
-          s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0 };
+          s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0, quiet: s.incognito };
         } else {
           s.playing = false;
           s.stopped = true;
@@ -144,6 +145,7 @@
         transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
         playing: !!t && s.playing,
         external: false,
+        incognito: !!s.incognito,
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: s.likedTracks.includes(t.id) },
         position: t ? Math.floor(position()) : 0,
@@ -205,6 +207,15 @@
         case 'resume':
           if (s.stopped) startAt(Math.max(0, s.index), resumePoint(current()));
           else { s.posAt = now(); s.playing = true; changed(); }
+          return playerState();
+        case 'incognito':  // nothing recorded while it is on; the track playing then is not recorded either
+          s.incognito = !!body.on;
+          if (s.incognito && s.listen && !s.listen.quiet) {
+            const l = s.listen;
+            closeListen('stopped');
+            s.listen = { ...l, quiet: true };
+          }
+          changed();
           return playerState();
         case 'stop':
           closeListen('stopped');
@@ -308,7 +319,7 @@
     function historyPage(before, limit) {
       tick();
       const rows = allHistory().reverse().filter(h => !before || h.id < before);
-      const open = s.listen && !before && s.playing ? [{ id: BASE.length + s.nextListen, track: s.listen.track, started_at: s.listen.started_at,
+      const open = s.listen && !s.listen.quiet && !before && s.playing ? [{ id: BASE.length + s.nextListen, track: s.listen.track, started_at: s.listen.started_at,
         ended_at: Math.floor(now()), position: Math.floor(position()), listened: Math.floor(position() - s.listen.from), outcome: 'playing' }] : [];
       const items = open.concat(rows).slice(0, limit).map(historyRow);
       return { items, next_before: items.length === limit ? items[items.length - 1].id : null };

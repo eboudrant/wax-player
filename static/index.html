@@ -69,6 +69,9 @@
         <a href="#stats" class="nav-link-top" data-view="stats">Stats</a>
         <a href="#settings" class="nav-link-top" data-view="settings">Settings</a>
       </nav>
+      <button id="incognito-btn" onclick="toggleIncognito()" class="incognito-btn" aria-pressed="false" title="Incognito: stop recording what you play">
+        <i class="bi bi-incognito"></i><span class="incognito-label">Incognito</span>
+      </button>
       <button id="renderer-btn" onclick="openRendererPicker()" class="flex items-center gap-1.5 text-sm text-on-surface-v hover:text-primary transition-colors max-w-[11rem]" title="Choose the device to play on">
         <i class="bi bi-speaker-fill"></i><span id="renderer-name" class="truncate font-label text-xs font-bold uppercase tracking-wider">Choose a device</span>
       </button>

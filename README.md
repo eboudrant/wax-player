@@ -42,6 +42,8 @@ albums across every genre and two pretend devices (nothing plays out loud).
 - **Listening statistics**: time heard per day, week, month or year, streaks and sessions, a weekday by hour map
   of when you listen, genres, decades, formats and how old the music was when you played it, skip rate, completion and
   albums played start to finish.
+- **Incognito**: one click in the top bar and nothing you play is recorded (history, play counts, resume points)
+  until you turn it off.
 - **Several music folders**, a NAS share included; files are only read, never moved or retagged.
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
 

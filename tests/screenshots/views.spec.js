@@ -379,6 +379,15 @@ test.describe('Player', () => {
     await expect(page.locator('#queue-clear')).toBeHidden();
     await expect(page).toHaveScreenshot('history.png');
   });
+
+  test('incognito: lit in the top bar, said in the history', async ({ page }) => {
+    await openLibrary(page, { player: { incognito: true } });
+    await expect(page.locator('#incognito-btn')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#np-queue').click();
+    await page.locator('#drawer-tab-history').click();
+    await expect(page.locator('#history-list')).toContainText('Incognito is on');
+    await expect(page).toHaveScreenshot('incognito.png');
+  });
 });
 
 test.describe('Pages', () => {

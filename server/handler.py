@@ -373,6 +373,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         simple = {"pause": pl.pause, "resume": pl.resume, "stop": pl.stop, "next": pl.next, "previous": pl.previous}
         if cmd in simple:
             return simple[cmd]()
+        if cmd == "incognito":
+            return pl.set_incognito(bool(body.get("on")))
         if cmd == "seek":
             return pl.seek(float(body.get("position", 0)))
         if cmd == "volume":

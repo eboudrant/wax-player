@@ -167,3 +167,19 @@ test('listening stats of the demo collection: sessions, streak, skips', () => {
   const evening = st.heatmap.reduce((n, row) => n + row[21], 0), night = st.heatmap.reduce((n, row) => n + row[4], 0);
   assert.ok(evening > night * 5, 'listening hours: evenings more than 4 am');
 });
+
+test('incognito: nothing played is recorded, the track playing when it is turned off neither', () => {
+  const { clock, get, post } = setup();
+  const before = get('/api/history', 'limit=200').items.length;
+  post('/api/player/play', { album_id: 2, index: 0 });
+  clock.advance(30);
+  assert.equal(post('/api/player/incognito', { on: true }).body.incognito, true);
+  clock.advance(get('/api/albums/2').tracks[0].duration);  // Song 1 ends, Song 2 plays
+  post('/api/player/incognito', { on: false });
+  clock.advance(get('/api/albums/2').tracks[1].duration + 20);  // Song 2 ends, Song 3 plays 20 s
+  post('/api/player/stop');
+  const items = get('/api/history', 'limit=200').items;
+  assert.equal(items.length - before, 2, 'Song 1 up to incognito, then Song 3');
+  assert.deepEqual([items[1].position, items[1].outcome], [30, 'stopped']);
+  assert.equal(get('/api/albums/2').tracks[1].plays, 0);
+});

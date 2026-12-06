@@ -83,6 +83,9 @@ class Player:
         self._listen_saved = 0.0
         self._paused_since: float | None = None
         self.history_cursor: int | None = None  # Back past the start of the queue: the history row played last
+        # incognito: nothing is recorded (no history, no plays, no resume point) until it is turned off; kept across restarts
+        self.incognito = bool(renderers.load_settings().get("incognito", False))
+        self._quiet_entry: int | None = None  # the queue entry that started playing while incognito
         self._last_poll = time.time()
         self._wake = threading.Event()
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
@@ -370,6 +373,16 @@ class Player:
         self.user_stopped = False
         return self._refresh()
 
+    def set_incognito(self, on: bool) -> dict:
+        """Incognito on: the current listen ends where it is (what was heard before stays), and nothing more is
+        recorded. The track playing when it is turned off is not recorded either; the next one is."""
+        with self.lock:
+            self.incognito = bool(on)
+            renderers.save_settings(incognito=self.incognito)
+            if self.incognito:
+                self._close_listen("stopped")
+        return self.state()
+
     def stop(self) -> dict:
         with self.lock:
             self.user_stopped = True
@@ -535,7 +548,12 @@ class Player:
         if (entry.entry if entry else None) != self.listen_entry:
             self._close_listen("stopped")  # the renderer moved on by itself (finished), or another source took over
             self.listen_entry, self.listened, self.counted = (entry.entry if entry else None), 0.0, False
+            self._quiet_entry = None
         if not entry:
+            return
+        if self.incognito or self._quiet_entry == self.listen_entry:
+            # incognito: the track playing then is never recorded, even if incognito is turned off before its end
+            self._quiet_entry = self.listen_entry
             return
         if not playing:
             if self.listen_id is not None:
@@ -655,6 +673,7 @@ class Player:
                 "transport": self.transport,
                 "playing": playing,
                 "external": self.external,
+                "incognito": self.incognito,
                 "now": now,  # the device's own playback (another source), when it tells
                 "track": track,
                 "position": self.position,

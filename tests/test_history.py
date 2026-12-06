@@ -209,6 +209,25 @@ class HistoryTest(unittest.TestCase):
         self.play_for(10)
         self.assertEqual([(r["title"], r["outcome"]) for r in self.rows()], [("Song 1", "skipped"), ("Song 3", "playing")])
 
+    def test_13_incognito_records_nothing(self):
+        self.pl.play_tracks([1, 2, 3], 0)
+        self.play_for(40)
+        self.assertTrue(self.pl.set_incognito(True)["incognito"])
+        self.play_for(150, start=40)  # past half of Song 1: not a play while incognito
+        self.pl.next()
+        self.play_for(150)
+        self.pl.set_incognito(False)
+        self.play_for(30, start=150)  # Song 2 started while incognito: still not recorded
+        self.pl.next()
+        self.play_for(120)
+        rows = self.rows()
+        self.assertEqual([(r["title"], r["outcome"], r["counted"]) for r in rows], [("Song 1", "stopped", 0), ("Song 3", "playing", 1)])
+        self.assertEqual(rows[0]["position"], 40, "Song 1 kept up to where incognito was turned on")
+        self.assertEqual([p["title"] for p in database.query("SELECT title FROM u.plays")], ["Song 3"])
+        self.assertTrue(renderers.load_settings().get("incognito") is False)
+        self.pl.set_incognito(True)
+        self.assertTrue(player.Player(poll=False).incognito, "kept across restarts")
+
     def test_9_history_page(self):
         self.pl.play_tracks([1, 2, 3], 0)
         for _ in range(3):
