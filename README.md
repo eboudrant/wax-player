@@ -7,6 +7,9 @@ your files stay where they are, nothing is uploaded, and no account is needed.
 
 It shares its look with [More'Wax](https://github.com/eboudrant/more-wax), the vinyl collection app.
 
+**[Try the demo](https://eboudrant.github.io/wax-player/)**: the real interface in your browser, with an invented
+collection and two pretend devices (nothing plays out loud).
+
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 <p align="center">
@@ -180,6 +183,13 @@ npm run test:screenshots:update   # after a UI change: regenerate, review, commi
 
 Every change goes through a pull request with a note in [`CHANGES/`](CHANGES); CI runs the Python tests (3.12 to
 3.14), lint, a security scan, JavaScript and HTML checks, and the screenshot tests.
+
+### Demo site
+
+[`demo/`](demo) turns the web UI into a static site for GitHub Pages: a service worker answers the API from the same
+fake data as the screenshot tests and simulates a device (its clock moves, tracks follow each other), and keeps each
+visitor's changes in their browser. `python3 demo/build.py` builds it into `_site/`; the **Demo site** workflow
+publishes it after each merge that changes `static/` or `demo/`.
 
 ### Releases
 

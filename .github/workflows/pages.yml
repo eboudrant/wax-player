@@ -1,0 +1,44 @@
+name: Demo site
+
+# Publishes the demo (the real web UI with a fake collection and fake devices, see demo/) to GitHub Pages after each
+# merge to main that changes the UI or the demo. Pages must use "GitHub Actions" as its source (repo Settings > Pages).
+
+on:
+  push:
+    branches: [main]
+    paths: ["static/**", "demo/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Build & Deploy
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build the demo site
+        run: python3 demo/build.py _site
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
