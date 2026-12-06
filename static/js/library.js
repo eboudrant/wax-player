@@ -106,9 +106,14 @@ const _cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined,
 function sortedFiltered() {
   const q = (document.getElementById('filter-input')?.value || '').trim().toLowerCase();
   let items = albums;
-  if (likedOnly) items = items.filter(a => a.liked);
-  if (tagFilter) items = items.filter(a => a.tags.includes(tagFilter));
-  if (q) {
+  const place = typeof browseAlbumFilter === 'function' ? browseAlbumFilter() : null;
+  if (place) {
+    items = items.filter(place);  // a genre, tag or folder: the Albums tab chips do not apply
+  } else {
+    if (likedOnly) items = items.filter(a => a.liked);
+    if (tagFilter) items = items.filter(a => a.tags.includes(tagFilter));
+  }
+  if (q && !browseIsList()) {
     const words = q.split(/\s+/);
     items = items.filter(a => {
       const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')}`.toLowerCase();
@@ -165,14 +170,23 @@ function wallCardHtml(a) {
 }
 
 function renderLibrary() {
-  _renderLikedTracks();
+  document.getElementById('loading').classList.add('hidden');
+  const grid = document.getElementById('library-grid');
+  if (!renderBrowseBody()) {  // a list of genres, tags or tracks, or a folder holding only folders
+    grid.innerHTML = '';
+    document.getElementById('library-tracks').classList.add('hidden');
+    document.getElementById('library-empty').classList.toggle('hidden', !!albums.length || browseMode === 'tracks');
+    return;
+  }
+  if (browseMode !== 'albums') {
+    document.getElementById('library-tracks').classList.add('hidden');
+  } else {
+    _renderLikedTracks();
+  }
   if (!likedOnly && (document.getElementById('filter-input')?.value || '').trim().length < 2) {
     document.getElementById('library-tracks').classList.add('hidden');
   }
-  const grid = document.getElementById('library-grid');
   const empty = document.getElementById('library-empty');
-  document.getElementById('loading').classList.add('hidden');
-  document.getElementById('sort-select').value = sortMode;
   const toggle = document.getElementById('view-toggle');
   if (toggle) toggle.innerHTML = `<i class="bi ${viewMode === 'wall' ? 'bi-grid' : 'bi-grid-3x3'}"></i>`;
 

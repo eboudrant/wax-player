@@ -136,6 +136,21 @@ class UserDataTest(unittest.TestCase):
         genres = {g["label"]: g["count"] for g in libstats.library_stats()["genres"]}
         self.assertEqual(genres, {"Electronic": 2, "Ambient": 1})  # split on commas, one genre whatever the case
 
+    def test_7_track_list(self):
+        r = self.api("/api/tracks?sort=title")
+        self.assertEqual(r["total"], 4)
+        self.assertEqual([t["title"] for t in r["tracks"]], ["First Album song 1", "First Album song 2", "Second Album song 1", "Second Album song 2"])
+        self.assertEqual([t["title"] for t in self.api("/api/tracks?sort=title&desc=1&limit=2")["tracks"]], ["Second Album song 2", "Second Album song 1"])
+        page = self.api("/api/tracks?sort=title&offset=3&limit=2")
+        self.assertEqual((page["total"], [t["title"] for t in page["tracks"]]), (4, ["Second Album song 2"]))
+        plays = self.api("/api/tracks?sort=plays&desc=1")["tracks"]
+        self.assertEqual([(t["title"], t["plays"]) for t in plays[:2]], [("First Album song 1", 2), ("First Album song 2", 1)])  # ties: album order
+        self.assertIsNone(plays[-1]["last_played"])
+        self.assertEqual(plays[-1]["title"], "Second Album song 2")
+        found = self.api("/api/tracks?q=second%20song%202")
+        self.assertEqual((found["total"], found["tracks"][0]["album"]), (1, "Second Album"))
+        self.assertEqual(self.api("/api/tracks?sort=nonsense")["total"], 4)  # unknown sort: artist order
+
     def test_4_survives_a_rebuilt_library(self):
         """library.db is a cache: deleting it and rescanning must keep tags, likes and plays."""
         for f in self.root.glob("library.db*"):

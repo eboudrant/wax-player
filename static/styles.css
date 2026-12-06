@@ -537,6 +537,77 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 /* ── search ─────────────────────────────────────────────── */
 .track-actions-always { display: inline-flex; gap: 2px; }
 
+/* ── browse: tabs, genre / tag / folder cards, the track list ── */
+.browse-tab {
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #9a8f83;
+  padding: 4px 0;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+.browse-tab:hover { color: #e5e2e1; }
+.browse-tab.active { color: #fddcb1; border-bottom-color: #fddcb1; }
+.browse-card { display: flex; flex-direction: column; text-align: left; min-width: 0; }
+.browse-mosaic {
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #201f1f;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+  transition: transform 0.5s;
+}
+.browse-card:hover .browse-mosaic { transform: scale(1.02); }
+.browse-card:hover h3 { color: #fddcb1; }
+.tl-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+}
+.tl-track { cursor: pointer; }
+.tl-track:hover { background: rgba(42, 42, 42, 0.6); }
+.tl-head { padding-top: 0; padding-bottom: 0.5rem; border-bottom: 1px solid rgba(78, 69, 60, 0.35); margin-bottom: 0.25rem; border-radius: 0; }
+.tl-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #9a8f83;
+  white-space: nowrap;
+}
+.tl-sort:hover { color: #e5e2e1; }
+.tl-sort.active { color: #fddcb1; }
+.tl-md, .tl-xl { display: none; }
+.tl .track-actions { display: none; gap: 2px; }
+.tl-track:hover .track-actions { display: inline-flex; }
+@media (hover: none) and (min-width: 768px) { .tl .track-actions { display: inline-flex; } }  /* phones: the row is too narrow, a tap plays */
+@media (min-width: 768px) {
+  .tl-row { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1.4fr) 44px auto; }
+  .tl-md { display: block; }
+  .tl-head .tl-md { display: inline-flex; }
+  .tl-sm-only { display: none; }
+}
+@media (min-width: 1280px) {
+  .tl-row { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1.4fr) 44px 104px 44px 96px auto; }
+  .tl-xl { display: block; }
+  .tl-head .tl-xl { display: inline-flex; }
+}
+/* with the queue drawer open, the page is narrower: keep the long columns for wide screens */
+@media (min-width: 1280px) and (max-width: 1700px) {
+  body.queue-open .tl-row { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1.4fr) 44px auto; }
+  body.queue-open .tl-xl { display: none; }
+}
+
 /* ── likes and tags ─────────────────────────────────────── */
 .heart-btn { color: #9a8f83; transition: color 0.15s, transform 0.15s; line-height: 1; padding: 4px; }
 .heart-btn:hover { color: #fddcb1; }

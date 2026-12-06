@@ -8,6 +8,7 @@ GET  /api/albums            album list for the cover wall
 GET  /api/albums/<id>       album with its tracks
 GET  /api/status            library counts and scan progress
 GET  /api/search?q=...      tracks matching every word (title, artist, album), best first
+GET  /api/tracks?sort=&desc=1&q=&offset=&limit=  all tracks, sorted (title, artist, album, year, duration, added, plays, played, quality)
 GET  /api/libraries         music folders with track counts
 POST /api/libraries/add     {"path": "/Volumes/other"}, then rescans; /remove {"name": ...} stops scanning a folder
 GET  /api/fs?path=...       sub-folders of a folder, for the folder picker
@@ -217,6 +218,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/search":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             return self.send_json({"query": q, "tracks": database.search_tracks(q)})
+        if p == "/api/tracks":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            arg = lambda k, d="": qs.get(k, [d])[0]  # noqa: E731
+            num = lambda k, d: int(arg(k)) if arg(k).isdigit() else d  # noqa: E731
+            return self.send_json(database.list_tracks(arg("sort", "artist"), arg("desc") == "1", arg("q"), num("offset", 0), num("limit", 200)))
         if p == "/api/status":
             return self.send_json(
                 {

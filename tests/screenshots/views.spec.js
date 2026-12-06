@@ -56,6 +56,55 @@ test.describe('Library', () => {
   });
 });
 
+test.describe('Browse', () => {
+  test('genres', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#browse-tabs [data-mode="genres"]').click();
+    await expect(page).toHaveURL(/#library\/genres$/);
+    await expect(page.locator('#browse-body .browse-card', { hasText: 'Electronic' })).toContainText('2 albums');  // "Techno, Electronic" counts
+    await expect(page).toHaveScreenshot('browse-genres.png');
+    await page.locator('#browse-body .browse-card', { hasText: 'Ambient' }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText('Ambient');
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await page.goBack();
+    await expect(page.locator('#browse-body .browse-card').first()).toBeVisible();
+  });
+
+  test('tags', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/tags');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(2);
+    await page.locator('#browse-body .browse-card', { hasText: 'late night' }).click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+  });
+
+  test('folders', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/folders');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(2);  // Fake Music, Vinyl Rips
+    await page.locator('#browse-body .browse-card', { hasText: 'Fake Music' }).click();
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(1);  // Club
+    await expect(page.locator('#library-grid > *')).toHaveCount(9);
+    await expect(page).toHaveScreenshot('browse-folders.png');
+    await page.locator('#browse-body .browse-card', { hasText: 'Club' }).click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await page.locator('#browse-body a.album-back', { hasText: 'Fake Music' }).click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(9);
+  });
+
+  test('track list, sorted by length', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/tracks');
+    await expect(page.locator('.tl-track')).toHaveCount(72);
+    await expect(page.locator('#browse-body')).toContainText('72 tracks');
+    await page.locator('#sort-select').selectOption('duration');  // longest first
+    await expect(page.locator('.tl-track').first()).toContainText('6:25');
+    await expect(page).toHaveScreenshot('browse-tracks.png');
+    await page.locator('#sort-dir').click();
+    await expect(page.locator('.tl-track').first()).toContainText('3:00');
+  });
+});
+
 test.describe('Album', () => {
   test('album page', async ({ page }) => {
     await openAlbum(page, 1);

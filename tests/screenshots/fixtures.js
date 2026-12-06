@@ -16,7 +16,7 @@ const RAW = [
   ['Copper Skies', 'Otto Brandt Trio', 1998, 'FLAC 16/44.1', 'Jazz'],
   ['Low Tide Radio', 'Sunday Circuits', 2023, 'AIFF 24/44.1', 'House'],
   ['Small Hours', 'June Okafor', 2012, 'MP3', 'Soul'],
-  ['Neon Atlas', 'Kite Theory', 2020, 'FLAC 24/48', 'Techno'],
+  ['Neon Atlas', 'Kite Theory', 2020, 'FLAC 24/48', 'Techno, Electronic'],
   ['Field Recordings Vol. 2', 'Various Artists', 2017, 'WAV', 'Compilation'],
   ['Slow Weather', 'The Quiet Harbour', 2022, 'FLAC 16/44.1', 'Ambient'],
   ['Midnight Bakery', 'Lumen & Rye', 2009, 'FLAC 16/44.1', 'Trip hop'],
@@ -35,7 +35,8 @@ const ALBUMS = RAW.map(([title, artist, year, format, genre], i) => ({
   duration: 2400 + i * 137,
   added_at: NOW - i * 86400,
   art_hash: `fake${String(i).padStart(12, '0')}`,
-  folder: `Fake Music/${artist} - ${title}`,
+  // a few albums sit deeper, so the Folders tab has folders to show
+  folder: [4, 6].includes(i) ? `Fake Music/Club/${artist} - ${title}` : i === 11 ? `Vinyl Rips/${artist} - ${title}` : `Fake Music/${artist} - ${title}`,
   tags: i === 0 ? ['late night', 'own on vinyl'] : i === 2 ? ['late night'] : [],
   liked: i === 0 || i === 4,
   plays: [14, 3, 9, 0, 6, 0, 2, 0, 1, 0, 0, 4][i],
@@ -216,6 +217,16 @@ async function mockApi(page, opts = {}) {
     if (ch) return json(route, { ...albumDetail(Number(ch[1])), art_hash: 'fake000000000011', cover_source: 'musicbrainz' });
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/libraries') return json(route, LIBRARIES);
+    if (p === '/api/tracks') {
+      const key = { title: 'title', artist: 'artist', album: 'album', duration: 'duration', plays: 'plays' }[url.searchParams.get('sort')] || 'artist';
+      const desc = url.searchParams.get('desc') === '1';
+      const all = albums.flatMap(a => tracksFor(a).map(t => ({
+        ...t, album_id: a.id, album: a.title, art_hash: a.art_hash, year: a.year, genre: a.genre, added: a.added_at, last_played: t.plays ? NOW - 3600 : null,
+      })));
+      all.sort((x, y) => (typeof x[key] === 'number' ? x[key] - y[key] : String(x[key]).localeCompare(String(y[key]))) * (desc ? -1 : 1));
+      const offset = Number(url.searchParams.get('offset') || 0);
+      return json(route, { total: all.length, offset, tracks: all.slice(offset, offset + Number(url.searchParams.get('limit') || 200)) });
+    }
     if (p === '/api/search') {
       const tracks = tracksFor(ALBUMS[0]).concat(tracksFor(ALBUMS[8])).filter(t => t.title.toLowerCase().includes('paper'))
         .map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash }));

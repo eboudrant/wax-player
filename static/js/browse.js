@@ -1,0 +1,396 @@
+// ─────────────────────────────────────────────────────────────────
+//  BROWSE: the library by albums, genres, tags, folders, or as one long track list
+//  Routes: #library, #library/genres[/<genre>], #library/tags[/<tag>], #library/folders[/<path>], #library/tracks
+// ─────────────────────────────────────────────────────────────────
+
+const BROWSE_MODES = ['albums', 'genres', 'tags', 'folders', 'tracks'];
+let browseMode = 'albums';
+let browseValue = '';
+const NO_GENRE = '~none';  // the place for albums without a genre tag  // the genre (its key), tag or folder being looked at; '' for the list of them
+
+function browseHash(mode = browseMode, value = browseValue) {
+  if (mode === 'albums') return '#library';
+  return `#library/${mode}${value ? `/${encodeURIComponent(value)}` : ''}`;
+}
+
+/** Hash -> browse state, from the router. Keeps each place's scroll position, like the views do. */
+function setBrowse(mode, value = '') {
+  if (!BROWSE_MODES.includes(mode)) mode = 'albums';
+  if (mode === browseMode && value === browseValue) return;
+  const onScreen = currentView === 'library';
+  if (onScreen) _viewScroll[browseHash()] = window.scrollY;
+  browseMode = mode;
+  browseValue = value;
+  if (!albums.length && mode !== 'tracks') return;  // not loaded yet: loadAlbums() renders
+  renderLibrary();
+  if (mode === 'albums') searchTracks(document.getElementById('filter-input').value);
+  if (onScreen) window.scrollTo(0, _viewScroll[browseHash()] || 0);
+}
+
+function goBrowse(mode, value = '') {
+  location.hash = browseHash(mode, value);  // routeFromHash -> setBrowse; Back returns here
+}
+
+// ── genres: "Pop, Rock" counts for both, "electronic" and "Electronic" are one (as in the library statistics) ──
+
+function albumGenres(a) {
+  const out = new Map();
+  for (const g of String(a.genre || '').split(/[,;/]/)) {
+    const name = g.trim();
+    if (name && !out.has(name.toLowerCase())) out.set(name.toLowerCase(), name[0].toUpperCase() + name.slice(1));
+  }
+  return out;  // key -> display name
+}
+
+function _groups(kind) {
+  const groups = new Map();
+  const add = (key, name, a) => {
+    if (!groups.has(key)) groups.set(key, { key, name, albums: [] });
+    groups.get(key).albums.push(a);
+  };
+  for (const a of albums) {
+    if (kind === 'genres') {
+      const gs = albumGenres(a);
+      if (!gs.size) add('', 'No genre', a);
+      gs.forEach((name, key) => add(key, name, a));
+    } else {
+      a.tags.forEach(t => add(t, t, a));
+    }
+  }
+  return [...groups.values()];
+}
+
+// ── folders ──────────────────────────────────────────────
+
+/** Sub-folders and albums right in `path` ('' for the top). A sub-folder holding just one album shows as that album. */
+function _folderLevel(path) {
+  const prefix = path ? `${path}/` : '';
+  const here = [];
+  const kids = new Map();
+  for (const a of albums) {
+    if (a.folder === path) { here.push(a); continue; }
+    if (!a.folder.startsWith(prefix)) continue;
+    const name = a.folder.slice(prefix.length).split('/')[0];
+    if (!kids.has(name)) kids.set(name, []);
+    kids.get(name).push(a);
+  }
+  const folders = [];
+  for (const [name, list] of kids) {
+    const full = prefix + name;
+    if (list.length === 1 && list[0].folder === full) here.push(list[0]);
+    else folders.push({ name, path: full, albums: list });
+  }
+  folders.sort((x, y) => _cmp(x.name, y.name));
+  return { folders, here };
+}
+
+/** Albums shown in the grid of the current place, or null when the whole library is (Albums tab). */
+function browseAlbumFilter() {
+  if (browseMode === 'genres' && browseValue !== '') {
+    return a => browseValue === NO_GENRE ? !albumGenres(a).size : albumGenres(a).has(browseValue);
+  }
+  if (browseMode === 'tags' && browseValue) return a => a.tags.includes(browseValue);
+  if (browseMode === 'folders') {
+    const ids = new Set(_folderLevel(browseValue).here.map(a => a.id));
+    return a => ids.has(a.id);
+  }
+  return null;
+}
+
+/** True when the page shows a list of genres, tags or tracks rather than an album grid. */
+function browseIsList() {
+  return browseMode === 'tracks' || ((browseMode === 'genres' || browseMode === 'tags') && browseValue === '');
+}
+
+// ── the header: tabs, sort options per place ─────────────
+
+const ALBUM_SORTS = [['artist', 'Artist'], ['added', 'Recent'], ['title', 'Title'], ['year', 'Year']];
+const GROUP_SORTS = [['count', 'Most albums'], ['name', 'Name']];
+const TRACK_SORTS = [
+  ['artist', 'Artist', false], ['title', 'Title', false], ['album', 'Album', false], ['year', 'Year', true],
+  ['duration', 'Length', true], ['added', 'Date added', true], ['plays', 'Most played', true],
+  ['played', 'Last played', true], ['quality', 'Quality', true],
+];
+let groupSort = localStorage.getItem('wp.groupSort') || 'count';
+let trackSort = localStorage.getItem('wp.trackSort') || 'artist';
+let trackDesc = localStorage.getItem('wp.trackDesc') === '1';
+
+function _renderBrowseChrome() {
+  document.querySelectorAll('#browse-tabs [data-mode]').forEach(b => {
+    const on = b.dataset.mode === browseMode;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-current', on ? 'page' : 'false');
+  });
+  const select = document.getElementById('sort-select');
+  const sorts = browseMode === 'tracks' ? TRACK_SORTS : browseIsList() ? GROUP_SORTS : ALBUM_SORTS;
+  const value = browseMode === 'tracks' ? trackSort : browseIsList() ? groupSort : sortMode;
+  const html = sorts.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
+  if (select.innerHTML !== html) select.innerHTML = html;
+  select.value = value;
+  const dir = document.getElementById('sort-dir');
+  dir.classList.toggle('hidden', browseMode !== 'tracks');
+  dir.innerHTML = `<i class="bi ${trackDesc ? 'bi-sort-down-alt' : 'bi-sort-up-alt'}"></i>`;
+  dir.title = trackDesc ? 'Descending' : 'Ascending';
+  document.getElementById('view-toggle').style.visibility = browseIsList() ? 'hidden' : '';
+  document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
+  document.getElementById('filter-input').placeholder = {
+    tracks: 'Search tracks…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
+  }[browseMode] || 'Search tracks, albums, artists, folders…';
+}
+
+function onSortChange(value) {
+  if (browseMode === 'tracks') {
+    const def = TRACK_SORTS.find(s => s[0] === value);
+    setTrackSort(value, def ? def[2] : false);
+  } else if (browseIsList()) {
+    groupSort = value;
+    localStorage.setItem('wp.groupSort', value);
+    renderLibrary();
+  } else {
+    setSort(value);
+  }
+}
+
+function toggleTrackDir() {
+  setTrackSort(trackSort, !trackDesc);
+}
+
+function setTrackSort(sort, desc) {
+  trackSort = sort;
+  trackDesc = desc;
+  localStorage.setItem('wp.trackSort', sort);
+  localStorage.setItem('wp.trackDesc', desc ? '1' : '0');
+  renderLibrary();
+}
+
+/** The search box: albums filter at once, the track list asks the server. */
+let _filterTimer = null;
+function onFilterInput() {
+  const value = document.getElementById('filter-input').value;
+  document.getElementById('filter-clear').style.display = value ? 'block' : 'none';
+  if (browseMode === 'tracks') {
+    clearTimeout(_filterTimer);
+    _filterTimer = setTimeout(renderLibrary, 250);
+    return;
+  }
+  renderLibrary();
+  if (browseMode === 'albums') searchTracks(value);  // the matching tracks above the wall: on the Albums tab only
+}
+
+function clearFilter() {
+  document.getElementById('filter-input').value = '';
+  onFilterInput();
+  searchTracks('');
+}
+
+// ── the page body above (or instead of) the album grid ───
+
+function _filterText() {
+  return (document.getElementById('filter-input')?.value || '').trim().toLowerCase();
+}
+
+function _mosaicHtml(list, icon) {
+  const seen = new Set();  // the discs of one release often share a cover
+  const covers = list.filter(a => a.art_hash && !seen.has(a.art_hash) && seen.add(a.art_hash)).slice(0, 4);
+  if (!covers.length) return `<div class="browse-mosaic flex items-center justify-center"><i class="bi ${icon} text-4xl text-outline-v"></i></div>`;
+  if (covers.length < 4) return `<div class="browse-mosaic"><img src="${esc(artUrl(covers[0]))}" loading="lazy" class="w-full h-full object-cover"></div>`;
+  return `<div class="browse-mosaic grid grid-cols-2">${covers.map(a => `<img src="${esc(artUrl(a))}" loading="lazy" class="w-full h-full object-cover">`).join('')}</div>`;
+}
+
+function _groupCardHtml(g, icon, onclick) {
+  return `
+    <button class="browse-card group" onclick="${onclick}">
+      ${_mosaicHtml(g.albums, icon)}
+      <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">${esc(g.name)}</h3>
+      <p class="font-label text-[10px] text-outline uppercase tracking-widest mt-1">${g.albums.length} album${g.albums.length === 1 ? '' : 's'}</p>
+    </button>`;
+}
+
+const _CARD_GRID = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-10';
+
+function _browseHeaderHtml(crumbs, title, count) {
+  const path = crumbs.map(([label, hash]) => `<a class="album-back" href="${esc(hash)}">${esc(label)}</a>`).join('<i class="bi bi-chevron-right text-[10px] text-outline-v"></i>');
+  return `
+    <div class="mb-8">
+      <div class="flex flex-wrap items-center gap-2 mb-2">${path}</div>
+      <div class="flex items-baseline gap-3 min-w-0">
+        <h2 class="font-headline font-bold text-3xl text-on-surface truncate">${esc(title)}</h2>
+        <span class="font-label text-xs text-outline uppercase tracking-widest shrink-0">${esc(count)}</span>
+      </div>
+    </div>`;
+}
+
+/** Fills #browse-body; returns false when nothing else (album grid) is to be shown. */
+function renderBrowseBody() {
+  _renderBrowseChrome();
+  const box = document.getElementById('browse-body');
+  const q = _filterText();
+  if (browseMode === 'albums') {
+    box.innerHTML = '';
+    return true;
+  }
+  if (browseMode === 'tracks') {
+    renderTrackList();
+    return false;
+  }
+  if (browseMode === 'genres' || browseMode === 'tags') {
+    const groups = _groups(browseMode);
+    if (browseValue === '') {
+      let list = groups.filter(g => !q || g.name.toLowerCase().includes(q));
+      list.sort(groupSort === 'name' ? (x, y) => (x.key === '') - (y.key === '') || _cmp(x.name, y.name)
+        : (x, y) => (x.key === '') - (y.key === '') || y.albums.length - x.albums.length || _cmp(x.name, y.name));
+      const enc = g => browseMode === 'genres' && g.key === '' ? NO_GENRE : g.key;
+      box.innerHTML = list.length
+        ? `<div class="${_CARD_GRID}">${list.map(g => _groupCardHtml(g, browseMode === 'genres' ? 'bi-music-note-beamed' : 'bi-tag',
+          `goBrowse('${browseMode}', this.dataset.key)`).replace('<button ', `<button data-key="${esc(enc(g))}" `)).join('')}</div>`
+        : `<p class="text-sm text-outline">${browseMode === 'tags' && !groups.length ? 'No tag yet: add tags on an album page.' : 'Nothing matches.'}</p>`;
+      return false;
+    }
+    const key = browseValue === NO_GENRE ? '' : browseValue;
+    const g = groups.find(x => x.key === key);
+    const label = browseMode === 'genres' ? 'Genres' : 'Tags';
+    box.innerHTML = _browseHeaderHtml([[label, browseHash(browseMode, '')]], g ? g.name : browseValue, g ? `${g.albums.length} albums` : 'no album');
+    return true;
+  }
+  // folders
+  const { folders, here } = _folderLevel(browseValue);
+  const parts = browseValue ? browseValue.split('/') : [];
+  const crumbs = [['Folders', browseHash('folders', '')]];
+  parts.slice(0, -1).forEach((p, i) => crumbs.push([p, browseHash('folders', parts.slice(0, i + 1).join('/'))]));
+  const shown = folders.filter(f => !q || f.name.toLowerCase().includes(q));
+  const total = here.length + folders.reduce((n, f) => n + f.albums.length, 0);
+  box.innerHTML = (browseValue ? _browseHeaderHtml(crumbs.length > 1 ? crumbs : [crumbs[0]], parts[parts.length - 1], `${total} albums`) : '') +
+    (shown.length ? `<div class="${_CARD_GRID} ${here.length ? 'mb-12' : ''}">${shown.map(f =>
+      _groupCardHtml(f, 'bi-folder2', 'goBrowse(\'folders\', this.dataset.path)').replace('<button ', `<button data-path="${esc(f.path)}" title="${esc(f.path)}" `)).join('')}</div>` : '');
+  return here.length > 0 || !shown.length;
+}
+
+// ── tracks: the whole library, sorted on the server, loaded a page at a time while scrolling ──
+
+const TRACK_PAGE = 200;
+const _tl = { key: '', tracks: [], total: 0, loading: false, seq: 0 };
+let _tlObserver = null;
+
+function _tlKey() {
+  return JSON.stringify([trackSort, trackDesc, _filterText()]);
+}
+
+async function _loadTrackPage() {
+  if (_tl.loading || (_tl.key && _tl.tracks.length >= _tl.total && _tl.total)) return;
+  const key = _tlKey();
+  if (key !== _tl.key) Object.assign(_tl, { key, tracks: [], total: 0 });
+  _tl.loading = true;
+  const seq = ++_tl.seq;
+  try {
+    const params = new URLSearchParams({ sort: trackSort, offset: _tl.tracks.length, limit: TRACK_PAGE, q: _filterText() });
+    if (trackDesc) params.set('desc', '1');
+    const r = await apiGet(`/api/tracks?${params}`);
+    if (seq !== _tl.seq || key !== _tlKey()) return;
+    _tl.tracks.push(...r.tracks);
+    _tl.total = r.total;
+    _tl.loaded = true;
+  } catch (e) {
+    toast('Could not load the tracks', 'error');
+  } finally {
+    if (seq === _tl.seq) _tl.loading = false;
+  }
+  if (browseMode === 'tracks') _drawTrackList();
+}
+
+function renderTrackList() {
+  if (_tl.key !== _tlKey()) {
+    _tl.seq++;  // a page still loading for the old order is dropped
+    Object.assign(_tl, { key: _tlKey(), tracks: [], total: 0, loading: false, loaded: false });
+    _drawTrackList();
+    _loadTrackPage();
+  } else {
+    _drawTrackList();
+  }
+}
+
+function _quality(t) {
+  const codec = (t.codec || '').toUpperCase().replace('PCM_S16LE', 'WAV').replace(/^PCM.*/, 'PCM');
+  const rate = t.sample_rate ? `${+(t.sample_rate / 1000).toFixed(1)}` : '';
+  return [codec, t.bits && rate ? `${t.bits}/${rate}` : rate].filter(Boolean).join(' ');
+}
+
+function _shortDate(sec) {
+  return sec ? new Date(sec * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+}
+
+function _tlHeaderHtml() {
+  const dateCol = trackSort === 'played' ? ['played', 'Last played'] : ['added', 'Added'];
+  const col = (sort, label, cls = '') => {
+    const on = trackSort === sort;
+    const def = TRACK_SORTS.find(s => s[0] === sort);
+    return `<button class="tl-sort ${cls} ${on ? 'active' : ''}" aria-sort="${on ? (trackDesc ? 'descending' : 'ascending') : 'none'}"
+      onclick="setTrackSort('${sort}', ${on ? !trackDesc : def[2]})">${label}${on ? ` <i class="bi ${trackDesc ? 'bi-arrow-down' : 'bi-arrow-up'}"></i>` : ''}</button>`;
+  };
+  return `
+    <div class="tl-row tl-head">
+      <span></span>
+      <span class="flex gap-3 min-w-0">${col('title', 'Title')}${col('artist', 'Artist')}</span>
+      ${col('album', 'Album', 'tl-md')}
+      ${col('year', 'Year', 'tl-md')}
+      ${col(dateCol[0], dateCol[1], 'tl-xl')}
+      ${col('plays', 'Plays', 'tl-xl justify-self-end')}
+      ${col('quality', 'Quality', 'tl-xl')}
+      ${col('duration', 'Time', 'justify-self-end')}
+    </div>`;
+}
+
+function _tlRowHtml(t, i) {
+  const art = t.art_hash
+    ? `<img src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
+    : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
+  const date = trackSort === 'played' ? t.last_played : t.added;
+  return `
+    <div class="tl-row tl-track" onclick="playTrackList(${i})" title="Play from this track">
+      ${art}
+      <div class="min-w-0">
+        <p class="text-sm text-on-surface truncate">${esc(t.title)}</p>
+        <p class="text-xs text-on-surface-v truncate">${esc(t.artist)}<span class="tl-sm-only">${t.artist ? ' · ' : ''}${esc(t.album)}</span></p>
+      </div>
+      <span class="tl-md text-sm text-on-surface-v truncate"><span class="hover:text-primary cursor-pointer" onclick="event.stopPropagation();showAlbum(${t.album_id})">${esc(t.album)}</span></span>
+      <span class="tl-md text-xs text-outline tabular-nums">${t.year || ''}</span>
+      <span class="tl-xl text-xs text-outline tabular-nums truncate">${_shortDate(date)}</span>
+      <span class="tl-xl text-xs text-outline tabular-nums text-right">${t.plays || ''}</span>
+      <span class="tl-xl text-[11px] font-label text-outline uppercase tracking-wider truncate">${esc(_quality(t))}</span>
+      <span class="flex items-center justify-end gap-1">
+        <span class="track-actions" onclick="event.stopPropagation()">
+          ${heartButton('track', t.id, !!t.liked)}
+          <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
+          <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
+        </span>
+        <span class="font-label text-xs text-outline tabular-nums w-12 text-right">${fmtDuration(t.duration)}</span>
+      </span>
+    </div>`;
+}
+
+function _drawTrackList() {
+  const box = document.getElementById('browse-body');
+  const count = _tl.loaded ? `${_tl.total.toLocaleString()} track${_tl.total === 1 ? '' : 's'}` : '';
+  const empty = _tl.loaded && !_tl.total ? `<p class="text-sm text-outline py-6">No track matches “${esc(_filterText())}”.</p>` : '';
+  const spinner = !_tl.loaded || _tl.tracks.length < _tl.total
+    ? '<div id="tl-more" class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>' : '';
+  box.innerHTML = `
+    <div class="flex items-baseline gap-3 mb-4">
+      <h2 class="font-headline font-bold text-3xl text-on-surface">Tracks</h2>
+      <span class="font-label text-xs text-outline uppercase tracking-widest">${count}</span>
+      ${_tl.tracks.length ? '<button class="ml-auto btn-ghost-new" onclick="playTrackList(0)"><i class="bi bi-play-fill"></i> Play</button>' : ''}
+    </div>
+    <div class="tl">${_tl.tracks.length ? _tlHeaderHtml() : ''}${_tl.tracks.map(_tlRowHtml).join('')}</div>
+    ${empty}${spinner}`;
+  _tlObserver?.disconnect();
+  const more = document.getElementById('tl-more');
+  if (more && _tl.loaded) {
+    _tlObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) _loadTrackPage(); }, { rootMargin: '800px' });
+    _tlObserver.observe(more);
+  }
+}
+
+/** Plays the list in its current order from track `i` (the next 500 tracks). */
+function playTrackList(i) {
+  const ids = _tl.tracks.slice(i, i + 500).map(t => t.id);
+  if (ids.length) playerCommand('play', { track_ids: ids, index: 0 });
+}
