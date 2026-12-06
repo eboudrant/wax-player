@@ -563,6 +563,9 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 }
 .browse-card:hover .browse-mosaic { transform: scale(1.02); }
 .browse-card:hover h3 { color: #fddcb1; }
+/* artists: round portraits made of their covers, names centred */
+.browse-card-round { text-align: center; }
+.browse-card-round .browse-mosaic { border-radius: 9999px; }
 .tl-row {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
