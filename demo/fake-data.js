@@ -206,7 +206,30 @@ function coverCandidates(source) {
   return [];
 }
 
-const api = { historyItems, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates };
+/** An invented listening history for the screenshot of the detailed stats (not used by the demo site, which has its
+ *  own): about two months of evening and weekend sessions, [track id, ended at, outcome, position]. */
+function listenHistory() {
+  let seed = 7;
+  const rand = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const out = [];
+  for (let d = 60; d >= 1; d--) {
+    if (rand() < 0.25) continue;
+    const day = NOW - (NOW % 86400) - d * 86400;
+    const weekend = new Date(day * 1000).getUTCDay() % 6 === 0;
+    let t = day + (weekend ? [10, 15, 21][Math.floor(rand() * 3)] : [8, 20, 21, 22][Math.floor(rand() * 4)]) * 3600;
+    const album = ALBUMS[Math.floor(Math.pow(rand(), 2) * ALBUMS.length)];
+    for (const tr of tracksFor(album)) {
+      const r = rand();
+      const [outcome, pos] = r < 0.82 ? ['finished', tr.duration] : r < 0.95 ? ['skipped', Math.round(tr.duration * 0.2)] : ['stopped', Math.round(tr.duration * 0.6)];
+      out.push([tr.id, t + pos, outcome, pos]);
+      t += pos + 2;
+      if (outcome === 'stopped') break;
+    }
+  }
+  return out;
+}
+
+const api = { historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

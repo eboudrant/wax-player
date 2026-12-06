@@ -426,6 +426,117 @@
       };
     }
 
+    // the listening history in detail, as server/listenstats.py computes it (keep both in step)
+    const AGES = ['Same year', '1 to 4 years', '5 to 19 years', '20 to 49 years', '50 years or more'];
+    function listeningStats(days, tz) {
+      const since = days ? now() - days * 86400 : 0;
+      const rows = allHistory().filter(h => h.started_at >= since && trackById.has(h.track)).sort((x, y) => x.started_at - y.started_at || x.id - y.id);
+      const local = ts => new Date((ts + tz * 60) * 1000);  // read with getUTC*: the listener's clock
+      const iso = d => d.toISOString().slice(0, 10);
+      const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+      const ranked = (m, n = 12) => [...m].filter(e => e[1] > 0).sort((x, y) => y[1] - x[1]).slice(0, n).map(([label, v]) => ({ label, seconds: Math.round(v) }));
+      const perDay = new Map(), heat = Array.from({ length: 7 }, () => Array(24).fill(0));
+      const genres = new Map(), decades = new Map(), formats = new Map(), quality = new Map(), ages = new Map();
+      const tracks = new Set(), albums = new Set(), artists = new Set(), sessions = [];
+      let seconds = 0, plays = 0;
+      for (const r of rows) {
+        const t = trackById.get(r.track), a = albumById.get(t.album_id);
+        const heard = Math.max(0, r.listened || 0);
+        seconds += heard;
+        plays += r.counted ? 1 : 0;
+        const w = local(r.started_at);
+        const d = perDay.get(iso(w)) || [0, 0];
+        d[0] += heard; d[1] += 1;
+        perDay.set(iso(w), d);
+        heat[(w.getUTCDay() + 6) % 7][w.getUTCHours()] += heard;
+        const g = (a.genre || '').split(';')[0].trim();
+        add(genres, g ? g[0].toUpperCase() + g.slice(1) : 'Unknown', heard);
+        add(decades, a.year ? `${Math.floor(a.year / 10) * 10}s` : 'Unknown', heard);
+        const fmt = { flac: 'FLAC', mp3: 'MP3', wav: 'WAV', aif: 'AIFF', aiff: 'AIFF' }[t.codec] || (t.codec || '?').toUpperCase();
+        add(formats, fmt, heard);
+        add(quality, fmt === 'MP3' ? 'Lossy' : !t.sample_rate ? 'Unknown' : t.bits > 16 || t.sample_rate > 48000 ? 'Hi-res' : 'CD quality', heard);
+        if (a.year) {
+          const age = w.getUTCFullYear() - a.year;
+          add(ages, AGES[age <= 0 ? 0 : age < 5 ? 1 : age < 20 ? 2 : age < 50 ? 3 : 4], heard);
+        }
+        tracks.add(t.id); albums.add(a.id); artists.add(a.artist || t.artist);
+        const ended = r.started_at + (r.position || 0);
+        const ss = sessions[sessions.length - 1];
+        if (ss && r.started_at - ss.end <= 1800) {
+          ss.end = Math.max(ss.end, r.ended_at); ss.seconds += heard; ss.listens += 1;
+        } else sessions.push({ start: r.started_at, end: Math.max(ended, r.ended_at), seconds: heard, listens: 1 });
+      }
+      const active = [...perDay.keys()].sort();
+      let longest = 0, run = 0, longestEnd = null, prev = null;
+      for (const day of active) {
+        const dd = Date.parse(day);
+        run = prev !== null && dd - prev === 86400000 ? run + 1 : 1;
+        if (run > longest) { longest = run; longestEnd = day; }
+        prev = dd;
+      }
+      const today = Date.parse(iso(local(now())));
+      const current = prev !== null && today - prev <= 86400000 ? run : 0;
+      let busiest = null;
+      for (const [day, [sec, n]] of perDay) if (!busiest || sec > busiest.seconds) busiest = { day, seconds: Math.round(sec), listens: n };
+      const ls = sessions.reduce((b, x) => (!b || x.end - x.start > b.end - b.start ? x : b), null);
+      const closed = rows.filter(r => r.outcome !== 'playing');
+      const outcomes = { finished: 0, skipped: 0, stopped: 0 };
+      for (const r of closed) outcomes[r.outcome] += 1;
+      const withDur = closed.filter(r => trackById.get(r.track).duration > 0);
+      const skipped = new Map();
+      for (const r of closed) {
+        const t = trackById.get(r.track), a = albumById.get(t.album_id);
+        const e = skipped.get(t.id) || { title: t.title, artist: t.artist, album: a.title, skips: 0, listens: 0, id: t.id, album_id: a.id, art_hash: a.art_hash };
+        e.listens += 1;
+        e.skips += r.outcome === 'skipped' ? 1 : 0;
+        skipped.set(t.id, e);
+      }
+      // albums played start to finish: every track finished, one after the other
+      const full = new Map();
+      let runAlbum = null, runTracks = new Set(), runOk = true;
+      const closeRun = () => {
+        const need = runAlbum ? tracksOf.get(runAlbum).length : 0;
+        if (runAlbum && runOk && need >= 3 && runTracks.size >= need) full.set(runAlbum, (full.get(runAlbum) || 0) + 1);
+      };
+      for (const r of closed) {
+        const t = trackById.get(r.track);
+        if (t.album_id !== runAlbum || runTracks.has(t.id)) {
+          closeRun();
+          runAlbum = t.album_id; runTracks = new Set(); runOk = true;
+        }
+        runTracks.add(t.id);
+        runOk = runOk && r.outcome === 'finished';
+      }
+      closeRun();
+      return {
+        days: days || null, tz,
+        totals: { seconds: Math.round(seconds), listens: rows.length, plays, tracks: tracks.size, albums: albums.size, artists: artists.size,
+          first: rows.length ? rows[0].started_at : null, days_active: perDay.size },
+        per_day: active.map(day => ({ day, seconds: Math.round(perDay.get(day)[0]), listens: perDay.get(day)[1] })),
+        busiest_day: busiest,
+        streak: { current, longest, longest_end: longestEnd },
+        longest_session: ls && { start: Math.round(ls.start), end: Math.round(ls.end), seconds: Math.round(ls.seconds), listens: ls.listens },
+        sessions: sessions.length,
+        heatmap: heat.map(row => row.map(Math.round)),
+        genres: ranked(genres),
+        decades: ranked(decades, 99).sort((x, y) => (x.label === 'Unknown') - (y.label === 'Unknown') || x.label.localeCompare(y.label)),
+        formats: ranked(formats, 99),
+        quality: ranked(quality, 99),
+        ages: AGES.filter(k => ages.get(k)).map(label => ({ label, seconds: Math.round(ages.get(label)) })),
+        library: { albums: albums.size, albums_total: ALBUMS.length, tracks: tracks.size, tracks_total: TRACKS.length },
+        outcomes,
+        skip_rate: closed.length ? outcomes.skipped / closed.length : null,
+        completion: withDur.length ? withDur.reduce((n, r) => n + Math.min(1, (r.listened || 0) / trackById.get(r.track).duration), 0) / withDur.length : null,
+        most_skipped: [...skipped.values()].filter(e => e.skips >= 2)
+          .sort((x, y) => y.skips - x.skips || y.skips / y.listens - x.skips / x.listens || x.title.localeCompare(y.title)).slice(0, 10),
+        full_albums: [...full.values()].reduce((n, v) => n + v, 0),
+        top_full_albums: [...full].sort((x, y) => y[1] - x[1]).slice(0, 10).map(([id, times]) => {
+          const a = albumById.get(id);
+          return { album: a.title, artist: a.artist, id, art_hash: a.art_hash, times };
+        }),
+      };
+    }
+
     function status() {
       tick();
       return {
@@ -475,6 +586,10 @@
           }));
         }
         if (path === '/api/stats') return ok(stats(Number(params.get('days')) || 0));
+        if (path === '/api/stats/listening') {
+          const tz = Number(params.get('tz')) || 0;
+          return ok(listeningStats(Number(params.get('days')) || 0, Math.abs(tz) <= 840 ? tz : 0));
+        }
         if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
         if (path === '/api/libraries') return ok(D.LIBRARIES);
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });

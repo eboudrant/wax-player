@@ -1,0 +1,90 @@
+"""Listening statistics from the history: days, streaks, sessions, the weekday by hour grid in the listener's time
+zone, what was heard (genre, decade, format, age of the music), skips and albums played start to finish."""
+
+import datetime
+import unittest
+
+from server import listenstats
+
+UTC = datetime.UTC
+
+
+def ts(y, m, d, h=12, mi=0):
+    return datetime.datetime(y, m, d, h, mi, tzinfo=UTC).timestamp()
+
+
+def row(n, start, outcome="finished", heard=200, album="K1", track=None, year=1999, genre="Jazz", codec="flac", rate=44100, bits=16):
+    return {
+        "id": n, "track_path": track or f"{album}/{n:02}.flac", "album_key": album, "title": f"Song {n}", "artist": "Artist", "album": album,
+        "duration": 200, "started_at": start, "ended_at": start + heard, "listened": heard, "outcome": outcome,
+        "counted": int(heard >= 100), "genre": genre, "year": year, "codec": codec, "sample_rate": rate, "bits": bits,
+        "track_id": n, "album_id": 1, "art_hash": "h", "album_artist": "Artist",
+    }  # fmt: skip
+
+
+LIB = {"albums": 10, "tracks": 100, "album_tracks": {"K1": 3, "K2": 3}}
+
+
+class ListenStatsTest(unittest.TestCase):
+    def test_days_streaks_and_sessions(self):
+        rows = [
+            row(1, ts(2026, 12, 1, 20)),
+            row(2, ts(2026, 12, 1, 20, 4)),  # same session: starts right after
+            row(3, ts(2026, 12, 2, 9)),
+            row(4, ts(2026, 12, 3, 9)),
+            row(5, ts(2026, 12, 5, 9)),  # gap on the 4th: the streak starts again
+        ]
+        s = listenstats.compute(rows, LIB, now=ts(2026, 12, 6, 8))
+        self.assertEqual([d["day"] for d in s["per_day"]], ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-05"])
+        self.assertEqual(s["busiest_day"]["day"], "2026-12-01")
+        self.assertEqual(s["streak"], {"current": 1, "longest": 3, "longest_end": "2026-12-03"})
+        self.assertEqual(s["sessions"], 4)
+        self.assertEqual(s["longest_session"]["listens"], 2)
+        self.assertEqual(s["totals"]["seconds"], 1000)
+        later = listenstats.compute(rows, LIB, now=ts(2026, 12, 8, 8))
+        self.assertEqual(later["streak"]["current"], 0, "no listening yesterday or today")
+
+    def test_time_zone_moves_days_and_hours(self):
+        rows = [row(1, ts(2026, 12, 2, 3))]  # Wednesday 03:00 UTC = Tuesday 19:00 in California
+        s = listenstats.compute(rows, LIB, now=ts(2026, 12, 2, 4), tz_minutes=-480)
+        self.assertEqual(s["per_day"][0]["day"], "2026-12-01")
+        self.assertEqual(s["heatmap"][1][19], 200, "Tuesday, 7 pm")
+
+    def test_what_was_heard(self):
+        rows = [
+            row(1, ts(2026, 1, 1), year=2026, genre="Jazz; Bop"),
+            row(2, ts(2026, 1, 2), year=1975, genre="", codec="mp3", rate=44100, bits=0, track="K1/02.mp3"),
+            row(3, ts(2026, 1, 3), year=0, heard=50, outcome="skipped", rate=96000, bits=24),
+        ]
+        s = listenstats.compute(rows, LIB, now=ts(2026, 1, 4))
+        self.assertEqual({g["label"]: g["seconds"] for g in s["genres"]}, {"Jazz": 250, "Unknown": 200})
+        self.assertEqual([d["label"] for d in s["decades"]], ["1970s", "2020s", "Unknown"])
+        self.assertEqual({q["label"] for q in s["quality"]}, {"CD quality", "Lossy", "Hi-res"})
+        self.assertEqual({f["label"] for f in s["formats"]}, {"FLAC", "MP3"})
+        self.assertEqual([a["label"] for a in s["ages"]], ["Same year", "50 years or more"])
+
+    def test_skips_and_full_albums(self):
+        t = ts(2026, 3, 1)
+        rows = [
+            row(1, t, track="K1/01"), row(2, t + 300, track="K1/02"), row(3, t + 600, track="K1/03"),  # K1 start to finish
+            row(4, t + 900, album="K2", track="K2/01"), row(5, t + 1200, album="K2", track="K2/02", outcome="skipped", heard=20),
+            row(6, t + 1300, album="K2", track="K2/03"),  # K2 had a skip: not played start to finish
+            row(7, t + 1600, album="K2", track="K2/02", outcome="skipped", heard=10),
+        ]  # fmt: skip
+        s = listenstats.compute(rows, LIB, now=t + 2000)
+        self.assertEqual(s["full_albums"], 1)
+        self.assertEqual(s["top_full_albums"][0]["album"], "K1")
+        self.assertAlmostEqual(s["skip_rate"], 2 / 7)
+        self.assertEqual(s["most_skipped"][0]["title"], "Song 5")
+        self.assertEqual((s["most_skipped"][0]["skips"], s["most_skipped"][0]["listens"]), (2, 2))
+        self.assertAlmostEqual(s["completion"], (5 * 1 + 0.1 + 0.05) / 7)
+
+    def test_empty(self):
+        s = listenstats.compute([], LIB, now=ts(2026, 1, 1))
+        self.assertEqual(s["totals"]["listens"], 0)
+        self.assertIsNone(s["busiest_day"])
+        self.assertIsNone(s["skip_rate"])
+
+
+if __name__ == "__main__":
+    unittest.main()

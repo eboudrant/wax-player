@@ -67,7 +67,8 @@ Phase 1 leftovers: search (FTS5), artist view, Home view. Code map: `server/rend
 `server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; resume points, Back into
 history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids),
 `server/metadata.py` (album editorial: MusicBrainz + Wikidata + Wikipedia, background pass after scans, 1 req/s to MB),
-`static/js/player.js` (picker, bar, queue), `search.js`, `stats.js`.
+`server/listenstats.py` (detailed listening stats from `u.listens`, mirrored in `demo/fake-api.js` listeningStats),
+`static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across
 restarts; Screenshot Tests with fake data only (no real library content in the public repo).
 Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `demo-data.js`: real albums from

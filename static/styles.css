@@ -746,3 +746,32 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 .sync-bar { height: 3px; border-radius: 2px; background: rgba(78, 69, 60, 0.5); overflow: hidden; }
 .sync-bar > div { height: 100%; background: var(--accent); transition: width 0.4s ease; }
 .sync-step:not(.running) .sync-bar > div { background: var(--green); opacity: 0.6; }
+
+/* ── listening charts (stats.js) ─────────────────────────── */
+.tl-chart { position: relative; height: 220px; margin-left: 44px; border-bottom: 1px solid #353534; }
+.tl-grid { position: absolute; left: 0; right: 0; border-top: 1px solid rgba(53, 53, 52, 0.7); }
+.tl-grid > span { position: absolute; right: calc(100% + 8px); top: -0.6em; font-size: 10px; color: #9a8f83; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-cols { position: absolute; inset: 0; display: flex; align-items: flex-end; }
+.tl-col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: default; }
+.tl-col > span { display: block; width: 100%; max-width: 24px; background: #fddcb1; border-radius: 4px 4px 0 0; }
+.tl-col:hover > span { background: #fff1dc; }
+.tl-x { position: relative; height: 1.5rem; margin: 6px 0 0 44px; font-size: 10px; color: #9a8f83; }
+.tl-x > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.hm { display: grid; grid-template-columns: 2.25rem repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.hm-day { font-size: 10px; color: #9a8f83; }
+.hm-cell { display: block; aspect-ratio: 1; max-height: 28px; border-radius: 3px; background: #1c1b1b; }
+.hm-hours { grid-column: 1 / -1; display: grid; grid-template-columns: 2.25rem repeat(24, minmax(0, 1fr)); font-size: 10px; color: #9a8f83; margin-top: 4px; }
+.hm-hours > span { white-space: nowrap; }
+.hm-1 { background: color-mix(in srgb, #fddcb1 18%, #201f1f); }
+.hm-2 { background: color-mix(in srgb, #fddcb1 36%, #201f1f); }
+.hm-3 { background: color-mix(in srgb, #fddcb1 56%, #201f1f); }
+.hm-4 { background: color-mix(in srgb, #fddcb1 78%, #201f1f); }
+.hm-5 { background: #fddcb1; }
+.hm-key { width: 12px; height: 12px; }
+.outcome-bar { display: flex; gap: 2px; height: 8px; }
+.outcome-bar > span { border-radius: 4px; min-width: 4px; }
+.oc-finished { background: #d28e05; }
+.oc-skipped { background: #338ced; }
+.oc-stopped { background: #e24d8b; }
+.oc-key { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.chart-tip { position: fixed; z-index: 80; pointer-events: none; background: #2a2a2a; border: 1px solid #4e453c; border-radius: 6px; padding: 6px 10px; font-size: 12px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); }

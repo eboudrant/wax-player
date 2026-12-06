@@ -61,17 +61,32 @@
       }));
     });
 
-    // listening history: favourite albums come back, most plays in the last months
+    // listening history: sessions at the listener's usual hours (evenings, weekend mornings and afternoons), often a
+    // whole album from the start, sometimes a shuffle of favourites with skips; more of them in the last months
     const favourites = ALBUMS.filter(() => rand() < 0.12);
     const HISTORY = [];
-    for (let i = 0; i < 2600; i++) {
+    const nowMs = Date.now();
+    const HOURS = { weekday: [7, 8, 12, 18, 19, 20, 20, 21, 21, 21, 22, 22, 23], weekend: [9, 10, 10, 11, 14, 15, 16, 17, 20, 21, 21, 22] };
+    for (let n = 0; HISTORY.length < 2600; n++) {
+      const daysAgo = n < 8 ? n + 1 : 1 + Math.floor(Math.pow(rand(), 1.7) * 730);  // the last week every day: a streak
+      const day = new Date(nowMs);
+      day.setHours(0, 0, 0, 0);
+      day.setDate(day.getDate() - daysAgo);
+      const weekend = day.getDay() === 0 || day.getDay() === 6;
+      let t = day.getTime() / 1000 + pick(weekend ? HOURS.weekend : HOURS.weekday) * 3600 + Math.floor(rand() * 3000);
+      const albumRun = rand() < 0.6;
       const a = rand() < 0.6 ? pick(favourites) : pick(ALBUMS);
-      const t = pick(TRACKS.get(a.id));
-      const age = Math.floor(Math.pow(rand(), 1.8) * 730 * DAY) + 600;
-      const r = rand();  // most listens go to the end; some are skipped early, some stopped part way
-      if (r < 0.8) HISTORY.push([t.id, NOW - age, 'finished']);
-      else if (r < 0.93) HISTORY.push([t.id, NOW - age, 'skipped', Math.round(t.duration * (0.05 + rand() * 0.4))]);
-      else HISTORY.push([t.id, NOW - age, 'stopped', Math.round(t.duration * (0.2 + rand() * 0.6))]);
+      const tracks = albumRun ? TRACKS.get(a.id).slice(0, rand() < 0.7 ? undefined : 2 + Math.floor(rand() * 4))
+        : Array.from({ length: 5 + Math.floor(rand() * 8) }, () => pick(TRACKS.get((rand() < 0.7 ? pick(favourites) : pick(ALBUMS)).id)));
+      for (const tr of tracks) {
+        const r = rand();
+        const [outcome, pos] = r < (albumRun ? 0.95 : 0.72) ? ['finished', tr.duration]
+          : r < (albumRun ? 0.98 : 0.92) ? ['skipped', Math.round(tr.duration * (0.03 + rand() * 0.4))]
+            : ['stopped', Math.round(tr.duration * (0.2 + rand() * 0.6))];
+        HISTORY.push(outcome === 'finished' ? [tr.id, Math.round(t + pos), outcome] : [tr.id, Math.round(t + pos), outcome, pos]);
+        t += pos + 2;
+        if (outcome === 'stopped') break;
+      }
     }
     HISTORY.sort((x, y) => x[1] - y[1]);
     for (const [id, , outcome, pos] of HISTORY) {
