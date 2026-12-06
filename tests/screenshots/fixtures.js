@@ -185,7 +185,8 @@ function coverCandidates(source) {
   return [];
 }
 
-/** Mock every API wax-player calls. opts.player / opts.albums / opts.status override the defaults. */
+/** Mock every API wax-player calls. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
+ *  first-run wizard with that state. */
 async function mockApi(page, opts = {}) {
   await page.clock.setFixedTime(new Date(NOW * 1000));
   const albums = opts.albums || ALBUMS;
@@ -217,6 +218,10 @@ async function mockApi(page, opts = {}) {
     if (ch) return json(route, { ...albumDetail(Number(ch[1])), art_hash: 'fake000000000011', cover_source: 'musicbrainz' });
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/libraries') return json(route, LIBRARIES);
+    if (p === '/api/setup') {
+      return json(route, opts.setup ? { needed: true, folders: [], metadata_online: true, metadata_online_locked: false, version: 'dev', ...opts.setup } : { needed: false });
+    }
+    if (p === '/api/fs') return json(route, { path: '/music', parent: '/', folders: ['Fake Music', 'Live Sets', 'Vinyl Rips'] });
     if (p === '/api/tracks') {
       const key = { title: 'title', artist: 'artist', album: 'album', duration: 'duration', plays: 'plays' }[url.searchParams.get('sort')] || 'artist';
       const desc = url.searchParams.get('desc') === '1';

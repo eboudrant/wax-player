@@ -54,8 +54,8 @@ SCAN_INTERVAL_MIN = int(os.environ.get("SCAN_INTERVAL_MIN", 60))
 METADATA_ONLINE = os.environ.get("METADATA_ONLINE", "1").lower() not in ("0", "false", "no", "off")
 METADATA_LANG = os.environ.get("METADATA_LANG", "en")  # Wikipedia language, English as the fallback
 
-# Renderers: only devices whose manufacturer/model/name contains this are listed ("" = every MediaRenderer)
-RENDERER_FILTER = os.environ.get("RENDERER_FILTER", "cambridge")
+# Renderers: only devices whose manufacturer/model/name contains this are listed ("" = every MediaRenderer, the default)
+RENDERER_FILTER = os.environ.get("RENDERER_FILTER", "")
 # Extra renderer IPs to probe (comma separated), for networks where discovery is blocked
 RENDERER_HOSTS = os.environ.get("RENDERER_HOSTS", "")
 # Host the renderer uses to fetch media and art (default: this machine's LAN IP towards the renderer)

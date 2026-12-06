@@ -4,7 +4,7 @@ Finds MediaRenderers on the LAN three ways, because devices differ:
   1. SSDP M-SEARCH (most renderers, e.g. a Cambridge CXN100)
   2. SSDP NOTIFY listener (the Evo 150 SE does not answer M-SEARCH but announces itself)
   3. StreamMagic probe: GET http://<ip>/smoip/system/info on the local /24, for Cambridge devices that stay quiet
-Only devices matching RENDERER_FILTER are listed (default "cambridge"; empty = every MediaRenderer).
+Only devices matching RENDERER_FILTER are listed (default empty: every MediaRenderer; e.g. "cambridge").
 The selected renderer is remembered in data/settings.json.
 """
 

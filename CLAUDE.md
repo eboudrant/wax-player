@@ -63,6 +63,7 @@ A good gapless test album: `/Volumes/music/Cd collection/Ken Ishii - Mix-Up, Vol
 Phase 2 player engine works (renderer picker, play from the web UI, gapless); see PLAN for what is left.
 Phase 1 leftovers: search (FTS5), artist view, Home view. Code map: `server/renderers.py` (discovery),
 `server/player.py` (queue, gapless, polling, play counting), `server/upnp/` (SSDP, SOAP, DIDL),
+`server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),
 `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids),
 `server/metadata.py` (album editorial: MusicBrainz + Wikidata + Wikipedia, background pass after scans, 1 req/s to MB),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js`.

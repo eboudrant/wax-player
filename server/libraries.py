@@ -137,11 +137,23 @@ def _name_for(path: Path, taken: set[str]) -> str:
     return name
 
 
+def _only_missing_default(libs: list[Root]) -> bool:
+    """No folder chosen yet, MUSIC_DIR does not exist, and the library has none of its tracks (a NAS share that is
+    only unmounted keeps its tracks: then it stays the primary folder)."""
+    from server import database
+
+    if renderers.load_settings().get("music_dirs") or len(libs) != 1 or libs[0].path.is_dir():
+        return False
+    return database.query("SELECT COUNT(*) AS n FROM tracks WHERE path NOT LIKE '@%'")[0]["n"] == 0
+
+
 def add(path_text: str) -> Root:
     path = Path(os.path.expanduser(path_text.strip())).resolve()
     if not path_text.strip() or not path.is_dir():
         raise FolderError(f"not a folder: {path_text}")
     libs = roots()
+    if _only_missing_default(libs):
+        libs = []  # first folder of a new install: it becomes the primary folder in place of a MUSIC_DIR that is not there
     for r in libs:
         existing = r.path.resolve()
         if path == existing:

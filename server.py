@@ -1,27 +1,89 @@
 #!/usr/bin/env python3
 """
 wax-player: self-hosted music library and UPnP player
-Entry point. Run with: python3 server.py
+Entry point. Run with: python3 server.py [--music DIR] [--data DIR] [--port N] [--offline]
+Options are a shortcut for the environment variables of the same settings (see README); they win over data/.env.
+On first launch, the web UI opens a setup wizard (music folder, device, online album info).
 """
 
-import http.server
+import argparse
+import os
+import shutil
+import socket
+import sys
 
-from server import config, database, metadata, player, renderers, scanner
-from server.handler import Handler
+
+def parse_args(argv=None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="wax-player", description="Self-hosted music library and UPnP/DLNA player.")
+    p.add_argument("--music", metavar="DIR", help="music folder to scan (MUSIC_DIR); more folders can be added in Settings")
+    p.add_argument("--data", metavar="DIR", help="where the library, your tags, likes and plays are kept (DATA_DIR, default ./data)")
+    p.add_argument("--port", metavar="N", type=int, help="web UI and media port (HTTP_PORT, default 8780)")
+    p.add_argument("--offline", action="store_true", help="never look up album info and covers online (METADATA_ONLINE=0)")
+    p.add_argument("--version", action="store_true", help="print the version and exit")
+    return p.parse_args(argv)
 
 
-def main():
+def apply_args(args: argparse.Namespace) -> None:
+    """Options become environment variables before the server package reads its configuration."""
+    if args.music:
+        os.environ["MUSIC_DIR"] = os.path.abspath(os.path.expanduser(args.music))
+    if args.data:
+        os.environ["DATA_DIR"] = os.path.abspath(os.path.expanduser(args.data))
+    if args.port:
+        os.environ["HTTP_PORT"] = str(args.port)
+    if args.offline:
+        os.environ["METADATA_ONLINE"] = "0"
+
+
+def lan_ip() -> str:
+    """This machine's LAN address (no packet is sent: connect() on UDP only picks the route)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))  # TEST-NET-1, never reached
+            return s.getsockname()[0]
+        except OSError:
+            return ""
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    apply_args(args)
+
+    import http.server
+
+    from server import config, database, libraries, metadata, player, renderers, scanner, setup
+    from server.handler import Handler
+
+    if args.version:
+        print(f"wax-player {config.VERSION}")
+        return
+    missing = [name for name, path in (("ffprobe", config.FFPROBE), ("ffmpeg", config.FFMPEG)) if not shutil.which(path)]
+    if missing:
+        print(f"\n  wax-player needs {' and '.join(missing)} (part of FFmpeg) to read your music files.")
+        print("    macOS:          brew install ffmpeg")
+        print("    Debian, Ubuntu: sudo apt install ffmpeg")
+        print("    Windows:        winget install ffmpeg\n")
+        sys.exit(1)
+
     database.connect()
+    setup.apply_saved()
     metadata.start_background()
     scanner.start_background()
     renderers.start()
     player.get()
-    httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
+    try:
+        httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
+    except OSError as e:
+        print(f"\n  cannot listen on port {config.HTTP_PORT}: {e.strerror}. Try another one with --port.\n")
+        sys.exit(1)
     httpd.daemon_threads = True
+    ip = lan_ip()
     print(f"\n  wax-player {config.VERSION} is running")
-    print(f"    library: {config.MUSIC_DIR}")
+    folders = ", ".join(r.display for r in libraries.roots())
+    print(f"    library: {folders if not setup.needed() else 'not set up yet, open the web UI'}")
     print(f"    data:    {config.DATA_DIR}")
-    print(f"    web UI:  http://localhost:{config.HTTP_PORT}\n")
+    print(f"    web UI:  http://localhost:{config.HTTP_PORT}" + (f"  (on your network: http://{ip}:{config.HTTP_PORT})" if ip else ""))
+    print()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

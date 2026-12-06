@@ -262,6 +262,23 @@
   </div>
 </div>
 
+<!-- ── FIRST-RUN SETUP WIZARD (setup.js): shown over everything while the library is empty and setup was never finished -->
+<div id="setup-wizard" class="hidden fixed inset-0 z-[70] bg-bg overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+  <div class="min-h-full flex flex-col max-w-2xl mx-auto px-6 py-10 md:py-16">
+    <div class="flex items-center gap-3 mb-10">
+      <img src="/static/logo.svg" alt="" class="h-10 w-10 rounded-full">
+      <span class="font-headline italic font-bold text-on-surface tracking-tighter text-2xl">wax-player</span>
+      <span id="setup-dots" class="ml-auto flex gap-1.5" aria-hidden="true"></span>
+    </div>
+    <div id="setup-step" class="flex-1"></div>
+    <div class="flex items-center gap-3 pt-8">
+      <button id="setup-back" class="btn-ghost-new" onclick="setupBack()"><i class="bi bi-arrow-left"></i> Back</button>
+      <span id="setup-hint" class="flex-1 text-xs text-outline text-right"></span>
+      <button id="setup-next" class="btn-primary-new" onclick="setupNext()">Next <i class="bi bi-arrow-right"></i></button>
+    </div>
+  </div>
+</div>
+
 <!-- ── NOW PLAYING BAR ─────────────────────────────────────── -->
 <div id="now-playing" class="hidden fixed left-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-t border-outline-v/20">
   <!-- one row from lg up (cover, title, waveform, controls, volume), the full width of the window: the waveform takes
@@ -331,6 +348,7 @@
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>
 <script src="/static/js/settings.js"></script>
+<script src="/static/js/setup.js"></script>
 <script src="/static/js/router.js"></script>
 <script src="/static/js/init.js"></script>
 </body>

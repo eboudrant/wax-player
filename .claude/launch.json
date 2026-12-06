@@ -4,7 +4,10 @@
     {
       "name": "wax-player",
       "runtimeExecutable": "/bin/zsh",
-      "runtimeArgs": ["-c", "PATH=/opt/homebrew/bin:$PATH MUSIC_DIR=/Volumes/music exec python3 server.py"],
+      "runtimeArgs": [
+        "-c",
+        "PATH=/opt/homebrew/bin:$PATH MUSIC_DIR=/Volumes/music RENDERER_FILTER=cambridge exec python3 server.py"
+      ],
       "port": 8780
     }
   ]
