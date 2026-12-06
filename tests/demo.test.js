@@ -101,3 +101,39 @@ test('demo collection: real albums become the fake API data, the same for every 
   assert.equal(q.items[0].album_id, a.START_ALBUMS[0], 'the queue starts with the most played album');
   assert.equal(a.LIBRARY_STATS.totals.tracks, 240);
 });
+
+test('history: listens with their outcome, Back into the history, resume, size limit', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  clock.advance(30);
+  post('/api/player/next');  // skipped at 0:30
+  clock.advance(100);
+  post('/api/player/stop');  // stopped at 1:40
+  const h = get('/api/history', 'limit=5').items;
+  assert.deepEqual(h.slice(0, 2).map(x => [x.outcome, x.position]), [['stopped', 100], ['skipped', 30]]);
+  assert.equal(h[0].track_id, 202);
+  // resume continues where it stopped
+  post('/api/player/resume');
+  assert.equal(get('/api/player').position, 100);
+  // a new queue, then Back walks into the history
+  post('/api/player/play', { track_ids: [501], index: 0 });
+  const back1 = post('/api/player/previous').body;
+  assert.equal(back1.track.id, 202, 'the last listen before this one');
+  const back2 = post('/api/player/previous').body;
+  assert.notEqual(back2.track.id, 202, 'one further back');
+  assert.equal(post('/api/player/next').body.track.id, 202, 'Forward comes back');
+  // play from the history, resuming
+  const stopped = get('/api/history', 'limit=50').items.find(x => x.outcome === 'stopped' && x.position === 100);
+  const s = post(`/api/history/${stopped.id}/play`, { resume: true }).body;
+  assert.equal(s.track.id, 202);
+  assert.equal(s.position, 100);
+  // album page: time listened per track and album
+  const album = get('/api/albums/2');
+  assert.ok(album.listened > 0 && album.tracks.some(t => t.listened > 0));
+  // size limit
+  const before = get('/api/history/usage').listens;
+  const u = post('/api/history/limit', { mb: 10 }).body;
+  assert.equal(u.limit_mb, 10);
+  assert.ok(u.listens <= before);
+  assert.equal(post('/api/history/limit', { mb: 7 }).status, 400);
+});

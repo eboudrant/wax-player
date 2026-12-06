@@ -68,12 +68,16 @@
       const a = rand() < 0.6 ? pick(favourites) : pick(ALBUMS);
       const t = pick(TRACKS.get(a.id));
       const age = Math.floor(Math.pow(rand(), 1.8) * 730 * DAY) + 600;
-      HISTORY.push([t.id, NOW - age]);
+      const r = rand();  // most listens go to the end; some are skipped early, some stopped part way
+      if (r < 0.8) HISTORY.push([t.id, NOW - age, 'finished']);
+      else if (r < 0.93) HISTORY.push([t.id, NOW - age, 'skipped', Math.round(t.duration * (0.05 + rand() * 0.4))]);
+      else HISTORY.push([t.id, NOW - age, 'stopped', Math.round(t.duration * (0.2 + rand() * 0.6))]);
     }
     HISTORY.sort((x, y) => x[1] - y[1]);
-    for (const [id] of HISTORY) {
+    for (const [id, , outcome, pos] of HISTORY) {
       const t = TRACKS.get(Math.floor(id / 1000)).find(x => x.id === id);
-      t.plays += 1;
+      const heard = outcome === 'finished' ? t.duration : pos;
+      if (t.duration >= 30 && heard >= Math.min(t.duration / 2, 240)) t.plays += 1;  // a play, as the server counts it
     }
     for (const a of ALBUMS) a.plays = TRACKS.get(a.id).reduce((s, t) => s + t.plays, 0);
     // start with the most played album in the queue

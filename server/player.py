@@ -20,7 +20,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from server import config, database, libraries, renderers, streammagic, userdata, waveform
+from server import config, database, history, libraries, renderers, streammagic, userdata, waveform
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -29,6 +29,7 @@ MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif"
 POLL_SECONDS = 1.0
 ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
 END_MARGIN = 5.0  # seconds before the end of a track where a STOPPED renderer is taken as "finished the track"
+PAUSE_ENDS_LISTEN = 30 * 60  # a pause longer than this closes the listen in the history (stopped)
 _entry_ids = itertools.count(1)
 
 
@@ -74,6 +75,14 @@ class Player:
         self.listen_entry: int | None = None
         self.listened = 0.0
         self.counted = False
+        # listening history (server/history.py): the open row of the current listen
+        self.listen_id: int | None = None
+        self.listen_pos = 0.0  # position of that listen at the last poll that saw it playing
+        self.listen_dur = 0.0
+        self.listen_heard = 0.0  # seconds heard since the row was opened
+        self._listen_saved = 0.0
+        self._paused_since: float | None = None
+        self.history_cursor: int | None = None  # Back past the start of the queue: the history row played last
         self._last_poll = time.time()
         self._wake = threading.Event()
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
@@ -208,6 +217,7 @@ class Player:
         with self.lock:
             self.queue = _entries(track_ids)
             self.version += 1
+            self.history_cursor = None
             return self._play_at(max(0, min(start, len(self.queue) - 1)))
 
     def play_album(self, album_id: int, start: int = 0, track_id: int | None = None) -> dict:
@@ -225,7 +235,10 @@ class Player:
         url, meta = self._item(pos)
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
+        # the renderer took the new track: the previous listen ends (skipped, or finished when it was at the end)
+        self._close_listen("skipped")
         self.index, self.position, self.duration, self.next_queued = pos, 0.0, 0.0, None
+        self.transport = "TRANSITIONING"  # until a poll sees the new track: a resume seek must not hit the previous one
         self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
         self._started += 1
@@ -347,7 +360,12 @@ class Player:
             return done
         with self.lock:
             if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") and self.queue:
-                return self._play_at(min(max(self.index, 0), len(self.queue) - 1))
+                pos = min(max(self.index, 0), len(self.queue) - 1)
+                state = self._play_at(pos)
+                at = history.resume_point(self.queue[pos].track)  # where this track last stopped, if part way
+                if at:
+                    self._seek_once_playing(at)
+                return state
         self._dev().call(AVT, "Play", InstanceID=0, Speed="1")
         self.user_stopped = False
         return self._refresh()
@@ -370,9 +388,55 @@ class Player:
         if (done := self._device_control("previous")) is not None:
             return done
         with self.lock:
-            if self.position > 3 or self.index <= 0:
+            if self.external:
+                return self.state()  # another source plays and the device cannot be driven: leave it alone
+            if self.position > 3 and 0 <= self.index < len(self.queue):
                 return self.seek(0)
-            return self._play_at(self.index - 1)
+            if self.index > 0:
+                return self._play_at(self.index - 1)
+            # the start of the queue: go on into the history, one listen further back on each press
+            current = self.queue[self.index].track if 0 <= self.index < len(self.queue) else None
+            before = self.history_cursor or self.listen_id
+            r = history.previous_playable(before, skip_track=current)
+            if not r:
+                return self.seek(0) if current else self.state()
+            self.queue.insert(0, Entry(next(_entry_ids), r["track_id"]))
+            self.index += 1 if self.index >= 0 else 0
+            self.version += 1
+            self.history_cursor = r["id"]
+            return self._play_at(0)
+
+    def play_history(self, listen_id: int, resume: bool = False) -> dict:
+        """Play a track from the history now, then go on with the queue; `resume` continues where it stopped."""
+        r = history.get(listen_id)
+        if not r or not r["track_id"]:
+            raise UpnpError("this track is no longer in the library")
+        with self.lock:
+            at = self.index + 1 if 0 <= self.index < len(self.queue) else 0
+            self.queue.insert(at, Entry(next(_entry_ids), r["track_id"]))
+            self.version += 1
+            state = self._play_at(at)
+            if resume and r["outcome"] == "stopped" and 10 <= r["position"] < (r["duration"] or 0) - 10:
+                self._seek_once_playing(r["position"])
+            return state
+
+    def _seek_once_playing(self, position: float):
+        """Seek as soon as the renderer plays the track just started (a Seek right after Play is refused by some)."""
+        started = self._started
+
+        def run():
+            for _ in range(40):
+                time.sleep(0.25)
+                if self._started != started:
+                    return  # another track started meanwhile
+                if self.transport == "PLAYING":
+                    try:
+                        self.seek(position)
+                    except UpnpError:
+                        pass
+                    return
+
+        threading.Thread(target=run, name="resume-seek", daemon=True).start()
 
     def seek(self, position: float) -> dict:
         self._dev().call(AVT, "Seek", InstanceID=0, Unit="REL_TIME", Target=hms(position))
@@ -462,21 +526,59 @@ class Player:
             self.was_playing = playing
 
     def _count_listening(self, playing: bool):
-        """Add the time since the last poll to the current entry; record one play past half the track or 4 min."""
+        """Follow the current listen: seconds heard (one play past half the track or 4 min, as before) and its row in
+        the history (opened when it starts playing, saved every 30 s, closed when it ends, is skipped or stops)."""
         now = time.time()
         elapsed = min(now - self._last_poll, 3.0)  # a stalled poll must not count as listening
         self._last_poll = now
         entry = self.queue[self.index] if 0 <= self.index < len(self.queue) and not self.external else None
         if (entry.entry if entry else None) != self.listen_entry:
+            self._close_listen("stopped")  # the renderer moved on by itself (finished), or another source took over
             self.listen_entry, self.listened, self.counted = (entry.entry if entry else None), 0.0, False
-        if not entry or not playing:
+        if not entry:
             return
+        if not playing:
+            if self.listen_id is not None:
+                if self._paused_since is None:  # just paused: save where, so a restart resumes from here
+                    self._paused_since = now
+                    history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted)
+                if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") or now - self._paused_since > PAUSE_ENDS_LISTEN:
+                    self._close_listen("stopped")
+            return
+        self._paused_since = None
         self.listened += elapsed
-        if not self.counted:
+        t = None
+        if self.listen_id is None and self.listen_entry != getattr(self, "_listen_missing", None):
             t = database.get_track(entry.track)
+            self.listen_id = history.open_listen(entry.track, self.position, self.device.name if self.device else "")
+            if self.listen_id is None:
+                self._listen_missing = self.listen_entry  # no longer in the library: do not look it up every second
+            self.listen_dur = self.duration or (t["duration"] if t else 0)
+            self.listen_heard, self._listen_saved = 0.0, now
+        self.listen_heard += elapsed
+        self.listen_pos = self.position
+        if self.duration:
+            self.listen_dur = self.duration
+        if not self.counted:
+            t = t or database.get_track(entry.track)
             if t and userdata.counts_as_play(self.listened, t["duration"]):
                 self.counted = True
                 userdata.record_play(entry.track, self.device.name if self.device else "")
+                self._listen_saved = 0.0  # save the row now, with counted set
+        if self.listen_id is not None and now - self._listen_saved >= history.SAVE_EVERY:
+            history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted)
+            self._listen_saved = now
+
+    def _close_listen(self, outcome: str):
+        """Close the open history row: finished when it was at the end of the track, else `outcome`."""
+        if self.listen_id is None:
+            return
+        if self.listen_dur and self.listen_pos >= self.listen_dur - END_MARGIN:
+            outcome = "finished"
+        try:
+            history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted, outcome)
+        finally:
+            self.listen_id, self._paused_since = None, None
 
     def _is_our_host(self, uri: str) -> bool:
         try:
@@ -511,6 +613,11 @@ class Player:
                 self.error = f"player error: {e}"
 
     # ── state for the UI ──────────────────────────────────
+
+    def _has_history(self) -> bool:
+        if not getattr(self, "_history_seen", False):
+            self._history_seen = _history_exists()  # once true, stays true (rows are only removed by the size limit)
+        return self._history_seen
 
     def state(self) -> dict:
         with self.lock:
@@ -552,7 +659,8 @@ class Player:
                 "queue_length": len(self.queue),
                 "queue_version": self.version,
                 "has_next": bool(now) or (not self.external and self.index + 1 < len(self.queue)),
-                "has_previous": bool(now) or (not self.external and self.index > 0),
+                # Back also goes past the start of the queue, into the history
+                "has_previous": bool(now) or (not self.external and (self.index > 0 or self._has_history())),
                 "volume": self.volume,
                 # no volume control while the device does not answer or sleeps: a change would not be heard
                 "can_volume": bool(dev and dev.has(RC)) and self.connected and not self.standby,
@@ -561,6 +669,10 @@ class Player:
                 "standby": bool(dev) and self.connected and self.standby,
                 "error": self.error,
             }
+
+
+def _history_exists() -> bool:
+    return bool(database.query("SELECT 1 FROM u.listens LIMIT 1"))
 
 
 def now_art_url(pl: Player) -> str:

@@ -12,8 +12,20 @@
     const tracksOf = new Map(ALBUMS.map(a => [a.id, []]));
     for (const t of TRACKS) tracksOf.get(t.album_id).push(t);
     const start = (D.START_ALBUMS || [ALBUMS[0].id, ALBUMS[1].id]).map(id => albumById.get(id));
-    // listening history before the visit: the dataset's, or one play an hour ago for each counted play
-    const HISTORY = D.HISTORY || TRACKS.flatMap(t => Array.from({ length: t.plays || 0 }, () => [t.id, D.NOW - 3600]));
+    // listening history before the visit: the dataset's ([track, ended at, outcome, position]), or one finished
+    // listen an hour ago for each counted play. Each listen as /api/history returns it.
+    const RAW = D.HISTORY || TRACKS.flatMap(t => Array.from({ length: t.plays || 0 }, () => [t.id, D.NOW - 3600]));
+    const counts = (t, heard) => (t.duration < 30 ? false : heard >= Math.min(t.duration / 2, 240));
+    const listen = (h, id) => {
+      if (!Array.isArray(h)) return h;
+      const [track, at, outcome = 'finished', pos] = h;
+      const t = trackById.get(track);
+      const position = outcome === 'finished' ? t.duration : Math.min(pos ?? t.duration / 2, t.duration);
+      return { id, track, started_at: at - position, ended_at: at, position, listened: position, outcome, counted: counts(t, position) };
+    };
+    const BASE = RAW.filter(h => trackById.has(h[0])).map((h, i) => listen(h, i + 1));
+    const LIMITS_MB = [0, 10, 25, 50, 100, 250];
+    const ROW_BYTES = 360;
 
     const initial = () => ({
       likedAlbums: ALBUMS.filter(a => a.liked).map(a => a.id),
@@ -21,7 +33,12 @@
       tags: Object.fromEntries(ALBUMS.map(a => [a.id, a.tags])),
       plays: Object.fromEntries(TRACKS.filter(t => t.plays).map(t => [t.id, t.plays])),
       lastPlayed: {},
-      history: [],  // plays during the visit: [track id, time]
+      history: [],  // listens during the visit, as /api/history returns them
+      listen: null,  // the open listen: { track, started_at }
+      cursor: null,  // Back past the start of the queue: the history listen played last
+      historyLimit: 0,
+      nextListen: 1,  // ids of the visit's listens, after the dataset's
+      prunedBefore: 0,  // listens up to this id were removed by the size limit
       selected: D.RENDERERS.selected,
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       volume: 32,
@@ -43,19 +60,48 @@
     const current = () => (s.index >= 0 && s.index < s.queue.length ? trackById.get(s.queue[s.index].track) : null);
     const position = () => (s.playing ? s.posBase + (now() - s.posAt) : s.posBase);
 
-    function countPlay(t) {
-      s.plays[t.id] = (s.plays[t.id] || 0) + 1;
-      s.lastPlayed[t.id] = now();
-      s.history.push([t.id, Math.floor(now())]);
-      if (s.history.length > 2000) s.history.splice(0, s.history.length - 2000);
+    function allHistory() {
+      const visit = s.history.map((h, i) => listen(h, BASE.length + i + 1));  // rows already carry their id
+      return BASE.concat(visit).filter(h => h.id > s.prunedBefore);
+    }
+
+    /** Close the open listen: finished at the end of the track, else `outcome` (skipped, stopped). */
+    function closeListen(outcome, at = position()) {
+      const l = s.listen;
+      s.listen = null;
+      if (!l) return;
+      const t = trackById.get(l.track);
+      if (!t) return;
+      const end = Math.min(at, t.duration);
+      if (end >= t.duration - 5) outcome = 'finished';
+      const heard = Math.max(0, end - l.from);
+      const row = { id: BASE.length + s.nextListen++, track: t.id, started_at: l.started_at, ended_at: Math.floor(now()),
+        position: Math.round(end), listened: Math.round(heard), outcome, counted: counts(t, heard) };
+      s.history.push(row);
+      if (s.history.length > 3000) s.history.splice(0, s.history.length - 3000);
+      if (row.counted) {
+        s.plays[t.id] = (s.plays[t.id] || 0) + 1;
+        s.lastPlayed[t.id] = now();
+      }
+      prune();
+    }
+
+    function prune() {
+      if (!s.historyLimit) return;
+      const all = allHistory();
+      const keep = Math.floor(s.historyLimit * 1e6 / ROW_BYTES);
+      if (all.length > keep) s.prunedBefore = all[all.length - keep - 1].id;
     }
 
     function startAt(index, pos = 0) {
+      if (s.listen) closeListen('skipped');
       s.index = index;
       s.posBase = pos;
       s.posAt = now();
       s.playing = true;
       s.stopped = false;
+      const t = current();
+      s.listen = t ? { track: t.id, started_at: Math.floor(now()), from: pos } : null;
       changed();
     }
 
@@ -64,11 +110,12 @@
       let t = current();
       while (s.playing && t && position() >= t.duration) {
         const over = position() - t.duration;
-        countPlay(t);
+        closeListen('finished', t.duration);
         if (s.index + 1 < s.queue.length) {
           s.index += 1;
           s.posBase = over;
           s.posAt = now();
+          s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0 };
         } else {
           s.playing = false;
           s.stopped = true;
@@ -103,7 +150,7 @@
         queue_length: s.queue.length,
         queue_version: s.version,
         has_next: s.index + 1 < s.queue.length,
-        has_previous: s.index > 0,
+        has_previous: s.index > 0 || allHistory().length > 0,
         volume: s.volume,
         can_volume: !!dev,
         max_volume: dev ? dev.max_volume : 100,
@@ -142,6 +189,7 @@
         case 'play': {
           const ids = body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
           s.queue = entries(ids);
+          s.cursor = null;
           let index = Number(body.index || 0);
           if (body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
           s.version += 1;
@@ -154,10 +202,11 @@
           changed();
           return playerState();
         case 'resume':
-          if (s.stopped) startAt(Math.max(0, s.index));
+          if (s.stopped) startAt(Math.max(0, s.index), resumePoint(current()));
           else { s.posAt = now(); s.playing = true; changed(); }
           return playerState();
         case 'stop':
+          closeListen('stopped');
           s.playing = false;
           s.stopped = true;
           s.posBase = 0;
@@ -167,10 +216,25 @@
           if (s.index + 1 >= s.queue.length) throw new Conflict('end of the queue');
           startAt(s.index + 1);
           return playerState();
-        case 'previous':
-          if (position() > 3 || s.index <= 0) startAt(s.index, 0);
-          else startAt(s.index - 1);
+        case 'previous': {
+          if (position() > 3 && current()) startAt(s.index, 0);
+          else if (s.index > 0) startAt(s.index - 1);
+          else {
+            // the start of the queue: on into the history, one listen further back on each press
+            const cur = current()?.id;
+            const h = allHistory().reverse().find(x => (s.cursor === null || x.id < s.cursor) && x.track !== cur);
+            if (!h) {
+              if (current()) startAt(s.index, 0);
+              return playerState();
+            }
+            s.queue.unshift({ entry: s.nextEntry++, track: h.track });
+            s.index = s.index >= 0 ? s.index + 1 : 0;
+            s.version += 1;
+            s.cursor = h.id;
+            startAt(0);
+          }
           return playerState();
+        }
         case 'seek': {
           const t = current();
           s.posBase = Math.max(0, Math.min(Number(body.position) || 0, t ? t.duration - 1 : 0));
@@ -228,6 +292,45 @@
       }
     }
 
+    function resumePoint(t) {
+      if (!t) return 0;
+      const last = allHistory().reverse().find(h => h.track === t.id);
+      return last && last.outcome === 'stopped' && last.position >= 10 && last.position < t.duration - 10 ? last.position : 0;
+    }
+
+    function historyRow(h) {
+      const t = trackById.get(h.track), a = albumById.get(t.album_id);
+      return { id: h.id, title: t.title, artist: t.artist, album: a.title, duration: t.duration, started_at: h.started_at, ended_at: h.ended_at,
+        position: h.position, listened: h.listened, outcome: h.outcome, renderer: 'Living Room', track_id: t.id, album_id: a.id, art_hash: a.art_hash };
+    }
+
+    function historyPage(before, limit) {
+      tick();
+      const rows = allHistory().reverse().filter(h => !before || h.id < before);
+      const open = s.listen && !before && s.playing ? [{ id: BASE.length + s.nextListen, track: s.listen.track, started_at: s.listen.started_at,
+        ended_at: Math.floor(now()), position: Math.floor(position()), listened: Math.floor(position() - s.listen.from), outcome: 'playing' }] : [];
+      const items = open.concat(rows).slice(0, limit).map(historyRow);
+      return { items, next_before: items.length === limit ? items[items.length - 1].id : null };
+    }
+
+    function playHistory(id, resume) {
+      tick();
+      const h = allHistory().find(x => x.id === id);
+      if (!h || !trackById.has(h.track)) throw new Conflict('this track is no longer in the library');
+      const at = s.index >= 0 && s.index < s.queue.length ? s.index + 1 : 0;
+      s.queue.splice(at, 0, { entry: s.nextEntry++, track: h.track });
+      s.version += 1;
+      const t = trackById.get(h.track);
+      startAt(at, resume && h.outcome === 'stopped' && h.position >= 10 && h.position < t.duration - 10 ? h.position : 0);
+      return playerState();
+    }
+
+    function listenedByTrack() {
+      const m = new Map();
+      for (const h of allHistory()) m.set(h.track, (m.get(h.track) || 0) + h.listened);
+      return m;
+    }
+
     // ── library views ─────────────────────────────────────
     function albumJson(a) {
       const ids = albumTrackIds(a.id);
@@ -242,7 +345,9 @@
       const a = albumById.get(id);
       if (!a) return null;
       const d = D.albumDetail(id);
-      return { ...d, ...albumJson(a), tracks: d.tracks.map(trackJson) };
+      const heard = listenedByTrack();
+      const tracks = d.tracks.map(t => ({ ...trackJson(t), listened: heard.get(t.id) || 0 }));
+      return { ...d, ...albumJson(a), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0) };
     }
 
     function trackRows() {
@@ -287,7 +392,7 @@
 
     function stats(days) {
       const since = days ? now() - days * 86400 : 0;
-      const plays = HISTORY.concat(s.history).filter(([, at]) => at >= since);
+      const plays = allHistory().filter(h => h.counted && h.ended_at >= since).map(h => [h.track, h.ended_at]);
       const by = (key) => {
         const m = new Map();
         for (const p of plays) {
@@ -313,7 +418,7 @@
         top_albums: by(t => t.album_id).map(e => ({ album: album(e.t).title, plays: e.n, id: e.t.album_id, artist: album(e.t).artist, art_hash: album(e.t).art_hash })),
         top_tracks: by(t => t.id).map(e => ({ title: e.t.title, artist: e.t.artist, album: album(e.t).title, plays: e.n, id: e.t.id, album_id: e.t.album_id, art_hash: album(e.t).art_hash })),
         top_artists: by(t => t.artist).map(e => ({ artist: e.t.artist, plays: e.n, tracks: e.ids.size })),
-        recent: HISTORY.concat(s.history).slice(-20).reverse().map(([id, at]) => {
+        recent: allHistory().filter(h => h.counted).slice(-20).reverse().map(({ track: id, ended_at: at }) => {
           const t = trackById.get(id);
           return t && { title: t.title, artist: t.artist, album: album(t).title, played_at: at, id: t.id, album_id: t.album_id, art_hash: album(t).art_hash };
         }).filter(Boolean),
@@ -352,6 +457,14 @@
         if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
         if (path === '/api/player') return ok(playerState());
         if (path === '/api/player/queue') return ok(queueView());
+        if (path === '/api/history') {
+          const before = Number(params.get('before')) || null;
+          return ok(historyPage(before, Math.max(1, Math.min(200, Number(params.get('limit')) || 50))));
+        }
+        if (path === '/api/history/usage') {
+          const all = allHistory();
+          return ok({ listens: all.length, bytes: all.length * ROW_BYTES, first: all.length ? all[0].started_at : null, limit_mb: s.historyLimit, limits_mb: LIMITS_MB });
+        }
         if (path === '/api/renderers') return ok(renderers());
         if (path === '/api/tags') return ok(tags());
         if (path === '/api/liked/tracks') {
@@ -396,6 +509,22 @@
         if (!body.liked && i >= 0) list.splice(i, 1);
         changed();
         return ok({ kind: body.kind, id, liked: !!body.liked });
+      }
+      if ((m = path.match(/^\/api\/history\/(\d+)\/play$/))) {
+        try {
+          return ok(playHistory(Number(m[1]), !!body.resume));
+        } catch (e) {
+          return err(409, e.message, playerState());
+        }
+      }
+      if (path === '/api/history/limit') {
+        const mb = Number(body.mb);
+        if (!LIMITS_MB.includes(mb)) return err(400, `limit must be one of ${LIMITS_MB}`);
+        s.historyLimit = mb;
+        prune();
+        changed();
+        const all = allHistory();
+        return ok({ listens: all.length, bytes: all.length * ROW_BYTES, first: all.length ? all[0].started_at : null, limit_mb: mb, limits_mb: LIMITS_MB });
       }
       if (path === '/api/scan') return { status: 202, body: { ok: true, scan: D.LIBRARIES.scan } };
       if (path === '/api/setup/finish') return ok({ needed: false });

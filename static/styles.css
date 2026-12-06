@@ -524,6 +524,15 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 }
 .queue-row:hover { background: rgba(42, 42, 42, 0.6); }
 .queue-row.played { opacity: 0.45; }
+.drawer-tab { font-family: 'Noto Serif', serif; font-weight: 700; font-size: 1.5rem; line-height: 2rem; color: #9a8f83; transition: color .2s; }
+.drawer-tab:hover { color: #e5e2e1; }
+.drawer-tab.active { color: #e5e2e1; }
+.history-meta { font-size: 11px; color: #9a8f83; font-variant-numeric: tabular-nums; }
+.history-outcome { width: 1.25rem; text-align: center; color: #9a8f83; }
+.history-outcome.finished { color: #4ade80; }
+.history-outcome.playing { color: #fddcb1; }
+.history-resume { font-size: 11px; color: #fddcb1; border: 1px solid rgba(253, 220, 177, .35); border-radius: 9999px; padding: 2px 8px; white-space: nowrap; }
+.history-resume:hover { background: rgba(253, 220, 177, .1); }
 .queue-row.current { background: rgba(253, 220, 177, 0.08); }
 .queue-row.current .queue-title { color: #fddcb1; }
 .queue-section {

@@ -30,11 +30,15 @@ albums across every genre and two pretend devices (nothing plays out loud).
   title, artist, year, length, date added, plays, quality); search tracks, albums, artists and folders.
 - **Playback on your network players**: gapless (the next track is queued on the device), no transcoding, cover art on
   the device's screen and app. The queue lives in wax-player, so playback continues with your phone asleep.
-- **Up next**: play next, add to queue, reorder, waveform seek bar, volume with an optional limit per device.
+- **Up next and History**: one timeline in a side drawer. Up next is the future (play next, add to queue, reorder);
+  History is every listen, newest first, with how it ended (played, skipped, stopped at 2:13). Back and Forward on the
+  player walk that timeline, into yesterday's listens if you like; Play resumes a track where it stopped.
+- **Player**: waveform seek bar, volume with an optional limit per device.
 - **Album pages**: release date, label, album story and genres from MusicBrainz and Wikipedia, box sets and
   multi-disc releases grouped as one album, missing covers found online (or chosen by hand).
-- **Your own data**: likes, tags, play history and listening statistics, kept apart from the library cache and
-  keyed by file path, so they survive rescans.
+- **Your own data**: likes, tags, play counts and time listened per track and album, a detailed listening history
+  (about 5 MB a year of regular listening, with a size limit in Settings) and listening statistics, kept apart from the
+  library cache and keyed by file path, so they survive rescans.
 - **Several music folders**, a NAS share included; files are only read, never moved or retagged.
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
 

@@ -368,6 +368,17 @@ test.describe('Player', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#queue-drawer')).toBeHidden();
   });
+
+  test('history: the past half of the timeline', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#np-queue').click();
+    await page.locator('#drawer-tab-history').click();
+    await expect(page.locator('#history-list')).toContainText('Yesterday');
+    await expect(page.locator('#history-list')).toContainText('stopped at 2:13');
+    await expect(page.locator('#history-list .history-resume')).toHaveCount(1);
+    await expect(page.locator('#queue-clear')).toBeHidden();
+    await expect(page).toHaveScreenshot('history.png');
+  });
 });
 
 test.describe('Pages', () => {
