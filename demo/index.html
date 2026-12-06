@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>wax-player demo</title>
+  <meta name="description" content="Try wax-player, a self-hosted music library and UPnP/DLNA player, with an invented collection and devices.">
+  <link rel="icon" type="image/svg+xml" href="static/logo.svg">
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #131313;
+           color: #e5e2e1; font: 15px/1.5 system-ui, -apple-system, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+    img { width: 64px; height: 64px; border-radius: 50%; }
+    h1 { font: italic 700 28px Georgia, serif; letter-spacing: -0.02em; margin: 16px 0 4px; }
+    p { color: #9a8f83; margin: 4px 0; }
+    a { color: #fddcb1; }
+  </style>
+</head>
+<body>
+  <!-- Loader: installs the demo's service worker (sw.js), which then serves the app with a fake API -->
+  <main>
+    <img src="static/logo.svg" alt="">
+    <h1>wax-player</h1>
+    <p id="msg">Loading the demo…</p>
+    <noscript><p>The demo needs JavaScript.</p></noscript>
+  </main>
+  <script>
+    (function () {
+      const msg = document.getElementById('msg');
+      if (!('serviceWorker' in navigator)) {
+        msg.innerHTML = 'The demo needs a browser with service workers (not available in some private windows). ' +
+          'See the <a href="https://github.com/eboudrant/wax-player">project page</a> for screenshots.';
+        return;
+      }
+      // the worker serves the app on the next load; never reload in a loop if it does not
+      const tries = Number(sessionStorage.getItem('wax-demo-tries') || 0);
+      const reload = () => {
+        if (tries >= 2) {
+          msg.textContent = 'The demo could not start in this browser. Try reloading the page.';
+          sessionStorage.removeItem('wax-demo-tries');
+          return;
+        }
+        sessionStorage.setItem('wax-demo-tries', String(tries + 1));
+        location.reload();
+      };
+      if (navigator.serviceWorker.controller) {  // served by the network although the worker runs: load the app
+        reload();
+        return;
+      }
+      navigator.serviceWorker.addEventListener('controllerchange', reload);
+      navigator.serviceWorker.register('sw.js').catch(e => {
+        msg.textContent = `The demo could not start: ${e.message}`;
+      });
+    })();
+  </script>
+</body>
+</html>

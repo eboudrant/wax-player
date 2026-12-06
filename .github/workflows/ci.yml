@@ -108,13 +108,16 @@ jobs:
         run: |
           shopt -s nullglob
           exit_code=0
-          for f in static/js/*.js; do
+          for f in static/js/*.js demo/*.js; do
             if ! node --check "$f" 2>&1; then
               echo "Syntax error in $f"
               exit_code=1
             fi
           done
           exit $exit_code
+
+      - name: Demo site fake API (node --test)
+        run: node --test tests/demo.test.js
 
       - name: Check for common JS issues
         run: |
