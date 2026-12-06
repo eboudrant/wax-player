@@ -187,6 +187,42 @@ def search_tracks(text: str, limit: int = 50) -> list[dict]:
     )
 
 
+# Sort orders for the track list: column expression, then ties broken by album and track order
+TRACK_SORTS = {
+    "title": "NULLIF(t.title, '') COLLATE NOCASE",  # NULLIF: tracks without the tag come last, either way
+    "artist": "NULLIF(t.artist, '') COLLATE NOCASE",
+    "album": "NULLIF(a.title, '') COLLATE NOCASE",
+    "year": "NULLIF(t.year, 0)",
+    "duration": "NULLIF(t.duration, 0)",
+    "added": "t.mtime",
+    "plays": "plays",
+    "played": "last_played",
+    "quality": "NULLIF(t.sample_rate * 100 + t.bits, 0)",
+}
+
+
+def list_tracks(sort: str = "artist", desc: bool = False, text: str = "", offset: int = 0, limit: int = 200) -> dict:
+    """Every track of the library, sorted on one column, a page at a time; `text` keeps the tracks matching every word."""
+    order = TRACK_SORTS.get(sort, TRACK_SORTS["artist"])
+    where, args = "", []
+    q = _fts_query(text)
+    if q:
+        where, args = " WHERE t.id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)", [q]
+    total = query(f"SELECT COUNT(*) AS n FROM tracks t{where}", tuple(args))[0]["n"]  # nosec B608 - constant SQL, bound values
+    rows = query(
+        "SELECT t.id, t.title, t.artist, t.album_id, a.title AS album, a.art_hash, t.year, t.genre, t.duration, t.mtime AS added,"
+        " t.codec, t.sample_rate, t.bits,"
+        " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked,"
+        " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = t.path) AS plays,"
+        " (SELECT MAX(played_at) FROM u.plays p WHERE p.track_path = t.path) AS last_played"
+        f" FROM tracks t JOIN albums a ON a.id = t.album_id{where}"  # nosec B608 - order is from TRACK_SORTS, values are bound
+        f" ORDER BY {order} IS NULL, {order} {'DESC' if desc else 'ASC'}, a.title COLLATE NOCASE, t.album_disc, t.track_no, t.path"
+        " LIMIT ? OFFSET ?",
+        (*args, max(1, min(int(limit), 500)), max(0, int(offset))),
+    )
+    return {"total": total, "offset": offset, "tracks": rows}
+
+
 def get_tracks(track_ids: list[int]) -> dict[int, dict]:
     """Track id -> track with its album's title and art, for the queue view."""
     ids = sorted(set(track_ids))

@@ -82,14 +82,21 @@
 <div id="view-library" class="view">
   <main class="px-6 md:px-10 xl:px-14 pt-8 pb-32 w-full">
     <section class="sticky top-[57px] z-40 bg-bg/80 backdrop-blur-xl -mx-6 px-6 md:-mx-10 md:px-10 xl:-mx-14 xl:px-14 py-3 mb-6">
+      <nav id="browse-tabs" class="flex gap-5 overflow-x-auto no-scrollbar mb-2" aria-label="Browse the library">
+        <a class="browse-tab" data-mode="albums" href="#library">Albums</a>
+        <a class="browse-tab" data-mode="genres" href="#library/genres">Genres</a>
+        <a class="browse-tab" data-mode="tags" href="#library/tags">Tags</a>
+        <a class="browse-tab" data-mode="folders" href="#library/folders">Folders</a>
+        <a class="browse-tab" data-mode="tracks" href="#library/tracks">Tracks</a>
+      </nav>
       <div class="flex items-center gap-3">
         <div class="relative group flex-1 min-w-0">
           <span class="absolute left-0 bottom-0 w-full h-px bg-outline-v/40 group-focus-within:bg-primary transition-colors"></span>
           <input id="filter-input" type="text" autocomplete="off"
                  class="w-full bg-transparent border-none focus:ring-0 font-body py-2 px-0 pr-6 placeholder:text-outline text-on-surface"
                  placeholder="Search tracks, albums, artists, folders…"
-                 oninput="renderLibrary();searchTracks(this.value);document.getElementById('filter-clear').style.display=this.value?'block':'none'">
-          <button id="filter-clear" onclick="document.getElementById('filter-input').value='';this.style.display='none';renderLibrary();searchTracks('')"
+                 oninput="onFilterInput()">
+          <button id="filter-clear" onclick="clearFilter()"
                   class="absolute right-0 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors"
                   style="display:none" title="Clear filter">
             <i class="bi bi-x text-lg"></i>
@@ -97,12 +104,10 @@
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <i class="bi bi-sort-down text-primary text-sm"></i>
-          <select id="sort-select" class="bg-transparent border-none focus:ring-0 font-label text-xs font-bold uppercase tracking-wider text-on-surface-v cursor-pointer pr-4" onchange="setSort(this.value)">
+          <select id="sort-select" class="bg-transparent border-none focus:ring-0 font-label text-xs font-bold uppercase tracking-wider text-on-surface-v cursor-pointer pr-7" onchange="onSortChange(this.value)" aria-label="Sort">
             <option value="artist">Artist</option>
-            <option value="added">Recent</option>
-            <option value="title">Title</option>
-            <option value="year">Year</option>
           </select>
+          <button id="sort-dir" class="hidden w-7 h-7 inline-flex items-center justify-center text-on-surface-v hover:text-primary transition-colors" onclick="toggleTrackDir()"></button>
         </div>
         <button id="view-toggle" class="hidden md:inline-flex items-center justify-center w-8 h-8 text-on-surface-v hover:text-primary transition-colors shrink-0" onclick="toggleViewMode()" title="Toggle wall view">
           <i class="bi bi-grid-3x3"></i>
@@ -120,6 +125,8 @@
       <h4 class="text-on-surface-v font-medium text-lg">No albums yet</h4>
       <p id="library-empty-subtitle" class="text-outline mt-2"></p>
     </div>
+
+    <section id="browse-body"></section>
 
     <section id="library-tracks" class="hidden mb-12"></section>
 
@@ -316,6 +323,7 @@
 <script src="/static/js/api.js"></script>
 <script src="/static/js/modal.js"></script>
 <script src="/static/js/library.js"></script>
+<script src="/static/js/browse.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/covers.js"></script>
 <script src="/static/js/player.js"></script>
