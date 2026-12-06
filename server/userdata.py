@@ -53,28 +53,43 @@ def clean_tag(tag: str) -> str:
     return " ".join(str(tag).split())[:MAX_TAG_LENGTH]
 
 
-def move_album_keys(c, moves: dict[str, str]) -> None:
-    """Albums whose key changed (discs merged into one album): their tags, like, plays and the cover the owner picked
-    follow the new key. Online lookups that found something follow too; misses and automatic picks are dropped, so the
-    merged album is looked up again under its new title. `c` is the library connection, inside the caller's lock."""
-    for old, new in moves.items():
-        c.execute("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created) SELECT ?, tag, created FROM u.album_tags WHERE album_key = ?", (new, old))
+def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | None = None, alive: set[str] = frozenset()) -> None:
+    """Albums whose tracks changed album (discs merged into one album, or a box split back into its albums): the
+    owner's data follows. `moves`: old album key -> the keys its tracks have now; `track_keys`: track path -> its new
+    key; `alive`: keys that still exist. `c` is the library connection, inside the caller's lock.
+    - Plays follow their track. Plays of tracks no longer in the library go with the album's first new key.
+    - Tags and the like go to every album the old one became, when the old one is gone (a split box keeps them on
+      each disc). An album that still exists keeps them: a stray track leaving it takes nothing.
+    - The cover the owner picked and album info found online follow only a plain merge or rename (one new album):
+      the parts of a split album have other titles and are looked up again; misses and automatic picks are dropped."""
+    track_keys = track_keys or {}
+    for old, news in moves.items():
+        news = sorted(news)
+        c.executemany(
+            "UPDATE u.plays SET album_key = ? WHERE album_key = ? AND track_path = ?",
+            [(new, old, path) for path, new in track_keys.items() if new in news],
+        )
+        if old in alive:
+            continue
+        c.execute("UPDATE u.plays SET album_key = ? WHERE album_key = ?", (news[0], old))
+        for new in news:
+            c.execute("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created) SELECT ?, tag, created FROM u.album_tags WHERE album_key = ?", (new, old))
+            c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) SELECT kind, ?, created FROM u.likes WHERE kind = 'album' AND key = ?", (new, old))
+        if len(news) == 1:
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_covers (album_key, digest, source, url, chosen_at, auto)"
+                " SELECT ?, digest, source, url, chosen_at, auto FROM u.album_covers"
+                " WHERE album_key = ? AND auto = 0 AND digest != ''",
+                (news[0], old),
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_info (album_key, status, data, fetched_at, error)"
+                " SELECT ?, status, data, fetched_at, error FROM u.album_info WHERE album_key = ? AND status = 'found'",
+                (news[0], old),
+            )
         c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (old,))
-        c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) SELECT kind, ?, created FROM u.likes WHERE kind = 'album' AND key = ?", (new, old))
         c.execute("DELETE FROM u.likes WHERE kind = 'album' AND key = ?", (old,))
-        c.execute("UPDATE u.plays SET album_key = ? WHERE album_key = ?", (new, old))
-        c.execute(
-            "INSERT OR IGNORE INTO u.album_covers (album_key, digest, source, url, chosen_at, auto)"
-            " SELECT ?, digest, source, url, chosen_at, auto FROM u.album_covers"
-            " WHERE album_key = ? AND auto = 0 AND digest != ''",
-            (new, old),
-        )
         c.execute("DELETE FROM u.album_covers WHERE album_key = ?", (old,))
-        c.execute(
-            "INSERT OR IGNORE INTO u.album_info (album_key, status, data, fetched_at, error)"
-            " SELECT ?, status, data, fetched_at, error FROM u.album_info WHERE album_key = ? AND status = 'found'",
-            (new, old),
-        )
         c.execute("DELETE FROM u.album_info WHERE album_key = ?", (old,))
 
 

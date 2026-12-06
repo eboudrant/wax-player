@@ -143,6 +143,62 @@ class BoxSetScanTest(unittest.TestCase):
         found = database.query("SELECT discs FROM u.box_sets WHERE status = 'found'")
         self.assertEqual(len(json.loads(found[0]["discs"])), 2)
 
+    def _key(self, title):
+        return database.query("SELECT key FROM albums WHERE title = ?", (title,))[0]["key"]
+
+    def test_5_box_kept_when_musicbrainz_fails(self):
+        # the folder changed (a retagged track) and MusicBrainz is down: the box stays a box until it answers
+        with database.lock():
+            database.conn().execute("UPDATE u.box_sets SET signature = 'changed' WHERE parent = 'Massive Attack - Singles 90-98'")
+            database.conn().commit()
+        with mock.patch.object(boxsets, "lookup", side_effect=OSError("MusicBrainz down")):
+            boxsets.run_pass()
+        row = database.query("SELECT status, signature FROM u.box_sets WHERE parent = 'Massive Attack - Singles 90-98'")[0]
+        self.assertEqual((row["status"], row["signature"]), ("found", "changed"))  # looked up again at the next pass
+        scanner.rebuild_albums()
+        self.assertIn("Singles 90/98", self._titles())
+
+    def test_6_split_box_shares_the_owner_data(self):
+        box = self._key("Singles 90/98")
+        angel = database.query("SELECT path FROM tracks WHERE album = 'Angel' ORDER BY track_no")[0]["path"]
+        with database.lock():
+            c = database.conn()
+            c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'trip hop', 0)", (box,))
+            c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 0)", (box,))
+            c.execute(
+                "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at)"
+                " VALUES (?, ?, 'Angel', 'Massive Attack', 'Singles 90/98', 60, 0)",
+                (angel, box),
+            )
+            c.execute("DELETE FROM u.box_sets WHERE parent = 'Massive Attack - Singles 90-98'")  # no longer a box
+            c.commit()
+        before = scanner.grouping_count()
+        scanner.rebuild_albums()
+        self.assertEqual(scanner.grouping_count(), before + 1)  # the browser reloads its album list
+        self.assertTrue({"Angel", "Teardrop"} <= set(self._titles()))
+        for title in ("Angel", "Teardrop"):  # tags and the like go to each album of the box
+            key = self._key(title)
+            self.assertEqual([r["tag"] for r in database.query("SELECT tag FROM u.album_tags WHERE album_key = ?", (key,))], ["trip hop"])
+            self.assertEqual(len(database.query("SELECT 1 FROM u.likes WHERE kind = 'album' AND key = ?", (key,))), 1)
+        self.assertEqual(database.query("SELECT album_key FROM u.plays WHERE track_path = ?", (angel,))[0]["album_key"], self._key("Angel"))
+        self.assertEqual(database.query("SELECT COUNT(*) AS n FROM u.album_tags WHERE album_key = ?", (box,))[0]["n"], 0)
+
+
+class CompilationTest(unittest.TestCase):
+    """A box of compilations: "Various" and "Various Artists", or no album artist tag at all, are one artist."""
+
+    def _unit(self, artists, tagged):
+        from collections import Counter
+
+        return {"artists": Counter(artists), "tagged": tagged}
+
+    def test_various_spellings_and_untagged_compilations(self):
+        self.assertEqual(boxsets._unit_artist(self._unit({"Various": 10}, 10)), "")
+        self.assertEqual(boxsets._unit_artist(self._unit({"Various Artists": 12}, 12)), "")
+        self.assertEqual(boxsets._unit_artist(self._unit({"A": 2, "B": 1, "C": 1, "D": 1}, 0)), "")  # no tag, many artists
+        self.assertEqual(boxsets._unit_artist(self._unit({"Massive Attack": 3, "Tricky": 1}, 0)), "Massive Attack")
+        self.assertEqual(boxsets._unit_artist(self._unit({"A": 2, "B": 1, "C": 1}, 4)), "A")  # tagged: trust the tag
+
 
 if __name__ == "__main__":
     unittest.main()
