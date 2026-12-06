@@ -89,6 +89,25 @@ async function selectRenderer(udn) {
 
 // ── commands ─────────────────────────────────────────────
 
+// ── incognito: nothing played is recorded (history, plays, resume points) while it is on (server/player.py) ──
+
+function _applyIncognito(on) {
+  const b = document.getElementById('incognito-btn');
+  if (!b || b.classList.contains('active') === on) return;
+  b.classList.toggle('active', on);
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? 'Incognito is on: nothing is recorded. Click to turn it off' : 'Incognito: stop recording what you play';
+  if (typeof _drawHistory === 'function' && document.getElementById('history-list')?.innerHTML) _drawHistory();
+}
+
+async function toggleIncognito() {
+  const on = !playerState?.incognito;
+  await playerCommand('incognito', { on });
+  if (playerState?.incognito === on) {
+    toast(on ? 'Incognito: nothing you play is recorded until you turn it off' : 'Incognito off: listening is recorded again', 'success');
+  }
+}
+
 async function playerCommand(cmd, body = {}) {
   if (!playerState?.renderer && cmd === 'play') {
     openRendererPicker();
@@ -237,6 +256,7 @@ function _applyState(s) {
   if (!s || s.renderer === undefined) return;
   playerState = s;
   _rendererLabel();
+  _applyIncognito(!!s.incognito);
   const bar = document.getElementById('now-playing');
   const t = s.track;
   const visible = !!(s.renderer && (t || s.external || s.queue_length));

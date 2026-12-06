@@ -78,11 +78,13 @@ function _historyRowHtml(it) {
 
 function _drawHistory() {
   const list = document.getElementById('history-list');
+  const quiet = playerState?.incognito
+    ? '<div class="history-incognito"><i class="bi bi-incognito"></i>Incognito is on: what you play now is not recorded.</div>' : '';
   if (!_hist.items.length) {
-    list.innerHTML = '<div class="text-center py-10 text-outline"><i class="bi bi-clock-history text-4xl text-outline-v block mb-3"></i>Nothing played yet. Everything you listen to shows here, newest first.</div>';
+    list.innerHTML = quiet + '<div class="text-center py-10 text-outline"><i class="bi bi-clock-history text-4xl text-outline-v block mb-3"></i>Nothing played yet. Everything you listen to shows here, newest first.</div>';
     return;
   }
-  let html = '', day = '';
+  let html = quiet, day = '';
   for (const it of _hist.items) {
     const d = _dayLabel(it.started_at);
     if (d !== day) {
