@@ -290,7 +290,7 @@ function _applyState(s) {
 
   _markCurrentTrack();
   // keep an open Up next panel in sync (track changes, edits from another phone)
-  if (AppModal.getInstance('queue-modal') && s.queue_version !== _queueVersion) _loadQueue();
+  if (queueIsOpen() && s.queue_version !== _queueVersion) _loadQueue();
 }
 
 /** Highlight the playing track in an open album page. */
@@ -341,7 +341,7 @@ async function _queueAdd(body, where) {
   const idle = !s.playing && !s.external;
   if (where === 'next') toast(idle ? 'Added to the queue: press play' : 'Plays next', 'success');
   else toast(idle ? 'Added to the queue: press play' : 'Added to the queue', 'success');
-  if (AppModal.getInstance('queue-modal')) _loadQueue(true);
+  if (queueIsOpen()) _loadQueue(true);
 }
 
 function queueAlbum(albumId, where) { _queueAdd({ album_id: albumId }, where); }
@@ -389,10 +389,41 @@ async function _loadQueue(force = false) {
   list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
 }
 
+const _QUEUE_PINNED = 'wax.queueOpen';  // wide screens remember an open drawer across reloads
+
+function queueIsOpen() {
+  return document.body.classList.contains('queue-open');
+}
+
+function _setQueueOpen(open) {
+  document.body.classList.toggle('queue-open', open);
+  document.getElementById('queue-drawer').setAttribute('aria-hidden', String(!open));
+  const btn = document.getElementById('np-queue');
+  btn.classList.toggle('active', open);
+  btn.setAttribute('aria-expanded', String(open));
+  if (window.matchMedia('(min-width: 1024px)').matches) localStorage.setItem(_QUEUE_PINNED, open ? '1' : '');
+}
+
 function openQueue() {
-  AppModal.show('queue-modal');
+  _setQueueOpen(true);
   _loadQueue(true);
 }
+
+function closeQueue() {
+  _setQueueOpen(false);
+}
+
+function toggleQueue() {
+  if (queueIsOpen()) closeQueue();
+  else openQueue();
+}
+
+document.addEventListener('keydown', e => {
+  // Escape closes a dialog first (album, device picker), then the drawer
+  if (e.key === 'Escape' && queueIsOpen() && !AppModal.top()) closeQueue();
+});
+
+if (localStorage.getItem(_QUEUE_PINNED) && window.matchMedia('(min-width: 1024px)').matches) openQueue();
 
 async function queueJump(pos) {
   if (await _queueCommand('jump', { pos })) _loadQueue(true);

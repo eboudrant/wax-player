@@ -244,7 +244,10 @@ test.describe('Player', () => {
     await openLibrary(page);
     await page.locator('#np-queue').click();
     await expect(page.locator('#queue-list')).toContainText('Up next');
+    await expect(page.locator('#np-queue')).toHaveAttribute('aria-expanded', 'true');
     await expect(page).toHaveScreenshot('queue.png');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#queue-drawer')).toBeHidden();
   });
 });
 
