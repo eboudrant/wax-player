@@ -25,6 +25,46 @@ async function renderSettings() {
     </div>`).join('');
   _renderScanSummary(s.scan);
   renderDeviceSettings();
+  renderHistorySettings();
+}
+
+// ── listening history: size and limit ────────────────────
+
+const _ROW_BYTES = 360;  // server/history.py ROW_BYTES
+
+async function renderHistorySettings() {
+  let u;
+  try {
+    u = await apiGet('/api/history/usage');
+  } catch (e) {
+    document.getElementById('history-usage').textContent = 'Could not read the history.';
+    return;
+  }
+  const since = u.first ? `, since ${new Date(u.first * 1000).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}` : '';
+  document.getElementById('history-usage').textContent = `${u.listens.toLocaleString()} listens${since} · ${fmtSize(u.bytes)}`;
+  const listens = mb => Math.floor(mb * 1e6 / _ROW_BYTES / 1000) * 1000;
+  const select = document.getElementById('history-limit');
+  select.innerHTML = u.limits_mb.map(mb => `<option value="${mb}">${mb ? `${mb} MB (about ${listens(mb).toLocaleString()} listens)` : 'No limit'}</option>`).join('');
+  select.value = String(u.limit_mb);
+  select.dataset.current = String(u.limit_mb);
+  select.dataset.listens = String(u.listens);
+}
+
+async function setHistoryLimit(select) {
+  const mb = Number(select.value);
+  const keep = mb ? Math.floor(mb * 1e6 / _ROW_BYTES) : Infinity;
+  const count = Number(select.dataset.listens || 0);
+  if (count > keep && !confirm(`This removes your ${(count - keep).toLocaleString()} oldest listens. Continue?`)) {
+    select.value = select.dataset.current;
+    return;
+  }
+  try {
+    await apiPost('/api/history/limit', { mb });
+    toast(mb ? `History kept to ${mb} MB` : 'No limit on the history', 'success');
+  } catch (e) {
+    toast('Could not change the limit', 'error');
+  }
+  renderHistorySettings();
 }
 
 // ── devices: highest volume wax-player sets ──────────────

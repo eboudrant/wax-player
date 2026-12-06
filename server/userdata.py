@@ -69,9 +69,14 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
             "UPDATE u.plays SET album_key = ? WHERE album_key = ? AND track_path = ?",
             [(new, old, path) for path, new in track_keys.items() if new in news],
         )
+        c.executemany(
+            "UPDATE u.listens SET album_key = ? WHERE album_key = ? AND track_path = ?",
+            [(new, old, path) for path, new in track_keys.items() if new in news],
+        )
         if old in alive:
             continue
         c.execute("UPDATE u.plays SET album_key = ? WHERE album_key = ?", (news[0], old))
+        c.execute("UPDATE u.listens SET album_key = ? WHERE album_key = ?", (news[0], old))
         for new in news:
             c.execute("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created) SELECT ?, tag, created FROM u.album_tags WHERE album_key = ?", (new, old))
             c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) SELECT kind, ?, created FROM u.likes WHERE kind = 'album' AND key = ?", (new, old))

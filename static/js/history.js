@@ -1,0 +1,174 @@
+// ─────────────────────────────────────────────────────────────────
+//  HISTORY: the past half of the timeline drawer (Up next is the future), every listen newest first,
+//  grouped by day, with how it ended. Back on the player bar walks this list (server/player.py previous()).
+// ─────────────────────────────────────────────────────────────────
+
+let drawerTab = localStorage.getItem('wp.drawerTab') === 'history' ? 'history' : 'queue';
+const _hist = { items: [], next: null, loading: false, key: '' };
+let _histObserver = null;
+
+function setDrawerTab(tab) {
+  drawerTab = tab === 'history' ? 'history' : 'queue';
+  localStorage.setItem('wp.drawerTab', drawerTab);
+  _applyDrawerTab();
+  if (drawerTab === 'history') loadHistory(true);
+  else _loadQueue(true);
+}
+
+function _applyDrawerTab() {
+  const hist = drawerTab === 'history';
+  document.getElementById('drawer-tab-history').classList.toggle('active', hist);
+  document.getElementById('drawer-tab-queue').classList.toggle('active', !hist);
+  document.getElementById('drawer-tab-history').setAttribute('aria-selected', String(hist));
+  document.getElementById('drawer-tab-queue').setAttribute('aria-selected', String(!hist));
+  document.getElementById('history-list').classList.toggle('hidden', !hist);
+  document.getElementById('queue-list').classList.toggle('hidden', hist);
+  document.getElementById('queue-clear').classList.toggle('hidden', hist);
+}
+
+function _dayLabel(ts) {
+  const d = new Date(ts * 1000);
+  const today = new Date();
+  const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const opts = days < 7 ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' };
+  return d.toLocaleDateString(undefined, opts);
+}
+
+const _OUTCOME = {
+  playing: ['bi-soundwave', 'Playing'],
+  finished: ['bi-check2', 'Played to the end'],
+  skipped: ['bi-skip-forward', 'Skipped'],
+  stopped: ['bi-stop-circle', 'Stopped'],
+};
+
+function _historyMeta(it) {
+  const at = new Date(it.started_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const of = it.duration ? ` / ${fmtDuration(it.duration)}` : '';
+  const how = {
+    playing: 'now playing',
+    finished: 'played',
+    skipped: `skipped at ${fmtDuration(it.position)}`,
+    stopped: `stopped at ${fmtDuration(it.position)}${of}`,
+  }[it.outcome] || '';
+  return `${at} · ${how}`;
+}
+
+function _historyRowHtml(it) {
+  const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover" loading="lazy">`
+    : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
+  const [icon, label] = _OUTCOME[it.outcome] || _OUTCOME.stopped;
+  const gone = !it.track_id;
+  const canResume = !gone && it.outcome === 'stopped' && it.position >= 10 && it.position < (it.duration || 0) - 10;
+  const resume = canResume
+    ? `<button class="history-resume" onclick="event.stopPropagation();playFromHistory(${it.id}, true)" title="Continue where it stopped">
+         <i class="bi bi-play-fill"></i> ${fmtDuration(it.position)}</button>` : '';
+  return `
+    <div class="queue-row ${it.outcome === 'playing' ? 'current' : ''} ${gone ? 'played' : ''}" ${gone ? 'title="No longer in the library"' : `onclick="playFromHistory(${it.id}, false)" title="Play this track now"`}>
+      ${art}
+      <div class="min-w-0">
+        <p class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
+        <p class="text-xs text-on-surface-v truncate">${esc(it.artist)} · ${esc(it.album)}</p>
+        <p class="history-meta">${esc(_historyMeta(it))}</p>
+      </div>
+      <div class="flex items-center gap-2">${resume}<i class="bi ${icon} history-outcome ${it.outcome}" title="${label}"></i></div>
+    </div>`;
+}
+
+function _drawHistory() {
+  const list = document.getElementById('history-list');
+  if (!_hist.items.length) {
+    list.innerHTML = '<div class="text-center py-10 text-outline"><i class="bi bi-clock-history text-4xl text-outline-v block mb-3"></i>Nothing played yet. Everything you listen to shows here, newest first.</div>';
+    return;
+  }
+  let html = '', day = '';
+  for (const it of _hist.items) {
+    const d = _dayLabel(it.started_at);
+    if (d !== day) {
+      day = d;
+      html += `<div class="queue-section">${esc(d)}</div>`;
+    }
+    html += _historyRowHtml(it);
+  }
+  if (_hist.next) html += '<div id="history-more" class="py-4 text-center text-xs text-outline">Loading…</div>';
+  list.innerHTML = html;
+  const more = document.getElementById('history-more');
+  if (more) {
+    _histObserver?.disconnect();
+    _histObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) _loadHistoryPage(); }, { root: list, rootMargin: '300px' });
+    _histObserver.observe(more);
+  }
+}
+
+async function _loadHistoryPage() {
+  if (_hist.loading || !_hist.next) return;
+  _hist.loading = true;
+  try {
+    const r = await apiGet(`/api/history?before=${_hist.next}&limit=50`);
+    _hist.items.push(...r.items);
+    _hist.next = r.next_before;
+  } catch (e) {
+    toast('Could not load the history', 'error');
+  } finally {
+    _hist.loading = false;
+  }
+  _drawHistory();
+}
+
+/** First page again (opening the tab, a new track started). Keeps the pages already loaded when nothing changed. */
+let _histPending = false;
+async function loadHistory(force = false) {
+  if (_hist.loading) {
+    _histPending = _histPending || force;  // reload once the current request is done
+    return;
+  }
+  _hist.loading = true;
+  try {
+    const r = await apiGet('/api/history?limit=50');
+    const key = JSON.stringify(r.items.slice(0, 3).map(it => [it.id, it.outcome, Math.floor(it.position / 10)]));
+    if (!force && key === _hist.key) return;
+    _hist.key = key;
+    _hist.items = r.items;
+    _hist.next = r.next_before;
+  } catch (e) {
+    document.getElementById('history-list').innerHTML = '<p class="text-danger text-sm py-4 px-2">Could not load the history.</p>';
+    return;
+  } finally {
+    _hist.loading = false;
+    if (_histPending) {
+      _histPending = false;
+      setTimeout(() => loadHistory(true), 0);
+    }
+  }
+  _drawHistory();
+}
+
+async function playFromHistory(id, resume) {
+  try {
+    const r = await fetch(`/api/history/${id}/play`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resume }) });
+    const s = await r.json();
+    if (!r.ok) throw new Error(s.error || 'Could not play this track');
+    _applyState(s);
+    toast(resume ? 'Resuming' : 'Playing now, then the queue goes on', 'success');
+    setTimeout(() => loadHistory(true), 1500);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+/** Called on every player poll: refresh an open History tab when the current listen changed. */
+let _histTrack = null;
+function historyOnPlayerState(s) {
+  const id = s?.track?.id ?? null;
+  if (drawerTab !== 'history' || !queueIsOpen()) {
+    _histTrack = id;
+    return;
+  }
+  if (id !== _histTrack) {
+    _histTrack = id;
+    setTimeout(() => loadHistory(), 1200);  // the server opens the new row at its next poll
+  }
+}
+
+_applyDrawerTab();

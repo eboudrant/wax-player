@@ -43,12 +43,18 @@ function _tracklistHtml(album) {
             <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
             <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
           </span>
-          ${t.plays ? `<span class="font-label text-[10px] text-outline tabular-nums" title="Plays">${t.plays}×</span>` : ''}
+          ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">
+            ${t.plays}<span class="hidden md:inline"> play${t.plays === 1 ? '' : 's'}</span><span class="md:hidden">×</span></span>` : ''}
           <span onclick="event.stopPropagation()">${heartButton('track', t.id, t.liked)}</span>
           <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>
         </span>
       </div>`;
   }).join('');
+}
+
+function _playsTitle(t) {
+  const n = `Played ${t.plays} time${t.plays === 1 ? '' : 's'}`;
+  return t.listened >= 60 ? `${n} · ${fmtLength(t.listened)} listened in all` : n;
 }
 
 function _renderAlbumBody(album) {
@@ -87,6 +93,7 @@ function _renderAlbumBody(album) {
           ${_chip(fmtLength(album.duration))}
           ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
           ${album.plays ? _chip(`${album.plays} plays`) : ''}
+          ${album.listened >= 60 ? _chip(`${fmtLength(album.listened)} listened`) : ''}
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>

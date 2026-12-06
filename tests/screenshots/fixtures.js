@@ -2,7 +2,7 @@
 // The whole API is mocked with page.route(), so no real library is ever involved.
 
 const {
-  NOW, ALBUMS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates,
+  NOW, ALBUMS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates, historyItems,
 } = require('../../demo/fake-data.js');
 
 /** Mock every API wax-player calls. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
@@ -38,6 +38,8 @@ async function mockApi(page, opts = {}) {
     if (ch) return json(route, { ...albumDetail(Number(ch[1])), art_hash: 'fake000000000011', cover_source: 'musicbrainz' });
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/libraries') return json(route, LIBRARIES);
+    if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });
+    if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
     if (p === '/api/setup') {
       return json(route, opts.setup ? { needed: true, folders: [], metadata_online: true, metadata_online_locked: false, version: 'dev', ...opts.setup } : { needed: false });
     }

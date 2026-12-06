@@ -35,6 +35,9 @@ GET  /api/player/art        cover of that other source, fetched by the server
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v}
 GET  /api/player/queue      queue entries with track and album info
+GET  /api/history?before=<id>&limit=n  listening history, newest first (each listen: times, position, outcome)
+POST /api/history/<id>/play {"resume": bool} plays that track now, then the queue goes on
+GET  /api/history/usage     size of the history; POST /api/history/limit {"mb": 0|10|25|50|100|250} caps it (0: none)
 POST /api/player/queue/<op> add {"album_id"|"track_ids", "where": "next"|"end"}, remove {"pos"}, move {"pos", "to"},
                             jump {"pos"}, clear (drops what comes after the current track)
 """
@@ -50,7 +53,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, boxsets, config, covers, database, libraries, libstats, metadata, player, renderers, scanner, setup, userdata, waveform
+from server import art, boxsets, config, covers, database, history, libraries, libstats, metadata, player, renderers, scanner, setup, userdata, waveform
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -188,6 +191,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(player.get().queue_view())
         if p == "/api/setup":
             return self.send_json(setup.state())
+        if p == "/api/history":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            before = qs.get("before", [""])[0]
+            limit = qs.get("limit", ["50"])[0]
+            return self.send_json(history.page(int(before) if before.isdigit() else None, int(limit) if limit.isdigit() else 50))
+        if p == "/api/history/usage":
+            return self.send_json(history.usage())
         if p == "/api/libraries":
             return self.send_json({"folders": libraries.status(), "scan": scanner.state()})
         if p == "/api/fs":
@@ -290,6 +300,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
+        if p == "/api/history/limit":
+            try:
+                return self.send_json(history.set_limit_mb(int(body.get("mb", 0))))
+            except (TypeError, ValueError) as e:
+                return self.send_json({"error": str(e)}, 400)
         if p == "/api/setup/finish":
             online = body.get("metadata_online")
             return self.send_json(setup.finish(online if isinstance(online, bool) else None))
@@ -312,6 +327,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if p == "/api/renderers/max_volume":
                 renderers.set_max_volume(str(body["udn"]), body["max_volume"])
                 return self.send_json(renderers.status())
+            m = re.fullmatch(r"/api/history/(\d+)/play", p)
+            if m:
+                return self.send_json(player.get().play_history(int(m.group(1)), bool(body.get("resume"))))
             if p.startswith("/api/player/"):
                 return self.send_json(self._player_command(p[len("/api/player/") :], body))
         except UpnpError as e:

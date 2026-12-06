@@ -291,6 +291,7 @@ function _applyState(s) {
   _markCurrentTrack();
   // keep an open Up next panel in sync (track changes, edits from another phone)
   if (queueIsOpen() && s.queue_version !== _queueVersion) _loadQueue();
+  if (typeof historyOnPlayerState === 'function') historyOnPlayerState(s);
 }
 
 /** Highlight the playing track in an open album page. */
@@ -347,11 +348,11 @@ async function _queueAdd(body, where) {
 function queueAlbum(albumId, where) { _queueAdd({ album_id: albumId }, where); }
 function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where); }
 
-function _queueRowHtml(it, total) {
+function _queueRowHtml(it, total, current = -1) {
   const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const cls = it.current ? 'current' : (it.played ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos - 1})" ${it.pos === 0 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos - 1})" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
       <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos + 1})" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
       <button class="track-action" onclick="event.stopPropagation();queueRemove(${it.pos})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   return `
@@ -375,15 +376,17 @@ async function _loadQueue(force = false) {
     document.getElementById('queue-clear').disabled = true;
     return;
   }
-  const items = q.items.map(it => ({ ...it, played: q.index >= 0 && it.pos < q.index }));
+  // the future only: what was played is in the History tab
+  const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
   const upcoming = items.filter(it => it.pos > q.index).length;
+  const total = q.items.length;
   document.getElementById('queue-clear').disabled = upcoming === 0;
   let html = '';
   items.forEach(it => {
     if (it.pos === q.index) html += '<div class="queue-section">Now playing</div>';
     if (it.pos === q.index + 1) html += `<div class="queue-section">Up next · ${upcoming}</div>`;
     if (q.index < 0 && it.pos === 0) html += `<div class="queue-section">Queued · ${items.length}</div>`;
-    html += _queueRowHtml(it, items.length);
+    html += _queueRowHtml(it, total, q.index);  // nothing moves above the current track: that is the past
   });
   list.innerHTML = html;
   list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
@@ -406,7 +409,8 @@ function _setQueueOpen(open) {
 
 function openQueue() {
   _setQueueOpen(true);
-  _loadQueue(true);
+  if (typeof drawerTab !== 'undefined' && drawerTab === 'history') loadHistory(true);
+  else _loadQueue(true);
 }
 
 function closeQueue() {

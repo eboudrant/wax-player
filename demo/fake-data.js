@@ -60,6 +60,7 @@ function tracksFor(album) {
     path: `${album.folder}/0${n + 1}.flac`,
     liked: album.id === 1 && n === 2,
     plays: album.id === 1 ? [5, 3, 4, 1, 1, 0][n] : 0,
+    listened: album.id === 1 ? [5, 3, 4, 1, 1, 0][n] * (180 + n * 41) : 0,  // seconds heard, all listens
   }));
 }
 
@@ -84,7 +85,8 @@ const INFO = {
 
 function albumDetail(id) {
   const a = ALBUMS.find(x => x.id === id) || ALBUMS[0];
-  return { ...a, path: `/volume1/music/${a.folder}`, tracks: tracksFor(a), info: a.id === 1 ? INFO : { status: 'not_found' } };
+  const tracks = tracksFor(a);
+  return { ...a, path: `/volume1/music/${a.folder}`, tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), info: a.id === 1 ? INFO : { status: 'not_found' } };
 }
 
 const RENDERERS = {
@@ -165,6 +167,23 @@ function waveformJson(duration) {
   return { duration, points };
 }
 
+/** The History tab: invented listens, newest first (today, yesterday, earlier), with each way a listen ends. */
+function historyItems() {
+  const rows = [
+    [1, 2, 'playing', 83, 0], [1, 1, 'finished', 180, 300], [3, 4, 'skipped', 41, 2400], [3, 3, 'finished', 262, 2700],
+    [7, 2, 'stopped', 133, 86400 + 3600], [7, 1, 'finished', 180, 86400 + 4000], [5, 6, 'finished', 385, 86400 + 4800],
+    [2, 3, 'skipped', 12, 3 * 86400], [12, 1, 'finished', 180, 3 * 86400 + 600],
+  ];
+  return rows.map(([albumId, n, outcome, position, ago], i) => {
+    const a = ALBUMS[albumId - 1];
+    const t = tracksFor(a)[n - 1];
+    return {
+      id: 500 - i, title: t.title, artist: t.artist, album: a.title, duration: t.duration, started_at: NOW - ago - position, ended_at: NOW - ago,
+      position, listened: position, outcome, renderer: 'Living Room', track_id: t.id, album_id: a.id, art_hash: a.art_hash,
+    };
+  });
+}
+
 function coverSvg(hash) {
   const n = parseInt(hash.slice(-2), 10) || 0;
   const [a, b] = PALETTES[n % PALETTES.length];
@@ -187,7 +206,7 @@ function coverCandidates(source) {
   return [];
 }
 
-const api = { NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates };
+const api = { historyItems, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

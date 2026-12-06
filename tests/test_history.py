@@ -1,0 +1,219 @@
+"""Listening history: one row per listen with its outcome, resume where it stopped, Back past the start of the queue
+into the history, playing from the history, the size limit, plays recorded before the history existed."""
+
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from server import config, database, history, player, renderers, streammagic
+from tests.test_player_logic import ScriptedRenderer
+
+
+class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.saved = (config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS)
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE = "127.0.0.1", root / "settings.json"
+        player.POLL_SECONDS = 3600
+        database.connect(root / "library.db", root / "user.db")
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder, genre, year) VALUES (1, 'A\x1fa', 'Album', 'Artist', 'A', 'Jazz', 1959)")
+        for n in (1, 2, 3):
+            c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id, codec, sample_rate, bits)"
+                      " VALUES (?, ?, 'A', 0, 0, ?, 'Artist', 'Album', ?, 200, 1, 'flac', 44100, 16)", (n, f"A/0{n}.flac", f"Song {n}", n))  # fmt: skip
+        c.commit()
+        self.dev = ScriptedRenderer()
+        streammagic._known[self.dev.udn] = False
+        with renderers._lock:
+            renderers._devices[self.dev.udn] = self.dev
+        player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play"}
+        self.pl = player.Player(poll=False)
+        self.pl.select(self.dev.udn)
+        self.clock = 1_000_000.0
+        patcher = mock.patch("time.time", side_effect=lambda: self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        with renderers._lock:
+            renderers._devices.pop(self.dev.udn, None)
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS = self.saved
+        self.tmp.cleanup()
+
+    def play_for(self, seconds, transport="PLAYING", start=0):
+        """Polls once a second while the renderer plays, from `start` seconds into the track."""
+        for i in range(seconds):
+            self.clock += 1
+            self.dev.transport, self.dev.rel, self.dev.dur = transport, start + i + 1, 200
+            self.pl._poll()
+
+    def rows(self):
+        return database.query("SELECT title, outcome, position, listened, counted, genre, year, codec FROM u.listens ORDER BY id")
+
+    def test_1_each_listen_is_a_row_with_how_it_ended(self):
+        self.pl.play_tracks([1, 2, 3], 0)
+        self.play_for(40)
+        self.pl.next()  # skipped at 0:40
+        self.play_for(196)  # Song 2 to the end: the renderer stops, the server starts Song 3
+        self.clock += 1
+        self.dev.transport, self.dev.rel = "STOPPED", 0
+        self.pl._poll()
+        self.play_for(120)
+        self.pl.stop()  # stopped at 2:00
+        self.clock += 1
+        self.pl._poll()
+        rows = self.rows()
+        self.assertEqual([(r["title"], r["outcome"]) for r in rows], [("Song 1", "skipped"), ("Song 2", "finished"), ("Song 3", "stopped")])
+        self.assertEqual(rows[0]["position"], 40)
+        self.assertEqual(rows[2]["position"], 120)
+        self.assertGreaterEqual(rows[1]["listened"], 190)
+        self.assertEqual([r["counted"] for r in rows], [0, 1, 1], "a play counts past half the track (as before)")
+        self.assertEqual((rows[0]["genre"], rows[0]["year"], rows[0]["codec"]), ("Jazz", 1959, "flac"), "copied from the album and the file")
+
+    def test_2_an_open_listen_is_saved_while_playing_and_closed_after_a_restart(self):
+        self.pl.play_tracks([1], 0)
+        self.play_for(35)
+        self.assertEqual(self.rows()[0]["outcome"], "playing")
+        self.assertGreaterEqual(self.rows()[0]["position"], 30, "saved every 30 s, so a crash keeps it")
+        history.setup(database.conn())  # what the next start does
+        self.assertEqual(self.rows()[0]["outcome"], "stopped")
+
+    def test_3_a_long_pause_ends_the_listen(self):
+        self.pl.play_tracks([1], 0)
+        self.play_for(20)
+        self.clock += 1
+        self.dev.transport = "PAUSED_PLAYBACK"
+        self.pl._poll()  # paused
+        self.assertEqual(self.rows()[0]["outcome"], "playing", "a short pause keeps the listen open")
+        self.clock += player.PAUSE_ENDS_LISTEN + 5
+        self.pl._poll()
+        self.assertEqual(self.rows()[0]["outcome"], "stopped")
+        self.play_for(5, start=20)  # resumed later: a new listen of the same track
+        self.assertEqual([r["outcome"] for r in self.rows()], ["stopped", "playing"])
+
+    def test_4_play_resumes_where_the_track_stopped(self):
+        self.pl.play_tracks([1, 2], 0)
+        self.play_for(95)
+        self.pl.stop()
+        self.clock += 1
+        self.pl._poll()
+        self.assertEqual(history.resume_point(1), 95)
+        with mock.patch.object(self.pl, "_seek_once_playing") as seek:
+            self.pl.resume()
+        seek.assert_called_once_with(95)
+        self.assertEqual(history.resume_point(2), 0, "never played")
+
+    def test_5_back_goes_past_the_start_of_the_queue_into_the_history(self):
+        self.pl.play_tracks([3], 0)
+        self.play_for(10)
+        self.pl.play_tracks([2], 0)
+        self.play_for(10)
+        self.pl.play_tracks([1], 0)  # a new queue with only Song 1; history: Song 3, Song 2
+        self.play_for(2)
+        s = self.pl.previous()
+        self.assertEqual(s["track"]["title"], "Song 2", "one step back: the previous listen")
+        self.assertEqual(s["index"], 0)
+        self.play_for(1)
+        s = self.pl.previous()
+        self.assertEqual(s["track"]["title"], "Song 3", "and further back on the next press")
+        s = self.pl.next()
+        self.assertEqual(s["track"]["title"], "Song 2", "Forward comes back towards the queue")
+        s = self.pl.next()
+        self.assertEqual(s["track"]["title"], "Song 1")
+        self.assertTrue(self.pl.state()["has_previous"])
+
+    def test_6_play_from_the_history_then_the_queue_goes_on(self):
+        self.pl.play_tracks([1], 0)
+        self.play_for(150)
+        self.pl.stop()
+        self.clock += 1
+        self.pl._poll()
+        self.pl.play_tracks([2, 3], 0)
+        self.play_for(5)
+        song1 = database.query("SELECT id FROM u.listens WHERE title = 'Song 1'")[0]["id"]
+        with mock.patch.object(self.pl, "_seek_once_playing") as seek:
+            s = self.pl.play_history(song1, resume=True)
+        seek.assert_called_once_with(150)
+        self.assertEqual(s["track"]["title"], "Song 1")
+        self.assertEqual([self.pl.queue_view()["items"][i]["title"] for i in range(3)], ["Song 2", "Song 1", "Song 3"])
+
+    def test_7_size_limit_removes_the_oldest_listens(self):
+        c = database.conn()
+        for i in range(100):
+            c.execute(
+                "INSERT INTO u.listens (track_path, album_key, title, artist, album, started_at, ended_at, outcome)"
+                " VALUES ('A/01.flac', 'A\x1fa', ?, 'Artist', 'Album', ?, ?, 'finished')",
+                (f"old {i}", i, i),
+            )
+        c.commit()
+        with mock.patch.object(history, "ROW_BYTES", 400_000):  # 10 MB = 25 listens
+            u = history.set_limit_mb(10)
+        self.assertEqual(u["listens"], 25)
+        self.assertEqual(database.query("SELECT MIN(title) AS t FROM u.listens WHERE title LIKE 'old 7%'")[0]["t"], "old 75")
+        with self.assertRaises(ValueError):
+            history.set_limit_mb(7)
+
+    def test_8_plays_from_before_the_history_are_copied_once(self):
+        c = database.conn()
+        c.execute("DELETE FROM u.listens")
+        c.execute(
+            "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at)"
+            " VALUES ('A/01.flac', 'A\x1fa', 'Song 1', 'Artist', 'Album', 200, 5000)"
+        )
+        c.execute("PRAGMA u.user_version = 0")  # a user.db from before the history
+        c.commit()
+        history.setup(c)
+        history.setup(c)
+        rows = self.rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["outcome"], rows[0]["counted"], rows[0]["listened"]), ("finished", 1, 200))
+        c.execute("DELETE FROM u.listens")
+        c.commit()
+        history.setup(c)
+        self.assertEqual(self.rows(), [], "an emptied history is not filled again with the old plays")
+
+    def test_10_a_refused_skip_keeps_the_listen_open(self):
+        self.pl.play_tracks([1, 2], 0)
+        self.play_for(40)
+        real = self.dev.call
+
+        def refuse(service_type, action, **args):
+            if action == "SetAVTransportURI":
+                raise player.UpnpError("busy")
+            return real(service_type, action, **args)
+
+        self.dev.call = refuse
+        with self.assertRaises(player.UpnpError):
+            self.pl.next()
+        self.dev.call = real
+        self.play_for(5, start=40)
+        self.assertEqual([r["outcome"] for r in self.rows()], ["playing"], "still the same listen of Song 1")
+
+    def test_11_back_leaves_another_source_alone(self):
+        self.pl.play_tracks([1], 0)
+        self.play_for(10)
+        self.pl.external = True  # the device plays its own radio (no StreamMagic control here)
+        calls = len(self.dev.calls)
+        self.pl.previous()
+        self.assertEqual(self.dev.calls[calls:], [], "nothing sent to the device")
+
+    def test_9_history_page(self):
+        self.pl.play_tracks([1, 2, 3], 0)
+        for _ in range(3):
+            self.play_for(31)
+            if self.pl.state()["has_next"]:
+                self.pl.next()
+        p = history.page(limit=2)
+        self.assertEqual([it["title"] for it in p["items"]], ["Song 3", "Song 2"])
+        self.assertEqual(p["items"][0]["album_id"], 1)
+        rest = history.page(before=p["next_before"], limit=2)
+        self.assertEqual([it["title"] for it in rest["items"]], ["Song 1"])
+        self.assertIsNone(rest["next_before"])
+        self.assertEqual(time.time(), self.clock)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -84,6 +84,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         _conn.execute("ATTACH DATABASE ? AS u", (str(user_db_file),))
         _conn.execute("PRAGMA u.journal_mode=WAL")
         _conn.executescript(USER_SCHEMA)
+        from server import history
+
+        history.setup(_conn)
         from server.metadata import INFO_SCHEMA
 
         _conn.executescript(INFO_SCHEMA)
@@ -154,10 +157,12 @@ def get_album(album_id: int) -> dict | None:
     album["tracks"] = query(
         "SELECT id, title, artist, track_no, album_disc AS disc_no, album AS disc_title, duration, codec, sample_rate, bits, path,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = tracks.path) AS liked,"
-        " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = tracks.path) AS plays"
+        " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = tracks.path) AS plays,"
+        " (SELECT COALESCE(SUM(l.listened), 0) FROM u.listens l WHERE l.track_path = tracks.path) AS listened"
         " FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no, path",
         (album_id,),
     )
+    album["listened"] = sum(t["listened"] for t in album["tracks"])  # time spent listening to this album, all listens
     return album
 
 
