@@ -2,9 +2,8 @@
 # Host networking is required: SSDP discovery and UPnP events (Phase 2) do not work behind Docker's bridge network.
 services:
   wax-player:
-    # Private image from GHCR. One-time on the NAS: sudo docker login ghcr.io -u eboudrant
-    # (password: a GitHub PAT with read:packages). Or build locally with: build: .
-    image: ghcr.io/eboudrant/wax-player:latest
+    # Public image on Docker Hub: "latest" is the last release, "main" follows every merge. Or build locally: build: .
+    image: eboudrant/wax-player:latest
     container_name: wax-player
     network_mode: host
     restart: unless-stopped

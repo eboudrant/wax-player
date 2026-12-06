@@ -10,7 +10,7 @@ A self-hosted, Roon-like music library and player. It replaces a cancelled Roon 
 Owner: GitHub `eboudrant`.
 
 ## Hard decisions already made
-- **Separate repo** from More'Wax: `eboudrant/wax-player`, **private**. No shared code with More'Wax.
+- **Separate repo** from More'Wax: `eboudrant/wax-player`, **public** (keep personal details out of committed files). No shared code with More'Wax.
   The More'Wax design system is **copied**, not imported: Tailwind config and `static/styles.css` tokens
   (bg `#131313`, surface `#201f1f`/`#2a2a2a`, primary `#fddcb1`, primary-dim `#e1c198`, text `#e5e2e1`,
   outline `#9a8f83`, outline-v `#4e453c`), bottom/top nav, custom modal system, cover wall (`view-shelf.js`),
@@ -23,7 +23,9 @@ Owner: GitHub `eboudrant`.
   UPnP control in Phase 2 will also be stdlib (sockets for SSDP, urllib for SOAP, http.server for GENA events).
   The Phase 0 tools in `tools/` keep aiohttp/async-upnp-client/mutagen as dev-only dependencies (`pip install -e .[tools]`);
   frontend is Tailwind CDN + vanilla JS modules, no build step.
-- Images: CI publishes a private `linux/amd64` image to `ghcr.io/eboudrant/wax-player` on push to `main`.
+- Images: `docker.yml` publishes `eboudrant/wax-player` on Docker Hub (amd64 + arm64, tags `main` and the short sha) after
+  each merge to `main`; `release.yml` (run by hand with a version) tags `vX.Y.Z`, makes the GitHub release and pushes
+  `X.Y.Z` and `latest`. Both need the `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` repo secrets, as on More'Wax.
 - Remote access later via the owner's existing Cloudflare Tunnel (terminated on another host on the LAN):
   e.g. `player.example.com -> http://<nas-ip>:8780`. Requests then arrive from the tunnel host's IP, so any
   LAN-bypass auth must rely on Cloudflare headers, not the peer IP.
@@ -38,8 +40,8 @@ needed for FLAC/MP3/WAV/AIFF, and gapless works by queueing the next track with 
 The Evo (<evo-ip>) does not answer SSDP M-SEARCH: use its description URL
 `http://<evo>:8050/<udn>/description.xml` (UDN from `GET http://<evo>/smoip/system/info`).
 
-`main` is pushed to `github.com/eboudrant/wax-player` (private); `origin` uses HTTPS with the owner's `gh` login
-(`gh auth setup-git`), so `git push` works from this Mac. PRs run the CI checks listed under Conventions; merges to `main` publish the GHCR image.
+`main` is pushed to `github.com/eboudrant/wax-player` (public); `origin` uses HTTPS with the owner's `gh` login
+(`gh auth setup-git`), so `git push` works from this Mac. PRs run the CI checks listed under Conventions; merges to `main` publish the Docker Hub image.
 The Claude GitHub app has no access to this repo, so pushes from claude.ai chats do not work.
 
 Files:
@@ -49,7 +51,7 @@ Files:
 - `tools/play_album.py`: plays a whole album folder on a renderer, chaining tracks with SetNext; tags from
   ID3/Vorbis, then `.cue`, then file names. Logs track changes and renderer fetches with timestamps.
 - `tests/fake_renderer.py`, `tests/test_spike_e2e.py`: spike against a fake MediaRenderer. Need ffmpeg (not installed on this Mac).
-- `Dockerfile`, `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`), `.github/workflows/ci.yml` (checks) and `docker.yml` (GHCR publish).
+- `Dockerfile`, `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`), `.github/workflows/ci.yml` (checks) and `docker.yml` (Docker Hub publish), `release.yml` (versioned release).
 
 ## Running against the Evo from this Mac Mini
 Run natively, not in Docker Desktop. Use a venv (`.venv`, Python 3.14 works). Terminal.app lacks macOS Local
@@ -87,7 +89,7 @@ UI at http://localhost:8780. Library data in `data/` (gitignored).
   **Screenshot Tests** (Playwright in Docker, `Dockerfile.test`; fake data only in `tests/screenshots/fixtures.js`, the
   whole API is mocked). After a UI change: `npm run test:screenshots:build && npm run test:screenshots:update`, look at
   the new PNGs, commit them.
-  The "PR checks" ruleset on `main` requires all of them. `docker.yml` publishes the GHCR image after a merge.
+  The "PR checks" ruleset on `main` requires all of them. `docker.yml` publishes the Docker Hub image after a merge.
   Before pushing: `ruff format . && ruff check . && python -m unittest discover -s tests`.
 - Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `python -m unittest discover -s tests` (pytest also runs them).
 - Commit trailers used so far: `Co-Authored-By: Claude ...`.
