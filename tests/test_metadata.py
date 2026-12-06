@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, metadata, scanner
+from server import config, covers, database, metadata, scanner, userdata
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -115,11 +115,33 @@ class FetchTest(unittest.TestCase):
     def test_no_match(self):
         for search in (mb_search(score=60), mb_search(title="Something Else"), mb_search(artist="Another Band"), {}):
             with mock.patch.object(metadata, "http_json", fake_http({"release-group/?": search})):
-                self.assertEqual(metadata.fetch_album_info("The Fake Album", "Test Artist"), {"status": "not_found"})
+                self.assertEqual(metadata.fetch_album_info("The Fake Album", "Test Artist")["status"], "not_found")
 
     def test_compilation_ignores_artist(self):
         with mock.patch.object(metadata, "http_json", fake_http({"release-group/?": mb_search(artist="Various Artists"), "release-group/rg-1": {}})):
             self.assertEqual(metadata.fetch_album_info("The Fake Album", "Various Artists")["status"], "found")
+
+    def test_compilation_needs_various_artists_or_the_folder_artist(self):
+        """A compilation called like many other albums: a same-titled album of some band is not it."""
+        other = mb_search(title="On the Way Home", artist="Some Old Band")
+        with mock.patch.object(metadata, "http_json", fake_http({"release-group/?": other})):
+            self.assertEqual(metadata.fetch_album_info("On The Way Home", "Various Artists")["status"], "not_found")
+            self.assertEqual(metadata.fetch_album_info("On The Way Home", "")["status"], "not_found")
+        # the folder names the DJ: a second search with the folder's other words finds the mix credited to them
+        mix = mb_search(title="Fabric Presents Fake DJ: On the Way Home", artist="Fake DJ")
+        answers = {"artist%3A%28fabric+presents+fake+dj%29": mix, "release-group/?": other, "release-group/rg-1": {}}
+        self.assertNotIn("on+the+way+home", "artist%3A%28fabric+presents+fake+dj%29")
+        with mock.patch.object(metadata, "http_json", fake_http(answers)):
+            info = metadata.fetch_album_info("On The Way Home", "Various Artists", "Bandcamp/fabric presents Fake DJ - On The Way Home")
+        self.assertEqual(info["status"], "found")
+
+    def test_compilation_year_picks_between_same_titles(self):
+        def rg(id_, date):
+            return {"id": id_, "score": 100, "title": "Fake Intelligence", "first-release-date": date, "artist-credit": [{"name": "Various Artists"}]}
+
+        with mock.patch.object(metadata, "http_json", fake_http({"release-group/?": {"release-groups": [rg("new", "2018"), rg("old", "1992-07-06")]}})):
+            self.assertEqual(metadata.find_release_group("Fake Intelligence", "Various Artists", "Warp/Fake Intelligence (1992)")["id"], "old")
+            self.assertEqual(metadata.find_release_group("Fake Intelligence", "Various Artists", "x", 2018)["id"], "new")
 
     def test_https_only(self):
         with self.assertRaises(ValueError):
@@ -178,6 +200,31 @@ class StorageTest(unittest.TestCase):
             info = metadata.enrich(self.album_id)
         self.assertEqual(info["status"], "found")
         self.assertTrue(info["lead"].startswith("The Fake Album is"))
+
+    def test_4_compilations_matched_by_an_older_version_are_looked_up_again(self):
+        database.conn().execute("UPDATE albums SET artist = 'Various Artists' WHERE id = ?", (self.album_id,))
+        try:
+            key = userdata.album_key(self.album_id)
+            metadata.store(key, {"status": "found", "mbid": "old"})  # no match version: matched on the title alone
+            self.assertEqual(metadata.albums_to_fetch(), [self.album_id])
+            metadata.store(key, {"status": "found", "mbid": "new", "match": metadata.MATCH_VERSION})
+            self.assertEqual(metadata.albums_to_fetch(), [])
+        finally:
+            database.conn().execute("UPDATE albums SET artist = 'Test Artist' WHERE id = ?", (self.album_id,))
+
+    def test_5_new_match_drops_the_automatic_cover_of_the_old_one(self):
+        key = userdata.album_key(self.album_id)
+        answers = {"release-group/?": mb_search(), "release-group/rg-1": MB_DETAIL}
+        for auto, kept in ((True, False), (False, True)):  # a cover the owner chose stays
+            metadata.store(key, {"status": "found", "mbid": "some-other-album", "match": metadata.MATCH_VERSION})
+            covers._store(key, "fake0123456789ab", "musicbrainz", "https://example.org/front", auto=auto)
+            with mock.patch.object(metadata, "http_json", fake_http(answers)):
+                self.assertEqual(metadata.enrich(self.album_id)["mbid"], "rg-1")
+            self.assertEqual(covers.chosen(key) is not None, kept)
+        covers._store(key, "fake0123456789ab", "musicbrainz", "https://example.org/front", auto=True)
+        with mock.patch.object(metadata, "http_json", fake_http(answers)):
+            metadata.enrich(self.album_id)  # same match: the cover stays
+        self.assertIsNotNone(covers.chosen(key))
 
     def test_3_status_reports_progress(self):
         with urllib.request.urlopen(f"{self.base}/api/status") as r:

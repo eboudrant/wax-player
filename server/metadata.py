@@ -109,19 +109,57 @@ def _lucene(s: str) -> str:
     return re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", s)
 
 
-def find_release_group(title: str, artist: str) -> dict | None:
-    """Best MusicBrainz release group for an album, or None when nothing is close enough."""
+VARIOUS = ("various artists", "various", "va")
+# 2: compilations match only Various Artists releases or the artist their folder names. Compilations matched by an
+# older version are looked up again once (a title alone matched any album of that name).
+MATCH_VERSION = 2
+VARIOUS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"  # MusicBrainz's "Various Artists"
+
+
+def _credit(rg: dict) -> str:
+    return " ".join(a.get("name", "") for a in rg.get("artist-credit", []))
+
+
+def _search_release_groups(q: str) -> list[dict]:
+    return http_json(f"{MB}/release-group/?{urllib.parse.urlencode({'query': q, 'fmt': 'json', 'limit': 10})}").get("release-groups", [])
+
+
+def find_release_group(title: str, artist: str, folder: str = "", year: int = 0) -> dict | None:
+    """Best MusicBrainz release group for an album, or None when nothing is close enough.
+    A compilation (no album artist, or "Various Artists") only matches a release credited to Various Artists, or to an
+    artist its folder names: "fabric presents Laurent Garnier - On The Way Home" is Laurent Garnier's mix, not one of
+    the many other albums called "On The Way Home"."""
     title = clean_title(title)
-    various = not artist or artist.casefold() in ("various artists", "various", "va")
-    q = f'releasegroup:"{_lucene(title)}"' + ("" if various else f' AND artist:"{_lucene(artist)}"')
-    data = http_json(f"{MB}/release-group/?{urllib.parse.urlencode({'query': q, 'fmt': 'json', 'limit': 5})}")
+    if artist and artist.casefold() not in VARIOUS:
+        rgs = _search_release_groups(f'releasegroup:"{_lucene(title)}" AND artist:"{_lucene(artist)}"')
+        best, best_score = None, 0.0
+        for rg in rgs:
+            t, c = _similar(rg.get("title", ""), title), _similar(_credit(rg), artist)
+            if int(rg.get("score", 0)) >= MIN_SCORE and t >= 0.8 and c >= 0.6 and t + c > best_score:
+                best, best_score = rg, t + c
+        return best
+
+    name = folder.rstrip("/").rpartition("/")[2].replace("_", " ")  # the album's folder name, often "<artist or DJ> - <title>"
+    rgs = _search_release_groups(f'releasegroup:"{_lucene(title)}" AND arid:{VARIOUS_MBID}')
+    # the folder's words besides the title (and years): who made it
+    if not year:
+        found = re.search(r"\b(19[5-9]\d|20\d\d)\b", name)  # "Foundations (2021)"
+        year = int(found.group(1)) if found else 0
+    words = [w for w in re.findall(r"[^\W_]+", re.sub(re.escape(title), " ", name, flags=re.I)) if not w.isdigit()]
+    if words:
+        rgs += _search_release_groups(f'releasegroup:"{_lucene(title)}" AND artist:({" ".join(w.lower() for w in words[:8])})')
+    folder_words = f" {_norm(name)} "
     best, best_score = None, 0.0
-    for rg in data.get("release-groups", []):
-        if int(rg.get("score", 0)) < MIN_SCORE:
+    for rg in rgs:
+        credits = rg.get("artist-credit", [])
+        various = any(a.get("artist", {}).get("id") == VARIOUS_MBID or a.get("name", "").casefold() in VARIOUS for a in credits)
+        named = bool(credits) and all(f" {_norm(a.get('name', ''))} " in folder_words for a in credits if _norm(a.get("name", "")))
+        if not (various or named):
             continue
-        credit = " ".join(a.get("name", "") for a in rg.get("artist-credit", []))
-        score = _similar(rg.get("title", ""), title) + (1.0 if various else _similar(credit, artist))
-        if _similar(rg.get("title", ""), title) >= 0.8 and (various or _similar(credit, artist) >= 0.6) and score > best_score:
+        t = max(_similar(rg.get("title", ""), title), _similar(rg.get("title", ""), name) if name else 0.0)
+        score = t + (0.5 if named else 0.0)  # the artist the folder names beats the many "Various Artists" series volumes
+        score += 0.3 if year and rg.get("first-release-date", "")[:4] == str(year) else 0.0  # same title, other year: another compilation
+        if int(rg.get("score", 0)) >= MIN_SCORE and t >= 0.8 and score > best_score:
             best, best_score = rg, score
     return best
 
@@ -190,14 +228,15 @@ def wikipedia_article(lang: str, title: str) -> dict:
 LINK_TYPES = {"discogs": "Discogs", "allmusic": "AllMusic", "review": "Review", "wikidata": "Wikidata"}
 
 
-def fetch_album_info(title: str, artist: str) -> dict:
+def fetch_album_info(title: str, artist: str, folder: str = "", year: int = 0) -> dict:
     """Everything we can find for one album. status: found / not_found."""
-    rg = find_release_group(title, artist)
+    rg = find_release_group(title, artist, folder, year)
     if not rg:
-        return {"status": "not_found"}
+        return {"status": "not_found", "match": MATCH_VERSION}
     detail = http_json(f"{MB}/release-group/{rg['id']}?inc=url-rels+genres&fmt=json")
     info = {
         "status": "found",
+        "match": MATCH_VERSION,
         "mbid": rg["id"],
         "first_release_date": detail.get("first-release-date") or rg.get("first-release-date", ""),
         "primary_type": detail.get("primary-type") or rg.get("primary-type", ""),
@@ -260,13 +299,18 @@ def get_info(album_key: str) -> dict | None:
 
 
 def enrich(album_id: int) -> dict | None:
-    rows = database.query("SELECT id, key, title, artist FROM albums WHERE id = ?", (album_id,))
+    rows = database.query("SELECT id, key, title, artist, folder, year FROM albums WHERE id = ?", (album_id,))
     if not rows:
         return None
     a = rows[0]
     try:
-        info = fetch_album_info(a["title"], a["artist"])
+        before = (get_info(a["key"]) or {}).get("mbid", "")
+        info = fetch_album_info(a["title"], a["artist"], a["folder"], a["year"])
         store(a["key"], info)
+        if before and info.get("mbid", "") != before:
+            from server import covers
+
+            covers.forget_auto_musicbrainz(album_id)
     except Exception as e:  # noqa: BLE001 - network or parsing problem: record it, retry later
         old = get_info(a["key"])
         if old and old.get("status") == "found":
@@ -276,13 +320,15 @@ def enrich(album_id: int) -> dict | None:
 
 
 def albums_to_fetch() -> list[int]:
-    """Albums never looked up, or worth another try; most recently added first."""
+    """Albums never looked up, worth another try, or compilations matched before MATCH_VERSION; most recently added first."""
     now = time.time()
     rows = database.query(
         "SELECT a.id FROM albums a LEFT JOIN u.album_info i ON i.album_key = a.key"
         " WHERE i.album_key IS NULL OR (i.status = 'not_found' AND i.fetched_at < ?) OR (i.status = 'error' AND i.fetched_at < ?)"
+        " OR (i.status = 'found' AND (a.artist = '' OR lower(a.artist) IN ('various artists', 'various', 'va'))"
+        "     AND COALESCE(json_extract(i.data, '$.match'), 1) < ?)"
         " ORDER BY a.added_at DESC",
-        (now - RETRY_NOT_FOUND_DAYS * 86400, now - RETRY_ERROR_DAYS * 86400),
+        (now - RETRY_NOT_FOUND_DAYS * 86400, now - RETRY_ERROR_DAYS * 86400, MATCH_VERSION),
     )
     return [r["id"] for r in rows]
 
