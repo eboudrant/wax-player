@@ -25,8 +25,6 @@ later scans only read new or changed files. Library data goes to `data/` (`DATA_
 ### On the DS1621+
 
 ```bash
-# The image is private on GHCR. One-time login with a GitHub PAT that has read:packages:
-sudo docker login ghcr.io -u eboudrant
 sudo docker compose -f docker-compose.synology.yml pull
 sudo docker compose -f docker-compose.synology.yml up -d
 ```
@@ -92,7 +90,8 @@ StreamMagic, and whether the track change was gap-free. Use an album that is tru
 
 ## Images
 
-CI publishes a private `linux/amd64` image (DS1621+) to `ghcr.io/eboudrant/wax-player` on every push to `main`.
+CI publishes `eboudrant/wax-player` on Docker Hub (`linux/amd64`, `linux/arm64`): the `main` tag after every merge,
+`latest` and `X.Y.Z` from the Release workflow.
 
 ## Development
 

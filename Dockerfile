@@ -1,5 +1,10 @@
 FROM python:3.14-slim
 
+LABEL org.opencontainers.image.title="wax-player" \
+      org.opencontainers.image.description="Self-hosted music library and UPnP/DLNA player" \
+      org.opencontainers.image.source="https://github.com/eboudrant/wax-player" \
+      org.opencontainers.image.licenses="MIT"
+
 # ffprobe/ffmpeg read tags, durations and cover art (the server itself is standard library only)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
@@ -13,6 +18,9 @@ COPY static/ static/
 COPY server.py .
 
 RUN mkdir -p /data && chown -R wax:wax /app /data
+
+ARG BUILD_VERSION=dev
+ENV WAX_VERSION=${BUILD_VERSION}
 
 ENV PYTHONUNBUFFERED=1 \
     DATA_DIR=/data \

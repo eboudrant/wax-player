@@ -18,7 +18,7 @@ def main():
     player.get()
     httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
     httpd.daemon_threads = True
-    print("\n  wax-player is running")
+    print(f"\n  wax-player {config.VERSION} is running")
     print(f"    library: {config.MUSIC_DIR}")
     print(f"    data:    {config.DATA_DIR}")
     print(f"    web UI:  http://localhost:{config.HTTP_PORT}\n")

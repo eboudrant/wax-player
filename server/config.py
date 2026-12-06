@@ -37,6 +37,9 @@ DB_FILE = DATA_DIR / "library.db"  # cache of the music files: safe to delete, a
 USER_DB_FILE = DATA_DIR / "user.db"  # the owner's tags, likes and plays: back this one up
 ART_DIR.mkdir(exist_ok=True)
 
+# Release version (set by the Docker build), or "dev" when run from a checkout
+VERSION = os.environ.get("WAX_VERSION") or "dev"
+
 HTTP_PORT = int(os.environ.get("HTTP_PORT", 8780))
 
 # ffprobe/ffmpeg read tags, durations and cover art (no Python audio libraries, like More'Wax's image path)

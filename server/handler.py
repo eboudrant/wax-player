@@ -233,6 +233,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "covers": covers.auto_state(),
                     "box_sets": boxsets.state(),
                     "music_dir": str(config.MUSIC_DIR),
+                    "version": config.VERSION,
                 }
             )
         if p.startswith("/media/"):
