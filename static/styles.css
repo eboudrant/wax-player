@@ -301,10 +301,8 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
   body.has-now-playing .app-modal-scrollable .app-modal-content,
   body.has-now-playing .app-modal-scrollable #detail-body { max-height: 100dvh; min-height: 100dvh; }
   /* the scrolling areas end above the bar, so the last tracks stay reachable */
-  body.has-now-playing #detail-body,
-  body.has-now-playing #queue-list { padding-bottom: 84px; }
-  body.has-now-playing.np-has-wave #detail-body,
-  body.has-now-playing.np-has-wave #queue-list { padding-bottom: 126px; }
+  body.has-now-playing #detail-body { padding-bottom: 84px; }
+  body.has-now-playing.np-has-wave #detail-body { padding-bottom: 126px; }
 }
 
 /* seek bar: a thin line on top of the bar, with a thumb that can be dragged (mouse, touch, arrow keys) */
@@ -466,6 +464,53 @@ body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh 
   transition: color 0.15s, background 0.15s;
 }
 .track-action:hover { color: #fddcb1; background: rgba(42, 42, 42, 0.8); }
+
+/* the drawer: slides in from the right, under the player bar (which stays usable over it) */
+:root { --queue-w: 420px; }
+.queue-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(var(--queue-w), 100vw);
+  z-index: 1055;  /* above dialogs (1050), below the player bar (1060) */
+  display: flex;
+  flex-direction: column;
+  background: #201f1f;
+  border-left: 1px solid rgba(78, 69, 60, 0.35);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.28s ease, visibility 0s linear 0.28s;
+}
+body.queue-open .queue-drawer { transform: none; visibility: visible; transition: transform 0.28s ease; }
+.queue-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1054;
+  background: rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+/* the list ends above the player bar, so the last tracks stay reachable */
+body.has-now-playing #queue-list { padding-bottom: 96px; }
+body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
+#np-queue.active { color: #fddcb1; }
+/* wide screens: the drawer sits beside the page, which makes room for it */
+@media (min-width: 1024px) {
+  body { transition: padding-right 0.28s ease; }
+  body.queue-open { padding-right: var(--queue-w); }  /* header and views shrink; the fixed bar keeps the full width */
+  body.queue-open .queue-drawer { box-shadow: none; }
+  body.queue-open .app-modal.app-modal-visible { padding-right: calc(var(--queue-w) + 1rem); }  /* dialogs centre beside it */
+}
+/* smaller screens: over the page, a tap outside closes it */
+@media (max-width: 1023px) {
+  body.queue-open .queue-scrim { opacity: 1; pointer-events: auto; }
+}
+@media (max-width: 767px) {
+  body.queue-open #now-playing { bottom: 0; }  /* the drawer covers the bottom nav */
+}
 
 .queue-row {
   display: grid;

@@ -280,7 +280,7 @@
       <button id="np-prev" class="np-btn" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
       <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
-      <button id="np-queue" class="np-btn" onclick="openQueue()" title="Up next"><i class="bi bi-music-note-list text-xl"></i></button>
+      <button id="np-queue" class="np-btn" onclick="toggleQueue()" title="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list text-xl"></i></button>
     </div>
     <div id="np-volume-wrap" class="hidden md:flex items-center gap-2 shrink-0 w-32" title="Volume (scroll to change)">
       <i class="bi bi-volume-down text-outline"></i>
@@ -297,21 +297,18 @@
   <span id="volume-osd-limit" class="font-label text-[10px] uppercase tracking-[0.12em] text-outline -mb-2"></span>
 </div>
 
-<!-- ── QUEUE MODAL ──────────────────────────────────────────── -->
-<div class="app-modal" id="queue-modal">
-  <div class="app-modal-dialog app-modal-lg app-modal-scrollable">
-    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
-      <div class="p-5 pb-3 flex items-center justify-between gap-3">
-        <h3 class="font-headline font-bold text-2xl text-on-surface">Up next</h3>
-        <div class="flex items-center gap-2">
-          <button id="queue-clear" class="btn-ghost-new" onclick="clearUpcoming()" title="Remove everything after the current track"><i class="bi bi-trash3"></i> Clear upcoming</button>
-          <button data-dismiss="modal" class="detail-overlay-btn" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
-        </div>
-      </div>
-      <div id="queue-list" class="px-3 pb-5 overflow-y-auto"></div>
+<!-- ── QUEUE DRAWER (right side; beside the library on wide screens, over it on small ones) ── -->
+<div id="queue-scrim" class="queue-scrim" onclick="closeQueue()" aria-hidden="true"></div>
+<aside id="queue-drawer" class="queue-drawer" aria-label="Up next" aria-hidden="true">
+  <div class="px-5 pt-5 pb-3 flex items-center justify-between gap-3 border-b border-outline-v/20">
+    <h3 class="font-headline font-bold text-2xl text-on-surface">Up next</h3>
+    <div class="flex items-center gap-2">
+      <button id="queue-clear" class="btn-ghost-new" onclick="clearUpcoming()" title="Remove everything after the current track"><i class="bi bi-trash3"></i> Clear</button>
+      <button class="detail-overlay-btn" onclick="closeQueue()" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
     </div>
   </div>
-</div>
+  <div id="queue-list" class="flex-1 px-3 pb-5 overflow-y-auto"></div>
+</aside>
 
 <datalist id="tag-suggestions"></datalist>
 
