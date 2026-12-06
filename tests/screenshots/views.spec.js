@@ -56,6 +56,45 @@ test.describe('Library', () => {
   });
 });
 
+test.describe('Setup wizard', () => {
+  const FOLDER = { name: '', path: '/music', display: '/music', primary: true, available: true, tracks: 0 };
+
+  async function openSetup(page, setup = {}) {
+    await mockApi(page, { player: null, setup });
+    await page.goto('/#library');
+    await expect(page.locator('#setup-wizard')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  }
+
+  test('music folder', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await expect(page.locator('#setup-browser')).toContainText('Vinyl Rips');
+    await expect(page.locator('#setup-next')).toBeEnabled();
+    await expect(page).toHaveScreenshot('setup-folder.png');
+  });
+
+  test('no folder yet', async ({ page }) => {
+    await openSetup(page);
+    await expect(page.locator('#setup-next')).toBeDisabled();
+  });
+
+  test('device', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-step')).toContainText('Living Room');
+    await expect(page).toHaveScreenshot('setup-device.png');
+  });
+
+  test('album info online', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-step')).toContainText('Living Room');
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-title')).toHaveText('Album info and covers');
+    await expect(page).toHaveScreenshot('setup-online.png');
+  });
+});
+
 test.describe('Browse', () => {
   test('genres', async ({ page }) => {
     await openLibrary(page);

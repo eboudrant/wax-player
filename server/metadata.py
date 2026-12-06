@@ -352,14 +352,15 @@ def request_pass() -> None:
 
 
 def start_background() -> None:
-    """Fetch editorial after each scan (the scanner calls request_pass), and once at startup."""
-    if not config.METADATA_ONLINE:
-        return
+    """Fetch editorial after each scan (the scanner calls request_pass). Passes are skipped while METADATA_ONLINE is
+    off; the setup wizard can turn it on without a restart."""
 
     def loop():
         while True:
             _trigger.wait()
             _trigger.clear()
+            if not config.METADATA_ONLINE:
+                continue
             try:
                 from server import boxsets, libraries, scanner
 

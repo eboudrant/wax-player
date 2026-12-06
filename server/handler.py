@@ -12,6 +12,8 @@ GET  /api/tracks?sort=&desc=1&q=&offset=&limit=  all tracks, sorted (title, arti
 GET  /api/libraries         music folders with track counts
 POST /api/libraries/add     {"path": "/Volumes/other"}, then rescans; /remove {"name": ...} stops scanning a folder
 GET  /api/fs?path=...       sub-folders of a folder, for the folder picker
+GET  /api/setup             first-run wizard state (needed while the library is empty and setup was never finished)
+POST /api/setup/finish      {"metadata_online": bool}: ends the wizard and starts the scan
 GET  /api/tags              tags in use with album counts
 POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
 GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer&q=  cover candidates; /api/covers/image?u= thumbnail proxy
@@ -48,7 +50,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from server import art, boxsets, config, covers, database, libraries, libstats, metadata, player, renderers, scanner, userdata, waveform
+from server import art, boxsets, config, covers, database, libraries, libstats, metadata, player, renderers, scanner, setup, userdata, waveform
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
@@ -184,6 +186,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._device_art()
         if p == "/api/player/queue":
             return self.send_json(player.get().queue_view())
+        if p == "/api/setup":
+            return self.send_json(setup.state())
         if p == "/api/libraries":
             return self.send_json({"folders": libraries.status(), "scan": scanner.state()})
         if p == "/api/fs":
@@ -286,6 +290,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
+        if p == "/api/setup/finish":
+            online = body.get("metadata_online")
+            return self.send_json(setup.finish(online if isinstance(online, bool) else None))
         if p in ("/api/libraries/add", "/api/libraries/remove"):
             try:
                 if p.endswith("/add"):

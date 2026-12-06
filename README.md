@@ -44,7 +44,7 @@ Web UI at `http://<nas-ip>:8780`. Edit the music volume in `docker-compose.synol
 | `METADATA_ONLINE` | `1` | Fetch album editorial from MusicBrainz and Wikipedia after scans (sends album titles and artists to them) |
 | `WAVEFORM` | `1` | Waveform seek bar: compute each played track's outline with ffmpeg (cached in `data/waveform`, about 4 KB a track, `WAVEFORM_CACHE_MB` caps it, default 100) |
 | `METADATA_LANG` | `en` | Wikipedia language for the editorial (English, then other languages, as fallbacks) |
-| `RENDERER_FILTER` | `cambridge` | Devices listed in the picker (match on manufacturer, model or name; empty = every UPnP renderer) |
+| `RENDERER_FILTER` | | Devices listed in the picker (match on manufacturer, model or name, e.g. `cambridge`; empty = every UPnP renderer) |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
 

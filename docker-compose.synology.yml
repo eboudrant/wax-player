@@ -11,6 +11,7 @@ services:
       - HTTP_PORT=8780
       - MUSIC_DIR_DISPLAY=/volume1/music  # how album folders are shown in the UI (the host path of /music)
       - SCAN_INTERVAL_MIN=60
+      # - RENDERER_FILTER=cambridge     # list only these devices (default: every UPnP/DLNA player)
     volumes:
       - /volume1/music:/music:ro          # adjust to your music share
       - /volume1/docker/wax-player:/data  # library.db and cover art
