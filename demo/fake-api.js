@@ -75,6 +75,7 @@
       const end = Math.min(at, t.duration);
       if (end >= t.duration - 5) outcome = 'finished';
       const heard = Math.max(0, end - l.from);
+      if (outcome === 'skipped' && heard < 5) return;  // only passed through (Back, Next pressed quickly): not a listen
       const row = { id: BASE.length + s.nextListen++, track: t.id, started_at: l.started_at, ended_at: Math.floor(now()),
         position: Math.round(end), listened: Math.round(heard), outcome, counted: counts(t, heard) };
       s.history.push(row);

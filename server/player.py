@@ -529,7 +529,7 @@ class Player:
         """Follow the current listen: seconds heard (one play past half the track or 4 min, as before) and its row in
         the history (opened when it starts playing, saved every 30 s, closed when it ends, is skipped or stops)."""
         now = time.time()
-        elapsed = min(now - self._last_poll, 3.0)  # a stalled poll must not count as listening
+        elapsed = max(0.0, min(now - self._last_poll, 3.0))  # a stalled poll, or the clock set back, must not count
         self._last_poll = now
         entry = self.queue[self.index] if 0 <= self.index < len(self.queue) and not self.external else None
         if (entry.entry if entry else None) != self.listen_entry:
@@ -576,7 +576,10 @@ class Player:
         if self.listen_dur and self.listen_pos >= self.listen_dur - END_MARGIN:
             outcome = "finished"
         try:
-            history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted, outcome)
+            if outcome == "skipped" and self.listen_heard < history.PASS_THROUGH and not self.counted:
+                history.discard(self.listen_id)  # only passed through (Back, Next pressed quickly): not a listen
+            else:
+                history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted, outcome)
         finally:
             self.listen_id, self._paused_since = None, None
 
