@@ -33,7 +33,7 @@ def build(out: Path) -> Path:
     (out / "app.html").write_text(app)
     shutil.copy(DEMO / "index.html", out / "index.html")
     shutil.copy(DEMO / "banner.js", out / "demo-banner.js")
-    for name in ("sw.js", "fake-data.js", "fake-api.js"):
+    for name in ("sw.js", "fake-data.js", "fake-api.js", "demo-data.js", "catalog.js"):
         shutil.copy(DEMO / name, out / name)
     (out / ".nojekyll").write_text("")
     return out

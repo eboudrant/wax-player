@@ -79,3 +79,25 @@ test('track list sorts, pages and searches; unknown paths are 404', () => {
   assert.equal(api.handle('GET', '/api/nope', new URLSearchParams()).status, 404);
   assert.equal(api.handle('POST', '/api/libraries/add', new URLSearchParams(), { path: '/' }).status, 400);
 });
+
+test('demo collection: real albums become the fake API data, the same for every visitor', () => {
+  const { createDemoData } = require('../demo/demo-data.js');
+  const catalog = Array.from({ length: 30 }, (_, i) => ({
+    q: `Artist ${i} | Album ${i}`, genre: i % 2 ? 'Jazz' : 'Rock', artist: `Artist ${i}`, title: `Album ${i}`, date: `19${60 + i}-01-01`,
+    rg: `rg-${i}`, release: `rel-${i}`, tags: ['jazz'],
+    tracks: Array.from({ length: 8 }, (_, n) => [`Song ${n}`, 200 + n, i === 3 ? (n < 4 ? 1 : 2) : 0]),
+  }));
+  const a = createDemoData(catalog, D), b = createDemoData(catalog, D);
+  assert.deepEqual(a.ALBUMS, b.ALBUMS, 'seeded: every visitor gets the same library');
+  assert.equal(a.ALBUMS.length, 30);
+  assert.equal(a.tracksFor(a.ALBUMS[3]).filter(t => t.disc_no === 2)[0].track_no, 1, 'track numbers restart on each disc');
+  assert.match(a.coverUrl(a.ALBUMS[5].art_hash, 800), /^https:\/\/coverartarchive\.org\/release\/rel-5\/front-500$/);
+  assert.equal(a.albumDetail(6).info.links[0].url, 'https://musicbrainz.org/release-group/rg-5');
+  assert.ok(a.HISTORY.length > 1000);
+  const api = createFakeApi(a, null);
+  const stats = api.handle('GET', '/api/stats', new URLSearchParams('days=30')).body;
+  assert.ok(stats.totals.plays > 0 && stats.top_albums.length > 0);
+  const q = api.handle('GET', '/api/player/queue', new URLSearchParams()).body;
+  assert.equal(q.items[0].album_id, a.START_ALBUMS[0], 'the queue starts with the most played album');
+  assert.equal(a.LIBRARY_STATS.totals.tracks, 240);
+});

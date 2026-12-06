@@ -19,7 +19,18 @@ class DemoBuildTest(unittest.TestCase):
     def test_site_has_the_app_the_loader_and_the_worker(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = load_build().build(Path(tmp) / "site")
-            for name in ("index.html", "app.html", "sw.js", "fake-data.js", "fake-api.js", "demo-banner.js", ".nojekyll", "static/js/player.js"):
+            for name in (
+                "index.html",
+                "app.html",
+                "sw.js",
+                "fake-data.js",
+                "fake-api.js",
+                "demo-data.js",
+                "catalog.js",
+                "demo-banner.js",
+                ".nojekyll",
+                "static/js/player.js",
+            ):
                 self.assertTrue((out / name).is_file(), name)
             app = (out / "app.html").read_text()
             self.assertIn("navigator.serviceWorker.controller", app.split("</head>")[0], "app.html sends visitors without the worker to the loader")

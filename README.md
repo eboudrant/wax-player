@@ -7,8 +7,8 @@ your files stay where they are, nothing is uploaded, and no account is needed.
 
 It shares its look with [More'Wax](https://github.com/eboudrant/more-wax), the vinyl collection app.
 
-**[Try the demo](https://eboudrant.github.io/wax-player/)**: the real interface in your browser, with an invented
-collection and two pretend devices (nothing plays out loud).
+**[Try the demo](https://eboudrant.github.io/wax-player/)**: the real interface in your browser, with about 400 well-known
+albums across every genre and two pretend devices (nothing plays out loud).
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -186,9 +186,11 @@ Every change goes through a pull request with a note in [`CHANGES/`](CHANGES); C
 
 ### Demo site
 
-[`demo/`](demo) turns the web UI into a static site for GitHub Pages: a service worker answers the API from the same
-fake data as the screenshot tests and simulates a device (its clock moves, tracks follow each other), and keeps each
-visitor's changes in their browser. `python3 demo/build.py` builds it into `_site/`; the **Demo site** workflow
+[`demo/`](demo) turns the web UI into a static site for GitHub Pages: a service worker answers the API and simulates a
+device (its clock moves, tracks follow each other), and keeps each visitor's changes in their browser. The collection
+is [`demo/albums.txt`](demo/albums.txt), resolved on MusicBrainz (CC0 data: titles, years, track lists) into
+`demo/catalog.js` by `tools/build_demo_catalog.py`; covers are shown from the Cover Art Archive, never stored in the
+repo. The listener (formats, folders, tags, likes, two years of plays) is invented and seeded. `python3 demo/build.py` builds it into `_site/`; the **Demo site** workflow
 publishes it after each merge that changes `static/` or `demo/`.
 
 ### Releases
