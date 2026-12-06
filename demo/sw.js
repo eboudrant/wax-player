@@ -12,7 +12,9 @@ const DATA = WaxDemoData.createDemoData(WaxCatalog, WaxFakeData);
 const BASE = new URL('./', self.registration.scope);  // e.g. https://user.github.io/wax-player/
 const STATE_CACHE = 'wax-demo-state';
 const STATE_URL = new URL('__demo_state', BASE).href;
-const DATA_VERSION = `catalog-${WaxCatalog.length}-${WaxCatalog[0]?.release || ''}`;
+// bump HISTORY_VERSION when demo-data.js makes another listening history: saved plays and listen ids would not match
+const HISTORY_VERSION = 2;
+const DATA_VERSION = `catalog-${WaxCatalog.length}-${WaxCatalog[0]?.release || ''}-h${HISTORY_VERSION}`;
 
 let api = null;
 const ready = (async () => {

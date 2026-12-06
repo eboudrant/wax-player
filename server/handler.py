@@ -247,7 +247,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/stats/listening":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             days, tz = q.get("days", [""])[0], q.get("tz", ["0"])[0]
-            tz_minutes = int(tz) if tz.lstrip("-").isdigit() and abs(int(tz)) <= 14 * 60 else 0
+            tz_minutes = int(tz) if re.fullmatch(r"-?\d{1,4}", tz) and abs(int(tz)) <= 14 * 60 else 0
             return self.send_json(listenstats.listening_stats(int(days) if days.isdigit() and int(days) > 0 else None, tz_minutes))
         if p == "/api/stats":
             days = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("days", [""])[0]
