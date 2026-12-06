@@ -390,6 +390,21 @@ test.describe('Pages', () => {
     await expect(page).toHaveScreenshot('stats.png');
   });
 
+  test.describe('listening in detail', () => {
+    test.use({ timezoneId: 'UTC' });
+    for (const [name, heading] of [['stats-over-time', 'Over time'], ['stats-when', 'When you listen'], ['stats-skips', 'Skips and completion']]) {
+      test(name, async ({ page }) => {
+        await mockApi(page);
+        await page.goto('/#stats');
+        const h = page.locator('#stats-body h3', { hasText: heading });
+        await expect(h).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await h.evaluate(el => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+        await expect(page).toHaveScreenshot(`${name}.png`);
+      });
+    }
+  });
+
   test('library stats', async ({ page }) => {
     await mockApi(page);
     await page.addInitScript(() => localStorage.setItem('wp.statsTab', 'library'));

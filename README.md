@@ -39,6 +39,9 @@ albums across every genre and two pretend devices (nothing plays out loud).
 - **Your own data**: likes, tags, play counts and time listened per track and album, a detailed listening history
   (about 5 MB a year of regular listening, with a size limit in Settings) and listening statistics, kept apart from the
   library cache and keyed by file path, so they survive rescans.
+- **Listening statistics**: time heard per day, week, month or year, streaks and sessions, a weekday by hour map
+  of when you listen, genres, decades, formats and how old the music was when you played it, skip rate, completion and
+  albums played start to finish.
 - **Several music folders**, a NAS share included; files are only read, never moved or retagged.
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
 

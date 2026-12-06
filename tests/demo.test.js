@@ -137,3 +137,33 @@ test('history: listens with their outcome, Back into the history, resume, size l
   assert.ok(u.listens <= before);
   assert.equal(post('/api/history/limit', { mb: 7 }).status, 400);
 });
+
+test('listening stats: an album played to the end, in the listener\'s time zone', () => {
+  const { clock, get, post } = setup();
+  const before = get('/api/stats/listening', 'tz=-480&days=7');
+  const s = post('/api/player/play', { album_id: 2, index: 0 }).body;
+  const total = get('/api/albums/2').tracks.reduce((n, t) => n + t.duration, 0);
+  clock.advance(total + 10);
+  post('/api/player/stop');
+  const st = get('/api/stats/listening', 'tz=-480&days=7');
+  assert.equal(st.full_albums, 1);
+  assert.equal(st.top_full_albums[0].id, 2);
+  assert.equal(st.outcomes.finished - before.outcomes.finished, 6);
+  assert.equal(st.heatmap.flat().reduce((n, v) => n + v, 0), st.totals.seconds);
+  assert.equal(st.per_day.reduce((n, d) => n + d.seconds, 0), st.totals.seconds);
+  assert.ok(s.track);
+});
+
+test('listening stats of the demo collection: sessions, streak, skips', () => {
+  const CATALOG = require('../demo/catalog.js');
+  const { createDemoData } = require('../demo/demo-data.js');
+  const api = createFakeApi(createDemoData(CATALOG, D), null);
+  const st = api.handle('GET', '/api/stats/listening', new URLSearchParams(`tz=${-new Date().getTimezoneOffset()}`)).body;
+  assert.ok(st.totals.listens >= 2600);
+  assert.ok(st.streak.current >= 7, 'the last week every day');
+  assert.ok(st.full_albums > 50);
+  assert.ok(st.skip_rate > 0.03 && st.skip_rate < 0.2);
+  assert.ok(st.genres.length > 5 && st.ages.length >= 3);
+  const evening = st.heatmap.reduce((n, row) => n + row[21], 0), night = st.heatmap.reduce((n, row) => n + row[4], 0);
+  assert.ok(evening > night * 5, 'listening hours: evenings more than 4 am');
+});

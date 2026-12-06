@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  STATS: play counts (a play = half the track or 4 minutes, like Last.fm)
+//  STATS: play counts (a play = half the track or 4 minutes, like Last.fm), and the listening history in detail
 // ─────────────────────────────────────────────────────────────────
 
 let statsDays = Number(localStorage.getItem('wp.statsDays') || 0);  // 0 = all time
@@ -60,15 +60,23 @@ async function renderStats() {
   if (statsTab === 'library') return renderLibraryStats();
   const box = document.getElementById('stats-body');
   document.querySelectorAll('.stats-period').forEach(b => b.classList.toggle('active', Number(b.dataset.days) === statsDays));
-  let s;
+  let s, detail;
+  const days = statsDays;
   try {
-    s = await apiGet(`/api/stats${statsDays ? `?days=${statsDays}` : ''}`);
+    const tz = -new Date().getTimezoneOffset();
+    [s, detail] = await Promise.all([
+      apiGet(`/api/stats${days ? `?days=${days}` : ''}`),
+      apiGet(`/api/stats/listening?tz=${tz}${days ? `&days=${days}` : ''}`),
+    ]);
   } catch (e) {
     box.innerHTML = '<p class="text-danger">Could not load the statistics.</p>';
     return;
   }
+  if (statsTab !== 'listening' || days !== statsDays) return;  // switched meanwhile
+  _chartTip();
+  _lastListening = detail.totals.listens ? detail : null;
   const t = s.totals;
-  if (!t.plays) {
+  if (!t.plays && !detail.totals.listens) {
     box.innerHTML = `<div class="text-center py-20 text-outline"><i class="bi bi-bar-chart text-5xl text-outline-v block mb-4"></i>
       <p>No plays ${statsDays ? 'in this period' : 'yet'}. A track counts once you have heard half of it, or 4 minutes.</p></div>`;
     return;
@@ -76,9 +84,10 @@ async function renderStats() {
   const section = (title, rows) => `<section><h3 class="font-headline font-bold text-2xl text-on-surface mb-3">${title}</h3><div class="space-y-0.5">${rows}</div></section>`;
   box.innerHTML = `
     <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-12">
-      ${_statTile(t.plays, 'plays')}${_statTile(_hours(t.seconds), 'listened')}${_statTile(t.tracks, 'tracks')}
-      ${_statTile(t.albums, 'albums')}${_statTile(t.artists, 'artists')}
+      ${_statTile(_hours(detail.totals.seconds), 'heard')}${_statTile(t.plays.toLocaleString(), 'plays')}${_statTile(t.tracks.toLocaleString(), 'tracks')}
+      ${_statTile(t.albums.toLocaleString(), 'albums')}${_statTile(t.artists.toLocaleString(), 'artists')}
     </div>
+    ${_lastListening ? `<div class="space-y-12 mb-12">${_listeningDetailHtml(detail)}</div>` : ''}
     <div class="grid md:grid-cols-2 gap-x-12 gap-y-12">
       ${section('Top albums', s.top_albums.map((a, i) => _statRow(i + 1, _cover(a.art_hash), a.album, esc(a.artist || ''), `${a.plays}×`, a.id ? `showAlbum(${a.id})` : '')).join(''))}
       ${section('Top tracks', s.top_tracks.map((tr, i) => _statRow(i + 1, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${esc(tr.album)}`, `${tr.plays}×`,
@@ -172,4 +181,214 @@ async function renderLibraryStats() {
       ${section('Records', `<div class="space-y-0.5">${records}</div>`)}
       ${s.folders.length > 1 ? section('Folders', s.folders.map(f => _barRow(f.display, f.tracks, t.tracks, `${f.tracks.toLocaleString()} tracks · ${fmtSize(f.size)}`)).join('')) : ''}
     </div>`;
+}
+
+// ── listening in detail: over time, when, what, skips (GET /api/stats/listening, server/listenstats.py) ──
+
+let statsGrain = localStorage.getItem('wp.statsGrain') || 'auto';
+let _lastListening = null;
+
+function setStatsGrain(g) {
+  statsGrain = g;
+  localStorage.setItem('wp.statsGrain', g);
+  if (_lastListening) document.getElementById('stats-over-time').innerHTML = _overTimeHtml(_lastListening);
+}
+
+const _DAY_MS = 86400000;
+const _localDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const _iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Bucket start of a day for a grain (weeks start on Monday). */
+function _bucketOf(d, grain) {
+  if (grain === 'week') return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+  if (grain === 'month') return new Date(d.getFullYear(), d.getMonth(), 1);
+  if (grain === 'year') return new Date(d.getFullYear(), 0, 1);
+  return d;
+}
+
+function _nextBucket(d, grain) {
+  if (grain === 'week') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7);
+  if (grain === 'month') return new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  if (grain === 'year') return new Date(d.getFullYear() + 1, 0, 1);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+}
+
+function _autoGrain(spanDays) {
+  return spanDays <= 45 ? 'day' : spanDays <= 400 ? 'week' : spanDays <= 1500 ? 'month' : 'year';
+}
+
+function _bucketLabel(d, grain, long = false) {
+  if (grain === 'year') return String(d.getFullYear());
+  if (grain === 'month') return d.toLocaleDateString(undefined, { month: long ? 'long' : 'short', year: long || d.getMonth() === 0 ? 'numeric' : undefined });
+  const s = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(long ? { year: 'numeric' } : {}) });
+  return grain === 'week' && long ? `Week of ${s}` : long && grain === 'day' ? d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : s;
+}
+
+/** Every bucket from the start of the period (or the first listen) to today, empty ones included. */
+function _series(s, grain) {
+  const today = new Date(new Date().toDateString());
+  const first = s.days ? new Date(today.getTime() - (s.days - 1) * _DAY_MS) : _localDay(s.per_day[0].day);
+  const by = new Map();
+  for (const d of s.per_day) {
+    const k = _iso(_bucketOf(_localDay(d.day), grain));
+    const e = by.get(k) || { seconds: 0, listens: 0 };
+    e.seconds += d.seconds;
+    e.listens += d.listens;
+    by.set(k, e);
+  }
+  const out = [];
+  for (let d = _bucketOf(first, grain); d <= today && out.length < 2000; d = _nextBucket(d, grain)) {
+    out.push({ date: d, ...(by.get(_iso(d)) || { seconds: 0, listens: 0 }) });
+  }
+  return out;
+}
+
+/** Round axis ticks in hours (or minutes for small values). */
+function _ticks(maxSeconds) {
+  const steps = [300, 600, 900, 1800, 3600, 7200, 3 * 3600, 5 * 3600, 10 * 3600, 20 * 3600, 50 * 3600, 100 * 3600, 200 * 3600, 500 * 3600];
+  const step = steps.find(st => maxSeconds / st <= 4) || steps[steps.length - 1];
+  const top = Math.max(step, Math.ceil(maxSeconds / step) * step);
+  const ticks = [];
+  for (let v = 0; v <= top; v += step) ticks.push(v);
+  return { top, ticks };
+}
+
+const _axisLabel = v => (v === 0 ? '0' : v < 3600 ? `${Math.round(v / 60)} min` : `${+(v / 3600).toFixed(1)} h`);
+
+function _overTimeHtml(s) {
+  const first = s.days ? s.days : Math.round((Date.now() - _localDay(s.per_day[0].day)) / _DAY_MS) + 1;
+  const grain = statsGrain === 'auto' ? _autoGrain(first) : statsGrain;
+  const series = _series(s, grain);
+  const { top, ticks } = _ticks(Math.max(1, ...series.map(b => b.seconds)));
+  const gap = series.length > 120 ? 0 : series.length > 60 ? 1 : 2;
+  const labelEvery = Math.max(1, Math.ceil(series.length / 6));
+  const cols = series.map((b, i) => {
+    const h = b.seconds ? Math.max(1.5, (b.seconds / top) * 100) : 0;
+    const tip = `${_bucketLabel(b.date, grain, true)}|${b.seconds ? _hours(b.seconds) : 'Nothing played'}${b.listens ? ` · ${b.listens} ${b.listens === 1 ? 'track' : 'tracks'}` : ''}`;
+    return `<div class="tl-col" data-tip="${esc(tip)}"><span style="height:${h}%"></span></div>`;
+  }).join('');
+  const xlabels = series.map((b, i) => (i % labelEvery === 0 ? `<span style="left:${((i + 0.5) / series.length) * 100}%">${esc(_bucketLabel(b.date, grain))}</span>` : '')).join('');
+  const grains = [['auto', 'Auto'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']]
+    .map(([g, label]) => `<button class="filter-chip ${statsGrain === g ? 'active' : ''}" onclick="setStatsGrain('${g}')">${label}</button>`).join('');
+  const grid = ticks.map(v => `<div class="tl-grid" style="bottom:${(v / top) * 100}%"><span>${_axisLabel(v)}</span></div>`).join('');
+  return `
+    <div class="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+      <p class="text-sm text-on-surface-v">Time heard per ${grain}</p>
+      <div class="flex flex-wrap gap-2">${grains}</div>
+    </div>
+    <div class="tl-chart" role="img" aria-label="Time heard per ${grain}">
+      ${grid}
+      <div class="tl-cols" style="gap:${gap}px">${cols}</div>
+    </div>
+    <div class="tl-x">${xlabels}</div>`;
+}
+
+const _WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _WEEKDAYS_LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
+const _hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+
+/** Weekday by hour: one hue, from the surface to the primary color, in 5 steps (sequential). */
+function _heatmapHtml(s) {
+  const max = Math.max(1, ...s.heatmap.flat());
+  const cells = s.heatmap.map((row, d) => `<span class="hm-day">${_WEEKDAYS[d]}</span>` + row.map((v, h) => {
+    const step = v ? Math.min(5, Math.ceil((v / max) * 5)) : 0;
+    const tip = `${_WEEKDAYS_LONG[d]}, ${_hourLabel(h)}|${v ? _hours(v) : 'Nothing played'}`;
+    return `<span class="hm-cell hm-${step}" data-tip="${esc(tip)}"></span>`;
+  }).join('')).join('');
+  const hours = [0, 6, 12, 18].map(h => `<span style="grid-column:${h + 2}">${_hourLabel(h)}</span>`).join('');
+  let best = [0, 0, 0];
+  s.heatmap.forEach((row, d) => row.forEach((v, h) => { if (v > best[0]) best = [v, d, h]; }));
+  const byHour = Array.from({ length: 24 }, (_, h) => s.heatmap.reduce((n, row) => n + row[h], 0));
+  const peak = byHour.indexOf(Math.max(...byHour));
+  return `
+    <div class="hm" role="img" aria-label="Time heard by weekday and hour">${cells}<span></span><div class="hm-hours">${hours}</div></div>
+    <div class="flex flex-wrap items-center justify-between gap-3 mt-4 text-xs text-outline">
+      <p>Most often around <span class="text-on-surface">${_hourLabel(peak)}</span>; busiest slot <span class="text-on-surface">${_WEEKDAYS_LONG[best[1]]} at ${_hourLabel(best[2])}</span>.</p>
+      <div class="flex items-center gap-1.5">Less ${[1, 2, 3, 4, 5].map(i => `<span class="hm-cell hm-${i} hm-key"></span>`).join('')} More</div>
+    </div>`;
+}
+
+function _shareBars(items) {
+  const total = items.reduce((n, it) => n + it.seconds, 0) || 1;
+  const max = Math.max(0, ...items.map(it => it.seconds));
+  return items.map(it => _barRow(it.label, it.seconds, max, `${_hours(it.seconds)} · ${Math.round((it.seconds / total) * 100)}%`)).join('');
+}
+
+const _pct = v => (v == null ? '–' : `${Math.round(v * 100)}%`);
+
+function _dateLong(day) {
+  return _localDay(day).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function _listeningDetailHtml(s) {
+  const section = (title, body, note = '') => `<section><h3 class="font-headline font-bold text-2xl text-on-surface mb-3">${title}</h3>${body}${note ? `<p class="text-xs text-outline-v mt-2">${note}</p>` : ''}</section>`;
+  const ls = s.longest_session;
+  const sessionTip = ls ? `${new Date(ls.start * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${ls.listens} tracks` : '';
+  const lib = s.library;
+  const meter = (n, total, label) => _barRow(label, n, total, `${n.toLocaleString()} of ${total.toLocaleString()} · ${total ? Math.max(n ? 1 : 0, Math.round((n / total) * 100)) : 0}%`);
+  const skipped = s.most_skipped.map(tr => _statRow(0, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${esc(tr.album)}`,
+    `${tr.skips} of ${tr.listens}`, tr.album_id ? `showAlbum(${tr.album_id})` : '')).join('');
+  const full = s.top_full_albums.map((a, i) => _statRow(i + 1, _cover(a.art_hash), a.album, esc(a.artist || ''), `${a.times}×`, a.id ? `showAlbum(${a.id})` : '')).join('');
+  const o = s.outcomes;
+  const closed = o.finished + o.skipped + o.stopped;
+  const seg = (n, cls, label) => (n ? `<span class="${cls}" style="flex:${n}" data-tip="${label}|${n.toLocaleString()} · ${Math.round((n / closed) * 100)}%"></span>` : '');
+  return `
+    ${section('Over time', `<div id="stats-over-time">${_overTimeHtml(s)}</div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-8">
+        ${_statTile(s.busiest_day ? _hours(s.busiest_day.seconds) : '–', `busiest day${s.busiest_day ? ` · ${_dateLong(s.busiest_day.day)}` : ''}`)}
+        ${_statTile(`${s.streak.current} ${s.streak.current === 1 ? 'day' : 'days'}`, 'current streak')}
+        ${_statTile(`${s.streak.longest} ${s.streak.longest === 1 ? 'day' : 'days'}`, 'longest streak')}
+        ${_statTile(ls ? _hours(ls.end - ls.start) : '–', `longest session${sessionTip ? ` · ${sessionTip}` : ''}`)}
+      </div>`)}
+    ${section('When you listen', _heatmapHtml(s))}
+    <div class="grid md:grid-cols-2 gap-x-12 gap-y-12">
+      ${section('Genres', _shareBars(s.genres), 'By time heard.')}
+      ${section('Decades', _shareBars(s.decades), 'Of the release.')}
+      ${section('Formats', _shareBars(s.formats))}
+      ${section('Audio quality', _shareBars(s.quality))}
+      ${section('New or old music', _shareBars(s.ages), 'How old the album was when you played it.')}
+      ${section('Of your library', meter(lib.albums, lib.albums_total, 'Albums heard') + meter(lib.tracks, lib.tracks_total, 'Tracks heard'))}
+    </div>
+    ${section('Skips and completion', `
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+        ${_statTile(_pct(s.skip_rate), 'skipped')}${_statTile(_pct(s.completion), 'heard on average')}
+        ${_statTile(s.full_albums.toLocaleString(), 'albums start to finish')}${_statTile(s.sessions.toLocaleString(), 'sessions')}
+      </div>
+      ${closed ? `<div class="outcome-bar" role="img" aria-label="How tracks ended">${seg(o.finished, 'oc-finished', 'Played to the end')}${seg(o.skipped, 'oc-skipped', 'Skipped')}${seg(o.stopped, 'oc-stopped', 'Stopped')}</div>
+      <div class="flex flex-wrap gap-x-5 gap-y-1 mt-2 text-xs text-on-surface-v">
+        <span><i class="oc-key oc-finished"></i>Played to the end ${_pct(o.finished / closed)}</span>
+        <span><i class="oc-key oc-skipped"></i>Skipped ${_pct(o.skipped / closed)}</span>
+        <span><i class="oc-key oc-stopped"></i>Stopped ${_pct(o.stopped / closed)}</span>
+      </div>` : ''}
+      <div class="grid md:grid-cols-2 gap-x-12 gap-y-12 mt-10">
+        <div><h4 class="font-label text-[10px] uppercase tracking-widest text-outline mb-2">Most skipped</h4>
+          <div class="space-y-0.5">${skipped || '<p class="text-sm text-outline">No track skipped twice.</p>'}</div></div>
+        <div><h4 class="font-label text-[10px] uppercase tracking-widest text-outline mb-2">Played start to finish</h4>
+          <div class="space-y-0.5">${full || '<p class="text-sm text-outline">No album played start to finish yet.</p>'}</div></div>
+      </div>`)}`;
+}
+
+// one tooltip for every chart mark with data-tip="title|value"
+function _chartTip() {
+  let tip = document.getElementById('chart-tip');
+  if (tip) return tip;
+  tip = document.createElement('div');
+  tip.id = 'chart-tip';
+  tip.className = 'chart-tip hidden';
+  document.body.appendChild(tip);
+  const show = e => {
+    const el = e.target.closest?.('[data-tip]');
+    if (!el || !document.getElementById('stats-body').contains(el)) return tip.classList.add('hidden');
+    const [title, value] = el.dataset.tip.split('|');
+    tip.innerHTML = `<p class="text-outline">${esc(title)}</p><p class="text-on-surface tabular-nums">${esc(value || '')}</p>`;
+    tip.classList.remove('hidden');
+    const r = el.getBoundingClientRect();
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2))}px`;
+    tip.style.top = `${Math.max(8, r.top - h - 8)}px`;
+  };
+  document.addEventListener('pointerover', show);
+  document.addEventListener('click', show);
+  document.addEventListener('scroll', () => tip.classList.add('hidden'), true);
+  return tip;
 }

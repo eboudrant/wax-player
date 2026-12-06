@@ -4,6 +4,14 @@
 const {
   NOW, ALBUMS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates, historyItems,
 } = require('../../demo/fake-data.js');
+const FAKE = require('../../demo/fake-data.js');
+const { createFakeApi } = require('../../demo/fake-api.js');
+
+/** The detailed listening stats, computed by the demo's fake API over an invented history (the clock is fixed). */
+function listeningStats(query) {
+  const api = createFakeApi({ ...FAKE, HISTORY: FAKE.listenHistory() }, null, () => NOW * 1000);
+  return api.handle('GET', '/api/stats/listening', new URLSearchParams(query)).body;
+}
 
 /** Mock every API wax-player calls. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
  *  first-run wizard with that state. */
@@ -37,6 +45,7 @@ async function mockApi(page, opts = {}) {
     const ch = p.match(/^\/api\/albums\/(\d+)\/cover$/);
     if (ch) return json(route, { ...albumDetail(Number(ch[1])), art_hash: 'fake000000000011', cover_source: 'musicbrainz' });
     if (p === '/api/stats') return json(route, STATS);
+    if (p === '/api/stats/listening') return json(route, listeningStats(url.search));
     if (p === '/api/libraries') return json(route, LIBRARIES);
     if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });
     if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
