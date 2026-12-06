@@ -44,6 +44,7 @@ CREATE INDEX IF NOT EXISTS u.listens_album ON listens(album_key);
 
 OUTCOMES = ("playing", "finished", "skipped", "stopped")
 SAVE_EVERY = 30.0  # seconds between updates of the open row
+PASS_THROUGH = 5.0  # a track skipped before this many seconds was only passed through (Back, Next): not kept
 ROW_BYTES = 360  # disk per listen, indexes included (measured), for the size shown in Settings and the limit
 LIMITS_MB = (0, 10, 25, 50, 100, 250)  # 0: no limit
 
@@ -101,6 +102,13 @@ def update_listen(listen_id: int, position: float, listened: float, counted: boo
         c.commit()
     if outcome != "playing":
         prune()
+
+
+def discard(listen_id: int) -> None:
+    with database.lock():
+        c = database.conn()
+        c.execute("DELETE FROM u.listens WHERE id = ?", (listen_id,))
+        c.commit()
 
 
 # ── reading ───────────────────────────────────────────────

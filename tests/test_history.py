@@ -200,6 +200,15 @@ class HistoryTest(unittest.TestCase):
         self.pl.previous()
         self.assertEqual(self.dev.calls[calls:], [], "nothing sent to the device")
 
+    def test_12_tracks_passed_through_quickly_are_not_kept(self):
+        self.pl.play_tracks([1, 2, 3], 0)
+        self.play_for(20)
+        self.pl.next()
+        self.play_for(2)  # Song 2 for 2 s only
+        self.pl.next()
+        self.play_for(10)
+        self.assertEqual([(r["title"], r["outcome"]) for r in self.rows()], [("Song 1", "skipped"), ("Song 3", "playing")])
+
     def test_9_history_page(self):
         self.pl.play_tracks([1, 2, 3], 0)
         for _ in range(3):

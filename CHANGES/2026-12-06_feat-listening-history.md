@@ -31,6 +31,8 @@ stopped, and let Back and Forward walk the whole timeline. First of two PRs for 
   The "plays" table and its rule (half the track or 4 minutes) are unchanged; `counted` marks the listens that are plays.
 - **Existing plays** are copied once into the history (`PRAGMA u.user_version` marks the copy as done), each as a
   finished listen that started when it counted minus the counting threshold.
+- **Passing through is not a listen**: a track skipped after less than 5 s heard (Back or Next pressed quickly)
+  is not kept, so walking the timeline does not fill the history.
 - **Resume**: Play on a stopped queue continues the track where its last listen stopped (10 s or more in, 10 s or more
   before the end). The seek waits until the renderer reports the new track playing (the transport is set to
   TRANSITIONING on every start, so a seek never hits the previous track).
@@ -88,6 +90,12 @@ stopped, and let Back and Forward walk the whole timeline. First of two PRs for 
 - Live server (databases backed up first): the 83 existing plays were copied; the first copy dated long tracks too
   early (start = time counted minus the whole length), fixed and copied again; the History tab lists them by day in
   the right order; the Evo, paused, was not touched.
+
+- On the Evo (live server): a track skipped at 0:14 was recorded as skipped; Stop recorded "stopped at 0:43" and Play
+  resumed from there; a one-track queue and three quick Back presses walked the last three listens in reverse
+  (Collective Mode, Riddim I Like, Memory War) and Forward came back. It also showed each quick press leaving a
+  "skipped at 0:01" row, hence the 5 s rule. A negative interval (the clock set back) no longer counts as listening.
+  The volume was never changed; the Evo was left paused.
 
 ## Files modified
 
