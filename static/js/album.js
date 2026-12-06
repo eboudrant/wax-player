@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  ALBUM DETAIL: modal with cover, tags and tracklist (More'Wax detail pattern)
+//  ALBUM PAGE (#album/<id>): cover, tags, tracklist, album info; Back returns where the owner came from
 // ─────────────────────────────────────────────────────────────────
 
 let _detailList = [];
@@ -54,27 +54,38 @@ function _tracklistHtml(album) {
 function _renderAlbumBody(album) {
   const cover = artUrl(album, 800);
   const coverHtml = cover
-    ? `<div class="relative group"><img src="${esc(cover)}" class="w-full max-h-[50vh] object-contain bg-black sm:max-h-[340px]" onerror="this.style.display='none'">
+    ? `<div class="album-cover relative group"><img src="${esc(cover)}" alt="" onerror="this.style.display='none'">
         <button class="cover-edit-btn" onclick="openCoverPicker()" title="Choose another cover"><i class="bi bi-image"></i> Change cover</button></div>`
-    : `<div class="w-full h-44 bg-surface-high flex flex-col gap-3 items-center justify-center text-outline-v"><i class="bi bi-vinyl text-5xl"></i>
+    : `<div class="album-cover flex flex-col gap-3 items-center justify-center text-outline-v"><i class="bi bi-vinyl text-6xl"></i>
         <button class="btn-ghost-new" onclick="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;
   const prev = _detailIndex > 0;
   const next = _detailIndex < _detailList.length - 1;
+  const discs = _discCount(album);
 
   document.getElementById('detail-body').innerHTML = `
-    <div class="sticky top-0 z-10 flex justify-between items-center px-3 py-2 pointer-events-none" style="margin-bottom:-48px">
-      <div class="flex items-center gap-1.5 mr-auto pointer-events-auto">
-        <button class="hidden sm:flex detail-overlay-btn" onclick="_navigateAlbum(-1)" ${prev ? '' : 'disabled'} title="Previous"><i class="bi bi-chevron-left text-sm"></i></button>
-        <button class="hidden sm:flex detail-overlay-btn" onclick="_navigateAlbum(1)" ${next ? '' : 'disabled'} title="Next"><i class="bi bi-chevron-right text-sm"></i></button>
+    <div class="flex items-center justify-between gap-3 mb-6">
+      <button class="album-back" onclick="closeAlbum()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button>
+      <div class="flex items-center gap-1.5">
+        <button class="detail-overlay-btn" onclick="_navigateAlbum(-1)" ${prev ? '' : 'disabled'} title="Previous album (←)"><i class="bi bi-chevron-left text-sm"></i></button>
+        <button class="detail-overlay-btn" onclick="_navigateAlbum(1)" ${next ? '' : 'disabled'} title="Next album (→)"><i class="bi bi-chevron-right text-sm"></i></button>
       </div>
-      <button data-dismiss="modal" class="detail-overlay-btn pointer-events-auto" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
     </div>
-    <div class="detail-panel">
-      ${coverHtml}
-      <div class="p-4 pb-6 space-y-4">
-        <div class="overflow-hidden">
-          <h3 class="font-headline font-bold text-2xl sm:text-3xl text-on-surface tracking-tight leading-tight line-clamp-2 break-words">${esc(album.title)}</h3>
-          <p class="font-headline italic text-lg text-on-surface-v mt-1 truncate">${esc(album.artist)}</p>
+    <div class="grid gap-6 @2xl:gap-10 @2xl:grid-cols-[minmax(240px,340px)_minmax(0,1fr)] @5xl:grid-cols-[minmax(280px,400px)_minmax(0,1fr)] items-end">
+      <div class="w-full max-w-sm @2xl:max-w-none mx-auto">${coverHtml}</div>
+      <div class="min-w-0 space-y-5">
+        <div>
+          <p class="font-label text-[11px] uppercase tracking-[0.15em] font-bold text-primary mb-2">${discs > 1 ? `Album · ${discs} discs` : 'Album'}</p>
+          <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words">${esc(album.title)}</h3>
+          <p class="font-headline italic text-xl text-on-surface-v mt-2 truncate">${esc(album.artist)}</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${album.year ? _chip(album.year) : ''}
+          ${album.format ? _chip(album.format) : ''}
+          ${discs > 1 ? _chip(`${discs} discs`) : ''}
+          ${_chip(`${album.track_count} tracks`)}
+          ${_chip(fmtLength(album.duration))}
+          ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
+          ${album.plays ? _chip(`${album.plays} plays`) : ''}
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
@@ -83,17 +94,12 @@ function _renderAlbumBody(album) {
           ${heartButton('album', album.id, album.liked, 'text-xl')}
           <span class="text-xs text-outline truncate">${playerState?.renderer ? `on ${esc(playerState.renderer.name)}` : 'choose a device first'}</span>
         </div>
-        <div class="flex flex-wrap gap-1.5">
-          ${album.year ? _chip(album.year) : ''}
-          ${album.format ? _chip(album.format) : ''}
-          ${_discCount(album) > 1 ? _chip(`${_discCount(album)} discs`) : ''}
-          ${_chip(`${album.track_count} tracks`)}
-          ${_chip(fmtLength(album.duration))}
-          ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
-          ${album.plays ? _chip(`${album.plays} plays`) : ''}
-        </div>
         ${_tagEditorHtml(album)}
-        <div class="bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>
+      </div>
+    </div>
+    <div class="grid gap-8 mt-10 @5xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)] items-start">
+      <div class="bg-surface-low rounded-lg px-3 py-1 min-w-0">${_tracklistHtml(album)}</div>
+      <div class="space-y-4 min-w-0">
         <div id="album-info">${_albumInfoHtml(album)}</div>
         <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
           <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
@@ -104,7 +110,6 @@ function _renderAlbumBody(album) {
         </div>
       </div>
     </div>`;
-  document.getElementById('detail-body').scrollTop = 0;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
 }
 
@@ -250,38 +255,58 @@ async function copyAlbumPath() {
 }
 
 let _showSeq = 0;
+let _albumFromApp = false;  // the page was opened from inside the app: Back goes back in history
 
-async function showAlbum(id) {
+/** Open an album page from anywhere in the app (a new history entry, so the browser's Back works too). */
+function showAlbum(id) {
+  if (currentView === 'album' && location.hash === `#album/${id}`) return;
+  _albumFromApp = true;
+  location.hash = `#album/${id}`;  // routeFromHash opens it
+}
+
+async function openAlbumPage(id) {
   const seq = ++_showSeq;
   _detailList = sortedFiltered();
   _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === id));
+  if (_currentAlbum?.id !== id) document.getElementById('detail-body').innerHTML = '';
+  if (location.hash !== `#album/${id}`) history.replaceState(null, '', `#album/${id}`);  // startup may have set #library
+  navigateTo('album');
+  window.scrollTo(0, 0);
   let album;
   try {
     album = await apiGet(`/api/albums/${id}`);
   } catch (e) {
-    if (seq === _showSeq) toast('Album not found', 'error');
+    if (seq === _showSeq) {
+      toast('Album not found', 'error');
+      closeAlbum();
+    }
     return;
   }
   if (seq !== _showSeq) return;  // paging fast: only the last album asked for is shown
   _currentAlbum = album;
   _renderAlbumBody(album);
-  if (location.hash !== `#album/${id}`) history.replaceState(null, '', `#album/${id}`);
-  if (!AppModal.getInstance('detail-modal')) AppModal.show('detail-modal');
+}
+
+function closeAlbum() {
+  if (_albumFromApp) {
+    _albumFromApp = false;
+    history.back();
+  } else {
+    location.hash = '#library';  // opened from a link: there is nothing in the app to go back to
+  }
 }
 
 function _navigateAlbum(delta) {
   const next = _detailList[_detailIndex + delta];
-  if (next) showAlbum(next.id);
+  if (!next) return;
+  openAlbumPage(next.id);  // replaces the address: paging does not pile up history entries
 }
 
 document.addEventListener('keydown', e => {
-  if (!AppModal.getInstance('detail-modal') || AppModal.top() !== 'detail-modal') return;
+  if (currentView !== 'album' || AppModal.top()) return;  // a dialog over the page (cover picker) handles its keys
   // arrows move the cursor in a text field, and seek on the focused seek bar: not the album
   if (e.target.closest?.('input, textarea, select, [role="slider"]')) return;
   if (e.key === 'ArrowLeft') _navigateAlbum(-1);
   if (e.key === 'ArrowRight') _navigateAlbum(1);
-});
-
-document.getElementById('detail-modal').addEventListener('modal:hidden', () => {
-  if (location.hash.startsWith('#album/')) history.replaceState(null, '', '#library');
+  if (e.key === 'Escape' && !(typeof queueIsOpen === 'function' && queueIsOpen())) closeAlbum();  // the drawer closes first
 });

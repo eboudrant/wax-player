@@ -127,6 +127,13 @@
   </main>
 </div>
 
+<!-- ── VIEW: ALBUM (#album/<id>) ───────────────────────────── -->
+<div id="view-album" class="view hidden">
+  <main class="px-6 md:px-10 xl:px-14 pt-6 pb-32 w-full">
+    <div id="detail-body" class="@container"></div>  <!-- layout follows its own width (narrower with the queue drawer open) -->
+  </main>
+</div>
+
 <!-- ── VIEW: STATS ─────────────────────────────────────────── -->
 <div id="view-stats" class="view hidden">
   <main class="px-6 md:px-10 xl:px-14 pt-8 pb-32 w-full">
@@ -202,15 +209,6 @@
     <span class="font-label text-[10px] uppercase tracking-[0.1em] font-bold">Settings</span>
   </a>
 </nav>
-
-<!-- ── ALBUM DETAIL MODAL ───────────────────────────────────── -->
-<div class="app-modal" id="detail-modal">
-  <div class="app-modal-dialog app-modal-lg app-modal-scrollable">
-    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
-      <div id="detail-body" class="overflow-x-clip overflow-y-auto"></div>
-    </div>
-  </div>
-</div>
 
 <!-- ── COVER PICKER MODAL (over the album) ──────────────────── -->
 <div class="app-modal" id="cover-modal">

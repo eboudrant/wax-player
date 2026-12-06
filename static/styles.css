@@ -99,12 +99,6 @@ body { overscroll-behavior: none; }
 .app-modal-scrollable .app-modal-content {
   max-height: 90vh;
 }
-.app-modal-scrollable #detail-body {
-  overflow-x: clip;
-  overflow-y: auto;
-  max-height: 90vh;
-  min-height: 60vh;
-}
 
 /* Full-screen modals on mobile */
 @media (max-width: 639px) {
@@ -122,12 +116,25 @@ body { overscroll-behavior: none; }
     min-height: 100dvh;
     max-height: 100dvh;
   }
-  .app-modal-scrollable .app-modal-content,
-  .app-modal-scrollable #detail-body {
+  .app-modal-scrollable .app-modal-content {
     max-height: 100dvh;
     min-height: 100dvh;
   }
 }
+
+/* ── ALBUM PAGE ─────────────────────────────────────────── */
+.album-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #9a8f83;
+  font-size: 0.875rem;
+  transition: color 0.15s;
+}
+.album-back:hover { color: #fddcb1; }
+.album-cover { aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #2a2a2a; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); }
+.album-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.album-cover .cover-edit-btn { z-index: 1; }
 
 /* ── DETAIL OVERLAY BUTTONS ─────────────────────────────── */
 .detail-overlay-btn {
@@ -286,23 +293,17 @@ body { overscroll-behavior: none; }
 body.has-now-playing main { padding-bottom: 12rem; }
 body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 88px; }
 body.has-now-playing .app-modal-content,
-body.has-now-playing .app-modal-scrollable .app-modal-content,
-body.has-now-playing .app-modal-scrollable #detail-body { max-height: calc(90vh - 72px); }
+body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc(90vh - 72px); }
 /* below lg the waveform makes the bar 46px taller (phones: full-screen dialogs, see below) */
 @media (min-width: 640px) and (max-width: 1023px) {
   body.has-now-playing.np-has-wave .app-modal.app-modal-visible { padding-bottom: 134px; }
   body.has-now-playing.np-has-wave .app-modal-content,
-  body.has-now-playing.np-has-wave .app-modal-scrollable .app-modal-content,
-  body.has-now-playing.np-has-wave .app-modal-scrollable #detail-body { max-height: calc(90vh - 118px); }
+  body.has-now-playing.np-has-wave .app-modal-scrollable .app-modal-content { max-height: calc(90vh - 118px); }
 }
 @media (max-width: 639px) {
   body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 0; }
   body.has-now-playing .app-modal-content,
-  body.has-now-playing .app-modal-scrollable .app-modal-content,
-  body.has-now-playing .app-modal-scrollable #detail-body { max-height: 100dvh; min-height: 100dvh; }
-  /* the scrolling areas end above the bar, so the last tracks stay reachable */
-  body.has-now-playing #detail-body { padding-bottom: 84px; }
-  body.has-now-playing.np-has-wave #detail-body { padding-bottom: 126px; }
+  body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: 100dvh; min-height: 100dvh; }
 }
 
 /* seek bar: a thin line on top of the bar, with a thumb that can be dragged (mouse, touch, arrow keys) */
