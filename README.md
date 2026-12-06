@@ -1,112 +1,201 @@
-# wax-player
+# wax-player: your music library, played on your hi-fi
 
-Self-hosted music library and UPnP player. Your files stay on the NAS, playback goes to a UPnP
-renderer (built for the Cambridge Audio Evo), and the UI shares the look of
-[More'Wax](https://github.com/eboudrant/more-wax).
+wax-player is a self-hosted music library and player. It scans your music folders (FLAC, MP3, WAV, AIFF), shows
+them as a cover wall you browse from any browser, desktop or phone, and plays them on the UPnP / DLNA players of
+your network: network streamers, amplifiers, AV receivers, some speakers and TVs. Think of a small, private Roon:
+your files stay where they are, nothing is uploaded, and no account is needed.
 
-Status: **Phase 1**, library and cover wall. Phase 0 (Evo spike) is done: art, formats and gapless playback work.
-See [docs/PLAN.md](docs/PLAN.md) for the full plan.
+It shares its look with [More'Wax](https://github.com/eboudrant/more-wax), the vinyl collection app.
 
-Same architecture as More'Wax: Python standard library only (`http.server`, `sqlite3`), plus `ffprobe`/`ffmpeg`
-for tags and cover art. No pip install needed to run the server.
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-## Run the server
+<p align="center">
+  <img src="docs/screenshot-desktop.png" width="820" alt="Album page on a desktop browser">
+</p>
+<p align="center">
+  <img src="docs/screenshot-library.png" width="200" alt="Library">
+  <img src="docs/screenshot-album.png" width="200" alt="Album">
+  <img src="docs/screenshot-queue.png" width="200" alt="Up next">
+  <img src="docs/screenshot-setup-folder.png" width="200" alt="Setup wizard">
+</p>
 
-### Locally (macOS, music share mounted)
+<sub>Screenshots use invented albums and covers.</sub>
+
+## Features
+
+- **Library**: cover grid or full-screen wall; browse by genre, tag, folder, or a sortable list of every track (by
+  title, artist, year, length, date added, plays, quality); search tracks, albums, artists and folders.
+- **Playback on your network players**: gapless (the next track is queued on the device), no transcoding, cover art on
+  the device's screen and app. The queue lives in wax-player, so playback continues with your phone asleep.
+- **Up next**: play next, add to queue, reorder, waveform seek bar, volume with an optional limit per device.
+- **Album pages**: release date, label, album story and genres from MusicBrainz and Wikipedia, box sets and
+  multi-disc releases grouped as one album, missing covers found online (or chosen by hand).
+- **Your own data**: likes, tags, play history and listening statistics, kept apart from the library cache and
+  keyed by file path, so they survive rescans.
+- **Several music folders**, a NAS share included; files are only read, never moved or retagged.
+- **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
+
+## Requirements
+
+- A UPnP / DLNA renderer on the same network (a "MediaRenderer": most network streamers and AV receivers are).
+  Tested with a Cambridge Audio Evo 150; Cambridge StreamMagic devices that ignore discovery are found anyway.
+- [FFmpeg](https://ffmpeg.org/) (`ffprobe` reads tags and covers; it is in the Docker image).
+- Python 3.12 or later, or Docker on Linux. No pip packages: the server uses the Python standard library only.
+
+wax-player and the player must reach each other: the player fetches the music from wax-player (port 8780).
+
+## Quick start
+
+### Option A: run it from the command line (macOS, Linux)
 
 ```bash
-brew install ffmpeg
-MUSIC_DIR=/Volumes/music python3 server.py
+git clone https://github.com/eboudrant/wax-player.git
+cd wax-player
+brew install ffmpeg          # macOS; Debian/Ubuntu: sudo apt install ffmpeg
+python3 server.py
 ```
 
-Open http://localhost:8780. The first scan reads every file once (about 0.2 s per file over SMB, 8 in parallel);
-later scans only read new or changed files. Library data goes to `data/` (`DATA_DIR` to change it).
+Open http://localhost:8780 (or the network address the server prints). A setup wizard asks for your music folder,
+the device to play on, and whether album info and covers are looked up online. Press Ctrl+C to stop the server.
 
-### On the DS1621+
+Options:
+
+```
+python3 server.py --music ~/Music      # music folder (more can be added in Settings)
+                  --data ~/wax-data    # where the library and your likes, tags and plays are kept (default ./data)
+                  --port 8780          # web UI and media port
+                  --offline            # never look anything up online
+                  --version
+```
+
+### Option B: Docker (Linux, NAS)
 
 ```bash
-sudo docker compose -f docker-compose.synology.yml pull
-sudo docker compose -f docker-compose.synology.yml up -d
+docker run -d --name wax-player \
+  --network host \
+  -v /path/to/music:/music:ro \
+  -v wax-player-data:/data \
+  --restart unless-stopped \
+  eboudrant/wax-player:latest
 ```
 
-Web UI at `http://<nas-ip>:8780`. Edit the music volume in `docker-compose.synology.yml` if your share is not `/volume1/music`.
+Host networking is required: device discovery (SSDP) and device events do not cross Docker's bridge network. Docker
+Desktop on macOS and Windows does not offer it reliably: use option A there.
 
-### Settings (environment variables, or `data/.env`)
+### Option C: Docker Compose (Synology and other NAS)
+
+[`docker-compose.synology.yml`](docker-compose.synology.yml) is ready for a Synology NAS (Container Manager, or
+`sudo docker compose -f docker-compose.synology.yml up -d` over SSH). Edit the music volume if your share is not
+`/volume1/music`. Web UI at `http://<nas-ip>:8780`.
+
+Images are published for `linux/amd64` and `linux/arm64`: `latest` is the last release, `main` follows the main branch.
+
+## Configuration
+
+The setup wizard and the Settings page cover the usual choices (music folders, device, volume limit). Everything can
+also be set with environment variables, or in `data/.env`; the environment wins over the wizard.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MUSIC_DIR` | `/music` | Music folder to scan |
+| `MUSIC_DIR` | `/music` | Music folder to scan (more can be added in Settings) |
 | `MUSIC_DIR_DISPLAY` | `MUSIC_DIR` | How album folders are shown in the UI (in Docker: the host path, e.g. `/volume1/music`) |
 | `DATA_DIR` | `./data` | `library.db` (cache of the files, safe to delete), `user.db` (your tags, likes and plays: back it up), cover art |
 | `HTTP_PORT` | `8780` | Web UI, API and media port |
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
 | `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
-| `METADATA_ONLINE` | `1` | Fetch album editorial from MusicBrainz and Wikipedia after scans (sends album titles and artists to them) |
-| `WAVEFORM` | `1` | Waveform seek bar: compute each played track's outline with ffmpeg (cached in `data/waveform`, about 4 KB a track, `WAVEFORM_CACHE_MB` caps it, default 100) |
-| `METADATA_LANG` | `en` | Wikipedia language for the editorial (English, then other languages, as fallbacks) |
-| `RENDERER_FILTER` | | Devices listed in the picker (match on manufacturer, model or name, e.g. `cambridge`; empty = every UPnP renderer) |
+| `METADATA_ONLINE` | `1` | Look up album info (MusicBrainz, Wikipedia) and missing covers (Apple, Deezer, MusicBrainz): album titles and artists are sent to them |
+| `METADATA_LANG` | `en` | Wikipedia language for album stories (English, then other languages, as fallbacks) |
+| `WAVEFORM` | `1` | Waveform seek bar, computed with ffmpeg on first play (cached in `data/waveform`, about 4 KB a track, `WAVEFORM_CACHE_MB` caps it, default 100) |
+| `RENDERER_FILTER` | | Only list devices whose manufacturer, model or name contains this (e.g. `cambridge`); empty lists every UPnP renderer |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
 
+wax-player has no login: keep it on your home network, or put it behind an authenticating proxy (for example
+Cloudflare Access) before exposing it on the internet.
+
 ## Playing music
 
-Pick a device with the speaker button in the header: wax-player lists the Cambridge devices it finds on the network
-(SSDP search, SSDP announcements, and a StreamMagic probe of the local /24, so devices that ignore searches, like the
-Evo 150 SE, still show up). Then press **Play** on an album, or click a track to play from there. The queue lives in
-wax-player, so playback continues with your phone asleep; the next track is queued on the device for gapless playback.
-The server must reach the device and the device must reach the server on port 8780 (host networking in Docker).
+Pick a device with the speaker button in the header. wax-player finds players with SSDP searches and announcements,
+and probes the local network for Cambridge StreamMagic devices, which do not always answer searches. Then press
+**Play** on an album, or click a track to play from there.
 
-## Phase 0 tools: probe a renderer
+Volume changes go through UPnP (or StreamMagic on Cambridge devices). A per-device maximum in Settings keeps
+wax-player from ever setting it louder; the device's own knob and app are not limited.
 
-The tools need the dev dependencies: `pip install -r requirements.txt`. To play a whole album with gapless chaining,
-use `tools/play_album.py --location <description URL> --album-dir <folder>`.
+## Architecture
 
-The spike discovers the renderer, plays two tracks with cover art from a small built-in HTTP server,
-and tests gapless queueing (`SetNextAVTransportURI`) and event subscriptions. It writes `spike-report.json`.
+wax-player follows the same **fat server / thin client** rule as More'Wax: the browser only talks to wax-player, and
+wax-player talks to the devices, the music files and the online services.
 
-### From a laptop on the same LAN
+```mermaid
+graph LR
+    Browser["Browser<br/><small>static/js: UI only</small>"]
+    Server["Python server<br/><small>server/: library, queue, UPnP control</small>"]
+    Files[("Music folders<br/><small>read only</small>")]
+    Player["UPnP / DLNA player"]
+    Online["MusicBrainz, Wikipedia,<br/>Apple, Deezer<br/><small>optional</small>"]
 
-```bash
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-
-python tools/spike_evo.py --list                                  # find renderers
-python tools/spike_evo.py --name Evo --album-dir "/path/to/Album"  # full probe
+    Browser <-->|HTTP| Server
+    Server -->|ffprobe| Files
+    Server -->|SOAP control, events| Player
+    Player -->|fetches audio and covers| Server
+    Server -.->|album info, covers| Online
 ```
 
-The spike asks two questions during playback: whether the cover art shows on the Evo and in
-StreamMagic, and whether the track change was gap-free. Use an album that is truly gapless
-(a live album or a DJ mix) to judge the second one.
+- Server: Python standard library (`http.server`, `sqlite3`, sockets for SSDP, `urllib` for SOAP), `ffprobe` and
+  `ffmpeg` as subprocesses. No pip packages.
+- Client: Tailwind (CDN) and vanilla JavaScript, no build step.
+- Covers are served with content-addressed URLs, because devices cache art by URL.
 
-### Useful flags
+### Data storage
 
-| Flag | Purpose |
-|---|---|
-| `--location URL` | Skip SSDP and use the renderer's description URL directly |
-| `--host-ip IP` | Force the IP the renderer uses to reach the spike |
-| `--port / --event-port` | Media and event callback ports (default 8780 / 8781) |
-| `--yes` | Non-interactive |
-| `--keep-playing` | Do not stop playback at the end |
-
-## Images
-
-CI publishes `eboudrant/wax-player` on Docker Hub (`linux/amd64`, `linux/arm64`): the `main` tag after every merge,
-`latest` and `X.Y.Z` from the Release workflow.
+```
+data/                  # DATA_DIR, git-ignored
+├── library.db         # cache of the music files: safe to delete, a scan rebuilds it
+├── user.db            # your likes, tags, plays, chosen covers, album info: back this one up
+├── settings.json      # music folders, selected device, volume limits, setup choices
+├── queue.json         # the play queue, kept across restarts
+├── art/               # cover art in two sizes
+└── waveform/          # waveform cache
+```
 
 ## Development
 
 ```bash
-pip install -r requirements.txt ruff bandit   # requirements.txt: tools only
+python3 -m venv .venv && . .venv/bin/activate
+pip install ruff bandit
 ruff format --check . && ruff check .
-bandit -r server/ server.py -ll --skip B104
-python -m unittest discover -s tests   # tags, library scan + HTTP API, spike vs fake renderer (needs ffmpeg)
-
-# Screenshot tests (Playwright in Docker, fake data only)
-npm run test:screenshots:build
-npm run test:screenshots            # compare with tests/screenshots/{mobile,desktop}
-npm run test:screenshots:update     # after a UI change: regenerate, review, commit the PNGs
+bandit -r server/ -ll --skip B104
+python -m unittest discover -s tests    # needs ffmpeg
 ```
+
+Screenshot tests run Playwright in Docker against a fully mocked API with invented data
+([`tests/screenshots/fixtures.js`](tests/screenshots/fixtures.js)), on a phone (390x844) and a desktop (1280x800) viewport:
+
+```bash
+npm run test:screenshots:build    # once, or after dependency changes
+npm run test:screenshots          # compare with tests/screenshots/{mobile,desktop}
+npm run test:screenshots:update   # after a UI change: regenerate, review, commit the PNGs
+```
+
+Every change goes through a pull request with a note in [`CHANGES/`](CHANGES); CI runs the Python tests (3.12 to
+3.14), lint, a security scan, JavaScript and HTML checks, and the screenshot tests.
+
+### Releases
+
+The **Release** workflow (Actions, Run workflow, with a version such as `1.0.0`) tags `vX.Y.Z`, creates the GitHub
+release and pushes `eboudrant/wax-player:X.Y.Z` and `:latest` to Docker Hub. Each merge to `main` pushes `:main`.
+
+### Phase 0 tools
+
+[`tools/`](tools) holds the probes used to check a renderer before the player was written: `spike_evo.py` (discovery,
+cover art, gapless queueing, events, writes `spike-report.json`) and `play_album.py` (plays a folder with gapless
+chaining). They need `pip install -r requirements.txt`. The full plan is in [docs/PLAN.md](docs/PLAN.md).
+
+## Built with
+
+This project was vibe-coded with [Claude Code](https://claude.ai/code).
 
 ## License
 
-MIT
+[MIT](LICENSE)
