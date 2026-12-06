@@ -14,7 +14,7 @@ async function openLibrary(page, opts) {
 async function openAlbum(page, id = 1) {
   await mockApi(page);
   await page.goto(`/#album/${id}`);
-  await expect(page.locator('#detail-modal.active')).toBeVisible();
+  await expect(page.locator('#view-album')).toBeVisible();
   await expect(page.locator('#detail-body h3').first()).toBeVisible();
   await page.waitForLoadState('networkidle');
 }
@@ -86,6 +86,17 @@ test.describe('Album', () => {
     await list.scrollIntoViewIfNeeded();
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
     await expect(list).toHaveScreenshot('album-box-set.png');
+  });
+
+  test('album page opens from the library, Back returns to it', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#library-grid > *').nth(2).click();
+    await expect(page).toHaveURL(/#album\/\d+$/);
+    await expect(page.locator('#view-album')).toBeVisible();
+    await expect(page.locator('#view-library')).toBeHidden();
+    await page.locator('.album-back').click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
   });
 
   test('about this album', async ({ page }) => {
