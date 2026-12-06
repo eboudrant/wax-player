@@ -1,14 +1,18 @@
 // Demo site service worker: wax-player's web UI runs unchanged, and this worker plays the part of the server.
 // - /api/...           the fake API (demo/fake-api.js), with state kept in the Cache Storage between visits
-// - /art/<hash>-*.jpg  generated covers (demo/fake-data.js)
+// - /art/<hash>-*.jpg  the album's cover on the Cover Art Archive (a redirect: the demo stores no images)
 // - /static/...        the UI files, from the site's own folder (GitHub Pages serves it under /<repo>/)
 // - the site's page    the app (app.html), once this worker controls the page; index.html is only the loader
-/* global WaxFakeData, WaxFakeApi */
-importScripts('fake-data.js', 'fake-api.js');
+/* global WaxFakeData, WaxFakeApi, WaxCatalog, WaxDemoData */
+importScripts('fake-data.js', 'catalog.js', 'demo-data.js', 'fake-api.js');
+
+// the demo collection: real albums (demo/catalog.js) with an invented owner's history (demo/demo-data.js)
+const DATA = WaxDemoData.createDemoData(WaxCatalog, WaxFakeData);
 
 const BASE = new URL('./', self.registration.scope);  // e.g. https://user.github.io/wax-player/
 const STATE_CACHE = 'wax-demo-state';
 const STATE_URL = new URL('__demo_state', BASE).href;
+const DATA_VERSION = `catalog-${WaxCatalog.length}-${WaxCatalog[0]?.release || ''}`;
 
 let api = null;
 const ready = (async () => {
@@ -17,7 +21,8 @@ const ready = (async () => {
     const r = await (await caches.open(STATE_CACHE)).match(STATE_URL);
     if (r) saved = await r.json();
   } catch (e) { /* first visit, or storage unavailable: start fresh */ }
-  api = WaxFakeApi.createFakeApi(WaxFakeData, saved);
+  if (saved && saved.dataset !== DATA_VERSION) saved = null;  // the collection changed since the last visit: start over
+  api = WaxFakeApi.createFakeApi(DATA, saved);
 })();
 
 let saveTimer = null;
@@ -26,7 +31,7 @@ function save() {
   saveTimer = setTimeout(async () => {
     try {
       const cache = await caches.open(STATE_CACHE);
-      await cache.put(STATE_URL, new Response(JSON.stringify(api.state()), { headers: { 'Content-Type': 'application/json' } }));
+      await cache.put(STATE_URL, new Response(JSON.stringify({ ...api.state(), dataset: DATA_VERSION }), { headers: { 'Content-Type': 'application/json' } }));
     } catch (e) { /* the demo still works, it just forgets */ }
   }, 300);
 }
@@ -36,10 +41,17 @@ self.addEventListener('activate', event => event.waitUntil(self.clients.claim())
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const svg = hash => new Response(WaxFakeData.coverSvg(hash), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' } });
+const cover = (hash, size) => {
+  const url = DATA.coverUrl(hash, size);
+  return url ? Response.redirect(url, 302) : svg(hash);
+};
 
 async function apiResponse(request, url) {
   await ready;
-  if (url.pathname === '/api/covers/image') return svg((url.searchParams.get('u') || '').slice(-16));
+  if (url.pathname === '/api/covers/image') {
+    const u = url.searchParams.get('u') || '';
+    return u.startsWith('https://coverartarchive.org/') ? Response.redirect(u, 302) : svg(u.slice(-16));
+  }
   if (url.pathname === '/api/player/art') return json({ error: 'not found' }, 404);
   let body = {};
   if (request.method === 'POST') {
@@ -76,9 +88,9 @@ self.addEventListener('fetch', event => {
     event.respondWith(apiResponse(event.request, url));
     return;
   }
-  const art = url.pathname.match(/^\/art\/([a-z0-9]+)-\d+\.jpg$/);
+  const art = url.pathname.match(/^\/art\/([a-z0-9]+)-(\d+)\.jpg$/);
   if (art) {
-    event.respondWith(svg(art[1]));
+    event.respondWith(cover(art[1], Number(art[2])));
     return;
   }
   if (url.pathname.startsWith('/media/')) {

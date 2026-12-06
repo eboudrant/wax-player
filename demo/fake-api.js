@@ -9,6 +9,11 @@
     const albumById = new Map(ALBUMS.map(a => [a.id, a]));
     const TRACKS = ALBUMS.flatMap(a => D.tracksFor(a).map(t => ({ ...t, album_id: a.id })));
     const trackById = new Map(TRACKS.map(t => [t.id, t]));
+    const tracksOf = new Map(ALBUMS.map(a => [a.id, []]));
+    for (const t of TRACKS) tracksOf.get(t.album_id).push(t);
+    const start = (D.START_ALBUMS || [ALBUMS[0].id, ALBUMS[1].id]).map(id => albumById.get(id));
+    // listening history before the visit: the dataset's, or one play an hour ago for each counted play
+    const HISTORY = D.HISTORY || TRACKS.flatMap(t => Array.from({ length: t.plays || 0 }, () => [t.id, D.NOW - 3600]));
 
     const initial = () => ({
       likedAlbums: ALBUMS.filter(a => a.liked).map(a => a.id),
@@ -16,10 +21,11 @@
       tags: Object.fromEntries(ALBUMS.map(a => [a.id, a.tags])),
       plays: Object.fromEntries(TRACKS.filter(t => t.plays).map(t => [t.id, t.plays])),
       lastPlayed: {},
+      history: [],  // plays during the visit: [track id, time]
       selected: D.RENDERERS.selected,
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       volume: 32,
-      queue: [...D.tracksFor(ALBUMS[0]), ...D.tracksFor(ALBUMS[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
+      queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
       nextEntry: 9,
       index: 1,
       playing: false,
@@ -40,6 +46,8 @@
     function countPlay(t) {
       s.plays[t.id] = (s.plays[t.id] || 0) + 1;
       s.lastPlayed[t.id] = now();
+      s.history.push([t.id, Math.floor(now())]);
+      if (s.history.length > 2000) s.history.splice(0, s.history.length - 2000);
     }
 
     function startAt(index, pos = 0) {
@@ -117,7 +125,7 @@
     }
 
     const entries = ids => ids.filter(id => trackById.has(id)).map(id => ({ entry: s.nextEntry++, track: id }));
-    const albumTrackIds = id => TRACKS.filter(t => t.album_id === id).map(t => t.id);
+    const albumTrackIds = id => (tracksOf.get(id) || []).map(t => t.id);
 
     function edited() {
       s.version += 1;
@@ -277,6 +285,41 @@
       return Object.entries(counts).map(([tag, count]) => ({ tag, count })).sort((x, y) => y.count - x.count || x.tag.localeCompare(y.tag));
     }
 
+    function stats(days) {
+      const since = days ? now() - days * 86400 : 0;
+      const plays = HISTORY.concat(s.history).filter(([, at]) => at >= since);
+      const by = (key) => {
+        const m = new Map();
+        for (const p of plays) {
+          const t = trackById.get(p[0]);
+          if (!t) continue;
+          const k = key(t);
+          const e = m.get(k) || { n: 0, last: 0, t, ids: new Set() };
+          e.n += 1;
+          e.last = Math.max(e.last, p[1]);
+          e.ids.add(t.id);
+          m.set(k, e);
+        }
+        return [...m.values()].sort((x, y) => y.n - x.n || y.last - x.last).slice(0, 20);
+      };
+      const album = t => albumById.get(t.album_id);
+      const tracks = plays.map(p => trackById.get(p[0])).filter(Boolean);
+      return {
+        days: days || null,
+        totals: {
+          plays: tracks.length, seconds: tracks.reduce((n, t) => n + t.duration, 0), tracks: new Set(tracks.map(t => t.id)).size,
+          albums: new Set(tracks.map(t => t.album_id)).size, artists: new Set(tracks.map(t => t.artist)).size, first: plays.length ? plays[0][1] : null,
+        },
+        top_albums: by(t => t.album_id).map(e => ({ album: album(e.t).title, plays: e.n, id: e.t.album_id, artist: album(e.t).artist, art_hash: album(e.t).art_hash })),
+        top_tracks: by(t => t.id).map(e => ({ title: e.t.title, artist: e.t.artist, album: album(e.t).title, plays: e.n, id: e.t.id, album_id: e.t.album_id, art_hash: album(e.t).art_hash })),
+        top_artists: by(t => t.artist).map(e => ({ artist: e.t.artist, plays: e.n, tracks: e.ids.size })),
+        recent: HISTORY.concat(s.history).slice(-20).reverse().map(([id, at]) => {
+          const t = trackById.get(id);
+          return t && { title: t.title, artist: t.artist, album: album(t).title, played_at: at, id: t.id, album_id: t.album_id, art_hash: album(t).art_hash };
+        }).filter(Boolean),
+      };
+    }
+
     function status() {
       tick();
       return {
@@ -300,10 +343,10 @@
       if (method === 'GET') {
         if (path === '/api/albums') return ok(ALBUMS.map(albumJson));
         if ((m = path.match(/^\/api\/albums\/(\d+)$/))) return albumDetail(Number(m[1])) ? ok(albumDetail(Number(m[1]))) : err(404, 'not found');
-        if ((m = path.match(/^\/api\/albums\/(\d+)\/covers$/))) return ok({ candidates: D.coverCandidates(params.get('source')) });
+        if ((m = path.match(/^\/api\/albums\/(\d+)\/covers$/))) return ok({ candidates: D.coverCandidates(params.get('source'), Number(m[1])) });
         if ((m = path.match(/^\/api\/tracks\/(\d+)\/waveform$/))) {
           const t = trackById.get(Number(m[1]));
-          return t ? ok(D.waveformJson(t.duration)) : err(404, 'not found');
+          return t ? ok(D.waveformJson(t.duration, t.id)) : err(404, 'not found');
         }
         if (path === '/api/status') return ok(status());
         if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
@@ -317,7 +360,7 @@
             return { ...trackJson(t), album: a.title, art_hash: a.art_hash };
           }));
         }
-        if (path === '/api/stats') return ok({ ...D.STATS, days: params.get('days') ? Number(params.get('days')) : null });
+        if (path === '/api/stats') return ok(stats(Number(params.get('days')) || 0));
         if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
         if (path === '/api/libraries') return ok(D.LIBRARIES);
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });

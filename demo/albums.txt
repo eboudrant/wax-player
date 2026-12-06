@@ -1,0 +1,398 @@
+# Demo collection: well-known albums across genres, resolved on MusicBrainz by tools/build_demo_catalog.py
+# into demo/catalog.js (titles, years, track lists; MusicBrainz data is CC0). Covers are not stored: the demo
+# shows them from the Cover Art Archive at view time.
+# Format: Genre | Artist | Album
+
+Rock | The Beatles | Abbey Road
+Rock | The Beatles | Revolver
+Rock | The Beatles | Sgt. Pepper's Lonely Hearts Club Band
+Rock | The Rolling Stones | Exile on Main St.
+Rock | The Rolling Stones | Sticky Fingers
+Rock | Led Zeppelin | Led Zeppelin IV
+Rock | Led Zeppelin | Physical Graffiti
+Rock | Pink Floyd | The Dark Side of the Moon
+Rock | Pink Floyd | Wish You Were Here
+Rock | Pink Floyd | The Wall
+Rock | The Who | Who's Next
+Rock | The Jimi Hendrix Experience | Electric Ladyland
+Rock | The Doors | The Doors
+Rock | The Velvet Underground | The Velvet Underground & Nico
+Rock | David Bowie | The Rise and Fall of Ziggy Stardust and the Spiders From Mars
+Rock | David Bowie | Hunky Dory
+Rock | David Bowie | Low
+Rock | Queen | A Night at the Opera
+Rock | Fleetwood Mac | Rumours
+Rock | Bruce Springsteen | Born to Run
+Rock | Neil Young | Harvest
+Rock | Neil Young & Crazy Horse | Rust Never Sleeps
+Rock | Creedence Clearwater Revival | Cosmo's Factory
+Rock | The Kinks | The Kinks Are the Village Green Preservation Society
+Rock | The Beach Boys | Pet Sounds
+Rock | Television | Marquee Moon
+Rock | Talking Heads | Remain in Light
+Rock | Dire Straits | Brothers in Arms
+Rock | U2 | The Joshua Tree
+Rock | Lou Reed | Transformer
+Rock | Roxy Music | Avalon
+Rock | Steely Dan | Aja
+Rock | The Police | Synchronicity
+Rock | Eagles | Hotel California
+Rock | Santana | Abraxas
+Rock | Cream | Disraeli Gears
+Rock | AC/DC | Back in Black
+Rock | Tom Petty | Full Moon Fever
+Rock | Patti Smith | Horses
+Rock | Big Star | #1 Record
+Pop | Michael Jackson | Thriller
+Pop | Michael Jackson | Off the Wall
+Pop | Prince and The Revolution | Purple Rain
+Pop | Madonna | Like a Prayer
+Pop | Madonna | Ray of Light
+Pop | ABBA | Arrival
+Pop | Kate Bush | Hounds of Love
+Pop | Peter Gabriel | So
+Pop | Paul Simon | Graceland
+Pop | Elton John | Goodbye Yellow Brick Road
+Pop | Billy Joel | The Stranger
+Pop | Tears for Fears | Songs From the Big Chair
+Pop | Pet Shop Boys | Actually
+Pop | Depeche Mode | Violator
+Pop | New Order | Power, Corruption & Lies
+Pop | Eurythmics | Sweet Dreams (Are Made of This)
+Pop | Sade | Diamond Life
+Pop | George Michael | Faith
+Pop | Whitney Houston | Whitney Houston
+Pop | Janet Jackson | Rhythm Nation 1814
+Pop | Björk | Homogenic
+Pop | Björk | Debut
+Pop | Amy Winehouse | Back to Black
+Pop | Adele | 21
+Pop | Beyoncé | Lemonade
+Pop | Lorde | Melodrama
+Pop | Taylor Swift | 1989
+Pop | Robyn | Body Talk
+Pop | Lana Del Rey | Born to Die
+Pop | Billie Eilish | When We All Fall Asleep, Where Do We Go?
+Soul | Marvin Gaye | What's Going On
+Soul | Marvin Gaye | Let's Get It On
+Soul | Stevie Wonder | Songs in the Key of Life
+Soul | Stevie Wonder | Innervisions
+Soul | Stevie Wonder | Talking Book
+Soul | Aretha Franklin | I Never Loved a Man the Way I Love You
+Soul | Al Green | Let's Stay Together
+Soul | Curtis Mayfield | Super Fly
+Soul | Bill Withers | Just as I Am
+Soul | Donny Hathaway | Extension of a Man
+Soul | Isaac Hayes | Hot Buttered Soul
+Soul | Sam Cooke | Night Beat
+Soul | Dusty Springfield | Dusty in Memphis
+Soul | Nina Simone | Wild Is the Wind
+Soul | Gil Scott-Heron | Pieces of a Man
+Soul | D'Angelo | Voodoo
+Soul | Erykah Badu | Baduizm
+Soul | Lauryn Hill | The Miseducation of Lauryn Hill
+Soul | Frank Ocean | Channel Orange
+Soul | Frank Ocean | Blonde
+Soul | Solange | A Seat at the Table
+Funk | Sly & The Family Stone | There's a Riot Goin' On
+Funk | Sly & The Family Stone | Stand!
+Funk | Parliament | Mothership Connection
+Funk | Funkadelic | Maggot Brain
+Funk | James Brown | Live at the Apollo
+Funk | Earth, Wind & Fire | That's the Way of the World
+Funk | Chic | C'est Chic
+Funk | Kool & the Gang | Wild and Peaceful
+Funk | The Meters | Rejuvenation
+Funk | Rick James | Street Songs
+Funk | Herbie Hancock | Head Hunters
+Jazz | Miles Davis | Kind of Blue
+Jazz | Miles Davis | Bitches Brew
+Jazz | Miles Davis | In a Silent Way
+Jazz | Miles Davis | Sketches of Spain
+Jazz | John Coltrane | A Love Supreme
+Jazz | John Coltrane | Giant Steps
+Jazz | John Coltrane | Blue Train
+Jazz | The Dave Brubeck Quartet | Time Out
+Jazz | Charles Mingus | Mingus Ah Um
+Jazz | Charles Mingus | The Black Saint and the Sinner Lady
+Jazz | Thelonious Monk | Brilliant Corners
+Jazz | Bill Evans Trio | Waltz for Debby
+Jazz | Bill Evans Trio | Sunday at the Village Vanguard
+Jazz | Sonny Rollins | Saxophone Colossus
+Jazz | Cannonball Adderley | Somethin' Else
+Jazz | Art Blakey & The Jazz Messengers | Moanin'
+Jazz | Herbie Hancock | Maiden Voyage
+Jazz | Wayne Shorter | Speak No Evil
+Jazz | Ornette Coleman | The Shape of Jazz to Come
+Jazz | Stan Getz & João Gilberto | Getz/Gilberto
+Jazz | Duke Ellington | Ellington at Newport
+Jazz | Ella Fitzgerald | Ella Fitzgerald Sings the Cole Porter Song Book
+Jazz | Billie Holiday | Lady in Satin
+Jazz | Chet Baker | Chet Baker Sings
+Jazz | Keith Jarrett | The Köln Concert
+Jazz | Pharoah Sanders | Karma
+Jazz | Alice Coltrane | Journey in Satchidananda
+Jazz | Weather Report | Heavy Weather
+Jazz | Eric Dolphy | Out to Lunch!
+Jazz | Lee Morgan | The Sidewinder
+Jazz | Horace Silver | Song for My Father
+Jazz | Kamasi Washington | The Epic
+Jazz | Esbjörn Svensson Trio | Seven Days of Falling
+Hip hop | Public Enemy | It Takes a Nation of Millions to Hold Us Back
+Hip hop | Run-DMC | Raising Hell
+Hip hop | Eric B. & Rakim | Paid in Full
+Hip hop | De La Soul | 3 Feet High and Rising
+Hip hop | A Tribe Called Quest | The Low End Theory
+Hip hop | A Tribe Called Quest | Midnight Marauders
+Hip hop | Beastie Boys | Paul's Boutique
+Hip hop | Beastie Boys | Ill Communication
+Hip hop | Dr. Dre | The Chronic
+Hip hop | Nas | Illmatic
+Hip hop | Wu-Tang Clan | Enter the Wu-Tang (36 Chambers)
+Hip hop | The Notorious B.I.G. | Ready to Die
+Hip hop | OutKast | Aquemini
+Hip hop | OutKast | Stankonia
+Hip hop | Jay-Z | The Blueprint
+Hip hop | Mos Def & Talib Kweli | Mos Def & Talib Kweli Are Black Star
+Hip hop | The Roots | Things Fall Apart
+Hip hop | Missy Elliott | Supa Dupa Fly
+Hip hop | Kanye West | My Beautiful Dark Twisted Fantasy
+Hip hop | Kanye West | The College Dropout
+Hip hop | Kendrick Lamar | To Pimp a Butterfly
+Hip hop | Kendrick Lamar | good kid, m.A.A.d city
+Hip hop | MF DOOM | Mm..Food
+Hip hop | Madvillain | Madvillainy
+Hip hop | J Dilla | Donuts
+Hip hop | Eminem | The Marshall Mathers LP
+Hip hop | Fugees | The Score
+Hip hop | IAM | L'École du micro d'argent
+Hip hop | MC Solaar | Prose combat
+Electronic | Daft Punk | Homework
+Electronic | Daft Punk | Discovery
+Electronic | Daft Punk | Random Access Memories
+Electronic | Aphex Twin | Selected Ambient Works 85-92
+Electronic | Aphex Twin | Richard D. James Album
+Electronic | Boards of Canada | Music Has the Right to Children
+Electronic | Massive Attack | Blue Lines
+Electronic | Massive Attack | Mezzanine
+Electronic | Portishead | Dummy
+Electronic | Tricky | Maxinquaye
+Electronic | DJ Shadow | Endtroducing.....
+Electronic | The Chemical Brothers | Dig Your Own Hole
+Electronic | The Prodigy | The Fat of the Land
+Electronic | Underworld | Dubnobasswithmyheadman
+Electronic | Leftfield | Leftism
+Electronic | Air | Moon Safari
+Electronic | Moby | Play
+Electronic | Fatboy Slim | You've Come a Long Way, Baby
+Electronic | Basement Jaxx | Remedy
+Electronic | Burial | Untrue
+Electronic | LCD Soundsystem | Sound of Silver
+Electronic | Caribou | Swim
+Electronic | Four Tet | Rounds
+Electronic | Jamie xx | In Colour
+Electronic | Bonobo | Black Sands
+Electronic | Röyksopp | Melody A.M.
+Electronic | The Avalanches | Since I Left You
+Electronic | Jean-Michel Jarre | Oxygène
+Electronic | Giorgio Moroder | From Here to Eternity
+Electronic | Yellow Magic Orchestra | Solid State Survivor
+Electronic | Laurent Garnier | 30
+Electronic | St Germain | Tourist
+Electronic | Kruder & Dorfmeister | The K&D Sessions
+Ambient | Brian Eno | Ambient 1: Music for Airports
+Ambient | The Orb | The Orb's Adventures Beyond the Ultraworld
+Ambient | Global Communication | 76:14
+Ambient | Harold Budd & Brian Eno | The Plateaux of Mirror
+Ambient | Sigur Rós | Ágætis byrjun
+Ambient | Max Richter | The Blue Notebooks
+Ambient | Nils Frahm | Spaces
+Classical | Jacqueline du Pré | Elgar: Cello Concerto / Sea Pictures
+Classical | Steve Reich | Music for 18 Musicians
+Classical | Philip Glass | Glassworks
+Classical | Arvo Pärt | Tabula Rasa
+Classical | Henryk Górecki | Symphony No. 3 (Symphony of Sorrowful Songs)
+Classical | Mstislav Rostropovich | Bach: Cello Suites
+Classical | Leonard Bernstein | Mahler: Symphony No. 5
+Classical | Hélène Grimaud | Bach
+Classical | Kronos Quartet | Black Angels
+Classical | John Adams | Harmonielehre
+Classical | Erik Satie | Gymnopédies
+Classical | Ludovico Einaudi | I giorni
+Reggae | Bob Marley & The Wailers | Exodus
+Reggae | Bob Marley & The Wailers | Natty Dread
+Reggae | Peter Tosh | Legalize It
+Reggae | Burning Spear | Marcus Garvey
+Reggae | Toots & The Maytals | Funky Kingston
+Reggae | Lee "Scratch" Perry | Super Ape
+Reggae | Culture | Two Sevens Clash
+Reggae | Black Uhuru | Red
+Reggae | Steel Pulse | Handsworth Revolution
+Folk | Bob Dylan | Highway 61 Revisited
+Folk | Bob Dylan | Blood on the Tracks
+Folk | Bob Dylan | The Freewheelin' Bob Dylan
+Folk | Joni Mitchell | Blue
+Folk | Joni Mitchell | Court and Spark
+Folk | Leonard Cohen | Songs of Leonard Cohen
+Folk | Nick Drake | Pink Moon
+Folk | Nick Drake | Bryter Layter
+Folk | Simon & Garfunkel | Bridge Over Troubled Water
+Folk | Van Morrison | Astral Weeks
+Folk | Van Morrison | Moondance
+Folk | Carole King | Tapestry
+Folk | Cat Stevens | Tea for the Tillerman
+Folk | James Taylor | Sweet Baby James
+Folk | Crosby, Stills, Nash & Young | Déjà Vu
+Folk | John Martyn | Solid Air
+Folk | Fairport Convention | Liege & Lief
+Folk | Tracy Chapman | Tracy Chapman
+Folk | Elliott Smith | Either/Or
+Folk | Sufjan Stevens | Illinois
+Folk | Sufjan Stevens | Carrie & Lowell
+Folk | Bon Iver | For Emma, Forever Ago
+Folk | Fleet Foxes | Fleet Foxes
+Folk | Jeff Buckley | Grace
+Folk | José González | Veneer
+Folk | Iron & Wine | The Creek Drank the Cradle
+Country | Johnny Cash | At Folsom Prison
+Country | Johnny Cash | American Recordings
+Country | Willie Nelson | Red Headed Stranger
+Country | Dolly Parton | Jolene
+Country | Gram Parsons | Grievous Angel
+Country | Emmylou Harris | Wrecking Ball
+Country | Patsy Cline | Showcase
+Country | Merle Haggard | Mama Tried
+Country | Lucinda Williams | Car Wheels on a Gravel Road
+Country | Wilco | Yankee Hotel Foxtrot
+Country | Kacey Musgraves | Golden Hour
+Country | Chris Stapleton | Traveller
+Country | The Byrds | Sweetheart of the Rodeo
+Country | Townes Van Zandt | Townes Van Zandt
+Blues | Robert Johnson | King of the Delta Blues Singers
+Blues | Muddy Waters | Folk Singer
+Blues | Howlin' Wolf | Moanin' in the Moonlight
+Blues | B.B. King | Live at the Regal
+Blues | John Lee Hooker | The Healer
+Blues | Etta James | At Last!
+Blues | Stevie Ray Vaughan and Double Trouble | Texas Flood
+Blues | Ali Farka Touré with Ry Cooder | Talking Timbuktu
+Blues | The Black Keys | Brothers
+Blues | Gary Clark Jr. | Blak and Blu
+Metal | Black Sabbath | Paranoid
+Metal | Iron Maiden | The Number of the Beast
+Metal | Metallica | Master of Puppets
+Metal | Metallica | Metallica
+Metal | Slayer | Reign in Blood
+Metal | Judas Priest | British Steel
+Metal | Motörhead | Ace of Spades
+Metal | Deep Purple | Machine Head
+Metal | Pantera | Vulgar Display of Power
+Metal | Tool | Ænima
+Metal | System of a Down | Toxicity
+Metal | Rage Against the Machine | Rage Against the Machine
+Metal | Deftones | White Pony
+Metal | Mastodon | Leviathan
+Metal | Opeth | Blackwater Park
+Punk | The Clash | London Calling
+Punk | The Clash | The Clash
+Punk | Sex Pistols | Never Mind the Bollocks, Here's the Sex Pistols
+Punk | Ramones | Ramones
+Punk | Buzzcocks | Singles Going Steady
+Punk | Wire | Pink Flag
+Punk | Joy Division | Unknown Pleasures
+Punk | Joy Division | Closer
+Punk | The Cure | Disintegration
+Punk | The Cure | Pornography
+Punk | Siouxsie and the Banshees | Juju
+Punk | Gang of Four | Entertainment!
+Punk | Elvis Costello & The Attractions | This Year's Model
+Punk | Blondie | Parallel Lines
+Punk | Talking Heads | Fear of Music
+Punk | Echo & The Bunnymen | Ocean Rain
+Punk | The Stooges | Fun House
+Punk | Dead Kennedys | Fresh Fruit for Rotting Vegetables
+Punk | Hüsker Dü | Zen Arcade
+Punk | Minor Threat | Complete Discography
+Indie | The Smiths | The Queen Is Dead
+Indie | The Smiths | The Smiths
+Indie | R.E.M. | Automatic for the People
+Indie | R.E.M. | Murmur
+Indie | Pixies | Doolittle
+Indie | Pixies | Surfer Rosa
+Indie | Sonic Youth | Daydream Nation
+Indie | My Bloody Valentine | Loveless
+Indie | The Stone Roses | The Stone Roses
+Indie | Nirvana | Nevermind
+Indie | Nirvana | MTV Unplugged in New York
+Indie | Pearl Jam | Ten
+Indie | Radiohead | OK Computer
+Indie | Radiohead | Kid A
+Indie | Radiohead | In Rainbows
+Indie | Radiohead | The Bends
+Indie | Blur | Parklife
+Indie | Oasis | (What's the Story) Morning Glory?
+Indie | Oasis | Definitely Maybe
+Indie | Pulp | Different Class
+Indie | Portishead | Third
+Indie | PJ Harvey | Rid of Me
+Indie | PJ Harvey | Stories From the City, Stories From the Sea
+Indie | Pavement | Slanted and Enchanted
+Indie | Neutral Milk Hotel | In the Aeroplane Over the Sea
+Indie | Belle and Sebastian | If You're Feeling Sinister
+Indie | Beck | Odelay
+Indie | Beck | Sea Change
+Indie | The White Stripes | Elephant
+Indie | The Strokes | Is This It
+Indie | Arcade Fire | Funeral
+Indie | Interpol | Turn On the Bright Lights
+Indie | Yeah Yeah Yeahs | Fever to Tell
+Indie | The National | Boxer
+Indie | Vampire Weekend | Vampire Weekend
+Indie | Tame Impala | Currents
+Indie | Arctic Monkeys | AM
+Indie | Arctic Monkeys | Whatever People Say I Am, That's What I'm Not
+Indie | The xx | xx
+Indie | Beach House | Teen Dream
+Indie | Mazzy Star | So Tonight That I Might See
+Indie | Cocteau Twins | Heaven or Las Vegas
+Indie | Slowdive | Souvlaki
+Indie | Jeff Buckley | Sketches for My Sweetheart the Drunk
+Indie | Talk Talk | Spirit of Eden
+Indie | The Flaming Lips | Yoshimi Battles the Pink Robots
+Indie | Phoenix | Wolfgang Amadeus Phoenix
+Latin | João Gilberto | Chega de Saudade
+Latin | Antônio Carlos Jobim | Wave
+Latin | Elis Regina & Tom Jobim | Elis & Tom
+Latin | Caetano Veloso | Transa
+Latin | Gilberto Gil | Refazenda
+Latin | Jorge Ben | África Brasil
+Latin | Milton Nascimento & Lô Borges | Clube da Esquina
+Latin | Os Mutantes | Os Mutantes
+Latin | Sérgio Mendes & Brasil '66 | Herb Alpert Presents Sergio Mendes & Brasil '66
+Latin | Buena Vista Social Club | Buena Vista Social Club
+Latin | Willie Colón & Rubén Blades | Siembra
+Latin | Mercedes Sosa | Cantora 1
+Latin | Rosalía | El mal querer
+Latin | Gotan Project | La revancha del tango
+Latin | Manu Chao | Clandestino
+World | Fela Kuti | Zombie
+World | Fela Kuti & Africa 70 | Expensive Shit
+World | Ali Farka Touré | The Source
+World | Toumani Diabaté | Kaira
+World | Salif Keita | Soro
+World | Youssou N'Dour | Set
+World | Amadou & Mariam | Dimanche à Bamako
+World | Tinariwen | Aman Iman: Water Is Life
+World | Cesária Évora | Miss Perfumado
+World | Nusrat Fateh Ali Khan & Michael Brook | Night Song
+World | Khruangbin | Con todo el mundo
+World | Anoushka Shankar | Traveller
+World | Ladysmith Black Mambazo | Shaka Zulu
+Chanson | Serge Gainsbourg | Histoire de Melody Nelson
+Chanson | Jacques Brel | Ces gens-là
+Chanson | Édith Piaf | La Vie en rose
+Chanson | Françoise Hardy | Tous les garçons et les filles
+Chanson | Charlotte Gainsbourg | 5:55
+Chanson | Christine and the Queens | Chaleur humaine
+Chanson | Alain Bashung | Fantaisie militaire
+Chanson | Barbara | Barbara chante Barbara
