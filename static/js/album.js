@@ -76,7 +76,8 @@ function _renderAlbumBody(album) {
         <div>
           <p class="font-label text-[11px] uppercase tracking-[0.15em] font-bold text-primary mb-2">${discs > 1 ? `Album · ${discs} discs` : 'Album'}</p>
           <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words">${esc(album.title)}</h3>
-          <p class="font-headline italic text-xl text-on-surface-v mt-2 truncate">${esc(album.artist)}</p>
+          <a href="${esc(artistHash(album.artist))}" class="block font-headline italic text-xl text-on-surface-v hover:text-primary transition-colors mt-2 truncate"
+            title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
         </div>
         <div class="flex flex-wrap gap-1.5">
           ${album.year ? _chip(album.year) : ''}

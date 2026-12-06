@@ -1,9 +1,10 @@
 // ─────────────────────────────────────────────────────────────────
-//  BROWSE: the library by albums, genres, tags, folders, or as one long track list
-//  Routes: #library, #library/genres[/<genre>], #library/tags[/<tag>], #library/folders[/<path>], #library/tracks
+//  BROWSE: the library by albums, artists, genres, tags, folders, or as one long track list
+//  Routes: #library, #library/artists[/<artist>], #library/genres[/<genre>], #library/tags[/<tag>],
+//          #library/folders[/<path>], #library/tracks
 // ─────────────────────────────────────────────────────────────────
 
-const BROWSE_MODES = ['albums', 'genres', 'tags', 'folders', 'tracks'];
+const BROWSE_MODES = ['albums', 'artists', 'genres', 'tags', 'folders', 'tracks'];
 let browseMode = 'albums';
 let browseValue = '';
 const NO_GENRE = '~none';  // the place for albums without a genre tag  // the genre (its key), tag or folder being looked at; '' for the list of them
@@ -42,6 +43,15 @@ function albumGenres(a) {
   return out;  // key -> display name
 }
 
+// ── artists: the album artist; "The Beatles" sorts under B ──
+
+const artistKey = name => String(name || '').trim().toLowerCase();
+const _sortName = name => String(name || '').replace(/^(the|a|an|les|la|le|los|las|die)\s+/i, '');
+
+function artistHash(name) {
+  return browseHash('artists', artistKey(name));
+}
+
 function _groups(kind) {
   const groups = new Map();
   const add = (key, name, a) => {
@@ -53,6 +63,8 @@ function _groups(kind) {
       const gs = albumGenres(a);
       if (!gs.size) add('', 'No genre', a);
       gs.forEach((name, key) => add(key, name, a));
+    } else if (kind === 'artists') {
+      add(artistKey(a.artist), a.artist || 'Unknown artist', a);
     } else {
       a.tags.forEach(t => add(t, t, a));
     }
@@ -90,6 +102,7 @@ function browseAlbumFilter() {
     return a => browseValue === NO_GENRE ? !albumGenres(a).size : albumGenres(a).has(browseValue);
   }
   if (browseMode === 'tags' && browseValue) return a => a.tags.includes(browseValue);
+  if (browseMode === 'artists' && browseValue) return a => artistKey(a.artist) === browseValue;
   if (browseMode === 'folders') {
     const ids = new Set(_folderLevel(browseValue).here.map(a => a.id));
     return a => ids.has(a.id);
@@ -99,7 +112,7 @@ function browseAlbumFilter() {
 
 /** True when the page shows a list of genres, tags or tracks rather than an album grid. */
 function browseIsList() {
-  return browseMode === 'tracks' || ((browseMode === 'genres' || browseMode === 'tags') && browseValue === '');
+  return browseMode === 'tracks' || (['artists', 'genres', 'tags'].includes(browseMode) && browseValue === '');
 }
 
 // ── the header: tabs, sort options per place ─────────────
@@ -112,6 +125,7 @@ const TRACK_SORTS = [
   ['played', 'Last played', true], ['quality', 'Quality', true],
 ];
 let groupSort = localStorage.getItem('wp.groupSort') || 'count';
+let artistSort = localStorage.getItem('wp.artistSort') || 'name';  // artists read best A to Z
 let trackSort = localStorage.getItem('wp.trackSort') || 'artist';
 let trackDesc = localStorage.getItem('wp.trackDesc') === '1';
 
@@ -123,7 +137,7 @@ function _renderBrowseChrome() {
   });
   const select = document.getElementById('sort-select');
   const sorts = browseMode === 'tracks' ? TRACK_SORTS : browseIsList() ? GROUP_SORTS : ALBUM_SORTS;
-  const value = browseMode === 'tracks' ? trackSort : browseIsList() ? groupSort : sortMode;
+  const value = browseMode === 'tracks' ? trackSort : browseIsList() ? (browseMode === 'artists' ? artistSort : groupSort) : sortMode;
   const html = sorts.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
   if (select.innerHTML !== html) select.innerHTML = html;
   select.value = value;
@@ -135,6 +149,7 @@ function _renderBrowseChrome() {
   document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
   document.getElementById('filter-input').placeholder = {
     tracks: 'Search tracks…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
+    artists: browseValue ? undefined : 'Find an artist…',
   }[browseMode] || 'Search tracks, albums, artists, folders…';
 }
 
@@ -143,8 +158,13 @@ function onSortChange(value) {
     const def = TRACK_SORTS.find(s => s[0] === value);
     setTrackSort(value, def ? def[2] : false);
   } else if (browseIsList()) {
-    groupSort = value;
-    localStorage.setItem('wp.groupSort', value);
+    if (browseMode === 'artists') {
+      artistSort = value;
+      localStorage.setItem('wp.artistSort', value);
+    } else {
+      groupSort = value;
+      localStorage.setItem('wp.groupSort', value);
+    }
     renderLibrary();
   } else {
     setSort(value);
@@ -197,9 +217,9 @@ function _mosaicHtml(list, icon) {
   return `<div class="browse-mosaic grid grid-cols-2">${covers.map(a => `<img src="${esc(artUrl(a))}" loading="lazy" class="w-full h-full object-cover">`).join('')}</div>`;
 }
 
-function _groupCardHtml(g, icon, onclick) {
+function _groupCardHtml(g, icon, onclick, round = false) {
   return `
-    <button class="browse-card group" onclick="${onclick}">
+    <button class="browse-card group${round ? ' browse-card-round' : ''}" onclick="${onclick}">
       ${_mosaicHtml(g.albums, icon)}
       <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">${esc(g.name)}</h3>
       <p class="font-label text-[10px] text-outline uppercase tracking-widest mt-1">${g.albums.length} album${g.albums.length === 1 ? '' : 's'}</p>
@@ -207,6 +227,7 @@ function _groupCardHtml(g, icon, onclick) {
 }
 
 const _CARD_GRID = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-10';
+const _ARTIST_GRID = 'grid grid-cols-3 md:grid-cols-4 lg:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-8';  // many more artists than genres
 
 function _browseHeaderHtml(crumbs, title, count) {
   const path = crumbs.map(([label, hash]) => `<a class="album-back" href="${esc(hash)}">${esc(label)}</a>`).join('<i class="bi bi-chevron-right text-[10px] text-outline-v"></i>');
@@ -232,6 +253,24 @@ function renderBrowseBody() {
   if (browseMode === 'tracks') {
     renderTrackList();
     return false;
+  }
+  if (browseMode === 'artists') {
+    const groups = _groups('artists');
+    if (browseValue === '') {
+      const list = groups.filter(g => !q || g.name.toLowerCase().includes(q));
+      const byName = (x, y) => _cmp(_sortName(x.name), _sortName(y.name));
+      list.sort(artistSort === 'count' ? (x, y) => y.albums.length - x.albums.length || byName(x, y) : byName);
+      box.innerHTML = list.length
+        ? `<div class="${_ARTIST_GRID}">${list.map(g => _groupCardHtml(g, 'bi-person', 'goBrowse(\'artists\', this.dataset.key)', true)
+          .replace('<button ', `<button data-key="${esc(g.key)}" `)).join('')}</div>`
+        : '<p class="text-sm text-outline">Nothing matches.</p>';
+      return false;
+    }
+    const g = groups.find(x => x.key === browseValue);
+    const tracks = g ? g.albums.reduce((n, a) => n + (a.track_count || 0), 0) : 0;
+    box.innerHTML = _browseHeaderHtml([['Artists', browseHash('artists', '')]], g ? g.name : browseValue,
+      g ? `${g.albums.length} album${g.albums.length === 1 ? '' : 's'} · ${tracks} tracks` : 'no album');
+    return true;
   }
   if (browseMode === 'genres' || browseMode === 'tags') {
     const groups = _groups(browseMode);

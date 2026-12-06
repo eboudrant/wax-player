@@ -26,7 +26,7 @@ collection and two pretend devices (nothing plays out loud).
 
 ## Features
 
-- **Library**: cover grid or full-screen wall; browse by genre, tag, folder, or a sortable list of every track (by
+- **Library**: cover grid or full-screen wall; browse by artist, genre, tag, folder, or a sortable list of every track (by
   title, artist, year, length, date added, plays, quality); search tracks, albums, artists and folders.
 - **Playback on your network players**: gapless (the next track is queued on the device), no transcoding, cover art on
   the device's screen and app. The queue lives in wax-player, so playback continues with your phone asleep.

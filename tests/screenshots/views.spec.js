@@ -96,6 +96,26 @@ test.describe('Setup wizard', () => {
 });
 
 test.describe('Browse', () => {
+  test('artists', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#browse-tabs [data-mode="artists"]').click();
+    await expect(page).toHaveURL(/#library\/artists$/);
+    // A to Z, "The Quiet Harbour" under Q; two albums
+    await expect(page.locator('#browse-body .browse-card', { hasText: 'The Quiet Harbour' })).toContainText('2 albums');
+    await expect(page).toHaveScreenshot('browse-artists.png');
+    await page.locator('#browse-body .browse-card', { hasText: 'The Quiet Harbour' }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await expect(page).toHaveScreenshot('browse-artist.png');
+  });
+
+  test('album page links to its artist', async ({ page }) => {
+    await openAlbum(page, 1);
+    await page.locator('#view-album a', { hasText: 'The Quiet Harbour' }).click();
+    await expect(page).toHaveURL(/#library\/artists\/the%20quiet%20harbour$/);
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+  });
+
   test('genres', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#browse-tabs [data-mode="genres"]').click();
