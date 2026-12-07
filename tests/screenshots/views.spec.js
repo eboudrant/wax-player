@@ -1,6 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 const { mockApi } = require('./fixtures');
+const FAKE = require('../../demo/fake-data.js');
 
 const isDesktop = page => page.viewportSize().width >= 768;
 
@@ -451,6 +452,30 @@ test.describe('Now Playing screen', () => {
     await expect(page.locator('#np-full')).toBeVisible();
     await page.goBack();
     await expect(page.locator('#np-full')).toBeHidden();
+  });
+
+  test('volume with the mouse: the wheel anywhere, the slider; the needles follow the volume in dB', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON().volume);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player({ volume: sent.at(-1), volume_db: -40 + (sent.at(-1) - 32) / 2 })) });
+    });
+    await page.goto('/#now');
+    await expect(page.locator('#np-full')).toBeVisible();
+    await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await expect(page.locator('#npf-volume-db')).toHaveText('-40 dB');
+    await page.locator('#npf-title').hover();
+    await page.mouse.wheel(0, -100);  // one notch up: 2 steps, sent once
+    await expect.poll(() => sent.at(-1)).toBe(34);
+    await expect(page.locator('#npf-volume-value')).toHaveText('34');
+    if (isDesktop(page)) {
+      await expect(page.locator('#npf-volume-range')).toBeVisible();
+      await page.locator('#npf-volume-range').fill('50');  // the device's limit is 50
+      await expect.poll(() => sent.at(-1)).toBe(50);
+    } else {
+      await expect(page.locator('#npf-volume-range')).toBeHidden();  // a phone: - and +, and the wheel
+    }
   });
 
   test('every control fits the screen', async ({ page }) => {

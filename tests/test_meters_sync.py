@@ -1,0 +1,89 @@
+"""VU meters in step with the sound: the precise position from readings in whole seconds (PositionClock), the
+device's volume in dB, and the meter settings per device (timing, follow the volume, reference)."""
+
+import random
+import tempfile
+import unittest
+from pathlib import Path
+
+from server import player, renderers
+
+
+class ClockTest(unittest.TestCase):
+    def readings(self, start: float, times):
+        """What a device that counts whole seconds reports at each time, for a track started at `start`."""
+        return [(t, float(int(t - start))) for t in times]
+
+    def test_whole_seconds_narrow_to_a_few_hundredths(self):
+        """Readings timed by next_tick, as the player does: 8 readings, each request 20 ms long."""
+        for seed in range(50):
+            rnd = random.Random(seed)
+            start = 1000 + rnd.uniform(0, 1)
+            clock = player.PositionClock()
+            t = start + rnd.uniform(0, 5)
+            for _ in range(8):
+                sample = t + rnd.uniform(0, 0.02)  # the device reads its count somewhere during the request
+                clock.observe("track", float(int(sample - start)), t + 0.01, 0.01)
+                t = min(t + 1.6, max(t + 0.3, clock.next_tick(t + 0.6) - 0.01))
+            self.assertAlmostEqual(clock.position(t), t - start, delta=0.04, msg=f"seed {seed}")
+            self.assertLess(clock.spread(), 0.1)
+
+    def test_one_reading_is_the_middle_of_its_second(self):
+        clock = player.PositionClock()
+        clock.observe("track", 12.0, 500.0)
+        self.assertAlmostEqual(clock.position(500.0), 12.5)
+        self.assertAlmostEqual(clock.spread(), 1.0)
+
+    def test_exact_positions_are_taken_as_they_are(self):
+        clock = player.PositionClock()
+        clock.observe("track", 12.25, 500.0, spread=0.01)
+        self.assertAlmostEqual(clock.position(501.0), 13.25, delta=0.011)
+
+    def test_a_seek_or_another_track_starts_again(self):
+        clock = player.PositionClock()
+        for t, pos in self.readings(100.4, [110.0, 111.1, 112.3, 113.2]):
+            clock.observe("a", pos, t)
+        clock.observe("a", 60.0, 114.0)  # a seek to 1:00, seen at the next poll
+        self.assertAlmostEqual(clock.position(114.0), 60.5)
+        clock.observe("b", 0.0, 115.0)  # the next track
+        self.assertAlmostEqual(clock.position(115.0), 0.5)
+        clock.reset()
+        self.assertIsNone(clock.position(116.0))
+
+    def test_clocks_drifting_apart_stay_followed(self):
+        """The device's second is 1 ms longer than ours (1000 ppm, far more than real clocks): no reset, no error."""
+        clock = player.PositionClock()
+        rnd = random.Random(3)
+        t, start = 0.0, 0.42
+        for _ in range(600):  # ten minutes
+            t += rnd.uniform(0.85, 1.15)
+            device_time = (t - start) / 1.001
+            clock.observe("track", float(int(device_time)), t)
+        self.assertAlmostEqual(clock.position(t), (t - start) / 1.001, delta=0.15)
+
+
+class MeterSettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = renderers.SETTINGS_FILE
+        renderers.SETTINGS_FILE = Path(self.tmp.name) / "settings.json"
+
+    def tearDown(self):
+        renderers.SETTINGS_FILE = self.saved
+        self.tmp.cleanup()
+
+    def test_defaults_changes_and_limits(self):
+        self.assertEqual(renderers.meter_settings("uuid:evo"), {"delay_ms": 0, "follow_volume": True, "ref_db": None})
+        renderers.set_meter_settings("uuid:evo", delay_ms=-120, ref_db=-60.04)
+        renderers.set_meter_settings("uuid:evo", follow_volume=False)
+        self.assertEqual(renderers.meter_settings("uuid:evo"), {"delay_ms": -120, "follow_volume": False, "ref_db": -60.0})
+        self.assertEqual(renderers.meter_settings("uuid:other")["delay_ms"], 0, "per device")
+        for bad in ({"delay_ms": 5000}, {"ref_db": 40}, {"delay_ms": "x"}):
+            with self.assertRaises(ValueError):
+                renderers.set_meter_settings("uuid:evo", **bad)
+        renderers.set_meter_settings("uuid:evo", ref_db=None)
+        self.assertIsNone(renderers.meter_settings("uuid:evo")["ref_db"])
+
+
+if __name__ == "__main__":
+    unittest.main()

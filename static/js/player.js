@@ -317,6 +317,7 @@ function setVolume(v) {
   vol.style.setProperty('--fill', `${v / _maxVolume() * 100}%`);
   _volumeTouched = Date.now();
   showVolumeOsd(v);
+  if (typeof NowPlaying !== 'undefined') NowPlaying.showVolume(v);
   clearTimeout(_volumeTimer);
   _volumeTimer = setTimeout(() => playerCommand('volume', { volume: v }), 200);
 }
@@ -324,7 +325,7 @@ function setVolume(v) {
 // big level in the middle of the screen while it changes; only reachable when the device has a volume
 let _osdTimer = null;
 function showVolumeOsd(v) {
-  if (!playerState.can_volume) return;
+  if (!playerState?.can_volume) return;
   const osd = document.getElementById('volume-osd');
   const icon = v === 0 ? 'bi-volume-mute-fill' : v < 50 ? 'bi-volume-down-fill' : 'bi-volume-up-fill';
   osd.querySelector('i').className = `bi ${icon} text-4xl text-primary`;
@@ -337,11 +338,12 @@ function showVolumeOsd(v) {
   _osdTimer = setTimeout(() => osd.classList.remove('show'), 1200);
 }
 
-// mouse wheel over the volume: up louder, down quieter (a wheel notch is 2 steps, trackpads add up)
-function initVolumeWheel() {
+// mouse wheel over the volume: up louder, down quieter (a wheel notch is 2 steps, trackpads add up).
+// Also over the whole Now Playing screen (nowplaying.js).
+function initVolumeWheel(el = document.getElementById('np-volume-wrap')) {
   let acc = 0;
-  document.getElementById('np-volume-wrap').addEventListener('wheel', e => {
-    if (!playerState.can_volume) return;
+  el.addEventListener('wheel', e => {
+    if (!playerState?.can_volume) return;
     e.preventDefault();
     const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
     acc -= px;
@@ -438,10 +440,25 @@ function _markCurrentTrack() {
   });
 }
 
+// ── the server's clock: the VU meters place the precise position (state.clock) on this page's time ──
+// Each poll gives the server's time; the one with the shortest round trip of the last 20 is the most accurate.
+const _offsetSamples = [];
+let serverOffset = null;  // server clock minus this page's, in ms (null until a poll has told)
+
+function _noteServerTime(s, sentAt, receivedAt) {
+  if (!s?.server_time) return;
+  _offsetSamples.push({ rtt: receivedAt - sentAt, off: s.server_time * 1000 - (sentAt + receivedAt) / 2 });
+  if (_offsetSamples.length > 20) _offsetSamples.shift();
+  serverOffset = _offsetSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a)).off;
+}
+
 async function pollPlayer() {
   try {
     const sent = WaxZone.get();
-    _applyState(await apiGet('/api/player'), sent);
+    const sentAt = Date.now();
+    const s = await apiGet('/api/player');
+    _noteServerTime(s, sentAt, Date.now());
+    _applyState(s, sent);
   } catch (e) { /* offline: keep the last state */ }
   // a background tab only needs to notice a track change now and then
   _schedulePoll(document.hidden ? 15000 : playerState?.playing ? 1000 : 4000);

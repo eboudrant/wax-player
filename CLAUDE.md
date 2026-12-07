@@ -72,7 +72,8 @@ history, size limit; `static/js/history.js` is the drawer's History tab), `serve
 `server/browser.py` (the browser as a renderer: `BrowserDevice` answers the player's UPnP calls from the page's syncs),
 `static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are never converted),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
-`static/js/nowplaying.js` (the Now Playing screen `#now`: VU meters from `server/meters.py` levels, layout by container units),
+`static/js/nowplaying.js` (the Now Playing screen `#now`: VU meters from `server/meters.py` levels at the precise position of
+`player.PositionClock` (state.clock, page clock offset `serverOffset`), following `volume_db` per `renderers.meter_settings`; layout by container units),
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across
 restarts; Screenshot Tests with fake data only (no real library content in the public repo).

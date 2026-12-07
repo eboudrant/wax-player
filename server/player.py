@@ -13,6 +13,8 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import math
+import random
 import re
 import threading
 import time
@@ -47,6 +49,53 @@ def _reserve_entry_ids(used: list[int]) -> None:
     """New entries get ids above the restored ones, so no two entries ever share an id."""
     global _entry_ids
     _entry_ids = itertools.count(max([*used, 0]) + 1)
+
+
+class PositionClock:
+    """Where the track really is, to a few hundredths of a second, from positions given in whole seconds.
+
+    The Evo reports 0:04:24 for anything from 264.0 to 264.99 s. Each reading, taken at a known time, bounds the moment
+    the track started: between `at - pos - 1` and `at - pos`. The player then times its next reading for the moment the
+    device's count should tick over if the track started in the middle of that window (`next_tick`): whichever second
+    it reports, half the window goes. After 6 to 8 readings the position is known to a few hundredths of a second. A
+    reading outside the window (a seek, a pause, another track) starts a new one. The window also widens a little with
+    time, for clocks that drift apart over a long track. The VU meters use it to move with the sound."""
+
+    DRIFT = 0.002  # seconds of widening per second (2000 ppm: far more than any clock drifts)
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.key = None
+        self.lo = self.hi = None  # bounds on the start time of the track (epoch seconds)
+        self.seen = 0.0
+
+    def observe(self, key, pos: float, at: float, spread: float = 0.0) -> None:
+        """A reading: position `pos` (whole seconds or not) for track `key`, taken at `at` (+/- spread)."""
+        whole = float(pos).is_integer()
+        lo, hi = at - pos - (1.0 if whole else 0.0) - spread, at - pos + spread
+        if self.lo is not None and key == self.key:
+            grow = self.DRIFT * max(0.0, at - self.seen)
+            cur_lo, cur_hi = self.lo - grow, self.hi + grow
+            if lo <= cur_hi and hi >= cur_lo:  # consistent: narrow the window
+                self.lo, self.hi, self.seen = max(cur_lo, lo), min(cur_hi, hi), at
+                return
+        self.key, self.lo, self.hi, self.seen = key, lo, hi, at
+
+    def position(self, now: float) -> float | None:
+        return None if self.lo is None else now - (self.lo + self.hi) / 2
+
+    def spread(self) -> float | None:
+        return None if self.lo is None else self.hi - self.lo
+
+    def next_tick(self, after: float) -> float | None:
+        """The first moment from `after` when the device's count ticks over, if the track started in the middle of
+        the window: a reading then splits the window in two."""
+        if self.lo is None:
+            return None
+        mid = (self.lo + self.hi) / 2
+        return mid + math.ceil(after - mid)
 
 
 class Player:
@@ -90,6 +139,9 @@ class Player:
         self._last_poll = time.time()
         self._wake = threading.Event()
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
+        self.clock = PositionClock()  # the precise position, for the VU meters
+        self._lead = 0.02
+        self.volume_db: float | None = None  # the device's volume in dB, when it says (StreamMagic, a browser)
         self._load_queue()
         if poll:  # tests drive _poll() themselves
             threading.Thread(target=self._loop, name="player", daemon=True).start()
@@ -511,6 +563,7 @@ class Player:
 
     def seek(self, position: float) -> dict:
         self._dev().call(AVT, "Seek", InstanceID=0, Unit="REL_TIME", Target=hms(position))
+        self.clock.reset()
         return self._refresh()
 
     def set_volume(self, volume: int) -> dict:
@@ -536,18 +589,27 @@ class Player:
         if not dev:
             return
         started = self._started
+        began = time.time()
         info = dev.call(AVT, "GetTransportInfo", InstanceID=0)
+        asked = time.time()
         pos = dev.call(AVT, "GetPositionInfo", InstanceID=0)
+        answered = time.time()
         uri = pos.get("TrackURI", "")
         # not one of our URLs: ask the device itself what it plays (any source), outside the lock
         other = streammagic.now_playing(dev) if self._queue_pos(uri) is None or not self._is_our_host(uri) else None
-        standby = streammagic.standby(dev)
+        zone = streammagic.zone(dev)
+        standby = zone["standby"]
         vol = None
         if dev.has(RC):
             try:
                 vol = int(dev.call(RC, "GetVolume", InstanceID=0, Channel="Master").get("CurrentVolume", ""))
             except (UpnpError, ValueError):
                 vol = None
+        volume_db = zone["volume_db"]
+        if volume_db is None and dev.udn.startswith("browser:") and vol is not None:
+            volume_db = 20 * math.log10(vol / 100) if vol > 0 else -120.0  # the page's gain: what the ear gets
+        if volume_db is not None and renderers.meter_settings(dev.udn)["ref_db"] is None:
+            renderers.set_meter_settings(dev.udn, ref_db=volume_db)  # the meters start from the volume first seen
         with self.lock:
             if started != self._started:
                 return  # a track was started while we asked: this answer describes the previous one
@@ -555,6 +617,7 @@ class Player:
             self.standby = standby
             self.position = seconds(pos.get("RelTime", ""))
             self.volume = vol
+            self.volume_db = volume_db
             qpos = self._queue_pos(pos.get("TrackURI", ""))
             ours = qpos is not None and qpos < len(self.queue) and self._is_our_host(pos.get("TrackURI", ""))
             if other is not None and not ours:
@@ -575,6 +638,11 @@ class Player:
                     t = database.get_track(self.queue[self.index].track)
                     self.duration = t["duration"] if t else 0  # the Evo reports 0:00:00 for WAV
             playing = self.transport == "PLAYING" and ours
+            if playing:
+                self.clock.observe((self.index, uri), self.position, (asked + answered) / 2, (answered - asked) / 2)
+                self._lead = (asked + answered) / 2 - began  # from the start of a poll to the moment it reads the position
+            else:
+                self.clock.reset()
             self._count_listening(playing)
             if playing:
                 self.error = ""
@@ -669,7 +737,7 @@ class Player:
 
     def _loop(self):
         while True:
-            self._wake.wait(timeout=POLL_SECONDS)
+            self._wake.wait(timeout=self._next_poll())
             self._wake.clear()
             self._save_queue()
             if not self.device:
@@ -702,6 +770,25 @@ class Player:
 
     def zone_udn(self) -> str:
         return self.udn if self.udn is not None else (self.device.udn if self.device else "")
+
+    def _next_poll(self) -> float:
+        """Seconds to the next poll: about POLL_SECONDS, timed to narrow the position while it is not yet precise."""
+        now = time.time()
+        spread = self.clock.spread()
+        if spread is not None and spread > 0.02:
+            tick = self.clock.next_tick(now + POLL_SECONDS * 0.6)
+            if tick is not None:
+                return min(1.6, max(0.3, tick - now - self._lead))
+        return POLL_SECONDS * random.uniform(0.9, 1.1)  # nosec B311 - timing, not security
+
+    def _clock_json(self, playing: bool) -> dict | None:
+        now = time.time()
+        pos = self.clock.position(now) if playing and not self.external else None
+        if pos is None:
+            return None
+        if self.duration:
+            pos = min(pos, self.duration)
+        return {"position": round(max(0.0, pos), 3), "at": now, "spread": round(self.clock.spread(), 3)}
 
     def state(self) -> dict:
         with self.lock:
@@ -751,6 +838,10 @@ class Player:
                 # no volume control while the device does not answer or sleeps: a change would not be heard
                 "can_volume": bool(dev and dev.has(RC)) and self.connected and not self.standby,
                 "max_volume": renderers.max_volume(dev.udn) if dev else 100,
+                "volume_db": self.volume_db,  # the device's own volume in dB, when it says: the meters follow it
+                "meters": renderers.meter_settings(dev.udn) if dev else dict(renderers.METER_DEFAULTS),
+                "clock": self._clock_json(playing),  # the precise position at server time `at` (VU meters)
+                "server_time": time.time(),
                 "connected": bool(dev) and self.connected and not self.standby,
                 "standby": bool(dev) and self.connected and self.standby,
                 "error": self.error,
@@ -824,6 +915,13 @@ def zone(udn: str) -> Player:
 
 def _known(udn: str) -> bool:
     return udn in _zones or renderers.get(udn) is not None or _queue_file(udn).exists()
+
+
+def volume_db_of(udn: str) -> float | None:
+    """The volume in dB last read from a device (its zone), or None."""
+    with _zones_lock:
+        pl = _zones.get(udn)
+    return pl.volume_db if pl else None
 
 
 def default_udn(client: str = "") -> str:

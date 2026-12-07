@@ -50,10 +50,17 @@ def supported(dev: Device | None) -> bool:
 
 def standby(dev: Device) -> bool:
     """True when the device says it is in standby (powered off, still on the network). False when it does not say."""
-    if not supported(dev):
-        return False
-    state = _get(dev, "zone/state")
-    return state is not None and state.get("power") is False
+    return zone(dev)["standby"]
+
+
+def zone(dev: Device) -> dict:
+    """The device's zone in one request: standby, and its volume in dB (None when it does not say), which the VU
+    meters follow like an amp's. Only read: wax-player never sets the volume from here."""
+    state = _get(dev, "zone/state") if supported(dev) else None
+    if state is None:
+        return {"standby": False, "volume_db": None}
+    db = state.get("volume_db")
+    return {"standby": state.get("power") is False, "volume_db": float(db) if isinstance(db, (int, float)) and not isinstance(db, bool) else None}
 
 
 def now_playing(dev: Device) -> dict | None:

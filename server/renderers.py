@@ -70,6 +70,47 @@ def set_max_volume(udn: str, value: int) -> int:
     return value
 
 
+METER_DEFAULTS = {"delay_ms": 0, "follow_volume": True, "ref_db": None}
+
+
+def meter_settings(udn: str) -> dict:
+    """VU meters of the Now Playing screen, per device: when the sound leaves the device (delay_ms, set by ear), and
+    whether the needles follow its volume like an amp's meters (ref_db: the volume in dB where they show the recording
+    as it is; set from the first volume seen)."""
+    saved = load_settings().get("meters", {}).get(udn, {})
+    out = dict(METER_DEFAULTS)
+    if isinstance(saved.get("delay_ms"), int) and -2000 <= saved["delay_ms"] <= 2000:
+        out["delay_ms"] = saved["delay_ms"]
+    if isinstance(saved.get("follow_volume"), bool):
+        out["follow_volume"] = saved["follow_volume"]
+    if isinstance(saved.get("ref_db"), (int, float)) and -120 <= saved["ref_db"] <= 20:
+        out["ref_db"] = float(saved["ref_db"])
+    return out
+
+
+def set_meter_settings(udn: str, **changes) -> dict:
+    clean = {}
+    if "delay_ms" in changes:
+        v = int(changes["delay_ms"])
+        if not -2000 <= v <= 2000:
+            raise ValueError("delay must be between -2000 and 2000 ms")
+        clean["delay_ms"] = v
+    if "follow_volume" in changes:
+        clean["follow_volume"] = bool(changes["follow_volume"])
+    if "ref_db" in changes:
+        v = changes["ref_db"]
+        if v is not None:
+            v = round(float(v), 1)
+            if not -120 <= v <= 20:
+                raise ValueError("reference must be between -120 and 20 dB")
+        clean["ref_db"] = v
+    with _lock:
+        all_meters = dict(load_settings().get("meters", {}))
+        all_meters[udn] = {**meter_settings(udn), **clean}
+        save_settings(meters=all_meters)
+    return meter_settings(udn)
+
+
 # ── registry ──────────────────────────────────────────────
 
 
@@ -130,7 +171,13 @@ def status(selected: str | None = None, own: str = "", queue_mode: str = "device
     with _lock:
         return {
             "renderers": [
-                {**d.to_json(), "selected": d.udn == selected, "last_seen": _seen_at.get(d.udn, 0), "max_volume": max_volume(d.udn)}
+                {
+                    **d.to_json(),
+                    "selected": d.udn == selected,
+                    "last_seen": _seen_at.get(d.udn, 0),
+                    "max_volume": max_volume(d.udn),
+                    "meters": meter_settings(d.udn),
+                }
                 for d in all_devices()
                 if listed(d)
             ],

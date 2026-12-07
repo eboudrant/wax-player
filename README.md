@@ -35,9 +35,11 @@ albums across every genre and two pretend devices (nothing plays out loud).
   its tracklist and its story. Back and Forward on the player walk that timeline, into yesterday's listens if you like;
   Play resumes a track where it stopped.
 - **Player**: waveform seek bar, volume with an optional limit per device.
-- **Now Playing screen**: big cover and big buttons, two analog VU meters, the album at a glance. Made for a tablet on a
-  stand, a phone in the car or a screen across the room: it fits any screen in either orientation and keeps it awake.
-  The needles follow levels wax-player measured in the file, so they move the same on any device.
+- **Now Playing screen**: big cover and big buttons, a stereo pair of analog VU meters, the album at a glance, volume
+  with the mouse wheel or a slider. Made for a tablet on a stand, a phone in the car or a screen across the room: it
+  fits any screen in either orientation and keeps it awake. The needles move like an amp's: with the sound (the levels
+  measured in the file, at the position the device plays, worked out to a few hundredths of a second) and with the
+  volume (the device's volume in dB, on Cambridge StreamMagic devices and in the browser), at the standard VU speed.
 - **A queue per device, or one for all**: by default each device has its own queue (like Roon) and each browser
   chooses the device it plays on, so the living room and your laptop play different music at the same time. Settings
   switches to one queue that follows you from device to device (like Spotify).
@@ -166,8 +168,13 @@ and probes the local network for Cambridge StreamMagic devices, which do not alw
 
 The expand button on the player bar (or a tap on the title) opens the **Now Playing** screen, also at `/#now` for a
 bookmark. The speedometer button swaps the cover for big VU meters; the vinyl button, the cover or the album name open
-the Album tab beside it. The screen stays awake while it is open when wax-player is reached over https or on localhost
-(a browser rule).
+the Album tab beside it. The mouse wheel anywhere on the screen changes the volume. The screen stays awake while it is
+open when wax-player is reached over https or on localhost (a browser rule).
+
+**Settings > Devices > VU meters**, per device: **Timing** moves the needles later or earlier to match what you hear
+(a device keeps some sound before it plays it: set it once, by ear, on a track with a clear beat); **Follow the
+volume** makes the needles go up and down with the volume, like an amp's; **Reference** is the volume where they show
+the recording as it is (the first volume seen; **Use the current volume** sets it again).
 
 Volume changes go through UPnP (or StreamMagic on Cambridge devices). A per-device maximum in Settings keeps
 wax-player from ever setting it louder; the device's own knob and app are not limited.
