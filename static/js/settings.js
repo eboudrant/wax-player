@@ -96,7 +96,57 @@ async function renderDeviceSettings() {
           data-udn="${esc(d.udn)}" oninput="_showMaxVolume(this)" onchange="saveMaxVolume(this)" aria-label="Max volume for ${esc(d.name)}">
         <span class="w-14 text-on-surface tabular-nums" data-max-label>${d.max_volume >= 100 ? 'No limit' : d.max_volume}</span>
       </label>
+      ${_meterSettingsHtml(d)}
     </div>`).join('');
+}
+
+// ── VU meters of the Now Playing screen, per device (server/renderers.py meter_settings) ──
+
+function _delayLabel(ms) {
+  return ms === 0 ? 'in step' : ms > 0 ? `${ms} ms later` : `${-ms} ms earlier`;
+}
+
+function _meterSettingsHtml(d) {
+  const m = d.meters || { delay_ms: 0, follow_volume: true, ref_db: null };
+  const udn = esc(d.udn);
+  const ref = typeof m.ref_db === 'number' ? `${Math.round(m.ref_db)} dB` : 'not seen yet';
+  return `
+      <div class="w-full flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 mt-1 border-t border-outline-v/20 text-xs text-outline">
+        <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">VU meters</span>
+        <label class="flex items-center gap-3" title="Move the needles later or earlier to match what you hear (the device keeps some sound before playing it)">
+          <span>Timing</span>
+          <input type="range" min="-1000" max="1000" step="10" value="${m.delay_ms}" class="np-volume w-32" style="--fill:${(m.delay_ms + 1000) / 20}%"
+            data-udn="${udn}" oninput="_showMeterDelay(this)" onchange="saveMeterSettings('${udn}', { delay_ms: Number(this.value) })" aria-label="Meter timing for ${esc(d.name)}">
+          <span class="w-24 text-on-surface tabular-nums" data-delay-label>${_delayLabel(m.delay_ms)}</span>
+        </label>
+        <label class="flex items-center gap-2" title="Like an amp's meters: turn the volume up, the needles go up">
+          <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${m.follow_volume ? 'checked' : ''}
+            onchange="saveMeterSettings('${udn}', { follow_volume: this.checked })">
+          <span>Follow the volume</span>
+        </label>
+        <span class="flex items-center gap-2 ${m.follow_volume ? '' : 'opacity-50'}" title="At this volume the needles show the recording's own level; louder moves them up, quieter down">
+          <span>Reference <span class="text-on-surface tabular-nums">${ref}</span></span>
+          <button class="text-primary hover:underline" onclick="saveMeterSettings('${udn}', { ref_now: true })">Use the current volume</button>
+        </span>
+      </div>`;
+}
+
+function _showMeterDelay(input) {
+  const ms = Number(input.value);
+  input.style.setProperty('--fill', `${(ms + 1000) / 20}%`);
+  input.closest('label').querySelector('[data-delay-label]').textContent = _delayLabel(ms);
+}
+
+async function saveMeterSettings(udn, changes) {
+  try {
+    const r = await fetch('/api/renderers/meters', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ udn, ...changes }) });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.status);
+  } catch (e) {
+    toast(String(e.message || 'Could not save'), 'error');
+  }
+  renderDeviceSettings();
+  if (typeof pollPlayer === 'function') pollPlayer();  // the Now Playing screen takes it at once
 }
 
 // ── queue: one per device (like Roon) or one for every device (like Spotify), server/player.py zones ──

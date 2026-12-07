@@ -2,16 +2,18 @@
 //  NOW PLAYING SCREEN (#now): what plays, big buttons, two VU meters. Made for a tablet on a stand, a phone in the car
 //  or a screen across the room: everything is large, the screen stays on while it is open, Up next and History open
 //  beside it (the same drawer as elsewhere).
-//  The needles follow the levels the server measured in the file (server/meters.py) at the playing position, so they
-//  move the same whatever plays the music. They swing like a real VU meter: about 300 ms to reach a level, a small
-//  overshoot, and a lamp that lights on peaks near full scale.
+//  The needles follow the levels the server measured in the file (server/meters.py), per channel, at the position the
+//  sound is at: the server's precise position (state.clock, player.PositionClock) on this page's time (serverOffset),
+//  less the device's delay set in Settings. Like an amp's meters they follow the volume: the device's volume in dB
+//  (state.volume_db) against the reference set for it (meters.ref_db). They swing like a real VU meter (IEC 60268-17:
+//  99% of a level in 300 ms, about 1% overshoot), and a lamp lights on peaks near full scale in the recording.
 // ─────────────────────────────────────────────────────────────────
 
 const NowPlaying = (() => {
-  const REF_DB = -14;          // dBFS RMS shown as 0 VU (measured on real tracks: they swing around -7..+1)
+  const REF_DB = -14;          // dBFS RMS shown as 0 VU at the reference volume (real tracks then swing around -7..+1)
   const SWING_DEG = 47;        // the needle travels from -47 to +47 degrees
-  const OMEGA = 2 * Math.PI * 1.7;  // needle spring: about 300 ms to reach a level ...
-  const DAMPING = 0.74;             // ... with a small overshoot, like a real VU meter
+  const OMEGA = 2 * Math.PI * 2.1;  // needle spring: 99% of a level in 300 ms ...
+  const DAMPING = 0.8;              // ... with a 1.1% overshoot, as the VU standard asks (simulated: see CHANGES)
   const PEAK_BYTE = (60 - 1) * 4;   // peak above -1 dBFS: the lamp lights
   const STAGE_KEY = 'wp.npStage';   // what the big area shows: the cover or the meters
 
@@ -187,13 +189,14 @@ const NowPlaying = (() => {
     lastFrame = ts;
     const s = playerState;
     const playing = !!(s?.playing && s.track && !s.external);
-    const pos = typeof _expected === 'function' ? _expected() : s?.position || 0;
+    const pos = _soundPosition(s);
+    const gain = _volumeGain(s);
     light += ((s?.track && s.connected !== false ? (playing ? 1 : 0.45) : 0) - light) * Math.min(1, dt * 4);
     let moving = Math.abs(light - (playing ? 1 : 0.45)) > 0.01;
     for (const ch of [0, 1]) {
       const n = needles[ch];
       const lv = playing ? _level(ch, pos) : { db: -Infinity, peak: false };
-      const target = _travel(lv.db - REF_DB);
+      const target = _travel(lv.db - REF_DB + gain);
       // a spring: the needle's swing (semi-implicit Euler, small steps)
       for (let t = dt; t > 0; t -= 1 / 240) {
         const h = Math.min(t, 1 / 240);
@@ -206,13 +209,41 @@ const NowPlaying = (() => {
       if (Math.abs(n.v) > 0.001 || Math.abs(target - n.x) > 0.002 || n.lamp > 0) moving = true;
     }
     document.querySelectorAll('#np-full .npf-meter').forEach(c => _drawMeter(c, Number(c.dataset.ch)));
-    _showPosition(pos);
+    _showPosition(_barPosition());
     if (playing || moving) raf = requestAnimationFrame(_frame);  // at rest: nothing to redraw until the next update
     else lastFrame = 0;
   }
 
   function _kick() {
     if (open && !raf) raf = requestAnimationFrame(_frame);
+  }
+
+  // ── where the sound is, and how loud the device plays it ──
+
+  /** The position the speakers are at: the server's precise position on this page's time, less the device's delay. */
+  function _soundPosition(s) {
+    const delay = (s?.meters?.delay_ms || 0) / 1000;
+    if (s?.track && s.renderer?.udn === BrowserPlayer.udn) {
+      const p = BrowserPlayer.position();  // playing in this page: its own clock is exact
+      if (p !== null) return p - delay;
+    }
+    const c = s?.clock;
+    if (c && serverOffset !== null) {
+      const p = c.position + ((Date.now() + serverOffset) / 1000 - c.at);
+      return Math.min(p, s.track?.duration || p) - delay;
+    }
+    return _barPosition() - delay;  // not precise yet (the first seconds of a track): the bar's position
+  }
+
+  function _barPosition() {
+    return typeof _expected === 'function' ? _expected() : playerState?.position || 0;
+  }
+
+  /** dB to add to the recording's level: the device's volume against its reference, when the needles follow it. */
+  function _volumeGain(s) {
+    const m = s?.meters;
+    if (!m?.follow_volume || typeof s.volume_db !== 'number' || typeof m.ref_db !== 'number') return 0;
+    return s.volume_db - m.ref_db;
   }
 
   // ── position and seeking ────────────────────────────────
@@ -323,7 +354,8 @@ const NowPlaying = (() => {
     $('npf-device').classList.toggle('offline', !!r && !s.connected);
     const vol = !!(s?.can_volume && s.volume !== null);
     $('npf-volume').classList.toggle('hidden', !vol);
-    if (vol) $('npf-volume-value').textContent = Date.now() - _volumeTouched < 2000 ? $('np-volume').value : s.volume;
+    if (vol && Date.now() - _volumeTouched > 2000 && document.activeElement !== $('npf-volume-range')) showVolume(s.volume);
+    $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
     $('npf-meters-note').classList.toggle('hidden', !now);
     _kick();
   }
@@ -349,9 +381,17 @@ const NowPlaying = (() => {
 
   function volumeStep(delta) {
     if (!playerState?.can_volume) return;
-    const v = Number($('np-volume').value) + delta;
-    setVolume(v);  // player.js: the device's limit, the on-screen level, one command after a short pause
-    $('npf-volume-value').textContent = $('np-volume').value;
+    setVolume(Number($('np-volume').value) + delta);  // player.js: the device's limit, one command after a short pause
+  }
+
+  /** The level on this screen: the number and the slider (up to the device's limit). */
+  function showVolume(v) {
+    const max = playerState?.max_volume || 100;
+    const range = $('npf-volume-range');
+    if (range.max !== String(max)) range.max = max;
+    range.value = v;
+    range.style.setProperty('--fill', `${Math.min(100, (v / max) * 100)}%`);
+    $('npf-volume-value').textContent = v;
   }
 
   // ── open and close ──────────────────────────────────────
@@ -455,9 +495,10 @@ const NowPlaying = (() => {
       if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); togglePlay(); }
     });
     if (window.ResizeObserver) new ResizeObserver(() => _kick()).observe($('np-full'));
+    initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
   }
 
-  return { show, hide, update, openScreen, close, toggleStage, toggleFullscreen, volumeStep, openDrawer, init, isOpen: () => open };
+  return { show, hide, update, openScreen, close, toggleStage, toggleFullscreen, volumeStep, showVolume, openDrawer, init, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }

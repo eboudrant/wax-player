@@ -36,6 +36,7 @@ POST /api/browser/select    {"client", "tab", "name"}: play in this browser (ser
 POST /api/browser/sync      {"client", "tab", "name", "report": {...}}: what the page plays -> what it should play
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
+POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?, "ref_db"? | "ref_now": true}: VU meters per device
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
@@ -376,6 +377,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(self._browser(p.endswith("/select"), body))
             if p == "/api/renderers/max_volume":
                 renderers.set_max_volume(str(body["udn"]), body["max_volume"])
+                return self.send_json(self._renderers())
+            if p == "/api/renderers/meters":
+                udn = str(body["udn"])
+                changes = {k: body[k] for k in ("delay_ms", "follow_volume", "ref_db") if k in body}
+                if body.get("ref_now"):
+                    changes["ref_db"] = player.volume_db_of(udn)
+                    if changes["ref_db"] is None:
+                        return self.send_json({"error": "this device does not tell its volume in dB"}, 400)
+                renderers.set_meter_settings(udn, **changes)
                 return self.send_json(self._renderers())
             m = re.fullmatch(r"/api/history/(\d+)/play", p)
             if m:

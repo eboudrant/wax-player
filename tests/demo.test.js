@@ -239,3 +239,22 @@ test('VU meter levels in the server format: 4 bytes a frame, 20 a second, every 
   assert.ok(bytes[mid + 2] >= bytes[mid], 'the peak is above the RMS');
   assert.equal(api.handle('GET', '/api/tracks/999999/meters', new URLSearchParams()).status, 404);
 });
+
+test('VU meters: precise position, the volume in dB, settings per device', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  clock.advance(12.25);
+  const s = get('/api/player');
+  assert.equal(s.clock.position, 12.25, 'the demo is its own clock: exact');
+  assert.equal(s.server_time, s.clock.at);
+  assert.equal(s.volume_db, Math.round(20 * Math.log10(s.volume / 100) * 10) / 10);
+  assert.equal(s.meters.ref_db, s.volume_db, 'the reference starts at the volume first seen');
+  post('/api/player/volume', { volume: 10 });
+  assert.ok(get('/api/player').volume_db < s.meters.ref_db, 'quieter: the needles go down');
+  const r = post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 120, ref_now: true }).body;
+  const m = r.renderers.find(d => d.udn === s.renderer.udn).meters;
+  assert.deepEqual(m, { delay_ms: 120, follow_volume: true, ref_db: get('/api/player').volume_db });
+  assert.equal(post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 9999 }).status, 400);
+  post('/api/player/pause');
+  assert.equal(get('/api/player').clock, null, 'paused: no clock');
+});

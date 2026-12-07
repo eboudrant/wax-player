@@ -44,6 +44,7 @@
       queueMode: 'device',  // a queue per device (like Roon), or 'shared': one for all (like Spotify), server/player.py
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
+      meters: {},  // VU meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume, ref_db } }
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
       nextEntry: 9,
@@ -132,7 +133,7 @@
 
     function renderers() {
       return {
-        renderers: D.RENDERERS.renderers.map(r => ({ ...r, selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100 })),
+        renderers: D.RENDERERS.renderers.map(r => ({ ...r, selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100, meters: meterSettings(r.udn) })),
         selected: s.selected, queue_mode: s.queueMode, searching: false, last_search: now(), filter: '', listener_error: '',
       };
     }
@@ -157,6 +158,13 @@
       s.version += 1;
     }
 
+    function meterSettings(udn) {
+      return { delay_ms: 0, follow_volume: true, ref_db: null, ...(s.meters || {})[udn] };
+    }
+
+    /** The pretend devices tell their volume in dB like the Evo (StreamMagic volume_db): a gain from the level. */
+    const volumeDb = v => (v > 0 ? Math.round(20 * Math.log10(v / 100) * 10) / 10 : -120);
+
     function playerState() {
       tick();
       const dev = renderers().renderers.find(r => r.selected) || null;
@@ -180,6 +188,18 @@
         volume: s.volume,
         can_volume: !!dev,
         max_volume: dev ? dev.max_volume : 100,
+        volume_db: dev ? volumeDb(s.volume) : null,
+        meters: (() => {
+          if (!dev) return meterSettings('');
+          if (meterSettings(dev.udn).ref_db === null) {  // the meters start from the volume first seen, as on the server
+            s.meters = { ...(s.meters || {}), [dev.udn]: { ...meterSettings(dev.udn), ref_db: volumeDb(s.volume) } };
+            changed();
+          }
+          return meterSettings(dev.udn);
+        })(),
+        // the precise position (server/player.py PositionClock): exact here, the demo is its own clock
+        clock: t && s.playing ? { position: Math.round(position() * 1000) / 1000, at: now() / 1000, spread: 0 } : null,
+        server_time: now() / 1000,
         connected: !!dev,
         error: '',
       };
@@ -700,6 +720,20 @@
         s.queueMode = body.mode;
         changed();
         return ok({ queue_mode: s.queueMode });
+      }
+      if (path === '/api/renderers/meters') {
+        const m = { ...meterSettings(body.udn) };
+        if ('delay_ms' in body) {
+          const v = Math.round(Number(body.delay_ms));
+          if (!(v >= -2000 && v <= 2000)) return err(400, 'delay must be between -2000 and 2000 ms');
+          m.delay_ms = v;
+        }
+        if ('follow_volume' in body) m.follow_volume = !!body.follow_volume;
+        if ('ref_db' in body) m.ref_db = body.ref_db === null ? null : Number(body.ref_db);
+        if (body.ref_now) m.ref_db = volumeDb(s.volume);
+        s.meters = { ...(s.meters || {}), [body.udn]: m };
+        changed();
+        return ok(renderers());
       }
       if (path === '/api/renderers/max_volume') {
         const v = Math.round(Number(body.max_volume));

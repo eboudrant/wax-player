@@ -831,7 +831,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-meters { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(8px, 1.4cqw, 16px); width: 100%; }
 .npf-meter { display: block; width: 100%; aspect-ratio: 1.55; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
 .npf-meters-note { grid-column: 1 / -1; text-align: center; font-size: 12px; color: #9a8f83; }
-.npf-stage .npf-meters { grid-template-columns: 1fr; width: min(88cqw, (100cqh - 520px) / 2 * 1.55); }  /* big meters: one above the other */
+.npf-stage .npf-meters { width: min(92cqw, (100cqh - 520px) * 1.55 * 2); }  /* big meters: side by side, L and R, as on an amp */
 .npf-meters-slot { width: 100%; align-self: center; display: none; }  /* small meters: only where there is room (below) */
 .npf-meters-slot:empty { display: none; }
 .npf-panel { display: flex; flex-direction: column; gap: clamp(10px, 2.2cqh, 26px); width: 100%; max-width: 640px; min-width: 0; }
@@ -875,11 +875,21 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-btn:disabled { opacity: 0.3; pointer-events: none; }
 .npf-btn-main { width: clamp(84px, 11cqw, 124px); font-size: clamp(2.8rem, 5cqw, 4rem); background: #fddcb1; color: #402d0f; }
 .npf-btn-main:hover { background: #fddcb1; filter: brightness(1.08); }
-.npf-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; }
+.npf-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; container: npactions / inline-size; }
 .npf-heart { min-width: 48px; display: inline-flex; justify-content: center; }
 .npf-volume { display: flex; align-items: center; gap: 2px; }
 .npf-volume.hidden { display: none; }
-.npf-volume-value { min-width: 2.5ch; text-align: center; font-family: Manrope, system-ui, sans-serif; font-weight: 700; font-size: 18px; color: #e5e2e1; font-variant-numeric: tabular-nums; }
+.npf-volume-range { width: clamp(70px, calc(100cqw - 380px), 180px); }  /* what the row leaves */
+.npf-volume-level { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; min-width: 3.2rem; }
+.npf-volume-value { font-family: Manrope, system-ui, sans-serif; font-weight: 700; font-size: 18px; color: #e5e2e1; font-variant-numeric: tabular-nums; }
+.npf-volume-db { font-family: Manrope, system-ui, sans-serif; font-size: 10px; color: #9a8f83; font-variant-numeric: tabular-nums; }
+.npf-volume-db:empty { display: none; }
+@container npactions (max-width: 450px) { .npf-volume-range { display: none; } }  /* a narrow row (a phone): - and + (and the wheel) */
+@container npactions (max-width: 400px) {  /* a phone: smaller icons, everything on one row */
+  .npf-actions .npf-icon { width: 40px; height: 40px; font-size: 20px; }
+  .npf-heart { min-width: 40px; }
+  .npf-volume-level { min-width: 2.6rem; }
+}
 /* Room budget. Tall (one column): the panel needs about 520 px, the cover or the big meters get the rest; the small
    meters and the album's story only on a tall screen (a tablet upright), the Album tab has them otherwise. */
 .npf-about { display: none; }
@@ -892,15 +902,25 @@ body.np-full-open #now-playing { visibility: hidden; }
 @container npfull (min-aspect-ratio: 5/4) {
   .npf-body { flex-direction: row; gap: clamp(24px, 5cqw, 80px); }
   .npf-art { width: min(40cqw, 100cqh - 160px); }
-  .npf-stage .npf-meters { width: min(42cqw, (100cqh - 180px) / 2 * 1.55); }
+  .npf-stage .npf-meters { width: min(48cqw, (100cqh - 200px) * 1.55 * 2); }
   .npf-panel { flex: 1 1 0; }
   .npf-about:not(.hidden) { display: -webkit-box; }
   .npf-meters-slot:not(:empty) { display: block; max-width: calc((100cqh - 640px) * 1.55 * 2); }  /* the room under the text */
 }
 @container npfull (min-aspect-ratio: 5/4) and (max-height: 800px) { .npf-about { -webkit-line-clamp: 2; } }
+/* big meters on a wide screen: across the top, like an amp's front panel, the rest below */
+@container npfull (min-aspect-ratio: 5/4) and (min-height: 761px) {
+  .np-full.stage-meters .npf-body { flex-direction: column; gap: clamp(12px, 2.5cqh, 32px); }
+  .np-full.stage-meters .npf-panel { flex: 0 0 auto; }
+  .np-full.stage-meters .npf-stage .npf-meters { width: min(92cqw, (100cqh - 600px) * 1.55 * 2); }
+  .np-full.stage-meters .npf-about:not(.hidden) { display: none; }
+}
 @container npfull (min-aspect-ratio: 5/4) and (max-height: 760px) { .npf-meters-slot:not(:empty) { display: none; } }
 @container npfull (max-height: 680px) { .npf-about:not(.hidden) { display: none; } }
 /* short screens (a phone on its side): tighter, no small meters */
+@container npfull (min-aspect-ratio: 5/4) and (max-height: 520px) {
+  .npf-stage .npf-meters { width: min(48cqw, (100cqh - 90px) * 1.55 * 2); }
+}
 @container npfull (max-height: 520px) {
   .npf-top { padding: 4px 12px; }
   .npf-body { padding-bottom: 10px; }
