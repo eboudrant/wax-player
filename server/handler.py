@@ -32,6 +32,7 @@ POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
 POST /api/browser/sync      {"client", "tab", "name", "report": {...}}: what the page plays -> what it should play
+POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
 GET  /api/player/art        cover of that other source, fetched by the server
@@ -350,6 +351,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if p == "/api/renderers/select":
                 return self.send_json(player.get().select(str(body.get("udn", ""))))
+            if p == "/api/browser/bye":
+                dev = renderers.get(browser.udn_of(str(body.get("client", ""))))
+                if isinstance(dev, browser.BrowserDevice):
+                    dev.bye(str(body.get("tab", "")))
+                return self.send_json({"ok": True})
             if p in ("/api/browser/sync", "/api/browser/select"):
                 return self.send_json(self._browser(p.endswith("/select"), body))
             if p == "/api/renderers/max_volume":

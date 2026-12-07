@@ -285,6 +285,16 @@ const BrowserPlayer = (() => {
     }
   }
 
+  // a closing page says so at once (the server then knows it is gone without waiting); coming back checks in at once
+  window.addEventListener('pagehide', () => {
+    if (!active) return;
+    fetch('/api/browser/bye', {
+      method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client, tab }),
+    }).catch(() => {});
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) syncSoon(0); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(0); });
+
   sync();
 
   return {

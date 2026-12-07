@@ -25,7 +25,8 @@ import time
 from server import renderers, streammagic
 from server.upnp.device import AVT, MEDIA_RENDERER, RC, Device, Service, UpnpError, hms, seconds
 
-STALE = 10.0  # seconds without a sync: the page is gone (closed, asleep, offline)
+STALE = 120.0  # seconds without a sync: the page is gone. Long: a hidden tab syncs as little as once a minute
+# (Chrome slows down timers of background tabs); a page that closes says so at once (POST /api/browser/bye)
 FORGET = 3600.0  # a browser that has not synced for an hour leaves the registry (unless selected)
 STATES = {"PLAYING", "PAUSED_PLAYBACK", "STOPPED", "TRANSITIONING"}
 CLIENT_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
@@ -72,7 +73,7 @@ class BrowserDevice(Device):
     def call(self, service_type: str, action: str, **args) -> dict[str, str]:
         with _lock:
             if not self.alive:
-                raise UpnpError(f"{self.name} is not open (open wax-player in that browser to play there)")
+                raise UpnpError(f"{self.name} is not answering: is wax-player still open in that browser?")
             if action == "SetAVTransportURI":
                 self.uri, self.next_uri = str(args.get("CurrentURI", "")), ""
                 self.load += 1
@@ -129,6 +130,12 @@ class BrowserDevice(Device):
                 "seek": {"seq": self.seek_seq, "to": self.seek_to},
                 "volume": self.volume,
             }
+
+    def bye(self, tab: str):
+        """The page that plays is closing (or reloading: it syncs again at once)."""
+        with _lock:
+            if tab == self.tab:
+                self.seen = 0.0
 
     def _take(self, report: dict):
         uri = str(report.get("uri") or "")
