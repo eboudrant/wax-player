@@ -35,7 +35,7 @@ albums across every genre and two pretend devices (nothing plays out loud).
   its tracklist and its story. Back and Forward on the player walk that timeline, into yesterday's listens if you like;
   Play resumes a track where it stopped.
 - **Player**: waveform seek bar, volume with an optional limit per device.
-- **Now Playing screen**: big cover and big buttons, a stereo pair of analog VU meters, the album at a glance, volume
+- **Now Playing screen**: big cover and big buttons, a stereo pair of analog level meters in dB, the album at a glance, volume
   with the mouse wheel or a slider. Made for a tablet on a stand, a phone in the car or a screen across the room: it
   fits any screen in either orientation and keeps it awake. The needles move like an amp's: with the sound (the levels
   measured in the file, at the position the device plays, worked out to a few hundredths of a second) and with the
@@ -167,16 +167,18 @@ and probes the local network for Cambridge StreamMagic devices, which do not alw
 **Play** on an album, or click a track to play from there.
 
 The expand button on the player bar (or a tap on the title) opens the **Now Playing** screen, also at `/#now` for a
-bookmark. The speedometer button swaps the cover for big VU meters; the vinyl button, the cover or the album name open
+bookmark. The speedometer button swaps the cover for the big meters; the vinyl button, the cover or the album name open
 the Album tab beside it. The mouse wheel anywhere on the screen changes the volume. The screen stays awake while it is
 open when wax-player is reached over https or on localhost (a browser rule).
 
-**Settings > Devices > VU meters**, per device: **Timing** moves the needles later or earlier to match what you hear
+**Settings > Devices > Meters**, per device: **Timing** moves the needles later or earlier to match what you hear
 (a device keeps some sound before it plays it). **Calibrate…** measures it: a click plays on the device for about 20
 seconds and you tap along with the beat (tapping in rhythm is precise to a few hundredths of a second, reacting to a
 single sound would add your reaction time); the music playing comes back afterwards, at the same place; **Follow the
-volume** makes the needles go up and down with the volume, like an amp's; **Reference** is the volume where they show
-the recording as it is (the first volume seen; **Use the current volume** sets it again).
+volume** makes the needles go up and down with the volume, like an amp's output meters. The meters read in dB, from
+-40 to +3: 0 dB, where the red starts, is a loud passage at the device's max volume (set just above), as on an amp at
+full power, and each dB the volume is lower moves the needles a dB lower. wax-player learns the device's volume in dB
+as you turn it (Cambridge StreamMagic devices tell it; a browser's is its gain).
 
 Volume changes go through UPnP (or StreamMagic on Cambridge devices). A per-device maximum in Settings keeps
 wax-player from ever setting it louder; the device's own knob and app are not limited.

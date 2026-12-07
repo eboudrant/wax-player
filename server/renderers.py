@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import threading
 import time
 import urllib.parse
@@ -70,21 +71,77 @@ def set_max_volume(udn: str, value: int) -> int:
     return value
 
 
-METER_DEFAULTS = {"delay_ms": 0, "follow_volume": True, "ref_db": None}
+METER_DEFAULTS = {"delay_ms": 0, "follow_volume": True}
+DEFAULT_DB_PER_STEP = 1.0  # until two volumes of a device were seen: its dB per volume step is guessed
+
+
+def _curve(udn: str) -> dict[int, float]:
+    """Volumes seen on a device (StreamMagic tells the step and its dB): {step: dB}."""
+    raw = load_settings().get("meters", {}).get(udn, {}).get("curve", [])
+    out = {}
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, list) and len(item) == 2 and all(isinstance(v, (int, float)) for v in item):
+            out[int(item[0])] = float(item[1])
+    return out
+
+
+def learn_volume(udn: str, step: int, db: float) -> None:
+    """Note a volume step and its dB as the device reports it (saved only when new): the meters work out from these the
+    dB at the device's max volume, their full scale."""
+    if not 1 <= step <= 100 or not -100 < db <= 20:
+        return  # muted or at its lowest: says nothing about the curve
+    with _lock:
+        curve = _curve(udn)
+        if curve.get(step) == round(db, 1):
+            return
+        curve[step] = round(db, 1)
+        all_meters = dict(load_settings().get("meters", {}))
+        all_meters[udn] = {**all_meters.get(udn, {}), "curve": sorted([k, v] for k, v in curve.items())}
+        save_settings(meters=all_meters)
+
+
+def full_scale_db(udn: str) -> float | None:
+    """The device's volume in dB at its max volume (Settings), where the meters show the recording at full scale: loud
+    passages reach 0 dB, as on an amp at full power. A browser's is its gain; another device's comes from the volumes
+    seen (between two of them a straight line, beyond them the slope of the nearest two). None: no volume seen yet."""
+    top = max_volume(udn)
+    if udn.startswith("browser:"):
+        return round(20 * math.log10(top / 100), 1)
+    curve = _curve(udn)
+    if not curve:
+        return None
+    if top in curve:
+        return curve[top]
+    steps = sorted(curve)
+    lower = [s for s in steps if s < top]
+    upper = [s for s in steps if s > top]
+    if lower and upper:
+        a, b = lower[-1], upper[0]
+        db = curve[a] + (curve[b] - curve[a]) * (top - a) / (b - a)
+    else:
+        near = (lower or upper)[-2:] if lower else upper[:2]
+        if len(near) == 2 and near[1] != near[0]:
+            slope = (curve[near[1]] - curve[near[0]]) / (near[1] - near[0])
+            slope = max(0.3, min(2.0, slope))  # two close readings can be far off: keep a plausible slope
+        else:
+            slope = DEFAULT_DB_PER_STEP
+        ref = near[-1] if lower else near[0]
+        db = curve[ref] + slope * (top - ref)
+    return round(min(db, 20.0), 1)
 
 
 def meter_settings(udn: str) -> dict:
-    """VU meters of the Now Playing screen, per device: when the sound leaves the device (delay_ms, set by ear), and
-    whether the needles follow its volume like an amp's meters (ref_db: the volume in dB where they show the recording
-    as it is; set from the first volume seen)."""
+    """VU meters of the Now Playing screen, per device: when the sound leaves the device (delay_ms, set by ear or by the
+    calibration), whether the needles follow its volume like an amp's meters, and their full scale (full_db: the
+    device's dB at its max volume)."""
     saved = load_settings().get("meters", {}).get(udn, {})
     out = dict(METER_DEFAULTS)
     if isinstance(saved.get("delay_ms"), int) and -2000 <= saved["delay_ms"] <= 2000:
         out["delay_ms"] = saved["delay_ms"]
     if isinstance(saved.get("follow_volume"), bool):
         out["follow_volume"] = saved["follow_volume"]
-    if isinstance(saved.get("ref_db"), (int, float)) and -120 <= saved["ref_db"] <= 20:
-        out["ref_db"] = float(saved["ref_db"])
+    out["full_volume"] = max_volume(udn)
+    out["full_db"] = full_scale_db(udn)
     return out
 
 
@@ -97,16 +154,10 @@ def set_meter_settings(udn: str, **changes) -> dict:
         clean["delay_ms"] = v
     if "follow_volume" in changes:
         clean["follow_volume"] = bool(changes["follow_volume"])
-    if "ref_db" in changes:
-        v = changes["ref_db"]
-        if v is not None:
-            v = round(float(v), 1)
-            if not -120 <= v <= 20:
-                raise ValueError("reference must be between -120 and 20 dB")
-        clean["ref_db"] = v
     with _lock:
         all_meters = dict(load_settings().get("meters", {}))
-        all_meters[udn] = {**meter_settings(udn), **clean}
+        kept = {k: v for k, v in all_meters.get(udn, {}).items() if k in ("delay_ms", "follow_volume", "curve")}
+        all_meters[udn] = {**kept, **clean}
         save_settings(meters=all_meters)
     return meter_settings(udn)
 

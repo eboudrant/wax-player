@@ -459,12 +459,12 @@ test.describe('Now Playing screen', () => {
     await mockApi(page);
     await page.route('**/api/player/volume', route => {
       sent.push(route.request().postDataJSON().volume);
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player({ volume: sent.at(-1), volume_db: -40 + (sent.at(-1) - 32) / 2 })) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player({ volume: sent.at(-1), volume_db: -10 + (sent.at(-1) - 32) / 2 })) });
     });
     await page.goto('/#now');
     await expect(page.locator('#np-full')).toBeVisible();
     await expect(page.locator('#npf-volume-value')).toHaveText('32');
-    await expect(page.locator('#npf-volume-db')).toHaveText('-40 dB');
+    await expect(page.locator('#npf-volume-db')).toHaveText('-10 dB');
     await page.locator('#npf-title').hover();
     await page.mouse.wheel(0, -100);  // one notch up: 2 steps, sent once
     await expect.poll(() => sent.at(-1)).toBe(34);

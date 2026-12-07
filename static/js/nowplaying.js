@@ -1,16 +1,20 @@
 // ─────────────────────────────────────────────────────────────────
-//  NOW PLAYING SCREEN (#now): what plays, big buttons, two VU meters. Made for a tablet on a stand, a phone in the car
+//  NOW PLAYING SCREEN (#now): what plays, big buttons, two analog meters. Made for a tablet on a stand, a phone in the car
 //  or a screen across the room: everything is large, the screen stays on while it is open, Up next and History open
 //  beside it (the same drawer as elsewhere).
 //  The needles follow the levels the server measured in the file (server/meters.py), per channel, at the position the
 //  sound is at: the server's precise position (state.clock, player.PositionClock) on this page's time (serverOffset),
-//  less the device's delay set in Settings. Like an amp's meters they follow the volume: the device's volume in dB
-//  (state.volume_db) against the reference set for it (meters.ref_db). They swing like a real VU meter (IEC 60268-17:
-//  99% of a level in 300 ms, about 1% overshoot), and a lamp lights on peaks near full scale in the recording.
+//  less the device's delay set in Settings. Like an amp's output meters they follow the volume and read in dB from -40
+//  to +3, a wide scale as on an amp's power meters: full scale (0 dB) is a loud passage at the device's max volume
+//  (meters.full_db, server/renderers.py), so turning down moves the needles down by as many dB (state.volume_db). They
+//  swing like a VU meter (IEC 60268-17: 99% of a level in 300 ms, about 1% overshoot), and a lamp lights on peaks near
+//  full scale in the recording.
 // ─────────────────────────────────────────────────────────────────
 
 const NowPlaying = (() => {
-  const REF_DB = -14;          // dBFS RMS shown as 0 VU at the reference volume (real tracks then swing around -7..+1)
+  const REF_DB = -14;          // dBFS RMS shown at 0 dB at full volume (real tracks then swing around -7..+1 there)
+  const SCALE_MIN = -40;       // the scale, in dB: -40 at rest, 0 where the red starts, +3 at the end
+  const SCALE_MAX = 3;
   const SWING_DEG = 47;        // the needle travels from -47 to +47 degrees
   const OMEGA = 2 * Math.PI * 2.1;  // needle spring: 99% of a level in 300 ms ...
   const DAMPING = 0.8;              // ... with a 1.1% overshoot, as the VU standard asks (simulated: see CHANGES)
@@ -63,8 +67,8 @@ const NowPlaying = (() => {
     return { db: v ? v / 4 - 60 : -Infinity, peak: levels.bytes[i * 4 + 2 + ch] >= PEAK_BYTE };
   }
 
-  /** VU dB -> needle travel 0..1: a VU meter moves with the voltage, so 0 VU sits at 71% and -20 near the start. */
-  const _travel = vu => (vu === -Infinity ? 0 : Math.min(1.06, Math.pow(10, (vu - 3) / 20)));
+  /** dB -> needle travel 0..1, even steps of dB (as an amp's power meter): -40 at the start, +3 at the end. */
+  const _travel = db => (db === -Infinity ? -0.02 : Math.max(-0.02, Math.min(1.06, (db - SCALE_MIN) / (SCALE_MAX - SCALE_MIN))));
 
   // ── drawing ─────────────────────────────────────────────
 
@@ -79,7 +83,7 @@ const NowPlaying = (() => {
     return { w, h, dpr };
   }
 
-  const MARKS = [[-20, '20'], [-10, '10'], [-7, '7'], [-5, '5'], [-3, '3'], [-2, ''], [-1, ''], [0, '0'], [1, ''], [2, ''], [3, '+3']];
+  const MARKS = [[-40, '40'], [-35, ''], [-30, '30'], [-25, ''], [-20, '20'], [-15, ''], [-10, '10'], [-5, '5'], [0, '0'], [3, '+3']];
 
   function _drawMeter(c, ch) {
     const { w, h, dpr } = _size(c);
@@ -120,7 +124,7 @@ const NowPlaying = (() => {
       ctx.stroke();
     };
     const t0 = _travel(0);
-    arc(_travel(-20), t0, R * 0.78, ink, Math.max(1, h * 0.008));
+    arc(_travel(SCALE_MIN), t0, R * 0.78, ink, Math.max(1, h * 0.008));
     arc(t0, _travel(3), R * 0.78, red, Math.max(3, h * 0.035));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -141,9 +145,9 @@ const NowPlaying = (() => {
         ctx.fillText(label, lx, ly);
       }
     }
-    ctx.font = `italic 700 ${Math.max(12, h * 0.15)}px "Noto Serif", Georgia, serif`;
+    ctx.font = `600 ${Math.max(8, h * 0.07)}px Manrope, system-ui, sans-serif`;  // the unit, small
     ctx.fillStyle = ink;
-    ctx.fillText('VU', px, h * 0.6);
+    ctx.fillText('dB', px, h * 0.62);
 
     // the peak lamp
     const n = needles[ch];
@@ -239,11 +243,12 @@ const NowPlaying = (() => {
     return typeof _expected === 'function' ? _expected() : playerState?.position || 0;
   }
 
-  /** dB to add to the recording's level: the device's volume against its reference, when the needles follow it. */
+  /** dB to add to the recording's level: how far the device's volume is below its max volume (0 there; above it,
+   *  turned up on the device itself, the needles go further into the red), when the needles follow the volume. */
   function _volumeGain(s) {
     const m = s?.meters;
-    if (!m?.follow_volume || typeof s.volume_db !== 'number' || typeof m.ref_db !== 'number') return 0;
-    return s.volume_db - m.ref_db;
+    if (!m?.follow_volume || typeof s.volume_db !== 'number' || typeof m.full_db !== 'number') return 0;
+    return s.volume_db - m.full_db;
   }
 
   // ── position and seeking ────────────────────────────────

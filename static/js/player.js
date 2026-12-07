@@ -398,7 +398,7 @@ function _applyState(s, sent) {
   document.getElementById('np-artist').textContent = t ? `${t.artist} · ${t.album}`
     : now ? [now.artist, now.source || s.renderer.name].filter(Boolean).join(' · ')
     : (idleQueue ? 'Press play to start' : s.renderer.name);
-  document.getElementById('np-art').onclick = t ? () => showAlbum(t.album_id) : null;
+  document.getElementById('np-art').onclick = t || s.external ? openNowPlaying : null;  // the cover opens the full player
   const heart = document.getElementById('np-heart');
   const heartKey = t ? `${t.id}:${t.liked}` : '';
   if (heart.dataset.key !== heartKey) {  // redraw only on change, so a click is never swallowed

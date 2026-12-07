@@ -609,10 +609,8 @@ class Player:
         volume_db = zone["volume_db"]
         if volume_db is None and dev.udn.startswith("browser:") and vol is not None:
             volume_db = 20 * math.log10(vol / 100) if vol > 0 else -120.0  # the page's gain: what the ear gets
-        # the meters start from the first listening volume seen (not a muted page or the lowest step: from there any
-        # volume would pin the needles)
-        if volume_db is not None and volume_db > -100 and renderers.meter_settings(dev.udn)["ref_db"] is None:
-            renderers.set_meter_settings(dev.udn, ref_db=volume_db)
+        if volume_db is not None and zone.get("volume_percent") is not None:
+            renderers.learn_volume(dev.udn, zone["volume_percent"], volume_db)  # the meters' full scale (renderers.py)
         with self.lock:
             if started != self._started:
                 return  # a track was started while we asked: this answer describes the previous one
@@ -921,13 +919,6 @@ def zone(udn: str) -> Player:
 
 def _known(udn: str) -> bool:
     return udn in _zones or renderers.get(udn) is not None or _queue_file(udn).exists()
-
-
-def volume_db_of(udn: str) -> float | None:
-    """The volume in dB last read from a device (its zone), or None."""
-    with _zones_lock:
-        pl = _zones.get(udn)
-    return pl.volume_db if pl else None
 
 
 def default_udn(client: str = "") -> str:
