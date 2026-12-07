@@ -657,6 +657,9 @@
       if (path === '/api/setup/finish') return ok({ needed: false });
       if (path === '/api/libraries/add' || path === '/api/libraries/remove') return err(400, 'The demo has no music folders to change');
       if (path === '/api/renderers/search') return { status: 202, body: renderers() };
+      // playing in this browser needs the music files: the demo has none (server/browser.py on a real server)
+      if (path === '/api/browser/select') return err(400, 'The demo has no music files: on your own wax-player, this plays in the browser');
+      if (path === '/api/browser/sync') return ok({ active: false });
       if (path === '/api/renderers/select') {
         if (!D.RENDERERS.renderers.some(r => r.udn === body.udn)) return err(400, 'unknown device');
         s.selected = body.udn;

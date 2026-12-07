@@ -30,6 +30,8 @@ GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also 
 GET  /api/renderers         renderers found on the LAN, and the selected one
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}
+POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
+POST /api/browser/sync      {"client", "tab", "name", "report": {...}}: what the page plays -> what it should play
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
 GET  /api/player/art        cover of that other source, fetched by the server
@@ -57,6 +59,7 @@ from pathlib import Path
 from server import (
     art,
     boxsets,
+    browser,
     config,
     covers,
     database,
@@ -347,6 +350,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if p == "/api/renderers/select":
                 return self.send_json(player.get().select(str(body.get("udn", ""))))
+            if p in ("/api/browser/sync", "/api/browser/select"):
+                return self.send_json(self._browser(p.endswith("/select"), body))
             if p == "/api/renderers/max_volume":
                 renderers.set_max_volume(str(body["udn"]), body["max_volume"])
                 return self.send_json(renderers.status())
@@ -360,6 +365,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (TypeError, ValueError, KeyError) as e:
             return self.send_json({"error": f"bad request: {e}"}, 400)
         return self._404()
+
+    @staticmethod
+    def _browser(select: bool, body: dict) -> dict:
+        """Playing in this browser: the page's sync (what it plays, what it should play), or choosing it as the device."""
+        report = body.get("report") if isinstance(body.get("report"), dict) else {}
+        dev = browser.register(str(body.get("client", "")), str(body.get("name", "")))
+        desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
+        if select:
+            return player.get().select(dev.udn)
+        return desired
 
     @staticmethod
     def _player_command(cmd: str, body: dict) -> dict:
