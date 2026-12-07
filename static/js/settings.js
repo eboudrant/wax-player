@@ -119,6 +119,8 @@ function _meterSettingsHtml(d) {
             data-udn="${udn}" oninput="_showMeterDelay(this)" onchange="saveMeterSettings('${udn}', { delay_ms: Number(this.value) })" aria-label="Meter timing for ${esc(d.name)}">
           <span class="w-24 text-on-surface tabular-nums" data-delay-label>${_delayLabel(m.delay_ms)}</span>
         </label>
+        <button class="text-primary hover:underline" data-udn="${udn}" data-name="${esc(d.name)}" onclick="Calibration.open(this.dataset.udn, this.dataset.name)"
+          title="Play a click on this device and tap along: the timing is measured"><i class="bi bi-hand-index"></i> Calibrate…</button>
         <label class="flex items-center gap-2" title="Like an amp's meters: turn the volume up, the needles go up">
           <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${m.follow_volume ? 'checked' : ''}
             onchange="saveMeterSettings('${udn}', { follow_volume: this.checked })">

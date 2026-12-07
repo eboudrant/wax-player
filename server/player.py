@@ -140,6 +140,7 @@ class Player:
         self._wake = threading.Event()
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
         self.clock = PositionClock()  # the precise position, for the VU meters
+        self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
         self._lead = 0.02
         self.volume_db: float | None = None  # the device's volume in dB, when it says (StreamMagic, a browser)
         self._load_queue()
@@ -746,6 +747,8 @@ class Player:
             fresh = renderers.get(self.device.udn)
             if fresh is not None and fresh is not self.device:
                 self.device = fresh  # found again at a new address (DHCP, reboot): follow it
+            if self.calibrating:
+                continue  # the clicks play: the calibration times the device itself, and gives it back after
             self.poll_once()
 
     def poll_once(self):
@@ -842,6 +845,7 @@ class Player:
                 "meters": renderers.meter_settings(dev.udn) if dev else dict(renderers.METER_DEFAULTS),
                 "clock": self._clock_json(playing),  # the precise position at server time `at` (VU meters)
                 "server_time": time.time(),
+                "calibrating": self.calibrating,
                 "connected": bool(dev) and self.connected and not self.standby,
                 "standby": bool(dev) and self.connected and self.standby,
                 "error": self.error,

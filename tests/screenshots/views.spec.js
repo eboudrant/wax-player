@@ -491,6 +491,45 @@ test.describe('Now Playing screen', () => {
   });
 });
 
+test.describe('Timing calibration', () => {
+  test('play clicks, tap along, save the measured timing', async ({ page }) => {
+    const taps = [];
+    let saved = null;
+    const clicks = Array.from({ length: 16 }, (_, i) => 4 + i);
+    const running = n => ({ token: 't1', state: 'playing', error: '', position: 6.2, clicks, length: 21, precision_ms: 18,
+      taps: Math.max(0, n - 4), delay_ms: n >= 7 ? 184 : null, spread_ms: n >= 7 ? 12 : null, ok: n >= 10 });
+    await mockApi(page);
+    const json = (route, body) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await page.route('**/api/calibration/start', route => json(route, running(0)));
+    await page.route('**/api/calibration?*', route => json(route, running(taps.length)));
+    await page.route('**/api/calibration/tap', route => { taps.push(route.request().postDataJSON()); return json(route, running(taps.length)); });
+    await page.route('**/api/calibration/finish', route => json(route, { ...running(taps.length), state: 'done' }));
+    await page.route('**/api/calibration/save', route => {
+      saved = route.request().headers()['x-wax-zone'];
+      return json(route, { ...running(taps.length), state: 'done', renderers: FAKE.RENDERERS });
+    });
+    await page.goto('/#settings');
+    await page.locator('#settings-devices button', { hasText: 'Calibrate' }).first().click();
+    await expect(page.locator('#calibrate-title')).toHaveText('Timing of Living Room');
+    await expect(page.locator('#calibrate-body')).toContainText('comes back afterwards');
+    await expect(page.locator('#calibrate-modal .app-modal-content')).toHaveScreenshot('calibrate-intro.png');
+    await page.locator('#calibrate-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#cal-hint')).toHaveText('Tap along with the clicks');
+    for (let i = 0; i < 12; i++) await page.locator('#cal-tap').dispatchEvent('pointerdown');
+    await page.keyboard.press('Space');  // the keyboard taps too
+    await expect.poll(() => taps.length).toBe(13);
+    expect(taps.every(t => t.token === 't1' && t.at > 1e9)).toBe(true);  // on the server's clock, in seconds
+    await expect(page.locator('#cal-estimate')).toHaveText('about 184 ms');
+    await expect(page.locator('#calibrate-modal .app-modal-content')).toHaveScreenshot('calibrate-taps.png');
+    await page.locator('#calibrate-body button', { hasText: 'Stop' }).click();
+    await expect(page.locator('#calibrate-body')).toContainText('184 ms');
+    await expect(page.locator('#calibrate-modal .app-modal-content')).toHaveScreenshot('calibrate-result.png');
+    await page.locator('#calibrate-body button', { hasText: 'Save as timing' }).click();
+    await expect.poll(() => saved).toBe('uuid:fake-1');  // about the device chosen in Settings
+    await expect(page.locator('#calibrate-modal')).toBeHidden();
+  });
+});
+
 test.describe('Pages', () => {
   test('stats', async ({ page }) => {
     await mockApi(page);
