@@ -30,7 +30,18 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install ffmpeg (tags, art, test tracks)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        # a package mirror sometimes hangs for good: each try gets 3 minutes, three tries, then the job fails
+        timeout-minutes: 12
+        run: |
+          APT="sudo timeout 180 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30"
+          for try in 1 2 3; do
+            if $APT update && $APT install -y --no-install-recommends ffmpeg; then
+              exit 0
+            fi
+            echo "::warning::installing ffmpeg failed or hung (try $try of 3)"
+            sleep 5
+          done
+          exit 1
 
       - name: Install tool dependencies (Phase 0 spike e2e tests only)
         run: pip install -r requirements.txt
