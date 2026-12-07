@@ -375,6 +375,7 @@ const NowPlaying = (() => {
     art.onclick = t ? () => openDrawer('album') : null;
     art.classList.toggle('cursor-pointer', !!t);
     _showFacts(t);
+    _showFactsLine(s);
     $('npf-play').innerHTML = `<i class="bi ${s?.playing ? 'bi-pause-fill' : 'bi-play-fill'}"></i>`;
     $('npf-play').title = s?.playing ? 'Pause' : 'Play';
     $('npf-play').disabled = idle && !s?.queue_length;
@@ -400,19 +401,36 @@ const NowPlaying = (() => {
     _kick();
   }
 
+  let factsText = '';
+
+  /** The facts line, and the levelling of this album when it is on ("levelled -3.5 dB"). */
+  function _showFactsLine(s) {
+    const lev = s?.levelling;
+    let note = '';
+    if (lev?.on) {
+      note = lev.status === 'measuring' ? 'levelling: measuring this album'
+        : typeof lev.gain_db === 'number' && Math.abs(lev.gain_db) >= 0.5 ? `levelled ${lev.gain_db > 0 ? '+' : '\u2212'}${Math.abs(lev.gain_db).toFixed(1)} dB`
+        : lev.status === 'ready' ? 'levelled' : '';
+    }
+    const text = [factsText, note].filter(Boolean).join(' · ');
+    if ($('npf-facts').textContent !== text) $('npf-facts').textContent = text;
+  }
+
   /** Under the album name: year, format, genre, and the start of the album's story (the whole of it in the Album tab). */
   let factsFor = null;
   async function _showFacts(t) {
     const id = t?.album_id ?? null;
     if (factsFor === id && id !== null) return;
     factsFor = id;
-    $('npf-facts').textContent = '';
+    factsText = '';
+    _showFactsLine(playerState);
     $('npf-about').classList.add('hidden');
     if (id === null) return;
     let a;
     try { a = await playingAlbum(id); } catch (e) { factsFor = null; return; }
     if (factsFor !== id) return;
-    $('npf-facts').textContent = [a.year, a.format, a.genre].filter(Boolean).join(' · ');
+    factsText = [a.year, a.format, a.genre].filter(Boolean).join(' · ');
+    _showFactsLine(playerState);
     const lead = a.info?.status === 'found' ? (a.info.lead || '').trim() : '';
     const about = $('npf-about');
     about.textContent = lead;

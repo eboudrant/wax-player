@@ -1,0 +1,188 @@
+"""Volume levelling between albums: album loudness (ReplayGain tags or EBU R128 with ffmpeg, kept in user.db) and the
+device's volume set to the listener's volume plus the album's gain, within the max volume (server/loudness.py,
+server/levelling.py)."""
+
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from test_player_logic import ScriptedRenderer
+
+from server import config, database, levelling, loudness, player, renderers, scanner, streammagic
+
+FFMPEG = shutil.which("ffmpeg")
+
+
+class MathTest(unittest.TestCase):
+    def test_gain(self):
+        self.assertEqual(loudness.gain_for(-10.0), -4.0, "loud: turned down")
+        self.assertEqual(loudness.gain_for(-17.0), 3.0)
+        self.assertEqual(loudness.gain_for(-30.0), loudness.MAX_BOOST, "quiet: up, but not more than MAX_BOOST")
+        self.assertIsNone(loudness.gain_for(None))
+
+    def test_album_loudness_is_the_energy_mean(self):
+        self.assertEqual(loudness.album_lufs([(-10.0, 100), (-10.0, 300)]), -10.0)
+        self.assertAlmostEqual(loudness.album_lufs([(-10.0, 100), (-20.0, 100)]), -12.6, delta=0.05, msg="loud parts weigh more")
+        self.assertIsNone(loudness.album_lufs([(None, 100)]))
+
+    def test_parse_ffmpeg_summary(self):
+        text = "[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -14.2 LUFS\n    Threshold: -24.5 LUFS\n"
+        self.assertEqual(loudness.parse_integrated(text), -14.2)
+        self.assertIsNone(loudness.parse_integrated("Integrated loudness:\n    I:   -inf LUFS"))
+        self.assertIsNone(loudness.parse_integrated(""))
+
+
+@unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
+class MeasureTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.saved = (config.MUSIC_DIR, config.ART_DIR, config.DATA_DIR, renderers.SETTINGS_FILE)
+        config.MUSIC_DIR, config.ART_DIR, config.DATA_DIR = root / "music", root / "art", root
+        config.ART_DIR.mkdir()
+        renderers.SETTINGS_FILE = root / "settings.json"
+        loud, tagged = config.MUSIC_DIR / "Loud - Album", config.MUSIC_DIR / "Tagged - Album"
+        loud.mkdir(parents=True)
+        tagged.mkdir(parents=True)
+        for n in (1, 2):  # a 1 kHz sine at 1/8 of full scale (-18 dBFS), made stereo by ffmpeg: about -21 LUFS
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=1000:duration=4", "-ac", "2",
+                            "-metadata", f"title=Loud {n}", "-metadata", "album=Loud", str(loud / f"0{n}.flac")], check=True)  # fmt: skip
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=1000:duration=2",
+                            "-metadata", f"title=Tagged {n}", "-metadata", "album=Tagged", "-metadata", "REPLAYGAIN_ALBUM_GAIN=-3.50 dB",
+                            str(tagged / f"0{n}.flac")], check=True)  # fmt: skip
+        database.connect(root / "library.db", root / "user.db")
+        scanner.scan(config.MUSIC_DIR)
+        cls.ids = {r["title"]: r["id"] for r in database.query("SELECT id, title FROM albums")}
+
+    @classmethod
+    def tearDownClass(cls):
+        config.MUSIC_DIR, config.ART_DIR, config.DATA_DIR, renderers.SETTINGS_FILE = cls.saved
+        cls.tmp.cleanup()
+
+    def test_measured_with_ebur128_and_kept(self):
+        res = loudness.measure_album(self.ids["Loud"])
+        self.assertEqual(res["source"], "r128")
+        self.assertAlmostEqual(res["lufs"], -21.0, delta=1.0)
+        self.assertEqual(loudness.album_gain(self.ids["Loud"]), (loudness.gain_for(res["lufs"]), "ready"))
+        key = database.query("SELECT key FROM albums WHERE id = ?", (self.ids["Loud"],))[0]["key"]
+        self.assertEqual(loudness.stored(key)["lufs"], res["lufs"], "kept in user.db")
+
+    def test_replaygain_tags_are_read(self):
+        res = loudness.measure_album(self.ids["Tagged"])
+        self.assertEqual((res["source"], res["lufs"]), ("tags", loudness.RG_REFERENCE + 3.5))
+
+    def test_unknown_album_is_asked_for(self):
+        with database.lock():
+            database.conn().execute("DELETE FROM u.album_loudness")
+            database.conn().commit()
+        self.assertEqual(loudness.album_gain(self.ids["Loud"]), (None, "measuring"))
+        self.assertIn(self.ids["Loud"], loudness._wanted)
+        loudness._wanted.clear()
+
+
+class VolumeRenderer(ScriptedRenderer):
+    """A renderer with a volume: SetVolume moves it, and its dB are 1 dB a step (step 50 is -20 dB)."""
+
+    def __init__(self, udn):
+        super().__init__(udn=udn)
+        self.step = 30
+
+    def call(self, service_type, action, **args):
+        if action == "SetVolume":
+            self.step = int(args["DesiredVolume"])
+        return super().call(service_type, action, **args)
+
+    def db(self):
+        return self.step - 70.0
+
+
+class LevellerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.saved = (renderers.SETTINGS_FILE, player.POLL_SECONDS, config.PUBLIC_HOST, levelling.SETTLE)
+        renderers.SETTINGS_FILE, player.POLL_SECONDS, config.PUBLIC_HOST = root / "settings.json", 3600, "127.0.0.1"
+        database.connect(root / "library.db", root / "user.db")
+        c = database.conn()
+        for a in (1, 2):
+            c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (?, ?, ?, 'Artist', ?)", (a, f"A{a}\x1fa", f"Album {a}", f"A{a}"))
+            c.execute(
+                "INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+                " VALUES (?, ?, ?, 0, 0, ?, 'Artist', ?, 1, 200, ?)",
+                (a, f"A{a}/01.flac", f"A{a}", f"Song {a}", f"Album {a}", a),
+            )
+            c.execute(
+                "INSERT INTO u.album_loudness (album_key, lufs, source, tracks, measured_at) VALUES (?, ?, 'r128', 1, 0)",
+                (f"A{a}\x1fa", -10.0 if a == 1 else -25.0),  # album 1 loud (-4 dB), album 2 quiet (+6 dB at most)
+            )
+        c.commit()
+        self.dev = VolumeRenderer("uuid:lev")
+        streammagic._known[self.dev.udn] = False
+        player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play"}
+        with renderers._lock:
+            renderers._devices[self.dev.udn] = self.dev
+        renderers.set_max_volume(self.dev.udn, 50)
+        for step in (10, 20, 30, 40, 50):
+            renderers.learn_volume(self.dev.udn, step, step - 70.0)
+        levelling.set_enabled(self.dev.udn, True)
+        self.pl = player.Player(poll=False, udn=self.dev.udn)
+        self.pl.select(self.dev.udn)
+        self.lev = self.pl.lev
+        self.lev.observe(self.dev.step, self.dev.db(), None, 0)  # the listener's volume: step 30, -40 dB
+
+    def tearDown(self):
+        self.lev.cancel()
+        with renderers._lock:
+            renderers._devices.pop(self.dev.udn, None)
+        renderers.SETTINGS_FILE, player.POLL_SECONDS, config.PUBLIC_HOST, levelling.SETTLE = self.saved
+        self.tmp.cleanup()
+
+    def test_album_start_sets_the_volume_before_play(self):
+        self.pl.play_tracks([1], 0)
+        self.assertEqual(self.dev.step, 26, "-40 dB - 4 dB: step 26")
+        self.assertEqual(self.pl.state()["levelling"], {"on": True, "gain_db": -4.0, "status": "ready"})
+        self.lev.set_at = 0  # later: the knob
+        self.dev.step = 20
+        self.lev.observe(self.dev.step, self.dev.db(), 1, 30.0)
+        self.assertEqual(self.lev.base, -46.0, "the listener's volume is the knob's less the album's gain")
+        self.pl.play_tracks([2], 0)
+        self.assertEqual(self.dev.step, 30, "-46 dB + 6 dB")
+
+    def test_never_above_the_max_volume(self):
+        self.dev.step = 48
+        self.lev.set_at = 0
+        self.lev.observe(48, self.dev.db(), None, 0)
+        self.pl.play_tracks([2], 0)
+        self.assertEqual(self.dev.step, 50, "+6 dB wanted, the max volume is 50")
+
+    def test_the_gain_really_applied_is_read_back(self):
+        self.pl.play_tracks([1], 0)  # step 26, expected -44 dB
+        self.lev.observe(26, -45.0, 1, 1.0)  # the device says -45 (its curve differs from the estimate)
+        self.assertEqual((self.lev.base, self.lev.gain), (-40.0, -5.0))
+
+    def test_turned_off_gives_the_volume_back(self):
+        self.pl.play_tracks([1], 0)
+        levelling.set_enabled(self.dev.udn, False)
+        self.lev.turned_off()
+        self.assertEqual(self.dev.step, 30)
+        self.assertEqual(self.pl.state()["levelling"]["status"], "off")
+
+    def test_a_gapless_change_is_timed(self):
+        self.lev.schedule(entry=99, album_id=2, at=time.time() + 0.05)
+        self.lev.schedule(entry=99, album_id=2, at=time.time() + 0.05)  # once per entry
+        time.sleep(0.3)
+        self.assertEqual(self.dev.step, 36, "-40 dB + 6 dB at the end of the previous album")
+
+    def test_a_restart_keeps_the_gain_of_the_album_playing(self):
+        self.pl.play_tracks([1], 0)  # step 26: -4 dB kept in settings
+        again = levelling.Leveller(self.pl)
+        again.observe(26, self.dev.db(), 1, 60.0)  # the first reading after a restart, mid-album
+        self.assertEqual((again.base, again.gain, again.album_id), (-40.0, -4.0, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

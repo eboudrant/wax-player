@@ -44,6 +44,7 @@
       queueMode: 'device',  // a queue per device (like Roon), or 'shared': one for all (like Spotify), server/player.py
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
+      levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
       meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume } }
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
@@ -133,7 +134,7 @@
 
     function renderers() {
       return {
-        renderers: D.RENDERERS.renderers.map(r => ({ ...r, selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100, meters: meterSettings(r.udn) })),
+        renderers: D.RENDERERS.renderers.map(r => ({ ...r, selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100, meters: meterSettings(r.udn), levelling: !!(s.levelling || {})[r.udn] })),
         selected: s.selected, queue_mode: s.queueMode, searching: false, last_search: now(), filter: '', listener_error: '',
       };
     }
@@ -192,6 +193,10 @@
         max_volume: dev ? dev.max_volume : 100,
         volume_db: dev ? volumeDb(s.volume) : null,
         meters: meterSettings(dev ? dev.udn : ''),
+        // album gain (server/loudness.py): invented per album here, -4.5 to +3.5 dB
+        levelling: dev && (s.levelling || {})[dev.udn]
+          ? { on: true, gain_db: t ? ((a.id * 37) % 9) - 4.5 : null, status: t ? 'ready' : 'off' }
+          : { on: false, gain_db: null, status: 'off' },
         // the precise position (server/player.py PositionClock): exact here, the demo is its own clock
         clock: t && s.playing ? { position: Math.round(position() * 1000) / 1000, at: now() / 1000, spread: 0 } : null,
         server_time: now() / 1000,
@@ -715,6 +720,11 @@
         s.queueMode = body.mode;
         changed();
         return ok({ queue_mode: s.queueMode });
+      }
+      if (path === '/api/renderers/levelling') {
+        s.levelling = { ...(s.levelling || {}), [body.udn]: !!body.on };
+        changed();
+        return ok(renderers());
       }
       if (path.startsWith('/api/calibration')) {
         return err(409, 'The demo has no sound: the timing calibration needs a real device');

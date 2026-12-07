@@ -40,6 +40,10 @@ albums across every genre and two pretend devices (nothing plays out loud).
   fits any screen in either orientation and keeps it awake. The needles move like an amp's: with the sound (the levels
   measured in the file, at the position the device plays, worked out to a few hundredths of a second) and with the
   volume (the device's volume in dB, on Cambridge StreamMagic devices and in the browser), at the standard VU speed.
+- **Volume levelling between albums** (album gain, like ReplayGain): each album plays at about the same loudness. The
+  files are never changed: the device's volume is turned up or down between albums, never within one (gapless albums
+  and mixes are untouched), never above the device's max volume. Loudness comes from ReplayGain tags or is measured
+  with ffmpeg (EBU R128) in the background, the album about to play first.
 - **A queue per device, or one for all**: by default each device has its own queue (like Roon) and each browser
   chooses the device it plays on, so the living room and your laptop play different music at the same time. Settings
   switches to one queue that follows you from device to device (like Spotify).
@@ -182,6 +186,11 @@ as you turn it (Cambridge StreamMagic devices tell it; a browser's is its gain);
 volume, full scale is estimated (Settings says so). At quiet volumes the meters switch range, as an amp's range switch
 does: 10 to 40 dB more sensitive, shown on the face ("range -30"), so the needles still swing.
 
+**Settings > Devices > Levelling** turns volume levelling on per device (off by default). The Now Playing screen shows
+the correction of the album playing ("levelled -3.5 dB"). Your own volume (the knob, the app) still rules: the next
+album is levelled from wherever you set it. Measuring a whole library takes a while (about a second a track on a NAS);
+it only runs while levelling is on for a device.
+
 Volume changes go through UPnP (or StreamMagic on Cambridge devices). A per-device maximum in Settings keeps
 wax-player from ever setting it louder; the device's own knob and app are not limited.
 
@@ -221,6 +230,7 @@ data/                  # DATA_DIR, git-ignored
 ├── art/               # cover art in two sizes
 ├── waveform/          # waveform cache
 └── meters/            # VU meter levels cache
+                       # (album loudness for levelling is in user.db: u.album_loudness)
 ```
 
 ## Development

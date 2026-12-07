@@ -1,0 +1,230 @@
+"""
+wax-player: album loudness, for volume levelling (album gain, like ReplayGain)
+Files are never changed: levelling turns the device's volume up or down between albums (server/player.py). This
+module knows how loud each album is, in LUFS (EBU R128 integrated loudness):
+  1. from ReplayGain album tags, when every track has the same one (ReplayGain 2.0: gain = -18 LUFS - loudness);
+  2. otherwise measured with ffmpeg's ebur128 filter (the EBU R128 reference algorithm, as libebur128), track by track,
+     the album's loudness being the duration-weighted energy mean of its tracks.
+Kept in user.db (u.album_loudness, by album key): measuring a whole library is slow, a rescan must not lose it.
+
+Measured on demand (an album about to play goes first) and by a background pass at low priority, which only runs
+while levelling is on for a device. One ffmpeg at a time.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+import subprocess
+import threading
+import time
+
+from server import config, database, libraries, tags
+
+TARGET_LUFS = -14.0  # what levelling aims at (streaming services' level: most albums need only a few dB)
+MAX_BOOST = 6.0  # a quiet album is raised this much at most (the device's max volume caps it too)
+RG_REFERENCE = -18.0  # ReplayGain 2.0 reference loudness
+
+LOUDNESS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS u.album_loudness (
+    album_key   TEXT PRIMARY KEY,
+    lufs        REAL,                     -- NULL: could not be measured
+    source      TEXT NOT NULL,            -- tags / r128 / none
+    tracks      INTEGER NOT NULL,         -- how many tracks it was measured on: a change measures it again
+    measured_at REAL NOT NULL
+);
+"""
+
+_measure_lock = threading.Lock()  # one ffmpeg at a time
+_wanted: list[int] = []  # album ids to measure first (about to play)
+_wanted_lock = threading.Lock()
+_trigger = threading.Event()
+_state = {"running": False, "done": 0, "total": 0, "current": ""}
+
+
+def gain_for(lufs: float | None) -> float | None:
+    """dB to turn the volume by for an album this loud: down for loud ones, up at most MAX_BOOST for quiet ones."""
+    if lufs is None or not math.isfinite(lufs):
+        return None
+    return round(min(MAX_BOOST, TARGET_LUFS - lufs), 1)
+
+
+def album_lufs(track_values: list[tuple[float, float]]) -> float | None:
+    """(loudness LUFS, duration s) per track -> the album's loudness: the energy mean weighted by duration."""
+    parts = [(lufs, dur) for lufs, dur in track_values if lufs is not None and math.isfinite(lufs) and dur > 0]
+    if not parts:
+        return None
+    total = sum(d for _, d in parts)
+    return round(10 * math.log10(sum(d * 10 ** (lufs / 10) for lufs, d in parts) / total), 2)
+
+
+_GAIN = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*dB\s*$", re.IGNORECASE)
+
+
+def tag_album_gain(path) -> float | None:
+    """The ReplayGain album gain tag of a file, in dB (None if it has none)."""
+    data = tags.probe(path)
+    if not data:
+        return None
+    found = {k.lower(): v for k, v in (data.get("format", {}).get("tags") or {}).items()}
+    m = _GAIN.match(str(found.get("replaygain_album_gain", "")))
+    return float(m.group(1)) if m else None
+
+
+_INTEGRATED = re.compile(r"Integrated loudness:\s*\n\s*I:\s*(-?\d+(?:\.\d+)?|-inf)\s*LUFS")
+
+
+def parse_integrated(stderr: str) -> float | None:
+    found = _INTEGRATED.findall(stderr)  # the summary is the last one
+    if not found or found[-1] == "-inf":
+        return None
+    return float(found[-1])
+
+
+def _nice():  # pragma: no cover - runs in the child process
+    try:
+        os.nice(10)  # behind playback and scans on a busy NAS
+    except OSError:
+        pass
+
+
+def measure_track(path) -> float | None:
+    """A track's integrated loudness (LUFS), read with ffmpeg's ebur128 filter; the file is only read."""
+    try:
+        out = subprocess.run(
+            [config.FFMPEG, "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+            capture_output=True,
+            timeout=900,
+            check=False,
+            preexec_fn=_nice if os.name == "posix" else None,  # noqa: PLW1509 - only lowers the child's priority
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return parse_integrated(out.stderr.decode(errors="replace"))
+
+
+def _album(album_id: int) -> tuple[str, list[dict]] | None:
+    rows = database.query("SELECT key FROM albums WHERE id = ?", (album_id,))
+    if not rows:
+        return None
+    return rows[0]["key"], database.query("SELECT path, duration FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no", (album_id,))
+
+
+def stored(album_key: str, tracks: int | None = None) -> dict | None:
+    rows = database.query("SELECT lufs, source, tracks FROM u.album_loudness WHERE album_key = ?", (album_key,))
+    if not rows or (tracks is not None and rows[0]["tracks"] != tracks):
+        return None
+    return rows[0]
+
+
+def _store(album_key: str, lufs: float | None, source: str, tracks: int) -> None:
+    with database.lock():
+        c = database.conn()
+        c.execute(
+            "INSERT INTO u.album_loudness (album_key, lufs, source, tracks, measured_at) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(album_key) DO UPDATE SET lufs = excluded.lufs, source = excluded.source,"
+            " tracks = excluded.tracks, measured_at = excluded.measured_at",
+            (album_key, lufs, source, tracks, time.time()),
+        )
+        c.commit()
+
+
+def measure_album(album_id: int) -> dict | None:
+    """Loudness of an album: kept, from its tags, or measured now (slow: the whole album is decoded)."""
+    found = _album(album_id)
+    if not found:
+        return None
+    key, tracks = found
+    have = stored(key, len(tracks))
+    if have:
+        return have
+    with _measure_lock:
+        have = stored(key, len(tracks))  # measured while waiting
+        if have:
+            return have
+        files = [(libraries.resolve(t["path"]), t["duration"]) for t in tracks]
+        gains = {tag_album_gain(f) for f, _ in files if f}
+        if len(gains) == 1 and None not in gains and all(f for f, _ in files):
+            lufs, source = round(RG_REFERENCE - gains.pop(), 2), "tags"
+        else:
+            _state["current"] = key
+            lufs = album_lufs([(measure_track(f), d) for f, d in files if f])
+            source = "r128" if lufs is not None else "none"
+        _store(key, lufs, source, len(tracks))
+    return {"lufs": lufs, "source": source, "tracks": len(tracks)}
+
+
+def album_gain(album_id: int) -> tuple[float | None, str]:
+    """(dB to turn the volume by, status) without waiting: status is ready, measuring (asked for) or unknown."""
+    found = _album(album_id)
+    if not found:
+        return None, "unknown"
+    key, tracks = found
+    have = stored(key, len(tracks))
+    if have:
+        return gain_for(have["lufs"]), "ready" if have["lufs"] is not None else "unknown"
+    want(album_id)
+    return None, "measuring"
+
+
+def want(album_id: int) -> None:
+    """Measure this album before the others (it is about to play)."""
+    with _wanted_lock:
+        if album_id not in _wanted:
+            _wanted.append(album_id)
+    _trigger.set()
+
+
+def wake() -> None:
+    """Levelling was turned on: start the background pass now."""
+    _trigger.set()
+
+
+def state() -> dict:
+    return dict(_state)
+
+
+def _todo() -> list[int]:
+    rows = database.query(
+        "SELECT a.id FROM albums a WHERE NOT EXISTS (SELECT 1 FROM u.album_loudness l WHERE l.album_key = a.key"
+        " AND l.tracks = (SELECT COUNT(*) FROM tracks t WHERE t.album_id = a.id)) ORDER BY a.added_at DESC"
+    )
+    return [r["id"] for r in rows]
+
+
+def start_background(enabled) -> None:
+    """Measure the albums asked for at once, and the rest of the library while `enabled()` (levelling is on for a
+    device), one album at a time."""
+
+    def loop():
+        while True:
+            _trigger.wait(timeout=600)
+            _trigger.clear()
+            while True:
+                with _wanted_lock:
+                    album_id = _wanted.pop(0) if _wanted else None
+                if album_id is None:
+                    break
+                try:
+                    measure_album(album_id)
+                except Exception as e:  # noqa: BLE001 - keep the worker alive
+                    print(f"  loudness of album {album_id} failed: {e}")
+            if not enabled():
+                continue
+            todo = _todo()
+            _state.update(running=bool(todo), done=0, total=len(todo))
+            for i, album_id in enumerate(todo, 1):
+                with _wanted_lock:
+                    urgent = bool(_wanted)
+                if urgent or not enabled():
+                    _trigger.set()  # an album to play first (or levelling turned off): back to the top
+                    break
+                try:
+                    measure_album(album_id)
+                except Exception as e:  # noqa: BLE001
+                    print(f"  loudness of album {album_id} failed: {e}")
+                _state["done"] = i
+            _state.update(running=False, current="")
+
+    threading.Thread(target=loop, name="loudness", daemon=True).start()

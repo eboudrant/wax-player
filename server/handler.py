@@ -38,6 +38,7 @@ POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /calibration/clicks.wav   the click track of the timing calibration (server/calibrate.py)
 GET  /api/calibration?token=   a calibration's progress; POST /api/calibration/start, /tap {token, at}, /finish, /save
+POST /api/renderers/levelling  {"udn": ..., "on": bool}: volume levelling between albums (server/levelling.py)
 POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?}: VU meters per device (full scale: its max volume)
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
@@ -73,9 +74,11 @@ from server import (
     covers,
     database,
     history,
+    levelling,
     libraries,
     libstats,
     listenstats,
+    loudness,
     metadata,
     meters,
     player,
@@ -400,6 +403,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if m.group(1) == "finish":
                     return self.send_json(calibrate.finish(pl, token))
                 return self.send_json({**calibrate.save(pl, token), "renderers": self._renderers()})
+            if p == "/api/renderers/levelling":
+                udn, on = str(body["udn"]), bool(body.get("on"))
+                if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
+                    return self.send_json({"error": "a browser's settings are its own"}, 403)
+                levelling.set_enabled(udn, on)
+                pl = player.existing_zone(udn)
+                if pl and not on:
+                    pl.lev.turned_off()  # the listener's own volume back
+                if on:
+                    loudness.wake()  # measure the library in the background
+                return self.send_json(self._renderers())
             if p == "/api/renderers/meters":
                 udn = str(body["udn"])
                 if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):

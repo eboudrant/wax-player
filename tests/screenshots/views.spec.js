@@ -405,7 +405,7 @@ test.describe('Now Playing screen', () => {
     await page.locator('#np-expand').click();
     await expect(page).toHaveURL(/#now$/);
     await expect(page.locator('#np-full')).toBeVisible();
-    await expect(page.locator('#npf-facts')).toHaveText('2019 · FLAC 16/44.1 · Ambient');
+    await expect(page.locator('#npf-facts')).toHaveText('2019 · FLAC 16/44.1 · Ambient · levelled \u22123.5 dB');  // the album gain applied
   }
 
   test('cover, meters and big buttons', async ({ page }) => {
@@ -584,6 +584,7 @@ test.describe('Pages', () => {
     await expect(page.locator('#settings-devices [data-max-label]').nth(1)).toHaveText('No limit');
     await expect(page.locator('#queue-mode')).toHaveValue('device');
     await expect(page.locator('#queue-mode-help')).toContainText('Like Roon');
+    await expect(page.locator('#settings-devices')).toContainText('Volume levelling between albums');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings.png');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section

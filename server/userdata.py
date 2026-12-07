@@ -96,6 +96,7 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
         c.execute("DELETE FROM u.likes WHERE kind = 'album' AND key = ?", (old,))
         c.execute("DELETE FROM u.album_covers WHERE album_key = ?", (old,))
         c.execute("DELETE FROM u.album_info WHERE album_key = ?", (old,))
+        c.execute("DELETE FROM u.album_loudness WHERE album_key = ?", (old,))  # other tracks now: measured again
 
 
 # ── tags ──────────────────────────────────────────────────
