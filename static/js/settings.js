@@ -109,7 +109,8 @@ function _delayLabel(ms) {
 function _meterSettingsHtml(d) {
   const m = d.meters || { delay_ms: 0, follow_volume: true, full_db: null, full_volume: d.max_volume };
   const udn = esc(d.udn);
-  const full = typeof m.full_db === 'number' ? `${Math.round(m.full_db)} dB` : 'learned when the volume changes';
+  const full = typeof m.full_db !== 'number' ? 'learned when the volume changes'
+    : m.full_measured ? `${Math.round(m.full_db)} dB` : `about ${Math.round(m.full_db)} dB (estimated until played at ${m.full_volume})`;
   return `
       <div class="w-full flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 mt-1 border-t border-outline-v/20 text-xs text-outline">
         <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">Meters</span>

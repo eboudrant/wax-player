@@ -254,7 +254,7 @@ test('VU meters: precise position, the volume in dB, settings per device', () =>
   assert.ok(get('/api/player').volume_db < s.meters.full_db, 'below the max volume: the needles read lower');
   const r = post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 120 }).body;
   const m = r.renderers.find(d => d.udn === s.renderer.udn).meters;
-  assert.deepEqual(m, { delay_ms: 120, follow_volume: true, full_volume: s.max_volume, full_db: s.meters.full_db });
+  assert.deepEqual(m, { delay_ms: 120, follow_volume: true, full_volume: s.max_volume, full_db: s.meters.full_db, full_measured: true });
   assert.equal(post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 9999 }).status, 400);
   post('/api/player/pause');
   assert.equal(get('/api/player').clock, null, 'paused: no clock');

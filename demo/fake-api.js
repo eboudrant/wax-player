@@ -161,7 +161,7 @@
     function meterSettings(udn) {
       const saved = (s.meters || {})[udn] || {};
       const top = s.maxVolume[udn] ?? 100;  // full scale: the device's dB at its max volume, as on the server
-      return { delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, full_volume: top, full_db: volumeDb(top) };
+      return { delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, full_volume: top, full_db: volumeDb(top), full_measured: true };
     }
 
     /** The pretend devices tell their volume in dB like the Evo (StreamMagic volume_db): a gain from the level. */

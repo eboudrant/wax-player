@@ -72,7 +72,9 @@ def set_max_volume(udn: str, value: int) -> int:
 
 
 METER_DEFAULTS = {"delay_ms": 0, "follow_volume": True}
-DEFAULT_DB_PER_STEP = 1.0  # until two volumes of a device were seen: its dB per volume step is guessed
+# Above the volumes seen, a volume curve flattens (the Evo: about 2 dB a step near 12%, 0.7 above 16%): beyond them the
+# dB per step is never taken steeper than this, so a few low readings cannot put full scale far too high.
+UPPER_DB_PER_STEP = 0.7
 
 
 def _curve(udn: str) -> dict[int, float]:
@@ -103,7 +105,8 @@ def learn_volume(udn: str, step: int, db: float) -> None:
 def full_scale_db(udn: str) -> float | None:
     """The device's volume in dB at its max volume (Settings), where the meters show the recording at full scale: loud
     passages reach 0 dB, as on an amp at full power. A browser's is its gain; another device's comes from the volumes
-    seen (between two of them a straight line, beyond them the slope of the nearest two). None: no volume seen yet."""
+    seen (between two of them a straight line; above them a flattening curve, UPPER_DB_PER_STEP at most). None: no volume
+    seen yet."""
     top = max_volume(udn)
     if udn.startswith("browser:"):
         return round(20 * math.log10(top / 100), 1)
@@ -115,18 +118,19 @@ def full_scale_db(udn: str) -> float | None:
     steps = sorted(curve)
     lower = [s for s in steps if s < top]
     upper = [s for s in steps if s > top]
-    if lower and upper:
+    if lower and upper:  # between two volumes seen: a straight line
         a, b = lower[-1], upper[0]
         db = curve[a] + (curve[b] - curve[a]) * (top - a) / (b - a)
-    else:
-        near = (lower or upper)[-2:] if lower else upper[:2]
-        if len(near) == 2 and near[1] != near[0]:
-            slope = (curve[near[1]] - curve[near[0]]) / (near[1] - near[0])
-            slope = max(0.3, min(2.0, slope))  # two close readings can be far off: keep a plausible slope
-        else:
-            slope = DEFAULT_DB_PER_STEP
-        ref = near[-1] if lower else near[0]
-        db = curve[ref] + slope * (top - ref)
+    elif lower:  # above every volume seen: the slope of the last two, at most UPPER_DB_PER_STEP
+        slope = UPPER_DB_PER_STEP
+        if len(lower) >= 2 and lower[-1] != lower[-2]:
+            slope = max(0.2, min(UPPER_DB_PER_STEP, (curve[lower[-1]] - curve[lower[-2]]) / (lower[-1] - lower[-2])))
+        db = curve[lower[-1]] + slope * (top - lower[-1])
+    else:  # below every volume seen (a max volume set very low): curves are steeper down there
+        slope = 1.5
+        if len(upper) >= 2 and upper[1] != upper[0]:
+            slope = max(0.2, (curve[upper[1]] - curve[upper[0]]) / (upper[1] - upper[0]))
+        db = curve[upper[0]] - slope * (upper[0] - top)
     return round(min(db, 20.0), 1)
 
 
@@ -142,6 +146,8 @@ def meter_settings(udn: str) -> dict:
         out["follow_volume"] = saved["follow_volume"]
     out["full_volume"] = max_volume(udn)
     out["full_db"] = full_scale_db(udn)
+    # measured: seen at that very volume (or a browser, whose gain is known); otherwise worked out from other volumes
+    out["full_measured"] = udn.startswith("browser:") or max_volume(udn) in _curve(udn)
     return out
 
 

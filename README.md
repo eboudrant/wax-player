@@ -178,7 +178,9 @@ single sound would add your reaction time); the music playing comes back afterwa
 volume** makes the needles go up and down with the volume, like an amp's output meters. The meters read in dB, from
 -40 to +3: 0 dB, where the red starts, is a loud passage at the device's max volume (set just above), as on an amp at
 full power, and each dB the volume is lower moves the needles a dB lower. wax-player learns the device's volume in dB
-as you turn it (Cambridge StreamMagic devices tell it; a browser's is its gain).
+as you turn it (Cambridge StreamMagic devices tell it; a browser's is its gain); until the device has played at its max
+volume, full scale is estimated (Settings says so). At quiet volumes the meters switch range, as an amp's range switch
+does: 10 to 40 dB more sensitive, shown on the face ("range -30"), so the needles still swing.
 
 Volume changes go through UPnP (or StreamMagic on Cambridge devices). A per-device maximum in Settings keeps
 wax-player from ever setting it louder; the device's own knob and app are not limited.
