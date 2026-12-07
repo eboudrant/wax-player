@@ -359,7 +359,7 @@ function _zoneChanged(zone) {
   WaxZone.set(zone);
   _anchor = null;
   _queueVersion = -1;
-  if (queueIsOpen() && (typeof drawerTab === 'undefined' || drawerTab !== 'history')) setTimeout(() => _loadQueue(true), 0);
+  if (queueIsOpen() && drawerTab === 'queue') setTimeout(() => _loadQueue(true), 0);
 }
 
 /** `sent`: the device the request was about. An answer about a device this page has left since is dropped. */
@@ -379,6 +379,7 @@ function _applyState(s, sent) {
   bar.classList.toggle('hidden', !visible);
   document.body.classList.toggle('has-now-playing', visible);
   if (typeof Waveform !== 'undefined') Waveform.update(visible ? s : null);
+  if (typeof NowPlaying !== 'undefined') NowPlaying.update(s);
   if (!visible) return;
 
   const art = document.getElementById('np-art');
@@ -424,7 +425,8 @@ function _applyState(s, sent) {
 
   _markCurrentTrack();
   // keep an open Up next panel in sync (track changes, edits from another phone)
-  if (queueIsOpen() && s.queue_version !== _queueVersion) _loadQueue();
+  if (queueIsOpen() && drawerTab === 'queue' && s.queue_version !== _queueVersion) _loadQueue();
+  if (queueIsOpen() && drawerTab === 'album') loadDrawerAlbum();
   if (typeof historyOnPlayerState === 'function') historyOnPlayerState(s);
 }
 
@@ -545,8 +547,7 @@ function _setQueueOpen(open) {
 
 function openQueue() {
   _setQueueOpen(true);
-  if (typeof drawerTab !== 'undefined' && drawerTab === 'history') loadHistory(true);
-  else _loadQueue(true);
+  if (typeof loadDrawerTab === 'function') loadDrawerTab();  // at load (a pinned drawer) history.js fills it
 }
 
 function closeQueue() {

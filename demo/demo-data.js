@@ -187,7 +187,7 @@
 
     const total = ALBUMS.reduce((s, a) => s + a.track_count, 0);
     return {
-      NOW, ALBUMS, tracksFor, albumDetail, coverCandidates, waveformJson, coverUrl, coverSvg: FAKE.coverSvg,
+      NOW, ALBUMS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverSvg: FAKE.coverSvg,
       HISTORY, START_ALBUMS: [top[0].id, top[1].id],
       RENDERERS: FAKE.RENDERERS,
       LIBRARIES: {

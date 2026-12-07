@@ -390,6 +390,82 @@ test.describe('Player', () => {
   });
 });
 
+test.describe('Now Playing screen', () => {
+  /** Lit pixels of a canvas: the meter is drawn. */
+  const lit = canvas => canvas.evaluate(c => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++;
+    return n;
+  });
+
+  async function openScreen(page) {
+    await openLibrary(page);
+    await page.locator('#np-expand').click();
+    await expect(page).toHaveURL(/#now$/);
+    await expect(page.locator('#np-full')).toBeVisible();
+    await expect(page.locator('#npf-facts')).toHaveText('2019 · FLAC 16/44.1 · Ambient');
+  }
+
+  test('cover, meters and big buttons', async ({ page }) => {
+    await openScreen(page);
+    await expect(page.locator('#npf-title')).toHaveText(await page.locator('#np-title').textContent());
+    await expect(page.locator('#now-playing')).toBeHidden();  // the bar steps aside
+    if (isDesktop(page)) {
+      await expect.poll(() => lit(page.locator('.npf-meter').first())).toBeGreaterThan(1000);
+      await expect(page.locator('#npf-about')).toContainText('second studio album');
+    } else {  // a phone: no room for the small meters and the story (big meters button, Album tab)
+      await expect(page.locator('#npf-meters')).toBeHidden();
+      await expect(page.locator('#npf-about')).toBeHidden();
+    }
+    await expect(page).toHaveScreenshot('now-playing.png');
+  });
+
+  test('big meters', async ({ page }) => {
+    await openScreen(page);
+    await page.locator('#npf-stage-btn').click();
+    await expect(page.locator('#npf-art')).toBeHidden();
+    await expect(page.locator('#npf-stage .npf-meter')).toHaveCount(2);
+    await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
+    await expect(page).toHaveScreenshot('now-playing-meters.png');
+  });
+
+  test('album info on the Album tab', async ({ page }) => {
+    await openScreen(page);
+    await page.locator('#npf-album').click();
+    await expect(page.locator('#album-panel')).toBeVisible();
+    await expect(page.locator('#album-panel .track-current')).toHaveCount(1);  // the playing track stands out
+    await expect(page.locator('#drawer-album-info')).toContainText('About this album');
+    await expect(page.locator('#drawer-tab-album')).toHaveClass(/active/);
+    await expect(page).toHaveScreenshot('now-playing-album.png');
+  });
+
+  test('opens from a link, closes with Escape and Back', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#now');
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+    await page.locator('#np-title').click();
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('#np-full')).toBeHidden();
+  });
+
+  test('every control fits the screen', async ({ page }) => {
+    await openScreen(page);
+    const box = await page.locator('#np-full').boundingBox();
+    for (const sel of ['#npf-art', '#npf-play', '#npf-prev', '#npf-next', '#npf-seek', '#npf-heart', '#npf-device', '#npf-stage-btn']) {
+      const b = await page.locator(sel).boundingBox();
+      expect(b.x, sel).toBeGreaterThanOrEqual(box.x);
+      expect(b.y, sel).toBeGreaterThanOrEqual(box.y);
+      expect(b.x + b.width, sel).toBeLessThanOrEqual(box.x + box.width + 1);
+      expect(b.y + b.height, sel).toBeLessThanOrEqual(box.y + box.height + 1);
+    }
+  });
+});
+
 test.describe('Pages', () => {
   test('stats', async ({ page }) => {
     await mockApi(page);

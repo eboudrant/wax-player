@@ -1,0 +1,464 @@
+// ─────────────────────────────────────────────────────────────────
+//  NOW PLAYING SCREEN (#now): what plays, big buttons, two VU meters. Made for a tablet on a stand, a phone in the car
+//  or a screen across the room: everything is large, the screen stays on while it is open, Up next and History open
+//  beside it (the same drawer as elsewhere).
+//  The needles follow the levels the server measured in the file (server/meters.py) at the playing position, so they
+//  move the same whatever plays the music. They swing like a real VU meter: about 300 ms to reach a level, a small
+//  overshoot, and a lamp that lights on peaks near full scale.
+// ─────────────────────────────────────────────────────────────────
+
+const NowPlaying = (() => {
+  const REF_DB = -14;          // dBFS RMS shown as 0 VU (measured on real tracks: they swing around -7..+1)
+  const SWING_DEG = 47;        // the needle travels from -47 to +47 degrees
+  const OMEGA = 2 * Math.PI * 1.7;  // needle spring: about 300 ms to reach a level ...
+  const DAMPING = 0.74;             // ... with a small overshoot, like a real VU meter
+  const PEAK_BYTE = (60 - 1) * 4;   // peak above -1 dBFS: the lamp lights
+  const STAGE_KEY = 'wp.npStage';   // what the big area shows: the cover or the meters
+
+  let open = false;
+  let levels = null;           // { trackId, rate, bytes }; bytes null: this track has none (another file type, an error)
+  let loadingId = null;
+  let needles = [{ x: 0, v: 0, lamp: 0 }, { x: 0, v: 0, lamp: 0 }];
+  let light = 0;               // the meters' lamps: on while playing, dim when paused
+  let lastFrame = 0;
+  let raf = 0;
+  let wakeLock = null;
+  let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged
+  let stage = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
+  let returnHash = '';         // where Close goes back to when the screen was opened from a link
+
+  const $ = id => document.getElementById(id);
+
+  // ── levels ──────────────────────────────────────────────
+
+  async function _loadLevels(trackId) {
+    if (loadingId === trackId || levels?.trackId === trackId) return;
+    loadingId = trackId;
+    let data = null;
+    try {
+      const r = await fetch(`/api/tracks/${trackId}/meters`);
+      if (r.ok) data = await r.json();
+    } catch (e) { /* the needles stay down */ }
+    if (loadingId !== trackId) return;  // another track meanwhile
+    loadingId = null;
+    if (!data?.levels) { levels = { trackId, bytes: null }; return; }  // remembered: not asked again for this track
+    const bin = atob(data.levels);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    levels = { trackId, rate: data.rate || 20, bytes };
+  }
+
+  /** dBFS of channel `ch` at `pos` seconds (RMS, between two measures), and whether a peak is near full scale. */
+  function _level(ch, pos) {
+    if (!levels?.bytes) return { db: -Infinity, peak: false };
+    const f = pos * levels.rate;
+    const i = Math.floor(f);
+    const n = levels.bytes.length / 4;
+    if (i < 0 || i >= n) return { db: -Infinity, peak: false };
+    const a = levels.bytes[i * 4 + ch];
+    const b = i + 1 < n ? levels.bytes[(i + 1) * 4 + ch] : a;
+    const v = a + (b - a) * (f - i);
+    return { db: v ? v / 4 - 60 : -Infinity, peak: levels.bytes[i * 4 + 2 + ch] >= PEAK_BYTE };
+  }
+
+  /** VU dB -> needle travel 0..1: a VU meter moves with the voltage, so 0 VU sits at 71% and -20 near the start. */
+  const _travel = vu => (vu === -Infinity ? 0 : Math.min(1.06, Math.pow(10, (vu - 3) / 20)));
+
+  // ── drawing ─────────────────────────────────────────────
+
+  function _size(c) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth;
+    const h = c.clientHeight;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+    }
+    return { w, h, dpr };
+  }
+
+  const MARKS = [[-20, '20'], [-10, '10'], [-7, '7'], [-5, '5'], [-3, '3'], [-2, ''], [-1, ''], [0, '0'], [1, ''], [2, ''], [3, '+3']];
+
+  function _drawMeter(c, ch) {
+    const { w, h, dpr } = _size(c);
+    if (!w || !h) return;
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const r = Math.min(10, h * 0.06);
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(0, 0, w, h, r);
+    ctx.clip();
+    // the face, lit from behind: warm when playing, nearly dark when not
+    const lit = 0.18 + 0.82 * light;
+    const g = ctx.createRadialGradient(w / 2, h * 0.75, h * 0.1, w / 2, h * 0.6, w * 0.75);
+    g.addColorStop(0, `rgba(253, 226, 184, ${lit})`);
+    g.addColorStop(0.6, `rgba(225, 193, 152, ${lit * 0.92})`);
+    g.addColorStop(1, `rgba(150, 118, 82, ${lit * 0.85})`);
+    ctx.fillStyle = '#1c1b1b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    const px = w / 2;
+    const py = h * 1.08;                  // the pivot, under the bottom edge as on a real meter
+    const R = Math.min(h * 0.9, w * 0.62);
+    const ang = t => ((-SWING_DEG + 2 * SWING_DEG * t) * Math.PI) / 180;
+    const at = (t, rad) => [px + Math.sin(ang(t)) * rad, py - Math.cos(ang(t)) * rad];
+    const ink = `rgba(43, 33, 24, ${0.35 + 0.6 * lit})`;
+    const red = `rgba(176, 42, 30, ${0.35 + 0.6 * lit})`;
+
+    // scale: the arc, red from 0 VU up
+    const arc = (from, to, rad, color, width) => {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.arc(px, py, rad, ang(from) - Math.PI / 2, ang(to) - Math.PI / 2);
+      ctx.stroke();
+    };
+    const t0 = _travel(0);
+    arc(_travel(-20), t0, R * 0.78, ink, Math.max(1, h * 0.008));
+    arc(t0, _travel(3), R * 0.78, red, Math.max(3, h * 0.035));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${Math.max(9, h * 0.085)}px Manrope, system-ui, sans-serif`;
+    for (const [vu, label] of MARKS) {
+      const t = _travel(vu);
+      const [x1, y1] = at(t, R * 0.78);
+      const [x2, y2] = at(t, R * (label ? 0.86 : 0.83));
+      ctx.beginPath();
+      ctx.strokeStyle = vu >= 0 ? red : ink;
+      ctx.lineWidth = Math.max(1, h * (label ? 0.012 : 0.008));
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      if (label) {
+        const [lx, ly] = at(t, R * 0.95);
+        ctx.fillStyle = vu >= 0 ? red : ink;
+        ctx.fillText(label, lx, ly);
+      }
+    }
+    ctx.font = `italic 700 ${Math.max(12, h * 0.15)}px "Noto Serif", Georgia, serif`;
+    ctx.fillStyle = ink;
+    ctx.fillText('VU', px, h * 0.6);
+
+    // the peak lamp
+    const n = needles[ch];
+    const lx = w - Math.max(14, h * 0.1);
+    const ly = Math.max(14, h * 0.1);
+    const lr = Math.max(4, h * 0.035);
+    ctx.beginPath();
+    ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+    ctx.fillStyle = n.lamp > 0.02 ? `rgba(240, 70, 50, ${0.35 + 0.65 * n.lamp})` : `rgba(90, 40, 32, ${0.25 + 0.4 * lit})`;
+    if (n.lamp > 0.02) { ctx.shadowColor = 'rgba(255, 80, 50, 0.9)'; ctx.shadowBlur = lr * 3 * n.lamp; }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // the needle
+    const [nx, ny] = at(Math.max(-0.02, n.x), R * 0.93);
+    ctx.beginPath();
+    ctx.strokeStyle = '#1f1712';
+    ctx.lineWidth = Math.max(1.2, h * 0.012);
+    ctx.lineCap = 'round';
+    ctx.moveTo(px, py);
+    ctx.lineTo(nx, ny);
+    ctx.stroke();
+
+    // the bottom band hides the pivot; the channel on it
+    const band = h * 0.8;
+    ctx.fillStyle = '#201f1f';
+    ctx.fillRect(0, band, w, h - band);
+    ctx.fillStyle = 'rgba(78, 69, 60, 0.8)';
+    ctx.fillRect(0, band, w, 1);
+    ctx.font = `700 ${Math.max(9, h * 0.075)}px Manrope, system-ui, sans-serif`;
+    ctx.fillStyle = '#e1c198';
+    ctx.textAlign = 'left';
+    ctx.fillText(ch ? 'R' : 'L', Math.max(10, h * 0.07), band + (h - band) / 2);
+    ctx.restore();
+  }
+
+  // ── animation ───────────────────────────────────────────
+
+  function _frame(ts) {
+    raf = 0;
+    if (!open) return;
+    const dt = lastFrame ? Math.min(0.05, (ts - lastFrame) / 1000) : 0;
+    lastFrame = ts;
+    const s = playerState;
+    const playing = !!(s?.playing && s.track && !s.external);
+    const pos = typeof _expected === 'function' ? _expected() : s?.position || 0;
+    light += ((s?.track && s.connected !== false ? (playing ? 1 : 0.45) : 0) - light) * Math.min(1, dt * 4);
+    let moving = Math.abs(light - (playing ? 1 : 0.45)) > 0.01;
+    for (const ch of [0, 1]) {
+      const n = needles[ch];
+      const lv = playing ? _level(ch, pos) : { db: -Infinity, peak: false };
+      const target = _travel(lv.db - REF_DB);
+      // a spring: the needle's swing (semi-implicit Euler, small steps)
+      for (let t = dt; t > 0; t -= 1 / 240) {
+        const h = Math.min(t, 1 / 240);
+        n.v += (OMEGA * OMEGA * (target - n.x) - 2 * DAMPING * OMEGA * n.v) * h;
+        n.x += n.v * h;
+        if (n.x < -0.02) { n.x = -0.02; n.v = 0; }  // the pegs
+        if (n.x > 1.06) { n.x = 1.06; n.v = 0; }
+      }
+      n.lamp = lv.peak ? 1 : Math.max(0, n.lamp - dt * 2.5);
+      if (Math.abs(n.v) > 0.001 || Math.abs(target - n.x) > 0.002 || n.lamp > 0) moving = true;
+    }
+    document.querySelectorAll('#np-full .npf-meter').forEach(c => _drawMeter(c, Number(c.dataset.ch)));
+    _showPosition(pos);
+    if (playing || moving) raf = requestAnimationFrame(_frame);  // at rest: nothing to redraw until the next update
+    else lastFrame = 0;
+  }
+
+  function _kick() {
+    if (open && !raf) raf = requestAnimationFrame(_frame);
+  }
+
+  // ── position and seeking ────────────────────────────────
+
+  function _duration() {
+    const s = playerState;
+    return s?.track?.duration || (s?.external ? s.now?.duration : 0) || 0;
+  }
+
+  function _showPosition(pos) {
+    const dur = _duration();
+    if (seekDrag) pos = seekDrag.pos;
+    const pct = dur ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
+    $('npf-fill').style.width = `${pct}%`;
+    $('npf-thumb').style.left = `${pct}%`;
+    const p = dur ? fmtDuration(pos) : '';
+    const d = dur ? fmtDuration(dur) : '';
+    if ($('npf-pos').textContent !== p) $('npf-pos').textContent = p;
+    if ($('npf-dur').textContent !== d) $('npf-dur').textContent = d;
+    const seek = $('npf-seek');
+    seek.setAttribute('aria-valuemax', String(Math.round(dur)));
+    seek.setAttribute('aria-valuenow', String(Math.round(pos)));
+  }
+
+  function _initSeek() {
+    const seek = $('npf-seek');
+    const posAt = e => {
+      const r = seek.getBoundingClientRect();
+      return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (playerState?.track?.duration || 0);
+    };
+    seek.addEventListener('pointerdown', e => {
+      if (!playerState?.track?.duration || e.button > 0) return;
+      e.preventDefault();
+      seek.setPointerCapture(e.pointerId);
+      seek.classList.add('dragging');
+      seekDrag = { pointerId: e.pointerId, pos: posAt(e) };
+      _showPosition(seekDrag.pos);
+    });
+    seek.addEventListener('pointermove', e => {
+      if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
+      seekDrag.pos = posAt(e);
+      _showPosition(seekDrag.pos);
+    });
+    const end = (e, commit) => {
+      if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
+      const pos = seekDrag.pos;
+      seekDrag = null;
+      seek.classList.remove('dragging');
+      if (commit) _seekCommand(pos);
+      _kick();
+    };
+    seek.addEventListener('pointerup', e => end(e, true));
+    seek.addEventListener('pointercancel', e => end(e, false));
+    seek.addEventListener('keydown', e => {
+      const dur = playerState?.track?.duration;
+      const step = { ArrowLeft: -10, ArrowRight: 10 }[e.key];
+      if (!dur || !step) return;
+      e.preventDefault();
+      _seekCommand(Math.min(dur - 1, Math.max(0, _expected() + step)));
+      _kick();
+    });
+  }
+
+  // ── state from the player ───────────────────────────────
+
+  function update(s) {
+    if (!open) return;
+    const t = s?.track;
+    const now = !t && s?.external ? s.now : null;
+    if (t && levels?.trackId !== t.id) {
+      levels = null;
+      _loadLevels(t.id);
+    }
+    const src = t?.art_hash ? `/art/${t.art_hash}-800.jpg`
+      : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}&zone=${encodeURIComponent(s.zone || '')}` : '';
+    const art = $('npf-art');
+    if (art.dataset.src !== src) {
+      art.dataset.src = src;
+      art.innerHTML = src ? `<img src="${esc(src)}" alt="" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-outline-v"></i>';
+      $('npf-bg').style.backgroundImage = src ? `url("${src.replace(/"/g, '%22')}")` : '';
+    }
+    const idle = !t && !now;
+    $('npf-title').textContent = t ? t.title : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
+    $('npf-artist').textContent = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
+    const album = $('npf-album');
+    album.textContent = t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
+    album.disabled = !t;
+    album.onclick = t ? () => openDrawer('album') : null;
+    art.onclick = t ? () => openDrawer('album') : null;
+    art.classList.toggle('cursor-pointer', !!t);
+    _showFacts(t);
+    $('npf-play').innerHTML = `<i class="bi ${s?.playing ? 'bi-pause-fill' : 'bi-play-fill'}"></i>`;
+    $('npf-play').title = s?.playing ? 'Pause' : 'Play';
+    $('npf-play').disabled = idle && !s?.queue_length;
+    $('npf-prev').disabled = !t && !s?.has_previous;
+    $('npf-next').disabled = !s?.has_next;
+    $('npf-seek').classList.toggle('no-track', !t?.duration);
+
+    const heart = $('npf-heart');
+    const key = t ? `${t.id}:${t.liked}` : '';
+    if (heart.dataset.key !== key) {
+      heart.dataset.key = key;
+      heart.innerHTML = t ? heartButton('track', t.id, t.liked, 'text-2xl') : '';
+    }
+    const r = s?.renderer;
+    const here = r && r.udn === BrowserPlayer.udn;
+    $('npf-device-name').textContent = here ? 'This browser' : r ? r.name : 'Choose a device';
+    $('npf-device').classList.toggle('offline', !!r && !s.connected);
+    const vol = !!(s?.can_volume && s.volume !== null);
+    $('npf-volume').classList.toggle('hidden', !vol);
+    if (vol) $('npf-volume-value').textContent = Date.now() - _volumeTouched < 2000 ? $('np-volume').value : s.volume;
+    $('npf-meters-note').classList.toggle('hidden', !now);
+    _kick();
+  }
+
+  /** Under the album name: year, format, genre, and the start of the album's story (the whole of it in the Album tab). */
+  let factsFor = null;
+  async function _showFacts(t) {
+    const id = t?.album_id ?? null;
+    if (factsFor === id && id !== null) return;
+    factsFor = id;
+    $('npf-facts').textContent = '';
+    $('npf-about').classList.add('hidden');
+    if (id === null) return;
+    let a;
+    try { a = await playingAlbum(id); } catch (e) { factsFor = null; return; }
+    if (factsFor !== id) return;
+    $('npf-facts').textContent = [a.year, a.format, a.genre].filter(Boolean).join(' · ');
+    const lead = a.info?.status === 'found' ? (a.info.lead || '').trim() : '';
+    const about = $('npf-about');
+    about.textContent = lead;
+    about.classList.toggle('hidden', !lead);
+  }
+
+  function volumeStep(delta) {
+    if (!playerState?.can_volume) return;
+    const v = Number($('np-volume').value) + delta;
+    setVolume(v);  // player.js: the device's limit, the on-screen level, one command after a short pause
+    $('npf-volume-value').textContent = $('np-volume').value;
+  }
+
+  // ── open and close ──────────────────────────────────────
+
+  function _placeMeters() {
+    const meters = $('npf-meters');
+    const target = stage === 'meters' ? $('npf-stage') : $('npf-meters-slot');
+    if (meters.parentElement !== target) target.appendChild(meters);
+    $('np-full').classList.toggle('stage-meters', stage === 'meters');
+    const btn = $('npf-stage-btn');
+    btn.title = stage === 'meters' ? 'Show the cover' : 'Big meters';
+    btn.innerHTML = `<i class="bi ${stage === 'meters' ? 'bi-image' : 'bi-speedometer2'}"></i>`;
+    btn.setAttribute('aria-pressed', String(stage === 'meters'));
+  }
+
+  function toggleStage() {
+    stage = stage === 'meters' ? 'cover' : 'meters';
+    localStorage.setItem(STAGE_KEY, stage);
+    _placeMeters();
+    _kick();
+  }
+
+  async function _keepAwake() {
+    if (!open || document.hidden || wakeLock || !navigator.wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');  // https or localhost only; elsewhere the screen may sleep
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (e) { wakeLock = null; }
+  }
+
+  function show() {
+    if (open) return;
+    open = true;
+    const el = $('np-full');
+    el.hidden = false;
+    document.body.classList.add('np-full-open');
+    _placeMeters();
+    $('npf-fullscreen').classList.toggle('hidden', !document.fullscreenEnabled);
+    update(playerState);
+    _keepAwake();
+    _kick();
+    setTimeout(() => $('npf-play').focus({ preventScroll: true }), 0);
+  }
+
+  function hide() {
+    if (!open) return;
+    open = false;
+    $('np-full').hidden = true;
+    document.body.classList.remove('np-full-open');
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    lastFrame = 0;
+    wakeLock?.release().catch(() => {});
+    wakeLock = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+
+  /** Opened from the bar: a history entry, so Back closes it. */
+  function openScreen() {
+    if (location.hash === '#now') { show(); return; }
+    returnHash = location.hash || '#library';
+    location.hash = '#now';  // routeFromHash -> show()
+  }
+
+  function close() {
+    if (!open) return;
+    if (returnHash && history.length > 1) {
+      returnHash = '';
+      history.back();  // routeFromHash -> hide()
+    } else {
+      history.replaceState(null, '', '#library');
+      routeFromHash('#library');
+    }
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => toast('Full screen is not available here'));
+  }
+
+  function openDrawer(tab) {
+    setDrawerTab(tab);
+    openQueue();
+  }
+
+  function init() {
+    _initSeek();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { _keepAwake(); _kick(); } });
+    document.addEventListener('fullscreenchange', () => {
+      const icon = $('npf-fullscreen')?.querySelector('i');
+      if (icon) icon.className = `bi ${document.fullscreenElement ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`;
+    });
+    // Escape: a dialog or the drawer closes first (their own handlers), then this screen
+    document.addEventListener('keydown', e => {
+      if (!open || e.key !== 'Escape' || queueIsOpen() || AppModal.top()) return;
+      close();
+    }, true);
+    // space plays and pauses, the arrows go to the previous and next track
+    document.addEventListener('keydown', e => {
+      if (!open || AppModal.top() || e.target.closest?.('input, select, textarea, [role="slider"], #queue-drawer')) return;
+      if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); togglePlay(); }
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => _kick()).observe($('np-full'));
+  }
+
+  return { show, hide, update, openScreen, close, toggleStage, toggleFullscreen, volumeStep, openDrawer, init, isOpen: () => open };
+})();
+
+function openNowPlaying() { NowPlaying.openScreen(); }
+function closeNowPlaying() { NowPlaying.close(); }

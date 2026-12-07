@@ -2,7 +2,7 @@
 // The whole API is mocked with page.route(), so no real library is ever involved.
 
 const {
-  NOW, ALBUMS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates, historyItems,
+  NOW, ALBUMS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, coverSvg, coverCandidates, historyItems,
 } = require('../../demo/fake-data.js');
 const FAKE = require('../../demo/fake-data.js');
 const { createFakeApi } = require('../../demo/fake-api.js');
@@ -30,6 +30,7 @@ async function mockApi(page, opts = {}) {
     const m = p.match(/^\/api\/albums\/(\d+)$/);
     if (p === '/api/albums') return json(route, albums);
     if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
+    if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
     if (m) return json(route, albumDetail(Number(m[1])));
     if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, ...opts.status });
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), zone: '', track: null, renderer: null, queue_length: 0 } : player(opts.player));
