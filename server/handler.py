@@ -27,13 +27,16 @@ GET  /api/stats/library     library statistics: size, formats, quality, decades,
 POST /api/scan              start a rescan
 GET  /api/tracks/<id>/waveform  outline of a track for the waveform seek bar (see server/waveform.py)
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
-GET  /api/renderers         renderers found on the LAN, and the selected one
+GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
-POST /api/renderers/select  {"udn": ...}
+POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
+POST /api/settings/queue_mode  {"mode": "device"|"shared"}: a queue per device (like Roon) or one for all (like Spotify)
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
 POST /api/browser/sync      {"client", "tab", "name", "report": {...}}: what the page plays -> what it should play
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
+Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
+device), or ?client=&zone= (images). Without them: the last network device chosen.
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
 GET  /api/player/art        cover of that other source, fetched by the server
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
@@ -204,13 +207,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = waveform.get(f, track["duration"]) if f else None
             return self.send_json(data) if data else self._404()
         if p == "/api/renderers":
-            return self.send_json(renderers.status())
+            return self.send_json(self._renderers())
         if p == "/api/player":
-            return self.send_json(player.get().state())
+            return self.send_json(self._zone().state())
         if p == "/api/player/art":
             return self._device_art()
         if p == "/api/player/queue":
-            return self.send_json(player.get().queue_view())
+            return self.send_json(self._zone().queue_view())
         if p == "/api/setup":
             return self.send_json(setup.state())
         if p == "/api/history":
@@ -347,10 +350,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"folders": libraries.status(), "scan": scanner.state()})
         if p == "/api/renderers/search":
             renderers.request_search()
-            return self.send_json(renderers.status(), 202)
+            return self.send_json(self._renderers(), 202)
+        if p == "/api/settings/queue_mode":
+            try:
+                return self.send_json({"queue_mode": player.set_queue_mode(str(body.get("mode", "")), self._zone().zone_udn())})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
         try:
             if p == "/api/renderers/select":
-                return self.send_json(player.get().select(str(body.get("udn", ""))))
+                return self.send_json(player.choose(self._client(), self._zone(), str(body.get("udn", ""))))
             if p == "/api/browser/bye":
                 dev = renderers.get(browser.udn_of(str(body.get("client", ""))))
                 if isinstance(dev, browser.BrowserDevice):
@@ -360,31 +368,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(self._browser(p.endswith("/select"), body))
             if p == "/api/renderers/max_volume":
                 renderers.set_max_volume(str(body["udn"]), body["max_volume"])
-                return self.send_json(renderers.status())
+                return self.send_json(self._renderers())
             m = re.fullmatch(r"/api/history/(\d+)/play", p)
             if m:
-                return self.send_json(player.get().play_history(int(m.group(1)), bool(body.get("resume"))))
+                return self.send_json(self._zone().play_history(int(m.group(1)), bool(body.get("resume"))))
             if p.startswith("/api/player/"):
-                return self.send_json(self._player_command(p[len("/api/player/") :], body))
+                return self.send_json(self._player_command(self._zone(), p[len("/api/player/") :], body))
         except UpnpError as e:
-            return self.send_json({"error": str(e), **player.get().state()}, 409)
+            return self.send_json({"error": str(e), **self._zone().state()}, 409)
         except (TypeError, ValueError, KeyError) as e:
             return self.send_json({"error": f"bad request: {e}"}, 400)
         return self._404()
 
-    @staticmethod
-    def _browser(select: bool, body: dict) -> dict:
+    # ── the device a request is about (server/player.py zones) ──
+
+    def _query(self, key: str) -> str:
+        return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
+
+    def _client(self) -> str:
+        client = self.headers.get("X-Wax-Client") or self._query("client")
+        return client if browser.CLIENT_RE.fullmatch(client or "") else ""
+
+    def _zone(self) -> player.Player:
+        return player.zone_for(self._client(), (self.headers.get("X-Wax-Zone") or self._query("zone"))[:200])
+
+    def _renderers(self) -> dict:
+        client = self._client()
+        own = browser.udn_of(client) if client else ""
+        return renderers.status(self._zone().zone_udn(), own, player.queue_mode())
+
+    def _browser(self, select: bool, body: dict) -> dict:
         """Playing in this browser: the page's sync (what it plays, what it should play), or choosing it as the device."""
         report = body.get("report") if isinstance(body.get("report"), dict) else {}
-        dev = browser.register(str(body.get("client", "")), str(body.get("name", "")))
+        client = str(body.get("client", ""))
+        dev = browser.register(client, str(body.get("name", "")))
+        player.zone(dev.udn)  # its player follows it (and gets back its queue after a restart)
         desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
         if select:
-            return player.get().select(dev.udn)
+            return player.choose(client, self._zone(), dev.udn)
         return desired
 
     @staticmethod
-    def _player_command(cmd: str, body: dict) -> dict:
-        pl = player.get()
+    def _player_command(pl: player.Player, cmd: str, body: dict) -> dict:
         if cmd == "play":
             index = int(body.get("index", 0))
             if "album_id" in body:
@@ -418,7 +443,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _device_art(self):
         """Cover of what the device plays from another source: fetched by the server, so the browser only ever talks
         to wax-player (the URL comes from the device: a radio logo, a Spotify cover, or our own art)."""
-        url = player.now_art_url(player.get())
+        url = player.now_art_url(self._zone())
         if not url.startswith(("http://", "https://")):
             return self._404()
         cached = _art_cache.get(url)

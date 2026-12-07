@@ -50,8 +50,9 @@ def _reserve_entry_ids(used: list[int]) -> None:
 
 
 class Player:
-    def __init__(self, queue_file: Path | None = None, poll: bool = True):
+    def __init__(self, queue_file: Path | None = None, poll: bool = True, udn: str | None = None):
         self.lock = threading.RLock()
+        self.udn = udn  # the device of this zone (None: the saved one; "": no device chosen)
         self.queue_file = queue_file  # where the queue is kept across restarts (None: not kept, e.g. in tests)
         self._saved_version = -1
         self.device: Device | None = None
@@ -138,9 +139,10 @@ class Player:
             index, version = self.index, self.version
         paths = database.track_paths([e.track for e in entries])
         kept = [e for e in entries if e.track in paths]
-        data = {"index": index, "paths": [paths[e.track] for e in kept], "entries": [e.entry for e in kept]}
+        data = {"udn": self.udn or "", "index": index, "paths": [paths[e.track] for e in kept], "entries": [e.entry for e in kept]}
         tmp = self.queue_file.with_suffix(".tmp")
         try:
+            tmp.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(data))
             tmp.replace(self.queue_file)
             self._saved_version = version
@@ -150,54 +152,78 @@ class Player:
     # ── renderer selection ────────────────────────────────
 
     def select(self, udn: str) -> dict:
-        """Choose the device. The queue goes with it: what was playing goes on there from about the same point and
-        the previous device stops; a paused track waits on the new device (Play resumes where it was)."""
+        """Move this player to another device. The queue goes with it: what was playing goes on there from about the
+        same point and the previous device stops; a paused track waits on the new device (Play resumes where it was)."""
         dev = renderers.get(udn)
         if not dev:
             raise UpnpError("renderer not found, search again")
         with self.lock:
-            old = self.device
-            moving = old is not None and old.udn != udn
-            ours = moving and not self.external and 0 <= self.index < len(self.queue)
-            was_playing = ours and self.transport in ("PLAYING", "TRANSITIONING")
-            at = self.position
-            if moving:
-                if ours and self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
-                    try:
-                        old.call(AVT, "Stop", InstanceID=0)  # the music moves: the previous device goes quiet
-                    except UpnpError:
-                        pass  # unreachable: nothing to stop
-                self._close_listen("stopped")  # what was heard there stays in the history; Play resumes from it
-                self.listen_entry = None
-                self._started += 1  # a poll of the previous device still in flight is out of date
-                self.transport, self.position, self.duration = "NO_MEDIA_PRESENT", 0.0, 0.0
-                self.external, self.now, self.was_playing, self.user_stopped = False, None, False, True
+            moved = self._hand_over() if self.device is not None and self.device.udn != udn else None
             if self.device is not dev:
                 self.connected = False  # until the first poll of the new device answers
             self.device = dev
             self.error = ""
             self.next_queued = None
-            if was_playing:
-                try:
-                    self._play_at(self.index)
-                    if at >= 5:
-                        self._seek_once_playing(at)
-                except UpnpError as e:
-                    self.error = str(e)
-            elif ours:  # paused: the track waits on the new device, stopped, and Play resumes where it was
-                try:
-                    url, meta = self._item(self.index)
-                    dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
-                    self.transport = "STOPPED"
-                except UpnpError as e:
-                    self.error = str(e)
+            if moved:
+                self._take_over(moved)
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
         self._wake.set()
         return self.state()
 
+    def _playing_ours(self) -> bool:
+        return not self.external and 0 <= self.index < len(self.queue) and self.transport in ("PLAYING", "TRANSITIONING")
+
+    def _busy(self) -> bool:
+        """The device plays something: our queue, or another source."""
+        return self._playing_ours() or (self.external and (self.now or {}).get("state", "play") == "play")
+
+    def _hand_over(self) -> dict:
+        """(lock held) Give the queue away to another device: our track stops here (another source is left alone), what
+        was heard stays in the history, and this player is left empty. Returns what goes on elsewhere."""
+        ours = not self.external and 0 <= self.index < len(self.queue)
+        mode = ""
+        if ours and self.transport in ("PLAYING", "TRANSITIONING"):
+            mode = "play"
+        elif ours and self.transport == "PAUSED_PLAYBACK":
+            mode = "pause"
+        if mode and self.device:
+            try:
+                self.device.call(AVT, "Stop", InstanceID=0)  # the music moves: this device goes quiet
+            except UpnpError:
+                pass  # unreachable: nothing to stop
+        moved = {"queue": list(self.queue), "index": self.index, "cursor": self.history_cursor, "at": self.position, "mode": mode}
+        self._close_listen("stopped")  # Play resumes from it
+        self.listen_entry = None
+        self._started += 1  # a poll still in flight is out of date
+        self.queue, self.index, self.history_cursor = [], -1, None
+        self.version += 1
+        self.transport, self.position, self.duration = "NO_MEDIA_PRESENT", 0.0, 0.0
+        self.external, self.now, self.was_playing, self.user_stopped, self.next_queued = False, None, False, True, None
+        return moved
+
+    def _take_over(self, moved: dict):
+        """(lock held) Take a queue handed over by _hand_over: it plays on from about the same point, or waits paused."""
+        self._close_listen("stopped")
+        self.listen_entry = None
+        self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
+        self.version += 1
+        self.error, self.next_queued = "", None
+        try:
+            if moved["mode"] == "play":
+                self._play_at(self.index)
+                if moved["at"] >= 5:
+                    self._seek_once_playing(moved["at"])
+            elif moved["mode"] == "pause":  # the track waits on this device, stopped, and Play resumes where it was
+                url, meta = self._item(self.index)
+                self._dev().call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
+                self._started += 1
+                self.transport, self.user_stopped = "STOPPED", True
+        except UpnpError as e:
+            self.error = str(e)
+
     def restore(self):
-        """Reselect the saved renderer once discovery has found it."""
-        udn = renderers.load_settings().get("renderer_udn")
+        """Take this player's device (or the saved one) once discovery has found it."""
+        udn = self.udn if self.udn is not None else renderers.load_settings().get("renderer_udn")
         if udn and not self.device and renderers.get(udn):
             self.device = renderers.get(udn)
 
@@ -407,11 +433,12 @@ class Player:
     def set_incognito(self, on: bool) -> dict:
         """Incognito on: the current listen ends where it is (what was heard before stays), and nothing more is
         recorded. The track playing when it is turned off is not recorded either; the next one is."""
-        with self.lock:
-            self.incognito = bool(on)
-            renderers.save_settings(incognito=self.incognito)
-            if self.incognito:
-                self._close_listen("stopped")
+        renderers.save_settings(incognito=bool(on))
+        for pl in {self, *_zones.values()}:  # one setting for every device
+            with pl.lock:
+                pl.incognito = bool(on)
+                if pl.incognito:
+                    pl._close_listen("stopped")
         return self.state()
 
     def stop(self) -> dict:
@@ -673,6 +700,9 @@ class Player:
             self._history_seen = _history_exists()  # once true, stays true (rows are only removed by the size limit)
         return self._history_seen
 
+    def zone_udn(self) -> str:
+        return self.udn if self.udn is not None else (self.device.udn if self.device else "")
+
     def state(self) -> dict:
         with self.lock:
             track = None
@@ -702,6 +732,7 @@ class Player:
             else:
                 playing = self.transport in ("PLAYING", "TRANSITIONING") and not self.external
             return {
+                "zone": self.zone_udn(),  # the device this state is about (also before it is found again)
                 "renderer": dev.to_json() if dev else None,
                 "transport": self.transport,
                 "playing": playing,
@@ -745,11 +776,143 @@ def _actions(dev: Device) -> set[str]:
     return _action_cache[dev.udn]
 
 
-player: Player | None = None
+# ── zones: one player per device ──────────────────────────
+# Each device has its own player (queue, what plays, the listen being recorded). How pages use them is a setting:
+#   "device" (like Roon): each browser chooses its device and sees that device's queue; a browser playing for itself
+#            is seen only by itself. Choosing another device while music plays takes the music along, unless that
+#            device is already playing.
+#   "shared" (like Spotify): one current device for every browser; choosing another one moves the queue there.
+
+QUEUE_MODES = ("device", "shared")
+POLL_ZONES = True  # tests drive the polls themselves
+_zones: dict[str, Player] = {}
+_zones_lock = threading.RLock()
+player: Player | None = None  # tests: the player of requests that name no device (else the saved device's zone)
 
 
-def get() -> Player:
-    global player
-    if player is None:
-        player = Player(queue_file=config.DATA_DIR / "queue.json")
-    return player
+def queue_mode() -> str:
+    mode = renderers.load_settings().get("queue_mode")
+    return mode if mode in QUEUE_MODES else "device"
+
+
+def set_queue_mode(mode: str, current: str = "") -> str:
+    """`current`: the device of the page that changes it; going to "shared", it becomes the device of every page."""
+    if mode not in QUEUE_MODES:
+        raise ValueError(f"queue mode must be one of {', '.join(QUEUE_MODES)}")
+    dev = renderers.get(current) if current else None
+    if mode == "shared" and dev:
+        renderers.save_settings(queue_mode=mode, renderer_udn=dev.udn, renderer_location=dev.location)
+    else:
+        renderers.save_settings(queue_mode=mode)
+    return mode
+
+
+def _queue_file(udn: str) -> Path:
+    return config.DATA_DIR / "queues" / f"{hashlib.sha1(udn.encode(), usedforsecurity=False).hexdigest()[:16]}.json"
+
+
+def zone(udn: str) -> Player:
+    """The player of a device (created on first use, with the queue it had before a restart). "": no device chosen."""
+    with _zones_lock:
+        pl = _zones.get(udn)
+        if pl is None:
+            qfile = _queue_file(udn) if udn else None
+            pl = Player(queue_file=qfile, poll=bool(udn) and POLL_ZONES, udn=udn)
+            _zones[udn] = pl
+        return pl
+
+
+def _known(udn: str) -> bool:
+    return udn in _zones or renderers.get(udn) is not None or _queue_file(udn).exists()
+
+
+def default_udn(client: str = "") -> str:
+    """The device of a page that has not chosen one: the last network device chosen (in "shared" mode, the current one,
+    a browser included)."""
+    udn = str(renderers.load_settings().get("renderer_udn") or "")
+    if queue_mode() == "device" and udn.startswith("browser:") and udn != browser.udn_of(client):
+        return ""  # another browser: it plays for itself only
+    return udn
+
+
+def zone_for(client: str, wanted: str) -> Player:
+    """The player a request is about: the device its page chose (X-Wax-Zone), if it may use it."""
+    if player is not None and not wanted:
+        return player
+    if queue_mode() == "shared" or not wanted:
+        return zone(default_udn(client))
+    if wanted.startswith("browser:"):
+        ok = bool(client) and wanted == browser.udn_of(client)  # a browser plays only for itself
+    else:
+        ok = _known(wanted)
+    return zone(wanted if ok else default_udn(client))
+
+
+def choose(client: str, current: Player, udn: str) -> dict:
+    """A page chooses the device to play on (see the modes above); returns that device's state."""
+    dev = renderers.get(udn)
+    if not dev:
+        raise UpnpError("renderer not found, search again")
+    shared = queue_mode() == "shared"
+    if not shared and browser.is_browser(dev) and udn != browser.udn_of(client):
+        raise UpnpError("a browser plays only for itself")
+    if shared:
+        current = zone(default_udn(client))
+    target = zone(udn)
+    with target.lock:
+        if target.device is not dev:
+            target.device, target.connected = dev, False  # until the first poll of the device answers
+    transfer(current, target, everything=shared)
+    if shared or not browser.is_browser(dev):
+        renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
+    target._wake.set()
+    return target.state()
+
+
+def transfer(src: Player, dst: Player, everything: bool) -> bool:
+    """Move the queue from one device to another. `everything` ("shared" mode): the queue always goes, playing,
+    paused or not. Otherwise only music that plays goes along, and only to a device that is not playing already."""
+    if src is dst:
+        return False
+    if not everything:
+        if dst.device:
+            dst.poll_once()  # is it playing? (its player may not have polled it yet)
+        with dst.lock:
+            if dst._busy():
+                return False
+    with src.lock:
+        if not (src._playing_ours() if not everything else src.queue):
+            return False
+        moved = src._hand_over()
+    with dst.lock:
+        dst._take_over(moved)
+    src._wake.set()
+    dst._wake.set()
+    return True
+
+
+def _migrate_queue_file():
+    """Before zones, one queue for the server (data/queue.json): it becomes the queue of the saved device."""
+    old = config.DATA_DIR / "queue.json"
+    udn = str(renderers.load_settings().get("renderer_udn") or "")
+    if old.exists() and udn and not _queue_file(udn).exists():
+        _queue_file(udn).parent.mkdir(parents=True, exist_ok=True)
+        old.replace(_queue_file(udn))
+
+
+def start() -> Player:
+    """At startup: the players of devices that had a queue (browsers come back when their page syncs)."""
+    _migrate_queue_file()
+    for f in sorted((config.DATA_DIR / "queues").glob("*.json")):
+        try:
+            udn = str(json.loads(f.read_text()).get("udn") or "")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if udn and not udn.startswith("browser:"):
+            zone(udn)
+    return get()
+
+
+def get(client: str = "") -> Player:
+    """The player of requests that name no device."""
+    return player if player is not None else zone(default_udn(client))

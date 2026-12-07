@@ -70,7 +70,7 @@ def main(argv=None):
     metadata.start_background()
     scanner.start_background()
     renderers.start()
-    player.get()
+    player.start()
     try:
         httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
     except OSError as e:

@@ -70,10 +70,20 @@ function _rendererListHtml(s) {
 }
 
 async function selectThisBrowser() {
+  const was = playerState;
   if (await BrowserPlayer.select()) {
     AppModal.hide('renderer-modal');
     toast(playerState?.playing ? 'Now playing in this browser' : 'This browser selected', 'success');
+    _toastLeftBehind(was);
   }
+}
+
+/** The music did not come along (the device chosen was already playing): say where it still plays. */
+function _toastLeftBehind(was) {
+  if (!was?.playing || !was.renderer || was.zone === playerState?.zone || !playerState?.playing) return;
+  if (playerState.track && was.track && playerState.track.id === was.track.id) return;
+  const where = was.renderer.udn === BrowserPlayer.udn ? 'in this browser' : `on ${was.renderer.name}`;
+  setTimeout(() => toast(`${playerState.renderer.name} was already playing: your music goes on ${where}`), 1200);
 }
 
 async function _refreshRendererList() {
@@ -110,9 +120,11 @@ async function searchRenderers() {
 
 async function selectRenderer(udn) {
   try {
+    const was = playerState;
     _applyState(await apiPost('/api/renderers/select', { udn }));
     AppModal.hide('renderer-modal');
     toast(playerState.playing ? `Now playing on ${playerState.renderer.name}` : `${playerState.renderer.name} selected`, 'success');
+    _toastLeftBehind(was);
   } catch (e) {
     toast('Could not select this device', 'error');
   }
@@ -146,14 +158,15 @@ async function playerCommand(cmd, body = {}) {
     return;
   }
   try {
+    const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: waxHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     });
     const s = await r.json();
     if (s.error && !r.ok) toast(s.error, 'error');
-    _applyState(s);
+    _applyState(s, sent);
   } catch (e) {
     toast('The player did not respond', 'error');
   }
@@ -341,8 +354,19 @@ function initVolumeWheel() {
 
 // ── now-playing bar ──────────────────────────────────────
 
-function _applyState(s) {
+/** This page now plays on another device (chosen here, or the server answered about another one): its own queue. */
+function _zoneChanged(zone) {
+  WaxZone.set(zone);
+  _anchor = null;
+  _queueVersion = -1;
+  if (queueIsOpen() && (typeof drawerTab === 'undefined' || drawerTab !== 'history')) setTimeout(() => _loadQueue(true), 0);
+}
+
+/** `sent`: the device the request was about. An answer about a device this page has left since is dropped. */
+function _applyState(s, sent) {
   if (!s || s.renderer === undefined) return;
+  if (sent !== undefined && sent !== WaxZone.get()) return;
+  if (s.zone !== undefined && s.zone !== WaxZone.get()) _zoneChanged(s.zone);
   const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
   if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
   playerState = s;
@@ -359,7 +383,7 @@ function _applyState(s) {
 
   const art = document.getElementById('np-art');
   const now = !t && s.external ? s.now : null;  // the device's own playback (radio, Spotify...), when it tells
-  const src = t && t.art_hash ? `/art/${t.art_hash}-300.jpg` : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}` : '';
+  const src = t && t.art_hash ? `/art/${t.art_hash}-300.jpg` : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}&zone=${encodeURIComponent(s.zone || '')}` : '';
   if (art.dataset.src !== src) {
     art.dataset.src = src;
     art.innerHTML = src ? `<img src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
@@ -414,7 +438,8 @@ function _markCurrentTrack() {
 
 async function pollPlayer() {
   try {
-    _applyState(await apiGet('/api/player'));
+    const sent = WaxZone.get();
+    _applyState(await apiGet('/api/player'), sent);
   } catch (e) { /* offline: keep the last state */ }
   // a background tab only needs to notice a track change now and then
   _schedulePoll(document.hidden ? 15000 : playerState?.playing ? 1000 : 4000);
@@ -432,9 +457,10 @@ function _schedulePoll(ms) {
 let _queueVersion = -1;
 
 async function _queueCommand(op, body = {}) {
+  const sent = WaxZone.get();
   const r = await fetch(`/api/player/queue/${op}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: waxHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
   const s = await r.json();
@@ -442,7 +468,7 @@ async function _queueCommand(op, body = {}) {
     toast(s.error || 'The queue could not be changed', 'error');
     return null;
   }
-  _applyState(s);
+  _applyState(s, sent);
   return s;
 }
 

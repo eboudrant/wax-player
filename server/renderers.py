@@ -118,17 +118,24 @@ def all_devices() -> list[Device]:
         return sorted(_devices.values(), key=lambda d: d.name.lower())
 
 
-def status() -> dict:
-    selected = load_settings().get("renderer_udn", "")
+def status(selected: str | None = None, own: str = "", queue_mode: str = "device") -> dict:
+    """Devices for a page. `selected`: the device that page plays on; `own`: that browser's own device. A browser is
+    listed only on its own page ("This browser"), and in "shared" mode also on the others while it is the current device."""
+    if selected is None:
+        selected = load_settings().get("renderer_udn", "")
+
+    def listed(d: Device) -> bool:
+        return not d.udn.startswith("browser:") or d.udn == own or (queue_mode == "shared" and d.udn == selected)
+
     with _lock:
         return {
-            # a browser is listed by its own page ("This browser"); others see it only while it is the selected device
             "renderers": [
                 {**d.to_json(), "selected": d.udn == selected, "last_seen": _seen_at.get(d.udn, 0), "max_volume": max_volume(d.udn)}
                 for d in all_devices()
-                if not d.udn.startswith("browser:") or d.udn == selected
+                if listed(d)
             ],
             "selected": selected,
+            "queue_mode": queue_mode,
             "searching": _state["searching"],
             "last_search": _state["last_search"],
             "filter": config.RENDERER_FILTER,

@@ -62,7 +62,8 @@ A good gapless test album: `/Volumes/music/Cd collection/Ken Ishii - Mix-Up, Vol
 ## Immediate next step
 Phase 2 player engine works (renderer picker, play from the web UI, gapless); see PLAN for what is left.
 Phase 1 leftovers: search (FTS5), artist view, Home view. Code map: `server/renderers.py` (discovery),
-`server/player.py` (queue, gapless, polling, play counting), `server/upnp/` (SSDP, SOAP, DIDL),
+`server/player.py` (queue, gapless, polling, play counting; one player per device ("zones"), chosen per page with the
+X-Wax-Client / X-Wax-Zone headers, queue mode "device" like Roon or "shared" like Spotify), `server/upnp/` (SSDP, SOAP, DIDL),
 `server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),
 `server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; resume points, Back into
 history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids),
