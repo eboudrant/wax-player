@@ -191,3 +191,14 @@ test('playing in this browser is explained, not faked (the demo has no music fil
   assert.match(r.body.error, /no music files/);
   assert.deepEqual(post('/api/browser/sync', {}).body, { active: false });
 });
+
+test('the queue and what plays move with the device', () => {
+  const { get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 1 });
+  const other = get('/api/renderers').renderers.find(r => !r.selected);
+  const s = post('/api/renderers/select', { udn: other.udn }).body;
+  assert.equal(s.renderer.udn, other.udn);
+  assert.equal(s.index, 1);
+  assert.ok(s.queue_length > 1);
+  assert.equal(s.playing, true);
+});
