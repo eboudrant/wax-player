@@ -26,6 +26,13 @@ const NowPlaying = (() => {
   let loadingId = null;
   let needles = [{ x: 0, v: 0, lamp: 0 }, { x: 0, v: 0, lamp: 0 }];
   let light = 0;               // the meters' lamps: on while playing, dim when paused
+  // Range switch, as on an amp's meters: at quiet volumes the needles would barely leave the start, so the meters
+  // become 10, 20, 30 or 40 dB more sensitive (shown on the face) to put the track's loud passages near 0 again.
+  let range = 0;               // dB added to the reading
+  let rangeWanted = 0;
+  let rangeSince = 0;          // when rangeWanted was first asked for: a change waits RANGE_WAIT ms (no flicker)
+  let rangeTrack = null;       // a new track takes its range at once
+  const RANGE_WAIT = 2500;
   let lastFrame = 0;
   let raf = 0;
   let wakeLock = null;
@@ -51,7 +58,12 @@ const NowPlaying = (() => {
     const bin = atob(data.levels);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    levels = { trackId, rate: data.rate || 20, bytes };
+    // how loud the track's loud passages are (90th percentile of its RMS levels, both channels): the range follows it
+    const rms = [];
+    for (let i = 0; i < bytes.length; i += 4) { if (bytes[i]) rms.push(bytes[i]); if (bytes[i + 1]) rms.push(bytes[i + 1]); }
+    rms.sort((x, y) => x - y);
+    const loud = rms.length ? rms[Math.floor(rms.length * 0.9)] / 4 - 60 : null;
+    levels = { trackId, rate: data.rate || 20, bytes, loud };
   }
 
   /** dBFS of channel `ch` at `pos` seconds (RMS, between two measures), and whether a peak is near full scale. */
@@ -148,6 +160,11 @@ const NowPlaying = (() => {
     ctx.font = `600 ${Math.max(8, h * 0.07)}px Manrope, system-ui, sans-serif`;  // the unit, small
     ctx.fillStyle = ink;
     ctx.fillText('dB', px, h * 0.62);
+    if (range) {  // the range switch: what to take off the reading
+      ctx.font = `600 ${Math.max(7, h * 0.055)}px Manrope, system-ui, sans-serif`;
+      ctx.fillText(`range \u2212${range}`, px, h * 0.71);
+    }
+    c.dataset.range = String(range);  // the screenshot tests read it
 
     // the peak lamp
     const n = needles[ch];
@@ -194,7 +211,7 @@ const NowPlaying = (() => {
     const s = playerState;
     const playing = !!(s?.playing && s.track && !s.external);
     const pos = _soundPosition(s);
-    const gain = _volumeGain(s);
+    const gain = _volumeGain(s) + _range(s, playing);
     light += ((s?.track && s.connected !== false ? (playing ? 1 : 0.45) : 0) - light) * Math.min(1, dt * 4);
     let moving = Math.abs(light - (playing ? 1 : 0.45)) > 0.01;
     for (const ch of [0, 1]) {
@@ -241,6 +258,24 @@ const NowPlaying = (() => {
 
   function _barPosition() {
     return typeof _expected === 'function' ? _expected() : playerState?.position || 0;
+  }
+
+  /** The meters' range (dB added to the reading): the 10 dB step that puts the track's loud passages between -13 and
+   *  -3 dB on the scale, changed only after RANGE_WAIT (a volume being turned, a new track settling). */
+  function _range(s, playing) {
+    const loud = levels?.loud;
+    if (!playing || typeof loud !== 'number') return range;
+    const reading = loud - REF_DB + _volumeGain(s);  // where the loud passages are at range 0
+    const want = Math.min(40, Math.max(0, 10 * Math.floor((-3 - reading) / 10)));
+    const now = Date.now();
+    if (levels.trackId !== rangeTrack) {
+      rangeTrack = levels.trackId;
+      range = rangeWanted = want;
+      return range;
+    }
+    if (want !== rangeWanted) { rangeWanted = want; rangeSince = now; }
+    if (want !== range && (now - rangeSince >= RANGE_WAIT || reading + range > 3)) range = want;  // pinned: at once
+    return range;
   }
 
   /** dB to add to the recording's level: how far the device's volume is below its max volume (0 there; above it,

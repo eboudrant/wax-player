@@ -478,6 +478,16 @@ test.describe('Now Playing screen', () => {
     }
   });
 
+  test('quiet listening: the meters switch to a more sensitive range, shown on the face', async ({ page }) => {
+    await mockApi(page, { player: { volume: 12, volume_db: -40 } });  // 34 dB below full scale (-6 dB)
+    await page.goto('/#now');
+    await expect(page.locator('#np-full')).toBeVisible();
+    if (!isDesktop(page)) await page.locator('#npf-stage-btn').click();  // a phone shows the meters in big mode
+    const meter = page.locator('#np-full .npf-meter:visible').first();
+    await expect.poll(() => meter.getAttribute('data-range')).toBe('30');
+    await expect(meter).toHaveScreenshot('meter-range.png');
+  });
+
   test('every control fits the screen', async ({ page }) => {
     await openScreen(page);
     const box = await page.locator('#np-full').boundingBox();
