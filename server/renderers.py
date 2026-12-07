@@ -122,8 +122,11 @@ def status() -> dict:
     selected = load_settings().get("renderer_udn", "")
     with _lock:
         return {
+            # a browser is listed by its own page ("This browser"); others see it only while it is the selected device
             "renderers": [
-                {**d.to_json(), "selected": d.udn == selected, "last_seen": _seen_at.get(d.udn, 0), "max_volume": max_volume(d.udn)} for d in all_devices()
+                {**d.to_json(), "selected": d.udn == selected, "last_seen": _seen_at.get(d.udn, 0), "max_volume": max_volume(d.udn)}
+                for d in all_devices()
+                if not d.udn.startswith("browser:") or d.udn == selected
             ],
             "selected": selected,
             "searching": _state["searching"],

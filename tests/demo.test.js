@@ -183,3 +183,11 @@ test('incognito: nothing played is recorded, the track playing when it is turned
   assert.deepEqual([items[1].position, items[1].outcome], [30, 'stopped']);
   assert.equal(get('/api/albums/2').tracks[1].plays, 0);
 });
+
+test('playing in this browser is explained, not faked (the demo has no music files)', () => {
+  const { post } = setup();
+  const r = post('/api/browser/select', { client: 'demo-browser-1', tab: 't', name: 'Chrome on Mac' });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /no music files/);
+  assert.deepEqual(post('/api/browser/sync', {}).body, { active: false });
+});

@@ -34,6 +34,9 @@ albums across every genre and two pretend devices (nothing plays out loud).
   History is every listen, newest first, with how it ended (played, skipped, stopped at 2:13). Back and Forward on the
   player walk that timeline, into yesterday's listens if you like; Play resumes a track where it stopped.
 - **Player**: waveform seek bar, volume with an optional limit per device.
+- **Play in the browser**: "This browser" in the device list plays on the computer or phone you are using, with
+  the same queue, history and statistics. Files are sent as they are, never converted: AIFF, which only Safari plays,
+  is read by the page itself in the other browsers. Through a tunnel, this also plays away from home.
 - **Album pages**: release date, label, album story and genres from MusicBrainz and Wikipedia, box sets and
   multi-disc releases grouped as one album, missing covers found online (or chosen by hand).
 - **Your own data**: likes, tags, play counts and time listened per track and album, a detailed listening history
@@ -145,7 +148,7 @@ Cloudflare Access) before exposing it on the internet.
 
 ## Playing music
 
-Pick a device with the speaker button in the header. wax-player finds players with SSDP searches and announcements,
+Pick a device with the speaker button in the header, or **This browser** to play on the device you are using. wax-player finds players with SSDP searches and announcements,
 and probes the local network for Cambridge StreamMagic devices, which do not always answer searches. Then press
 **Play** on an album, or click a track to play from there.
 

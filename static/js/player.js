@@ -12,28 +12,52 @@ let _seeking = false;
 
 function _rendererLabel() {
   const r = playerState?.renderer;
+  const here = r && r.udn === BrowserPlayer.udn;
   const el = document.getElementById('renderer-name');
-  if (el) el.textContent = r ? r.name : 'Choose a device';
+  if (el) el.textContent = here ? 'This browser' : r ? r.name : 'Choose a device';
   const btn = document.getElementById('renderer-btn');
   if (!btn) return;
+  const icon = btn.querySelector('i');
+  if (icon) icon.className = `bi ${here ? (BrowserPlayer.mobile ? 'bi-phone' : 'bi-laptop') : 'bi-speaker-fill'}`;
   const connected = !!r && !!playerState.connected;
   btn.classList.toggle('connected', connected);
   btn.classList.toggle('offline', !!r && !connected);
   btn.title = !r ? 'Choose the device to play on'
+    : here ? 'Playing in this browser. Choose the device to play on'
     : connected ? `Connected to ${r.name}. Choose the device to play on`
     : playerState.standby ? `${r.name} is in standby. Choose the device to play on`
     : `${r.name} is not answering. Choose the device to play on`;
 }
 
+function _rendererRowHtml(selected, onclick, icon, title, sub) {
+  return `
+    <button class="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
+            onclick="${onclick}">
+      <i class="bi ${icon} ${selected ? 'text-primary' : 'text-outline'} text-xl"></i>
+      <span class="flex-1 min-w-0">
+        <span class="block text-sm text-on-surface truncate">${esc(title)}</span>
+        <span class="block text-xs text-outline truncate">${esc(sub)}</span>
+      </span>
+      ${selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
+    </button>`;
+}
+
 function _rendererListHtml(s) {
-  if (!s.renderers.length) {
-    return `<div class="text-center py-8 text-outline">
+  // this browser first: always there, it needs no network device (server/browser.py)
+  const mine = BrowserPlayer.udn;
+  const here = _rendererRowHtml(s.selected === mine, 'selectThisBrowser()', BrowserPlayer.mobile ? 'bi-phone' : 'bi-laptop',
+    'This browser', `${BrowserPlayer.name} · plays on this ${BrowserPlayer.mobile ? 'phone or tablet' : 'computer'}`);
+  const devices = s.renderers.filter(r => r.udn !== mine);
+  if (!devices.length) {
+    return `${here}<div class="text-center py-6 text-outline">
       <i class="bi bi-speaker text-4xl text-outline-v block mb-3"></i>
-      <p>${s.searching ? 'Looking for Cambridge devices on your network…' : 'No device found.'}</p>
+      <p>${s.searching ? 'Looking for devices on your network…' : 'No network device found.'}</p>
       ${s.filter ? `<p class="text-xs mt-2">Showing devices matching “${esc(s.filter)}”.</p>` : ''}
     </div>`;
   }
-  return s.renderers.map(r => `
+  return here + devices.map(r => r.browser
+    ? _rendererRowHtml(r.selected, `selectRenderer('${esc(r.udn)}')`, 'bi-window', r.name, 'A web browser on another screen')
+    : `
     <button class="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${r.selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
             onclick="selectRenderer('${esc(r.udn)}')">
       <i class="bi ${r.selected ? 'bi-speaker-fill text-primary' : 'bi-speaker text-outline'} text-xl"></i>
@@ -43,6 +67,13 @@ function _rendererListHtml(s) {
       </span>
       ${r.selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
     </button>`).join('');
+}
+
+async function selectThisBrowser() {
+  if (await BrowserPlayer.select()) {
+    AppModal.hide('renderer-modal');
+    toast('Playing in this browser', 'success');
+  }
 }
 
 async function _refreshRendererList() {
@@ -254,7 +285,10 @@ function initVolumeWheel() {
 
 function _applyState(s) {
   if (!s || s.renderer === undefined) return;
+  const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
+  if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
   playerState = s;
+  BrowserPlayer.onState(s);
   _rendererLabel();
   _applyIncognito(!!s.incognito);
   const bar = document.getElementById('now-playing');

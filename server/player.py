@@ -20,7 +20,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from server import config, database, history, libraries, renderers, streammagic, userdata, waveform
+from server import browser, config, database, history, libraries, renderers, streammagic, userdata, waveform
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -180,6 +180,8 @@ class Player:
     # ── URLs and metadata ─────────────────────────────────
 
     def _base_url(self) -> str:
+        if browser.is_browser(self.device):
+            return ""  # the page fetches from the server it was loaded from: relative URLs
         host = config.PUBLIC_HOST or ssdp.local_ip_towards(self._dev().host)
         return f"http://{host}:{config.HTTP_PORT}"
 
@@ -602,6 +604,8 @@ class Player:
             self.listen_id, self._paused_since = None, None
 
     def _is_our_host(self, uri: str) -> bool:
+        if uri.startswith("/media/"):
+            return True  # a browser on this server (relative URL)
         try:
             return urllib.parse.urlparse(uri).port == config.HTTP_PORT
         except ValueError:
