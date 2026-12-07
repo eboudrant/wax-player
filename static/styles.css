@@ -329,7 +329,6 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
   height: 100%;
   width: 0;
   background: linear-gradient(90deg, #fddcb1, #e0c097);
-  transition: width 0.9s linear;
 }
 .np-thumb {
   position: absolute;
@@ -341,7 +340,7 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
   background: #fddcb1;
   box-shadow: 0 0 0 3px rgba(253, 220, 177, 0.18), 0 1px 4px rgba(0, 0, 0, 0.5);
   transform: translate(-50%, -50%);
-  transition: left 0.9s linear, width 0.15s, height 0.15s;
+  transition: width 0.15s, height 0.15s;  /* the position moves every frame (player.js): no easing on it */
   pointer-events: none;
 }
 .np-seek:hover .np-thumb, .np-seek:focus-visible .np-thumb, .np-seek.dragging .np-thumb { width: 16px; height: 16px; }
