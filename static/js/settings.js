@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  SETTINGS: music folders to scan (several allowed), rescan, volume limit per device
+//  SETTINGS: music folders to scan (several allowed), rescan, queue per device or shared, volume limit per device
 // ─────────────────────────────────────────────────────────────────
 
 let _browsePath = '';
@@ -78,6 +78,7 @@ async function renderDeviceSettings() {
     box.innerHTML = '<p class="text-danger">Could not load the devices.</p>';
     return;
   }
+  _showQueueMode(r.queue_mode);
   if (!r.renderers.length) {
     box.innerHTML = '<p class="text-sm text-outline">No device found yet.</p>';
     return;
@@ -96,6 +97,32 @@ async function renderDeviceSettings() {
         <span class="w-14 text-on-surface tabular-nums" data-max-label>${d.max_volume >= 100 ? 'No limit' : d.max_volume}</span>
       </label>
     </div>`).join('');
+}
+
+// ── queue: one per device (like Roon) or one for every device (like Spotify), server/player.py zones ──
+
+const _QUEUE_MODE_HELP = {
+  device: 'Like Roon: each device has its own queue, and each browser chooses the device it plays on. A browser playing for itself is seen only there. Choosing another device while music plays takes the music along, unless that device is already playing.',
+  shared: 'Like Spotify: one queue and one current device for every browser. Choosing another device moves the queue there, playing or paused.',
+};
+
+function _showQueueMode(mode) {
+  const select = document.getElementById('queue-mode');
+  if (!select || !mode) return;
+  select.value = mode;
+  document.getElementById('queue-mode-help').textContent = _QUEUE_MODE_HELP[mode] || '';
+}
+
+async function setQueueMode(select) {
+  try {
+    const r = await apiPost('/api/settings/queue_mode', { mode: select.value });
+    _showQueueMode(r.queue_mode);
+    toast(r.queue_mode === 'shared' ? 'One queue for every device' : 'A queue per device', 'success');
+    if (typeof _schedulePoll === 'function') _schedulePoll(0);
+  } catch (e) {
+    toast('Could not change the queue setting', 'error');
+    renderDeviceSettings();
+  }
 }
 
 function _showMaxVolume(input) {

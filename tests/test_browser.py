@@ -138,8 +138,12 @@ class BrowserTest(unittest.TestCase):
 
     def test_other_browsers_are_not_listed(self):
         browser.register("other-browser-1", "Safari on iPhone")
-        udns = [r["udn"] for r in renderers.status()["renderers"]]
-        self.assertEqual(udns, [browser.udn_of(CLIENT)], "the selected browser only")
+        mine = browser.udn_of(CLIENT)
+        udns = [r["udn"] for r in renderers.status(mine, mine)["renderers"]]
+        self.assertEqual(udns, [mine], "its own browser only")
+        self.assertEqual(renderers.status(mine, browser.udn_of("other-browser-1"))["renderers"][0]["udn"], browser.udn_of("other-browser-1"))
+        self.assertEqual(len(renderers.status(mine, "")["renderers"]), 0, "a browser is not listed on other pages")
+        self.assertEqual(len(renderers.status(mine, "", "shared")["renderers"]), 1, "shared queue: the current device, a browser too")
         renderers._devices.pop(browser.udn_of("other-browser-1"), None)
         with self.assertRaises(ValueError):
             browser.register("bad id!", "x")

@@ -432,6 +432,8 @@ test.describe('Pages', () => {
     await expect(page.locator('#settings-devices')).toContainText('Living Room');
     await expect(page.locator('#settings-devices [data-max-label]').first()).toHaveText('50');
     await expect(page.locator('#settings-devices [data-max-label]').nth(1)).toHaveText('No limit');
+    await expect(page.locator('#queue-mode')).toHaveValue('device');
+    await expect(page.locator('#queue-mode-help')).toContainText('Like Roon');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings.png');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section

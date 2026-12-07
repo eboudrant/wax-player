@@ -94,13 +94,14 @@ const RENDERERS = {
     { udn: 'uuid:fake-1', name: 'Living Room', manufacturer: 'Cambridge Audio', model: 'Evo 150', host: '10.0.0.20', selected: true, last_seen: NOW, max_volume: 50 },
     { udn: 'uuid:fake-2', name: 'Studio', manufacturer: 'Cambridge Audio', model: 'CXN', host: '10.0.0.21', selected: false, last_seen: NOW, max_volume: 100 },
   ],
-  selected: 'uuid:fake-1', searching: false, last_search: NOW, filter: 'cambridge', listener_error: '',
+  selected: 'uuid:fake-1', queue_mode: 'device', searching: false, last_search: NOW, filter: 'cambridge', listener_error: '',
 };
 
 function player(opts = {}) {
   const a = ALBUMS[0];
   const t = tracksFor(a)[1];
   return {
+    zone: RENDERERS.renderers[0].udn,
     renderer: RENDERERS.renderers[0],
     transport: 'PLAYING', playing: true, external: false, incognito: false,
     track: { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: false },

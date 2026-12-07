@@ -148,10 +148,11 @@ async function loadHistory(force = false) {
 
 async function playFromHistory(id, resume) {
   try {
-    const r = await fetch(`/api/history/${id}/play`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resume }) });
+    const sent = WaxZone.get();
+    const r = await fetch(`/api/history/${id}/play`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ resume }) });
     const s = await r.json();
     if (!r.ok) throw new Error(s.error || 'Could not play this track');
-    _applyState(s);
+    _applyState(s, sent);
     toast(resume ? 'Resuming' : 'Playing now, then the queue goes on', 'success');
     setTimeout(() => loadHistory(true), 1500);
   } catch (e) {

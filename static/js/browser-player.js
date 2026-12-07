@@ -9,14 +9,13 @@
 
 const BrowserPlayer = (() => {
   const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
-  const ON_KEY = 'wp.browserOn';  // this browser was the device: sync after a reload or a server restart
   const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
   const stored = (store, key) => {
     let v = store.getItem(key);
     if (!v || !ID_RE.test(v)) { v = randomId(); store.setItem(key, v); }
     return v;
   };
-  const client = stored(localStorage, 'wp.browserId');  // one device per browser
+  const client = WAX_CLIENT;  // one device per browser (api.js)
   const tab = stored(sessionStorage, 'wp.browserTab');  // kept across reloads of this tab
   const udn = `browser:${client}`;
 
@@ -199,8 +198,7 @@ const BrowserPlayer = (() => {
     error = unsupported ? `${ext.toUpperCase()} does not play in this browser` : 'This track could not be played';
     toast(unsupported && /^aiff?$/i.test(ext) ? `${error} (Safari plays it): skipped` : `${error}: skipped`, 'error');
     syncSoon(0);
-    if (playerState?.has_next) playerCommand('next');
-    else playerCommand('stop');
+    ownCommand(WaxZone.get() !== udn || playerState?.has_next ? 'next' : 'stop');
   }
 
   let cur = makeEl(false);
@@ -216,10 +214,10 @@ const BrowserPlayer = (() => {
 
   // ── sync loop ──
 
+  // this page plays on this browser, or the music here goes on while the page looks at another device (it was already
+  // playing when this one was chosen). Also right after a server restart: the device comes back with this sync.
   function wanted() {
-    const r = playerState?.renderer;
-    if (r) return r.udn === udn;
-    return !!localStorage.getItem(ON_KEY);  // the server just restarted: its device comes back with this page's sync
+    return WaxZone.get() === udn || (active && want === 'PLAYING');
   }
 
   async function sync() {
@@ -255,11 +253,8 @@ const BrowserPlayer = (() => {
 
   let metaKey = '';
   function onState(s) {
-    if (s.renderer && s.renderer.udn !== udn) {
-      localStorage.removeItem(ON_KEY);
-      if (active) silence();
-    }
-    if (s.renderer?.udn === udn && Date.now() - lastSync > 300) syncSoon();
+    if (s.zone !== udn) return;  // the state of another device: the lock screen keeps showing what plays here
+    if (Date.now() - lastSync > 300) syncSoon();
     if (!active || !('mediaSession' in navigator)) return;
     const t = s.track;
     const key = t ? `${t.id}:${t.art_hash}` : '';
@@ -275,11 +270,19 @@ const BrowserPlayer = (() => {
 
   if ('mediaSession' in navigator) {
     const on = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch (e) { /* not supported */ } };
-    on('play', () => playerCommand('resume'));
-    on('pause', () => playerCommand('pause'));
-    on('previoustrack', () => playerCommand('previous'));
-    on('nexttrack', () => playerCommand('next'));
-    on('seekto', d => _seekCommand(d.seekTime));
+    on('play', () => ownCommand('resume'));
+    on('pause', () => ownCommand('pause'));
+    on('previoustrack', () => ownCommand('previous'));
+    on('nexttrack', () => ownCommand('next'));
+    on('seekto', d => (WaxZone.get() === udn ? _seekCommand(d.seekTime) : ownCommand('seek', { position: d.seekTime })));
+  }
+
+  /** A command for this browser's own device, also while the page shows another one (lock screen, media keys). */
+  function ownCommand(cmd, body = {}) {
+    if (WaxZone.get() === udn) return playerCommand(cmd, body);
+    return fetch(`/api/player/${cmd}`, {
+      method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json', 'X-Wax-Zone': udn }), body: JSON.stringify(body),
+    }).then(() => syncSoon(100)).catch(() => {});
   }
 
   async function select() {
@@ -287,11 +290,10 @@ const BrowserPlayer = (() => {
     if (!nativeAiff) PcmPlayer.context().resume().catch(() => {});  // created in this click, so it may start later
     try {
       const r = await fetch('/api/browser/select', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client, tab, name }),
+        method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ client, tab, name }),
       });
       const s = await r.json();
       if (!r.ok) throw new Error(s.error || 'Could not play in this browser');
-      localStorage.setItem(ON_KEY, '1');
       _applyState(s);
       syncSoon(0);
       return true;

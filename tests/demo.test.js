@@ -203,3 +203,24 @@ test('the queue and what plays move with the device', () => {
   assert.ok(s.queue_length > 1);
   assert.equal(s.playing, true);
 });
+
+test('a queue per device: a paused queue stays, music that plays goes along; shared mode moves it always', () => {
+  const { get, post } = setup();
+  assert.equal(get('/api/renderers').queue_mode, 'device');
+  post('/api/player/play', { album_id: 2, index: 0 });
+  post('/api/player/pause');
+  const queued = get('/api/player').queue_length;
+  let s = post('/api/renderers/select', { udn: 'uuid:fake-2' }).body;
+  assert.equal(s.zone, 'uuid:fake-2');
+  assert.equal(s.queue_length, 0, 'the Studio has its own queue');
+  s = post('/api/renderers/select', { udn: 'uuid:fake-1' }).body;
+  assert.equal(s.queue_length, queued, 'the paused queue waited on the Living Room');
+  post('/api/player/resume');
+  s = post('/api/renderers/select', { udn: 'uuid:fake-2' }).body;
+  assert.equal(s.queue_length, queued, 'playing: it came along');
+  assert.equal(post('/api/settings/queue_mode', { mode: 'nope' }).status, 400);
+  assert.equal(post('/api/settings/queue_mode', { mode: 'shared' }).body.queue_mode, 'shared');
+  post('/api/player/pause');
+  s = post('/api/renderers/select', { udn: 'uuid:fake-1' }).body;
+  assert.equal(s.queue_length, queued, 'shared: paused, it moves too');
+});

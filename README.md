@@ -34,8 +34,11 @@ albums across every genre and two pretend devices (nothing plays out loud).
   History is every listen, newest first, with how it ended (played, skipped, stopped at 2:13). Back and Forward on the
   player walk that timeline, into yesterday's listens if you like; Play resumes a track where it stopped.
 - **Player**: waveform seek bar, volume with an optional limit per device.
+- **A queue per device, or one for all**: by default each device has its own queue (like Roon) and each browser
+  chooses the device it plays on, so the living room and your laptop play different music at the same time. Settings
+  switches to one queue that follows you from device to device (like Spotify).
 - **Play in the browser**: "This browser" in the device list plays on the computer or phone you are using, with
-  the same queue, history and statistics. Files are sent as they are, never converted: AIFF, which only Safari plays,
+  the same history and statistics. A browser playing for itself is seen only there. Files are sent as they are, never converted: AIFF, which only Safari plays,
   is read by the page itself in the other browsers. Through a tunnel, this also plays away from home.
 - **Album pages**: release date, label, album story and genres from MusicBrainz and Wikipedia, box sets and
   multi-disc releases grouped as one album, missing covers found online (or chosen by hand).
@@ -149,7 +152,10 @@ Cloudflare Access) before exposing it on the internet.
 ## Playing music
 
 Pick a device with the speaker button in the header, or **This browser** to play on the device you are using.
-Switching devices takes the queue along: what plays goes on on the new device from about the same point. wax-player finds players with SSDP searches and announcements,
+Each browser remembers its own choice, and each device has its own queue. Music that plays comes along when you
+choose another device (it goes on there from about the same point), unless that device is already playing: then
+both go on. With **Settings > Devices > Queue > One queue for every device**, there is one queue and one current
+device for everyone instead, and switching always moves the queue. wax-player finds players with SSDP searches and announcements,
 and probes the local network for Cambridge StreamMagic devices, which do not always answer searches. Then press
 **Play** on an album, or click a track to play from there.
 
@@ -187,8 +193,8 @@ graph LR
 data/                  # DATA_DIR, git-ignored
 ├── library.db         # cache of the music files: safe to delete, a scan rebuilds it
 ├── user.db            # your likes, tags, plays, chosen covers, album info: back this one up
-├── settings.json      # music folders, selected device, volume limits, setup choices
-├── queue.json         # the play queue, kept across restarts
+├── settings.json      # music folders, last device chosen, queue setting, volume limits, setup choices
+├── queues/            # the play queue of each device, kept across restarts
 ├── art/               # cover art in two sizes
 └── waveform/          # waveform cache
 ```

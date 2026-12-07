@@ -41,6 +41,8 @@
       nextListen: 1,  // ids of the visit's listens, after the dataset's
       prunedBefore: 0,  // listens up to this id were removed by the size limit
       selected: D.RENDERERS.selected,
+      queueMode: 'device',  // a queue per device (like Roon), or 'shared': one for all (like Spotify), server/player.py
+      zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
@@ -131,8 +133,28 @@
     function renderers() {
       return {
         renderers: D.RENDERERS.renderers.map(r => ({ ...r, selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100 })),
-        selected: s.selected, searching: false, last_search: now(), filter: '', listener_error: '',
+        selected: s.selected, queue_mode: s.queueMode, searching: false, last_search: now(), filter: '', listener_error: '',
       };
+    }
+
+    /** Choose another device. Music that plays goes along (in 'shared' mode the queue always does); otherwise each
+     * device keeps its own queue. The demo is one page: only the device it shows can be playing. */
+    function choose(udn) {
+      tick();
+      if (udn === s.selected) return;
+      const zones = s.zones || {};
+      if (!(s.queueMode === 'shared' || (s.playing && current()))) {
+        if (s.listen) closeListen('stopped');
+        zones[s.selected] = { queue: s.queue, index: s.index, posBase: s.playing ? position() : s.posBase, cursor: s.cursor };
+        const z = zones[udn] || { queue: [], index: -1, posBase: 0, cursor: null };
+        delete zones[udn];
+        Object.assign(s, { queue: z.queue, index: z.index, posBase: z.posBase, posAt: now(), cursor: z.cursor, playing: false, stopped: false });
+      } else {
+        delete zones[udn];  // its own queue is replaced by the one that comes along
+      }
+      s.zones = zones;
+      s.selected = udn;
+      s.version += 1;
     }
 
     function playerState() {
@@ -141,6 +163,7 @@
       const t = s.stopped ? null : current();
       const a = t && albumById.get(t.album_id);
       return {
+        zone: s.selected,
         renderer: dev,
         transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
         playing: !!t && s.playing,
@@ -663,10 +686,16 @@
       if (path === '/api/browser/bye') return ok({ ok: true });
       if (path === '/api/renderers/select') {
         if (!D.RENDERERS.renderers.some(r => r.udn === body.udn)) return err(400, 'unknown device');
-        s.selected = body.udn;
+        choose(body.udn);
         s.volume = Math.min(s.volume, s.maxVolume[s.selected] ?? 100);
         changed();
         return ok(playerState());
+      }
+      if (path === '/api/settings/queue_mode') {
+        if (!['device', 'shared'].includes(body.mode)) return err(400, 'queue mode must be one of device, shared');
+        s.queueMode = body.mode;
+        changed();
+        return ok({ queue_mode: s.queueMode });
       }
       if (path === '/api/renderers/max_volume') {
         const v = Math.round(Number(body.max_volume));
