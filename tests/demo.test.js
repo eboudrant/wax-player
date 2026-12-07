@@ -259,3 +259,16 @@ test('VU meters: precise position, the volume in dB, settings per device', () =>
   post('/api/player/pause');
   assert.equal(get('/api/player').clock, null, 'paused: no clock');
 });
+
+test('volume levelling: a setting per device, the album gain in the state', () => {
+  const { get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  assert.deepEqual(get('/api/player').levelling, { on: false, gain_db: null, status: 'off' });
+  const udn = get('/api/player').renderer.udn;
+  const r = post('/api/renderers/levelling', { udn, on: true }).body;
+  assert.equal(r.renderers.find(d => d.udn === udn).levelling, true);
+  const lev = get('/api/player').levelling;
+  assert.equal(lev.on, true);
+  assert.equal(lev.status, 'ready');
+  assert.ok(lev.gain_db >= -4.5 && lev.gain_db <= 3.5);
+});

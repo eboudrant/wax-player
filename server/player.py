@@ -22,7 +22,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from server import browser, config, database, history, libraries, renderers, streammagic, userdata, waveform
+from server import browser, config, database, history, levelling, libraries, loudness, renderers, streammagic, userdata, waveform
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -141,6 +141,7 @@ class Player:
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
         self.clock = PositionClock()  # the precise position, for the VU meters
         self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
+        self.lev = levelling.Leveller(self)  # volume levelling between albums (server/levelling.py)
         self._lead = 0.02
         self.volume_db: float | None = None  # the device's volume in dB, when it says (StreamMagic, a browser)
         self._load_queue()
@@ -346,6 +347,10 @@ class Player:
     def _play_at(self, pos: int) -> dict:
         dev = self._dev()
         url, meta = self._item(pos)
+        self.lev.cancel()
+        album = self._album_of(pos)
+        if album is not None and album != self.lev.album_id:
+            self.lev.album_starts(album)  # before Play: the album starts at its level
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
         # the renderer took the new track: the previous listen ends (skipped, or finished when it was at the end)
@@ -569,6 +574,7 @@ class Player:
 
     def set_volume(self, volume: int) -> dict:
         dev = self._dev()
+        self.lev.set_at = 0.0  # the listener's own change: the next reading is the new volume, not levelling
         volume = min(int(volume), renderers.max_volume(dev.udn))  # the limit set for this device in Settings
         if streammagic.supported(dev):
             streammagic.set_volume(dev, volume)  # UPnP SetVolume on the Evo lands at half the level
@@ -663,7 +669,34 @@ class Player:
                 self.user_stopped = True  # stopped on the device: stay stopped
             if playing:
                 self.last_playing_position = self.position
+                self._schedule_levelling()
             self.was_playing = playing
+            lev_album = self._album_of(self.index) if ours else None
+            lev_position = self.position
+        self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position)
+
+    def _album_of(self, pos: int) -> int | None:
+        if not 0 <= pos < len(self.queue):
+            return None
+        t = database.get_track(self.queue[pos].track)
+        return t["album_id"] if t else None
+
+    def _schedule_levelling(self):
+        """(lock held) The next entry starts another album: level for it when the previous album ends, as heard (the
+        precise position, the device's sound delay), so the volume changes between the two albums."""
+        if not self.lev.on() or self.index + 1 >= len(self.queue):
+            return
+        nxt = self._album_of(self.index + 1)
+        if nxt is None or nxt == self._album_of(self.index):
+            return
+        loudness.want(nxt)  # measured before it starts, if it was not
+        now = time.time()
+        pos = self.clock.position(now)
+        spread = self.clock.spread()
+        if pos is None or spread is None or spread > 0.2 or not self.duration:
+            return  # not precise yet: the next poll schedules it (or the poll that sees the new album levels it)
+        delay = renderers.meter_settings(self.device.udn)["delay_ms"] / 1000
+        self.lev.schedule(self.queue[self.index + 1].entry, nxt, now + (self.duration - pos) + delay)
 
     def _count_listening(self, playing: bool):
         """Follow the current listen: seconds heard (one play past half the track or 4 min, as before) and its row in
@@ -846,6 +879,7 @@ class Player:
                 "clock": self._clock_json(playing),  # the precise position at server time `at` (VU meters)
                 "server_time": time.time(),
                 "calibrating": self.calibrating,
+                "levelling": self.lev.json(),
                 "connected": bool(dev) and self.connected and not self.standby,
                 "standby": bool(dev) and self.connected and self.standby,
                 "error": self.error,
@@ -919,6 +953,12 @@ def zone(udn: str) -> Player:
 
 def _known(udn: str) -> bool:
     return udn in _zones or renderers.get(udn) is not None or _queue_file(udn).exists()
+
+
+def existing_zone(udn: str) -> Player | None:
+    """The player of a device, if it has one (none is made)."""
+    with _zones_lock:
+        return _zones.get(udn)
 
 
 def default_udn(client: str = "") -> str:

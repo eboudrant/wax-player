@@ -1,0 +1,175 @@
+"""
+wax-player: volume levelling between albums (album gain), through the device's own volume
+Files are never changed. When an album starts, the device's volume is set to the listener's volume plus that album's
+gain (server/loudness.py: loud albums down, quiet ones up a little), within the device's max volume. Within an album
+the volume never moves: gapless albums and continuous mixes are untouched.
+
+The listener's volume (`base`, dB) is what the device's volume would be without levelling: the knob, the app or the
+WiimKnob move it, and the next album is levelled from there. Right after wax-player set the volume (SETTLE s) a reading
+corrects the gain actually applied (the device's dB per step is only estimated where it was never seen); later readings
+move the base.
+
+When an album starts: at once when wax-player starts it (before Play), at the predicted end of the previous album when
+the device goes on by itself (gapless: the precise position clock and the device's sound delay time it), or when a
+poll first sees it. The gain applied is kept in settings (per device), so a restart in the middle of an album does not
+take the gain for the listener's volume.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from server import database, loudness, renderers, streammagic
+from server.upnp.device import RC, UpnpError
+
+SETTLE = 3.0  # seconds after wax-player set the volume: readings are its own change, not the knob
+
+
+def enabled(udn: str) -> bool:
+    return bool(renderers.load_settings().get("levelling", {}).get(udn, False))
+
+
+def set_enabled(udn: str, on: bool) -> None:
+    with renderers._lock:
+        all_on = dict(renderers.load_settings().get("levelling", {}))
+        if on:
+            all_on[udn] = True
+        else:
+            all_on.pop(udn, None)
+        renderers.save_settings(levelling=all_on)
+
+
+def any_enabled() -> bool:
+    return any(renderers.load_settings().get("levelling", {}).values())
+
+
+def _saved(udn: str) -> dict:
+    return renderers.load_settings().get("levelling_applied", {}).get(udn, {})
+
+
+def _save(udn: str, album_key: str, gain: float) -> None:
+    with renderers._lock:
+        all_applied = dict(renderers.load_settings().get("levelling_applied", {}))
+        all_applied[udn] = {"album_key": album_key, "gain": round(gain, 2)}
+        renderers.save_settings(levelling_applied=all_applied)
+
+
+class Leveller:
+    """The levelling of one zone (one device)."""
+
+    def __init__(self, pl):
+        self.pl = pl
+        self.album_id: int | None = None  # the album the volume is levelled for
+        self.gain = 0.0  # dB applied now (0: none)
+        self.base: float | None = None  # the listener's volume, in dB
+        self.set_at = 0.0
+        self.status = "off"  # off, ready, measuring, unknown, no_volume
+        self.timer_for: int | None = None  # the queue entry whose start a timer waits for
+        self._timer: threading.Timer | None = None
+        self.lock = threading.RLock()
+
+    def _udn(self) -> str:
+        return self.pl.device.udn if self.pl.device else ""
+
+    def on(self) -> bool:
+        return bool(self.pl.device) and enabled(self._udn())
+
+    # ── readings ──────────────────────────────────────────
+
+    def observe(self, step: int | None, db: float | None, album_id: int | None, position: float) -> None:
+        """A poll's reading of the device's volume, and the album it plays."""
+        if db is None:
+            return
+        with self.lock:
+            if self.base is None:  # first reading (after a restart: the gain kept for this album, if any)
+                saved = _saved(self._udn())
+                key = _album_key(album_id)
+                if album_id is not None and key and saved.get("album_key") == key and self.on():
+                    self.album_id, self.gain = album_id, float(saved.get("gain", 0.0))
+                self.base = db - self.gain
+                return
+            if time.time() - self.set_at < SETTLE:
+                self.gain = db - self.base  # what our change really gave (the dB per step is often estimated)
+            else:
+                self.base = db - self.gain  # the knob, the app: the listener's new volume
+        if self.on() and album_id is not None and album_id != self.album_id and position >= 0:
+            self.album_starts(album_id)  # an album the player did not start itself (another page, the device)
+
+    # ── changes ───────────────────────────────────────────
+
+    def album_starts(self, album_id: int) -> None:
+        """Set the device's volume for this album (the listener's volume + its gain)."""
+        with self.lock:
+            if not self.on():
+                self.status = "off"
+                return
+            if self.base is None:
+                self.status = "no_volume"  # the device's volume is not known yet: next album
+                return
+            gain, status = loudness.album_gain(album_id)
+            self.status = status
+            self.album_id = album_id
+            if gain is None:
+                gain = 0.0  # not measured yet: the listener's volume as it is
+            self._apply(gain, album_id)
+
+    def _apply(self, gain: float, album_id: int | None) -> None:
+        dev = self.pl.device
+        udn = self._udn()
+        top = renderers.max_volume(udn)
+        step = renderers.step_for_db(udn, self.base + gain, top)
+        if step is None:
+            self.status = "no_volume"
+            return
+        try:
+            if streammagic.supported(dev):
+                streammagic.set_volume(dev, step)
+            elif dev.has(RC):
+                dev.call(RC, "SetVolume", InstanceID=0, Channel="Master", DesiredVolume=step)
+            else:
+                self.status = "no_volume"
+                return
+        except UpnpError as e:
+            self.pl.error = str(e)
+            return
+        self.set_at = time.time()
+        db = renderers.db_at_step(udn, step)
+        self.gain = (db - self.base) if db is not None else gain
+        _save(udn, _album_key(album_id) or "", self.gain)
+
+    def schedule(self, entry: int, album_id: int, at: float) -> None:
+        """Level for `album_id` at time `at` (the end of the previous album as heard), once per queue entry."""
+        with self.lock:
+            if self.timer_for == entry or not self.on():
+                return
+            if self._timer:
+                self._timer.cancel()
+            self.timer_for = entry
+            self._timer = threading.Timer(max(0.0, at - time.time()), self.album_starts, args=(album_id,))
+            self._timer.daemon = True
+            self._timer.start()
+
+    def cancel(self) -> None:
+        with self.lock:
+            if self._timer:
+                self._timer.cancel()
+            self._timer, self.timer_for = None, None
+
+    def turned_off(self) -> None:
+        """Levelling turned off: the listener's own volume back."""
+        with self.lock:
+            self.cancel()
+            if self.base is not None and abs(self.gain) >= 0.5 and self.pl.device:
+                self._apply(0.0, self.album_id)
+            self.gain, self.album_id, self.status = 0.0, None, "off"
+
+    def json(self) -> dict:
+        return {"on": self.on(), "gain_db": round(self.gain, 1) if self.album_id is not None else None, "status": self.status if self.on() else "off"}
+
+
+def _album_key(album_id: int | None) -> str:
+    if album_id is None:
+        return ""
+    rows = database.query("SELECT key FROM albums WHERE id = ?", (album_id,))
+    return rows[0]["key"] if rows else ""

@@ -51,7 +51,7 @@ def main(argv=None):
 
     import http.server
 
-    from server import config, database, libraries, metadata, player, renderers, scanner, setup
+    from server import config, database, levelling, libraries, loudness, metadata, player, renderers, scanner, setup
     from server.handler import Handler
 
     if args.version:
@@ -68,6 +68,7 @@ def main(argv=None):
     database.connect()
     setup.apply_saved()
     metadata.start_background()
+    loudness.start_background(levelling.any_enabled)  # album loudness, while volume levelling is on for a device
     scanner.start_background()
     renderers.start()
     player.start()

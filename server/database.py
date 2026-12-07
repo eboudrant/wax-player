@@ -90,6 +90,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server.metadata import INFO_SCHEMA
 
         _conn.executescript(INFO_SCHEMA)
+        from server.loudness import LOUDNESS_SCHEMA
+
+        _conn.executescript(LOUDNESS_SCHEMA)
         from server.covers import COVERS_SCHEMA
 
         _conn.executescript(COVERS_SCHEMA)

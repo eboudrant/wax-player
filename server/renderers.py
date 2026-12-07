@@ -102,36 +102,52 @@ def learn_volume(udn: str, step: int, db: float) -> None:
         save_settings(meters=all_meters)
 
 
-def full_scale_db(udn: str) -> float | None:
-    """The device's volume in dB at its max volume (Settings), where the meters show the recording at full scale: loud
-    passages reach 0 dB, as on an amp at full power. A browser's is its gain; another device's comes from the volumes
-    seen (between two of them a straight line; above them a flattening curve, UPPER_DB_PER_STEP at most). None: no volume
-    seen yet."""
-    top = max_volume(udn)
+def db_at_step(udn: str, step: int) -> float | None:
+    """The device's volume in dB at a volume step. A browser's is its gain; another device's comes from the steps seen
+    (between two of them a straight line; above them a flattening curve, UPPER_DB_PER_STEP at most; below them a
+    steeper one). None: no step seen yet."""
     if udn.startswith("browser:"):
-        return round(20 * math.log10(top / 100), 1)
+        return round(20 * math.log10(step / 100), 1) if step > 0 else -120.0
     curve = _curve(udn)
     if not curve:
         return None
-    if top in curve:
-        return curve[top]
+    if step in curve:
+        return curve[step]
     steps = sorted(curve)
-    lower = [s for s in steps if s < top]
-    upper = [s for s in steps if s > top]
-    if lower and upper:  # between two volumes seen: a straight line
+    lower = [s for s in steps if s < step]
+    upper = [s for s in steps if s > step]
+    if lower and upper:  # between two steps seen: a straight line
         a, b = lower[-1], upper[0]
-        db = curve[a] + (curve[b] - curve[a]) * (top - a) / (b - a)
-    elif lower:  # above every volume seen: the slope of the last two, at most UPPER_DB_PER_STEP
+        db = curve[a] + (curve[b] - curve[a]) * (step - a) / (b - a)
+    elif lower:  # above every step seen: the slope of the last two, at most UPPER_DB_PER_STEP
         slope = UPPER_DB_PER_STEP
         if len(lower) >= 2 and lower[-1] != lower[-2]:
             slope = max(0.2, min(UPPER_DB_PER_STEP, (curve[lower[-1]] - curve[lower[-2]]) / (lower[-1] - lower[-2])))
-        db = curve[lower[-1]] + slope * (top - lower[-1])
-    else:  # below every volume seen (a max volume set very low): curves are steeper down there
+        db = curve[lower[-1]] + slope * (step - lower[-1])
+    else:  # below every step seen: curves are steeper down there
         slope = 1.5
         if len(upper) >= 2 and upper[1] != upper[0]:
             slope = max(0.2, (curve[upper[1]] - curve[upper[0]]) / (upper[1] - upper[0]))
-        db = curve[upper[0]] - slope * (upper[0] - top)
+        db = curve[upper[0]] - slope * (upper[0] - step)
     return round(min(db, 20.0), 1)
+
+
+def step_for_db(udn: str, db: float, top: int = 100) -> int | None:
+    """The volume step (1..top) closest to `db` (volume levelling sets it); None when the device's dB are unknown."""
+    best = None
+    for step in range(1, max(1, top) + 1):
+        at = db_at_step(udn, step)
+        if at is None:
+            return None
+        if best is None or abs(at - db) < best[0]:
+            best = (abs(at - db), step)
+    return best[1] if best else None
+
+
+def full_scale_db(udn: str) -> float | None:
+    """The device's volume in dB at its max volume (Settings), where the meters show the recording at full scale: loud
+    passages reach 0 dB, as on an amp at full power."""
+    return db_at_step(udn, max_volume(udn))
 
 
 def meter_settings(udn: str) -> dict:
@@ -234,6 +250,7 @@ def status(selected: str | None = None, own: str = "", queue_mode: str = "device
                     "last_seen": _seen_at.get(d.udn, 0),
                     "max_volume": max_volume(d.udn),
                     "meters": meter_settings(d.udn),
+                    "levelling": bool(load_settings().get("levelling", {}).get(d.udn)),  # server/levelling.py
                 }
                 for d in all_devices()
                 if listed(d)

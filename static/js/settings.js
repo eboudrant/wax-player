@@ -97,7 +97,36 @@ async function renderDeviceSettings() {
         <span class="w-14 text-on-surface tabular-nums" data-max-label>${d.max_volume >= 100 ? 'No limit' : d.max_volume}</span>
       </label>
       ${_meterSettingsHtml(d)}
+      ${_levellingHtml(d)}
     </div>`).join('');
+}
+
+// ── volume levelling between albums, per device (server/levelling.py) ──
+
+function _levellingHtml(d) {
+  const udn = esc(d.udn);
+  return `
+      <div class="w-full flex flex-wrap items-center gap-x-6 gap-y-1 pt-2 mt-1 border-t border-outline-v/20 text-xs text-outline">
+        <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">Levelling</span>
+        <label class="flex items-center gap-2" title="Each album plays at about the same loudness: the device's volume is turned up or down between albums (the files are not changed)">
+          <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${d.levelling ? 'checked' : ''}
+            onchange="saveLevelling('${udn}', this.checked)">
+          <span>Volume levelling between albums</span>
+        </label>
+        <span>Album gain, from ReplayGain tags or measured (EBU R128); never above the max volume.</span>
+      </div>`;
+}
+
+async function saveLevelling(udn, on) {
+  try {
+    const r = await fetch('/api/renderers/levelling', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ udn, on }) });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    toast(on ? 'Levelling on: from the next album' : 'Levelling off: your own volume is back', 'success');
+  } catch (e) {
+    toast(String(e.message || 'Could not save'), 'error');
+  }
+  renderDeviceSettings();
+  if (typeof pollPlayer === 'function') pollPlayer();
 }
 
 // ── VU meters of the Now Playing screen, per device (server/renderers.py meter_settings) ──
