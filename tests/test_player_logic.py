@@ -185,6 +185,49 @@ class PlayerLogicTest(unittest.TestCase):
         pl._poll()
         self.assertTrue(pl.state()["external"])
 
+    def _second(self):
+        other = ScriptedRenderer(udn="uuid:other", host="10.0.0.21")
+        streammagic._known[other.udn] = False
+        player._action_cache[other.udn] = {"SetAVTransportURI", "Play"}
+        with renderers._lock:
+            renderers._devices[other.udn] = other
+        self.addCleanup(lambda: renderers._devices.pop(other.udn, None))
+        return other
+
+    def test_the_queue_moves_with_the_device_while_playing(self):
+        self.pl.next()
+        self.poll("PLAYING", 90)
+        other = self._second()
+        with mock.patch.object(self.pl, "_seek_once_playing") as seek:
+            s = self.pl.select(other.udn)
+        self.assertEqual(self.dev.transport, "STOPPED", "the previous device stops")
+        self.assertEqual(other.calls[:2], ["SetAVTransportURI", "Play"])
+        self.assertIn("/media/2.flac", other.uri)
+        seek.assert_called_once_with(90)
+        self.assertEqual((s["queue_length"], s["index"], s["track"]["title"]), (3, 1, "Song 2"))
+
+    def test_a_paused_track_waits_on_the_new_device(self):
+        self.poll("PAUSED_PLAYBACK", 40)
+        other = self._second()
+        s = self.pl.select(other.udn)
+        self.assertEqual(self.dev.transport, "STOPPED")
+        self.assertEqual(other.calls, ["SetAVTransportURI"], "loaded, not played")
+        self.assertEqual((s["queue_length"], s["playing"], s["track"]["title"]), (3, False, "Song 1"))
+        other.call(AVT, "GetTransportInfo")
+        self.pl._poll()
+        self.assertFalse(self.pl.state()["external"], "the new device holds our track")
+
+    def test_another_source_is_left_alone_when_moving(self):
+        self.dev.transport, self.dev.uri = "PLAYING", "http://radio.example/stream"
+        self.pl._poll()
+        self.assertTrue(self.pl.state()["external"])
+        other = self._second()
+        calls = len(self.dev.calls)
+        s = self.pl.select(other.udn)
+        self.assertNotIn("Stop", self.dev.calls[calls:], "the radio on the previous device goes on")
+        self.assertEqual(other.calls, [])
+        self.assertEqual(s["queue_length"], 3, "the queue is kept")
+
 
 class FakeStreamMagic(http.server.BaseHTTPRequestHandler):
     """/smoip/system/info, /smoip/zone/play_state (from .play_state), /smoip/zone/play_control and volume (recorded), a cover."""

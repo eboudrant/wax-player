@@ -150,18 +150,47 @@ class Player:
     # ── renderer selection ────────────────────────────────
 
     def select(self, udn: str) -> dict:
+        """Choose the device. The queue goes with it: what was playing goes on there from about the same point and
+        the previous device stops; a paused track waits on the new device (Play resumes where it was)."""
         dev = renderers.get(udn)
         if not dev:
             raise UpnpError("renderer not found, search again")
         with self.lock:
-            if self.device and self.device.udn != udn:
-                self.queue, self.index = [], -1
-                self.version += 1
+            old = self.device
+            moving = old is not None and old.udn != udn
+            ours = moving and not self.external and 0 <= self.index < len(self.queue)
+            was_playing = ours and self.transport in ("PLAYING", "TRANSITIONING")
+            at = self.position
+            if moving:
+                if ours and self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
+                    try:
+                        old.call(AVT, "Stop", InstanceID=0)  # the music moves: the previous device goes quiet
+                    except UpnpError:
+                        pass  # unreachable: nothing to stop
+                self._close_listen("stopped")  # what was heard there stays in the history; Play resumes from it
+                self.listen_entry = None
+                self._started += 1  # a poll of the previous device still in flight is out of date
+                self.transport, self.position, self.duration = "NO_MEDIA_PRESENT", 0.0, 0.0
+                self.external, self.now, self.was_playing, self.user_stopped = False, None, False, True
             if self.device is not dev:
                 self.connected = False  # until the first poll of the new device answers
             self.device = dev
             self.error = ""
             self.next_queued = None
+            if was_playing:
+                try:
+                    self._play_at(self.index)
+                    if at >= 5:
+                        self._seek_once_playing(at)
+                except UpnpError as e:
+                    self.error = str(e)
+            elif ours:  # paused: the track waits on the new device, stopped, and Play resumes where it was
+                try:
+                    url, meta = self._item(self.index)
+                    dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
+                    self.transport = "STOPPED"
+                except UpnpError as e:
+                    self.error = str(e)
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
         self._wake.set()
         return self.state()

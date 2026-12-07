@@ -148,7 +148,8 @@ Cloudflare Access) before exposing it on the internet.
 
 ## Playing music
 
-Pick a device with the speaker button in the header, or **This browser** to play on the device you are using. wax-player finds players with SSDP searches and announcements,
+Pick a device with the speaker button in the header, or **This browser** to play on the device you are using.
+Switching devices takes the queue along: what plays goes on on the new device from about the same point. wax-player finds players with SSDP searches and announcements,
 and probes the local network for Cambridge StreamMagic devices, which do not always answer searches. Then press
 **Play** on an album, or click a track to play from there.
 

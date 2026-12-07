@@ -72,7 +72,7 @@ function _rendererListHtml(s) {
 async function selectThisBrowser() {
   if (await BrowserPlayer.select()) {
     AppModal.hide('renderer-modal');
-    toast('Playing in this browser', 'success');
+    toast(playerState?.playing ? 'Now playing in this browser' : 'This browser selected', 'success');
   }
 }
 
@@ -112,7 +112,7 @@ async function selectRenderer(udn) {
   try {
     _applyState(await apiPost('/api/renderers/select', { udn }));
     AppModal.hide('renderer-modal');
-    toast(`${playerState.renderer.name} selected`, 'success');
+    toast(playerState.playing ? `Now playing on ${playerState.renderer.name}` : `${playerState.renderer.name} selected`, 'success');
   } catch (e) {
     toast('Could not select this device', 'error');
   }
