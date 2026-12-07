@@ -1,0 +1,222 @@
+---
+name: install-wax-player
+description: Install, upgrade or troubleshoot wax-player, the self-hosted music library that plays FLAC, MP3, WAV and AIFF files on UPnP / DLNA network players (streamers, amplifiers, AV receivers). Use when the user wants to set up wax-player on a NAS (Synology, QNAP), a Linux box, a Raspberry Pi, a Mac or a Windows PC, run it as a service, upgrade it, or fix "no device found", "the player does not play", or permission problems after an install.
+---
+
+# Install wax-player
+
+wax-player (https://github.com/eboudrant/wax-player) scans music folders, serves a web UI on port 8780 and plays on
+UPnP / DLNA renderers of the local network. It is a Python standard library server plus `ffprobe` / `ffmpeg`, shipped
+as a Docker image `eboudrant/wax-player` (linux/amd64, linux/arm64). There is no account and no login.
+
+Work through the steps in order. Ask the user when something is unknown; do not guess paths or addresses.
+
+## Rules while installing
+
+- **Music files are only read.** Mount the music read-only in Docker (`:ro`), never move, rename, retag or delete them.
+- **Ask before** installing system packages, changing firewall rules, creating services that start at boot, or
+  using `sudo`. Say what the command does first.
+- **Do not play music or change the volume** on the user's devices to test the install: a device may be at a loud
+  level. Confirming the device is listed in the UI is enough; let the user press Play.
+- **Do not expose port 8780 to the internet.** wax-player has no login. If the user wants remote access, point them
+  to an authenticating proxy (Cloudflare Access, Tailscale, a VPN), not a router port forward.
+- Before an upgrade, back up the data folder (see Upgrade).
+
+## 1. Gather the facts
+
+Ask, or find out on the machine:
+
+1. **Which machine will run it.** It must stay on while music plays (the queue lives in wax-player, not in the
+   phone). Good hosts: a NAS, a home server, a Raspberry Pi 4 or 5, a Mac mini. A laptop works for a try.
+2. **Where the music is**: a local folder, or a NAS share (`/volume1/music` on Synology, an SMB mount on a Mac such
+   as `/Volumes/music`). Formats read: FLAC, MP3, WAV, AIFF (with `.cue` sheets).
+3. **What plays it**: a UPnP / DLNA "MediaRenderer" (most network streamers, AV receivers, some speakers and TVs).
+   Brand and model help with troubleshooting. Cambridge Audio StreamMagic devices are found even when they ignore
+   discovery. AirPlay-only, Chromecast-only, Sonos and Bluetooth speakers are **not** supported.
+4. **The network**: the host and the player must be on the same LAN and subnet, with multicast allowed (no guest
+   Wi-Fi, no "client isolation" or "AP isolation" between them). The player fetches the music from the host on
+   TCP 8780; discovery uses SSDP (UDP 1900, multicast 239.255.255.250).
+
+## 2. Check the requirements
+
+| | Docker (Linux, NAS) | Native Python (macOS, Linux, Windows) |
+|---|---|---|
+| Runtime | Docker with **host networking** (`network_mode: host`) | Python 3.12 or later, no pip packages |
+| FFmpeg | in the image | `ffprobe` and `ffmpeg` on the PATH |
+| Disk | about 800 MB for the image | the repo is small |
+| Data | a writable folder for `/data` (database, covers, settings) | `./data` in the repo, or `--data DIR` |
+
+Data size: the library cache is a few MB per 10,000 tracks plus cover art (a few hundred KB per album); the listening
+history grows about 5 MB a year.
+
+Commands to check:
+
+```bash
+uname -sm                                          # OS and CPU (x86_64/amd64 or aarch64/arm64)
+docker version --format '{{.Server.Os}}/{{.Server.Arch}}' 2>/dev/null
+python3 --version
+ffprobe -version | head -1
+lsof -nP -iTCP:8780 -sTCP:LISTEN 2>/dev/null || ss -ltn 'sport = :8780' 2>/dev/null   # port 8780 must be free
+```
+
+If port 8780 is taken, pick another one with `HTTP_PORT` (Docker) or `--port` (native) and use it everywhere below.
+On a Synology, avoid DSM's 5000/5001.
+
+## 3. Choose the install method
+
+- **Linux or a NAS with Docker** (Synology Container Manager, QNAP Container Station, Unraid, a Pi with Docker):
+  Docker, step 4A or 4B.
+- **macOS or Windows**: native Python, step 4C. Docker Desktop does not give containers real host networking, so
+  discovery fails there.
+- **Linux without Docker**: native Python, step 4C.
+
+## 4A. Docker Compose (Synology and other NAS)
+
+Create a folder for the data and give it to the container's user (uid and gid **999**, `wax`), otherwise the
+server cannot write its database:
+
+```bash
+sudo mkdir -p /volume1/docker/wax-player
+sudo chown -R 999:999 /volume1/docker/wax-player
+```
+
+Check the image's user if in doubt: `docker run --rm --entrypoint id eboudrant/wax-player:latest`.
+The music folder must be readable by that user (on Synology: the share's permissions, or "Everyone: read").
+
+Write `docker-compose.yml` (adapt the two volume paths; `MUSIC_DIR_DISPLAY` is how folders are shown in the UI):
+
+```yaml
+services:
+  wax-player:
+    image: eboudrant/wax-player:latest
+    container_name: wax-player
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - HTTP_PORT=8780
+      - MUSIC_DIR_DISPLAY=/volume1/music
+    volumes:
+      - /volume1/music:/music:ro
+      - /volume1/docker/wax-player:/data
+```
+
+The repo's `docker-compose.synology.yml` is the same file. Start it:
+
+```bash
+sudo docker compose up -d          # Synology over SSH; or create a Project in Container Manager with this file
+sudo docker logs -f wax-player     # the server prints its address and the scan progress
+```
+
+On Synology, Container Manager's Project UI does the same: Project, Create, paste the file, Build.
+
+## 4B. Docker run (any Linux)
+
+```bash
+docker run -d --name wax-player \
+  --network host \
+  -v /path/to/music:/music:ro \
+  -v wax-player-data:/data \
+  --restart unless-stopped \
+  eboudrant/wax-player:latest
+```
+
+A named volume (`wax-player-data`) needs no `chown`. A bind mount for `/data` does (`chown -R 999:999`).
+
+## 4C. Native Python (macOS, Windows, Linux without Docker)
+
+```bash
+git clone https://github.com/eboudrant/wax-player.git
+cd wax-player
+python3 server.py --music "/path/to/music"
+```
+
+Install FFmpeg first if it is missing: `brew install ffmpeg` (macOS), `sudo apt install ffmpeg` (Debian, Ubuntu,
+Raspberry Pi OS), `winget install ffmpeg` (Windows). On Windows use `py server.py` if `python3` is not found.
+
+Options: `--music DIR` (more folders can be added later in Settings), `--data DIR` (default `./data`),
+`--port N`, `--offline` (never look anything up online). The same settings exist as environment variables, or in
+`<data>/.env`; see the Configuration table in the README.
+
+**macOS**: the first time the server looks for devices, macOS asks whether the app that started it (Terminal,
+iTerm, the IDE) may find devices on the local network. It must be allowed (System Settings, Privacy & Security,
+Local Network), otherwise no device shows and connections fail with "No route to host". A music folder on a NAS is
+an SMB mount such as `/Volumes/music`; it must be mounted before the server starts.
+
+**Windows** is not tested by the author. If devices are not found, allow Python through Windows Defender Firewall
+for private networks (inbound TCP 8780 and UDP 1900).
+
+### Keep it running (optional, ask first)
+
+Linux, systemd (`/etc/systemd/system/wax-player.service`, then `sudo systemctl enable --now wax-player`):
+
+```ini
+[Unit]
+Description=wax-player
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=<user>
+WorkingDirectory=/home/<user>/wax-player
+ExecStart=/usr/bin/python3 server.py --music /path/to/music
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+macOS, launchd (`~/Library/LaunchAgents/io.github.wax-player.plist`, then
+`launchctl load ~/Library/LaunchAgents/io.github.wax-player.plist`): a LaunchAgent with `ProgramArguments`
+`/usr/bin/env python3 /Users/<user>/wax-player/server.py --music /path/to/music`, `WorkingDirectory` set to the
+repo, `RunAtLoad` and `KeepAlive` true, and `EnvironmentVariables` with a `PATH` that contains Homebrew
+(`/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`) so `ffprobe` is found. The Local Network permission applies
+to this process too: check that devices show after a reboot.
+
+## 5. Check the install
+
+```bash
+curl -s http://localhost:8780/api/status       # JSON with "tracks", "albums", "scan" and "version"
+```
+
+Then open `http://<host-ip>:8780` from a phone or computer on the same network. On first launch a setup wizard
+asks for the music folder (in Docker it is `/music`, the mounted folder), the device to play on, and whether album info and
+missing covers are looked up online (MusicBrainz, Wikipedia, Apple, Deezer: album titles and artists are sent to
+them; say so to the user). The first scan reads every file with `ffprobe`; a large library on a NAS share takes a while,
+and albums appear as they are read.
+
+The install is done when the library shows albums and the user's device is listed under the speaker button in the
+header. Let the user press Play.
+
+## 6. Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| No device in the list | Not the same subnet, multicast blocked (guest Wi-Fi, AP isolation, a VLAN), Docker without host networking, macOS Local Network permission denied, or a firewall on UDP 1900. Workaround: `RENDERER_HOSTS=<device-ip>` probes the device directly. Check the device is a UPnP MediaRenderer. |
+| Device listed, but it does not play or skips at once | The device cannot reach wax-player on TCP 8780: a firewall on the host, or the wrong address. Set `PUBLIC_HOST=<host-lan-ip>` (the address the device fetches music and covers from), especially on hosts with several network interfaces, VPNs or Docker bridges. |
+| Too many devices (TVs, other apps) | `RENDERER_FILTER=<brand or model>` lists only matching devices. |
+| Library stays empty | Wrong music path, the folder is not readable by the server's user (uid 999 in Docker), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
+| `unable to open database file`, permission denied on `/data` | The data folder is not writable by uid 999: `chown -R 999:999 <data folder>`. |
+| `ffprobe` not found (native) | Install FFmpeg, or set `FFPROBE=/full/path/to/ffprobe` and `FFMPEG=...`. |
+| Port already in use | Another service on 8780: set `HTTP_PORT` / `--port`. |
+
+## Upgrade
+
+Back up the data folder first (`user.db` holds the likes, tags, plays and history; `library.db` is a cache that a
+scan rebuilds). With the server stopped, a plain copy is enough; while it runs, use
+`sqlite3 user.db ".backup user-backup.db"`.
+
+```bash
+# Docker Compose
+sudo docker compose pull && sudo docker compose up -d
+# Docker run: docker pull eboudrant/wax-player:latest, then remove and re-create the container with the same command
+# Native
+git pull && <restart the server or the service>
+```
+
+Image tags: `latest` is the last release, `X.Y.Z` a fixed release, `main` follows every merge (for testers).
+
+## Uninstall
+
+Stop and remove the container (`docker compose down`, or `docker rm -f wax-player`) or the service. The music is never
+touched. The data folder (or the `wax-player-data` volume) holds the user's history and likes: delete it only if the
+user confirms they do not want them.

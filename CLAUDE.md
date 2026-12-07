@@ -75,6 +75,8 @@ Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `
 `albums.txt` resolved into `catalog.js` by `tools/build_demo_catalog.py`, covers from the Cover Art Archive; the
 screenshot tests keep the invented `fake-data.js`), built by `demo/build.py`, published by `pages.yml`; `node --test tests/demo.test.js` tests the fake API.
 A new API endpoint or field used by the UI also needs `demo/fake-api.js` (and the screenshot mock).
+Agent install guide: `skills/install-wax-player/SKILL.md`, also a Claude Code plugin and marketplace (`.claude-plugin/`):
+keep it in step with the README's install and configuration sections, and bump `plugin.json`'s version at each release.
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).
 
