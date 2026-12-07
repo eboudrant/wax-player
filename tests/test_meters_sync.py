@@ -73,20 +73,37 @@ class MeterSettingsTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_defaults_changes_and_limits(self):
-        self.assertEqual(renderers.meter_settings("uuid:evo"), {"delay_ms": 0, "follow_volume": True, "ref_db": None})
-        renderers.set_meter_settings("uuid:evo", delay_ms=-120, ref_db=-60.04)
+        self.assertEqual(renderers.meter_settings("uuid:evo"), {"delay_ms": 0, "follow_volume": True, "full_volume": 100, "full_db": None})
+        renderers.set_meter_settings("uuid:evo", delay_ms=-120)
         renderers.set_meter_settings("uuid:evo", follow_volume=False)
-        self.assertEqual(renderers.meter_settings("uuid:evo"), {"delay_ms": -120, "follow_volume": False, "ref_db": -60.0})
+        m = renderers.meter_settings("uuid:evo")
+        self.assertEqual((m["delay_ms"], m["follow_volume"]), (-120, False))
         self.assertEqual(renderers.meter_settings("uuid:other")["delay_ms"], 0, "per device")
-        for bad in ({"delay_ms": 5000}, {"ref_db": 40}, {"delay_ms": "x"}):
+        for bad in ({"delay_ms": 5000}, {"delay_ms": "x"}):
             with self.assertRaises(ValueError):
                 renderers.set_meter_settings("uuid:evo", **bad)
-        renderers.set_meter_settings("uuid:evo", ref_db=None)
-        self.assertIsNone(renderers.meter_settings("uuid:evo")["ref_db"])
+
+    def test_full_scale_from_the_volumes_seen(self):
+        """The Evo's readings: 10% is -60 dB, 26% is -42 dB; its max volume in wax-player is 50."""
+        renderers.set_max_volume("uuid:evo", 50)
+        renderers.learn_volume("uuid:evo", 10, -60.0)
+        self.assertEqual(renderers.meter_settings("uuid:evo")["full_db"], -20.0, "one reading: 1 dB a step, guessed")
+        renderers.learn_volume("uuid:evo", 26, -42.0)
+        self.assertEqual(renderers.full_scale_db("uuid:evo"), -15.0, "beyond the readings: the slope of the last two")
+        renderers.learn_volume("uuid:evo", 60, -5.0)
+        self.assertEqual(renderers.full_scale_db("uuid:evo"), -15.9, "between two readings: a straight line")
+        renderers.learn_volume("uuid:evo", 50, -16.0)
+        self.assertEqual(renderers.full_scale_db("uuid:evo"), -16.0, "seen at the max: as it is")
+        renderers.learn_volume("uuid:evo", 0, -120.0)  # muted: says nothing
+        self.assertNotIn(0, renderers._curve("uuid:evo"))
+        renderers.set_meter_settings("uuid:evo", delay_ms=30)
+        self.assertEqual(renderers.full_scale_db("uuid:evo"), -16.0, "settings keep the curve")
+        renderers.set_max_volume("browser:b", 50)
+        self.assertEqual(renderers.full_scale_db("browser:b"), -6.0, "a browser: its gain at half volume")
 
 
-class AutoReferenceTest(unittest.TestCase):
-    """The meters' reference is taken from the first listening volume seen, never from a muted device."""
+class VolumeLearningTest(unittest.TestCase):
+    """The poll notes the device's volume step and its dB (StreamMagic), from which the meters' full scale comes."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -97,7 +114,7 @@ class AutoReferenceTest(unittest.TestCase):
         renderers.SETTINGS_FILE, player.POLL_SECONDS = self.saved
         self.tmp.cleanup()
 
-    def test_muted_then_listening(self):
+    def test_poll_learns(self):
         from test_player_logic import ScriptedRenderer
 
         from server import streammagic
@@ -106,14 +123,17 @@ class AutoReferenceTest(unittest.TestCase):
         streammagic._known[dev.udn] = True
         pl = player.Player(poll=False)
         pl.device = dev
-        for db, expected in ((-120.0, None), (-42.0, -42.0), (-30.0, -42.0)):
-            orig = streammagic.zone
-            streammagic.zone = lambda d, db=db: {"standby": False, "volume_db": db}
-            try:
+        orig = streammagic.zone
+        try:
+            for pct, db in ((24, -43.0), (0, -120.0), (30, -36.0)):
+                streammagic.zone = lambda d, pct=pct, db=db: {"standby": False, "volume_db": db, "volume_percent": pct}
                 pl._poll()
-            finally:
-                streammagic.zone = orig
-            self.assertEqual(renderers.meter_settings(dev.udn)["ref_db"], expected, db)
+        finally:
+            streammagic.zone = orig
+        self.assertEqual(renderers._curve(dev.udn), {24: -43.0, 30: -36.0})
+        renderers.set_max_volume(dev.udn, 50)
+        self.assertEqual(pl.state()["meters"]["full_db"], -12.7, "30% is -36 dB, 7 dB per 6 steps: 50% is about -12.7 dB")
+        self.assertEqual(pl.state()["volume_db"], -36.0)
 
 
 if __name__ == "__main__":

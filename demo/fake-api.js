@@ -44,7 +44,7 @@
       queueMode: 'device',  // a queue per device (like Roon), or 'shared': one for all (like Spotify), server/player.py
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
-      meters: {},  // VU meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume, ref_db } }
+      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume } }
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
       nextEntry: 9,
@@ -159,7 +159,9 @@
     }
 
     function meterSettings(udn) {
-      return { delay_ms: 0, follow_volume: true, ref_db: null, ...(s.meters || {})[udn] };
+      const saved = (s.meters || {})[udn] || {};
+      const top = s.maxVolume[udn] ?? 100;  // full scale: the device's dB at its max volume, as on the server
+      return { delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, full_volume: top, full_db: volumeDb(top) };
     }
 
     /** The pretend devices tell their volume in dB like the Evo (StreamMagic volume_db): a gain from the level. */
@@ -189,14 +191,7 @@
         can_volume: !!dev,
         max_volume: dev ? dev.max_volume : 100,
         volume_db: dev ? volumeDb(s.volume) : null,
-        meters: (() => {
-          if (!dev) return meterSettings('');
-          if (meterSettings(dev.udn).ref_db === null) {  // the meters start from the volume first seen, as on the server
-            s.meters = { ...(s.meters || {}), [dev.udn]: { ...meterSettings(dev.udn), ref_db: volumeDb(s.volume) } };
-            changed();
-          }
-          return meterSettings(dev.udn);
-        })(),
+        meters: meterSettings(dev ? dev.udn : ''),
         // the precise position (server/player.py PositionClock): exact here, the demo is its own clock
         clock: t && s.playing ? { position: Math.round(position() * 1000) / 1000, at: now() / 1000, spread: 0 } : null,
         server_time: now() / 1000,
@@ -732,9 +727,7 @@
           m.delay_ms = v;
         }
         if ('follow_volume' in body) m.follow_volume = !!body.follow_volume;
-        if ('ref_db' in body) m.ref_db = body.ref_db === null ? null : Number(body.ref_db);
-        if (body.ref_now) m.ref_db = volumeDb(s.volume);
-        s.meters = { ...(s.meters || {}), [body.udn]: m };
+        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, follow_volume: m.follow_volume } };
         changed();
         return ok(renderers());
       }

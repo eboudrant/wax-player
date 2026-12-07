@@ -58,9 +58,14 @@ def zone(dev: Device) -> dict:
     meters follow like an amp's. Only read: wax-player never sets the volume from here."""
     state = _get(dev, "zone/state") if supported(dev) else None
     if state is None:
-        return {"standby": False, "volume_db": None}
-    db = state.get("volume_db")
-    return {"standby": state.get("power") is False, "volume_db": float(db) if isinstance(db, (int, float)) and not isinstance(db, bool) else None}
+        return {"standby": False, "volume_db": None, "volume_percent": None}
+    db, pct = state.get("volume_db"), state.get("volume_percent")
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    return {
+        "standby": state.get("power") is False,
+        "volume_db": float(db) if number(db) else None,
+        "volume_percent": int(pct) if number(pct) else None,  # the step wax-player sets and limits (max volume)
+    }
 
 
 def now_playing(dev: Device) -> dict | None:

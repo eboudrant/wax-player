@@ -107,12 +107,12 @@ function _delayLabel(ms) {
 }
 
 function _meterSettingsHtml(d) {
-  const m = d.meters || { delay_ms: 0, follow_volume: true, ref_db: null };
+  const m = d.meters || { delay_ms: 0, follow_volume: true, full_db: null, full_volume: d.max_volume };
   const udn = esc(d.udn);
-  const ref = typeof m.ref_db === 'number' ? `${Math.round(m.ref_db)} dB` : 'not seen yet';
+  const full = typeof m.full_db === 'number' ? `${Math.round(m.full_db)} dB` : 'learned when the volume changes';
   return `
       <div class="w-full flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 mt-1 border-t border-outline-v/20 text-xs text-outline">
-        <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">VU meters</span>
+        <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">Meters</span>
         <label class="flex items-center gap-3" title="Move the needles later or earlier to match what you hear (the device keeps some sound before playing it)">
           <span>Timing</span>
           <input type="range" min="-1000" max="1000" step="10" value="${m.delay_ms}" class="np-volume w-32" style="--fill:${(m.delay_ms + 1000) / 20}%"
@@ -126,10 +126,8 @@ function _meterSettingsHtml(d) {
             onchange="saveMeterSettings('${udn}', { follow_volume: this.checked })">
           <span>Follow the volume</span>
         </label>
-        <span class="flex items-center gap-2 ${m.follow_volume ? '' : 'opacity-50'}" title="At this volume the needles show the recording's own level; louder moves them up, quieter down">
-          <span>Reference <span class="text-on-surface tabular-nums">${ref}</span></span>
-          <button class="text-primary hover:underline" onclick="saveMeterSettings('${udn}', { ref_now: true })">Use the current volume</button>
-        </span>
+        <span class="${m.follow_volume ? '' : 'opacity-50'}" title="0 dB on the meters is a loud passage at the max volume set above, as on an amp at full power; lower volumes read lower">
+          Full scale at volume ${m.full_volume >= 100 ? 100 : m.full_volume}: <span class="text-on-surface tabular-nums">${full}</span></span>
       </div>`;
 }
 
