@@ -166,25 +166,83 @@ function playAlbum(albumId, index = 0) {
 
 function togglePlay() {
   if (!playerState) return;
+  if (playerState.track) _optimistic({ playing: !playerState.playing });  // the bar stops or goes on at once
   playerCommand(playerState.playing ? 'pause' : 'resume');
 }
 
 // ── seek bar: click or drag the thumb; the seek is sent once, on release ──
 
+// ── smooth progress: the bar moves on its own between two updates (optimistic), redrawn on every device pixel,
+// and each update from the device corrects it: a small difference is blended in without going backwards, a large one
+// (a seek, another track) is taken as it is. Date.now(): the screenshot tests fix it, so nothing moves there.
+
+let _anchor = null;  // { key, pos, at, dur, playing }: where the track was at time `at`
+let _shownPos = 0;
+let _shownPx = -1;
+let _holdUntil = 0;  // just after a local seek: an update from before it must not pull the bar back
+
+function _expected(now = Date.now()) {
+  if (!_anchor) return 0;
+  if (_anchor.here) {
+    const p = BrowserPlayer.position();  // playing in this page: its own clock is exact
+    if (p !== null) return p;
+  }
+  const p = _anchor.playing ? _anchor.pos + (now - _anchor.at) / 1000 : _anchor.pos;
+  return _anchor.dur ? Math.min(p, _anchor.dur) : p;
+}
+
+function _anchorTo(s, dur) {
+  const key = s.track ? `${s.track.id}:${s.index}` : s.now ? `now:${s.now.title}` : '';
+  const now = Date.now();
+  let pos = s.position || 0;
+  const same = _anchor && _anchor.key === key;
+  if (same && now < _holdUntil) pos = _expected(now);
+  else if (same && _anchor.playing && s.playing) {
+    const expected = _expected(now);
+    const diff = pos - expected;
+    if (Math.abs(diff) < 2) pos = Math.max(_shownPos, expected + diff * 0.25);  // ease towards the device
+  }
+  _anchor = { key, pos, at: now, dur, playing: !!s.playing, here: !!s.track && s.renderer?.udn === BrowserPlayer.udn };
+}
+
+/** Optimistic change before the device confirms it: a seek, play or pause. */
+function _optimistic(change) {
+  if (!_anchor) return;
+  const pos = 'pos' in change ? change.pos : _expected();
+  _anchor = { ..._anchor, ...change, pos, at: Date.now() };
+  if ('pos' in change) _holdUntil = Date.now() + 2500;
+  _showPosition(pos, _anchor.dur);
+}
+
+function _tick() {
+  requestAnimationFrame(_tick);
+  if (!_anchor || !_anchor.playing || !_anchor.dur || _seeking) return;
+  const pos = _expected();
+  const seek = document.getElementById('np-seek');
+  if (Math.round((pos / _anchor.dur) * seek.clientWidth * (window.devicePixelRatio || 1)) !== _shownPx) _showPosition(pos, _anchor.dur);
+}
+requestAnimationFrame(_tick);
+
 function _showPosition(pos, dur) {
+  _shownPos = pos;
+  const seek = document.getElementById('np-seek');
+  _shownPx = dur ? Math.round((pos / dur) * seek.clientWidth * (window.devicePixelRatio || 1)) : -1;
   const pct = dur ? `${Math.min(100, Math.max(0, (pos / dur) * 100))}%` : '0%';
   document.getElementById('np-progress').style.width = pct;
   document.getElementById('np-thumb').style.left = pct;
-  const seek = document.getElementById('np-seek');
   seek.setAttribute('aria-valuemax', String(Math.round(dur)));
   seek.setAttribute('aria-valuenow', String(Math.round(pos)));
   seek.setAttribute('aria-valuetext', `${fmtDuration(pos)} of ${fmtDuration(dur)}`);
   document.getElementById('np-wave-pos').textContent = dur ? fmtDuration(pos) : '';
   document.getElementById('np-wave-dur').textContent = dur ? fmtDuration(dur) : '';
+  const time = dur ? `${fmtDuration(pos)} / ${fmtDuration(dur)}` : '';
+  const timeEl = document.getElementById('np-time');
+  if (timeEl.textContent !== time) timeEl.textContent = time;
   if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur);
 }
 
 function _seekCommand(position) {
+  _optimistic({ pos: position });
   _seeking = true;
   playerCommand('seek', { position: Math.round(position) }).finally(() => { _seeking = false; });
 }
@@ -324,10 +382,8 @@ function _applyState(s) {
   const dur = t?.duration || now?.duration || 0;  // another source: progress shown, seeking stays with our tracks
   document.getElementById('np-seek').classList.toggle('no-track', !t?.duration);
   document.getElementById('np-seek').classList.toggle('no-length', !dur);  // live radio: nothing to show
-  if (!_seeking) {
-    _showPosition(s.position || 0, dur);
-    document.getElementById('np-time').textContent = dur ? `${fmtDuration(s.position)} / ${fmtDuration(dur)}` : '';
-  }
+  _anchorTo(s, dur);
+  if (!_seeking) _showPosition(_expected(), dur);
   document.getElementById('np-play').innerHTML = `<i class="bi ${s.playing ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i>`;
   document.getElementById('np-prev').disabled = !t && !s.has_previous;
   document.getElementById('np-next').disabled = !s.has_next;

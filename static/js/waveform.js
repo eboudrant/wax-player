@@ -14,6 +14,7 @@ const Waveform = (() => {
   let pos = 0;
   let dur = 0;
   let hover = null;     // 0..1 under the pointer, or null
+  let _cache = null;    // bar heights for the current track and width
 
   const seekEl = () => document.getElementById('np-seek');
   const canvas = () => document.getElementById('np-wave');
@@ -87,22 +88,36 @@ const Waveform = (() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const n = Math.max(1, Math.floor((w + GAP) / (BAR + GAP)));
-    const bars = _bars(n);
+    if (!_cache || _cache.wave !== wave || _cache.n !== n) _cache = { wave, n, bars: _bars(n) };  // redrawn every frame
+    const bars = _cache.bars;
     const base = Math.round(h * SPLIT);
-    const played = dur ? Math.min(1, pos / dur) : 0;
-    for (let i = 0; i < n; i++) {
-      const x = i * (BAR + GAP);
-      const at = (i + 0.5) / n;
-      let color;
-      if (at <= played) color = hover !== null && at > hover ? '#c9a77d' : '#fddcb1';
-      else color = hover !== null && at <= hover ? 'rgba(253, 220, 177, 0.55)' : 'rgba(154, 143, 131, 0.55)';
-      const up = Math.max(1, bars[i] * (base - 1));
-      const down = Math.max(1, bars[i] * (h - base - 1));
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 1;
-      ctx.fillRect(x, base - up, BAR, up);
-      ctx.globalAlpha = 0.45;  // reflection
-      ctx.fillRect(x, base + 1, BAR, down);
+    // the played part ends at the exact pixel, inside a bar if need be: the bars are drawn twice, the played colors
+    // clipped to the left of that pixel
+    const edge = dur ? Math.min(1, pos / dur) * w : 0;
+    const paint = (played) => {
+      for (let i = 0; i < n; i++) {
+        const x = i * (BAR + GAP);
+        if (played ? x >= edge : x + BAR <= edge) continue;
+        const at = (i + 0.5) / n;
+        if (played) ctx.fillStyle = hover !== null && at > hover ? '#c9a77d' : '#fddcb1';
+        else ctx.fillStyle = hover !== null && at <= hover ? 'rgba(253, 220, 177, 0.55)' : 'rgba(154, 143, 131, 0.55)';
+        const up = Math.max(1, bars[i] * (base - 1));
+        const down = Math.max(1, bars[i] * (h - base - 1));
+        ctx.globalAlpha = 1;
+        ctx.fillRect(x, base - up, BAR, up);
+        ctx.globalAlpha = 0.45;  // reflection
+        ctx.fillRect(x, base + 1, BAR, down);
+      }
+    };
+    paint(false);
+    if (edge > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, edge, h);
+      ctx.clip();
+      ctx.clearRect(0, 0, edge, h);
+      paint(true);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
