@@ -45,6 +45,7 @@ const BrowserPlayer = (() => {
   }
   let curUri = '';
   let nextUri = '';
+  let nextLoaded = false;  // the next track is fetched only near the end of this one (see loadNextSoon)
   let cmd = 0;
   let load = -1;  // the server's count of tracks set: the same URL set again starts over
   let seekSeq = -1;
@@ -130,7 +131,9 @@ const BrowserPlayer = (() => {
     load = d.load;
     if (d.next_uri !== nextUri) {
       nextUri = d.next_uri;
-      nxt = setSrc(nxt, nextUri);
+      if (nextLoaded) nxt = setSrc(nxt, '');
+      nextLoaded = false;
+      loadNextSoon();
     }
     if (d.seek.seq !== seekSeq) {
       if (!first) startAt(cur, d.seek.to);
@@ -144,10 +147,24 @@ const BrowserPlayer = (() => {
     cmd = d.cmd;
   }
 
+  // The next track is fetched in the last 30 s of this one, not at once: a preloading media element can keep its
+  // connection open for the whole track, and Chrome allows 6 connections to a server for all its tabs together. When
+  // they are all taken, the page's syncs wait, and the server takes the browser for gone.
+  function loadNextSoon() {
+    if (!nextUri || nextLoaded) return;
+    const left = (Number.isFinite(cur.duration) ? cur.duration : 0) - (cur.currentTime || 0);
+    if (!curUri || left < 30 || cur.ended) {
+      nxt = setSrc(nxt, nextUri);
+      nextLoaded = true;
+    }
+  }
+
   function swap() {
+    if (!nextLoaded) nxt = setSrc(nxt, nextUri);  // not fetched yet (a short track, a seek to the end)
     [cur, nxt] = [nxt, cur];
     curUri = nextUri;
     nextUri = '';
+    nextLoaded = false;
     nxt = setSrc(nxt, '');
     error = '';
   }
@@ -160,6 +177,7 @@ const BrowserPlayer = (() => {
     cur = setSrc(cur, '');
     nxt = setSrc(nxt, '');
     curUri = nextUri = '';
+    nextLoaded = false;
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   }
 
@@ -209,10 +227,19 @@ const BrowserPlayer = (() => {
     if (wanted() && !syncing) {
       syncing = true;
       lastSync = Date.now();
+      // never more than 5 s: a sync that hangs (a server too busy, no connection free) must not stop the next ones
+      const abort = new AbortController();
+      const limit = setTimeout(() => abort.abort(), 5000);
       try {
-        apply(await apiPost('/api/browser/sync', { client, tab, name, report: report() }));
-      } catch (e) { /* offline: try again */ }
+        const r = await fetch('/api/browser/sync', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abort.signal,
+          body: JSON.stringify({ client, tab, name, report: report() }),
+        });
+        if (r.ok) apply(await r.json());
+      } catch (e) { /* offline or too slow: the next sync tries again */ }
+      clearTimeout(limit);
       syncing = false;
+      loadNextSoon();
     } else if (!wanted() && active) {
       silence();
     }
@@ -284,6 +311,16 @@ const BrowserPlayer = (() => {
       el.play().then(() => { el.pause(); el.muted = muted; }).catch(() => { el.muted = muted; });
     }
   }
+
+  // a closing page says so at once (the server then knows it is gone without waiting); coming back checks in at once
+  window.addEventListener('pagehide', () => {
+    if (!active) return;
+    fetch('/api/browser/bye', {
+      method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client, tab }),
+    }).catch(() => {});
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) syncSoon(0); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(0); });
 
   sync();
 

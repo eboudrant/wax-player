@@ -190,6 +190,7 @@ test('playing in this browser is explained, not faked (the demo has no music fil
   assert.equal(r.status, 400);
   assert.match(r.body.error, /no music files/);
   assert.deepEqual(post('/api/browser/sync', {}).body, { active: false });
+  assert.equal(post('/api/browser/bye', {}).status, 200);
 });
 
 test('the queue and what plays move with the device', () => {

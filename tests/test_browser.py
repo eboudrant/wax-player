@@ -119,6 +119,23 @@ class BrowserTest(unittest.TestCase):
         with self.assertRaises(player.UpnpError):
             self.pl.play_tracks([1], 0)
 
+    def test_a_slow_background_tab_stays_connected_and_a_closing_one_says_so(self):
+        self.pl.play_tracks([1], 0)
+        self.page.sync(state="PAUSED_PLAYBACK", pos=10)
+        with mock.patch("time.time", return_value=browser.time.time() + 65):  # a hidden tab syncs once a minute
+            self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
+        dev = renderers.get(browser.udn_of(CLIENT))
+        dev.bye("another-tab")
+        self.assertTrue(dev.alive, "only the playing tab's goodbye counts")
+        dev.bye("tab-1")
+        self.pl.poll_once()
+        self.assertFalse(self.pl.state()["connected"])
+        self.assertIn("not answering", self.pl.state()["error"])
+        self.page.sync()  # reloaded: back at once
+        self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
+
     def test_other_browsers_are_not_listed(self):
         browser.register("other-browser-1", "Safari on iPhone")
         udns = [r["udn"] for r in renderers.status()["renderers"]]
