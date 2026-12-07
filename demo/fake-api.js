@@ -721,6 +721,9 @@
         changed();
         return ok({ queue_mode: s.queueMode });
       }
+      if (path.startsWith('/api/calibration')) {
+        return err(409, 'The demo has no sound: the timing calibration needs a real device');
+      }
       if (path === '/api/renderers/meters') {
         const m = { ...meterSettings(body.udn) };
         if ('delay_ms' in body) {

@@ -172,7 +172,9 @@ the Album tab beside it. The mouse wheel anywhere on the screen changes the volu
 open when wax-player is reached over https or on localhost (a browser rule).
 
 **Settings > Devices > VU meters**, per device: **Timing** moves the needles later or earlier to match what you hear
-(a device keeps some sound before it plays it: set it once, by ear, on a track with a clear beat); **Follow the
+(a device keeps some sound before it plays it). **Calibrate…** measures it: a click plays on the device for about 20
+seconds and you tap along with the beat (tapping in rhythm is precise to a few hundredths of a second, reacting to a
+single sound would add your reaction time); the music playing comes back afterwards, at the same place; **Follow the
 volume** makes the needles go up and down with the volume, like an amp's; **Reference** is the volume where they show
 the recording as it is (the first volume seen; **Use the current volume** sets it again).
 

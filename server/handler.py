@@ -36,6 +36,8 @@ POST /api/browser/select    {"client", "tab", "name"}: play in this browser (ser
 POST /api/browser/sync      {"client", "tab", "name", "report": {...}}: what the page plays -> what it should play
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
+GET  /calibration/clicks.wav   the click track of the timing calibration (server/calibrate.py)
+GET  /api/calibration?token=   a calibration's progress; POST /api/calibration/start, /tap {token, at}, /finish, /save
 POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?, "ref_db"? | "ref_now": true}: VU meters per device
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
@@ -66,6 +68,7 @@ from server import (
     art,
     boxsets,
     browser,
+    calibrate,
     config,
     covers,
     database,
@@ -162,6 +165,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path_only()
         if p.startswith("/media/"):
             return self._media(p)
+        if p == "/calibration/clicks.wav":
+            return self._send_audio(calibrate.click_file())
         return self.do_GET()
 
     def do_GET(self):
@@ -291,6 +296,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         if p.startswith("/media/"):
             return self._media(p)
+        if p == "/calibration/clicks.wav":
+            return self._send_audio(calibrate.click_file())
+        if p == "/api/calibration":
+            try:
+                return self.send_json(calibrate.status(self._zone(), self._query("token")))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 404)
         return self._404()
 
     def _post(self):
@@ -378,6 +390,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if p == "/api/renderers/max_volume":
                 renderers.set_max_volume(str(body["udn"]), body["max_volume"])
                 return self.send_json(self._renderers())
+            if p == "/api/calibration/start":
+                return self.send_json(calibrate.start(self._zone()))
+            m = re.fullmatch(r"/api/calibration/(tap|finish|save)", p)
+            if m:
+                pl, token = self._zone(), str(body.get("token", ""))
+                if m.group(1) == "tap":
+                    return self.send_json(calibrate.tap(pl, token, float(body["at"])))
+                if m.group(1) == "finish":
+                    return self.send_json(calibrate.finish(pl, token))
+                return self.send_json({**calibrate.save(pl, token), "renderers": self._renderers()})
             if p == "/api/renderers/meters":
                 udn = str(body["udn"])
                 changes = {k: body[k] for k in ("delay_ms", "follow_volume", "ref_db") if k in body}
@@ -510,6 +532,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         f = libraries.resolve(track["path"]) if track else None
         if not f:
             return self._404()
+        return self._send_audio(f)
+
+    def _send_audio(self, f: Path):
+        """An audio file for a renderer or a page: Range, DLNA headers, HEAD."""
         size = f.stat().st_size
         start, end = 0, size - 1
         partial = False

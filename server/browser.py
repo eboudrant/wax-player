@@ -56,6 +56,7 @@ class BrowserDevice(Device):
         self.want = "STOPPED"  # what the page should do: PLAYING, PAUSED_PLAYBACK or STOPPED
         self.transport = "NO_MEDIA_PRESENT"  # what it does, as last reported (or as a command left it)
         self.position = 0.0
+        self.reported_at = 0.0
         self.duration = 0.0
         self.seek_seq, self.seek_to = 0, 0.0
         self.volume: int | None = None  # the page's own level until a command sets one
@@ -155,6 +156,7 @@ class BrowserDevice(Device):
         if state in STATES:
             self.transport = state
         self.position = max(0.0, _num(report.get("position")))
+        self.reported_at = time.time()  # when the page was there (timing calibration, server/calibrate.py)
         self.duration = max(0.0, _num(report.get("duration")))
         if self.volume is None and report.get("volume") is not None:
             self.volume = max(0, min(100, _int(report.get("volume"))))

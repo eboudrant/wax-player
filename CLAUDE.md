@@ -75,6 +75,8 @@ history, size limit; `static/js/history.js` is the drawer's History tab), `serve
 `static/js/nowplaying.js` (the Now Playing screen `#now`: VU meters from `server/meters.py` levels at the precise position of
 `player.PositionClock` (state.clock, page clock offset `serverOffset`), following `volume_db` per `renderers.meter_settings`; layout by container units),
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).
+`server/calibrate.py` + `static/js/calibrate.js`: timing calibration of the meters (click track, taps on the server's clock,
+the player's poll pauses via `Player.calibrating`, the music comes back after).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across
 restarts; Screenshot Tests with fake data only (no real library content in the public repo).
 Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `demo-data.js`: real albums from
