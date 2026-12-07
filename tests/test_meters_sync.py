@@ -85,5 +85,36 @@ class MeterSettingsTest(unittest.TestCase):
         self.assertIsNone(renderers.meter_settings("uuid:evo")["ref_db"])
 
 
+class AutoReferenceTest(unittest.TestCase):
+    """The meters' reference is taken from the first listening volume seen, never from a muted device."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = (renderers.SETTINGS_FILE, player.POLL_SECONDS)
+        renderers.SETTINGS_FILE, player.POLL_SECONDS = Path(self.tmp.name) / "settings.json", 3600
+
+    def tearDown(self):
+        renderers.SETTINGS_FILE, player.POLL_SECONDS = self.saved
+        self.tmp.cleanup()
+
+    def test_muted_then_listening(self):
+        from test_player_logic import ScriptedRenderer
+
+        from server import streammagic
+
+        dev = ScriptedRenderer(udn="uuid:vol")
+        streammagic._known[dev.udn] = True
+        pl = player.Player(poll=False)
+        pl.device = dev
+        for db, expected in ((-120.0, None), (-42.0, -42.0), (-30.0, -42.0)):
+            orig = streammagic.zone
+            streammagic.zone = lambda d, db=db: {"standby": False, "volume_db": db}
+            try:
+                pl._poll()
+            finally:
+                streammagic.zone = orig
+            self.assertEqual(renderers.meter_settings(dev.udn)["ref_db"], expected, db)
+
+
 if __name__ == "__main__":
     unittest.main()

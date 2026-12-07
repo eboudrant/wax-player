@@ -149,6 +149,19 @@ class RunTest(unittest.TestCase):
         self.assertTrue(self.dev.uri.endswith("/calibration/clicks.wav"), "nothing put back")
         self.assertEqual(self.dev.transport, "STOPPED")
 
+    def test_the_listen_goes_on_and_counts_once(self):
+        self.pl.listened, self.pl.counted = 150.0, True  # already counted as a play
+        entry = self.pl.listen_entry
+        self.calibrate()
+        self.assertEqual((self.pl.listen_entry, self.pl.listened, self.pl.counted), (entry, 150.0, True))
+
+    def test_taps_must_be_now(self):
+        token = calibrate.start(self.pl)["token"]
+        for bad in (float("nan"), float("inf"), time.time() - 3600):
+            with self.assertRaises(ValueError):
+                calibrate.tap(self.pl, token, bad)
+        self.assertEqual(calibrate.finish(self.pl, token)["state"], "done", "finish waits for the music to be back")
+
     def test_unknown_token(self):
         with self.assertRaises(ValueError):
             calibrate.tap(self.pl, "nope", 0.0)

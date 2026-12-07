@@ -112,7 +112,8 @@ class Run:
         self.started = time.time()
         self.state = "starting"  # starting, playing, done, error
         self.error = ""
-        self.done = threading.Event()
+        self.done = threading.Event()  # asked to stop
+        self.ended = threading.Event()  # the music is back
 
     def start_time(self) -> float | None:
         """When the click track started on the device's count (the middle of the clock's window)."""
@@ -144,22 +145,23 @@ def _saved_state(pl) -> dict:
     elif ours and pl.transport == "PAUSED_PLAYBACK":
         mode = "pause"
     pos = pl.clock.position(time.time()) if mode == "play" else None
-    return {"mode": mode, "index": pl.index, "at": pos if pos is not None else pl.position}
+    # the listen goes on afterwards: what was heard still counts towards one play, not a second one
+    listen = {"entry": pl.listen_entry, "listened": pl.listened, "counted": pl.counted}
+    return {"mode": mode, "index": pl.index, "at": pos if pos is not None else pl.position, "listen": listen}
 
 
 def start(pl) -> dict:
     """Play the click track on the zone's device; the run times it in the background until finish() or the end."""
     dev = pl._dev()
-    with _lock:
+    with _lock:  # checked and registered at once: two quick Starts make one run
         if dev.udn in _runs and _runs[dev.udn].state in ("starting", "playing"):
             raise ValueError("a calibration is already running on this device")
-    with pl.lock:
-        run = Run(pl, _saved_state(pl))
-        pl.calibrating = True  # its poll thread leaves the device alone until the end
-        pl._close_listen("stopped")  # what was heard stays in the history; Play resumes from there
-        pl.listen_entry = None
-        pl._started += 1
-    with _lock:
+        with pl.lock:
+            run = Run(pl, _saved_state(pl))
+            pl.calibrating = True  # its poll thread leaves the device alone until the end
+            pl._close_listen("stopped")  # what was heard stays in the history; Play resumes from there
+            pl.listen_entry = None
+            pl._started += 1
         _runs[dev.udn] = run
     try:
         url = f"{pl._base_url()}/calibration/clicks.wav"
@@ -210,8 +212,11 @@ def _follow(run: Run):
 def tap(pl, token: str, at: float) -> dict:
     """A tap, at server time `at` (the page converts its own clock)."""
     run = _run_of(pl, token)
+    at = float(at)
+    if not math.isfinite(at) or abs(at - time.time()) > 60:
+        raise ValueError("a tap's time must be now, on the server's clock")
     if run.state == "playing":
-        run.taps.append(float(at))
+        run.taps.append(at)
     return run.result()
 
 
@@ -219,10 +224,7 @@ def finish(pl, token: str) -> dict:
     """Stop the clicks now (the listener is done, or left) and give the music back."""
     run = _run_of(pl, token)
     run.done.set()
-    for _ in range(40):
-        if run.state in ("done", "error"):
-            break
-        time.sleep(0.05)
+    run.ended.wait(15)  # longer than a slow request to the device
     return run.result()
 
 
@@ -254,6 +256,7 @@ def _restore(run: Run):
     dev = pl.device
     with pl.lock:
         if run.state in ("done",):
+            run.ended.set()
             return
         try:
             if dev is not None:
@@ -266,6 +269,9 @@ def _restore(run: Run):
         try:
             if saved["mode"] == "play" and 0 <= saved["index"] < len(pl.queue):
                 pl._play_at(saved["index"])
+                listen = saved["listen"]
+                if listen["entry"] == pl.queue[saved["index"]].entry:  # the same listen goes on: no second play
+                    pl.listen_entry, pl.listened, pl.counted = listen["entry"], listen["listened"], listen["counted"]
                 if saved["at"] >= 1:
                     pl._seek_once_playing(saved["at"])
             elif saved["mode"] == "pause" and 0 <= saved["index"] < len(pl.queue):
@@ -280,4 +286,5 @@ def _restore(run: Run):
         pl.calibrating = False
         if run.state != "error":
             run.state = "done"
+        run.ended.set()
         pl._wake.set()
