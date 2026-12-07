@@ -169,14 +169,83 @@ async function refreshAlbumInfo(albumId, btn) {
   btn.innerHTML = '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Looking up…';
   try {
     const album = await apiPost(`/api/albums/${albumId}/info/refresh`);
+    _playingAlbums.set(albumId, Promise.resolve(album));
     if (_currentAlbum && _currentAlbum.id === albumId) {
       _currentAlbum = album;
       document.getElementById('album-info').innerHTML = _albumInfoHtml(album);
     }
+    const inDrawer = document.getElementById('drawer-album-info');
+    if (inDrawer && _drawerAlbumId === albumId) inDrawer.innerHTML = _albumInfoHtml(album);
+    if (typeof NowPlaying !== 'undefined') NowPlaying.update(playerState);
   } catch (e) {
     toast('Could not look the album up', 'error');
     btn.disabled = false;
   }
+}
+
+// ── the drawer's Album tab: the playing album (tracklist and info) beside any page, the Now Playing screen too ──
+
+const _playingAlbums = new Map();  // album id -> Promise of the album, for the drawer and the Now Playing screen
+let _drawerAlbumId = null;
+
+/** The album, from the server once per page load (fresh: `reload`). */
+function playingAlbum(id, reload = false) {
+  if (reload || !_playingAlbums.has(id)) {
+    const p = apiGet(`/api/albums/${id}`);
+    p.catch(() => { if (_playingAlbums.get(id) === p) _playingAlbums.delete(id); });
+    _playingAlbums.set(id, p);
+  }
+  return _playingAlbums.get(id);
+}
+
+/** Fill the Album tab with what plays; `force`: the tab was just opened (fresh likes and plays). */
+async function loadDrawerAlbum(force = false) {
+  const el = document.getElementById('album-panel');
+  const t = playerState?.track;
+  if (!t) {
+    _drawerAlbumId = null;
+    el.innerHTML = `<div class="text-center py-10 text-outline"><i class="bi bi-vinyl text-4xl text-outline-v block mb-3"></i>
+      ${playerState?.external ? 'The device plays from another source.' : 'Nothing playing. The album of the track playing shows here.'}</div>`;
+    return;
+  }
+  if (!force && _drawerAlbumId === t.album_id) {
+    _markCurrentTrack();
+    return;
+  }
+  _drawerAlbumId = t.album_id;
+  let album;
+  try {
+    album = await playingAlbum(t.album_id, force);
+  } catch (e) {
+    el.innerHTML = '<p class="text-danger text-sm py-6 text-center">Could not load the album.</p>';
+    return;
+  }
+  if (_drawerAlbumId !== album.id) return;  // another album meanwhile
+  const discs = _discCount(album);
+  const cover = artUrl(album, 300);
+  el.innerHTML = `
+    <div class="flex items-center gap-4 pt-4 pb-3">
+      ${cover ? `<img src="${esc(cover)}" alt="" class="w-20 h-20 rounded object-cover shrink-0">` : '<div class="w-20 h-20 rounded bg-surface-low flex items-center justify-center shrink-0"><i class="bi bi-vinyl text-3xl text-outline-v"></i></div>'}
+      <div class="min-w-0 flex-1">
+        <h4 class="font-headline font-bold text-xl text-on-surface leading-tight line-clamp-2">${esc(album.title)}</h4>
+        <p class="font-headline italic text-on-surface-v truncate">${esc(album.artist)}</p>
+        <button class="mt-1 font-label text-[11px] uppercase tracking-[0.12em] font-bold text-primary-dim hover:text-primary" onclick="showAlbum(${album.id})">
+          Album page <i class="bi bi-arrow-right"></i></button>
+      </div>
+      ${heartButton('album', album.id, album.liked, 'text-xl')}
+    </div>
+    <div class="flex flex-wrap gap-1.5 pb-3">
+      ${album.year ? _chip(album.year) : ''}
+      ${album.format ? _chip(album.format) : ''}
+      ${discs > 1 ? _chip(`${discs} discs`) : ''}
+      ${_chip(`${album.track_count} tracks`)}
+      ${_chip(fmtLength(album.duration))}
+      ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
+    </div>
+    <div class="bg-surface-low rounded-lg px-2 py-1 drawer-tracks">${_tracklistHtml(album)}</div>
+    <div id="drawer-album-info" class="pt-4">${_albumInfoHtml(album)}</div>`;
+  _markCurrentTrack();
+  el.querySelector('.track-current')?.scrollIntoView({ block: 'nearest' });
 }
 
 // ── likes and tags ───────────────────────────────────────

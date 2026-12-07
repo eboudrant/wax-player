@@ -313,7 +313,7 @@
   <div class="np-row flex flex-wrap lg:flex-nowrap items-center gap-x-3 px-4 py-2">
     <div id="np-art" class="w-12 h-12 rounded bg-surface-low overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"></div>
     <span id="np-heart" class="shrink-0"></span>
-    <div class="flex-1 min-w-0 lg:flex-none lg:w-60">
+    <div class="flex-1 min-w-0 lg:flex-none lg:w-60 cursor-pointer" onclick="openNowPlaying()" title="Now playing screen">
       <p id="np-title" class="text-sm text-on-surface truncate font-medium"></p>
       <p id="np-artist" class="text-xs text-on-surface-v truncate"></p>
       <p id="np-time" class="font-label text-[10px] text-outline tabular-nums"></p>
@@ -329,11 +329,71 @@
       <button id="np-prev" class="np-btn" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
       <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
+      <button id="np-expand" class="np-btn" onclick="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
       <button id="np-queue" class="np-btn" onclick="toggleQueue()" title="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list text-xl"></i></button>
     </div>
     <div id="np-volume-wrap" class="hidden md:flex items-center gap-2 shrink-0 w-32" title="Volume (scroll to change)">
       <i class="bi bi-volume-down text-outline"></i>
       <input id="np-volume" type="range" min="0" max="100" class="np-volume w-full" oninput="setVolume(this.value)">
+    </div>
+  </div>
+</div>
+
+<!-- ── NOW PLAYING SCREEN (#now): big buttons and VU meters, for a tablet on a stand or a phone in the car (nowplaying.js).
+     Over everything but dialogs and the Up next / History drawer, which open beside it. -->
+<div id="np-full" class="np-full" role="dialog" aria-modal="false" aria-label="Now playing" hidden>
+  <div id="npf-bg" class="npf-bg" aria-hidden="true"></div>
+  <div class="npf-top">
+    <button class="npf-icon" onclick="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
+    <button id="npf-device" class="npf-device" onclick="openRendererPicker()" title="Choose the device to play on">
+      <i class="bi bi-speaker-fill"></i><span id="npf-device-name" class="truncate"></span>
+    </button>
+    <div class="flex items-center gap-1">
+      <button id="npf-stage-btn" class="npf-icon" onclick="NowPlaying.toggleStage()" aria-pressed="false"></button>
+      <button id="npf-fullscreen" class="npf-icon" onclick="NowPlaying.toggleFullscreen()" title="Full screen" aria-label="Full screen"><i class="bi bi-fullscreen"></i></button>
+    </div>
+  </div>
+  <div class="npf-body">
+    <div id="npf-stage" class="npf-stage">
+      <div id="npf-art" class="npf-art"></div>
+      <div id="npf-meters" class="npf-meters">
+        <canvas class="npf-meter" data-ch="0" role="img" aria-label="Left level"></canvas>
+        <canvas class="npf-meter" data-ch="1" role="img" aria-label="Right level"></canvas>
+        <p id="npf-meters-note" class="npf-meters-note hidden">The meters follow the tracks of your library</p>
+      </div>
+    </div>
+    <div class="npf-panel">
+      <div class="npf-info">
+        <h2 id="npf-title" class="npf-title"></h2>
+        <p id="npf-artist" class="npf-artist"></p>
+        <button id="npf-album" class="npf-album" title="About this album"></button>
+        <p id="npf-facts" class="npf-facts"></p>
+        <button id="npf-about" class="npf-about hidden" onclick="NowPlaying.openDrawer('album')" title="About this album"></button>
+      </div>
+      <div id="npf-meters-slot" class="npf-meters-slot"></div>
+      <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+        <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
+        <div id="npf-thumb" class="npf-thumb"></div>
+      </div>
+      <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
+      <div class="npf-transport">
+        <button id="npf-prev" class="npf-btn" onclick="playerCommand('previous')" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
+        <button id="npf-play" class="npf-btn npf-btn-main" onclick="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
+        <button id="npf-next" class="npf-btn" onclick="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
+      </div>
+      <div class="npf-actions">
+        <span id="npf-heart" class="npf-heart"></span>
+        <div id="npf-volume" class="npf-volume hidden">
+          <button class="npf-icon" onclick="NowPlaying.volumeStep(-2)" title="Quieter" aria-label="Quieter"><i class="bi bi-volume-down-fill"></i></button>
+          <span id="npf-volume-value" class="npf-volume-value"></span>
+          <button class="npf-icon" onclick="NowPlaying.volumeStep(2)" title="Louder" aria-label="Louder"><i class="bi bi-volume-up-fill"></i></button>
+        </div>
+        <div class="flex items-center gap-1">
+          <button class="npf-icon" onclick="NowPlaying.openDrawer('history')" title="History" aria-label="History"><i class="bi bi-clock-history"></i></button>
+          <button class="npf-icon" onclick="NowPlaying.openDrawer('album')" title="About this album" aria-label="About this album"><i class="bi bi-vinyl"></i></button>
+          <button class="npf-icon" onclick="NowPlaying.openDrawer('queue')" title="Up next" aria-label="Up next"><i class="bi bi-music-note-list"></i></button>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -349,10 +409,11 @@
 <!-- ── QUEUE DRAWER (right side; beside the library on wide screens, over it on small ones) ── -->
 <div id="queue-scrim" class="queue-scrim" onclick="closeQueue()" aria-hidden="true"></div>
 <aside id="queue-drawer" class="queue-drawer" aria-label="Listening timeline" aria-hidden="true">
-  <!-- one timeline: History is the past (every listen, newest first), Up next the future (history.js, player.js) -->
+  <!-- one timeline: History is the past (every listen, newest first), Album what plays now (album.js), Up next the future (history.js, player.js) -->
   <div class="px-5 pt-5 pb-3 flex items-center justify-between gap-3 border-b border-outline-v/20">
-    <nav class="flex items-baseline gap-5" role="tablist" aria-label="Timeline">
+    <nav class="flex items-baseline gap-4 sm:gap-5 min-w-0" role="tablist" aria-label="Timeline">
       <button id="drawer-tab-history" class="drawer-tab" role="tab" onclick="setDrawerTab('history')">History</button>
+      <button id="drawer-tab-album" class="drawer-tab" role="tab" onclick="setDrawerTab('album')">Album</button>
       <button id="drawer-tab-queue" class="drawer-tab active" role="tab" onclick="setDrawerTab('queue')">Up next</button>
     </nav>
     <div class="flex items-center gap-2">
@@ -362,6 +423,7 @@
   </div>
   <div id="queue-list" class="flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
   <div id="history-list" class="hidden flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
+  <div id="album-panel" class="hidden flex-1 px-4 pb-5 overflow-y-auto" role="tabpanel"></div>
 </aside>
 
 <datalist id="tag-suggestions"></datalist>
@@ -380,6 +442,7 @@
 <script src="/static/js/browser-player.js"></script>
 <script src="/static/js/history.js"></script>
 <script src="/static/js/waveform.js"></script>
+<script src="/static/js/nowplaying.js"></script>
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>
 <script src="/static/js/settings.js"></script>

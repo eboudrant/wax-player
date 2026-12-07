@@ -224,3 +224,18 @@ test('a queue per device: a paused queue stays, music that plays goes along; sha
   s = post('/api/renderers/select', { udn: 'uuid:fake-1' }).body;
   assert.equal(s.queue_length, queued, 'shared: paused, it moves too');
 });
+
+test('VU meter levels in the server format: 4 bytes a frame, 20 a second, every track', () => {
+  const { get, api } = setup();
+  const t = get('/api/albums/2').tracks[0];
+  const m = get(`/api/tracks/${t.id}/meters`);
+  assert.equal(m.rate, 20);
+  assert.equal(m.frames, Math.round(t.duration * 20));
+  const bytes = Buffer.from(m.levels, 'base64');
+  assert.equal(bytes.length, m.frames * 4);
+  const mid = Math.floor(m.frames / 2) * 4;
+  const db = b => b / 4 - 60;
+  assert.ok(db(bytes[mid]) > -40 && db(bytes[mid]) < 0, 'a level a needle shows');
+  assert.ok(bytes[mid + 2] >= bytes[mid], 'the peak is above the RMS');
+  assert.equal(api.handle('GET', '/api/tracks/999999/meters', new URLSearchParams()).status, 404);
+});

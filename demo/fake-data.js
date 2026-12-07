@@ -168,6 +168,30 @@ function waveformJson(duration) {
   return { duration, points };
 }
 
+/** Sound levels in the server's format (server/meters.py) for the VU meters: invented, a beat at 120 bpm over a slow
+ *  swell, the right side a little apart from the left. 4 bytes a frame (RMS L, RMS R, peak L, peak R), (dBFS + 60) * 4. */
+function metersJson(duration, seed = 0) {
+  const rate = 20;
+  const frames = Math.max(1, Math.round(duration * rate));
+  let s = seed * 7919 + 101;
+  const r = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+  const enc = db => Math.max(0, Math.min(255, Math.round((db + 60) * 4)));
+  let bin = '';
+  for (let i = 0; i < frames; i++) {
+    const t = i / rate;
+    const beat = Math.exp(-((t % 0.5) / 0.12)) * 6;  // a kick every half second
+    const swell = 4 * Math.sin(t / 9 + seed);
+    const fade = Math.min(1, t / 4, (duration - t) / 6);
+    for (const side of [0, 1]) {
+      const rms = -21 + swell + beat + (r() - 0.5) * 3 + side * (Math.sin(t * 1.3) * 1.5) - (1 - Math.max(0, fade)) * 30;
+      bin += String.fromCharCode(enc(rms));
+    }
+    const peak = -21 + swell + beat + 8;  // near full scale only on the loudest beats: the lamp lights now and then
+    bin += String.fromCharCode(enc(peak + r() * 2.5)) + String.fromCharCode(enc(peak - 0.5 + r() * 2.5));
+  }
+  return { rate, duration, frames, levels: btoa(bin) };
+}
+
 /** The History tab: invented listens, newest first (today, yesterday, earlier), with each way a listen ends. */
 function historyItems() {
   const rows = [
@@ -230,7 +254,7 @@ function listenHistory() {
   return out;
 }
 
-const api = { historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, coverSvg, coverCandidates };
+const api = { historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

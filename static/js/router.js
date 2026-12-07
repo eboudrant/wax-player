@@ -25,6 +25,12 @@ function navigateTo(view) {
 }
 
 function routeFromHash(hash = location.hash) {
+  if (hash === '#now') {  // the Now Playing screen opens over the view below it
+    if (location.hash !== '#now') history.replaceState(null, '', '#now');  // startup set #library
+    NowPlaying.show();
+    return;
+  }
+  NowPlaying.hide();
   const m = hash.match(/^#album\/(\d+)/);
   if (m) {
     openAlbumPage(Number(m[1]));

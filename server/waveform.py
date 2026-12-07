@@ -34,12 +34,17 @@ def cache_dir() -> Path:
 
 
 def _key(path: Path) -> str | None:
+    return file_key(path, f"{POINTS}")
+
+
+def file_key(path: Path, salt: str) -> str | None:
+    """Cache file name for a music file: changes when the file does (path, size, mtime) or the format (salt)."""
     try:
         path = path.resolve()  # one cache file per file, however it is reached
         st = path.stat()
     except OSError:
         return None
-    sig = f"{path}|{st.st_size}|{st.st_mtime}|{POINTS}".encode()
+    sig = f"{path}|{st.st_size}|{st.st_mtime}|{salt}".encode()
     return hashlib.sha1(sig, usedforsecurity=False).hexdigest()[:24]  # a file name, not a security hash
 
 
@@ -91,12 +96,16 @@ def compute(path: Path, duration: float) -> dict | None:
 
 def get(path: Path, duration: float) -> dict | None:
     """Cached waveform of a track, computed on first use (well under a second per track)."""
-    key = _key(path)
+    return cached(cache_dir(), _key(path), lambda: compute(path, duration), prune)
+
+
+def cached(folder: Path, key: str | None, make, after=None) -> dict | None:
+    """The JSON cached under `key` in `folder`, or make() it, store it and run after() (the pruning). Shared with meters."""
     if not key:
         return None
-    dest = cache_dir() / f"{key}.json"
+    dest = folder / f"{key}.json"
     with _locks_guard:
-        lock = _locks.setdefault(key, threading.Lock())
+        lock = _locks.setdefault(f"{folder}/{key}", threading.Lock())
     try:
         with lock:  # two requests for the same track compute it once
             try:
@@ -106,7 +115,7 @@ def get(path: Path, duration: float) -> dict | None:
             except (OSError, ValueError):
                 pass
             with _compute:
-                data = compute(path, duration)
+                data = make()
             if data is None:
                 return None
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -115,8 +124,9 @@ def get(path: Path, duration: float) -> dict | None:
             tmp.replace(dest)
     finally:
         with _locks_guard:
-            _locks.pop(key, None)
-    prune()
+            _locks.pop(f"{folder}/{key}", None)
+    if after:
+        after()
     return data
 
 
@@ -129,9 +139,13 @@ def prefetch(path: Path | None, duration: float) -> None:
 
 def prune(limit_mb: int | None = None) -> int:
     """Delete the least recently used files once the cache is over its size limit; returns how many went."""
-    limit = (CACHE_MB if limit_mb is None else limit_mb) * 1024 * 1024
+    return prune_folder(cache_dir(), CACHE_MB if limit_mb is None else limit_mb)
+
+
+def prune_folder(folder: Path, limit_mb: int) -> int:
+    limit = limit_mb * 1024 * 1024
     try:
-        files = [(p, p.stat()) for p in cache_dir().glob("*.json")]
+        files = [(p, p.stat()) for p in folder.glob("*.json")]
     except OSError:
         return 0
     total = sum(st.st_size for _, st in files)

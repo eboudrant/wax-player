@@ -523,7 +523,8 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 }
 .queue-row:hover { background: rgba(42, 42, 42, 0.6); }
 .queue-row.played { opacity: 0.45; }
-.drawer-tab { font-family: 'Noto Serif', serif; font-weight: 700; font-size: 1.5rem; line-height: 2rem; color: #9a8f83; transition: color .2s; }
+.drawer-tab { font-family: 'Noto Serif', serif; font-weight: 700; font-size: 1.5rem; line-height: 2rem; color: #9a8f83; transition: color .2s; white-space: nowrap; }
+@media (max-width: 479px) { .drawer-tab { font-size: 1.25rem; } }  /* three tabs on one line on a phone */
 .drawer-tab:hover { color: #e5e2e1; }
 .drawer-tab.active { color: #e5e2e1; }
 .history-meta { font-size: 11px; color: #9a8f83; font-variant-numeric: tabular-nums; }
@@ -783,3 +784,129 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 .incognito-btn.active .incognito-label { display: inline; }
 @media (max-width: 639px) { .incognito-btn.active { padding: 0 8px; } .incognito-btn.active .incognito-label { display: none; } }
 .history-incognito { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; padding: 8px 12px; border-radius: 8px; background: rgba(253, 220, 177, 0.1); color: #fddcb1; font-size: 12px; }
+
+/* ── now playing screen (#now, nowplaying.js) ───────────────
+   Over the page (1030) but under dialogs (1040+) and the History / Album / Up next drawer (1055), which on wide screens
+   opens beside it. Sizes follow the screen's own box (container units), not the window: the drawer may take part of it.
+   Wide: the cover (or the big meters) on the left, the rest on the right; tall: one column. */
+.np-full {
+  position: fixed; inset: 0; z-index: 1030; display: flex; flex-direction: column; overflow: hidden; background: #131313;
+  container: npfull / size;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.np-full[hidden] { display: none; }
+body.np-full-open { overflow: hidden; }
+body.np-full-open #now-playing { visibility: hidden; }
+@media (min-width: 1024px) { body.queue-open .np-full { right: var(--queue-w); } }
+.npf-bg {
+  position: absolute; inset: -12%; background-size: cover; background-position: center;
+  filter: blur(70px) saturate(1.3); opacity: 0.3; pointer-events: none;
+}
+.npf-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(19, 19, 19, 0.2), rgba(19, 19, 19, 0.85)); }
+.npf-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+.npf-icon {
+  width: 48px; height: 48px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 9999px; font-size: 22px; color: #d1c4b8; transition: color 0.15s, background 0.15s;
+}
+.npf-icon:hover { color: #fddcb1; background: rgba(42, 42, 42, 0.6); }
+.npf-icon[aria-pressed="true"] { color: #fddcb1; }
+.npf-device {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 50cqw; padding: 8px 16px;
+  border: 1px solid rgba(78, 69, 60, 0.6); border-radius: 9999px; color: #d1c4b8;
+  font-family: Manrope, system-ui, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.npf-device:hover { color: #fddcb1; border-color: #9a8f83; }
+.npf-device i { color: #fddcb1; }
+.npf-device.offline i { color: #f59e0b; }
+.npf-body {
+  position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: clamp(14px, 3cqh, 40px); padding: 0 clamp(16px, 5cqw, 72px) clamp(16px, 4cqh, 48px); overflow: hidden;
+}
+.npf-stage { display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; flex: 0 1 auto; }
+.npf-art {
+  width: max(120px, min(84cqw, 100cqh - 520px)); aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1c1b1b;
+  display: flex; align-items: center; justify-content: center; font-size: 6rem; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.np-full.stage-meters .npf-art { display: none; }
+.npf-meters { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(8px, 1.4cqw, 16px); width: 100%; }
+.npf-meter { display: block; width: 100%; aspect-ratio: 1.55; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+.npf-meters-note { grid-column: 1 / -1; text-align: center; font-size: 12px; color: #9a8f83; }
+.npf-stage .npf-meters { grid-template-columns: 1fr; width: min(88cqw, (100cqh - 520px) / 2 * 1.55); }  /* big meters: one above the other */
+.npf-meters-slot { width: 100%; align-self: center; display: none; }  /* small meters: only where there is room (below) */
+.npf-meters-slot:empty { display: none; }
+.npf-panel { display: flex; flex-direction: column; gap: clamp(10px, 2.2cqh, 26px); width: 100%; max-width: 640px; min-width: 0; }
+.npf-title {
+  font-family: "Noto Serif", Georgia, serif; font-weight: 700; color: #e5e2e1; line-height: 1.1;
+  font-size: clamp(1.5rem, 3.4cqw, 3.2rem); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.npf-artist { color: #d1c4b8; font-size: clamp(1.05rem, 1.8cqw, 1.5rem); margin-top: 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.npf-album {
+  display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: #e1c198; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: Manrope, system-ui, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.npf-album:hover:not(:disabled) { color: #fddcb1; text-decoration: underline; }
+.npf-album:disabled { cursor: default; }
+.npf-facts { margin-top: 0.35em; font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.npf-facts:empty { display: none; }
+.npf-about {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 0.6em; text-align: left;
+  font-size: clamp(13px, 1.1cqw, 15px); line-height: 1.5; color: #d1c4b8; cursor: pointer;
+}
+.npf-about:hover { color: #e5e2e1; }
+.npf-seek { position: relative; height: 32px; cursor: pointer; touch-action: none; }
+.npf-seek.no-track { pointer-events: none; }
+.npf-seek.no-track .npf-thumb { display: none; }
+.npf-seek-line { position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: rgba(154, 143, 131, 0.3); overflow: hidden; }
+.npf-fill { height: 100%; width: 0; background: #fddcb1; }
+.npf-thumb {
+  position: absolute; top: 50%; left: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 9999px;
+  background: #fddcb1; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); transition: transform 0.15s;
+}
+.npf-seek.dragging .npf-thumb, .npf-seek:hover .npf-thumb { transform: scale(1.25); }
+.npf-seek:focus-visible { outline: 2px solid #fddcb1; outline-offset: 4px; border-radius: 4px; }
+.npf-times { display: flex; justify-content: space-between; margin-top: calc(-1 * clamp(10px, 2.2cqh, 26px) + 2px); font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; font-variant-numeric: tabular-nums; }
+.npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 4cqw, 48px); }
+.npf-btn {
+  width: clamp(60px, 8cqw, 88px); aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px;
+  font-size: clamp(1.9rem, 3.4cqw, 2.75rem); color: #e5e2e1; background: rgba(42, 42, 42, 0.65); transition: background 0.15s, transform 0.1s;
+}
+.npf-btn:hover { background: #353534; }
+.npf-btn:active { transform: scale(0.95); }
+.npf-btn:disabled { opacity: 0.3; pointer-events: none; }
+.npf-btn-main { width: clamp(84px, 11cqw, 124px); font-size: clamp(2.8rem, 5cqw, 4rem); background: #fddcb1; color: #402d0f; }
+.npf-btn-main:hover { background: #fddcb1; filter: brightness(1.08); }
+.npf-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; }
+.npf-heart { min-width: 48px; display: inline-flex; justify-content: center; }
+.npf-volume { display: flex; align-items: center; gap: 2px; }
+.npf-volume.hidden { display: none; }
+.npf-volume-value { min-width: 2.5ch; text-align: center; font-family: Manrope, system-ui, sans-serif; font-weight: 700; font-size: 18px; color: #e5e2e1; font-variant-numeric: tabular-nums; }
+/* Room budget. Tall (one column): the panel needs about 520 px, the cover or the big meters get the rest; the small
+   meters and the album's story only on a tall screen (a tablet upright), the Album tab has them otherwise. */
+.npf-about { display: none; }
+@container npfull (min-height: 1000px) {
+  .npf-art { width: min(84cqw, 100cqh - 560px - 16cqh); }
+  .npf-meters-slot:not(:empty) { display: block; max-width: calc(16cqh * 1.55 * 2); }
+  .npf-about:not(.hidden) { display: -webkit-box; }
+}
+/* wide: two columns, the cover or the big meters as tall as the screen allows */
+@container npfull (min-aspect-ratio: 5/4) {
+  .npf-body { flex-direction: row; gap: clamp(24px, 5cqw, 80px); }
+  .npf-art { width: min(40cqw, 100cqh - 160px); }
+  .npf-stage .npf-meters { width: min(42cqw, (100cqh - 180px) / 2 * 1.55); }
+  .npf-panel { flex: 1 1 0; }
+  .npf-about:not(.hidden) { display: -webkit-box; }
+  .npf-meters-slot:not(:empty) { display: block; max-width: calc((100cqh - 640px) * 1.55 * 2); }  /* the room under the text */
+}
+@container npfull (min-aspect-ratio: 5/4) and (max-height: 800px) { .npf-about { -webkit-line-clamp: 2; } }
+@container npfull (min-aspect-ratio: 5/4) and (max-height: 760px) { .npf-meters-slot:not(:empty) { display: none; } }
+@container npfull (max-height: 680px) { .npf-about:not(.hidden) { display: none; } }
+/* short screens (a phone on its side): tighter, no small meters */
+@container npfull (max-height: 520px) {
+  .npf-top { padding: 4px 12px; }
+  .npf-body { padding-bottom: 10px; }
+  .npf-panel { gap: 8px; }
+  .npf-times { margin-top: -6px; }
+  .npf-title { font-size: 1.35rem; -webkit-line-clamp: 1; }
+  .npf-btn { width: 54px; font-size: 1.7rem; }
+  .npf-btn-main { width: 72px; font-size: 2.5rem; }
+}

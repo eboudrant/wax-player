@@ -26,6 +26,7 @@ GET  /api/stats/listening?days=n&tz=minutes  history statistics: over time, when
 GET  /api/stats/library     library statistics: size, formats, quality, decades, genres, folders
 POST /api/scan              start a rescan
 GET  /api/tracks/<id>/waveform  outline of a track for the waveform seek bar (see server/waveform.py)
+GET  /api/tracks/<id>/meters    sound levels per channel for the VU meters of the Now Playing screen (server/meters.py)
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
 GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
@@ -72,6 +73,7 @@ from server import (
     libstats,
     listenstats,
     metadata,
+    meters,
     player,
     renderers,
     scanner,
@@ -205,6 +207,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
             f = libraries.resolve(track["path"]) if track else None
             data = waveform.get(f, track["duration"]) if f else None
+            return self.send_json(data) if data else self._404()
+        m = re.fullmatch(r"/api/tracks/(\d+)/meters", p)
+        if m:
+            track = database.get_track(int(m.group(1)))
+            f = libraries.resolve(track["path"]) if track else None
+            data = meters.get(f, track["duration"]) if f else None
             return self.send_json(data) if data else self._404()
         if p == "/api/renderers":
             return self.send_json(self._renderers())

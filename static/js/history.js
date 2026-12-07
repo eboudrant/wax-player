@@ -3,27 +3,35 @@
 //  grouped by day, with how it ended. Back on the player bar walks this list (server/player.py previous()).
 // ─────────────────────────────────────────────────────────────────
 
-let drawerTab = localStorage.getItem('wp.drawerTab') === 'history' ? 'history' : 'queue';
+const DRAWER_TABS = ['history', 'album', 'queue'];  // the past, what plays now, what comes next
+let drawerTab = DRAWER_TABS.includes(localStorage.getItem('wp.drawerTab')) ? localStorage.getItem('wp.drawerTab') : 'queue';
 const _hist = { items: [], next: null, loading: false, key: '' };
 let _histObserver = null;
 
 function setDrawerTab(tab) {
-  drawerTab = tab === 'history' ? 'history' : 'queue';
+  drawerTab = DRAWER_TABS.includes(tab) ? tab : 'queue';
   localStorage.setItem('wp.drawerTab', drawerTab);
   _applyDrawerTab();
+  loadDrawerTab();
+}
+
+/** Fill the drawer's current tab. */
+function loadDrawerTab() {
   if (drawerTab === 'history') loadHistory(true);
+  else if (drawerTab === 'album') loadDrawerAlbum(true);
   else _loadQueue(true);
 }
 
 function _applyDrawerTab() {
-  const hist = drawerTab === 'history';
-  document.getElementById('drawer-tab-history').classList.toggle('active', hist);
-  document.getElementById('drawer-tab-queue').classList.toggle('active', !hist);
-  document.getElementById('drawer-tab-history').setAttribute('aria-selected', String(hist));
-  document.getElementById('drawer-tab-queue').setAttribute('aria-selected', String(!hist));
-  document.getElementById('history-list').classList.toggle('hidden', !hist);
-  document.getElementById('queue-list').classList.toggle('hidden', hist);
-  document.getElementById('queue-clear').classList.toggle('hidden', hist);
+  const panels = { history: 'history-list', album: 'album-panel', queue: 'queue-list' };
+  for (const tab of DRAWER_TABS) {
+    const on = tab === drawerTab;
+    const btn = document.getElementById(`drawer-tab-${tab}`);
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+    document.getElementById(panels[tab]).classList.toggle('hidden', !on);
+  }
+  document.getElementById('queue-clear').classList.toggle('hidden', drawerTab !== 'queue');
 }
 
 function _dayLabel(ts) {
@@ -175,3 +183,4 @@ function historyOnPlayerState(s) {
 }
 
 _applyDrawerTab();
+if (queueIsOpen()) loadDrawerTab();  // a drawer left open on a wide screen, reopened by player.js at load

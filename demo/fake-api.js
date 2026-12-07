@@ -599,6 +599,10 @@
           const t = trackById.get(Number(m[1]));
           return t ? ok(D.waveformJson(t.duration, t.id)) : err(404, 'not found');
         }
+        if ((m = path.match(/^\/api\/tracks\/(\d+)\/meters$/))) {
+          const t = trackById.get(Number(m[1]));
+          return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
+        }
         if (path === '/api/status') return ok(status());
         if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
         if (path === '/api/player') return ok(playerState());

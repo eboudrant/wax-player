@@ -30,10 +30,14 @@ albums across every genre and two pretend devices (nothing plays out loud).
   title, artist, year, length, date added, plays, quality); search tracks, albums, artists and folders.
 - **Playback on your network players**: gapless (the next track is queued on the device), no transcoding, cover art on
   the device's screen and app. The queue lives in wax-player, so playback continues with your phone asleep.
-- **Up next and History**: one timeline in a side drawer. Up next is the future (play next, add to queue, reorder);
-  History is every listen, newest first, with how it ended (played, skipped, stopped at 2:13). Back and Forward on the
-  player walk that timeline, into yesterday's listens if you like; Play resumes a track where it stopped.
+- **History, Album, Up next**: one timeline in a side drawer. Up next is the future (play next, add to queue, reorder);
+  History is every listen, newest first, with how it ended (played, skipped, stopped at 2:13); Album is what plays now:
+  its tracklist and its story. Back and Forward on the player walk that timeline, into yesterday's listens if you like;
+  Play resumes a track where it stopped.
 - **Player**: waveform seek bar, volume with an optional limit per device.
+- **Now Playing screen**: big cover and big buttons, two analog VU meters, the album at a glance. Made for a tablet on a
+  stand, a phone in the car or a screen across the room: it fits any screen in either orientation and keeps it awake.
+  The needles follow levels wax-player measured in the file, so they move the same on any device.
 - **A queue per device, or one for all**: by default each device has its own queue (like Roon) and each browser
   chooses the device it plays on, so the living room and your laptop play different music at the same time. Settings
   switches to one queue that follows you from device to device (like Spotify).
@@ -142,6 +146,7 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `METADATA_ONLINE` | `1` | Look up album info (MusicBrainz, Wikipedia) and missing covers (Apple, Deezer, MusicBrainz): album titles and artists are sent to them |
 | `METADATA_LANG` | `en` | Wikipedia language for album stories (English, then other languages, as fallbacks) |
 | `WAVEFORM` | `1` | Waveform seek bar, computed with ffmpeg on first play (cached in `data/waveform`, about 4 KB a track, `WAVEFORM_CACHE_MB` caps it, default 100) |
+| `METERS_CACHE_MB` | `100` | Room for the VU meter levels of the Now Playing screen, measured with ffmpeg when a track is shown there (`data/meters`, about 30 KB for 5 minutes) |
 | `RENDERER_FILTER` | | Only list devices whose manufacturer, model or name contains this (e.g. `cambridge`); empty lists every UPnP renderer |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
@@ -158,6 +163,11 @@ both go on. With **Settings > Devices > Queue > One queue for every device**, th
 device for everyone instead, and switching always moves the queue. wax-player finds players with SSDP searches and announcements,
 and probes the local network for Cambridge StreamMagic devices, which do not always answer searches. Then press
 **Play** on an album, or click a track to play from there.
+
+The expand button on the player bar (or a tap on the title) opens the **Now Playing** screen, also at `/#now` for a
+bookmark. The speedometer button swaps the cover for big VU meters; the vinyl button, the cover or the album name open
+the Album tab beside it. The screen stays awake while it is open when wax-player is reached over https or on localhost
+(a browser rule).
 
 Volume changes go through UPnP (or StreamMagic on Cambridge devices). A per-device maximum in Settings keeps
 wax-player from ever setting it louder; the device's own knob and app are not limited.
@@ -196,7 +206,8 @@ data/                  # DATA_DIR, git-ignored
 ├── settings.json      # music folders, last device chosen, queue setting, volume limits, setup choices
 ├── queues/            # the play queue of each device, kept across restarts
 ├── art/               # cover art in two sizes
-└── waveform/          # waveform cache
+├── waveform/          # waveform cache
+└── meters/            # VU meter levels cache
 ```
 
 ## Development
