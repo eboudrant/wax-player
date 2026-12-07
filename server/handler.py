@@ -402,6 +402,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({**calibrate.save(pl, token), "renderers": self._renderers()})
             if p == "/api/renderers/meters":
                 udn = str(body["udn"])
+                if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
+                    return self.send_json({"error": "a browser's settings are its own"}, 403)
                 changes = {k: body[k] for k in ("delay_ms", "follow_volume", "ref_db") if k in body}
                 if body.get("ref_now"):
                     changes["ref_db"] = player.volume_db_of(udn)

@@ -609,8 +609,10 @@ class Player:
         volume_db = zone["volume_db"]
         if volume_db is None and dev.udn.startswith("browser:") and vol is not None:
             volume_db = 20 * math.log10(vol / 100) if vol > 0 else -120.0  # the page's gain: what the ear gets
-        if volume_db is not None and renderers.meter_settings(dev.udn)["ref_db"] is None:
-            renderers.set_meter_settings(dev.udn, ref_db=volume_db)  # the meters start from the volume first seen
+        # the meters start from the first listening volume seen (not a muted page or the lowest step: from there any
+        # volume would pin the needles)
+        if volume_db is not None and volume_db > -100 and renderers.meter_settings(dev.udn)["ref_db"] is None:
+            renderers.set_meter_settings(dev.udn, ref_db=volume_db)
         with self.lock:
             if started != self._started:
                 return  # a track was started while we asked: this answer describes the previous one

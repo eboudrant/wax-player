@@ -26,12 +26,20 @@ const Calibration = (() => {
 
   function _body(html) { $('calibrate-body').innerHTML = html; }
 
+  /** The device plays from another source (radio, Spotify...): the calibration stops it for good. */
+  function _otherSource() {
+    const s = playerState;
+    if (!s?.external || s.zone !== udn) return '';
+    return s.now?.source || 'Another source';
+  }
+
   function _intro() {
     _body(`
       <p class="text-sm text-on-surface">A click plays on <b>${esc(name)}</b> for about 20 seconds: a few seconds of quiet, then one
         click a second. Tap along with the clicks, in rhythm, as you hear them.</p>
-      <p class="text-xs text-outline mt-3">What plays now stops and comes back afterwards, at the same place. The click plays at the
-        volume set now: turn it down first if you need to.</p>
+      <p class="text-xs text-outline mt-3">${_otherSource() ? `${esc(_otherSource())} on ${esc(name)} stops and does not come back by itself.`
+        : 'What plays now stops and comes back afterwards, at the same place.'} The click plays at the volume set now: turn it down first if
+        you need to.</p>
       <div class="flex justify-end gap-2 mt-6">
         <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
         <button class="btn-primary-new" onclick="Calibration.start()"><i class="bi bi-play-fill"></i> Start</button>
@@ -82,8 +90,15 @@ const Calibration = (() => {
     clearTimeout(poll);
     if (!run) return;
     try {
-      run = await fetch(`/api/calibration?token=${encodeURIComponent(run.token)}`, { headers: { ...waxHeaders(), 'X-Wax-Zone': udn } }).then(r => r.json());
-    } catch (e) { /* next time */ }
+      const r = await fetch(`/api/calibration?token=${encodeURIComponent(run.token)}`, { headers: { ...waxHeaders(), 'X-Wax-Zone': udn } });
+      const j = await r.json();
+      if (!r.ok) {  // the run is gone (a server restart): say so, nothing more to follow
+        run = null;
+        _body(`<p class="text-sm text-danger">${esc(j.error || 'The calibration stopped')}</p>`);
+        return;
+      }
+      run = j;
+    } catch (e) { /* offline for a moment: next time */ }
     if (run.state === 'done' || run.state === 'error') {
       if (run.state === 'error') toast(run.error || 'The calibration stopped', 'error');
       _result();
