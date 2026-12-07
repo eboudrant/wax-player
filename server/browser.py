@@ -60,6 +60,7 @@ class BrowserDevice(Device):
         self.seek_seq, self.seek_to = 0, 0.0
         self.volume: int | None = None  # the page's own level until a command sets one
         self.error = ""
+        self._warned = False
 
     def to_json(self) -> dict:
         return {**super().to_json(), "browser": True}
@@ -73,6 +74,10 @@ class BrowserDevice(Device):
     def call(self, service_type: str, action: str, **args) -> dict[str, str]:
         with _lock:
             if not self.alive:
+                if not self._warned:  # once per silence: the server log tells when a page stopped syncing
+                    self._warned = True
+                    why = "its page closed" if not self.seen else f"no sync for {time.time() - self.seen:.0f} s"
+                    print(f"  {self.name}: {why} (it was {self.transport.lower()}): taken as closed")
                 raise UpnpError(f"{self.name} is not answering: is wax-player still open in that browser?")
             if action == "SetAVTransportURI":
                 self.uri, self.next_uri = str(args.get("CurrentURI", "")), ""
@@ -117,6 +122,7 @@ class BrowserDevice(Device):
             if self.tab != tab:
                 return {"active": False}
             self.seen = now
+            self._warned = False
             if not claim and _int(report.get("cmd")) >= self.cmd:
                 self._take(report)
             return {
