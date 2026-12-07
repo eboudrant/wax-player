@@ -56,6 +56,24 @@ albums across every genre and two pretend devices (nothing plays out loud).
 
 wax-player and the player must reach each other: the player fetches the music from wax-player (port 8780).
 
+## Install with your AI agent
+
+The repo ships an agent skill, [`skills/install-wax-player`](skills/install-wax-player/SKILL.md), that walks a coding
+agent through the install: it asks where your music is and what plays it, checks the requirements, picks Docker or
+Python for your machine, writes the config, checks the result and knows the usual network problems. It never touches
+your music files, and it leaves the first Play to you.
+
+In Claude Code:
+
+```
+/plugin marketplace add eboudrant/wax-player
+/plugin install wax-player@wax-player
+```
+
+then ask "install wax-player on my NAS". With another agent, point it at the file:
+"Follow https://raw.githubusercontent.com/eboudrant/wax-player/main/skills/install-wax-player/SKILL.md to install
+wax-player on this machine."
+
 ## Quick start
 
 ### Option A: run it from the command line (macOS, Linux)
