@@ -272,3 +272,13 @@ test('volume levelling: a setting per device, the album gain in the state', () =
   assert.equal(lev.status, 'ready');
   assert.ok(lev.gain_db >= -4.5 && lev.gain_db <= 3.5);
 });
+
+test('duplicate albums: an error and warnings, a copy to keep in each group', () => {
+  const api = createFakeApi({ ...D, HISTORY: [] }, null, () => D.NOW * 1000);
+  const r = api.handle('GET', '/api/library/duplicates', new URLSearchParams());
+  assert.equal(r.status, 200);
+  assert.equal(r.body.errors, 1);
+  assert.equal(r.body.warnings, 2);
+  assert.deepEqual(r.body.groups.map(g => g.level), ['error', 'warning', 'warning']);
+  for (const g of r.body.groups) assert.equal(g.albums.filter(a => a.keep).length, 1);
+});

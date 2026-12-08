@@ -9,6 +9,31 @@
     const albumById = new Map(ALBUMS.map(a => [a.id, a]));
     const TRACKS = ALBUMS.flatMap(a => D.tracksFor(a).map(t => ({ ...t, album_id: a.id })));
     const trackById = new Map(TRACKS.map(t => [t.id, t]));
+
+    /** Duplicate albums (server/duplicates.py): invented copies of the first albums, one error and two warnings. */
+    function duplicates() {
+      if (ALBUMS.length < 3) return { errors: 0, warnings: 0, groups: [] };
+      const copy = (a, folder, extra) => ({
+        id: a.id, title: a.title, artist: a.artist, year: a.year, format: a.format, track_count: a.track_count,
+        duration: a.duration, art_hash: a.art_hash, folder, keep: false, ...extra,
+      });
+      const [a, b, c] = ALBUMS;
+      const groups = [
+        { level: 'error', title: b.title, artist: b.artist, same_files: false, albums: [
+          copy(b, `/volume1/music/${b.artist} - ${b.title}`, { keep: true }),
+          copy(b, `/volume1/music/${b.artist} - ${b.title}`, { title: `${b.title} (${b.year || 2001})`, track_count: 2, duration: 480 }),
+        ] },
+        { level: 'warning', title: a.title, artist: a.artist, same_files: false, albums: [
+          copy(a, `/volume1/music/${a.artist} - ${a.title}`, { format: 'FLAC 24/96', keep: true }),
+          copy(a, `/volume1/music/Old rips/${a.artist}/${a.title}`, { format: 'MP3' }),
+        ] },
+        { level: 'warning', title: c.title, artist: c.artist, same_files: true, albums: [
+          copy(c, `/volume1/music/${c.artist} - ${c.title}`, { keep: true }),
+          copy(c, `/volume1/music/Downloads/${c.title}`),
+        ] },
+      ];
+      return { errors: 1, warnings: 2, groups };
+    }
     const tracksOf = new Map(ALBUMS.map(a => [a.id, []]));
     for (const t of TRACKS) tracksOf.get(t.album_id).push(t);
     const start = (D.START_ALBUMS || [ALBUMS[0].id, ALBUMS[1].id]).map(id => albumById.get(id));
@@ -649,6 +674,7 @@
           return ok(listeningStats(Number(params.get('days')) || 0, Math.abs(tz) <= 840 ? tz : 0));
         }
         if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
+        if (path === '/api/library/duplicates') return ok(duplicates());
         if (path === '/api/libraries') return ok(D.LIBRARIES);
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });
         if (path === '/api/tracks') return ok(listTracks(params));

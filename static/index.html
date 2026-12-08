@@ -225,6 +225,12 @@
       </div>
       <!-- re-sync progress: files, album info, covers (filled by renderSyncProgress while one of them runs) -->
       <div id="settings-sync" class="hidden mt-5 space-y-4 bg-surface-low rounded-lg px-4 py-4"></div>
+      <!-- duplicate albums: an error in one folder, a warning across folders; the cleanup is manual (filled by renderDuplicates) -->
+      <div id="settings-duplicates" class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+        <i class="bi bi-copy text-xl text-primary"></i>
+        <p id="duplicates-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Duplicate albums: checking…</p>
+        <button id="duplicates-review" class="btn-ghost-new hidden" onclick="openDuplicates()"><i class="bi bi-list-check"></i> Review…</button>
+      </div>
     </section>
   </main>
 </div>
@@ -291,6 +297,21 @@
 </div>
 
 <!-- ── TIMING CALIBRATION OF THE VU METERS (calibrate.js) ─────── -->
+<div class="app-modal" id="duplicates-modal">
+  <div class="app-modal-dialog app-modal-lg app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="font-headline font-bold text-2xl text-on-surface">Duplicate albums</h3>
+          <p class="text-xs text-outline mt-1">wax-player never deletes or moves files: remove the copies you don't want on disk, then rescan.</p>
+        </div>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="duplicates-body" class="px-5 pb-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+</div>
+
 <div class="app-modal" id="calibrate-modal">
   <div class="app-modal-dialog">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden">

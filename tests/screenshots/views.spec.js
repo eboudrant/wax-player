@@ -591,6 +591,17 @@ test.describe('Pages', () => {
     await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-devices.png');
   });
 
+  test('settings: duplicate albums, reviewed in a dialog, cleaned up by hand', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await expect(page.locator('#duplicates-summary')).toHaveText('Duplicate albums: 1 error, 2 warnings');
+    await page.locator('#duplicates-review').click();
+    await expect(page.locator('#duplicates-body')).toContainText('Same folder');
+    await expect(page.locator('#duplicates-body')).toContainText('same files');
+    await expect(page.locator('#duplicates-body')).toContainText('can remove');
+    await expect(page.locator('#duplicates-modal .app-modal-content')).toHaveScreenshot('duplicates.png');
+  });
+
   test('settings: re-sync progress', async ({ page }) => {
     await mockApi(page, { status: {
       album_info: { running: false, done: 12, total: 12, found: 9 },

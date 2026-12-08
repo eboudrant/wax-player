@@ -73,6 +73,7 @@ from server import (
     config,
     covers,
     database,
+    duplicates,
     history,
     levelling,
     libraries,
@@ -266,6 +267,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._cover_image()
         if p == "/api/liked/tracks":
             return self.send_json(userdata.liked_tracks())
+        if p == "/api/library/duplicates":
+            return self.send_json(duplicates.find())
         if p == "/api/stats/library":
             return self.send_json(libstats.library_stats())
         if p == "/api/stats/listening":
