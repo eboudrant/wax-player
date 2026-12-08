@@ -127,8 +127,8 @@ jobs:
           done
           exit $exit_code
 
-      - name: Demo site fake API (node --test)
-        run: node --test tests/demo.test.js
+      - name: Demo site fake API, Now Playing layout (node --test)
+        run: node --test tests/demo.test.js tests/np-layout.test.js
 
       - name: Check for common JS issues
         run: |
