@@ -416,6 +416,14 @@
   <div class="npf-body">
     <div id="npf-stage" class="npf-stage">
       <div id="npf-art" class="npf-art"></div>
+      <div id="npf-scrub" class="npf-scrub">
+        <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+          <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
+          <div id="npf-thumb" class="npf-thumb"></div>
+          <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
+        </div>
+        <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
+      </div>
       <div id="npf-meters" class="npf-meters">
         <canvas class="npf-meter" data-ch="0" role="img" aria-label="Left level"></canvas>
         <canvas class="npf-meter" data-ch="1" role="img" aria-label="Right level"></canvas>
@@ -437,13 +445,7 @@
         <button id="npf-play" class="npf-btn npf-btn-main" onclick="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
         <button id="npf-next" class="npf-btn" onclick="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
       </div>
-      <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-        <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
-        <div id="npf-thumb" class="npf-thumb"></div>
-        <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
-      </div>
-      <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
-      <div class="npf-actions">
+      <div id="npf-actions" class="npf-actions">
         <span id="npf-heart" class="npf-heart"></span>
         <div id="npf-volume" class="npf-volume hidden" title="Volume (drag, or scroll anywhere on this screen)">
           <button class="npf-icon" onclick="NowPlaying.volumeStep(-2)" title="Quieter" aria-label="Quieter"><i class="bi bi-volume-down-fill"></i></button>

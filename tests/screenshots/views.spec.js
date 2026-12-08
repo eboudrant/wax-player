@@ -430,6 +430,11 @@ test.describe('Now Playing screen', () => {
     await expect.poll(() => lit(page.locator('#npf-wave'))).toBeGreaterThan(500);
     await expect(page.locator('#npf-title')).toHaveText(await page.locator('#np-title').textContent());
     await expect(page.locator('#now-playing')).toBeHidden();  // the bar steps aside
+    const art = await page.locator('#npf-art').boundingBox();  // the waveform under the cover, as wide as it
+    const wave = await page.locator('#npf-seek').boundingBox();
+    expect(Math.abs(wave.x - art.x)).toBeLessThan(2);
+    expect(Math.abs(wave.width - art.width)).toBeLessThan(2);
+    expect(wave.y).toBeGreaterThan(art.y + art.height);
     if (isDesktop(page)) {
       await expect.poll(() => lit(page.locator('.npf-meter').first())).toBeGreaterThan(1000);
       await expect(page.locator('#npf-about')).toContainText('second studio album');
@@ -445,6 +450,10 @@ test.describe('Now Playing screen', () => {
     await page.locator('#npf-stage-btn').click();
     await expect(page.locator('#npf-art')).toBeHidden();
     await expect(page.locator('#npf-stage .npf-meter')).toHaveCount(2);
+    await expect(page.locator('.npf-panel #npf-seek')).toHaveCount(1);  // the waveform back above the volume
+    await page.locator('#npf-stage-btn').click();
+    await expect(page.locator('#npf-stage #npf-seek')).toHaveCount(1);  // and under the cover again
+    await page.locator('#npf-stage-btn').click();
     await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
     await expect(page).toHaveScreenshot('now-playing-meters.png');
   });
@@ -535,6 +544,18 @@ test.describe('Now Playing screen', () => {
     const meter = page.locator('#np-full .npf-meter:visible').first();
     await expect.poll(() => meter.getAttribute('data-range')).toBe('30');
     await expect(meter).toHaveScreenshot('meter-range.png');
+  });
+
+  test('a phone on its side: the cover, the waveform under it and the controls fit', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openScreen(page);
+    const box = await page.locator('#np-full').boundingBox();
+    for (const sel of ['#npf-art', '#npf-seek', '#npf-pos', '#npf-play', '#npf-heart']) {
+      const b = await page.locator(sel).boundingBox();
+      expect(b.y + b.height, sel).toBeLessThanOrEqual(box.y + box.height + 1);
+    }
+    expect((await page.locator('#npf-art').boundingBox()).width).toBeGreaterThan(200);
+    await expect(page).toHaveScreenshot('now-playing-sideways.png');
   });
 
   test('every control fits the screen', async ({ page }) => {
