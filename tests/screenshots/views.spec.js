@@ -28,6 +28,50 @@ test.describe('Library', () => {
     await expect(page).toHaveScreenshot('library.png');
   });
 
+  test('a new album pops up a toast: Go to opens it, Play plays it; a batch is one toast', async ({ page }) => {
+    let list = FAKE.ALBUMS;
+    let played = null;
+    await openLibrary(page);
+    await page.route('**/api/albums', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list) }));
+    await page.route('**/api/player/play', route => {
+      played = route.request().postDataJSON();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player()) });
+    });
+    const reload = () => page.evaluate(() => { loadAlbums(); });  // as the status poll does; the toasts are awaited below
+    const toasts = page.locator('#toast-container .action-toast:not(.closing)');
+    const fresh = (id, extra = {}) => ({ ...FAKE.ALBUMS[1], id, folder: `Fake Music/New ${id}`, title: `New Album ${id}`, ...extra });
+
+    list = [...FAKE.ALBUMS, { ...FAKE.ALBUMS[2], id: 900, title: 'Regrouped' }];  // another id, the same folder: not new
+    await reload();
+    await expect(page.locator('#library-grid')).toContainText('Regrouped');
+    await expect(toasts).toHaveCount(0);
+
+    list = [...list, fresh(901, { arriving: true })];
+    await reload();
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toContainText('New Album 901');
+    await expect(toasts.locator('.action-toast-label')).toHaveText('New album, arriving');
+    await expect(toasts.locator('.action-toast-sub')).toHaveText(FAKE.ALBUMS[1].artist);
+    await page.mouse.move(0, 0);
+    await expect(toasts).toHaveScreenshot('toast-new-album.png');
+    await toasts.locator('button', { hasText: 'Play' }).click();
+    await expect.poll(() => played).toEqual({ album_id: 901, index: 0 });
+    await expect(toasts).toHaveCount(0);
+
+    list = [...list, fresh(902)];
+    await reload();
+    await toasts.locator('button', { hasText: 'Go to' }).click();
+    await expect(page).toHaveURL(/#album\/902$/);
+
+    list = [...list, ...[903, 904, 905, 906].map(id => fresh(id))];
+    await reload();
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toContainText('4 new albums');
+    await toasts.locator('button', { hasText: 'Show' }).click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#sort-select')).toHaveValue('added');
+  });
+
   test('an album still being copied is marked arriving, on its tile and its page', async ({ page }) => {
     const albums = FAKE.ALBUMS.map(a => ({ ...a, arriving: a.id === 1 }));
     await mockApi(page, { albums, status: { scan: { ...FAKE.LIBRARIES.scan, arriving: { folders: 1, albums: [1] } } } });
