@@ -982,3 +982,39 @@ body.np-full-open #now-playing { visibility: hidden; }
 }
 .npf-meters.theme-blue .npf-meter { border-radius: 6px; box-shadow: none; }
 .npf-meters.theme-blue .npf-theme { bottom: calc(clamp(6px, 1.1cqw, 14px) + 4px); right: calc(clamp(6px, 1.1cqw, 14px) + 4px); }
+
+/* Blue glow (nowplaying.js THEMES): the whole Now Playing screen in black glass, the cover's colours as a faint tint,
+   the meters' backlight spilling onto the black, light blue controls */
+.np-full.look-blue { --npf-accent: #9cc8ff; --npf-accent-ink: #061634; --npf-soft: #b8c2d0; --npf-dim: #7d8796; background: #050506; }
+.np-full.look-blue .npf-bg { opacity: 0.24; filter: blur(80px) saturate(1.35); }
+.np-full.look-blue .npf-bg::after { background: linear-gradient(180deg, rgba(5, 5, 6, 0.35), rgba(5, 5, 6, 0.94) 75%); }
+.np-full.look-blue.stage-meters .npf-stage { position: relative; }
+.np-full.look-blue.stage-meters .npf-stage::before {  /* the meters' light on the glass around them */
+  content: ''; position: absolute; inset: -20% -10%; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse 55% 45% at 50% 50%, rgba(52, 84, 238, 0.16), rgba(52, 84, 238, 0) 70%);
+}
+.np-full.look-blue.stage-meters .npf-stage > * { position: relative; z-index: 1; }
+.np-full.look-blue .npf-icon { color: var(--npf-soft); }
+.np-full.look-blue .npf-icon:hover, .np-full.look-blue .npf-icon[aria-pressed="true"] { color: var(--npf-accent); }
+.np-full.look-blue .npf-device { color: var(--npf-soft); border-color: rgba(125, 135, 150, 0.4); }
+.np-full.look-blue .npf-device:hover { color: var(--npf-accent); border-color: var(--npf-dim); }
+.np-full.look-blue .npf-device i { color: var(--npf-accent); }
+.np-full.look-blue .npf-artist, .np-full.look-blue .npf-about { color: var(--npf-soft); }
+.np-full.look-blue .npf-album { color: var(--npf-accent); }
+.np-full.look-blue .npf-album:hover:not(:disabled) { color: #d4e6ff; }
+.np-full.look-blue .npf-facts, .np-full.look-blue .npf-times, .np-full.look-blue .npf-volume-db, .np-full.look-blue .npf-meters-note { color: var(--npf-dim); }
+.np-full.look-blue .npf-seek-line { background: rgba(125, 135, 150, 0.28); }
+.np-full.look-blue .npf-fill, .np-full.look-blue .npf-thumb { background: var(--npf-accent); }
+.np-full.look-blue .npf-seek:focus-visible { outline-color: var(--npf-accent); }
+.np-full.look-blue .npf-btn { background: rgba(28, 30, 36, 0.75); }
+.np-full.look-blue .npf-btn:hover { background: #262a33; }
+.np-full.look-blue .npf-btn-main, .np-full.look-blue .npf-btn-main:hover { background: var(--npf-accent); color: var(--npf-accent-ink); }
+.np-full.look-blue .npf-theme { color: var(--npf-soft); background: rgba(10, 11, 14, 0.85); border-color: rgba(125, 135, 150, 0.35); }
+.np-full.look-blue .npf-theme:hover { color: var(--npf-accent); }
+.np-full.look-blue .np-volume::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--npf-accent) var(--fill, 0%), rgba(125, 135, 150, 0.35) var(--fill, 0%)); }
+.np-full.look-blue .np-volume::-webkit-slider-thumb { background: var(--npf-accent); }  /* one rule per engine: a list with */
+.np-full.look-blue .np-volume::-moz-range-thumb { background: var(--npf-accent); }      /* the other's pseudo-element is dropped */
+.np-full.look-blue .np-volume::-moz-range-progress { background: var(--npf-accent); }
+.np-full.look-blue .seek-tip { background: #0c0e12; border-color: rgba(156, 200, 255, 0.35); }
+.np-full.look-blue .npf-seek.seeking .npf-thumb { animation-name: seek-wait-blue; }
+@keyframes seek-wait-blue { 50% { box-shadow: 0 0 0 7px rgba(156, 200, 255, 0.3), 0 1px 4px rgba(0, 0, 0, 0.5); } }

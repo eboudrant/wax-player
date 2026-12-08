@@ -43,7 +43,8 @@ albums across every genre and two pretend devices (nothing plays out loud).
   volume (the device's volume in dB, on Cambridge StreamMagic devices and in the browser), at the standard VU speed.
   Two looks, per device (Settings, or the palette button on the meters): **Warm**, a backlit cream VU face, and **Blue
   glow**, the power meters of a classic high-end amplifier: an electric blue window in black glass, a watts scale over
-  decibels down to -60 dB (set the amplifier's rated power per channel in Settings).
+  decibels down to -60 dB (set the amplifier's rated power per channel in Settings); with it the whole screen turns to
+  black glass, the cover's colours as a faint tint, the controls in light blue.
 - **Volume levelling between albums** (album gain, like ReplayGain): each album plays at about the same loudness. The
   files are never changed: the device's volume is turned up or down between albums, never within one (gapless albums
   and mixes are untouched), never above the device's max volume. Loudness comes from ReplayGain tags or is measured

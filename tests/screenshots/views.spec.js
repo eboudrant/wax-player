@@ -455,6 +455,12 @@ test.describe('Now Playing screen', () => {
     await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
     await page.mouse.move(0, 0);
     await expect(page.locator('#npf-meters')).toHaveScreenshot('meters-blue.png', { maxDiffPixels: 6000 });  // the needles move with the music
+    await expect(page.locator('#np-full')).toHaveClass(/look-blue/);  // the whole screen in black glass, light blue controls
+    await expect(page).toHaveScreenshot('now-playing-blue-meters.png', { maxDiffPixels: 12000 });
+    await page.locator('#npf-stage-btn').click();  // back to the cover: its colours, faint, on the black
+    await expect(page.locator('#npf-art')).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('now-playing-blue.png', { maxDiffPixels: 12000 });
   });
 
   test('the palette button switches the look and saves it for the device', async ({ page }) => {
