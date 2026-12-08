@@ -599,7 +599,46 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');
     await expect(page.locator('#duplicates-body')).toContainText('same files');
     await expect(page.locator('#duplicates-body')).toContainText('can remove');
+    await page.waitForLoadState('networkidle');  // the covers
     await expect(page.locator('#duplicates-modal .app-modal-content')).toHaveScreenshot('duplicates.png');
+  });
+
+  test('settings: removing a duplicate copy, allowed first, confirmed twice', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await page.addStyleTag({ content: '#toast-container { display: none !important; }' });  // toasts fade at their own pace
+    await expect(page.locator('#removal-help')).toContainText('.wax-trash');
+    await page.locator('#allow-removal').check();
+    await expect(page.locator('#allow-removal')).toBeChecked();
+    await page.locator('#duplicates-review').click();
+    await page.locator('#duplicates-body > div', { hasText: 'Old rips' }).locator('button', { hasText: 'Remove…' }).click();
+    await expect(page.locator('#remove-title')).toHaveText('Remove this copy?');
+    await expect(page.locator('#remove-body')).toContainText('The whole folder');
+    await page.mouse.move(0, 0);  // no button left hovered under the pointer
+    await page.waitForTimeout(400);  // the dialog's fade in
+    await expect(page.locator('#remove-modal .app-modal-content')).toHaveScreenshot('remove-step1.png', { maxDiffPixels: 6000 });  // text antialiasing varies under the dialog's layer
+    await page.locator('#remove-next').click();
+    await expect(page.locator('#remove-go')).toBeDisabled();
+    const title = (await page.locator('#remove-body b').first().textContent()).trim();
+    await page.locator('#remove-typed').fill(title.slice(0, -1));
+    await expect(page.locator('#remove-go')).toBeDisabled();
+    await page.locator('#remove-typed').fill(title);
+    await expect(page.locator('#remove-go')).toBeEnabled();
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#remove-modal .app-modal-content')).toHaveScreenshot('remove-step2.png', { maxDiffPixels: 6000 });  // text antialiasing varies under the dialog's layer
+    await page.locator('#remove-go').click();
+    await expect(page.locator('#remove-modal')).toBeHidden();
+    await expect(page.locator('#duplicates-body')).not.toContainText('Old rips');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#trash-usage')).toContainText('Trash: 7 files');
+    await page.locator('#trash-empty').click();
+    await expect(page.locator('#remove-body')).toContainText('cannot be undone');
+    await page.locator('#remove-next').click();
+    await page.locator('#remove-typed').fill('delete');
+    await expect(page.locator('#remove-go')).toBeDisabled();  // exactly DELETE
+    await page.locator('#remove-typed').fill('DELETE');
+    await page.locator('#remove-go').click();
+    await expect(page.locator('#trash-row')).toBeHidden();
   });
 
   test('settings: re-sync progress', async ({ page }) => {

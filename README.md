@@ -60,7 +60,11 @@ albums across every genre and two pretend devices (nothing plays out loud).
   albums played start to finish.
 - **Incognito**: one click in the top bar and nothing you play is recorded (history, play counts, resume points)
   until you turn it off.
-- **Several music folders**, a NAS share included; files are only read, never moved or retagged.
+- **Duplicate albums**: Settings lists the albums found twice (an error when one folder's tags disagree, a warning for
+  a copy in another folder) and suggests the copy to keep: lossless, the higher resolution, the most tracks.
+  Removing a copy from there is off by default; see "Removing duplicate copies" below.
+- **Several music folders**, a NAS share included; files are only read, never moved or retagged (except a duplicate
+  copy you remove yourself, into a trash folder).
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
 
 ## Requirements
@@ -156,6 +160,21 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `RENDERER_FILTER` | | Only list devices whose manufacturer, model or name contains this (e.g. `cambridge`); empty lists every UPnP renderer |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
+
+### Removing duplicate copies
+
+Settings > Library > Review… lists duplicate albums. You can always clean them up on disk yourself. To remove a copy
+from the list instead, turn on **Allow removing duplicate copies** in Settings > Library, which needs the music
+mounted writable in Docker (`/volume1/music:/music`, without `:ro`). Then:
+
+- a removal is confirmed twice: the files are listed first, then you type the album title;
+- the files go to a `.wax-trash` folder at the top of their music folder (restore them by hand, e.g. in File Station);
+  the album's folder goes as a whole only when nothing else is in it but cover images and rip files;
+- the copy marked Keep is never removed, nor the last copy of an album; your likes, tags and plays move to the copy kept;
+- **Empty trash…** deletes for good, confirmed twice too (type `DELETE`);
+- files are never removed through a Cloudflare Tunnel, only from your local network.
+
+Every other part of wax-player only reads the music files.
 
 wax-player has no login: keep it on your home network, or put it behind an authenticating proxy (for example
 Cloudflare Access) before exposing it on the internet.

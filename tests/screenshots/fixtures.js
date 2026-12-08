@@ -13,9 +13,14 @@ function listeningStats(query) {
   return api.handle('GET', '/api/stats/listening', new URLSearchParams(query)).body;
 }
 
-/** Duplicate albums, from the demo's fake API over the invented albums. */
-function duplicates() {
-  return createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000).handle('GET', '/api/library/duplicates', new URLSearchParams()).body;
+/** Duplicate albums and removing a copy (pretended): the demo's fake API over the invented albums, one per page. */
+function libraryFiles() {
+  const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
+  return route => {
+    const req = route.request();
+    const r = api.handle(req.method(), new URL(req.url()).pathname, new URLSearchParams(), req.method() === 'POST' ? req.postDataJSON() : {});
+    return route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
+  };
 }
 
 /** Mock every API wax-player calls. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
@@ -29,6 +34,7 @@ async function mockApi(page, opts = {}) {
     const name = new URL(route.request().url()).pathname.split('/').pop();
     return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(name.split('-')[0]) });
   });
+  const files = libraryFiles();
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -45,7 +51,7 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/tags') return json(route, [{ tag: 'late night', count: 2 }, { tag: 'own on vinyl', count: 1 }]);
     if (p === '/api/liked/tracks') return json(route, tracksFor(ALBUMS[0]).slice(2, 3).map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash })));
     if (p === '/api/stats/library') return json(route, LIBRARY_STATS);
-    if (p === '/api/library/duplicates') return json(route, duplicates());
+    if (p.startsWith('/api/library/')) return files(route);
     const cv = p.match(/^\/api\/albums\/(\d+)\/covers$/);
     if (cv) return json(route, { candidates: coverCandidates(url.searchParams.get('source')) });
     if (p === '/api/covers/image') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(url.searchParams.get('u').slice(-16)) });

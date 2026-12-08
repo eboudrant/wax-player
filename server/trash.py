@@ -1,0 +1,224 @@
+"""
+wax-player: removing a duplicate album copy from the UI, through a trash folder.
+
+The only place where wax-player changes the music folders, and only when the owner allowed it in Settings
+("allow_file_removal", off by default). Every other part of wax-player only reads the music files.
+
+- Only a copy listed by the duplicate check (server/duplicates.py), never the copy kept, never the last copy: the
+  request names the copy kept, and both must be in the same duplicate group.
+- The owner confirms twice in the page; the request carries the album title they typed, checked again here.
+- Refused through the Cloudflare Tunnel (requests carrying Cloudflare headers): only the LAN removes files.
+- Files are moved, not deleted: into `.wax-trash/<time>/` at the top of their music folder (the same share: a rename,
+  instant on the NAS; the scan skips dot folders). The album's folder goes as a whole when nothing else is in it but
+  cover images and rip files (cue, log, m3u, nfo...); a folder that holds anything else keeps it, only the album's
+  tracks move. Emptying the trash (deleting for good) is a separate action, confirmed twice too.
+- The owner's data of the removed copy (likes, tags, plays, history) goes to the copy kept; then the library rescans.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import time
+from pathlib import Path
+
+from server import config, database, duplicates, libraries, renderers, scanner, userdata
+
+TRASH_DIR = ".wax-trash"
+SIDECARS = {
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+    ".cue", ".log", ".m3u", ".m3u8", ".nfo", ".txt", ".sfv", ".md5", ".ffp", ".accurip", ".pdf", ".url",
+}  # fmt: skip
+CLOUDFLARE_HEADERS = ("Cf-Connecting-Ip", "Cf-Ray", "Cf-Visitor", "Cf-Ipcountry")
+
+
+class RemoveError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def allowed() -> bool:
+    return bool(renderers.load_settings().get("allow_file_removal", False))
+
+
+def set_allowed(on: bool) -> None:
+    renderers.save_settings(allow_file_removal=bool(on))
+
+
+def through_tunnel(headers) -> bool:
+    """A request that came through Cloudflare (the tunnel to the outside): never allowed to remove files."""
+    return any(headers.get(h) for h in CLOUDFLARE_HEADERS)
+
+
+def _writable(path: Path) -> bool:
+    return path.is_dir() and os.access(path, os.W_OK)
+
+
+def _trash_files(root: Path) -> tuple[int, int]:
+    trash = root / TRASH_DIR
+    files = size = 0
+    if trash.is_dir():
+        for dirpath, _, names in os.walk(trash):
+            for n in names:
+                try:
+                    size += (Path(dirpath) / n).stat().st_size
+                    files += 1
+                except OSError:
+                    pass
+    return files, size
+
+
+def status() -> dict:
+    """For Settings: allowed or not, whether the music folders can be written to, what is in the trash."""
+    folders = []
+    for r in libraries.roots():
+        files, size = _trash_files(r.path)
+        folders.append({"display": r.display, "writable": _writable(r.path), "trash_files": files, "trash_size": size})
+    return {
+        "allowed": allowed(),
+        "writable": bool(folders) and all(f["writable"] for f in folders),
+        "folders": folders,
+        "trash_files": sum(f["trash_files"] for f in folders),
+        "trash_size": sum(f["trash_size"] for f in folders),
+    }
+
+
+def _check(headers, typed: str, expected: str, exact: bool = False) -> None:
+    """exact: the word typed as shown (DELETE, to delete for good); else the album title, in any case."""
+    if through_tunnel(headers):
+        raise RemoveError("files can only be removed from the local network", 403)
+    if not allowed():
+        raise RemoveError("removing files is off (Settings > Library)", 403)
+    same = (typed or "").strip() == expected if exact else (typed or "").strip().casefold() == expected.strip().casefold()
+    if not same:
+        raise RemoveError("the confirmation does not match", 400)
+
+
+def _group_of(album_id: int, keep_id: int) -> dict:
+    for g in duplicates.find()["groups"]:
+        ids = {a["id"] for a in g["albums"]}
+        if album_id in ids and keep_id in ids:
+            return g
+    raise RemoveError("these two albums are not duplicates of each other", 409)
+
+
+def plan(album_id: int, keep_id: int) -> dict:
+    """What removing `album_id` (keeping `keep_id`) would move: the first confirmation shows it. Raises RemoveError."""
+    if album_id == keep_id:
+        raise RemoveError("the copy kept cannot be removed", 400)
+    _group_of(album_id, keep_id)
+    album = database.query("SELECT id, key, title, artist, folder FROM albums WHERE id = ?", (album_id,))
+    keep = database.query("SELECT id, key, title, artist, folder FROM albums WHERE id = ?", (keep_id,))
+    if not album or not keep:
+        raise RemoveError("album not found", 404)
+    album, keep = album[0], keep[0]
+    keep_files = [libraries.resolve(t["path"]) for t in database.query("SELECT path FROM tracks WHERE album_id = ?", (keep_id,))]
+    if not keep_files or not all(keep_files):
+        raise RemoveError("the copy kept is not available right now: its files must be there first", 409)
+    tracks = database.query("SELECT path, size FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no, path", (album_id,))
+    files: list[Path] = []
+    for t in tracks:
+        f = libraries.resolve(t["path"])
+        if f is None:
+            raise RemoveError(f"a file of this copy is missing: {t['path']}", 409)
+        files.append(f)
+    if not files:
+        raise RemoveError("this copy has no files", 409)
+    parts = libraries.split(album["folder"])
+    if not parts:
+        raise RemoveError("its music folder is not configured", 409)
+    root, rel = parts
+    base = root.path.resolve()
+    folder = (base / rel).resolve() if rel and rel != "." else base
+    if not folder.is_relative_to(base) or not _writable(folder):
+        raise RemoveError("the music folder is read-only: mount it writable to remove files (see the install guide)", 409)
+    whole = folder != base and _only_album_files(folder, set(files))
+    extra = []
+    if whole:
+        extra = sorted(p for p in folder.rglob("*") if p.is_file() and p not in set(files))
+    return {
+        "album": {"id": album["id"], "title": album["title"], "artist": album["artist"], "folder": libraries.display(album["folder"])},
+        "keep": {"id": keep["id"], "title": keep["title"], "artist": keep["artist"], "folder": libraries.display(keep["folder"])},
+        "whole_folder": whole,
+        "files": [p.relative_to(base).as_posix() for p in files],
+        "extra_files": [p.relative_to(base).as_posix() for p in extra],
+        "size": sum(t["size"] for t in tracks) + sum(_size(p) for p in extra),
+        "_root": base,
+        "_folder": folder,
+        "_paths": files,
+        "_album_key": album["key"],
+        "_keep_key": keep["key"],
+    }
+
+
+def _size(p: Path) -> int:
+    try:
+        return p.stat().st_size
+    except OSError:
+        return 0
+
+
+def _only_album_files(folder: Path, album_files: set[Path]) -> bool:
+    """Nothing in the folder (and below) but this album's tracks and its cover images and rip files."""
+    for dirpath, dirnames, names in os.walk(folder):
+        if any(d == TRASH_DIR for d in dirnames):
+            return False
+        for n in names:
+            p = Path(dirpath) / n
+            if p in album_files:
+                continue
+            if n.startswith(".") or Path(dirpath).name in config.SKIP_DIRS or p.suffix.lower() in SIDECARS:
+                continue
+            return False
+    return True
+
+
+def public(p: dict) -> dict:
+    return {k: v for k, v in p.items() if not k.startswith("_")}
+
+
+def remove(album_id: int, keep_id: int, typed: str, headers) -> dict:
+    """Move a duplicate copy to the trash (checks again everything the page checked)."""
+    p = plan(album_id, keep_id)
+    _check(headers, typed, p["album"]["title"])
+    base: Path = p["_root"]
+    stamp = time.strftime("%Y-%m-%d %H%M%S")
+    dest_root = base / TRASH_DIR / stamp
+    moved = 0
+    try:
+        if p["whole_folder"]:
+            dest = dest_root / p["_folder"].relative_to(base)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(p["_folder"]), str(dest))
+            moved = len(p["files"]) + len(p["extra_files"])
+        else:
+            for f in p["_paths"]:
+                dest = dest_root / f.relative_to(base)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(f), str(dest))
+                moved += 1
+    except OSError as e:
+        raise RemoveError(f"moving to the trash stopped after {moved} file(s): {e}", 500) from e
+    with database.lock():
+        c = database.conn()
+        userdata.move_album_keys(c, {p["_album_key"]: {p["_keep_key"]}})
+        c.commit()
+    scanner.request_scan()
+    root = next((r for r in libraries.roots() if r.path.resolve() == base), None)
+    shown = f"{root.display.rstrip('/')}/{TRASH_DIR}/{stamp}" if root else str(dest_root)
+    return {**public(p), "moved": moved, "trash": shown}
+
+
+def empty(typed: str, headers) -> dict:
+    """Delete the trash of every music folder for good."""
+    _check(headers, typed, "DELETE", exact=True)
+    files = size = 0
+    for r in libraries.roots():
+        trash = r.path / TRASH_DIR
+        if not trash.is_dir() or trash.is_symlink():
+            continue
+        n, s = _trash_files(r.path)
+        shutil.rmtree(trash)
+        files, size = files + n, size + s
+    return {"deleted_files": files, "deleted_size": size}

@@ -942,3 +942,13 @@ body.np-full-open #now-playing { visibility: hidden; }
 @keyframes cal-hit { from { box-shadow: 0 0 0 0 rgba(253, 220, 177, 0.7); } to { box-shadow: 0 0 0 18px rgba(253, 220, 177, 0); } }
 .cal-dot { width: 8px; height: 8px; border-radius: 9999px; background: rgba(154, 143, 131, 0.35); }
 .cal-dot.on { background: #fddcb1; }
+
+/* a button whose action removes files (duplicate copies, the trash) */
+.btn-danger { color: #f87171; border-color: rgba(248, 113, 113, 0.45); }
+.btn-danger:hover { color: #fecaca; border-color: #f87171; }
+.btn-danger-solid { background: #b91c1c; color: #fff; border-radius: 9999px; padding: 0.55rem 1.2rem; font-weight: 600; font-size: 0.875rem;
+  display: inline-flex; align-items: center; gap: 0.4rem; }
+.btn-danger-solid:disabled { opacity: 0.4; cursor: not-allowed; }
+/* the removal confirmation opens over the Review list: above it, and dimming it */
+#remove-modal { z-index: 1053; }
+#remove-modal.active { background: rgba(10, 10, 10, 0.6); }

@@ -344,9 +344,13 @@ async function browseFolders(path) {
     </div>`;
 }
 
-// ── duplicate albums: errors (one folder) and warnings (several folders), cleaned up by hand ──
+// ── duplicate albums: errors (one folder) and warnings (several folders) ──
+// Removing a copy is possible when allowed in Settings (off by default), from the LAN only: its files go to a trash
+// folder after two confirmations (the second typed), and emptying the trash is confirmed twice too (server/trash.py).
 
 let _duplicates = null;
+let _trash = null;          // GET /api/library/trash: allowed, writable, local, trash size
+const _keepChoice = {};     // group index -> album id the owner chose to keep instead of the suggested one
 
 async function renderDuplicates() {
   const summary = document.getElementById('duplicates-summary');
@@ -364,29 +368,88 @@ async function renderDuplicates() {
   if (warnings) parts.push(`<span class="text-amber">${warnings} warning${warnings > 1 ? 's' : ''}</span>`);
   summary.innerHTML = parts.length ? `Duplicate albums: ${parts.join(', ')}` : 'No duplicate albums.';
   button.classList.toggle('hidden', !parts.length);
+  renderTrash();
 }
 
-function _duplicateGroupHtml(g) {
+function _canRemove() {
+  return !!(_trash && _trash.allowed && _trash.writable && _trash.local);
+}
+
+async function renderTrash() {
+  try {
+    _trash = await apiGet('/api/library/trash');
+  } catch (e) {
+    _trash = null;
+  }
+  const box = document.getElementById('allow-removal');
+  const help = document.getElementById('removal-help');
+  if (!box) return;
+  const t = _trash || { allowed: false, writable: false, local: true, trash_files: 0, trash_size: 0 };
+  box.checked = t.allowed;
+  box.disabled = !t.local || !_trash;
+  help.textContent = !t.local
+    ? 'Files can only be removed from your local network, not through a remote connection.'
+    : !t.writable
+      ? 'The music folder is read-only for wax-player: in Docker, mount it without ":ro" to remove files. Nothing else is ever changed.'
+      : 'A copy you remove goes to a .wax-trash folder at the top of its music folder, after two confirmations. Your likes, tags and plays go to the copy you keep.';
+  document.getElementById('trash-row').classList.toggle('hidden', !t.trash_files);
+  document.getElementById('trash-usage').textContent = `Trash: ${t.trash_files} file${t.trash_files === 1 ? '' : 's'}, ${fmtSize(t.trash_size)}. Restore them by hand, or empty it.`;
+  document.getElementById('trash-empty').disabled = !t.local || !t.allowed;
+}
+
+async function setAllowRemoval(on) {
+  try {
+    await _filesPost('/api/library/removal', { on });
+    toast(on ? 'Removing duplicate copies is allowed' : 'Removing files is off', 'success');
+  } catch (e) {
+    toast(String(e.message), 'error');
+  }
+  renderTrash();
+}
+
+async function _filesPost(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `error ${r.status}`);
+  return data;
+}
+
+function _keepOf(g, gi) {
+  const chosen = _keepChoice[gi];
+  if (chosen && g.albums.some(a => a.id === chosen)) return chosen;
+  return (g.albums.find(a => a.keep) || g.albums[0]).id;
+}
+
+function _duplicateGroupHtml(g, gi) {
   const error = g.level === 'error';
+  const keepId = _keepOf(g, gi);
   const head = error
     ? '<span class="text-danger"><i class="bi bi-x-octagon"></i> Same folder</span> · its tags disagree, or it holds two copies: fix the album tags or remove the extra files'
     : `<span class="text-amber"><i class="bi bi-exclamation-triangle"></i> ${g.albums.length} folders</span>${g.same_files ? ' · same files' : ''}`;
-  const rows = g.albums.map(a => `
-    <div class="flex items-center gap-3 rounded-lg px-3 py-2 ${a.keep && !error ? 'bg-surface-high' : ''}">
+  const rows = g.albums.map(a => {
+    const keep = !error && a.id === keepId;
+    const other = error ? (g.albums.find(b => b.id !== a.id) || {}).id : keepId;
+    const actions = keep
+      ? '<span class="shrink-0 text-xs font-semibold text-primary"><i class="bi bi-check2-circle"></i> Keep</span>'
+      : `${error ? '' : `<button class="shrink-0 text-xs text-outline hover:text-primary" data-g="${gi}" data-id="${a.id}" onclick="keepInstead(this)">Keep this one</button>`}
+         ${_canRemove()
+           ? `<button class="shrink-0 btn-ghost-new btn-danger text-xs" data-id="${a.id}" data-keep="${other}" onclick="startRemove(this)"><i class="bi bi-trash3"></i> Remove…</button>`
+           : `<button class="shrink-0 detail-overlay-btn" data-path="${esc(a.folder)}" onclick="copyDuplicatePath(this.dataset.path)"
+                title="Copy the folder path" aria-label="Copy the folder path"><i class="bi bi-clipboard text-sm"></i></button>`}`;
+    return `
+    <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-lg px-3 py-2 ${keep ? 'bg-surface-high' : ''}">
       <button class="shrink-0 w-12 h-12 rounded overflow-hidden bg-surface-high" data-id="${a.id}" onclick="openDuplicateAlbum(this.dataset.id)" aria-label="Open the album">
         ${a.art_hash ? `<img src="${artUrl(a, 300)}" alt="" class="w-full h-full object-cover" loading="lazy">` : '<i class="bi bi-disc text-outline"></i>'}
       </button>
       <div class="flex-1 min-w-0">
         <p class="text-sm text-on-surface truncate"><button class="hover:text-primary text-left" data-id="${a.id}" onclick="openDuplicateAlbum(this.dataset.id)">${esc(a.title)}</button>
           <span class="text-outline">· ${esc(a.artist)}</span></p>
-        <p class="text-xs text-outline">${esc(a.format || '?')} · ${a.track_count} track${a.track_count === 1 ? '' : 's'} · ${fmtDuration(a.duration)}${error || a.keep ? '' : ' · <span class="text-amber">can remove</span>'}</p>
+        <p class="text-xs text-outline">${esc(a.format || '?')} · ${a.track_count} track${a.track_count === 1 ? '' : 's'} · ${fmtDuration(a.duration)}${error || keep ? '' : ' · <span class="text-amber">can remove</span>'}</p>
         <p class="font-mono text-xs text-outline break-all select-all">${esc(a.folder)}</p>
       </div>
-      ${error ? '' : a.keep
-        ? '<span class="shrink-0 text-xs font-semibold text-primary"><i class="bi bi-check2-circle"></i> Keep</span>'
-        : `<button class="shrink-0 detail-overlay-btn" data-path="${esc(a.folder)}" onclick="copyDuplicatePath(this.dataset.path)"
-             title="Copy the folder path" aria-label="Copy the folder path"><i class="bi bi-clipboard text-sm"></i></button>`}
-    </div>`).join('');
+      <div class="flex items-center gap-3 ml-auto">${actions}</div>
+    </div>`;
+  }).join('');
   return `
     <div class="bg-surface-low rounded-lg p-3">
       <p class="text-sm text-on-surface font-semibold px-1">${esc(g.title)} <span class="font-normal text-outline">· ${esc(g.artist)}</span></p>
@@ -395,15 +458,25 @@ function _duplicateGroupHtml(g) {
     </div>`;
 }
 
-async function openDuplicates() {
-  if (!_duplicates) await renderDuplicates();
+function _renderDuplicateList() {
   const body = document.getElementById('duplicates-body');
   const groups = (_duplicates && _duplicates.groups) || [];
   body.innerHTML = groups.length
     ? `<p class="text-xs text-outline">The copy to keep is the best one: lossless first, then the higher resolution, the most tracks, cover art.</p>` +
       groups.map(_duplicateGroupHtml).join('')
     : '<p class="text-sm text-outline">No duplicate albums.</p>';
+}
+
+async function openDuplicates() {
+  if (!_duplicates) await renderDuplicates();
+  if (!_trash) await renderTrash();
+  _renderDuplicateList();
   AppModal.show('duplicates-modal');
+}
+
+function keepInstead(btn) {
+  _keepChoice[Number(btn.dataset.g)] = Number(btn.dataset.id);
+  _renderDuplicateList();
 }
 
 function openDuplicateAlbum(id) {
@@ -418,4 +491,105 @@ async function copyDuplicatePath(path) {
   } catch (e) {
     toast('Select the path to copy it', 'error');  // the clipboard needs https or localhost
   }
+}
+
+// ── the two confirmations ──
+
+function _confirmStep2(expected, label, run, exact = false) {
+  const body = document.getElementById('remove-body');
+  body.insertAdjacentHTML('beforeend', `
+    <div id="remove-step2" class="space-y-2 pt-2 border-t border-outline-v/30">
+      <p>To confirm, type <span class="font-mono text-danger">${esc(expected)}</span></p>
+      <input id="remove-typed" type="text" autocomplete="off" spellcheck="false"
+             class="w-full bg-surface-low border border-outline-v/40 rounded-md text-sm text-on-surface py-2 px-3">
+      <div class="flex justify-end gap-2 pt-1">
+        <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
+        <button id="remove-go" class="btn-danger-solid" disabled><i class="bi bi-trash3"></i> ${esc(label)}</button>
+      </div>
+    </div>`);
+  const input = document.getElementById('remove-typed');
+  const go = document.getElementById('remove-go');
+  const same = v => exact ? v.trim() === expected : v.trim().toLowerCase() === expected.trim().toLowerCase();
+  input.addEventListener('input', () => { go.disabled = !same(input.value); });
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    input.disabled = true;
+    await run(input.value);
+  });
+  input.focus();
+}
+
+async function startRemove(btn) {
+  const albumId = Number(btn.dataset.id), keepId = Number(btn.dataset.keep);
+  let plan;
+  try {
+    plan = await _filesPost('/api/library/remove/plan', { album_id: albumId, keep_id: keepId });
+  } catch (e) {
+    toast(String(e.message), 'error');
+    return;
+  }
+  const files = [...plan.files, ...plan.extra_files];
+  document.getElementById('remove-title').textContent = 'Remove this copy?';
+  document.getElementById('remove-body').innerHTML = `
+    <p><b>${esc(plan.album.title)}</b> <span class="text-outline">· ${esc(plan.album.artist)}</span></p>
+    <p class="text-xs text-outline">${plan.whole_folder ? 'The whole folder' : 'These files (the folder keeps everything else)'}:
+      <span class="font-mono break-all">${esc(plan.album.folder)}</span></p>
+    <ul class="max-h-40 overflow-y-auto bg-surface-low rounded-md px-3 py-2 font-mono text-xs text-outline space-y-0.5">
+      ${files.map(f => `<li class="break-all">${esc(f)}</li>`).join('')}
+    </ul>
+    <p>${files.length} file${files.length === 1 ? '' : 's'}, ${fmtSize(plan.size)}, go to the trash folder <span class="font-mono">.wax-trash</span>.
+      You can restore them by hand until you empty the trash.</p>
+    <p class="text-xs text-outline"><i class="bi bi-check2-circle text-primary"></i> Kept: <span class="font-mono break-all">${esc(plan.keep.folder)}</span>.
+      Likes, tags and plays move to it.</p>
+    <div id="remove-step1" class="flex justify-end gap-2">
+      <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
+      <button id="remove-next" class="btn-ghost-new btn-danger">Continue…</button>
+    </div>`;
+  AppModal.show('remove-modal');
+  document.getElementById('remove-next').addEventListener('click', () => {
+    document.getElementById('remove-step1').remove();
+    _confirmStep2(plan.album.title, 'Move to trash', async typed => {
+      try {
+        const r = await _filesPost('/api/library/remove', { album_id: albumId, keep_id: keepId, confirm: typed });
+        toast(`${r.moved} file${r.moved === 1 ? '' : 's'} moved to the trash`, 'success');
+        AppModal.hide('remove-modal');
+        for (const g of (_duplicates.groups || [])) g.albums = g.albums.filter(a => a.id !== albumId);
+        _duplicates.groups = _duplicates.groups.filter(g => g.albums.length > 1);
+        for (const k of Object.keys(_keepChoice)) delete _keepChoice[k];  // the groups moved
+        _renderDuplicateList();
+        renderTrash();
+        setTimeout(renderDuplicates, 4000);  // after the rescan
+      } catch (e) {
+        toast(String(e.message), 'error');
+        AppModal.hide('remove-modal');
+      }
+    });
+  });
+}
+
+function openEmptyTrash() {
+  const t = _trash || { trash_files: 0, trash_size: 0, folders: [] };
+  document.getElementById('remove-title').textContent = 'Empty the trash?';
+  document.getElementById('remove-body').innerHTML = `
+    <p><b>${t.trash_files} file${t.trash_files === 1 ? '' : 's'}, ${fmtSize(t.trash_size)}</b> will be deleted for good.</p>
+    <p class="text-danger"><i class="bi bi-exclamation-octagon"></i> This cannot be undone: they will not be in any recycle bin.</p>
+    <p class="text-xs text-outline">${(t.folders || []).filter(f => f.trash_files).map(f => `<span class="font-mono">${esc(f.display)}/.wax-trash</span>`).join(', ')}</p>
+    <div id="remove-step1" class="flex justify-end gap-2">
+      <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
+      <button id="remove-next" class="btn-ghost-new btn-danger">Continue…</button>
+    </div>`;
+  AppModal.show('remove-modal');
+  document.getElementById('remove-next').addEventListener('click', () => {
+    document.getElementById('remove-step1').remove();
+    _confirmStep2('DELETE', 'Delete for good', async typed => {
+      try {
+        const r = await _filesPost('/api/library/trash/empty', { confirm: typed });
+        toast(`${r.deleted_files} file${r.deleted_files === 1 ? '' : 's'} deleted`, 'success');
+      } catch (e) {
+        toast(String(e.message), 'error');
+      }
+      AppModal.hide('remove-modal');
+      renderTrash();
+    }, true);
+  });
 }
