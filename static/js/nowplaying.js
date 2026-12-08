@@ -21,6 +21,7 @@ const NowPlaying = (() => {
   const DAMPING = 0.8;              // ... with a 1.1% overshoot, as the VU standard asks (simulated: see CHANGES)
   const PEAK_BYTE = (60 - 1) * 4;   // peak above -1 dBFS: the lamp lights
   const STAGE_KEY = 'wp.npStage';   // what the big area shows: the cover or the meters
+  const SIDE_KEY = 'wp.npSide';     // the cover, or the album's details in its place
 
   let open = false;
   let levels = null;           // { trackId, rate, bytes }; bytes null: this track has none (another file type, an error)
@@ -39,6 +40,7 @@ const NowPlaying = (() => {
   let wakeLock = null;
   let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged
   let stage = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
+  let side = localStorage.getItem(SIDE_KEY) === 'details' ? 'details' : 'cover';
   let returnHash = '';         // where Close goes back to when the screen was opened from a link
 
   const $ = id => document.getElementById(id);
@@ -570,22 +572,31 @@ const NowPlaying = (() => {
     }
     const src = t?.art_hash ? `/art/${t.art_hash}-800.jpg`
       : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}&zone=${encodeURIComponent(s.zone || '')}` : '';
-    const art = $('npf-art');
-    if (art.dataset.src !== src) {
-      art.dataset.src = src;
-      art.innerHTML = src ? `<img src="${esc(src)}" alt="" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-outline-v"></i>';
+    const cover = $('npf-cover');
+    if (cover.dataset.src !== src) {
+      cover.dataset.src = src;
+      cover.innerHTML = src ? `<img src="${esc(src)}" alt="" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-outline-v"></i>';
       $('npf-bg').style.backgroundImage = src ? `url("${src.replace(/"/g, '%22')}")` : '';
     }
     const idle = !t && !now;
-    $('npf-title').textContent = t ? t.title : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
-    $('npf-artist').textContent = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
+    const title = t ? t.title : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
+    const artist = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
+    const albumName = t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
+    // beside the cover one line each (the whole of them on the details side, and as a tooltip)
+    $('npf-title').textContent = title;
+    $('npf-title').title = title;
+    $('npf-artist').textContent = artist;
     const album = $('npf-album');
-    album.textContent = t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
+    album.textContent = albumName;
     album.disabled = !t;
     album.onclick = t ? () => openDrawer('album') : null;
-    art.onclick = t ? () => openDrawer('album') : null;
-    art.classList.toggle('cursor-pointer', !!t);
-    _showFacts(t);
+    $('npf-d-title').textContent = title;
+    $('npf-d-artist').textContent = artist;
+    $('npf-d-album').textContent = albumName;
+    $('npf-d-album').disabled = !t;
+    cover.disabled = idle;  // nothing to tell about
+    _showSide();
+    _showFacts(t, now);
     _showFactsLine(s);
     $('npf-play').innerHTML = `<i class="bi ${s?.playing ? 'bi-pause-fill' : 'bi-play-fill'}"></i>`;
     $('npf-play').title = s?.playing ? 'Pause' : 'Play';
@@ -628,26 +639,110 @@ const NowPlaying = (() => {
     if ($('npf-facts').textContent !== text) $('npf-facts').textContent = text;
   }
 
-  /** Under the album name: year, format, genre, and the start of the album's story (the whole of it in the Album tab). */
+  /**
+   * The details side, under the album name: year, format, genre (another source: what the device says of it), the
+   * track's place on the album, and the album's story (album.js, as in the Album tab).
+   */
   let factsFor = null;
-  async function _showFacts(t) {
+  let detailsAlbum = null;     // the playing album once it is in
+  async function _showFacts(t, now) {
     const id = t?.album_id ?? null;
-    if (factsFor === id && id !== null) return;
+    if (factsFor === id && id !== null) { _showTrackLine(t); return; }
     factsFor = id;
-    factsText = '';
+    detailsAlbum = null;
+    factsText = id === null ? (now?.encoding || '') : '';
     _showFactsLine(playerState);
-    $('npf-about').classList.add('hidden');
+    _showTrackLine(t);
+    $('npf-d-about').innerHTML = '';
+    $('npf-details').scrollTop = 0;
+    _showMore();
     if (id === null) return;
     let a;
     try { a = await playingAlbum(id); } catch (e) { factsFor = null; return; }
     if (factsFor !== id) return;
+    detailsAlbum = a;
     factsText = [a.year, a.format, a.genre].filter(Boolean).join(' · ');
     _showFactsLine(playerState);
-    const lead = a.info?.status === 'found' ? (a.info.lead || '').trim() : '';
-    const about = $('npf-about');
-    about.textContent = lead;
-    about.classList.toggle('hidden', !lead);
-    _fitIfChanged();
+    _showTrackLine(playerState?.track);
+    $('npf-d-about').innerHTML = _albumInfoHtml(a);
+    _showMore();
+  }
+
+  /** "Track 3 of 10 · Disc 1 of 2 · 4:12 · 5 plays" */
+  function _showTrackLine(t) {
+    const a = detailsAlbum;
+    const tr = t && a?.id === t.album_id ? a.tracks.find(x => x.id === t.id) : null;
+    const parts = [];
+    if (tr) {
+      const discs = new Set(a.tracks.map(x => x.disc_no || 0)).size;
+      const onDisc = a.tracks.filter(x => (x.disc_no || 0) === (tr.disc_no || 0)).length;
+      if (tr.track_no) parts.push(`Track ${tr.track_no} of ${onDisc}`);
+      if (discs > 1) parts.push(`Disc ${tr.disc_no || '?'} of ${discs}`);
+    }
+    if (t?.duration) parts.push(fmtDuration(t.duration));
+    if (tr?.plays) parts.push(`${tr.plays} play${tr.plays === 1 ? '' : 's'}`);
+    const text = parts.join(' · ');
+    if ($('npf-d-track').textContent !== text) $('npf-d-track').textContent = text;
+  }
+
+  /** The album's info was looked up again (album.js refreshAlbumInfo): the details side shows the new one. */
+  async function albumChanged(id) {
+    if (factsFor !== id) return;
+    try { detailsAlbum = await playingAlbum(id); } catch (e) { return; }
+    if (factsFor !== id) return;
+    $('npf-d-about').innerHTML = _albumInfoHtml(detailsAlbum);
+    _showMore();
+  }
+
+  // ── the cover or the details: one square, a tap switches (the right column keeps its size) ──
+
+  function _showSide() {
+    const none = $('npf-cover').disabled;
+    const details = side === 'details' && !none;
+    $('npf-art').classList.toggle('show-details', details);
+    $('npf-cover').inert = details;
+    $('npf-details').inert = !details;
+    // the top bar's button: lit while the details show
+    const shown = details && stage !== 'meters';
+    const btn = $('npf-details-btn');
+    btn.disabled = none;
+    btn.setAttribute('aria-pressed', String(shown));
+    btn.title = shown ? 'Show the cover' : "The album's details";
+    btn.setAttribute('aria-label', btn.title);
+    const icon = `bi ${shown ? 'bi-info-circle-fill' : 'bi-info-circle'}`;
+    if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
+    _showMore();
+  }
+
+  /** `focus`: the keyboard follows (a tap on the cover or the details); not from the top bar's button, a toggle that keeps it. */
+  function toggleDetails(focus = true) {
+    side = side === 'details' ? 'cover' : 'details';
+    localStorage.setItem(SIDE_KEY, side);
+    _showSide();
+    const to = side === 'details' ? $('npf-details') : $('npf-cover');
+    if (focus && !to.inert) to.focus({ preventScroll: true });  // Tab goes on from there, Escape comes back
+  }
+
+  /** The top bar's info button: the details or the cover again; from the big meters, the cover's place with the details. */
+  function showDetails() {
+    if ($('npf-cover').disabled) return;
+    if (stage === 'meters') {
+      stage = 'cover';
+      localStorage.setItem(STAGE_KEY, stage);
+      side = 'details';
+      localStorage.setItem(SIDE_KEY, side);
+      _placeMeters();
+      _kick();
+      return;
+    }
+    toggleDetails(false);
+  }
+
+  /** A fade at the edge where the details go on (scrolled out of the square). */
+  function _showMore() {
+    const d = $('npf-details');
+    d.classList.toggle('more-above', d.scrollTop > 2);
+    d.classList.toggle('more-below', d.scrollTop + d.clientHeight < d.scrollHeight - 2);
   }
 
   function volumeStep(delta) {
@@ -685,6 +780,8 @@ const NowPlaying = (() => {
     const H = top + body.clientHeight;
     if (!W || !H) return;
     if (document.fonts?.status === 'loading') document.fonts.ready.then(_fitSoon);  // the title's font: again once it is in
+    // measured free of the last layout: its column height and meters would squeeze the blocks (the drawer just opened)
+    full.classList.remove('npf-aligned', 'npf-split', 'npf-small-meters');
     const measure = (wide, across) => {
       full.classList.toggle('npf-wide', wide);
       full.classList.toggle('npf-across', across);
@@ -719,13 +816,13 @@ const NowPlaying = (() => {
     set('--npf-big', r.big);
     set('--npf-panel-h', r.panelH);
     set('--npf-pad', r.pad);
+    _showMore();
     _kick();
   }
 
-  /** The text that sets the right column's height changed: lay out again. */
+  /** The text beside the cover (one line each, an empty one none) or the big meters (a title on two lines) changed: lay out again. */
   function _fitIfChanged() {
-    const key = ['npf-title', 'npf-artist', 'npf-album', 'npf-facts', 'npf-about'].map(id => `${$(id).textContent}|${$(id).classList.contains('hidden')}`).join('\n')
-      + $('npf-meters-note').classList.contains('hidden');
+    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden');
     if (key !== fitKey) { fitKey = key; _fitSoon(); }
   }
 
@@ -745,6 +842,7 @@ const NowPlaying = (() => {
     btn.title = stage === 'meters' ? 'Show the cover' : 'Big meters';
     btn.innerHTML = `<i class="bi ${stage === 'meters' ? 'bi-image' : 'bi-speedometer2'}"></i>`;
     btn.setAttribute('aria-pressed', String(stage === 'meters'));
+    _showSide();
     _fitSoon();
   }
 
@@ -829,7 +927,8 @@ const NowPlaying = (() => {
     // Escape: a dialog or the drawer closes first (their own handlers), then this screen
     document.addEventListener('keydown', e => {
       if (!open || e.key !== 'Escape' || queueIsOpen() || AppModal.top()) return;
-      close();
+      if (side === 'details' && document.activeElement?.closest?.('#npf-details')) toggleDetails();  // back to the cover first
+      else close();
     }, true);
     // space plays and pauses, the arrows go to the previous and next track
     document.addEventListener('keydown', e => {
@@ -846,10 +945,18 @@ const NowPlaying = (() => {
       }).observe(document.querySelector('#np-full .npf-info'));
     }
     document.fonts?.addEventListener?.('loadingdone', _fitSoon);
+    const details = $('npf-details');
+    details.addEventListener('scroll', _showMore, { passive: true });
+    details.addEventListener('toggle', _showMore, true);  // a section of the story opened or closed
+    // a tap on the details (not on a link, a button, a section's title, or to select text) shows the cover again
+    details.addEventListener('click', e => {
+      if (e.target.closest('a, button, summary, input') || String(window.getSelection?.() || '')) return;
+      toggleDetails();
+    });
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
   }
 
-  return { show, hide, update, openScreen, close, toggleStage, toggleFullscreen, volumeStep, showVolume, openDrawer, init, cycleTheme, isOpen: () => open };
+  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen, volumeStep, showVolume, openDrawer, init, cycleTheme, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }

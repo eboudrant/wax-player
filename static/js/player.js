@@ -384,6 +384,8 @@ function initVolumeWheel(el = document.getElementById('np-volume-wrap')) {
   let acc = 0;
   el.addEventListener('wheel', e => {
     if (!playerState?.can_volume) return;
+    const box = e.target.closest?.('[data-wheel-scrolls]');  // a box with more to read (the album's details): the wheel scrolls it
+    if (box && box.scrollHeight > box.clientHeight + 1) return;
     e.preventDefault();
     const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
     acc -= px;
