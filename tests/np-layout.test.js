@@ -32,6 +32,16 @@ test('a laptop: two columns, the right one as tall as the cover and its waveform
   assert.ok(70 + 2 * r.gap + r.panelH <= 800);
 });
 
+test('the text beside the cover on one line each (the details on the cover\'s other side): larger meters', () => {
+  const before = solve(1280, 800, 'cover', page({ oneLine: 150 }));  // title, artist, album, facts and story
+  const m = page({ oneLine: 85, twoLines: 85 })();
+  const r = solve(1280, 800, 'cover', () => m);  // title, artist, album: one line each, at any width
+  assert.ok(r.meters > before.meters, `${r.meters} <= ${before.meters}`);
+  assert.ok(r.meters * L.METER * 2 + m.mg <= r.panel + 1, 'as wide as the column at most');
+  assert.ok(Math.abs(rightColumn(r, m) - r.panelH) <= 1, 'still level with the cover and the waveform');
+  assert.equal(r.split, false);
+});
+
 test('the volume row\'s middle level with the waveform\'s: the room under it', () => {
   const r = solve(1280, 800);
   assert.equal(r.pad, 76 - 56 / 2 - 48 / 2);

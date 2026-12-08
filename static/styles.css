@@ -826,10 +826,38 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--npf-gap, 24px); min-height: 0; min-width: 0; flex: 0 0 auto; }
 .npf-scrub { display: flex; flex-direction: column; gap: 2px; width: 100%; }  /* the waveform and the times: as wide as the cover, under it */
 .npf-art {
-  width: var(--npf-art, min(84cqw, 40cqh)); flex-shrink: 0; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1c1b1b;
-  display: flex; align-items: center; justify-content: center; font-size: 6rem; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  position: relative; width: var(--npf-art, min(84cqw, 40cqh)); flex-shrink: 0; aspect-ratio: 1; border-radius: 10px; overflow: hidden;
+  background: #1c1b1b; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 .np-full.stage-meters .npf-art { display: none; }
+/* the cover, or the album's details in its place: a tap switches, a short crossfade */
+.npf-face { position: absolute; inset: 0; transition: opacity 0.22s ease; }
+.npf-art.show-details .npf-cover, .npf-art:not(.show-details) .npf-details { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .npf-face { transition: none; } }
+.npf-cover {
+  display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: inherit; font-size: 6rem; cursor: pointer;
+}
+.npf-cover:disabled { cursor: default; }
+.npf-cover:focus-visible, .npf-details:focus-visible { outline: 2px solid #fddcb1; outline-offset: -2px; border-radius: 10px; }
+.npf-details:focus { outline: none; }
+.npf-details {
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(154, 143, 131, 0.4) transparent;
+  padding: clamp(16px, 2.2cqw, 32px); text-align: left; font-size: 14px; color: #d1c4b8;
+}
+/* where the details go on, past the square's edge: a fade */
+.npf-details.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent); }
+.npf-details.more-above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40px); mask-image: linear-gradient(to bottom, transparent, #000 40px); }
+.npf-details.more-above.more-below {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40px, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 40px, #000 calc(100% - 56px), transparent);
+}
+.npf-d-title { font-family: "Noto Serif", Georgia, serif; font-weight: 700; color: #e5e2e1; line-height: 1.15; font-size: clamp(1.3rem, 2.2cqw, 2rem); }
+.npf-d-artist { color: #d1c4b8; font-size: clamp(1rem, 1.4cqw, 1.25rem); margin-top: 0.3em; }
+.npf-d-album { white-space: normal; }
+.npf-details .npf-facts { margin-top: 0.6em; }
+.npf-d-track { margin-top: 0.25em; font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; font-variant-numeric: tabular-nums; }
+.npf-d-track:empty { display: none; }
+.npf-d-about:not(:empty) { margin-top: 1.25em; border-top: 1px solid rgba(78, 69, 60, 0.35); padding-top: 0.75em; }
 .npf-meters { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(8px, 1.4cqw, 16px); width: 100%; }
 .npf-meter { display: block; width: 100%; aspect-ratio: 1.55; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
 .npf-meters-note { grid-column: 1 / -1; text-align: center; font-size: 12px; color: #9a8f83; }
@@ -838,10 +866,12 @@ body.np-full-open #now-playing { visibility: hidden; }
 .np-full.npf-small-meters:not(.stage-meters) .npf-meters-slot { display: flex; }
 .npf-meters-slot .npf-meters { width: var(--npf-meters, 100%); }
 .npf-panel { display: flex; flex-direction: column; gap: var(--npf-gap, 24px); width: var(--npf-panel, 100%); max-width: 100%; min-width: 0; flex-shrink: 0; }
-.npf-title {
+.npf-title {  /* one line (the whole title on the details side): the right column keeps its height */
   font-family: "Noto Serif", Georgia, serif; font-weight: 700; color: #e5e2e1; line-height: 1.1;
-  font-size: clamp(1.5rem, 3.4cqw, 3.2rem); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: clamp(1.5rem, 3.4cqw, 3.2rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* the big meters view has no cover to turn over: the title there takes two lines, as long as the column holds them */
+.np-full.stage-meters .npf-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .npf-artist { color: #d1c4b8; font-size: clamp(1.05rem, 1.8cqw, 1.5rem); margin-top: 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .npf-album {
   display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: #e1c198; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -849,13 +879,8 @@ body.np-full-open #now-playing { visibility: hidden; }
 }
 .npf-album:hover:not(:disabled) { color: #fddcb1; text-decoration: underline; }
 .npf-album:disabled { cursor: default; }
-.npf-facts { margin-top: 0.35em; font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.npf-facts { font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; }
 .npf-facts:empty { display: none; }
-.npf-about {
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 0.6em; text-align: left;
-  font-size: clamp(13px, 1.1cqw, 15px); line-height: 1.5; color: #d1c4b8; cursor: pointer;
-}
-.npf-about:hover { color: #e5e2e1; }
 .npf-seek { position: relative; height: 32px; cursor: pointer; touch-action: none; }
 .npf-seek.no-track { pointer-events: none; }
 .npf-seek.no-track .npf-thumb { display: none; }
@@ -869,8 +894,8 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-seek:focus-visible { outline: 2px solid #fddcb1; outline-offset: 4px; border-radius: 4px; }
 .npf-times { display: flex; justify-content: space-between; height: 18px; line-height: 18px; font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; font-variant-numeric: tabular-nums; }
 .npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 4cqw, 48px); }
-.npf-btn {
-  width: clamp(48px, 5.5cqw, 64px); aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px;
+.npf-btn {  /* never shrunk by a narrow row: np-layout.js measures them, and the final column always holds them */
+  width: clamp(48px, 5.5cqw, 64px); flex-shrink: 0; aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px;
   font-size: clamp(1.5rem, 2.4cqw, 2rem); color: #e5e2e1; background: rgba(42, 42, 42, 0.65); transition: background 0.15s, transform 0.1s;
 }
 .npf-btn:hover { background: #353534; }
@@ -904,14 +929,10 @@ body.np-full-open #now-playing { visibility: hidden; }
 .np-full.npf-wide:not(.stage-meters) .npf-title { margin-top: -0.08em; }  /* the letters' top, not the line's, level with the cover */
 /* the big meters across the top, the rest under them */
 .np-full.npf-across .npf-body { flex-direction: column; }
-/* the album's story: on two columns, on a tall enough screen (the Album tab has it otherwise) */
-.npf-about { display: none; }
-.np-full.npf-wide .npf-about:not(.hidden) { display: -webkit-box; }
-@container npfull (max-height: 900px) { .np-full.npf-wide .npf-about:not(.hidden) { display: none; } }
 /* short screens (a phone on its side): tighter */
 @container npfull (max-height: 520px) {
   .npf-top { padding: 4px 12px; }
-  .npf-title { font-size: 1.35rem; -webkit-line-clamp: 1; }
+  .npf-title { font-size: 1.35rem; }
   .npf-btn { width: 44px; font-size: 1.4rem; }
   .npf-btn-main { width: 58px; font-size: 2rem; }
 }
@@ -987,10 +1008,13 @@ body.np-full-open #now-playing { visibility: hidden; }
 .np-full.look-blue .npf-device { color: var(--npf-soft); border-color: rgba(125, 135, 150, 0.4); }
 .np-full.look-blue .npf-device:hover { color: var(--npf-accent); border-color: var(--npf-dim); }
 .np-full.look-blue .npf-device i { color: var(--npf-accent); }
-.np-full.look-blue .npf-artist, .np-full.look-blue .npf-about { color: var(--npf-soft); }
+.np-full.look-blue .npf-artist, .np-full.look-blue .npf-details { color: var(--npf-soft); }
+.np-full.look-blue .npf-art { background: #0b0c10; }
+.np-full.look-blue .npf-d-title { color: var(--npf-text); }
+.np-full.look-blue .npf-d-about:not(:empty) { border-top-color: rgba(111, 135, 169, 0.25); }
 .np-full.look-blue .npf-album { color: var(--npf-accent); }
 .np-full.look-blue .npf-album:hover:not(:disabled) { color: #d4e6ff; }
-.np-full.look-blue .npf-facts, .np-full.look-blue .npf-times, .np-full.look-blue .npf-volume-db, .np-full.look-blue .npf-meters-note { color: var(--npf-dim); }
+.np-full.look-blue .npf-facts, .np-full.look-blue .npf-d-track, .np-full.look-blue .npf-times, .np-full.look-blue .npf-volume-db, .np-full.look-blue .npf-meters-note { color: var(--npf-dim); }
 .np-full.look-blue .npf-seek-line { background: rgba(125, 135, 150, 0.28); }
 .np-full.look-blue .npf-fill, .np-full.look-blue .npf-thumb { background: var(--npf-accent); }
 .np-full.look-blue .npf-seek:focus-visible { outline-color: var(--npf-accent); }
@@ -1008,7 +1032,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 @keyframes seek-wait-blue { 50% { box-shadow: 0 0 0 7px rgba(156, 200, 255, 0.3), 0 1px 4px rgba(0, 0, 0, 0.5); } }
 
 /* Blue glow, every colour blue: text, icons, buttons and sliders on the screen, and what opens over it */
-.np-full.look-blue .npf-title, .np-full.look-blue .npf-volume-value, .np-full.look-blue .npf-about:hover { color: var(--npf-text); }
+.np-full.look-blue .npf-title, .np-full.look-blue .npf-volume-value { color: var(--npf-text); }
 .np-full.look-blue .npf-btn:not(.npf-btn-main) { color: var(--npf-accent); }  /* the main one keeps its dark icon on light blue */
 .np-full.look-blue .npf-icon, .np-full.look-blue .npf-heart, .np-full.look-blue .npf-volume .bi { color: var(--npf-soft); }
 .np-full.look-blue .npf-icon:hover, .np-full.look-blue .npf-icon[aria-pressed="true"], .np-full.look-blue .npf-heart .bi-heart-fill { color: var(--npf-accent); }

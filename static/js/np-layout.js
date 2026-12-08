@@ -1,7 +1,8 @@
 // The Now Playing screen's sizes: nowplaying.js measures the text and the controls, this decides.
 // One spacing everywhere (the screen's edges, between the blocks, between the two columns), the cover or the big meters
 // as large as the room allows, and on two columns the title level with the top of the cover and the volume row's middle
-// level with the waveform's. CSS alone cannot: the right column's height depends on the title, one line or two.
+// level with the waveform's. The text beside the cover is one line each (the whole of it on the details side, a tap on the
+// cover), so the right column keeps its height whatever plays; how the room goes to the cover and the meters is decided here.
 // Pure (no page): tests/np-layout.test.js.
 const NpLayout = (() => {
   const METER = 1.55; // one meter's width over its height

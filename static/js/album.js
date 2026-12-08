@@ -176,7 +176,7 @@ async function refreshAlbumInfo(albumId, btn) {
     }
     const inDrawer = document.getElementById('drawer-album-info');
     if (inDrawer && _drawerAlbumId === albumId) inDrawer.innerHTML = _albumInfoHtml(album);
-    if (typeof NowPlaying !== 'undefined') NowPlaying.update(playerState);
+    if (typeof NowPlaying !== 'undefined') NowPlaying.albumChanged(albumId);
   } catch (e) {
     toast('Could not look the album up', 'error');
     btn.disabled = false;

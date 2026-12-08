@@ -443,12 +443,48 @@ test.describe('Now Playing screen', () => {
     }
     if (isDesktop(page)) {
       await expect.poll(() => lit(page.locator('.npf-meter').first())).toBeGreaterThan(1000);
-      await expect(page.locator('#npf-about')).toContainText('second studio album');
-    } else {  // a phone: no room for the small meters and the story (big meters button, Album tab)
+    } else {  // a phone: no room for the small meters (the big meters button)
       await expect(page.locator('#npf-meters')).toBeHidden();
-      await expect(page.locator('#npf-about')).toBeHidden();
     }
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);  // the cover first
     await expect(page).toHaveScreenshot('now-playing.png');
+  });
+
+  test('a tap on the cover: the album details in its place, scrolling inside it; the rest does not move', async ({ page }) => {
+    await openScreen(page);
+    const box = sel => page.locator(sel).boundingBox();
+    const art = await box('#npf-art');
+    const panel = await box('.npf-panel');
+    await page.locator('#npf-cover').click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    const details = page.locator('#npf-details');
+    await expect(details).toBeFocused();
+    await expect(page.locator('#npf-d-title')).toHaveText('The Long Way Round');
+    await expect(page.locator('#npf-d-track')).toHaveText('Track 2 of 6 · 3:41 · 3 plays');
+    await expect(page.locator('#npf-d-about')).toContainText('second studio album');
+    expect(await box('#npf-details')).toEqual(art);  // the cover's square, no larger
+    expect(await box('.npf-panel')).toEqual(panel);  // the right column, the meters, the buttons: where they were
+    expect(await details.evaluate(e => e.scrollHeight > e.clientHeight + 40)).toBe(true);  // more than the square holds
+    await expect(details).toHaveClass(/more-below/);  // a fade where it goes on
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('now-playing-details.png');
+    await details.hover();
+    await page.mouse.wheel(0, 300);  // the wheel scrolls the details (elsewhere it is the volume)
+    await expect.poll(() => details.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
+    await expect(details).toHaveClass(/more-above/);
+    await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await page.locator('#npf-d-title').click();  // a tap on the text: the cover again
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await expect(page.locator('#npf-cover')).toBeFocused();
+    await page.keyboard.press('Enter');  // the keyboard: Enter on the cover, Escape back to it (the screen stays)
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.locator('#npf-cover').click();  // the side is remembered
+    await page.reload();
+    await expect(page.locator('#np-full')).toBeVisible();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
   });
 
   test('big meters', async ({ page }) => {
@@ -633,13 +669,28 @@ test.describe('Now Playing screen', () => {
   }
 
   for (const [w, h] of [[1280, 720], [1280, 800], [1024, 768], [390, 844]]) {
-    test(`layout ${w}x${h}, a long title on two lines: the same rules`, async ({ page }) => {
+    test(`layout ${w}x${h}, a long title (one line, cut): the same rules`, async ({ page }) => {
       test.skip(!isDesktop(page), 'every size from one project');
       const base = FAKE.player();
       await page.setViewportSize({ width: w, height: h });
       await openScreen(page, { player: { track: { ...base.track, title: 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions',
         artist: 'The Quiet Harbour featuring Mara Lindqvist and the Night Ferry Orchestra' } } });
       await expect.poll(() => layoutIssues(page), { timeout: 5000 }).toEqual([]);
+      const title = await page.locator('#npf-title').evaluate(e => ({ h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) }));
+      expect(title.h, 'one line').toBeLessThan(title.line * 1.5);
+    });
+  }
+
+  for (const [w, h] of [[1280, 720], [1280, 800], [1024, 768]]) {
+    test(`layout ${w}x${h}, big meters and a long title (two lines there): the same rules`, async ({ page }) => {
+      test.skip(!isDesktop(page), 'every size from one project');
+      const base = FAKE.player();
+      await page.setViewportSize({ width: w, height: h });
+      await openScreen(page, { player: { track: { ...base.track, title: 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions' } } });
+      await page.locator('#npf-stage-btn').click();
+      await expect.poll(() => layoutIssues(page), { timeout: 5000 }).toEqual([]);
+      const title = await page.locator('#npf-title').evaluate(e => ({ h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) }));
+      expect(title.h, 'two lines').toBeGreaterThan(title.line * 1.5);
     });
   }
 

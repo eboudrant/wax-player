@@ -415,7 +415,18 @@
   </div>
   <div class="npf-body">
     <div id="npf-stage" class="npf-stage">
-      <div id="npf-art" class="npf-art"></div>
+      <!-- the cover, or the album's details in its place (a tap on either side switches): the right column keeps one size -->
+      <div id="npf-art" class="npf-art">
+        <button id="npf-cover" class="npf-face npf-cover" onclick="NowPlaying.toggleDetails()" title="The album's details" aria-label="Show the album's details"></button>
+        <div id="npf-details" class="npf-face npf-details" tabindex="-1" aria-label="The album's details" data-wheel-scrolls inert>
+          <h3 id="npf-d-title" class="npf-d-title"></h3>
+          <p id="npf-d-artist" class="npf-d-artist"></p>
+          <button id="npf-d-album" class="npf-album npf-d-album" onclick="NowPlaying.openDrawer('album')" title="The album in the Album tab"></button>
+          <p id="npf-facts" class="npf-facts"></p>
+          <p id="npf-d-track" class="npf-d-track"></p>
+          <div id="npf-d-about" class="npf-d-about"></div>
+        </div>
+      </div>
       <div id="npf-scrub" class="npf-scrub">
         <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
           <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
@@ -436,8 +447,6 @@
         <h2 id="npf-title" class="npf-title"></h2>
         <p id="npf-artist" class="npf-artist"></p>
         <button id="npf-album" class="npf-album" title="About this album"></button>
-        <p id="npf-facts" class="npf-facts"></p>
-        <button id="npf-about" class="npf-about hidden" onclick="NowPlaying.openDrawer('album')" title="About this album"></button>
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
       <div class="npf-transport">
