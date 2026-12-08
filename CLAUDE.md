@@ -77,6 +77,8 @@ history, size limit; `static/js/history.js` is the drawer's History tab), `serve
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).
 `server/loudness.py` (album loudness: ReplayGain tags or ffmpeg ebur128, u.album_loudness) + `server/levelling.py` (album gain
 through the device volume between albums, `Player.lev`),
+`server/scanner.py` `_disc_folder_titles` (disc subfolders CD1/, Disc 2/ are one album when their titles agree but for a disc
+marking or punctuation; an untitled disc joins; discs with titles of their own, like a box of albums, stay apart),
 `server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep;
 `explain` says what an error is: copies (same track titles) or a split album with tags that disagree, and only copies can be fixed; the discs
 of one set (own subfolders or disc tags, other tracks) are not listed: owner decision),
