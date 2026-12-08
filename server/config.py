@@ -63,6 +63,11 @@ PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "")
 
 # Waveform seek bar: outline of the playing track, computed with ffmpeg on first play and cached in data/waveform
 WAVEFORM = os.environ.get("WAVEFORM", "1").lower() not in ("0", "false", "no", "off")
+# Seeking by time (DLNA TimeSeekRange, OP=11): a renderer asks for a time and gets the file's bytes from that frame.
+# Off: byte seeking only (OP=01), as before, for a renderer that would misbehave.
+DLNA_TIME_SEEK = os.environ.get("DLNA_TIME_SEEK", "1").lower() not in ("0", "false", "no", "off")
+# Log every media request a renderer makes (Range, TimeSeekRange, user agent): to see how a device seeks.
+DEBUG_MEDIA = os.environ.get("DEBUG_MEDIA", "").lower() in ("1", "true", "yes", "on")
 
 AUDIO_EXTENSIONS = {".flac", ".mp3", ".wav", ".aif", ".aiff"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}

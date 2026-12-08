@@ -192,7 +192,8 @@ function togglePlay() {
 let _anchor = null;  // { key, pos, at, dur, playing }: where the track was at time `at`
 let _shownPos = 0;
 let _shownPx = -1;
-let _holdUntil = 0;  // just after a local seek: an update from before it must not pull the bar back
+let _holdUntil = 0;  // just after a local seek: until the device reports the new place, the bar stays on the target
+const SEEK_HOLD_MS = 6000;  // as server/player.py SEEK_HOLD: a device that never gets there has its own word after it
 
 function _expected(now = Date.now()) {
   if (!_anchor) return 0;
@@ -209,8 +210,11 @@ function _anchorTo(s, dur) {
   const now = Date.now();
   let pos = s.position || 0;
   const same = _anchor && _anchor.key === key;
-  if (same && now < _holdUntil) pos = _expected(now);
-  else if (same && _anchor.playing && s.playing) {
+  if (same && now < _holdUntil) {
+    const expected = _expected(now);
+    if (Math.abs(pos - expected) <= 3) _seekDone();  // the device is there
+    else pos = expected;
+  } else if (same && _anchor.playing && s.playing) {
     const expected = _expected(now);
     const diff = pos - expected;
     if (Math.abs(diff) < 2) pos = Math.max(_shownPos, expected + diff * 0.25);  // ease towards the device
@@ -223,12 +227,47 @@ function _optimistic(change) {
   if (!_anchor) return;
   const pos = 'pos' in change ? change.pos : _expected();
   _anchor = { ..._anchor, ...change, pos, at: Date.now() };
-  if ('pos' in change) _holdUntil = Date.now() + 2500;
+  if ('pos' in change) {
+    _holdUntil = Date.now() + SEEK_HOLD_MS;
+    for (const id of ['np-seek', 'npf-seek']) document.getElementById(id)?.classList.add('seeking');
+  }
   _showPosition(pos, _anchor.dur);
+}
+
+function _seekDone() {
+  _holdUntil = 0;
+  for (const id of ['np-seek', 'npf-seek']) document.getElementById(id)?.classList.remove('seeking');
+}
+
+/** The time under the pointer, above a seek bar: on hover with a mouse, while dragging, while a finger is down. */
+function attachSeekTip(seek, duration) {
+  if (!seek || seek.querySelector('.seek-tip')) return;
+  const tip = document.createElement('span');
+  tip.className = 'seek-tip';
+  tip.setAttribute('aria-hidden', 'true');
+  seek.appendChild(tip);
+  let down = false;
+  const show = e => {
+    const dur = duration();
+    if (!dur || (e.pointerType === 'touch' && !down)) { tip.classList.remove('on'); return; }
+    const r = seek.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    tip.textContent = fmtDuration(f * dur);
+    const half = tip.offsetWidth / 2;
+    tip.style.left = `${Math.min(r.width - half, Math.max(half, f * r.width))}px`;  // kept inside the bar
+    tip.classList.add('on');
+  };
+  seek.addEventListener('pointerdown', e => { down = true; show(e); });
+  seek.addEventListener('pointermove', show);
+  const hide = () => { down = false; if (!seek.classList.contains('dragging')) tip.classList.remove('on'); };
+  seek.addEventListener('pointerup', () => { down = false; tip.classList.remove('on'); });
+  seek.addEventListener('pointercancel', () => { down = false; tip.classList.remove('on'); });
+  seek.addEventListener('pointerleave', hide);
 }
 
 function _tick() {
   requestAnimationFrame(_tick);
+  if (_holdUntil && Date.now() >= _holdUntil) _seekDone();  // the device did not report the target: its word now
   if (!_anchor || !_anchor.playing || !_anchor.dur || _seeking) return;
   const pos = _expected();
   const seek = document.getElementById('np-seek');
@@ -265,6 +304,7 @@ function initSeekBar() {
   if (!seek) return;
   let drag = null;  // { pointerId, pos }
   const duration = () => playerState?.track?.duration || 0;
+  attachSeekTip(seek, duration);
   const posAt = e => {
     const r = seek.getBoundingClientRect();
     return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * duration();

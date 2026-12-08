@@ -34,7 +34,8 @@ albums across every genre and two pretend devices (nothing plays out loud).
   History is every listen, newest first, with how it ended (played, skipped, stopped at 2:13); Album is what plays now:
   its tracklist and its story. Back and Forward on the player walk that timeline, into yesterday's listens if you like;
   Play resumes a track where it stopped.
-- **Player**: waveform seek bar, volume with an optional limit per device.
+- **Player**: waveform seek bar with the time under the pointer, seeks that land on the exact frame (also in a long
+  silence, where a device's own pick can be minutes off), volume with an optional limit per device.
 - **Now Playing screen**: big cover and big buttons, a stereo pair of analog level meters in dB, the album at a glance, volume
   with the mouse wheel or a slider. Made for a tablet on a stand, a phone in the car or a screen across the room: it
   fits any screen in either orientation and keeps it awake. The needles move like an amp's: with the sound (the levels
@@ -158,6 +159,8 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `METADATA_LANG` | `en` | Wikipedia language for album stories (English, then other languages, as fallbacks) |
 | `WAVEFORM` | `1` | Waveform seek bar, computed with ffmpeg on first play (cached in `data/waveform`, about 4 KB a track, `WAVEFORM_CACHE_MB` caps it, default 100) |
 | `METERS_CACHE_MB` | `100` | Room for the VU meter levels of the Now Playing screen, measured with ffmpeg when a track is shown there (`data/meters`, about 30 KB for 5 minutes) |
+| `DLNA_TIME_SEEK` | `1` | Offer seeking by time (DLNA `OP=11`); `0` offers byte seeking only, as before |
+| `DEBUG_MEDIA` | | `1` logs every media request a device makes (byte ranges, time seeks): to see how a device seeks |
 | `RENDERER_FILTER` | | Only list devices whose manufacturer, model or name contains this (e.g. `cambridge`); empty lists every UPnP renderer |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |

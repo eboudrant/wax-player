@@ -22,7 +22,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from server import browser, config, database, history, levelling, libraries, loudness, renderers, streammagic, userdata, waveform
+from server import browser, config, database, history, levelling, libraries, loudness, renderers, seektime, streammagic, userdata, waveform
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -140,6 +140,7 @@ class Player:
         self._wake = threading.Event()
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
         self.clock = PositionClock()  # the precise position, for the VU meters
+        self._seek_hold: tuple[float, float] | None = None  # (target, when): a seek the device has not reported yet
         self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
         self.lev = levelling.Leveller(self)  # volume levelling between albums (server/levelling.py)
         self._lead = 0.02
@@ -348,6 +349,7 @@ class Player:
         dev = self._dev()
         url, meta = self._item(pos)
         self.lev.cancel()
+        self._seek_hold = None  # another track: a seek made in the previous one is over
         album = self._album_of(pos)
         if album is not None and album != self.lev.album_id:
             self.lev.album_starts(album)  # before Play: the album starts at its level
@@ -567,10 +569,30 @@ class Player:
 
         threading.Thread(target=run, name="resume-seek", daemon=True).start()
 
+    SEEK_HOLD = 6.0  # seconds a seek's target is shown while the device still reports where it was
+
     def seek(self, position: float) -> dict:
-        self._dev().call(AVT, "Seek", InstanceID=0, Unit="REL_TIME", Target=hms(position))
-        self.clock.reset()
+        dev = self._dev()
+        if not dev.udn.startswith("browser:") and 0 <= self.index < len(self.queue):
+            seektime.hint(self.queue[self.index].track, float(position))  # the media server corrects a lost byte request
+        dev.call(AVT, "Seek", InstanceID=0, Unit="REL_TIME", Target=hms(position))
+        with self.lock:
+            self.clock.reset()
+            self.position = float(position)
+            self._seek_hold = (float(position), time.time())  # devices take a moment to report the new place
         return self._refresh()
+
+    def _held_position(self, reported: float, playing: bool) -> float | None:
+        """(lock held) The seek target (moved on by the time since) while the device still reports its old place."""
+        if not self._seek_hold:
+            return None
+        target, at = self._seek_hold
+        elapsed = time.time() - at
+        expected = target + (elapsed if playing else 0.0)
+        if abs(reported - expected) <= 3.0 or elapsed > self.SEEK_HOLD:
+            self._seek_hold = None  # the device is there (or never got there: then its own word counts)
+            return None
+        return expected
 
     def set_volume(self, volume: int) -> dict:
         dev = self._dev()
@@ -623,6 +645,9 @@ class Player:
             self.transport = info.get("CurrentTransportState", "")
             self.standby = standby
             self.position = seconds(pos.get("RelTime", ""))
+            held = self._held_position(self.position, self.transport == "PLAYING")
+            if held is not None:
+                self.position = held
             self.volume = vol
             self.volume_db = volume_db
             qpos = self._queue_pos(pos.get("TrackURI", ""))
@@ -645,7 +670,7 @@ class Player:
                     t = database.get_track(self.queue[self.index].track)
                     self.duration = t["duration"] if t else 0  # the Evo reports 0:00:00 for WAV
             playing = self.transport == "PLAYING" and ours
-            if playing:
+            if playing and held is None:  # a held seek target is not a reading: the precise clock waits for real ones
                 self.clock.observe((self.index, uri), self.position, (asked + answered) / 2, (answered - asked) / 2)
                 self._lead = (asked + answered) / 2 - began  # from the start of a poll to the moment it reads the position
             else:

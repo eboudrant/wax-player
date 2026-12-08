@@ -310,6 +310,7 @@ const NowPlaying = (() => {
 
   function _initSeek() {
     const seek = $('npf-seek');
+    attachSeekTip(seek, () => playerState?.track?.duration || 0);
     const posAt = e => {
       const r = seek.getBoundingClientRect();
       return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (playerState?.track?.duration || 0);

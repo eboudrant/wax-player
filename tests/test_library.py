@@ -2,6 +2,7 @@
 
 import http.server
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -143,7 +144,19 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual((status, len(body)), (206, 100))
         self.assertEqual(headers["Content-Type"], "audio/flac")
         self.assertTrue(headers["Content-Range"].startswith("bytes 0-99/"))
-        self.assertIn("DLNA.ORG_OP=01", headers["contentFeatures.dlna.org"])
+        self.assertIn("DLNA.ORG_OP=11", headers["contentFeatures.dlna.org"], "seek by time and by bytes")
+
+    def test_media_time_seek(self):
+        track = json.loads(self.get(f"/api/albums/{self.albums()['Hi Scores']['id']}")[2])["tracks"][0]
+        size = int(self.get(f"/media/{track['id']}.flac")[1]["Content-Length"])
+        status, headers, body = self.get(f"/media/{track['id']}.flac", {"TimeSeekRange.dlna.org": "npt=1.000-"})
+        self.assertEqual(status, 200)
+        m = re.fullmatch(r"npt=([\d.]+)-([\d.*]+)/([\d.*]+) bytes=(\d+)-(\d+)/(\d+)", headers["TimeSeekRange.dlna.org"])
+        self.assertIsNotNone(m, headers["TimeSeekRange.dlna.org"])
+        self.assertAlmostEqual(float(m.group(1)), 1.0, delta=0.15)
+        start = int(m.group(4))
+        self.assertEqual((int(m.group(6)), len(body)), (size, size - start), "the file's own bytes from that frame to the end")
+        self.assertEqual(body[:2], b"\xff\xf8", "a FLAC frame starts there")
 
     def test_not_found_and_traversal(self):
         for path in ("/api/albums/999999", "/media/999999.flac", "/static/../server/config.py", "/static/%2e%2e/server.py", "/art/../library.db"):
