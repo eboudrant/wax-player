@@ -26,6 +26,7 @@ async function renderSettings() {
   _renderScanSummary(s.scan);
   renderDeviceSettings();
   renderHistorySettings();
+  renderDuplicates();
 }
 
 // ── listening history: size and limit ────────────────────
@@ -341,4 +342,80 @@ async function browseFolders(path) {
       ${r.parent ? row('bi-arrow-90deg-up', '..', r.parent) : ''}
       ${r.folders.map(f => row('bi-folder', f, `${r.path.replace(/\/$/, '')}/${f}`)).join('') || '<p class="text-xs text-outline px-2">No sub-folders.</p>'}
     </div>`;
+}
+
+// ── duplicate albums: errors (one folder) and warnings (several folders), cleaned up by hand ──
+
+let _duplicates = null;
+
+async function renderDuplicates() {
+  const summary = document.getElementById('duplicates-summary');
+  const button = document.getElementById('duplicates-review');
+  try {
+    _duplicates = await apiGet('/api/library/duplicates');
+  } catch (e) {
+    summary.textContent = 'Duplicate albums: could not check.';
+    button.classList.add('hidden');
+    return;
+  }
+  const { errors, warnings } = _duplicates;
+  const parts = [];
+  if (errors) parts.push(`<span class="text-danger">${errors} error${errors > 1 ? 's' : ''}</span>`);
+  if (warnings) parts.push(`<span class="text-amber">${warnings} warning${warnings > 1 ? 's' : ''}</span>`);
+  summary.innerHTML = parts.length ? `Duplicate albums: ${parts.join(', ')}` : 'No duplicate albums.';
+  button.classList.toggle('hidden', !parts.length);
+}
+
+function _duplicateGroupHtml(g) {
+  const error = g.level === 'error';
+  const head = error
+    ? '<span class="text-danger"><i class="bi bi-x-octagon"></i> Same folder</span> · its tags disagree, or it holds two copies: fix the album tags or remove the extra files'
+    : `<span class="text-amber"><i class="bi bi-exclamation-triangle"></i> ${g.albums.length} folders</span>${g.same_files ? ' · same files' : ''}`;
+  const rows = g.albums.map(a => `
+    <div class="flex items-center gap-3 rounded-lg px-3 py-2 ${a.keep && !error ? 'bg-surface-high' : ''}">
+      <button class="shrink-0 w-12 h-12 rounded overflow-hidden bg-surface-high" data-id="${a.id}" onclick="openDuplicateAlbum(this.dataset.id)" aria-label="Open the album">
+        ${a.art_hash ? `<img src="${artUrl(a, 300)}" alt="" class="w-full h-full object-cover" loading="lazy">` : '<i class="bi bi-disc text-outline"></i>'}
+      </button>
+      <div class="flex-1 min-w-0">
+        <p class="text-sm text-on-surface truncate"><button class="hover:text-primary text-left" data-id="${a.id}" onclick="openDuplicateAlbum(this.dataset.id)">${esc(a.title)}</button>
+          <span class="text-outline">· ${esc(a.artist)}</span></p>
+        <p class="text-xs text-outline">${esc(a.format || '?')} · ${a.track_count} track${a.track_count === 1 ? '' : 's'} · ${fmtDuration(a.duration)}${error || a.keep ? '' : ' · <span class="text-amber">can remove</span>'}</p>
+        <p class="font-mono text-xs text-outline break-all select-all">${esc(a.folder)}</p>
+      </div>
+      ${error ? '' : a.keep
+        ? '<span class="shrink-0 text-xs font-semibold text-primary"><i class="bi bi-check2-circle"></i> Keep</span>'
+        : `<button class="shrink-0 detail-overlay-btn" data-path="${esc(a.folder)}" onclick="copyDuplicatePath(this.dataset.path)"
+             title="Copy the folder path" aria-label="Copy the folder path"><i class="bi bi-clipboard text-sm"></i></button>`}
+    </div>`).join('');
+  return `
+    <div class="bg-surface-low rounded-lg p-3">
+      <p class="text-sm text-on-surface font-semibold px-1">${esc(g.title)} <span class="font-normal text-outline">· ${esc(g.artist)}</span></p>
+      <p class="text-xs text-outline px-1 mb-2">${head}</p>
+      <div class="space-y-1">${rows}</div>
+    </div>`;
+}
+
+async function openDuplicates() {
+  if (!_duplicates) await renderDuplicates();
+  const body = document.getElementById('duplicates-body');
+  const groups = (_duplicates && _duplicates.groups) || [];
+  body.innerHTML = groups.length
+    ? `<p class="text-xs text-outline">The copy to keep is the best one: lossless first, then the higher resolution, the most tracks, cover art.</p>` +
+      groups.map(_duplicateGroupHtml).join('')
+    : '<p class="text-sm text-outline">No duplicate albums.</p>';
+  AppModal.show('duplicates-modal');
+}
+
+function openDuplicateAlbum(id) {
+  AppModal.hide('duplicates-modal');
+  showAlbum(Number(id));
+}
+
+async function copyDuplicatePath(path) {
+  try {
+    await navigator.clipboard.writeText(path);
+    toast('Folder path copied');
+  } catch (e) {
+    toast('Select the path to copy it', 'error');  // the clipboard needs https or localhost
+  }
 }
