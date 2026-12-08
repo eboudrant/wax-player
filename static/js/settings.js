@@ -465,7 +465,6 @@ function _duplicateGroupHtml(g) {
 
 const _ERROR_KINDS = {
   copies: 'it holds the same tracks twice',
-  discs: 'the discs of one set, their album titles differ',
   split: 'one album whose tags disagree',
 };
 
@@ -496,9 +495,7 @@ function _errorExplainHtml(g) {
       return `${esc(d.label.toLowerCase())} ${_shown(best.value)}`;
     }).join(' and ');
     const files = ((tracks[fewer] || {}).files || []).map(esc).join(', ');
-    advice = g.kind === 'discs'
-      ? 'Nothing to remove: give every disc the same album title (only "CD1", "CD2"... may differ), then rescan.'
-      : `Nothing to remove: give every track ${target || 'the same album tags'}, then rescan.${files ? ` The ones that differ now: ${files}.` : ''}`;
+    advice = `Nothing to remove: give every track ${target || 'the same album tags'}, then rescan.${files ? ` The ones that differ now: ${files}.` : ''}`;
   }
   return `
     <div class="mx-1 mb-2 rounded-md bg-surface px-3 py-2 text-xs text-outline space-y-1">
