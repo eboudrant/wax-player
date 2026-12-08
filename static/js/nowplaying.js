@@ -669,6 +669,11 @@ const NowPlaying = (() => {
     const meters = $('npf-meters');
     const target = stage === 'meters' ? $('npf-stage') : $('npf-meters-slot');
     if (meters.parentElement !== target) target.appendChild(meters);
+    // the waveform: under the cover, or above the volume when the big meters take the cover's place
+    const scrub = $('npf-scrub');
+    if (stage === 'meters') {
+      if (scrub.nextElementSibling !== $('npf-actions')) $('npf-actions').before(scrub);
+    } else if (scrub.previousElementSibling !== $('npf-art')) $('npf-art').after(scrub);
     $('np-full').classList.toggle('stage-meters', stage === 'meters');
     const btn = $('npf-stage-btn');
     btn.title = stage === 'meters' ? 'Show the cover' : 'Big meters';

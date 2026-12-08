@@ -822,9 +822,10 @@ body.np-full-open #now-playing { visibility: hidden; }
   position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: clamp(14px, 3cqh, 40px); padding: 0 clamp(16px, 5cqw, 72px) clamp(16px, 4cqh, 48px); overflow: hidden;
 }
-.npf-stage { display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; flex: 0 1 auto; }
+.npf-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 1.6cqh, 18px); min-height: 0; min-width: 0; flex: 0 1 auto; }
+.npf-scrub { display: flex; flex-direction: column; gap: 2px; width: 100%; }  /* the waveform and the times: as wide as the cover, under it */
 .npf-art {
-  width: max(120px, min(84cqw, 100cqh - 520px)); aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1c1b1b;
+  width: max(120px, min(84cqw, 100cqh - 500px)); aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1c1b1b;
   display: flex; align-items: center; justify-content: center; font-size: 6rem; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 .np-full.stage-meters .npf-art { display: none; }
@@ -864,7 +865,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 }
 .npf-seek.dragging .npf-thumb, .npf-seek:hover .npf-thumb { transform: scale(1.25); }
 .npf-seek:focus-visible { outline: 2px solid #fddcb1; outline-offset: 4px; border-radius: 4px; }
-.npf-times { display: flex; justify-content: space-between; margin-top: calc(-1 * clamp(10px, 2.2cqh, 26px) + 2px); font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; font-variant-numeric: tabular-nums; }
+.npf-times { display: flex; justify-content: space-between; font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; font-variant-numeric: tabular-nums; }
 .npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 4cqw, 48px); }
 .npf-btn {
   width: clamp(60px, 8cqw, 88px); aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px;
@@ -894,14 +895,14 @@ body.np-full-open #now-playing { visibility: hidden; }
    meters and the album's story only on a tall screen (a tablet upright), the Album tab has them otherwise. */
 .npf-about { display: none; }
 @container npfull (min-height: 1000px) {
-  .npf-art { width: min(84cqw, 100cqh - 560px - 16cqh); }
+  .npf-art { width: min(84cqw, 100cqh - 540px - 16cqh); }
   .npf-meters-slot:not(:empty) { display: block; max-width: calc(16cqh * 1.55 * 2); }
   .npf-about:not(.hidden) { display: -webkit-box; }
 }
 /* wide: two columns, the cover or the big meters as tall as the screen allows */
 @container npfull (min-aspect-ratio: 5/4) {
   .npf-body { flex-direction: row; gap: clamp(24px, 5cqw, 80px); }
-  .npf-art { width: min(40cqw, 100cqh - 160px); }
+  .npf-art { width: min(40cqw, 100cqh - 240px); }
   .npf-stage .npf-meters { width: min(48cqw, (100cqh - 200px) * 1.55 * 2); }
   .npf-panel { flex: 1 1 0; }
   .npf-about:not(.hidden) { display: -webkit-box; }
@@ -920,12 +921,14 @@ body.np-full-open #now-playing { visibility: hidden; }
 /* short screens (a phone on its side): tighter, no small meters */
 @container npfull (min-aspect-ratio: 5/4) and (max-height: 520px) {
   .npf-stage .npf-meters { width: min(48cqw, (100cqh - 90px) * 1.55 * 2); }
+  .npf-art { width: min(40cqw, 100cqh - 150px); }  /* a lower waveform under the cover */
+  .npf-stage { gap: 6px; }
+  .npf-stage .npf-seek.wave { height: 32px; }
 }
 @container npfull (max-height: 520px) {
   .npf-top { padding: 4px 12px; }
   .npf-body { padding-bottom: 10px; }
   .npf-panel { gap: 8px; }
-  .npf-times { margin-top: -6px; }
   .npf-title { font-size: 1.35rem; -webkit-line-clamp: 1; }
   .npf-btn { width: 54px; font-size: 1.7rem; }
   .npf-btn-main { width: 72px; font-size: 2.5rem; }
