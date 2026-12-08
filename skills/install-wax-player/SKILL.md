@@ -197,6 +197,7 @@ header. Let the user press Play.
 | No device in the list | Not the same subnet, multicast blocked (guest Wi-Fi, AP isolation, a VLAN), Docker without host networking, macOS Local Network permission denied, or a firewall on UDP 1900. Workaround: `RENDERER_HOSTS=<device-ip>` probes the device directly. Check the device is a UPnP MediaRenderer. |
 | Device listed, but it does not play or skips at once | The device cannot reach wax-player on TCP 8780: a firewall on the host, or the wrong address. Set `PUBLIC_HOST=<host-lan-ip>` (the address the device fetches music and covers from), especially on hosts with several network interfaces, VPNs or Docker bridges. |
 | Too many devices (TVs, other apps) | `RENDERER_FILTER=<brand or model>` lists only matching devices. |
+| New music takes a while to show | Between scans wax-player looks at the folders' dates every 5 minutes (Settings > Library > Look for new music, or `SCAN_CHECK_MIN`); a file is added once its copy is done, and Rescan now looks at once. Off (`0`): only the hourly scan finds it. |
 | Library stays empty | Wrong music path, the folder is not readable by the server's user (uid 999 in Docker), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
 | `unable to open database file`, permission denied on `/data` | The data folder is not writable by uid 999: `chown -R 999:999 <data folder>`. |
 | `ffprobe` not found (native) | Install FFmpeg, or set `FFPROBE=/full/path/to/ffprobe` and `FFMPEG=...`. |

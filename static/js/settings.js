@@ -235,7 +235,27 @@ async function saveMaxVolume(input) {
   }
 }
 
+const _CHECK_LABELS = { 0: 'Off: at the hourly scan', 1: 'Every minute', 5: 'Every 5 minutes', 15: 'Every 15 minutes', 60: 'Every hour' };
+
+/** How often new music is looked for between scans (server/scanner.py check_minutes). */
+async function setScanCheck(select) {
+  try {
+    await apiPost('/api/settings/scan_check', { minutes: Number(select.value) });
+    toast(Number(select.value) ? `New music is looked for ${_CHECK_LABELS[select.value].toLowerCase()}` : 'New music is found at the hourly scan');
+  } catch (e) {
+    toast('Could not save the setting', 'error');
+  }
+}
+
 function _renderScanSummary(scan) {
+  const check = document.getElementById('scan-check');
+  if (check && scan.check_min !== undefined && document.activeElement !== check) {
+    check.innerHTML = Object.entries(_CHECK_LABELS).map(([v, label]) => `<option value="${v}" ${Number(v) === scan.check_min ? 'selected' : ''}>${label}</option>`).join('');
+  }
+  const arriving = scan.arriving?.folders || 0;
+  document.getElementById('scan-arriving').textContent = arriving
+    ? `New music arriving in ${arriving} folder${arriving === 1 ? '' : 's'}: each track is added once its copy is done.`
+    : '';
   const el = document.getElementById('settings-scan');
   if (scan.running) {
     el.textContent = `Scanning: ${scan.phase}${scan.total ? ` ${scan.done}/${scan.total}` : ''}…`;

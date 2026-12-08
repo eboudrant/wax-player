@@ -192,7 +192,10 @@ def _todo() -> list[int]:
         "SELECT a.id FROM albums a WHERE NOT EXISTS (SELECT 1 FROM u.album_loudness l WHERE l.album_key = a.key"
         " AND l.tracks = (SELECT COUNT(*) FROM tracks t WHERE t.album_id = a.id)) ORDER BY a.added_at DESC"
     )
-    return [r["id"] for r in rows]
+    from server import scanner
+
+    arriving = scanner.arriving_album_ids()  # still being copied: measured once complete (the scanner wakes this pass)
+    return [r["id"] for r in rows if r["id"] not in arriving]
 
 
 def start_background(enabled) -> None:
