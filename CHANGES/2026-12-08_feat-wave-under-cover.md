@@ -5,6 +5,7 @@ Try the Now Playing waveform under the cover instead of in the controls panel.
 
 Prompts summary:
 - "can we try to put the waveform under the cover?"
+- "increase the space between waveform and cover", then "spacing should be uniform everywhere on the screen"
 
 ## Design
 - The waveform and its times move into a `#npf-scrub` block, placed right under the cover, at the cover's width.
@@ -12,12 +13,14 @@ Prompts summary:
   where it was (a waveform under two meters side by side would look stretched), and under the cover again on the way back.
 - The cover gives up about the waveform's height so the screen still fits without scrolling; a phone on its side gets
   a lower waveform (32 px) so the cover stays large.
+- One vertical spacing for the whole screen, `--npf-gap` on `.npf-body` (clamp 14 to 32 px, 10 px on short screens):
+  cover to waveform, waveform to title, text, meters, buttons and volume are all the same distance apart.
 - Hover time, hold-to-seek and the Warm and Blue glow colours are unchanged.
 
 ## Changes
 - `static/index.html`: `#npf-scrub` (seek + times) under `#npf-art`; `id="npf-actions"` on the actions row.
 - `static/js/nowplaying.js`: `_placeMeters` also places the waveform.
-- `static/styles.css`: the stage is a column, `.npf-scrub`, cover sizes, the sideways phone layout.
+- `static/styles.css`: the stage is a column, `.npf-scrub`, cover sizes, the sideways phone layout, `--npf-gap` for the body, stage, panel and big-meters gaps.
 - `tests/screenshots/views.spec.js`: the waveform is under the cover and as wide as it, moves with the big meters;
   a phone on its side fits.
 
