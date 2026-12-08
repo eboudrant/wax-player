@@ -113,7 +113,9 @@ def _summary(values: list) -> str | None:
 
 
 def explain(albums: list[dict]) -> dict:
-    """Why albums of one folder share a title: kind (copies, discs, split) and the tags that differ between them."""
+    """Why albums of one folder share a title: kind (copies, discs, split) and the tags that differ between them.
+    "discs" (the discs of one set in their own subfolders or with their own disc tags, other tracks) is not a duplicate:
+    find() leaves it out."""
     from server import scanner
 
     ids = [a["id"] for a in albums]
@@ -167,7 +169,8 @@ def find() -> dict:
     for a in albums:
         by_folder[(a["folder"], title_key(a["title"]))].append(a)
         by_album[(artist_key(a["artist"]), title_key(a["title"]))].append(a)
-    errors = [{**_group("error", g), **explain(g)} for g in by_folder.values() if len(g) > 1]
+    explained = [{**_group("error", g), **explain(g)} for g in by_folder.values() if len(g) > 1]
+    errors = [g for g in explained if g["kind"] != "discs"]  # CD1/ and CD2/ with other tracks: one set, not a duplicate
     warnings = [_group("warning", g) for g in by_album.values() if len({a["folder"] for a in g}) > 1]
     order = lambda g: (g["artist"].casefold(), g["title"].casefold())  # noqa: E731
     errors.sort(key=order)

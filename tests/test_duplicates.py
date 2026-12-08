@@ -134,10 +134,11 @@ class ExplainTest(FindTest):
     def test_discs_of_one_set(self):
         self.tagged("Mo Wax", "Mo' Wax: Royalties - CD1", "", [(n, f"A{n}") for n in (1, 2, 3)], sub="CD1", disc=1, size_base=500)
         self.tagged("Mo Wax", "Mo' Wax- Royalties - CD2", "", [(n, f"B{n}") for n in (1, 2, 3)], sub="CD2", disc=2, size_base=500)  # same sizes by chance
-        g = self.error()
-        self.assertEqual(g["kind"], "discs")
-        self.assertEqual([d["field"] for d in g["differences"]], ["album"])
-        self.assertEqual(sorted(t["subfolders"][0] for t in g["tracks"].values()), ["CD1", "CD2"])
+        self.assertEqual(duplicates.find()["groups"], [], "CD1/ and CD2/ with other tracks: one set, not a duplicate")
+        albums = database.query("SELECT * FROM albums")
+        for a in albums:
+            a["sizes"] = ""
+        self.assertEqual(duplicates.explain(albums)["kind"], "discs")
 
     def test_two_copies(self):
         self.tagged("Dup", "Dup", "X", [(n, f"Song {n}") for n in (1, 2, 3)])
