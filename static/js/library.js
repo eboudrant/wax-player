@@ -11,16 +11,53 @@ let allTags = [];
 let likedTracks = [];
 
 let _albumsJson = '';
+let _albumsLoaded = false;  // the first list of the page: nothing to announce
 
 async function loadAlbums() {
   const list = await apiGet('/api/albums');
   const json = JSON.stringify(list);
   if (json !== _albumsJson) {  // the hourly rescan of an unchanged library does not redraw the wall
+    const before = _albumsLoaded ? albums : null;
+    _albumsLoaded = true;
     _albumsJson = json;
     albums = list;
     renderLibrary();
+    if (before) _announceNewAlbums(before, list);
   }
   loadTags();
+}
+
+// ── new albums: a toast when music copied to the music folder shows up (server/scanner.py finds it) ──
+
+const NEW_ALBUMS_ONE_BY_ONE = 3;  // more at once (a whole folder of music): one toast for all of them
+
+/** Albums in a folder the library did not have before (not a regrouping: discs merged, a box set found). */
+function _announceNewAlbums(before, after) {
+  const ids = new Set(before.map(a => a.id));
+  const folders = new Set(before.map(a => a.folder));
+  const fresh = after.filter(a => !ids.has(a.id) && !folders.has(a.folder));
+  if (!fresh.length) return;
+  if (fresh.length > NEW_ALBUMS_ONE_BY_ONE) {
+    actionToast({ label: 'New music', text: `${fresh.length} new albums`, sub: 'In the library, newest first', actions: [['Show', 'bi-sort-down', showRecentAlbums]] });
+    return;
+  }
+  for (const a of fresh) {
+    actionToast({
+      cover: artUrl(a, 300),
+      label: a.arriving ? 'New album, arriving' : 'New album',
+      text: a.title,
+      sub: a.artist,
+      actions: [['Go to', 'bi-arrow-right', () => showAlbum(a.id)], ['Play', 'bi-play-fill', () => playAlbum(a.id, 0)]],
+    });
+  }
+}
+
+/** The library, newest first: where new albums are. */
+function showRecentAlbums() {
+  if (location.hash !== '#library') location.hash = '#library';
+  const sel = document.getElementById('sort-select');
+  if (sel) sel.value = 'added';
+  setSort('added');
 }
 
 // ── filter chips: liked, tags ────────────────────────────
