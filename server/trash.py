@@ -21,12 +21,16 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 import time
 from pathlib import Path
 
 from server import config, database, duplicates, libraries, scanner, userdata
 
 TRASH_DIR = ".wax-trash"
+# one removal or emptying at a time: two pages fixing one group both ways must not each see the other copy still there,
+# and emptying the trash must not delete what is being moved into it
+_lock = threading.Lock()
 SIDECARS = {
     ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
     ".cue", ".log", ".m3u", ".m3u8", ".nfo", ".txt", ".sfv", ".md5", ".ffp", ".accurip", ".pdf", ".url",
@@ -86,8 +90,8 @@ def _check(headers, typed: str, expected: str, exact: bool = False) -> None:
         raise RemoveError("the confirmation does not match", 400)
 
 
-def _group_of(album_id: int, keep_id: int) -> dict:
-    for g in duplicates.find()["groups"]:
+def _group_of(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
+    for g in duplicates.find()["groups"] if groups is None else groups:
         ids = {a["id"] for a in g["albums"]}
         if album_id in ids and keep_id in ids:
             if g["level"] == "error" and g.get("kind") != "copies":
@@ -96,11 +100,12 @@ def _group_of(album_id: int, keep_id: int) -> dict:
     raise RemoveError("these two albums are not duplicates of each other", 409)
 
 
-def plan(album_id: int, keep_id: int) -> dict:
-    """What removing `album_id` (keeping `keep_id`) would move: the first confirmation shows it. Raises RemoveError."""
+def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
+    """What removing `album_id` (keeping `keep_id`) would move: the first confirmation shows it. Raises RemoveError.
+    `groups`: the duplicate check already made (a batch makes it once)."""
     if album_id == keep_id:
         raise RemoveError("the copy kept cannot be removed", 400)
-    _group_of(album_id, keep_id)
+    _group_of(album_id, keep_id, groups)
     album = database.query("SELECT id, key, title, artist, folder FROM albums WHERE id = ?", (album_id,))
     keep = database.query("SELECT id, key, title, artist, folder FROM albums WHERE id = ?", (keep_id,))
     if not album or not keep:
@@ -204,14 +209,15 @@ def _move(p: dict, stamp: str) -> tuple[int, str]:
 
 def remove(album_id: int, keep_id: int, typed: str, headers) -> dict:
     """Move a duplicate copy to the trash (checks again everything the page checked)."""
-    p = plan(album_id, keep_id)
-    _check(headers, typed, p["album"]["title"])
-    try:
-        moved, shown = _move(p, time.strftime("%Y-%m-%d %H%M%S"))
-    except OSError as e:
-        raise RemoveError(f"moving to the trash stopped after {getattr(e, 'moved', 0)} file(s): {e}", 500) from e
-    finally:
-        scanner.request_scan()
+    with _lock:
+        p = plan(album_id, keep_id)
+        _check(headers, typed, p["album"]["title"])
+        try:
+            moved, shown = _move(p, time.strftime("%Y-%m-%d %H%M%S"))
+        except OSError as e:
+            raise RemoveError(f"moving to the trash stopped after {getattr(e, 'moved', 0)} file(s): {e}", 500) from e
+        finally:
+            scanner.request_scan()
     return {**public(p), "moved": moved, "trash": shown}
 
 
@@ -231,10 +237,11 @@ def plan_many(items: list[dict]) -> list[dict]:
         raise RemoveError("a copy is selected twice", 400)
     if set(removed) & {k for _, k in pairs}:
         raise RemoveError("a copy to keep is also selected for removal", 409)
+    groups = duplicates.find()["groups"]  # once for the batch (it reads the whole library)
     plans = []
     for album_id, keep_id in pairs:
         try:
-            plans.append(plan(album_id, keep_id))
+            plans.append(plan(album_id, keep_id, groups))
         except RemoveError as e:
             raise RemoveError(f"album {album_id}: {e}", e.status) from e
     return plans
@@ -252,23 +259,24 @@ def summary(plans: list[dict]) -> dict:
 
 def remove_many(items: list[dict], typed: str, headers) -> dict:
     """Move several duplicate copies to the trash, after checking all of them: one bad item and nothing moves."""
-    plans = plan_many(items)
-    _check(headers, typed, batch_word(len(plans)), exact=True)
-    stamp = time.strftime("%Y-%m-%d %H%M%S")
-    done, shown = [], ""
-    try:
-        for p in plans:
-            moved, shown = _move(p, stamp)
-            done.append({"id": p["album"]["id"], "title": p["album"]["title"], "moved": moved})
-    except OSError as e:
-        left = [{"id": p["album"]["id"], "title": p["album"]["title"]} for p in plans[len(done) :]]
-        raise RemoveError(
-            f"moving to the trash stopped at {left[0]['title']} ({getattr(e, 'moved', 0)} of its files moved): {e}."
-            f" Moved: {len(done)} cop{'y' if len(done) == 1 else 'ies'}; not moved: {len(left)}.",
-            500,
-        ) from e
-    finally:
-        scanner.request_scan()
+    with _lock:
+        plans = plan_many(items)
+        _check(headers, typed, batch_word(len(plans)), exact=True)
+        stamp = time.strftime("%Y-%m-%d %H%M%S")
+        done, shown = [], ""
+        try:
+            for p in plans:
+                moved, shown = _move(p, stamp)
+                done.append({"id": p["album"]["id"], "title": p["album"]["title"], "moved": moved})
+        except OSError as e:
+            left = [{"id": p["album"]["id"], "title": p["album"]["title"]} for p in plans[len(done) :]]
+            raise RemoveError(
+                f"moving to the trash stopped at {left[0]['title']} ({getattr(e, 'moved', 0)} of its files moved): {e}."
+                f" Moved: {len(done)} cop{'y' if len(done) == 1 else 'ies'}; not moved: {len(left)}.",
+                500,
+            ) from e
+        finally:
+            scanner.request_scan()
     return {"done": done, "moved": sum(d["moved"] for d in done), "trash": shown}
 
 
@@ -276,11 +284,12 @@ def empty(typed: str, headers) -> dict:
     """Delete the trash of every music folder for good."""
     _check(headers, typed, "DELETE", exact=True)
     files = size = 0
-    for r in libraries.roots():
-        trash = r.path / TRASH_DIR
-        if not trash.is_dir() or trash.is_symlink():
-            continue
-        n, s = _trash_files(r.path)
-        shutil.rmtree(trash)
-        files, size = files + n, size + s
+    with _lock:  # not while a copy is being moved in
+        for r in libraries.roots():
+            trash = r.path / TRASH_DIR
+            if not trash.is_dir() or trash.is_symlink():
+                continue
+            n, s = _trash_files(r.path)
+            shutil.rmtree(trash)
+            files, size = files + n, size + s
     return {"deleted_files": files, "deleted_size": size}

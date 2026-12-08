@@ -450,6 +450,22 @@ test.describe('Now Playing screen', () => {
     await expect(page).toHaveScreenshot('now-playing.png');
   });
 
+  test('the waveform is drawn again only when its played part moves, not on every frame', async ({ page }) => {
+    await openScreen(page);
+    await page.mouse.move(0, 0);
+    const draws = await page.evaluate(async () => {
+      const ctx = document.getElementById('npf-wave').getContext('2d');
+      let n = 0;
+      const clear = ctx.clearRect.bind(ctx);
+      ctx.clearRect = (...a) => { n++; return clear(...a); };
+      await new Promise(r => setTimeout(r, 1500));
+      delete ctx.clearRect;
+      return n;
+    });
+    expect(draws).toBeGreaterThan(0);  // playing: the played part grows
+    expect(draws).toBeLessThan(15);  // a few pixels a second, where 60 frames a second drew it 90 times
+  });
+
   test('a tap on the cover: the album details in its place, scrolling inside it; the rest does not move', async ({ page }) => {
     await openScreen(page);
     const box = sel => page.locator(sel).boundingBox();

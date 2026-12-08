@@ -36,6 +36,18 @@ _entry_ids = itertools.count(1)
 
 
 @dataclass
+class SeekHold:
+    """A seek sent to the device, shown until the device reports it: its target, when it was sent, the queue entry it
+    was made in, how long the device has played since, and the last poll that looked."""
+
+    target: float
+    at: float
+    index: int
+    seen: float
+    played: float = 0.0
+
+
+@dataclass
 class Entry:
     entry: int  # stable id, carried in the media URL
     track: int  # library track id
@@ -140,7 +152,7 @@ class Player:
         self._wake = threading.Event()
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
         self.clock = PositionClock()  # the precise position, for the VU meters
-        self._seek_hold: tuple[float, float] | None = None  # (target, when): a seek the device has not reported yet
+        self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
         self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
         self.lev = levelling.Leveller(self)  # volume levelling between albums (server/levelling.py)
         self._lead = 0.02
@@ -573,24 +585,41 @@ class Player:
 
     def seek(self, position: float) -> dict:
         dev = self._dev()
-        if not dev.udn.startswith("browser:") and 0 <= self.index < len(self.queue):
-            seektime.hint(self.queue[self.index].track, float(position))  # the media server corrects a lost byte request
-        dev.call(AVT, "Seek", InstanceID=0, Unit="REL_TIME", Target=hms(position))
+        with self.lock:
+            index = self.index
+            track = self.queue[index].track if 0 <= index < len(self.queue) else None
+        hinted = track is not None and not dev.udn.startswith("browser:")
+        if hinted:
+            seektime.hint(track, float(position))  # the media server corrects a lost byte request (before: the device asks at once)
+        try:
+            dev.call(AVT, "Seek", InstanceID=0, Unit="REL_TIME", Target=hms(position))
+        except Exception:
+            if hinted:
+                seektime.drop_hint(track)  # no seek: the device's next request is its own
+            raise
         with self.lock:
             self.clock.reset()
             self.position = float(position)
-            self._seek_hold = (float(position), time.time())  # devices take a moment to report the new place
+            now = time.time()
+            self._seek_hold = SeekHold(float(position), now, index, now)  # devices take a moment to report the new place
         return self._refresh()
 
-    def _held_position(self, reported: float, playing: bool) -> float | None:
-        """(lock held) The seek target (moved on by the time since) while the device still reports its old place."""
-        if not self._seek_hold:
+    def _held_position(self, reported: float, playing: bool, qpos: int | None) -> float | None:
+        """(lock held) The seek target, moved on by the time the device has played since, while the device still reports
+        its old place in the track the seek was made in. Another track, or the hold run out: the device's own word."""
+        hold = self._seek_hold
+        if not hold:
             return None
-        target, at = self._seek_hold
-        elapsed = time.time() - at
-        expected = target + (elapsed if playing else 0.0)
-        if abs(reported - expected) <= 3.0 or elapsed > self.SEEK_HOLD:
-            self._seek_hold = None  # the device is there (or never got there: then its own word counts)
+        now = time.time()
+        if qpos != hold.index or now - hold.at > self.SEEK_HOLD:
+            self._seek_hold = None
+            return None
+        if playing:
+            hold.played += now - hold.seen  # buffering after the seek (TRANSITIONING) does not move it on
+        hold.seen = now
+        expected = hold.target + hold.played
+        if abs(reported - expected) <= 3.0:
+            self._seek_hold = None  # the device is there
             return None
         return expected
 
@@ -645,13 +674,13 @@ class Player:
             self.transport = info.get("CurrentTransportState", "")
             self.standby = standby
             self.position = seconds(pos.get("RelTime", ""))
-            held = self._held_position(self.position, self.transport == "PLAYING")
-            if held is not None:
-                self.position = held
             self.volume = vol
             self.volume_db = volume_db
             qpos = self._queue_pos(pos.get("TrackURI", ""))
             ours = qpos is not None and qpos < len(self.queue) and self._is_our_host(pos.get("TrackURI", ""))
+            held = self._held_position(self.position, self.transport == "PLAYING", qpos if ours else None)
+            if held is not None:
+                self.position = held
             if other is not None and not ours:
                 self.external = other["state"] in ACTIVE_STATES
                 self.now = other if self.external else None

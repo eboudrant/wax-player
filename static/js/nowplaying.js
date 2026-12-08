@@ -513,9 +513,11 @@ const NowPlaying = (() => {
     const d = dur ? fmtDuration(dur) : '';
     if ($('npf-pos').textContent !== p) $('npf-pos').textContent = p;
     if ($('npf-dur').textContent !== d) $('npf-dur').textContent = d;
-    const seek = $('npf-seek');
-    seek.setAttribute('aria-valuemax', String(Math.round(dur)));
-    seek.setAttribute('aria-valuenow', String(Math.round(pos)));
+    const seek = $('npf-seek');  // every frame: the attributes only when they change
+    const max = String(Math.round(dur));
+    const now = String(Math.round(pos));
+    if (seek.getAttribute('aria-valuemax') !== max) seek.setAttribute('aria-valuemax', max);
+    if (seek.getAttribute('aria-valuenow') !== now) seek.setAttribute('aria-valuenow', now);
     if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur, 'full');  // the waveform, when the track has one
   }
 
@@ -644,10 +646,13 @@ const NowPlaying = (() => {
    * track's place on the album, and the album's story (album.js, as in the Album tab).
    */
   let factsFor = null;
+  let factsKey;                // what the details show: an album id, or another source and its format
   let detailsAlbum = null;     // the playing album once it is in
   async function _showFacts(t, now) {
     const id = t?.album_id ?? null;
-    if (factsFor === id && id !== null) { _showTrackLine(t); return; }
+    const key = id ?? `other:${now?.encoding || ''}`;
+    if (factsKey === key) { _showTrackLine(t); return; }  // the same: nothing to build again (the scroll stays)
+    factsKey = key;
     factsFor = id;
     detailsAlbum = null;
     factsText = id === null ? (now?.encoding || '') : '';
@@ -658,7 +663,7 @@ const NowPlaying = (() => {
     _showMore();
     if (id === null) return;
     let a;
-    try { a = await playingAlbum(id); } catch (e) { factsFor = null; return; }
+    try { a = await playingAlbum(id); } catch (e) { factsFor = null; factsKey = undefined; return; }  // again at the next update
     if (factsFor !== id) return;
     detailsAlbum = a;
     factsText = [a.year, a.format, a.genre].filter(Boolean).join(' · ');
@@ -688,9 +693,11 @@ const NowPlaying = (() => {
   /** The album's info was looked up again (album.js refreshAlbumInfo): the details side shows the new one. */
   async function albumChanged(id) {
     if (factsFor !== id) return;
-    try { detailsAlbum = await playingAlbum(id); } catch (e) { return; }
-    if (factsFor !== id) return;
-    $('npf-d-about').innerHTML = _albumInfoHtml(detailsAlbum);
+    let a;
+    try { a = await playingAlbum(id); } catch (e) { return; }
+    if (factsFor !== id) return;  // another album meanwhile: its own data stays
+    detailsAlbum = a;
+    $('npf-d-about').innerHTML = _albumInfoHtml(a);
     _showMore();
   }
 

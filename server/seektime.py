@@ -18,6 +18,8 @@ Files are only read.
 from __future__ import annotations
 
 import struct
+import threading
+import time
 from pathlib import Path
 
 _CRC8 = []
@@ -81,8 +83,10 @@ def _utf8_number(buf: bytes, i: int) -> tuple[int, int] | None:
     return value, n
 
 
-def _flac_frame_at(buf: bytes, i: int, minbs: int, fixed_bs: int) -> int | None:
-    """The first sample of a FLAC frame whose header starts at buf[i], or None if no valid header is there."""
+def _flac_frame_at(buf: bytes, i: int, blocksize: int) -> int | None:
+    """The first sample of a FLAC frame whose header starts at buf[i], or None if no valid header is there. A
+    fixed-blocksize stream numbers its frames: frame n starts at n x the block size (STREAMINFO's maximum; its minimum
+    may be the short last block)."""
     if i + 6 > len(buf) or buf[i] != 0xFF or buf[i + 1] & 0xFE != 0xF8:
         return None
     variable = buf[i + 1] & 1
@@ -100,20 +104,23 @@ def _flac_frame_at(buf: bytes, i: int, minbs: int, fixed_bs: int) -> int | None:
         return None
     if variable:
         return value
-    return value * (fixed_bs or minbs)
+    return value * blocksize
 
 
-def _flac_first_frame_after(fh, pos: int, end: int, minbs: int, fixed_bs: int) -> tuple[int, int] | None:
-    """(offset, first sample) of the first valid frame header at or after `pos`."""
+def _flac_first_frame_after(fh, pos: int, end: int, blocksize: int, total: int = 0) -> tuple[int, int] | None:
+    """(offset, first sample) of the first valid frame header at or after `pos`. A header past the stream's last sample
+    is a false sync in the audio data (the CRC-8 of a header lets one in 256 through): skipped."""
     window = 64 * 1024
     while pos < end:
         fh.seek(pos)
         buf = fh.read(window + 32)
-        for i in range(min(window, max(0, len(buf) - 6))):
-            if buf[i] == 0xFF:
-                sample = _flac_frame_at(buf, i, minbs, fixed_bs)
-                if sample is not None:
-                    return pos + i, sample
+        stop = min(window, max(0, len(buf) - 6))
+        i = buf.find(b"\xff", 0, stop)
+        while i >= 0:
+            sample = _flac_frame_at(buf, i, blocksize)
+            if sample is not None and (not total or sample < total):
+                return pos + i, sample
+            i = buf.find(b"\xff", i + 1, stop)
         if len(buf) < window:
             return None
         pos += window
@@ -121,10 +128,9 @@ def _flac_first_frame_after(fh, pos: int, end: int, minbs: int, fixed_bs: int) -
 
 
 def _flac_byte_at(fh, size: int, seconds: float) -> tuple[int, float]:
-    first, rate, total, minbs, maxbs = _flac_info(fh)
-    if not rate:
-        raise SeekError("FLAC without a sample rate")
-    fixed_bs = minbs if minbs == maxbs else 0
+    first, rate, total, _minbs, maxbs = _flac_info(fh)
+    if not rate or not maxbs:
+        raise SeekError("FLAC without a sample rate or a block size")
     target = max(0, int(seconds * rate))
     if total:
         target = min(target, max(0, total - 1))
@@ -134,7 +140,7 @@ def _flac_byte_at(fh, size: int, seconds: float) -> tuple[int, float]:
         if hi - lo < 16:
             break
         mid = (lo + hi) // 2
-        found = _flac_first_frame_after(fh, mid, hi, minbs, fixed_bs)
+        found = _flac_first_frame_after(fh, mid, hi, maxbs, total)
         if not found:
             hi = mid
             continue
@@ -147,7 +153,7 @@ def _flac_byte_at(fh, size: int, seconds: float) -> tuple[int, float]:
     # walk forward to the last frame that starts at or before the target (bisection stops near it)
     offset, sample = best
     while True:
-        nxt = _flac_first_frame_after(fh, offset + 1, size, minbs, fixed_bs)
+        nxt = _flac_first_frame_after(fh, offset + 1, size, maxbs, total)
         if not nxt or nxt[1] > target or nxt[1] <= sample:
             break
         offset, sample = nxt
@@ -283,19 +289,20 @@ def _aiff_byte_at(fh, size: int, seconds: float) -> tuple[int, float]:
 
 
 def byte_at(path: Path, seconds: float, duration: float = 0.0) -> tuple[int, float]:
-    """(byte offset to start sending from, the time there) for `seconds` into the file. Raises SeekError."""
+    """(byte offset to start sending from, the time there) for `seconds` into the file. Raises SeekError (a damaged file
+    too), OSError."""
     size = path.stat().st_size
     ext = path.suffix.lower()
+    readers = {".flac": _flac_byte_at, ".wav": _wav_byte_at, ".aif": _aiff_byte_at, ".aiff": _aiff_byte_at}
+    if ext not in readers and ext != ".mp3":
+        raise SeekError(f"no time seek for {ext} files")
     with path.open("rb") as fh:
-        if ext == ".flac":
-            return _flac_byte_at(fh, size, seconds)
-        if ext == ".mp3":
-            return _mp3_byte_at(fh, size, seconds, duration)
-        if ext == ".wav":
-            return _wav_byte_at(fh, size, seconds)
-        if ext in (".aif", ".aiff"):
-            return _aiff_byte_at(fh, size, seconds)
-    raise SeekError(f"no time seek for {ext} files")
+        try:
+            if ext == ".mp3":
+                return _mp3_byte_at(fh, size, seconds, duration)
+            return readers[ext](fh, size, seconds)
+        except (struct.error, IndexError, ZeroDivisionError, OverflowError) as e:
+            raise SeekError(f"{path.name} cannot be read for seeking: {e}") from e
 
 
 # ── seeks wax-player sent to a renderer, for its next byte request ──
@@ -303,31 +310,40 @@ def byte_at(path: Path, seconds: float, duration: float = 0.0) -> tuple[int, flo
 # in a long silence a seek to 10:17 asked for the bytes of 16:00. wax-player knows the time it asked for: the next range
 # request for that file, just after the seek, is answered from the frame of that time instead (Content-Range says so).
 
-_hints: dict[int, tuple[float, float]] = {}  # track id -> (target seconds, when)
+_hints: dict[int, tuple[float, float]] = {}  # track id -> (target seconds, when): set by the player, taken by the media server
+_hints_lock = threading.Lock()
 HINT_SECONDS = 8.0
 TOLERANCE_SECONDS = 3.0
 
 
 def hint(track_id: int, seconds: float) -> None:
-    import time
+    with _hints_lock:
+        _hints[track_id] = (seconds, time.time())
 
-    _hints[track_id] = (seconds, time.time())
+
+def drop_hint(track_id: int) -> None:
+    """The seek was not sent after all (the device refused it)."""
+    with _hints_lock:
+        _hints.pop(track_id, None)
 
 
 def take_hint(track_id: int) -> float | None:
     """The time of a seek sent for this track a moment ago (once)."""
-    import time
-
-    h = _hints.pop(track_id, None)
+    with _hints_lock:
+        h = _hints.pop(track_id, None)
     return h[0] if h and time.time() - h[1] < HINT_SECONDS else None
 
 
 def time_of_byte(path: Path, offset: int) -> float | None:
-    """The time of the first frame at or after a byte (FLAC only), to see where a renderer's request would land."""
+    """The time of the first frame at or after a byte (FLAC only), to see where a renderer's request would land.
+    Raises SeekError (a damaged file), OSError."""
     if path.suffix.lower() != ".flac":
         return None
     size = path.stat().st_size
     with path.open("rb") as fh:
-        first, rate, _total, minbs, maxbs = _flac_info(fh)
-        found = _flac_first_frame_after(fh, max(offset, first), size, minbs, minbs if minbs == maxbs else 0)
+        try:
+            first, rate, total, _minbs, maxbs = _flac_info(fh)
+            found = _flac_first_frame_after(fh, max(offset, first), size, maxbs, total) if maxbs else None
+        except (struct.error, IndexError) as e:
+            raise SeekError(f"{path.name} cannot be read for seeking: {e}") from e
     return found[1] / rate if found and rate else None

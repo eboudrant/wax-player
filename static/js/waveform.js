@@ -18,10 +18,13 @@ const Waveform = (() => {
   const isBlue = () => document.getElementById('np-full')?.classList.contains('look-blue');
 
   // the seek bars with a waveform: the player bar, and the Now Playing screen (in its look's colours)
+  // px: the played part's edge as last drawn, in device pixels (-1: nothing drawn)
   const TARGETS = {
-    bar: { seek: 'np-seek', canvas: 'np-wave', colors: () => WARM, pos: 0, dur: 0, hover: null, cache: null },
-    full: { seek: 'npf-seek', canvas: 'npf-wave', colors: () => (isBlue() ? BLUE : WARM), pos: 0, dur: 0, hover: null, cache: null },
+    bar: { seek: 'np-seek', canvas: 'np-wave', colors: () => WARM, pos: 0, dur: 0, hover: null, cache: null, px: -1 },
+    full: { seek: 'npf-seek', canvas: 'npf-wave', colors: () => (isBlue() ? BLUE : WARM), pos: 0, dur: 0, hover: null, cache: null, px: -1 },
   };
+  /** Where the played part ends on a canvas `w` CSS pixels wide, in device pixels. */
+  const edgePx = (t, w) => (t.dur ? Math.round(Math.min(1, t.pos / t.dur) * w * (window.devicePixelRatio || 1)) : -1);
   const el = id => document.getElementById(id);
 
   async function _load(trackId) {
@@ -63,7 +66,11 @@ const Waveform = (() => {
     const t = TARGETS[which];
     t.pos = p || 0;
     t.dur = d || 0;
-    if (wave) _draw(t);
+    if (!wave) return;
+    // called on every frame: drawn again only when the played part's edge moves by a pixel (a few times a second)
+    const c = el(t.canvas);
+    if (c && edgePx(t, c.clientWidth) === t.px && c.width === Math.round(c.clientWidth * (window.devicePixelRatio || 1))) return;
+    _draw(t);
   }
 
   /** Bar heights (0..1) for n bars: the loudest point of each bar's share of the track. */
@@ -107,6 +114,7 @@ const Waveform = (() => {
     // the played part ends at the exact pixel, inside a bar if need be: the bars are drawn twice, the played colors
     // clipped to the left of that pixel
     const edge = t.dur ? Math.min(1, t.pos / t.dur) * w : 0;
+    t.px = edgePx(t, w);
     const paint = (played) => {
       for (let i = 0; i < n; i++) {
         const x = i * (BAR + GAP);

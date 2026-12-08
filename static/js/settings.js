@@ -753,8 +753,10 @@ async function startFixSelected() {
   document.getElementById('remove-next').addEventListener('click', () => {
     document.getElementById('remove-step1').remove();
     _confirmStep2(plan.confirm, 'Move to trash', async typed => {
+      let done = [];  // the copies moved: only those leave the list now (the rescan tells the rest)
       try {
         const r = await _filesPost('/api/library/remove/batch', { items, confirm: typed });
+        done = r.done.map(d => d.id);
         toast(`${r.done.length} duplicate${r.done.length === 1 ? '' : 's'} fixed: ${r.moved} files moved to the trash`, 'success');
       } catch (e) {
         toast(String(e.message), 'error');
@@ -764,7 +766,7 @@ async function startFixSelected() {
       _selected.clear();
       _duplicates = null;
       await renderDuplicates();  // what is left (the copies moved are gone from the list at once)
-      const gone = new Set(items.map(i => i.album_id));
+      const gone = new Set(done);
       if (_duplicates) {
         for (const g of _duplicates.groups) g.albums = g.albums.filter(a => !gone.has(a.id));
         _duplicates.groups = _duplicates.groups.filter(g => g.albums.length > 1);

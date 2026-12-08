@@ -149,6 +149,12 @@ class ExplainTest(FindTest):
         self.assertEqual(duplicates._ranges([1, 2, 3, 5, 7, 8, 10]), "1-3, 5, 7-8, 10")
         self.assertEqual(duplicates._ranges([]), "")
 
+    def test_a_missing_tag_reads_empty(self):
+        self.assertEqual(duplicates._summary([None, None]), "", "no year tag: empty, not 'None'")
+        self.assertEqual(duplicates._summary([None, ""]), "")
+        self.assertEqual(duplicates._summary([2019, "2019"]), "2019")
+        self.assertIsNone(duplicates._summary([2019, None]), "they differ inside the album")
+
 
 if __name__ == "__main__":
     unittest.main()
