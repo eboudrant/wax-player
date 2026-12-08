@@ -234,7 +234,7 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
-GROUPING_VERSION = 3  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+GROUPING_VERSION = 4  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
 
 
 def _grouping_version() -> int:
@@ -266,6 +266,45 @@ def _same_title_discs(rows: list[dict]) -> set[str]:
     return out
 
 
+DISC_PREFIX = re.compile(r"^\s*(?:cd|disc|disk|disque)\s*[-_.#]?\s*\d{1,2}\s*[-:._]\s*", re.IGNORECASE)  # "Disc 1 - Drukqs"
+NUMBER_SUFFIX = re.compile(r"\s*[(\[]\s*\d{1,2}\s*[)\]]\s*$")  # "Cool Ruler (1)", inside a disc folder only
+_UNTITLED = {"", "unknowntitle", "unknownalbum", "untitled"}
+
+
+def _loose(title: str) -> str:
+    """A title without case, punctuation or spaces: "Mo' Wax: Royalties" and "Mo' Wax- Royalties" are the same."""
+    return re.sub(r"[\W_]+", "", title.casefold().replace("&", " and "))
+
+
+def disc_set_title(title: str) -> str:
+    """The album title of one disc without its disc marking: "Disc 1 - Drukqs", "Drukqs - CD1", "Drukqs (1)" -> "Drukqs"."""
+    t = DISC_PREFIX.sub("", strip_disc(title)[0]).strip()
+    t = NUMBER_SUFFIX.sub("", t).strip()
+    return t or title
+
+
+def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
+    """Folders whose disc subfolders (CD1/, CD 2/, Disc 3/, Disk4/, "CD5 Name/") are one album: every disc's title,
+    without its disc marking, punctuation and case, is the same (an untitled disc joins them). Folder -> the album's
+    title (the one of the first disc). Discs with titles of their own (a box of albums, "Parallel" and "871") stay apart."""
+    discs: dict[str, dict[int, list[str]]] = {}
+    for t in rows:
+        unit, disc = album_folder(t["folder"])
+        if disc:
+            discs.setdefault(unit, {}).setdefault(disc, []).append(disc_set_title(t["album"]))
+    out: dict[str, str] = {}
+    for unit, by_disc in discs.items():
+        if len(by_disc) < 2:
+            continue
+        titled = {d: [v for v in vs if _loose(v) not in _UNTITLED] for d, vs in by_disc.items()}
+        keys = {_loose(v) for vs in titled.values() for v in vs}
+        if len(keys) != 1:
+            continue  # titles of their own (or no title at all): leave the discs as they are
+        first = next(vs for _, vs in sorted(titled.items()) if vs)
+        out[unit] = _most_common(first)
+    return out
+
+
 _grouped = 0  # albums regrouped since the server started: the browser reloads its album list when this changes
 
 
@@ -275,7 +314,8 @@ def grouping_count() -> int:
 
 def rebuild_albums() -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
-    (disc folders, disc titles, same-title discs side by side, box sets found online)."""
+    (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
+    side by side, box sets found online)."""
     from server import boxsets
 
     with database.lock():
@@ -284,6 +324,7 @@ def rebuild_albums() -> int:
         old_keys = dict(c.execute("SELECT t.id, a.key FROM tracks t JOIN albums a ON a.id = t.album_id").fetchall())
         boxes = boxsets.mapping(c)
         side_by_side = _same_title_discs(rows)
+        disc_sets = _disc_folder_titles(rows)
         groups: dict[str, list[dict]] = {}
         for t in rows:
             group, title, _, by_parent = album_group(t["folder"], t["album"])
@@ -296,6 +337,8 @@ def rebuild_albums() -> int:
                 groups.setdefault(f"{box['parent']}\x1f{box['title'].casefold()}\x1fbox", []).append(t)
                 continue
             t["album_disc"] = disc
+            if unit in disc_sets and album_folder(t["folder"])[1]:
+                title = disc_sets[unit]  # a disc of a set in disc subfolders: the set's one title
             t["album"] = title
             if unit in side_by_side:
                 group, by_parent = "/".join(strip_disc(p)[0] for p in unit.rpartition("/")[0].split("/")), True

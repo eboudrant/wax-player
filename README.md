@@ -51,7 +51,8 @@ albums across every genre and two pretend devices (nothing plays out loud).
   the same history and statistics. A browser playing for itself is seen only there. Files are sent as they are, never converted: AIFF, which only Safari plays,
   is read by the page itself in the other browsers. Through a tunnel, this also plays away from home.
 - **Album pages**: release date, label, album story and genres from MusicBrainz and Wikipedia, box sets and
-  multi-disc releases grouped as one album, missing covers found online (or chosen by hand).
+  multi-disc releases grouped as one album (CD1/, CD 2/, Disc 3/ subfolders too, when their titles differ only by a
+  disc marking or punctuation; discs with titles of their own stay apart), missing covers found online (or chosen by hand).
 - **Your own data**: likes, tags, play counts and time listened per track and album, a detailed listening history
   (about 5 MB a year of regular listening, with a size limit in Settings) and listening statistics, kept apart from the
   library cache and keyed by file path, so they survive rescans.

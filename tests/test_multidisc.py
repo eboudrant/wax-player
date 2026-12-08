@@ -104,5 +104,71 @@ class MultiDiscTest(unittest.TestCase):
         self.assertEqual(left, 0)
 
 
+class DiscSetTitleTest(unittest.TestCase):
+    def test_disc_markings_are_dropped(self):
+        for title, expected in (
+            ("Disc 1 - Drukqs", "Drukqs"),
+            ("CD 2 - Parallel", "Parallel"),
+            ("Drukqs - CD1", "Drukqs"),
+            ("Cool Ruler: The Definitive Collection (2)", "Cool Ruler: The Definitive Collection"),
+            ("MODE: Violator", "MODE: Violator"),
+        ):
+            self.assertEqual(scanner.disc_set_title(title), expected)
+
+
+@unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
+class DiscFolderSetTest(unittest.TestCase):
+    """CD1/, CD 2/, Disc 3/ subfolders are one album when their titles agree but for a disc marking or punctuation."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        music = root / "music"
+        cls.saved = (config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE)
+        config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE = music, root / "art", str(music), False
+        config.ART_DIR.mkdir()
+        database.connect(root / "library.db")
+        sets = {
+            "Mo Wax": [("CD1", "Mo' Wax: Royalties Overdue - CD1"), ("CD2", "Mo' Wax- Royalties Overdue - CD2")],  # a colon, a hyphen
+            "Drukqs": [("Disc 1", "Disc 1 - Drukqs"), ("Disc 2", "Disc 2 - Drukqs")],
+            "Cool Ruler": [("CD 1", "Cool Ruler (1)"), ("CD 2", "Cool Ruler (2)")],
+            "Monkeytown": [("CD1", "Monkeytown"), ("CD2", "Unknown Title")],  # an untagged disc joins its set
+            "Mode Box": [("CD1 Speak & Spell", "MODE: Speak & Spell"), ("CD2 A Broken Frame", "MODE: A Broken Frame")],
+            "Parallel": [("CD 1 - Parallel", "CD 1 - Parallel"), ("CD 2 - 871", "CD 2 - 871")],
+        }
+        for folder, discs in sets.items():
+            for d, (sub, album) in enumerate(discs, 1):
+                f = music / folder / sub
+                f.mkdir(parents=True)
+                for n in (1, 2):
+                    _tone(f / f"0{n}.flac", {"title": f"{folder} {d}-{n}", "artist": "A", "album": album, "track": n})
+        scanner.scan(music)
+
+    @classmethod
+    def tearDownClass(cls):
+        config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE = cls.saved
+        cls.tmp.cleanup()
+
+    def titles(self, folder):
+        return sorted((a["title"], a["track_count"]) for a in database.query("SELECT title, track_count FROM albums WHERE folder = ?", (folder,)))
+
+    def test_one_album_when_the_titles_agree(self):
+        self.assertEqual(self.titles("Mo Wax"), [("Mo' Wax: Royalties Overdue", 4)], "the first disc's title")
+        self.assertEqual(self.titles("Drukqs"), [("Drukqs", 4)])
+        self.assertEqual(self.titles("Cool Ruler"), [("Cool Ruler", 4)])
+        self.assertEqual(self.titles("Monkeytown"), [("Monkeytown", 4)])
+
+    def test_discs_with_titles_of_their_own_stay_apart(self):
+        self.assertEqual(self.titles("Mode Box"), [("MODE: A Broken Frame", 2), ("MODE: Speak & Spell", 2)])
+        self.assertEqual(len(self.titles("Parallel")), 2)
+
+    def test_the_discs_keep_their_order(self):
+        rows = database.query(
+            "SELECT t.title, t.album_disc FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.folder = 'Drukqs' ORDER BY t.album_disc, t.track_no"
+        )
+        self.assertEqual([(r["title"], r["album_disc"]) for r in rows], [("Drukqs 1-1", 1), ("Drukqs 1-2", 1), ("Drukqs 2-1", 2), ("Drukqs 2-2", 2)])
+
+
 if __name__ == "__main__":
     unittest.main()
