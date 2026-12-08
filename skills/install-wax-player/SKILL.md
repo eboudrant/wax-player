@@ -14,9 +14,9 @@ Work through the steps in order. Ask the user when something is unknown; do not 
 ## Rules while installing
 
 - **Music files are only read.** Mount the music read-only in Docker (`:ro`), never move, rename, retag or delete them.
-  The one exception is wax-player's own "Allow removing duplicate copies" (Settings > Library, off by default), which
-  needs a writable mount: drop `:ro` only if the user asks for it, after saying that wax-player can then move duplicate
-  copies to a `.wax-trash` folder when they confirm it.
+  The one exception is wax-player's own fixing of duplicate albums (Settings > Library > Review…), which needs a
+  writable mount: drop `:ro` only if the user asks for it, after saying that wax-player can then move duplicate copies
+  to a `.wax-trash` folder when they confirm it twice in the page.
 - **Ask before** installing system packages, changing firewall rules, creating services that start at boot, or
   using `sudo`. Say what the command does first.
 - **Do not play music or change the volume** on the user's devices to test the install: a device may be at a loud

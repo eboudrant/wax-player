@@ -345,12 +345,19 @@ async function browseFolders(path) {
 }
 
 // ── duplicate albums: errors (one folder) and warnings (several folders) ──
-// Removing a copy is possible when allowed in Settings (off by default), from the LAN only: its files go to a trash
-// folder after two confirmations (the second typed), and emptying the trash is confirmed twice too (server/trash.py).
+// Fixing a copy (one by one, or several selected) moves its files to a trash folder after two confirmations: the files,
+// then a typed word (the album title, or REMOVE <n>). From the LAN only, with the music folder writable. Emptying the
+// trash is confirmed twice too (server/trash.py).
 
 let _duplicates = null;
-let _trash = null;          // GET /api/library/trash: allowed, writable, local, trash size
-const _keepChoice = {};     // group index -> album id the owner chose to keep instead of the suggested one
+let _trash = null;          // GET /api/library/trash: writable, local, trash size
+const _keepChoice = {};     // group key -> album id the owner chose to keep instead of the suggested one
+const _selected = new Set();  // keys of the warning groups selected for "Fix selected"
+
+/** A group's key: its albums' ids (stable when the list is fetched again; a group that changed is a new group). */
+function _gkey(g) {
+  return g.albums.map(a => a.id).sort((x, y) => x - y).join('-');
+}
 
 async function renderDuplicates() {
   const summary = document.getElementById('duplicates-summary');
@@ -372,7 +379,7 @@ async function renderDuplicates() {
 }
 
 function _canRemove() {
-  return !!(_trash && _trash.allowed && _trash.writable && _trash.local);
+  return !!(_trash && _trash.writable && _trash.local);
 }
 
 async function renderTrash() {
@@ -381,30 +388,21 @@ async function renderTrash() {
   } catch (e) {
     _trash = null;
   }
-  const box = document.getElementById('allow-removal');
   const help = document.getElementById('removal-help');
-  if (!box) return;
-  const t = _trash || { allowed: false, writable: false, local: true, trash_files: 0, trash_size: 0 };
-  box.checked = t.allowed;
-  box.disabled = !t.local || !_trash;
-  help.textContent = !t.local
+  if (!help) return;
+  const t = _trash || { writable: false, local: true, trash_files: 0, trash_size: 0 };
+  help.textContent = _removalHelp(t);
+  document.getElementById('trash-row').classList.toggle('hidden', !t.trash_files);
+  document.getElementById('trash-usage').textContent = `Trash: ${t.trash_files} file${t.trash_files === 1 ? '' : 's'}, ${fmtSize(t.trash_size)}. Restore them by hand, or empty it.`;
+  document.getElementById('trash-empty').disabled = !t.local || !t.writable;
+}
+
+function _removalHelp(t) {
+  return !t.local
     ? 'Files can only be removed from your local network, not through a remote connection.'
     : !t.writable
       ? 'The music folder is read-only for wax-player: in Docker, mount it without ":ro" to remove files. Nothing else is ever changed.'
-      : 'A copy you remove goes to a .wax-trash folder at the top of its music folder, after two confirmations. Your likes, tags and plays go to the copy you keep.';
-  document.getElementById('trash-row').classList.toggle('hidden', !t.trash_files);
-  document.getElementById('trash-usage').textContent = `Trash: ${t.trash_files} file${t.trash_files === 1 ? '' : 's'}, ${fmtSize(t.trash_size)}. Restore them by hand, or empty it.`;
-  document.getElementById('trash-empty').disabled = !t.local || !t.allowed;
-}
-
-async function setAllowRemoval(on) {
-  try {
-    await _filesPost('/api/library/removal', { on });
-    toast(on ? 'Removing duplicate copies is allowed' : 'Removing files is off', 'success');
-  } catch (e) {
-    toast(String(e.message), 'error');
-  }
-  renderTrash();
+      : 'Duplicates are fixed from Review…: a copy you fix goes to a .wax-trash folder at the top of its music folder, after two confirmations. Your likes, tags and plays go to the copy you keep.';
 }
 
 async function _filesPost(path, body) {
@@ -414,15 +412,16 @@ async function _filesPost(path, body) {
   return data;
 }
 
-function _keepOf(g, gi) {
-  const chosen = _keepChoice[gi];
+function _keepOf(g) {
+  const chosen = _keepChoice[_gkey(g)];
   if (chosen && g.albums.some(a => a.id === chosen)) return chosen;
   return (g.albums.find(a => a.keep) || g.albums[0]).id;
 }
 
-function _duplicateGroupHtml(g, gi) {
+function _duplicateGroupHtml(g) {
+  const gi = _gkey(g);
   const error = g.level === 'error';
-  const keepId = _keepOf(g, gi);
+  const keepId = _keepOf(g);
   const head = error
     ? '<span class="text-danger"><i class="bi bi-x-octagon"></i> Same folder</span> · its tags disagree, or it holds two copies: fix the album tags or remove the extra files'
     : `<span class="text-amber"><i class="bi bi-exclamation-triangle"></i> ${g.albums.length} folders</span>${g.same_files ? ' · same files' : ''}`;
@@ -433,7 +432,7 @@ function _duplicateGroupHtml(g, gi) {
       ? '<span class="shrink-0 text-xs font-semibold text-primary"><i class="bi bi-check2-circle"></i> Keep</span>'
       : `${error ? '' : `<button class="shrink-0 text-xs text-outline hover:text-primary" data-g="${gi}" data-id="${a.id}" onclick="keepInstead(this)">Keep this one</button>`}
          ${_canRemove()
-           ? `<button class="shrink-0 btn-ghost-new btn-danger text-xs" data-id="${a.id}" data-keep="${other}" onclick="startRemove(this)"><i class="bi bi-trash3"></i> Remove…</button>`
+           ? `<button class="shrink-0 btn-ghost-new btn-danger text-xs" data-id="${a.id}" data-keep="${other}" onclick="startRemove(this)"><i class="bi bi-trash3"></i> Fix…</button>`
            : `<button class="shrink-0 detail-overlay-btn" data-path="${esc(a.folder)}" onclick="copyDuplicatePath(this.dataset.path)"
                 title="Copy the folder path" aria-label="Copy the folder path"><i class="bi bi-clipboard text-sm"></i></button>`}`;
     return `
@@ -450,20 +449,69 @@ function _duplicateGroupHtml(g, gi) {
       <div class="flex items-center gap-3 ml-auto">${actions}</div>
     </div>`;
   }).join('');
+  const pick = !error && _canRemove()
+    ? `<input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mr-2 align-[-2px]" data-g="${gi}"
+         ${_selected.has(gi) ? 'checked' : ''} onchange="selectDuplicate(this)" aria-label="Select to fix">`
+    : '';
   return `
-    <div class="bg-surface-low rounded-lg p-3">
-      <p class="text-sm text-on-surface font-semibold px-1">${esc(g.title)} <span class="font-normal text-outline">· ${esc(g.artist)}</span></p>
+    <div class="bg-surface-low rounded-lg p-3 ${_selected.has(gi) ? 'ring-1 ring-primary/50' : ''}">
+      <p class="text-sm text-on-surface font-semibold px-1">${pick}${esc(g.title)} <span class="font-normal text-outline">· ${esc(g.artist)}</span></p>
       <p class="text-xs text-outline px-1 mb-2">${head}</p>
       <div class="space-y-1">${rows}</div>
     </div>`;
 }
 
+function _selectedItems() {
+  const groups = (_duplicates && _duplicates.groups) || [];
+  const items = [];
+  for (const g of groups) {
+    if (g.level === 'error' || !_selected.has(_gkey(g))) continue;
+    const keepId = _keepOf(g);
+    for (const a of g.albums) if (a.id !== keepId) items.push({ album_id: a.id, keep_id: keepId });
+  }
+  return items;
+}
+
+function _renderDuplicateBar() {
+  const bar = document.getElementById('duplicates-bar');
+  const groups = (_duplicates && _duplicates.groups) || [];
+  if (!groups.length) { bar.innerHTML = ''; return; }
+  if (!_canRemove()) {
+    bar.innerHTML = `<p class="text-xs text-amber bg-surface-low rounded-md px-3 py-2"><i class="bi bi-info-circle"></i> ${esc(_removalHelp(_trash || { local: true, writable: false }))}</p>`;
+    return;
+  }
+  const n = _selectedItems().length;
+  bar.innerHTML = `
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="btn-ghost-new text-xs" onclick="selectDuplicates('warnings')">Select all</button>
+      <button class="btn-ghost-new text-xs" onclick="selectDuplicates('same')" title="Copies made of the same files: the safest to fix">Select the same files</button>
+      ${_selected.size ? '<button class="btn-ghost-new text-xs" onclick="selectDuplicates(\'none\')">Clear</button>' : ''}
+      <span class="flex-1"></span>
+      <button id="fix-selected" class="btn-ghost-new btn-danger text-xs" ${n ? '' : 'disabled'} onclick="startFixSelected()">
+        <i class="bi bi-trash3"></i> Fix selected${n ? ` (${n})` : ''}…</button>
+    </div>`;
+}
+
+function selectDuplicate(box) {
+  if (box.checked) _selected.add(box.dataset.g); else _selected.delete(box.dataset.g);
+  _renderDuplicateList();
+}
+
+function selectDuplicates(which) {
+  _selected.clear();
+  for (const g of ((_duplicates && _duplicates.groups) || [])) {
+    if (g.level !== 'error' && (which === 'warnings' || (which === 'same' && g.same_files))) _selected.add(_gkey(g));
+  }
+  _renderDuplicateList();
+}
+
 function _renderDuplicateList() {
+  _renderDuplicateBar();
   const body = document.getElementById('duplicates-body');
   const groups = (_duplicates && _duplicates.groups) || [];
   body.innerHTML = groups.length
     ? `<p class="text-xs text-outline">The copy to keep is the best one: lossless first, then the higher resolution, the most tracks, cover art.</p>` +
-      groups.map(_duplicateGroupHtml).join('')
+      groups.map(g => _duplicateGroupHtml(g)).join('')
     : '<p class="text-sm text-outline">No duplicate albums.</p>';
 }
 
@@ -475,7 +523,7 @@ async function openDuplicates() {
 }
 
 function keepInstead(btn) {
-  _keepChoice[Number(btn.dataset.g)] = Number(btn.dataset.id);
+  _keepChoice[btn.dataset.g] = Number(btn.dataset.id);
   _renderDuplicateList();
 }
 
@@ -555,10 +603,9 @@ async function startRemove(btn) {
         AppModal.hide('remove-modal');
         for (const g of (_duplicates.groups || [])) g.albums = g.albums.filter(a => a.id !== albumId);
         _duplicates.groups = _duplicates.groups.filter(g => g.albums.length > 1);
-        for (const k of Object.keys(_keepChoice)) delete _keepChoice[k];  // the groups moved
         _renderDuplicateList();
         renderTrash();
-        setTimeout(renderDuplicates, 4000);  // after the rescan
+        setTimeout(_refreshAfterRescan, 4000);
       } catch (e) {
         toast(String(e.message), 'error');
         AppModal.hide('remove-modal');
@@ -592,4 +639,62 @@ function openEmptyTrash() {
       renderTrash();
     }, true);
   });
+}
+
+async function startFixSelected() {
+  const items = _selectedItems();
+  if (!items.length) return;
+  let plan;
+  try {
+    plan = await _filesPost('/api/library/remove/batch/plan', { items });
+  } catch (e) {
+    toast(String(e.message), 'error');
+    return;
+  }
+  document.getElementById('remove-title').textContent = `Fix ${plan.count} duplicate${plan.count === 1 ? '' : 's'}?`;
+  document.getElementById('remove-body').innerHTML = `
+    <ul class="max-h-64 overflow-y-auto bg-surface-low rounded-md px-3 py-2 text-xs space-y-2">
+      ${plan.items.map(p => `
+        <li>
+          <p class="text-on-surface"><b>${esc(p.album.title)}</b> <span class="text-outline">· ${esc(p.album.artist)} · ${p.files.length + p.extra_files.length} files${p.whole_folder ? ', whole folder' : ''}</span></p>
+          <p class="font-mono text-danger/90 break-all"><i class="bi bi-trash3"></i> ${esc(p.album.folder)}</p>
+          <p class="font-mono text-outline break-all"><i class="bi bi-check2-circle text-primary"></i> ${esc(p.keep.folder)}</p>
+        </li>`).join('')}
+    </ul>
+    <p><b>${plan.count} cop${plan.count === 1 ? 'y' : 'ies'}, ${plan.files} files, ${fmtSize(plan.size)}</b> go to the trash folder <span class="font-mono">.wax-trash</span>.
+      The copies marked <i class="bi bi-check2-circle text-primary"></i> stay; likes, tags and plays move to them. You can restore the files by hand until you empty the trash.</p>
+    <div id="remove-step1" class="flex justify-end gap-2">
+      <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
+      <button id="remove-next" class="btn-ghost-new btn-danger">Continue…</button>
+    </div>`;
+  AppModal.show('remove-modal');
+  document.getElementById('remove-next').addEventListener('click', () => {
+    document.getElementById('remove-step1').remove();
+    _confirmStep2(plan.confirm, 'Move to trash', async typed => {
+      try {
+        const r = await _filesPost('/api/library/remove/batch', { items, confirm: typed });
+        toast(`${r.done.length} duplicate${r.done.length === 1 ? '' : 's'} fixed: ${r.moved} files moved to the trash`, 'success');
+      } catch (e) {
+        toast(String(e.message), 'error');
+      }
+      AppModal.hide('remove-modal');
+      for (const k of Object.keys(_keepChoice)) delete _keepChoice[k];
+      _selected.clear();
+      _duplicates = null;
+      await renderDuplicates();  // what is left (the copies moved are gone from the list at once)
+      const gone = new Set(items.map(i => i.album_id));
+      if (_duplicates) {
+        for (const g of _duplicates.groups) g.albums = g.albums.filter(a => !gone.has(a.id));
+        _duplicates.groups = _duplicates.groups.filter(g => g.albums.length > 1);
+      }
+      _renderDuplicateList();
+      setTimeout(_refreshAfterRescan, 4000);
+    }, true);
+  });
+}
+
+/** After the rescan that follows a fix: the counts, and the open list (selections and choices are kept by group). */
+async function _refreshAfterRescan() {
+  await renderDuplicates();
+  if (document.getElementById('duplicates-modal').classList.contains('active')) _renderDuplicateList();
 }

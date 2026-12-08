@@ -599,19 +599,43 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');
     await expect(page.locator('#duplicates-body')).toContainText('same files');
     await expect(page.locator('#duplicates-body')).toContainText('can remove');
+    await expect(page.locator('#duplicates-bar')).toContainText('Fix selected');
     await page.waitForLoadState('networkidle');  // the covers
     await expect(page.locator('#duplicates-modal .app-modal-content')).toHaveScreenshot('duplicates.png');
   });
 
-  test('settings: removing a duplicate copy, allowed first, confirmed twice', async ({ page }) => {
+  test('settings: fixing several duplicates selected, confirmed with REMOVE n', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await page.addStyleTag({ content: '#toast-container { display: none !important; }' });
+    await page.locator('#duplicates-review').click();
+    await expect(page.locator('#fix-selected')).toBeDisabled();
+    await expect(page.locator('#duplicates-body input[type=checkbox]')).toHaveCount(2);  // warnings only, not the error
+    await page.locator('#duplicates-bar button', { hasText: 'Select all' }).click();
+    await expect(page.locator('#fix-selected')).toHaveText(/Fix selected \(2\)/);
+    await page.locator('#fix-selected').click();
+    await expect(page.locator('#remove-title')).toHaveText('Fix 2 duplicates?');
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await expect(page.locator('#remove-modal .app-modal-content')).toHaveScreenshot('fix-selected-step1.png', { maxDiffPixels: 6000 });
+    await page.locator('#remove-next').click();
+    await page.locator('#remove-typed').fill('remove 2');
+    await expect(page.locator('#remove-go')).toBeDisabled();  // exactly REMOVE 2
+    await page.locator('#remove-typed').fill('REMOVE 2');
+    await expect(page.locator('#remove-go')).toBeEnabled();
+    await page.locator('#remove-go').click();
+    await expect(page.locator('#remove-modal')).toBeHidden();
+    await expect(page.locator('#duplicates-body')).not.toContainText('can remove');
+    await expect(page.locator('#duplicates-body')).toContainText('Same folder');  // the error stays: one by one only
+  });
+
+  test('settings: fixing one duplicate, confirmed twice', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings');
     await page.addStyleTag({ content: '#toast-container { display: none !important; }' });  // toasts fade at their own pace
     await expect(page.locator('#removal-help')).toContainText('.wax-trash');
-    await page.locator('#allow-removal').check();
-    await expect(page.locator('#allow-removal')).toBeChecked();
     await page.locator('#duplicates-review').click();
-    await page.locator('#duplicates-body > div', { hasText: 'Old rips' }).locator('button', { hasText: 'Remove…' }).click();
+    await page.locator('#duplicates-body > div', { hasText: 'Old rips' }).locator('button', { hasText: 'Fix…' }).click();
     await expect(page.locator('#remove-title')).toHaveText('Remove this copy?');
     await expect(page.locator('#remove-body')).toContainText('The whole folder');
     await page.mouse.move(0, 0);  // no button left hovered under the pointer

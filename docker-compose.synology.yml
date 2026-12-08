@@ -13,6 +13,6 @@ services:
       - SCAN_INTERVAL_MIN=60
       # - RENDERER_FILTER=cambridge     # list only these devices (default: every UPnP/DLNA player)
     volumes:
-      - /volume1/music:/music:ro          # adjust to your music share; drop ":ro" only to remove duplicate copies from Settings
+      - /volume1/music:/music:ro          # adjust to your music share; drop ":ro" only to fix duplicate copies from the Review list
       - /volume1/docker/wax-player:/data  # library.db and cover art
     # Web UI: http://<nas-ip>:8780

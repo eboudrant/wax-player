@@ -283,19 +283,20 @@ test('duplicate albums: an error and warnings, a copy to keep in each group', ()
   for (const g of r.body.groups) assert.equal(g.albums.filter(a => a.keep).length, 1);
 });
 
-test('removing a duplicate copy (pretended): allowed first, confirmed with the title, then the trash is emptied', () => {
+test('fixing duplicates (pretended): one copy with its title, several with REMOVE n, then the trash is emptied', () => {
   const api = createFakeApi({ ...D, HISTORY: [] }, null, () => D.NOW * 1000);
   const get = p => api.handle('GET', p, new URLSearchParams()).body;
   const post = (p, b) => api.handle('POST', p, new URLSearchParams(), b);
-  const g = get('/api/library/duplicates').groups[1];
-  const keep = g.albums.find(a => a.keep), copy = g.albums.find(a => !a.keep);
-  assert.equal(post('/api/library/remove', { album_id: copy.id, keep_id: keep.id, confirm: copy.title }).status, 400, 'off by default');
-  assert.equal(post('/api/library/removal', { on: true }).body.allowed, true);
-  assert.equal(post('/api/library/remove', { album_id: keep.id, keep_id: keep.id, confirm: keep.title }).status, 409, 'never the copy kept');
-  const plan = post('/api/library/remove/plan', { album_id: copy.id, keep_id: keep.id }).body;
-  assert.equal(plan.keep.id, keep.id);
-  assert.equal(post('/api/library/remove', { album_id: copy.id, keep_id: keep.id, confirm: copy.title }).status, 200);
-  assert.equal(get('/api/library/duplicates').warnings, 1);
+  const [, g1, g2] = get('/api/library/duplicates').groups;
+  const pair = g => ({ album_id: g.albums.find(a => !a.keep).id, keep_id: g.albums.find(a => a.keep).id });
+  assert.equal(post('/api/library/remove', { ...pair(g1), confirm: 'wrong' }).status, 400);
+  assert.equal(post('/api/library/remove', { album_id: pair(g1).keep_id, keep_id: pair(g1).keep_id, confirm: g1.title }).status, 409, 'never the copy kept');
+  assert.equal(post('/api/library/remove', { ...pair(g1), confirm: g1.title }).status, 200);
+  const plan = post('/api/library/remove/batch/plan', { items: [pair(g2)] }).body;
+  assert.equal(plan.confirm, 'REMOVE 1');
+  assert.equal(post('/api/library/remove/batch', { items: [pair(g2)], confirm: 'remove 1' }).status, 400);
+  assert.equal(post('/api/library/remove/batch', { items: [pair(g2)], confirm: 'REMOVE 1' }).status, 200);
+  assert.equal(get('/api/library/duplicates').warnings, 0);
   assert.ok(get('/api/library/trash').trash_files > 0);
   assert.equal(post('/api/library/trash/empty', { confirm: 'delete' }).status, 400);
   assert.equal(post('/api/library/trash/empty', { confirm: 'DELETE' }).status, 200);

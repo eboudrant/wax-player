@@ -11,11 +11,11 @@
     const trackById = new Map(TRACKS.map(t => [t.id, t]));
 
     /** Removing duplicate copies (server/trash.py), pretended: nothing exists to remove, the trash is a list. */
-    const removal = { allowed: false, removed: new Set(), trash: [] };
+    const removal = { removed: new Set(), trash: [] };
     function trashStatus() {
       const size = removal.trash.reduce((n, f) => n + f.size, 0);
       return {
-        allowed: removal.allowed, writable: true, local: true, trash_files: removal.trash.length, trash_size: size,
+        writable: true, local: true, trash_files: removal.trash.length, trash_size: size,
         folders: [{ display: '/volume1/music', writable: true, trash_files: removal.trash.length, trash_size: size }],
       };
     }
@@ -31,17 +31,30 @@
       };
     }
     function removalPost(path, body) {
-      if (path === '/api/library/removal') { removal.allowed = !!body.on; return { status: 200, body: trashStatus() }; }
       if (path === '/api/library/trash/empty') {
-        if (!removal.allowed || body.confirm !== 'DELETE') return { status: 400, body: { error: 'the confirmation does not match' } };
+        if (body.confirm !== 'DELETE') return { status: 400, body: { error: 'the confirmation does not match' } };
         const n = removal.trash.length, size = trashStatus().trash_size;
         removal.trash = [];
         return { status: 200, body: { deleted_files: n, deleted_size: size } };
       }
+      if (path === '/api/library/remove/batch/plan' || path === '/api/library/remove/batch') {
+        const items = Array.isArray(body.items) ? body.items : [];
+        const plans = items.map(removalPlan);
+        if (!items.length || plans.some(x => !x)) return { status: 409, body: { error: 'these albums are not all duplicates' } };
+        const files = plans.reduce((n, x) => n + x.files.length + x.extra_files.length, 0);
+        const summary = { items: plans, count: plans.length, files, size: plans.reduce((n, x) => n + x.size, 0), confirm: `REMOVE ${plans.length}` };
+        if (path.endsWith('/plan')) return { status: 200, body: summary };
+        if (body.confirm !== summary.confirm) return { status: 400, body: { error: 'the confirmation does not match' } };
+        for (const x of plans) {
+          removal.removed.add(x.album.id);
+          for (const f of [...x.files, ...x.extra_files]) removal.trash.push({ path: f, size: 31e6 });
+        }
+        return { status: 200, body: { done: plans.map(x => ({ id: x.album.id, title: x.album.title, moved: x.files.length + x.extra_files.length })), moved: files, trash: '/volume1/music/.wax-trash/demo' } };
+      }
       const plan = removalPlan(body);
       if (!plan) return { status: 409, body: { error: 'these two albums are not duplicates of each other' } };
       if (path === '/api/library/remove/plan') return { status: 200, body: plan };
-      if (!removal.allowed || String(body.confirm || '').trim().toLowerCase() !== plan.album.title.toLowerCase()) {
+      if (String(body.confirm || '').trim().toLowerCase() !== plan.album.title.toLowerCase()) {
         return { status: 400, body: { error: 'the confirmation does not match' } };
       }
       removal.removed.add(plan.album.id);
