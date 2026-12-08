@@ -422,8 +422,9 @@ function _duplicateGroupHtml(g) {
   const gi = _gkey(g);
   const error = g.level === 'error';
   const keepId = _keepOf(g);
+  const fixable = !error || g.kind === 'copies';  // a split album or a disc set is fixed by retagging, never by moving files
   const head = error
-    ? '<span class="text-danger"><i class="bi bi-x-octagon"></i> Same folder</span> · its tags disagree, or it holds two copies: fix the album tags or remove the extra files'
+    ? `<span class="text-danger"><i class="bi bi-x-octagon"></i> Same folder</span> · ${esc(_ERROR_KINDS[g.kind] || _ERROR_KINDS.split)}`
     : `<span class="text-amber"><i class="bi bi-exclamation-triangle"></i> ${g.albums.length} folders</span>${g.same_files ? ' · same files' : ''}`;
   const rows = g.albums.map(a => {
     const keep = !error && a.id === keepId;
@@ -431,7 +432,7 @@ function _duplicateGroupHtml(g) {
     const actions = keep
       ? '<span class="shrink-0 text-xs font-semibold text-primary"><i class="bi bi-check2-circle"></i> Keep</span>'
       : `${error ? '' : `<button class="shrink-0 text-xs text-outline hover:text-primary" data-g="${gi}" data-id="${a.id}" onclick="keepInstead(this)">Keep this one</button>`}
-         ${_canRemove()
+         ${_canRemove() && fixable
            ? `<button class="shrink-0 btn-ghost-new btn-danger text-xs" data-id="${a.id}" data-keep="${other}" onclick="startRemove(this)"><i class="bi bi-trash3"></i> Fix…</button>`
            : `<button class="shrink-0 detail-overlay-btn" data-path="${esc(a.folder)}" onclick="copyDuplicatePath(this.dataset.path)"
                 title="Copy the folder path" aria-label="Copy the folder path"><i class="bi bi-clipboard text-sm"></i></button>`}`;
@@ -457,8 +458,78 @@ function _duplicateGroupHtml(g) {
     <div class="bg-surface-low rounded-lg p-3 ${_selected.has(gi) ? 'ring-1 ring-primary/50' : ''}">
       <p class="text-sm text-on-surface font-semibold px-1">${pick}${esc(g.title)} <span class="font-normal text-outline">· ${esc(g.artist)}</span></p>
       <p class="text-xs text-outline px-1 mb-2">${head}</p>
+      ${error ? _errorExplainHtml(g) : _warningExplainHtml(g)}
       <div class="space-y-1">${rows}</div>
     </div>`;
+}
+
+const _ERROR_KINDS = {
+  copies: 'it holds the same tracks twice',
+  discs: 'the discs of one set, their album titles differ',
+  split: 'one album whose tags disagree',
+};
+
+function _shown(v) {
+  return v === '' || v === null || v === undefined ? '<i>empty</i>' : `<b class="font-semibold text-on-surface">${esc(String(v))}</b>`;
+}
+
+/** Why one folder holds two albums of the same title: the tags that differ, which tracks have them, and what to do. */
+function _errorExplainHtml(g) {
+  const tracks = g.tracks || {};
+  const label = id => {
+    const t = tracks[id] || { count: 0, numbers: '' };
+    const sub = (t.subfolders || []).length ? ` in ${t.subfolders.map(esc).join(', ')}` : '';
+    return `${t.count} track${t.count === 1 ? '' : 's'}${t.numbers ? ` (${esc(t.numbers)})` : ''}${sub}`;
+  };
+  const diffs = (g.differences || []).map(d => `
+    <li><span class="text-outline">${esc(d.label)}:</span> ${d.values.map(v => `${_shown(v.value)} <span class="text-outline">on ${label(v.album_id)}</span>`).join(' <span class="text-outline">vs</span> ')}</li>`).join('');
+  let advice;
+  if (g.kind === 'copies') {
+    advice = 'The same tracks are here twice: fix one of the two albums to move its files to the trash.';
+  } else {
+    const ids = g.albums.map(a => a.id);
+    const count = id => (tracks[id] || {}).count || 0;
+    const fewer = ids.reduce((x, y) => count(y) < count(x) ? y : x, ids[0]);
+    // per tag, the value to give every track: the one on the most tracks, an empty one only when nothing else is there
+    const target = (g.differences || []).map(d => {
+      const best = [...d.values].sort((x, y) => (x.value === '' || x.value === null) - (y.value === '' || y.value === null) || count(y.album_id) - count(x.album_id))[0];
+      return `${esc(d.label.toLowerCase())} ${_shown(best.value)}`;
+    }).join(' and ');
+    const files = ((tracks[fewer] || {}).files || []).map(esc).join(', ');
+    advice = g.kind === 'discs'
+      ? 'Nothing to remove: give every disc the same album title (only "CD1", "CD2"... may differ), then rescan.'
+      : `Nothing to remove: give every track ${target || 'the same album tags'}, then rescan.${files ? ` The ones that differ now: ${files}.` : ''}`;
+  }
+  return `
+    <div class="mx-1 mb-2 rounded-md bg-surface px-3 py-2 text-xs text-outline space-y-1">
+      ${diffs ? `<ul class="space-y-0.5">${diffs}</ul>` : ''}
+      <p class="${g.kind === 'copies' ? '' : 'text-primary-dim'}"><i class="bi bi-lightbulb"></i> ${advice}</p>
+    </div>`;
+}
+
+/** Why copies in several folders are one album, and how they differ. */
+function _warningExplainHtml(g) {
+  const parts = [];
+  const names = new Set(g.albums.map(a => `${a.artist}\u0000${a.title}`));
+  if (names.size > 1) parts.push(`same album and main artist, written differently: ${g.albums.map(a => `${esc(a.artist)} – ${esc(a.title)}`).filter((v, i, arr) => arr.indexOf(v) === i).join(' / ')}`);
+  if (g.same_files) {
+    parts.push('the same files in every folder: identical copies');
+  } else {
+    const differs = (key, show) => {
+      const vals = g.albums.map(a => show(a));
+      return new Set(vals).size > 1 ? vals.join(' / ') : '';
+    };
+    const fmt = differs('format', a => a.format || '?');
+    const n = differs('tracks', a => `${a.track_count} tracks`);
+    const len = differs('length', a => fmtDuration(a.duration));
+    const year = differs('year', a => a.year || '?');
+    if (fmt) parts.push(`format ${esc(fmt)}`);
+    if (n) parts.push(esc(n));
+    else if (len) parts.push(`length ${esc(len)}`);
+    if (year) parts.push(`year ${esc(year)}`);
+  }
+  if (!parts.length) return '';
+  return `<p class="mx-1 mb-2 text-xs text-outline"><i class="bi bi-info-circle"></i> ${parts.join(' · ')}</p>`;
 }
 
 function _selectedItems() {

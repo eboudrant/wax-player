@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from server import database, duplicates
+from server import database, duplicates, scanner
 
 
 class KeysTest(unittest.TestCase):
@@ -94,6 +94,59 @@ class FindTest(unittest.TestCase):
         self.album("Zzz", "Y", "same")
         self.album("Zzz (1999)", "Y", "same")
         self.assertEqual([g["level"] for g in duplicates.find()["groups"]], ["error", "warning"])
+
+
+class ExplainTest(FindTest):
+    """An error says what it is: two copies, the discs of one set, or one album whose tags disagree."""
+
+    def tagged(self, folder, album_tag, artist, tracks, sub="", disc=0, size_base=None):
+        """An album row and its tracks: tracks = [(track_no, title)]."""
+        self.next_id += 1
+        aid = self.next_id
+        title = scanner.strip_disc(album_tag)[0]  # the album row has no disc marker, its tracks' tags keep it
+        self.c.execute(
+            "INSERT INTO albums (id, key, title, artist, folder, track_count, duration, format, art_hash) VALUES (?, ?, ?, ?, ?, ?, ?, 'FLAC', 'h')",
+            (aid, f"{folder}\x1f{title}", title, artist or "Various Artists", folder, len(tracks), len(tracks) * 200.0),
+        )
+        for n, name in tracks:
+            path = f"{folder}/{sub + '/' if sub else ''}{aid}-{n:02} - {name}.flac"
+            self.c.execute(
+                "INSERT INTO tracks (path, folder, mtime, size, title, album, artist, track_no, disc_no, codec, album_id)"
+                " VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, 'flac', ?)",
+                (path, f"{folder}/{sub}" if sub else folder, (size_base or aid * 1000) + n, name, album_tag, artist, n, disc, aid),
+            )
+        return aid
+
+    def error(self):
+        groups = [g for g in duplicates.find()["groups"] if g["level"] == "error"]
+        self.assertEqual(len(groups), 1)
+        return groups[0]
+
+    def test_split_album(self):
+        most = self.tagged("Viva", "Viva Tu (2024)", "", [(n, f"Song {n}") for n in (1, 2, 3, 5)])
+        few = self.tagged("Viva", "Viva Tu", "Manu Chao", [(4, "Song 4"), (6, "Song 6")])
+        g = self.error()
+        self.assertEqual(g["kind"], "split")
+        self.assertEqual({d["field"] for d in g["differences"]}, {"album", "artist"})
+        self.assertEqual(g["tracks"][str(most)]["numbers"], "1-3, 5")
+        self.assertEqual(g["tracks"][str(few)]["files"], [f"{few}-04 - Song 4.flac", f"{few}-06 - Song 6.flac"])
+
+    def test_discs_of_one_set(self):
+        self.tagged("Mo Wax", "Mo' Wax: Royalties - CD1", "", [(n, f"A{n}") for n in (1, 2, 3)], sub="CD1", disc=1, size_base=500)
+        self.tagged("Mo Wax", "Mo' Wax- Royalties - CD2", "", [(n, f"B{n}") for n in (1, 2, 3)], sub="CD2", disc=2, size_base=500)  # same sizes by chance
+        g = self.error()
+        self.assertEqual(g["kind"], "discs")
+        self.assertEqual([d["field"] for d in g["differences"]], ["album"])
+        self.assertEqual(sorted(t["subfolders"][0] for t in g["tracks"].values()), ["CD1", "CD2"])
+
+    def test_two_copies(self):
+        self.tagged("Dup", "Dup", "X", [(n, f"Song {n}") for n in (1, 2, 3)])
+        self.tagged("Dup", "Dup (2001)", "X", [(n, f"Song {n}") for n in (1, 2, 3)])
+        self.assertEqual(self.error()["kind"], "copies")
+
+    def test_ranges(self):
+        self.assertEqual(duplicates._ranges([1, 2, 3, 5, 7, 8, 10]), "1-3, 5, 7-8, 10")
+        self.assertEqual(duplicates._ranges([]), "")
 
 
 if __name__ == "__main__":

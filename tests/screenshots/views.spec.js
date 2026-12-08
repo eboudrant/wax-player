@@ -597,6 +597,9 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-summary')).toHaveText('Duplicate albums: 1 error, 2 warnings');
     await page.locator('#duplicates-review').click();
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');
+    await expect(page.locator('#duplicates-body')).toContainText('one album whose tags disagree');
+    await expect(page.locator('#duplicates-body')).toContainText('Nothing to remove: give every track album Night Ferry and artist Mara Lindqvist');
+    await expect(page.locator('#duplicates-body > div').first().locator('button', { hasText: 'Fix…' })).toHaveCount(0);
     await expect(page.locator('#duplicates-body')).toContainText('same files');
     await expect(page.locator('#duplicates-body')).toContainText('can remove');
     await expect(page.locator('#duplicates-bar')).toContainText('Fix selected');

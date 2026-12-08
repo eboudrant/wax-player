@@ -88,6 +88,77 @@ def _group(level: str, albums: list[dict]) -> dict:
     }
 
 
+# ── what an error is: two copies, the discs of one set, or one album whose tags disagree ──
+
+_FIELDS = (("album", "Album"), ("album_artist", "Album artist"), ("artist", "Artist"), ("year", "Year"))
+
+
+def _ranges(numbers: list[int]) -> str:
+    """[1, 2, 3, 5, 7, 8] -> '1-3, 5, 7-8'."""
+    out: list[str] = []
+    for n in sorted(set(numbers)):
+        if out and "-" not in out[-1].split(", ")[-1] and int(out[-1]) == n - 1:
+            out[-1] = f"{out[-1]}-{n}"
+        elif out and "-" in out[-1] and int(out[-1].rsplit("-", 1)[1]) == n - 1:
+            out[-1] = f"{out[-1].rsplit('-', 1)[0]}-{n}"
+        else:
+            out.append(str(n))
+    return ", ".join(out)
+
+
+def _summary(values: list) -> str | None:
+    """The value every track has, or None when they differ."""
+    distinct = {v for v in values}
+    return str(distinct.pop()) if len(distinct) == 1 else None
+
+
+def explain(albums: list[dict]) -> dict:
+    """Why albums of one folder share a title: kind (copies, discs, split) and the tags that differ between them."""
+    from server import scanner
+
+    ids = [a["id"] for a in albums]
+    rows = database.query(
+        f"SELECT album_id, path, folder, title, album, album_artist, artist, year, disc_no, track_no FROM tracks"
+        f" WHERE album_id IN ({','.join('?' * len(ids))}) ORDER BY disc_no, track_no, path",  # nosec B608 - placeholders only
+        tuple(ids),
+    )
+    per = {i: [r for r in rows if r["album_id"] == i] for i in ids}
+    titles = {i: {title_key(r["title"]) for r in per[i] if title_key(r["title"])} for i in ids}
+    smaller = min(ids, key=lambda i: len(per[i]))
+    others = [i for i in ids if i != smaller]
+    shared = sum(1 for t in titles[smaller] if any(t in titles[o] for o in others))  # the same songs (file sizes can match by chance)
+    if per[smaller] and shared * 2 >= len(per[smaller]):
+        kind = "copies"
+    else:
+        subfolders = {i: {r["folder"] for r in per[i]} for i in ids}
+        tag_discs = {i: {scanner.strip_disc(r["album"])[1] for r in per[i]} for i in ids}
+        disc_nos = {i: {r["disc_no"] for r in per[i]} for i in ids}
+        apart = lambda d: all(not (d[a] & d[b]) for a in ids for b in ids if a < b)  # noqa: E731
+        if apart(subfolders) or (all(0 not in tag_discs[i] for i in ids) and apart(tag_discs)) or (all(0 not in disc_nos[i] for i in ids) and apart(disc_nos)):
+            kind = "discs"
+        else:
+            kind = "split"
+    differences = []
+    for field, label in _FIELDS:
+        values = {i: _summary([r[field] for r in per[i]]) for i in ids}
+        if None in values.values() or len(set(values.values())) < 2:
+            continue  # the same everywhere, or varying inside an album (a compilation's artists): not the discrepancy
+        differences.append({"field": field, "label": label, "values": [{"album_id": i, "value": values[i]} for i in ids]})
+    return {
+        "kind": kind,
+        "differences": differences,
+        "tracks": {
+            str(i): {
+                "count": len(per[i]),
+                "numbers": _ranges([r["track_no"] for r in per[i] if r["track_no"]]),
+                "files": [r["path"].rsplit("/", 1)[-1] for r in per[i]][:6],
+                "subfolders": sorted({r["folder"].rsplit("/", 1)[-1] for r in per[i]} - {a["folder"].rsplit("/", 1)[-1] for a in albums}),
+            }
+            for i in ids
+        },
+    }
+
+
 def find() -> dict:
     """Errors first, then warnings, each sorted by artist and title."""
     albums = [a for a in _albums() if title_key(a["title"]) not in _PLACEHOLDER_TITLES]
@@ -96,7 +167,7 @@ def find() -> dict:
     for a in albums:
         by_folder[(a["folder"], title_key(a["title"]))].append(a)
         by_album[(artist_key(a["artist"]), title_key(a["title"]))].append(a)
-    errors = [_group("error", g) for g in by_folder.values() if len(g) > 1]
+    errors = [{**_group("error", g), **explain(g)} for g in by_folder.values() if len(g) > 1]
     warnings = [_group("warning", g) for g in by_album.values() if len({a["folder"] for a in g}) > 1]
     order = lambda g: (g["artist"].casefold(), g["title"].casefold())  # noqa: E731
     errors.sort(key=order)

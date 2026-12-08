@@ -171,6 +171,9 @@ needs the music mounted writable in Docker (`/volume1/music:/music`, without `:r
   `REMOVE <count>` (several); several copies are all checked before anything moves;
 - the files go to a `.wax-trash` folder at the top of their music folder (restore them by hand, e.g. in File Station);
   the album's folder goes as a whole only when nothing else is in it but cover images, rip files and NAS thumbnails;
+- each entry says why: for a warning, how the copies differ (format, tracks, year, or the same files); for an error
+  (one folder), which tags differ on which tracks, and what it is: two copies of the same tracks (Fix… offered), the
+  discs of one set whose titles differ, or one album whose tags disagree (retag them: nothing is ever moved for those);
 - the copy marked Keep (or the one you chose with "Keep this one") is never removed, nor the last copy of an album;
   your likes, tags and plays move to it;
 - **Empty trash…** deletes for good, confirmed twice too (type `DELETE`);

@@ -53,6 +53,10 @@
       }
       const plan = removalPlan(body);
       if (!plan) return { status: 409, body: { error: 'these two albums are not duplicates of each other' } };
+      const grp = duplicates().groups.find(g => g.albums.some(a => a.id === body.album_id));
+      if (grp && grp.level === 'error' && grp.kind !== 'copies') {
+        return { status: 409, body: { error: 'these are not two copies but one album whose tags disagree: fix the tags, nothing is moved' } };
+      }
       if (path === '/api/library/remove/plan') return { status: 200, body: plan };
       if (String(body.confirm || '').trim().toLowerCase() !== plan.album.title.toLowerCase()) {
         return { status: 400, body: { error: 'the confirmation does not match' } };
@@ -71,7 +75,16 @@
       });
       const [a, b, c, d, e, f] = ALBUMS;  // d, e, f: the ids of the second copies (each copy is an album of its own)
       const groups = [
-        { level: 'error', title: b.title, artist: b.artist, same_files: false, albums: [
+        { level: 'error', title: b.title, artist: b.artist, same_files: false, kind: 'split',
+          differences: [
+            { field: 'album', label: 'Album', values: [{ album_id: b.id, value: b.title }, { album_id: d.id, value: `${b.title} (${b.year || 2001})` }] },
+            { field: 'artist', label: 'Artist', values: [{ album_id: b.id, value: b.artist }, { album_id: d.id, value: '' }] },
+          ],
+          tracks: {
+            [b.id]: { count: 6, numbers: '1-3, 5, 7-8', files: ['01.flac', '02.flac', '03.flac', '05.flac', '07.flac', '08.flac'], subfolders: [] },
+            [d.id]: { count: 2, numbers: '4, 6', files: ['04.flac', '06.flac'], subfolders: [] },
+          },
+          albums: [
           copy(b, `/volume1/music/${b.artist} - ${b.title}`, { keep: true }),
           copy(b, `/volume1/music/${b.artist} - ${b.title}`, { id: d.id, title: `${b.title} (${b.year || 2001})`, track_count: 2, duration: 480 }),
         ] },

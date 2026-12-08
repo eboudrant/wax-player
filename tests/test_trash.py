@@ -208,6 +208,16 @@ class TrashTest(unittest.TestCase):
         self.assertFalse((self.music / "Old/Blue").exists())
         self.assertTrue((self.music / "Old/Red").is_dir())
 
+    def test_an_album_whose_tags_disagree_is_never_moved(self):
+        full, _ = self.album("Viva Tu (2024)", "M/Viva Tu", tracks=3)
+        self.c.execute("UPDATE tracks SET title = 'Other ' || title WHERE album_id = ?", (full,))
+        part, _ = self.album("Viva Tu", "M/Viva Tu", tracks=1)
+        self.c.commit()
+        with self.assertRaises(trash.RemoveError) as e:
+            trash.remove(part, full, "Viva Tu", self.lan)
+        self.assertIn("tags disagree", str(e.exception))
+        self.assertEqual(len(list((self.music / "M/Viva Tu").glob("*.flac"))), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
