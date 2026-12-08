@@ -159,6 +159,20 @@ function _meterSettingsHtml(d) {
         </label>
         <span class="${m.follow_volume ? '' : 'opacity-50'}" title="0 dB on the meters is a loud passage at the max volume set above, as on an amp at full power; lower volumes read lower">
           Full scale at volume ${m.full_volume >= 100 ? 100 : m.full_volume}: <span class="text-on-surface tabular-nums">${full}</span></span>
+        <label class="flex items-center gap-2" title="The look of the meters on the Now Playing screen (the palette button there switches it too)">
+          <span>Look</span>
+          <select class="bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 pl-2 pr-7" onchange="saveMeterSettings('${udn}', { theme: this.value })"
+            aria-label="Meters look for ${esc(d.name)}">
+            <option value="warm" ${m.theme !== 'blue' ? 'selected' : ''}>Warm</option>
+            <option value="blue" ${m.theme === 'blue' ? 'selected' : ''}>Blue glow</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-2 ${m.theme === 'blue' ? '' : 'hidden'}" title="The amplifier's rated power per channel: the blue meters' watts scale (full power at the max volume)">
+          <span>Rated power</span>
+          <input type="number" min="1" max="5000" step="1" value="${m.power_w || 150}" class="w-20 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 px-2"
+            onchange="saveMeterSettings('${udn}', { power_w: Math.max(1, Math.min(5000, Math.round(Number(this.value) || 150))) })" aria-label="Rated power for ${esc(d.name)}">
+          <span>W</span>
+        </label>
       </div>`;
 }
 

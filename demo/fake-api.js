@@ -138,7 +138,7 @@
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
-      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume } }
+      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume, theme, power_w } }
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
       nextEntry: 9,
@@ -255,7 +255,10 @@
     function meterSettings(udn) {
       const saved = (s.meters || {})[udn] || {};
       const top = s.maxVolume[udn] ?? 100;  // full scale: the device's dB at its max volume, as on the server
-      return { delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, full_volume: top, full_db: volumeDb(top), full_measured: true };
+      return {
+        delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, theme: saved.theme || 'warm', power_w: saved.power_w || 150,
+        full_volume: top, full_db: volumeDb(top), full_measured: true,
+      };
     }
 
     /** The pretend devices tell their volume in dB like the Evo (StreamMagic volume_db): a gain from the level. */
@@ -833,7 +836,16 @@
           m.delay_ms = v;
         }
         if ('follow_volume' in body) m.follow_volume = !!body.follow_volume;
-        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, follow_volume: m.follow_volume } };
+        if ('theme' in body) {
+          if (!['warm', 'blue'].includes(body.theme)) return err(400, 'theme must be one of warm, blue');
+          m.theme = body.theme;
+        }
+        if ('power_w' in body) {
+          const v = Math.round(Number(body.power_w));
+          if (!(v >= 1 && v <= 5000)) return err(400, 'power must be between 1 and 5000 W');
+          m.power_w = v;
+        }
+        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, follow_volume: m.follow_volume, theme: m.theme, power_w: m.power_w } };
         changed();
         return ok(renderers());
       }

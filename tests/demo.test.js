@@ -254,7 +254,7 @@ test('VU meters: precise position, the volume in dB, settings per device', () =>
   assert.ok(get('/api/player').volume_db < s.meters.full_db, 'below the max volume: the needles read lower');
   const r = post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 120 }).body;
   const m = r.renderers.find(d => d.udn === s.renderer.udn).meters;
-  assert.deepEqual(m, { delay_ms: 120, follow_volume: true, full_volume: s.max_volume, full_db: s.meters.full_db, full_measured: true });
+  assert.deepEqual(m, { delay_ms: 120, follow_volume: true, theme: 'warm', power_w: 150, full_volume: s.max_volume, full_db: s.meters.full_db, full_measured: true });
   assert.equal(post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 9999 }).status, 400);
   post('/api/player/pause');
   assert.equal(get('/api/player').clock, null, 'paused: no clock');
@@ -304,4 +304,16 @@ test('fixing duplicates (pretended): one copy with its title, several with REMOV
   assert.equal(post('/api/library/trash/empty', { confirm: 'delete' }).status, 400);
   assert.equal(post('/api/library/trash/empty', { confirm: 'DELETE' }).status, 200);
   assert.equal(get('/api/library/trash').trash_files, 0);
+});
+
+test('meter themes: a look and a rated power per device', () => {
+  const api = createFakeApi({ ...D, HISTORY: [] }, null, () => D.NOW * 1000);
+  const post = (p, b) => api.handle('POST', p, new URLSearchParams(), b);
+  const get = p => api.handle('GET', p, new URLSearchParams()).body;
+  const udn = get('/api/renderers').renderers[0].udn;
+  assert.equal(get('/api/player').meters.theme, 'warm');
+  assert.equal(post('/api/renderers/meters', { udn, theme: 'gold' }).status, 400);
+  assert.equal(post('/api/renderers/meters', { udn, theme: 'blue', power_w: 200 }).status, 200);
+  const m = get('/api/player').meters;
+  assert.deepEqual([m.theme, m.power_w], ['blue', 200]);
 });

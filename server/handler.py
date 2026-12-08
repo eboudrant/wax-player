@@ -42,7 +42,7 @@ GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api
 POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
      {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
 POST /api/renderers/levelling  {"udn": ..., "on": bool}: volume levelling between albums (server/levelling.py)
-POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?}: VU meters per device (full scale: its max volume)
+POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?, "theme"? (warm, blue), "power_w"?}: VU meters per device
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
@@ -442,7 +442,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 udn = str(body["udn"])
                 if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
                     return self.send_json({"error": "a browser's settings are its own"}, 403)
-                changes = {k: body[k] for k in ("delay_ms", "follow_volume") if k in body}
+                changes = {k: body[k] for k in ("delay_ms", "follow_volume", "theme", "power_w") if k in body}
                 renderers.set_meter_settings(udn, **changes)
                 return self.send_json(self._renderers())
             m = re.fullmatch(r"/api/history/(\d+)/play", p)

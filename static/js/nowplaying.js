@@ -15,6 +15,7 @@ const NowPlaying = (() => {
   const REF_DB = -14;          // dBFS RMS shown at 0 dB at full volume (real tracks then swing around -7..+1 there)
   const SCALE_MIN = -40;       // the scale, in dB: -40 at rest, 0 where the red starts, +3 at the end
   const SCALE_MAX = 3;
+  const BLUE_MIN = -60;        // the blue power meters: -60 dB to +3 dB, a watts scale above
   const SWING_DEG = 47;        // the needle travels from -47 to +47 degrees
   const OMEGA = 2 * Math.PI * 2.1;  // needle spring: 99% of a level in 300 ms ...
   const DAMPING = 0.8;              // ... with a 1.1% overshoot, as the VU standard asks (simulated: see CHANGES)
@@ -80,7 +81,9 @@ const NowPlaying = (() => {
   }
 
   /** dB -> needle travel 0..1, even steps of dB (as an amp's power meter): -40 at the start, +3 at the end. */
-  const _travel = db => (db === -Infinity ? -0.02 : Math.max(-0.02, Math.min(1.06, (db - SCALE_MIN) / (SCALE_MAX - SCALE_MIN))));
+  // the scale's low end depends on the look: the blue power meters read down to -60 dB
+  const _scaleMin = () => (_theme() === 'blue' ? BLUE_MIN : SCALE_MIN);
+  const _travel = db => (db === -Infinity ? -0.02 : Math.max(-0.02, Math.min(1.06, (db - _scaleMin()) / (SCALE_MAX - _scaleMin()))));
 
   // ── drawing ─────────────────────────────────────────────
 
@@ -97,12 +100,31 @@ const NowPlaying = (() => {
 
   const MARKS = [[-40, '40'], [-35, ''], [-30, '30'], [-25, ''], [-20, '20'], [-15, ''], [-10, '10'], [-5, '5'], [0, '0'], [3, '+3']];
 
+  // ── themes: the look of the faces (renderers.METER_THEMES; Settings > Devices > Meters, or the palette button) ──
+
+  const THEMES = ['warm', 'blue'];
+  const THEME_NAMES = { warm: 'Warm', blue: 'Blue glow' };
+
+  let themeChosen = null;  // { udn, theme, until }: the palette's choice, shown until the server reports it (5 s at most)
+
+  function _theme() {
+    const s = playerState;
+    const reported = s?.meters?.theme;
+    if (themeChosen) {
+      if (reported === themeChosen.theme || Date.now() > themeChosen.until || s?.renderer?.udn !== themeChosen.udn) themeChosen = null;
+      else return themeChosen.theme;
+    }
+    return THEMES.includes(reported) ? reported : 'warm';
+  }
+
   function _drawMeter(c, ch) {
     const { w, h, dpr } = _size(c);
     if (!w || !h) return;
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    c.dataset.theme = _theme();  // the screenshot tests read it
+    if (_theme() === 'blue') return _drawBlue(c, ch, ctx, w, h);
     const r = Math.min(10, h * 0.06);
     ctx.save();
     ctx.beginPath();
@@ -199,6 +221,189 @@ const NowPlaying = (() => {
     ctx.textAlign = 'left';
     ctx.fillText(ch ? 'R' : 'L', Math.max(10, h * 0.07), band + (h - band) / 2);
     ctx.restore();
+  }
+
+  function _showTheme() {
+    const theme = _theme();
+    const meters = $('npf-meters');
+    for (const t of THEMES) meters.classList.toggle(`theme-${t}`, t === theme);
+    const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+    const btn = $('npf-theme');
+    btn.title = `Meters: ${THEME_NAMES[theme]}. Switch to ${THEME_NAMES[next]}`;
+    btn.setAttribute('aria-label', btn.title);
+  }
+
+  /** The palette button: the next look, saved for the device (its meter settings), shown at once. */
+  async function cycleTheme() {
+    const s = playerState;
+    const udn = s?.renderer?.udn;
+    if (!s || !udn) return;
+    const next = THEMES[(THEMES.indexOf(_theme()) + 1) % THEMES.length];
+    themeChosen = { udn, theme: next, until: Date.now() + 5000 };
+    _showTheme();
+    for (const c of document.querySelectorAll('#np-full .npf-meter')) _drawMeter(c, Number(c.dataset.ch));
+    try {
+      const r = await fetch('/api/renderers/meters', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ udn, theme: next }) });
+      if (!r.ok) throw new Error((await r.json()).error || r.status);
+    } catch (e) {
+      toast(`Could not save the look: ${e.message}`, 'error');
+    }
+  }
+
+  // ── Blue glow: the power meter of a classic high-end amplifier: an electric blue window in black glass, one thick
+  // shallow scale band broken every 10 dB, watts above it (the rated power at 0 dB, milliwatts as "m"), decibels below,
+  // "WATTS" and "DECIBELS" in a thin geometric type, a fine black needle on a pivot well below the window ──
+
+  /** 0.00015 W -> ".15m", 0.015 -> "15m", 0.15 -> ".15", 1.5 -> "1.5", 150 -> "150", as printed on those faces. */
+  function _watts(v) {
+    const fmt = x => (x >= 10 ? String(Math.round(x)) : String(Number(x.toPrecision(2))).replace(/^0(?=\.)/, ''));
+    return v < 0.03 ? `${fmt(v * 1000)}m` : fmt(v);
+  }
+
+  function _drawBlue(c, ch, ctx, w, h) {
+    const n = needles[ch];
+    const lit = 0.12 + 0.88 * light;
+    ctx.fillStyle = '#030405';  // black glass, with the window cut in it
+    ctx.fillRect(0, 0, w, h);
+    const m = Math.max(4, h * 0.045);
+    const wx = m, wy = m, ww = w - 2 * m, wh = h * 0.84 - m;
+    const wr = Math.min(6, h * 0.04);
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(wx, wy, ww, wh, wr);
+    ctx.clip();
+    // the face: an even electric blue, a little brighter in the middle, dark when the amp sleeps
+    ctx.fillStyle = '#01030c';
+    ctx.fillRect(wx, wy, ww, wh);
+    const g = ctx.createRadialGradient(w / 2, wy + wh * 0.55, wh * 0.1, w / 2, wy + wh * 0.55, ww * 0.62);
+    g.addColorStop(0, `rgba(66, 104, 255, ${lit})`);
+    g.addColorStop(0.7, `rgba(52, 84, 238, ${lit * 0.97})`);
+    g.addColorStop(1, `rgba(34, 56, 196, ${lit * 0.94})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(wx, wy, ww, wh);
+
+    // the scale: a shallow arc (its centre far below), its ends near the window's sides
+    const SWING = 17;  // degrees from the middle to each end of the band
+    const half = ww * 0.39;  // room at both ends for the first and last numbers
+    const Ra = half / Math.sin((SWING * Math.PI) / 180);
+    const ax = w / 2;
+    const ay = wy + wh * 0.5 + Ra * Math.cos((SWING * Math.PI) / 180) - wh * 0.02;  // the band's ends sit at mid height
+    const angA = t => ((-SWING + 2 * SWING * t) * Math.PI) / 180;
+    const onArc = (t, r) => [ax + Math.sin(angA(t)) * r, ay - Math.cos(angA(t)) * r];
+    const ink = `rgba(6, 10, 48, ${0.5 + 0.48 * lit})`;
+    const band = Math.max(3, h * 0.04);
+    const gap = (Math.max(1.5, h * 0.012) / Ra);  // radians: the breaks in the band at each 10 dB
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = band;
+    ctx.lineCap = 'butt';
+    const stops = [];
+    for (let db = BLUE_MIN; db <= 0; db += 10) stops.push(db);
+    stops.push(SCALE_MAX);
+    for (let i = 0; i + 1 < stops.length; i++) {
+      const a0 = angA(_travel(stops[i])) + (i ? gap : 0) - Math.PI / 2;
+      const a1 = angA(_travel(stops[i + 1])) - (i + 2 < stops.length ? gap : 0) - Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(ax, ay, Ra, a0, a1);
+      ctx.stroke();
+    }
+    // the low end turns down a little, as on the face
+    const [ex, ey] = onArc(0, Ra);
+    ctx.beginPath();
+    ctx.lineWidth = Math.max(1.5, band * 0.45);
+    ctx.moveTo(ex - band * 0.1, ey - band * 0.4);
+    ctx.lineTo(ex - band * 0.55, ey + band * 0.7);
+    ctx.stroke();
+
+    const font = size => `300 ${Math.max(7, size)}px "Avenir Next", Avenir, Futura, "Century Gothic", "Trebuchet MS", sans-serif`;
+    ctx.fillStyle = ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const power = playerState?.meters?.power_w || 150;
+    ctx.font = font(h * 0.082);
+    for (const db of stops) {
+      const t = _travel(db);
+      const [ux, uy] = onArc(t, Ra + band * 0.5 + h * 0.07);
+      const last = db === SCALE_MAX;
+      if (last) {  // twice the power, written along the end of the band
+        ctx.save();
+        const [qx, qy] = onArc(t, Ra);
+        ctx.translate(qx + h * 0.02, qy + h * 0.04);
+        ctx.rotate((SWING + 22) * Math.PI / 180);
+        ctx.font = font(h * 0.062);
+        ctx.fillText(_watts(power * 2), h * 0.03, 0);
+        ctx.restore();
+        continue;
+      }
+      ctx.fillText(_watts(power * Math.pow(10, db / 10)), ux, uy);
+      const [dx, dy] = onArc(t, Ra - band * 0.5 - h * 0.075);
+      ctx.fillText(db === 0 ? '0' : String(db), dx, dy);
+    }
+    ctx.font = font(h * 0.082);
+    ctx.letterSpacing = `${Math.max(1, h * 0.012)}px`;
+    ctx.fillText('WATTS', w / 2, wy + wh * 0.13);
+    ctx.fillText('DECIBELS', w / 2, wy + wh * 0.86);
+    ctx.letterSpacing = '0px';
+    if (range) {
+      ctx.font = font(h * 0.05);
+      ctx.fillText(`range −${range}`, w / 2, wy + wh * 0.72);
+    }
+    c.dataset.range = String(range);
+
+    // the needle: from a pivot well below the window, through the point of the scale it reads, fine and black
+    const px = w / 2;
+    const py = wy + wh * 1.55;
+    const [tx, ty] = onArc(Math.max(-0.02, n.x), Ra);
+    const dx = tx - px, dy = ty - py;
+    const len = Math.hypot(dx, dy);
+    const reach = len + h * 0.16;
+    const nx = px + (dx / len) * reach, ny = py + (dy / len) * reach;
+    ctx.lineCap = 'round';
+    ctx.save();
+    ctx.translate(h * 0.01, h * 0.014);
+    ctx.beginPath();
+    ctx.strokeStyle = `rgba(0, 4, 30, ${0.25 * lit})`;
+    ctx.lineWidth = Math.max(1.5, h * 0.012);
+    ctx.filter = `blur(${Math.max(1, h * 0.007)}px)`;
+    ctx.moveTo(px, py);
+    ctx.lineTo(nx, ny);
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.strokeStyle = '#03040a';
+    ctx.lineWidth = Math.max(1, h * 0.0085);
+    ctx.moveTo(px, py);
+    ctx.lineTo(nx, ny);
+    ctx.stroke();
+
+    // the window's edge, shaded: the face sits behind the glass
+    const edge = ctx.createLinearGradient(0, wy, 0, wy + wh);
+    edge.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
+    edge.addColorStop(0.1, 'rgba(0, 0, 0, 0)');
+    edge.addColorStop(0.88, 'rgba(0, 0, 0, 0)');
+    edge.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(wx, wy, ww, wh);
+    ctx.restore();
+    ctx.lineWidth = Math.max(1, h * 0.008);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(wx, wy, ww, wh, wr);
+    ctx.stroke();
+
+    // the channel, engraved in the glass under the window
+    ctx.font = font(h * 0.05);
+    ctx.letterSpacing = `${Math.max(1, h * 0.012)}px`;
+    ctx.fillStyle = 'rgba(196, 210, 232, 0.5)';
+    ctx.fillText(ch ? 'RIGHT' : 'LEFT', w / 2, h * 0.92);
+    ctx.letterSpacing = '0px';
+
+    // the glass: a soft reflection across the top
+    const gloss = ctx.createLinearGradient(0, 0, w * 0.35, h * 0.9);
+    gloss.addColorStop(0, 'rgba(255, 255, 255, 0.09)');
+    gloss.addColorStop(0.45, 'rgba(255, 255, 255, 0.02)');
+    gloss.addColorStop(0.46, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = gloss;
+    ctx.fillRect(0, 0, w, h);
   }
 
   // ── animation ───────────────────────────────────────────
@@ -352,6 +557,7 @@ const NowPlaying = (() => {
 
   function update(s) {
     if (!open) return;
+    _showTheme();
     const t = s?.track;
     const now = !t && s?.external ? s.now : null;
     if (t && levels?.trackId !== t.id) {
@@ -557,7 +763,7 @@ const NowPlaying = (() => {
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
   }
 
-  return { show, hide, update, openScreen, close, toggleStage, toggleFullscreen, volumeStep, showVolume, openDrawer, init, isOpen: () => open };
+  return { show, hide, update, openScreen, close, toggleStage, toggleFullscreen, volumeStep, showVolume, openDrawer, init, cycleTheme, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }

@@ -74,14 +74,18 @@ class MeterSettingsTest(unittest.TestCase):
 
     def test_defaults_changes_and_limits(self):
         self.assertEqual(
-            renderers.meter_settings("uuid:evo"), {"delay_ms": 0, "follow_volume": True, "full_volume": 100, "full_db": None, "full_measured": False}
+            renderers.meter_settings("uuid:evo"),
+            {"delay_ms": 0, "follow_volume": True, "theme": "warm", "power_w": 150, "full_volume": 100, "full_db": None, "full_measured": False},
         )
         renderers.set_meter_settings("uuid:evo", delay_ms=-120)
         renderers.set_meter_settings("uuid:evo", follow_volume=False)
         m = renderers.meter_settings("uuid:evo")
         self.assertEqual((m["delay_ms"], m["follow_volume"]), (-120, False))
         self.assertEqual(renderers.meter_settings("uuid:other")["delay_ms"], 0, "per device")
-        for bad in ({"delay_ms": 5000}, {"delay_ms": "x"}):
+        renderers.set_meter_settings("uuid:evo", theme="blue", power_w=200)
+        m = renderers.meter_settings("uuid:evo")
+        self.assertEqual((m["theme"], m["power_w"], m["delay_ms"]), ("blue", 200, -120), "a look and a rated power, the rest kept")
+        for bad in ({"delay_ms": 5000}, {"delay_ms": "x"}, {"theme": "gold"}, {"power_w": 0}, {"power_w": 9000}):
             with self.assertRaises(ValueError):
                 renderers.set_meter_settings("uuid:evo", **bad)
 
