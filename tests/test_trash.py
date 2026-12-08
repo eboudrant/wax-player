@@ -1,4 +1,4 @@
-"""Removing a duplicate copy: only when allowed, from the LAN, confirmed, never the copy kept; into a trash folder."""
+"""Fixing duplicate copies: from the LAN, confirmed, never the copy kept, one or several at once; into a trash folder."""
 
 import os
 import tempfile
@@ -54,12 +54,12 @@ class TrashTest(unittest.TestCase):
         dup, dup_key = self.album("Blue", "Old/Blue", codec="mp3", bits=0)
         return keep, keep_key, dup, dup_key
 
-    def test_off_by_default_and_refused(self):
+    def test_no_switch_the_typed_title_is_the_gate(self):
         keep, _, dup, _ = self.pair()
-        with self.assertRaises(trash.RemoveError) as e:
-            trash.remove(dup, keep, "Blue", self.lan)
-        self.assertEqual(e.exception.status, 403)
+        with self.assertRaises(trash.RemoveError):
+            trash.remove(dup, keep, "", self.lan)
         self.assertTrue((self.music / "Old/Blue").is_dir(), "nothing moved")
+        self.assertNotIn("allowed", trash.status())
 
     def test_moves_the_whole_folder_to_the_trash_and_keeps_the_owner_data(self):
         keep, keep_key, dup, dup_key = self.pair()
@@ -74,7 +74,6 @@ class TrashTest(unittest.TestCase):
             (dup_key,),
         )
         self.c.commit()
-        trash.set_allowed(True)
         p = trash.public(trash.plan(dup, keep))
         self.assertTrue(p["whole_folder"])
         self.assertEqual(p["extra_files"], ["Old/Blue/@eaDir/01.mp3/SYNOPHOTO_THUMB_M.jpg.dat", "Old/Blue/cover.jpg", "Old/Blue/rip.log"])
@@ -92,7 +91,6 @@ class TrashTest(unittest.TestCase):
     def test_a_folder_with_other_music_keeps_it(self):
         keep, _, dup, _ = self.pair()
         (self.music / "Old/Blue/bonus.ogg").write_bytes(b"other music")
-        trash.set_allowed(True)
         p = trash.plan(dup, keep)
         self.assertFalse(p["whole_folder"])
         trash.remove(dup, keep, "Blue", self.lan)
@@ -101,7 +99,6 @@ class TrashTest(unittest.TestCase):
     def test_never_the_copy_kept_never_an_album_that_is_not_a_duplicate(self):
         keep, _, dup, _ = self.pair()
         other, _ = self.album("Other", "Other")
-        trash.set_allowed(True)
         for album_id, keep_id in ((keep, keep), (other, keep), (dup, other)):
             with self.assertRaises(trash.RemoveError):
                 trash.remove(album_id, keep_id, "Blue", self.lan)
@@ -110,21 +107,18 @@ class TrashTest(unittest.TestCase):
     def test_the_copy_kept_must_be_there(self):
         keep, _, dup, _ = self.pair()
         (self.music / f"Hi/Blue/{keep}-00.flac").unlink()
-        trash.set_allowed(True)
         with self.assertRaises(trash.RemoveError) as e:
             trash.plan(dup, keep)
         self.assertEqual(e.exception.status, 409)
 
     def test_the_typed_title_must_match(self):
         keep, _, dup, _ = self.pair()
-        trash.set_allowed(True)
         with self.assertRaises(trash.RemoveError):
             trash.remove(dup, keep, "Blu", self.lan)
         self.assertTrue((self.music / "Old/Blue").is_dir())
 
     def test_never_through_the_tunnel(self):
         keep, _, dup, _ = self.pair()
-        trash.set_allowed(True)
         with self.assertRaises(trash.RemoveError) as e:
             trash.remove(dup, keep, "Blue", {"Cf-Connecting-Ip": "203.0.113.9"})
         self.assertEqual(e.exception.status, 403)
@@ -133,7 +127,6 @@ class TrashTest(unittest.TestCase):
 
     def test_a_read_only_folder_is_explained(self):
         keep, _, dup, _ = self.pair()
-        trash.set_allowed(True)
         os.chmod(self.music / "Old/Blue", 0o555)
         if os.access(self.music / "Old/Blue", os.W_OK):
             self.skipTest("running as root: permissions are not enforced")
@@ -144,7 +137,6 @@ class TrashTest(unittest.TestCase):
     def test_same_folder_error_moves_only_that_album_tracks(self):
         full, _ = self.album("Viva Tu (2024)", "M/Viva Tu", tracks=3)
         part, _ = self.album("Viva Tu", "M/Viva Tu", tracks=1)
-        trash.set_allowed(True)
         p = trash.plan(part, full)
         self.assertFalse(p["whole_folder"])
         trash.remove(part, full, "Viva Tu", self.lan)
@@ -152,7 +144,6 @@ class TrashTest(unittest.TestCase):
 
     def test_empty_the_trash(self):
         keep, _, dup, _ = self.pair()
-        trash.set_allowed(True)
         trash.remove(dup, keep, "Blue", self.lan)
         for typed in ("delete it", "delete"):
             with self.assertRaises(trash.RemoveError):
@@ -161,6 +152,61 @@ class TrashTest(unittest.TestCase):
         self.assertEqual(r["deleted_files"], 2)
         self.assertFalse((self.music / trash.TRASH_DIR).exists())
         self.assertTrue((self.music / "Hi/Blue").is_dir())
+
+    def many(self):
+        a_keep, _, a_dup, _ = self.pair()
+        b_keep, _ = self.album("Red", "Hi/Red", bits=24)
+        b_dup, _ = self.album("Red", "Old/Red", codec="mp3", bits=0)
+        return [{"album_id": a_dup, "keep_id": a_keep}, {"album_id": b_dup, "keep_id": b_keep}]
+
+    def test_several_at_once(self):
+        items = self.many()
+        s = trash.summary(trash.plan_many(items))
+        self.assertEqual((s["count"], s["files"], s["confirm"]), (2, 4, "REMOVE 2"))
+        with self.assertRaises(trash.RemoveError):
+            trash.remove_many(items, "remove 2", self.lan)  # exactly REMOVE 2
+        with self.assertRaises(trash.RemoveError):
+            trash.remove_many(items, "REMOVE 3", self.lan)
+        r = trash.remove_many(items, "REMOVE 2", self.lan)
+        self.assertEqual([d["moved"] for d in r["done"]], [2, 2])
+        self.assertFalse((self.music / "Old/Blue").exists() or (self.music / "Old/Red").exists())
+        self.assertTrue((self.music / "Hi/Blue").is_dir() and (self.music / "Hi/Red").is_dir())
+
+    def test_one_bad_item_and_nothing_moves(self):
+        items = self.many()
+        other, _ = self.album("Other", "Other")
+        for bad in (
+            [*items, {"album_id": other, "keep_id": items[0]["keep_id"]}],  # not a duplicate
+            [*items, dict(items[0])],  # twice
+            [items[0], {"album_id": items[0]["keep_id"], "keep_id": items[0]["album_id"]}],  # removes the copy kept
+        ):
+            with self.assertRaises(trash.RemoveError):
+                trash.remove_many(bad, f"REMOVE {len(bad)}", self.lan)
+        self.assertTrue((self.music / "Old/Blue").is_dir() and (self.music / "Old/Red").is_dir())
+        with self.assertRaises(trash.RemoveError):
+            trash.remove_many(items, "REMOVE 2", {"Cf-Ray": "x"})
+        self.assertTrue((self.music / "Old/Red").is_dir())
+
+    def test_a_move_failing_part_way_says_what_moved(self):
+        items = self.many()
+        real_move = trash.shutil.move
+        calls = []
+
+        def failing(src, dst):
+            calls.append(src)
+            if len(calls) > 1:
+                raise OSError("disk full")
+            return real_move(src, dst)
+
+        trash.shutil.move = failing
+        try:
+            with self.assertRaises(trash.RemoveError) as e:
+                trash.remove_many(items, "REMOVE 2", self.lan)
+        finally:
+            trash.shutil.move = real_move
+        self.assertIn("Moved: 1 copy; not moved: 1", str(e.exception))
+        self.assertFalse((self.music / "Old/Blue").exists())
+        self.assertTrue((self.music / "Old/Red").is_dir())
 
 
 if __name__ == "__main__":

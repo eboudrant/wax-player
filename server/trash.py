@@ -1,12 +1,14 @@
 """
 wax-player: removing a duplicate album copy from the UI, through a trash folder.
 
-The only place where wax-player changes the music folders, and only when the owner allowed it in Settings
-("allow_file_removal", off by default). Every other part of wax-player only reads the music files.
+The only place where wax-player changes the music folders: a duplicate copy the owner fixes from the Review list, one
+by one or several selected at once. Every other part of wax-player only reads the music files. There is no switch to
+allow it (the owner did not want one): the safeguards are the ones below, and a music folder mounted read-only.
 
 - Only a copy listed by the duplicate check (server/duplicates.py), never the copy kept, never the last copy: the
   request names the copy kept, and both must be in the same duplicate group.
-- The owner confirms twice in the page; the request carries the album title they typed, checked again here.
+- The owner confirms twice in the page: the files first, then a typed word the server checks again (the album title for
+  one copy, "REMOVE <count>" for several). Several copies are all checked before anything moves.
 - Refused through the Cloudflare Tunnel (requests carrying Cloudflare headers): only the LAN removes files.
 - Files are moved, not deleted: into `.wax-trash/<time>/` at the top of their music folder (the same share: a rename,
   instant on the NAS; the scan skips dot folders). The album's folder goes as a whole when nothing else is in it but
@@ -22,7 +24,7 @@ import shutil
 import time
 from pathlib import Path
 
-from server import config, database, duplicates, libraries, renderers, scanner, userdata
+from server import config, database, duplicates, libraries, scanner, userdata
 
 TRASH_DIR = ".wax-trash"
 SIDECARS = {
@@ -36,14 +38,6 @@ class RemoveError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
-
-
-def allowed() -> bool:
-    return bool(renderers.load_settings().get("allow_file_removal", False))
-
-
-def set_allowed(on: bool) -> None:
-    renderers.save_settings(allow_file_removal=bool(on))
 
 
 def through_tunnel(headers) -> bool:
@@ -70,13 +64,12 @@ def _trash_files(root: Path) -> tuple[int, int]:
 
 
 def status() -> dict:
-    """For Settings: allowed or not, whether the music folders can be written to, what is in the trash."""
+    """For Settings and the Review list: whether the music folders can be written to, what is in the trash."""
     folders = []
     for r in libraries.roots():
         files, size = _trash_files(r.path)
         folders.append({"display": r.display, "writable": _writable(r.path), "trash_files": files, "trash_size": size})
     return {
-        "allowed": allowed(),
         "writable": bool(folders) and all(f["writable"] for f in folders),
         "folders": folders,
         "trash_files": sum(f["trash_files"] for f in folders),
@@ -88,8 +81,6 @@ def _check(headers, typed: str, expected: str, exact: bool = False) -> None:
     """exact: the word typed as shown (DELETE, to delete for good); else the album title, in any case."""
     if through_tunnel(headers):
         raise RemoveError("files can only be removed from the local network", 403)
-    if not allowed():
-        raise RemoveError("removing files is off (Settings > Library)", 403)
     same = (typed or "").strip() == expected if exact else (typed or "").strip().casefold() == expected.strip().casefold()
     if not same:
         raise RemoveError("the confirmation does not match", 400)
@@ -179,12 +170,9 @@ def public(p: dict) -> dict:
     return {k: v for k, v in p.items() if not k.startswith("_")}
 
 
-def remove(album_id: int, keep_id: int, typed: str, headers) -> dict:
-    """Move a duplicate copy to the trash (checks again everything the page checked)."""
-    p = plan(album_id, keep_id)
-    _check(headers, typed, p["album"]["title"])
+def _move(p: dict, stamp: str) -> tuple[int, str]:
+    """Move one copy's files into the trash; (files moved, the trash folder as shown). Raises OSError part way."""
     base: Path = p["_root"]
-    stamp = time.strftime("%Y-%m-%d %H%M%S")
     dest_root = base / TRASH_DIR / stamp
     moved = 0
     try:
@@ -200,15 +188,86 @@ def remove(album_id: int, keep_id: int, typed: str, headers) -> dict:
                 shutil.move(str(f), str(dest))
                 moved += 1
     except OSError as e:
-        raise RemoveError(f"moving to the trash stopped after {moved} file(s): {e}", 500) from e
-    with database.lock():
-        c = database.conn()
-        userdata.move_album_keys(c, {p["_album_key"]: {p["_keep_key"]}})
-        c.commit()
-    scanner.request_scan()
+        e.moved = moved  # type: ignore[attr-defined]
+        raise
+    finally:
+        if moved:  # what moved is gone from this copy: the owner's data goes to the copy kept
+            with database.lock():
+                c = database.conn()
+                userdata.move_album_keys(c, {p["_album_key"]: {p["_keep_key"]}})
+                c.commit()
     root = next((r for r in libraries.roots() if r.path.resolve() == base), None)
-    shown = f"{root.display.rstrip('/')}/{TRASH_DIR}/{stamp}" if root else str(dest_root)
+    return moved, (f"{root.display.rstrip('/')}/{TRASH_DIR}/{stamp}" if root else str(dest_root))
+
+
+def remove(album_id: int, keep_id: int, typed: str, headers) -> dict:
+    """Move a duplicate copy to the trash (checks again everything the page checked)."""
+    p = plan(album_id, keep_id)
+    _check(headers, typed, p["album"]["title"])
+    try:
+        moved, shown = _move(p, time.strftime("%Y-%m-%d %H%M%S"))
+    except OSError as e:
+        raise RemoveError(f"moving to the trash stopped after {getattr(e, 'moved', 0)} file(s): {e}", 500) from e
+    finally:
+        scanner.request_scan()
     return {**public(p), "moved": moved, "trash": shown}
+
+
+def batch_word(count: int) -> str:
+    return f"REMOVE {count}"
+
+
+def plan_many(items: list[dict]) -> list[dict]:
+    """Plans of several copies: every one must pass, a copy appears once, and no copy removed is one kept."""
+    if not items:
+        raise RemoveError("nothing selected", 400)
+    if len(items) > 1000:
+        raise RemoveError("too many at once", 400)
+    pairs = [(int(i["album_id"]), int(i["keep_id"])) for i in items]
+    removed = [a for a, _ in pairs]
+    if len(set(removed)) != len(removed):
+        raise RemoveError("a copy is selected twice", 400)
+    if set(removed) & {k for _, k in pairs}:
+        raise RemoveError("a copy to keep is also selected for removal", 409)
+    plans = []
+    for album_id, keep_id in pairs:
+        try:
+            plans.append(plan(album_id, keep_id))
+        except RemoveError as e:
+            raise RemoveError(f"album {album_id}: {e}", e.status) from e
+    return plans
+
+
+def summary(plans: list[dict]) -> dict:
+    return {
+        "items": [public(p) for p in plans],
+        "count": len(plans),
+        "files": sum(len(p["files"]) + len(p["extra_files"]) for p in plans),
+        "size": sum(p["size"] for p in plans),
+        "confirm": batch_word(len(plans)),
+    }
+
+
+def remove_many(items: list[dict], typed: str, headers) -> dict:
+    """Move several duplicate copies to the trash, after checking all of them: one bad item and nothing moves."""
+    plans = plan_many(items)
+    _check(headers, typed, batch_word(len(plans)), exact=True)
+    stamp = time.strftime("%Y-%m-%d %H%M%S")
+    done, shown = [], ""
+    try:
+        for p in plans:
+            moved, shown = _move(p, stamp)
+            done.append({"id": p["album"]["id"], "title": p["album"]["title"], "moved": moved})
+    except OSError as e:
+        left = [{"id": p["album"]["id"], "title": p["album"]["title"]} for p in plans[len(done) :]]
+        raise RemoveError(
+            f"moving to the trash stopped at {left[0]['title']} ({getattr(e, 'moved', 0)} of its files moved): {e}."
+            f" Moved: {len(done)} cop{'y' if len(done) == 1 else 'ies'}; not moved: {len(left)}.",
+            500,
+        ) from e
+    finally:
+        scanner.request_scan()
+    return {"done": done, "moved": sum(d["moved"] for d in done), "trash": shown}
 
 
 def empty(typed: str, headers) -> dict:

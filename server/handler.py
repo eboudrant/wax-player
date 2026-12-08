@@ -38,8 +38,9 @@ POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /calibration/clicks.wav   the click track of the timing calibration (server/calibrate.py)
 GET  /api/calibration?token=   a calibration's progress; POST /api/calibration/start, /tap {token, at}, /finish, /save
-GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api/library/trash: removal allowed, trash size
-POST /api/library/removal {on}; /remove/plan and /remove {album_id, keep_id, confirm}; /trash/empty {confirm} (server/trash.py)
+GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api/library/trash: writable, trash size
+POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
+     {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
 POST /api/renderers/levelling  {"udn": ..., "on": bool}: volume levelling between albums (server/levelling.py)
 POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?}: VU meters per device (full scale: its max volume)
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
@@ -452,11 +453,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _library_files(self, p: str, body: dict):
         """Removing duplicate copies (server/trash.py): moved to a trash folder, emptied on its own; LAN only."""
         try:
-            if p == "/api/library/removal":
-                if trash.through_tunnel(self.headers):
-                    raise trash.RemoveError("files can only be removed from the local network", 403)
-                trash.set_allowed(bool(body.get("on")))
-                return self.send_json({**trash.status(), "local": True})
             if p in ("/api/library/remove/plan", "/api/library/remove"):
                 album_id, keep_id = int(body.get("album_id", 0)), int(body.get("keep_id", 0))
                 if p.endswith("/plan"):
@@ -464,6 +460,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         raise trash.RemoveError("files can only be removed from the local network", 403)
                     return self.send_json(trash.public(trash.plan(album_id, keep_id)))
                 return self.send_json(trash.remove(album_id, keep_id, str(body.get("confirm", "")), self.headers))
+            if p in ("/api/library/remove/batch/plan", "/api/library/remove/batch"):
+                items = body.get("items")
+                if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                    raise trash.RemoveError("items: a list of {album_id, keep_id}", 400)
+                if p.endswith("/plan"):
+                    if trash.through_tunnel(self.headers):
+                        raise trash.RemoveError("files can only be removed from the local network", 403)
+                    return self.send_json(trash.summary(trash.plan_many(items)))
+                return self.send_json(trash.remove_many(items, str(body.get("confirm", "")), self.headers))
             if p == "/api/library/trash/empty":
                 return self.send_json(trash.empty(str(body.get("confirm", "")), self.headers))
         except trash.RemoveError as e:

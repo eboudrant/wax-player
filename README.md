@@ -62,7 +62,7 @@ albums across every genre and two pretend devices (nothing plays out loud).
   until you turn it off.
 - **Duplicate albums**: Settings lists the albums found twice (an error when one folder's tags disagree, a warning for
   a copy in another folder) and suggests the copy to keep: lossless, the higher resolution, the most tracks.
-  Removing a copy from there is off by default; see "Removing duplicate copies" below.
+  Fix them from that list, one by one or several at once; see "Fixing duplicate copies" below.
 - **Several music folders**, a NAS share included; files are only read, never moved or retagged (except a duplicate
   copy you remove yourself, into a trash folder).
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
@@ -161,16 +161,18 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
 
-### Removing duplicate copies
+### Fixing duplicate copies
 
-Settings > Library > Review… lists duplicate albums. You can always clean them up on disk yourself. To remove a copy
-from the list instead, turn on **Allow removing duplicate copies** in Settings > Library, which needs the music
-mounted writable in Docker (`/volume1/music:/music`, without `:ro`). Then:
+Settings > Library > Review… lists duplicate albums. Fix them there, one by one (**Fix…** on a copy) or several at
+once (select them, or **Select the same files**, then **Fix selected…**), or clean them up on disk yourself. Fixing
+needs the music mounted writable in Docker (`/volume1/music:/music`, without `:ro`); with `:ro` the list only reports.
 
-- a removal is confirmed twice: the files are listed first, then you type the album title;
+- every fix is confirmed twice: the files are listed first, then you type the album title (one copy) or
+  `REMOVE <count>` (several); several copies are all checked before anything moves;
 - the files go to a `.wax-trash` folder at the top of their music folder (restore them by hand, e.g. in File Station);
-  the album's folder goes as a whole only when nothing else is in it but cover images and rip files;
-- the copy marked Keep is never removed, nor the last copy of an album; your likes, tags and plays move to the copy kept;
+  the album's folder goes as a whole only when nothing else is in it but cover images, rip files and NAS thumbnails;
+- the copy marked Keep (or the one you chose with "Keep this one") is never removed, nor the last copy of an album;
+  your likes, tags and plays move to it;
 - **Empty trash…** deletes for good, confirmed twice too (type `DELETE`);
 - files are never removed through a Cloudflare Tunnel, only from your local network.
 
