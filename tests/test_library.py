@@ -158,6 +158,26 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual((int(m.group(6)), len(body)), (size, size - start), "the file's own bytes from that frame to the end")
         self.assertEqual(body[:2], b"\xff\xf8", "a FLAC frame starts there")
 
+    def test_after_a_seek_only_the_open_ended_request_is_corrected(self):
+        """A HEAD, a bounded range or the file's tail is not the request that plays from a seek: they leave the hint."""
+        from server import seektime
+
+        self.addCleanup(seektime._hints.clear)
+        tid = json.loads(self.get(f"/api/albums/{self.albums()['Hi Scores']['id']}")[2])["tracks"][0]["id"]
+        seektime.hint(tid, 1.0)
+        for method, rng in (("GET", "bytes=100-199"), ("GET", "bytes=-100"), ("HEAD", "bytes=100-")):
+            req = urllib.request.Request(f"{self.base}/media/{tid}.flac", headers={"Range": rng}, method=method)
+            with urllib.request.urlopen(req) as r:
+                body = r.read()
+                self.assertEqual(r.status, 206, rng)
+                if method == "GET":
+                    self.assertEqual(len(body), int(r.headers["Content-Length"]), rng)
+                    self.assertEqual(len(body), 100, rng)
+        self.assertEqual(seektime.take_hint(tid), 1.0, "still there")
+        seektime.hint(tid, 1.0)
+        self.get(f"/media/{tid}.flac", {"Range": "bytes=100-"})
+        self.assertIsNone(seektime.take_hint(tid), "the open-ended request after the seek took it")
+
     def test_not_found_and_traversal(self):
         for path in ("/api/albums/999999", "/media/999999.flac", "/static/../server/config.py", "/static/%2e%2e/server.py", "/art/../library.db"):
             with self.assertRaises(urllib.error.HTTPError) as ctx:

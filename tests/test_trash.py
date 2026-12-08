@@ -2,8 +2,11 @@
 
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from server import config, database, renderers, trash
 
@@ -53,6 +56,43 @@ class TrashTest(unittest.TestCase):
         keep, keep_key = self.album("Blue", "Hi/Blue", bits=24)
         dup, dup_key = self.album("Blue", "Old/Blue", codec="mp3", bits=0)
         return keep, keep_key, dup, dup_key
+
+    def test_two_fixes_at_once_never_remove_both_copies(self):
+        """Two pages fix one group both ways at the same moment: one wins, the other finds the copy it keeps gone."""
+        keep, _, dup, _ = self.pair()
+        real_move = trash._move
+
+        def slow_move(p, stamp):
+            time.sleep(0.3)  # both requests have planned before any file moves, unless they take turns
+            return real_move(p, stamp)
+
+        results = []
+
+        def fix(album_id, keep_id):
+            try:
+                trash.remove(album_id, keep_id, "Blue", self.lan)
+                results.append("moved")
+            except trash.RemoveError as e:
+                results.append(e.status)
+
+        with mock.patch.object(trash, "_move", slow_move):
+            threads = [threading.Thread(target=fix, args=(dup, keep)), threading.Thread(target=fix, args=(keep, dup))]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(sorted(results, key=str), [409, "moved"])
+        self.assertEqual([(self.music / f).is_dir() for f in ("Hi/Blue", "Old/Blue")].count(True), 1, "one copy is left")
+
+    def test_a_batch_reads_the_duplicates_once(self):
+        keep, _, dup, _ = self.pair()
+        keep2, _ = self.album("Red", "Hi/Red", bits=24)
+        dup2, _ = self.album("Red", "Old/Red", codec="mp3", bits=0)
+        real_find = trash.duplicates.find
+        calls = []
+        with mock.patch.object(trash.duplicates, "find", side_effect=lambda: calls.append(1) or real_find()):
+            plans = trash.plan_many([{"album_id": dup, "keep_id": keep}, {"album_id": dup2, "keep_id": keep2}])
+        self.assertEqual((len(plans), len(calls)), (2, 1), "the whole library is read once, not once per copy")
 
     def test_no_switch_the_typed_title_is_the_gate(self):
         keep, _, dup, _ = self.pair()

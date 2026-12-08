@@ -599,7 +599,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _corrected_start(self, f: Path, track_id: int, start: int, duration: float) -> int:
         """A renderer's byte request just after a seek wax-player sent: from the frame of the time asked for when the
-        renderer's own pick lands elsewhere (server/seektime.py). Else the request as it is."""
+        renderer's own pick lands elsewhere (server/seektime.py). Else the request as it is. Only for an open-ended GET
+        (bytes=N-): what a renderer sends to play from a seek; a HEAD, a bounded or a tail range is something else."""
         target = seektime.take_hint(track_id) if track_id and start > 0 else None
         if target is None:
             return start
@@ -658,7 +659,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             partial = True
-            start = self._corrected_start(f, track_id, start, duration)
+            if self.command == "GET" and rm.group(1) and not rm.group(2):
+                start = self._corrected_start(f, track_id, start, duration)
         length = end - start + 1
         self.send_response(206 if partial else 200)
         self.send_header("Content-Type", AUDIO_MIME.get(f.suffix.lower(), "application/octet-stream"))

@@ -1,10 +1,13 @@
 """Seeking by time: the byte where a time starts, in FLAC (a long silence in the middle, like a hidden track), MP3, WAV, AIFF."""
 
+import io
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from server import seektime
 
@@ -104,6 +107,47 @@ class SeekTimeTest(unittest.TestCase):
     def test_other_files(self):
         with self.assertRaises(seektime.SeekError):
             seektime.byte_at(Path(__file__), 1)
+
+
+class HintAndFrameTest(unittest.TestCase):
+    """No audio files needed: the seek's hint between the player and the media server, FLAC frame headers."""
+
+    def tearDown(self):
+        seektime._hints.clear()
+
+    def test_a_hint_is_taken_once_expires_and_can_be_dropped(self):
+        seektime.hint(5, 30.0)
+        self.assertEqual(seektime.take_hint(5), 30.0)
+        self.assertIsNone(seektime.take_hint(5), "once")
+        seektime.hint(5, 30.0)
+        with mock.patch("server.seektime.time.time", return_value=time.time() + seektime.HINT_SECONDS + 1):
+            self.assertIsNone(seektime.take_hint(5), "too old: the request is not the seek's")
+        seektime.hint(5, 30.0)
+        seektime.drop_hint(5)
+        self.assertIsNone(seektime.take_hint(5), "dropped: the seek was refused")
+
+    @staticmethod
+    def _frame_header(number: int) -> bytes:
+        """A fixed-blocksize FLAC frame header: 4096 samples, 44.1 kHz, stereo, 16 bit, frame `number` (< 128)."""
+        head = bytes([0xFF, 0xF8, 0xC9, 0x18, number])
+        return head + bytes([seektime._crc8(head)])
+
+    def test_fixed_blocksize_frames_count_in_whole_blocks(self):
+        self.assertEqual(seektime._flac_frame_at(self._frame_header(100) + bytes(8), 0, 4096), 409600)
+
+    def test_a_header_past_the_last_sample_is_a_false_sync(self):
+        buf = bytes(10) + self._frame_header(100) + bytes(100)
+        self.assertEqual(seektime._flac_first_frame_after(io.BytesIO(buf), 0, len(buf), 4096), (10, 409600))
+        self.assertIsNone(seektime._flac_first_frame_after(io.BytesIO(buf), 0, len(buf), 4096, total=1000))
+
+    def test_a_damaged_file_is_a_seek_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "cut.flac"
+            f.write_bytes(b"fLaC" + bytes([0x80, 0, 0, 34]) + b"\x10")  # STREAMINFO cut after one byte
+            with self.assertRaises(seektime.SeekError):
+                seektime.byte_at(f, 10)
+            with self.assertRaises(seektime.SeekError):
+                seektime.time_of_byte(f, 100)
 
 
 if __name__ == "__main__":

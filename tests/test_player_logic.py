@@ -128,9 +128,81 @@ class PlayerLogicTest(unittest.TestCase):
     def test_a_seek_the_device_never_makes_gives_way(self):
         self.poll("PLAYING", 20)
         self.pl.seek(150)
-        self.pl._seek_hold = (150.0, self.pl._seek_hold[1] - player.Player.SEEK_HOLD - 1)  # the hold has run out
+        self.pl._seek_hold.at -= player.Player.SEEK_HOLD + 1  # the hold has run out
         s = self.poll("PLAYING", 25)
         self.assertEqual(s["position"], 25)
+
+    def slow_seek(self):
+        """The device takes the Seek but keeps reporting its old place for a while."""
+        real_call = self.dev.call
+        self.dev.call = lambda st, action, **a: {} if action == "Seek" else real_call(st, action, **a)
+        self.addCleanup(setattr, self.dev, "call", real_call)
+
+    def test_a_seek_near_the_end_then_the_device_moves_on(self):
+        """The device starts the next track before it reports the seek: that track's own position at once, and the
+        precise clock reads it (a seek's target belongs to the track it was made in)."""
+        self.poll("PLAYING", 20)
+        self.slow_seek()
+        self.pl.seek(197)
+        self.dev.uri = self.pl._item(1)[0]  # gapless: the device plays Song 2
+        s = self.poll("PLAYING", 1)
+        self.assertEqual((s["index"], s["position"]), (1, 1), "Song 2's own position, not Song 1's seek target")
+        self.assertIsNone(self.pl._seek_hold)
+        self.assertIsNotNone(s["clock"], "the precise clock reads the device again")
+
+    def test_a_seek_while_paused_holds_its_target_still(self):
+        self.poll("PAUSED_PLAYBACK", 20)
+        self.slow_seek()
+        self.pl.seek(150)
+        self.pl._seek_hold.seen -= 2  # two seconds pass, paused
+        s = self.poll("PAUSED_PLAYBACK", 20)
+        self.assertEqual(s["position"], 150, "paused: the target does not move on")
+        s = self.poll("PAUSED_PLAYBACK", 150)
+        self.assertEqual(s["position"], 150)
+        self.assertIsNone(self.pl._seek_hold, "the device is there")
+
+    def test_buffering_after_a_seek_does_not_move_the_target_on(self):
+        self.poll("PLAYING", 20)
+        self.slow_seek()
+        self.pl.seek(150)
+        hold = self.pl._seek_hold
+        hold.at -= 5
+        hold.seen -= 5  # sent 5 s ago, the device buffering since
+        s = self.poll("TRANSITIONING", 20)
+        self.assertAlmostEqual(s["position"], 150, delta=0.1, msg="buffering: still the target")
+        hold.seen -= 1  # then a second of play from the target
+        s = self.poll("PLAYING", 151)
+        self.assertEqual(s["position"], 151, "the device's own word: no jump back when the hold would have run out")
+        self.assertIsNone(self.pl._seek_hold)
+
+    def test_a_seek_hints_the_media_server_for_a_network_device_only(self):
+        from server import seektime
+
+        self.addCleanup(seektime._hints.clear)
+        self.pl.seek(100)
+        self.assertEqual(seektime.take_hint(1), 100.0, "Song 1: the media server corrects a lost byte request")
+        self.dev.udn = "browser:page"  # a page plays its own files: no byte requests to correct
+        self.addCleanup(setattr, self.dev, "udn", "uuid:scripted")
+        self.pl.seek(50)
+        self.assertIsNone(seektime.take_hint(1))
+
+    def test_a_refused_seek_leaves_no_hint_and_no_hold(self):
+        from server import seektime
+
+        self.addCleanup(seektime._hints.clear)
+        real_call = self.dev.call
+
+        def refuse(st, action, **a):
+            if action == "Seek":
+                raise UpnpError("device busy")
+            return real_call(st, action, **a)
+
+        self.dev.call = refuse
+        self.addCleanup(setattr, self.dev, "call", real_call)
+        with self.assertRaises(UpnpError):
+            self.pl.seek(100)
+        self.assertIsNone(seektime.take_hint(1), "the device's next byte request is its own")
+        self.assertIsNone(self.pl._seek_hold)
 
     def test_stop_on_the_device_stays_stopped(self):
         self.poll("PLAYING", 60)

@@ -82,8 +82,8 @@ through the device volume between albums, `Player.lev`),
 meter looks: `renderers.METER_THEMES` (warm, blue) and `power_w` in the meter settings, drawn by `nowplaying.js` `_drawMeter` /
 `_drawBlue` (blue: -60..+3 dB, `BLUE_MIN`), the palette button `NowPlaying.cycleTheme`; no brand name or logo on a face (public repo),
 `server/seektime.py` (the byte of a time in FLAC/MP3/WAV/AIFF, files only read; DLNA time seek answers; and the Evo's own seek byte,
-lost in long silences, corrected on the next range request after a seek wax-player sent: `hint`/`take_hint`, `Handler._corrected_start`;
-`DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`) until the device reports it,
+lost in long silences, corrected on the next open-ended GET range request after a seek wax-player sent: `hint`/`take_hint`/`drop_hint`, `Handler._corrected_start`;
+`DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`, `SeekHold`: in the track it was made in, moved on only while the device plays) until the device reports it,
 `server/scanner.py` `_disc_folder_titles` (disc subfolders CD1/, Disc 2/ are one album when their titles agree but for a disc
 marking or punctuation; an untitled disc joins; discs with titles of their own, like a box of albums, stay apart),
 `server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep;
@@ -91,7 +91,7 @@ marking or punctuation; an untitled disc joins; discs with titles of their own, 
 of one set (own subfolders or disc tags, other tracks) are not listed: owner decision),
 `server/trash.py` (the only code that changes music folders: fixing duplicate copies from the Review list, one or several,
 into `.wax-trash/`; no switch (owner decision): LAN only, a writable mount, two confirmations in the page, the typed title or
-`REMOVE <n>` checked again on the server, every item checked before anything moves; emptying the trash is separate),
+`REMOVE <n>` checked again on the server, every item checked before anything moves, one removal at a time (`_lock`); emptying the trash is separate),
 `server/calibrate.py` + `static/js/calibrate.js`: timing calibration of the meters (click track, taps on the server's clock,
 the player's poll pauses via `Player.calibrating`, the music comes back after).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across

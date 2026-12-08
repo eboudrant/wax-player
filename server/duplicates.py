@@ -107,9 +107,9 @@ def _ranges(numbers: list[int]) -> str:
 
 
 def _summary(values: list) -> str | None:
-    """The value every track has, or None when they differ."""
-    distinct = {v for v in values}
-    return str(distinct.pop()) if len(distinct) == 1 else None
+    """The value every track has ("" for a missing tag), or None when they differ."""
+    distinct = {"" if v is None else str(v) for v in values}
+    return distinct.pop() if len(distinct) == 1 else None
 
 
 def explain(albums: list[dict]) -> dict:
