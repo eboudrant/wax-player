@@ -290,6 +290,9 @@ test('fixing duplicates (pretended): one copy with its title, several with REMOV
   const [, g1, g2] = get('/api/library/duplicates').groups;
   const pair = g => ({ album_id: g.albums.find(a => !a.keep).id, keep_id: g.albums.find(a => a.keep).id });
   assert.equal(post('/api/library/remove', { ...pair(g1), confirm: 'wrong' }).status, 400);
+  const err = get('/api/library/duplicates').groups[0];
+  assert.equal(err.kind, 'split', 'the error explains itself');
+  assert.equal(post('/api/library/remove', { album_id: err.albums[1].id, keep_id: err.albums[0].id, confirm: err.albums[1].title }).status, 409, 'a split album is retagged, not removed');
   assert.equal(post('/api/library/remove', { album_id: pair(g1).keep_id, keep_id: pair(g1).keep_id, confirm: g1.title }).status, 409, 'never the copy kept');
   assert.equal(post('/api/library/remove', { ...pair(g1), confirm: g1.title }).status, 200);
   const plan = post('/api/library/remove/batch/plan', { items: [pair(g2)] }).body;

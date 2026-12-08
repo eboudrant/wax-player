@@ -77,7 +77,8 @@ history, size limit; `static/js/history.js` is the drawer's History tab), `serve
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).
 `server/loudness.py` (album loudness: ReplayGain tags or ffmpeg ebur128, u.album_loudness) + `server/levelling.py` (album gain
 through the device volume between albums, `Player.lev`),
-`server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep),
+`server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep;
+`explain` says what an error is: copies (same track titles), discs of one set, or a split album with tags that disagree, and only copies can be fixed),
 `server/trash.py` (the only code that changes music folders: fixing duplicate copies from the Review list, one or several,
 into `.wax-trash/`; no switch (owner decision): LAN only, a writable mount, two confirmations in the page, the typed title or
 `REMOVE <n>` checked again on the server, every item checked before anything moves; emptying the trash is separate),

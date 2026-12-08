@@ -90,6 +90,8 @@ def _group_of(album_id: int, keep_id: int) -> dict:
     for g in duplicates.find()["groups"]:
         ids = {a["id"] for a in g["albums"]}
         if album_id in ids and keep_id in ids:
+            if g["level"] == "error" and g.get("kind") != "copies":
+                raise RemoveError("these are not two copies but one album whose tags disagree: fix the tags, nothing is moved", 409)
             return g
     raise RemoveError("these two albums are not duplicates of each other", 409)
 
