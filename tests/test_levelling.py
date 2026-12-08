@@ -183,6 +183,31 @@ class LevellerTest(unittest.TestCase):
         again.observe(26, self.dev.db(), 1, 60.0)  # the first reading after a restart, mid-album
         self.assertEqual((again.base, again.gain, again.album_id), (-40.0, -4.0, 1))
 
+    def test_a_restart_during_another_album_starts_from_the_gain_set_last(self):
+        self.pl.play_tracks([2], 0)  # step 36: +6 dB kept in settings
+        again = levelling.Leveller(self.pl)
+        again.observe(36, self.dev.db(), 1, 60.0)  # after a restart the device plays album 1 (set elsewhere)
+        self.assertEqual(again.base, -40.0, "the listener's volume, not the boosted one")
+        self.assertEqual(self.dev.step, 26, "album 1 from the listener's volume: -40 - 4 dB, not +6 - 4")
+
+    def test_a_pause_before_the_end_of_an_album_waits(self):
+        self.pl.transport = "PAUSED_PLAYBACK"
+        self.lev.schedule(entry=7, album_id=2, at=time.time() + 0.05)
+        time.sleep(0.3)
+        self.assertEqual(self.dev.step, 30, "paused: the volume does not move")
+        self.assertIsNone(self.lev.timer_for, "after Play the next poll times it again")
+
+    def test_an_unavailable_folder_is_not_marked_unmeasurable(self):
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (3, 'A3\x1fa', 'Album 3', 'Artist', 'A3')")
+        c.execute(
+            "INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+            " VALUES (3, 'A3/01.flac', 'A3', 0, 0, 'Song 3', 'Artist', 'Album 3', 1, 200, 3)"
+        )
+        c.commit()
+        self.assertIsNone(loudness.measure_album(3), "the file is not there")
+        self.assertIsNone(loudness.stored("A3\x1fa"), "measured when the folder is back")
+
 
 if __name__ == "__main__":
     unittest.main()
