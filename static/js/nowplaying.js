@@ -229,6 +229,7 @@ const NowPlaying = (() => {
     for (const t of THEMES) meters.classList.toggle(`theme-${t}`, t === theme);
     for (const t of THEMES) $('np-full').classList.toggle(`look-${t}`, t === theme);  // the whole screen follows the look
     for (const t of THEMES) document.body.classList.toggle(`np-look-${t}`, t === theme);  // and what opens over it (drawer, volume)
+    if (typeof Waveform !== 'undefined') Waveform.draw();  // the waveform takes the look's colours
     const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
     const btn = $('npf-theme');
     btn.title = `Meters: ${THEME_NAMES[theme]}. Switch to ${THEME_NAMES[next]}`;
@@ -513,6 +514,7 @@ const NowPlaying = (() => {
     const seek = $('npf-seek');
     seek.setAttribute('aria-valuemax', String(Math.round(dur)));
     seek.setAttribute('aria-valuenow', String(Math.round(pos)));
+    if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur, 'full');  // the waveform, when the track has one
   }
 
   function _initSeek() {

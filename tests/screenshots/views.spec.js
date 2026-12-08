@@ -421,10 +421,13 @@ test.describe('Now Playing screen', () => {
     await expect(page).toHaveURL(/#now$/);
     await expect(page.locator('#np-full')).toBeVisible();
     await expect(page.locator('#npf-facts')).toHaveText('2019 · FLAC 16/44.1 · Ambient · levelled \u22123.5 dB');  // the album gain applied
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);  // the waveform is in: the layout is final
   }
 
   test('cover, meters and big buttons', async ({ page }) => {
     await openScreen(page);
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);  // the seek bar is the track's waveform
+    await expect.poll(() => lit(page.locator('#npf-wave'))).toBeGreaterThan(500);
     await expect(page.locator('#npf-title')).toHaveText(await page.locator('#np-title').textContent());
     await expect(page.locator('#now-playing')).toBeHidden();  // the bar steps aside
     if (isDesktop(page)) {

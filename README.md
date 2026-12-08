@@ -36,7 +36,7 @@ albums across every genre and two pretend devices (nothing plays out loud).
   Play resumes a track where it stopped.
 - **Player**: waveform seek bar with the time under the pointer, seeks that land on the exact frame (also in a long
   silence, where a device's own pick can be minutes off), volume with an optional limit per device.
-- **Now Playing screen**: big cover and big buttons, a stereo pair of analog level meters in dB, the album at a glance, volume
+- **Now Playing screen**: big cover and big buttons, the track's waveform as the seek bar (above the volume), a stereo pair of analog level meters in dB, the album at a glance, volume
   with the mouse wheel or a slider. Made for a tablet on a stand, a phone in the car or a screen across the room: it
   fits any screen in either orientation and keeps it awake. The needles move like an amp's: with the sound (the levels
   measured in the file, at the position the device plays, worked out to a few hundredths of a second) and with the

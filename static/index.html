@@ -432,16 +432,17 @@
         <button id="npf-about" class="npf-about hidden" onclick="NowPlaying.openDrawer('album')" title="About this album"></button>
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
-      <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-        <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
-        <div id="npf-thumb" class="npf-thumb"></div>
-      </div>
-      <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
       <div class="npf-transport">
         <button id="npf-prev" class="npf-btn" onclick="playerCommand('previous')" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
         <button id="npf-play" class="npf-btn npf-btn-main" onclick="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
         <button id="npf-next" class="npf-btn" onclick="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
       </div>
+      <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+        <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
+        <div id="npf-thumb" class="npf-thumb"></div>
+        <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
+      </div>
+      <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
       <div class="npf-actions">
         <span id="npf-heart" class="npf-heart"></span>
         <div id="npf-volume" class="npf-volume hidden" title="Volume (drag, or scroll anywhere on this screen)">
