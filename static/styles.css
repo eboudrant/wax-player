@@ -1024,7 +1024,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 
 /* Blue glow, every colour blue: text, icons, buttons and sliders on the screen, and what opens over it */
 .np-full.look-blue .npf-title, .np-full.look-blue .npf-volume-value, .np-full.look-blue .npf-about:hover { color: var(--npf-text); }
-.np-full.look-blue .npf-btn { color: var(--npf-accent); }
+.np-full.look-blue .npf-btn:not(.npf-btn-main) { color: var(--npf-accent); }  /* the main one keeps its dark icon on light blue */
 .np-full.look-blue .npf-icon, .np-full.look-blue .npf-heart, .np-full.look-blue .npf-volume .bi { color: var(--npf-soft); }
 .np-full.look-blue .npf-icon:hover, .np-full.look-blue .npf-icon[aria-pressed="true"], .np-full.look-blue .npf-heart .bi-heart-fill { color: var(--npf-accent); }
 .np-full.look-blue .npf-device.offline i { color: var(--npf-accent); }
@@ -1051,3 +1051,11 @@ body.np-full-open.np-look-blue .queue-drawer .btn-ghost-new { color: var(--npf-s
 body.np-full-open.np-look-blue .queue-drawer .btn-ghost-new:hover { color: var(--npf-text); border-color: var(--npf-soft); }
 .np-full.look-blue .heart-btn { color: var(--npf-soft); }
 .np-full.look-blue .heart-btn.liked, .np-full.look-blue .heart-btn:hover { color: var(--npf-accent); }
+
+/* the Now Playing seek bar as a waveform (waveform.js), when the track has one: the line and thumb give way to it */
+.npf-wave { display: none; }
+.npf-seek.wave { height: 56px; }
+.npf-seek.wave .npf-seek-line, .npf-seek.wave .npf-thumb { display: none; }
+.npf-seek.wave .npf-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.npf-seek.wave .seek-tip { bottom: calc(100% + 4px); }
+@container npfull (max-width: 600px) { .npf-seek.wave { height: 44px; } }
