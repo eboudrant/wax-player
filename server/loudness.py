@@ -144,12 +144,14 @@ def measure_album(album_id: int) -> dict | None:
         if have:
             return have
         files = [(libraries.resolve(t["path"]), t["duration"]) for t in tracks]
+        if not files or not all(f for f, _ in files):
+            return None  # a folder not available (a share not mounted): measured when it is back, not marked "none"
         gains = {tag_album_gain(f) for f, _ in files if f}
-        if len(gains) == 1 and None not in gains and all(f for f, _ in files):
+        if len(gains) == 1 and None not in gains:
             lufs, source = round(RG_REFERENCE - gains.pop(), 2), "tags"
         else:
             _state["current"] = key
-            lufs = album_lufs([(measure_track(f), d) for f, d in files if f])
+            lufs = album_lufs([(measure_track(f), d) for f, d in files])
             source = "r128" if lufs is not None else "none"
         _store(key, lufs, source, len(tracks))
     return {"lufs": lufs, "source": source, "tracks": len(tracks)}

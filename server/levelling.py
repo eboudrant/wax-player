@@ -82,14 +82,15 @@ class Leveller:
         if db is None:
             return
         with self.lock:
-            if self.base is None:  # first reading (after a restart: the gain kept for this album, if any)
+            if self.base is None:  # first reading: after a restart, the device's volume still holds the gain set last
                 saved = _saved(self._udn())
-                key = _album_key(album_id)
-                if album_id is not None and key and saved.get("album_key") == key and self.on():
-                    self.album_id, self.gain = album_id, float(saved.get("gain", 0.0))
+                if saved and self.on():
+                    self.gain = float(saved.get("gain", 0.0))
+                    key = _album_key(album_id)
+                    if album_id is not None and key and saved.get("album_key") == key:
+                        self.album_id = album_id  # the same album plays on: nothing to change
                 self.base = db - self.gain
-                return
-            if time.time() - self.set_at < SETTLE:
+            elif time.time() - self.set_at < SETTLE:
                 self.gain = db - self.base  # what our change really gave (the dB per step is often estimated)
             else:
                 self.base = db - self.gain  # the knob, the app: the listener's new volume
@@ -146,9 +147,18 @@ class Leveller:
             if self._timer:
                 self._timer.cancel()
             self.timer_for = entry
-            self._timer = threading.Timer(max(0.0, at - time.time()), self.album_starts, args=(album_id,))
+            self._timer = threading.Timer(max(0.0, at - time.time()), self._at_boundary, args=(entry, album_id))
             self._timer.daemon = True
             self._timer.start()
+
+    def _at_boundary(self, entry: int, album_id: int) -> None:
+        """The timer: the previous album ends now, as heard. Paused meanwhile: not yet (a poll after Play times it again)."""
+        if self.pl.transport == "PAUSED_PLAYBACK":
+            with self.lock:
+                if self.timer_for == entry:
+                    self._timer, self.timer_for = None, None
+            return
+        self.album_starts(album_id)
 
     def cancel(self) -> None:
         with self.lock:
