@@ -985,7 +985,10 @@ body.np-full-open #now-playing { visibility: hidden; }
 
 /* Blue glow (nowplaying.js THEMES): the whole Now Playing screen in black glass, the cover's colours as a faint tint,
    the meters' backlight spilling onto the black, light blue controls */
-.np-full.look-blue { --npf-accent: #9cc8ff; --npf-accent-ink: #061634; --npf-soft: #b8c2d0; --npf-dim: #7d8796; background: #050506; }
+.np-full.look-blue, body.np-full-open.np-look-blue {
+  --npf-accent: #9cc8ff; --npf-accent-ink: #061634; --npf-text: #dce9ff; --npf-soft: #a9c3e8; --npf-dim: #6f87a9;
+}
+.np-full.look-blue { background: #050506; color: var(--npf-text); }
 .np-full.look-blue .npf-bg { opacity: 0.24; filter: blur(80px) saturate(1.35); }
 .np-full.look-blue .npf-bg::after { background: linear-gradient(180deg, rgba(5, 5, 6, 0.35), rgba(5, 5, 6, 0.94) 75%); }
 .np-full.look-blue.stage-meters .npf-stage { position: relative; }
@@ -1018,3 +1021,33 @@ body.np-full-open #now-playing { visibility: hidden; }
 .np-full.look-blue .seek-tip { background: #0c0e12; border-color: rgba(156, 200, 255, 0.35); }
 .np-full.look-blue .npf-seek.seeking .npf-thumb { animation-name: seek-wait-blue; }
 @keyframes seek-wait-blue { 50% { box-shadow: 0 0 0 7px rgba(156, 200, 255, 0.3), 0 1px 4px rgba(0, 0, 0, 0.5); } }
+
+/* Blue glow, every colour blue: text, icons, buttons and sliders on the screen, and what opens over it */
+.np-full.look-blue .npf-title, .np-full.look-blue .npf-volume-value, .np-full.look-blue .npf-about:hover { color: var(--npf-text); }
+.np-full.look-blue .npf-btn { color: var(--npf-accent); }
+.np-full.look-blue .npf-icon, .np-full.look-blue .npf-heart, .np-full.look-blue .npf-volume .bi { color: var(--npf-soft); }
+.np-full.look-blue .npf-icon:hover, .np-full.look-blue .npf-icon[aria-pressed="true"], .np-full.look-blue .npf-heart .bi-heart-fill { color: var(--npf-accent); }
+.np-full.look-blue .npf-device.offline i { color: var(--npf-accent); }
+.np-full.look-blue .npf-thumb { box-shadow: 0 0 0 3px rgba(156, 200, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.5); }
+.np-full.look-blue .seek-tip { color: var(--npf-text); }
+body.np-full-open.np-look-blue .volume-osd { background: rgba(8, 10, 14, 0.9); }
+body.np-full-open.np-look-blue .volume-osd .text-primary { color: var(--npf-accent); }
+body.np-full-open.np-look-blue .volume-osd .text-on-surface { color: var(--npf-text); }
+body.np-full-open.np-look-blue .volume-osd-bar { background: rgba(111, 135, 169, 0.35); }
+body.np-full-open.np-look-blue #volume-osd-fill { background: var(--npf-accent); }
+body.np-full-open.np-look-blue .queue-drawer { background: #08090c; border-left-color: rgba(111, 135, 169, 0.25); color: var(--npf-text); }
+body.np-full-open.np-look-blue .queue-drawer .text-primary, body.np-full-open.np-look-blue .queue-drawer .text-primary-dim { color: var(--npf-accent); }
+body.np-full-open.np-look-blue .queue-drawer .bg-primary { background-color: var(--npf-accent); color: var(--npf-accent-ink); }
+body.np-full-open.np-look-blue .queue-drawer .text-on-surface { color: var(--npf-text); }
+body.np-full-open.np-look-blue .queue-drawer .text-outline, body.np-full-open.np-look-blue .queue-drawer .text-on-surface-variant { color: var(--npf-dim); }
+body.np-full-open.np-look-blue .queue-drawer .bg-surface-low, body.np-full-open.np-look-blue .queue-drawer .bg-surface-high { background-color: rgba(20, 24, 32, 0.9); }
+body.np-full-open.np-look-blue .drawer-tab { color: var(--npf-dim); }
+body.np-full-open.np-look-blue .drawer-tab:hover, body.np-full-open.np-look-blue .drawer-tab.active { color: var(--npf-text); }
+body.np-full-open.np-look-blue .history-meta, body.np-full-open.np-look-blue .history-outcome { color: var(--npf-dim); }
+body.np-full-open.np-look-blue .history-outcome.playing, body.np-full-open.np-look-blue .history-resume, body.np-full-open.np-look-blue .history-incognito { color: var(--npf-accent); }
+body.np-full-open.np-look-blue .history-resume { border-color: rgba(156, 200, 255, 0.35); }
+body.np-full-open.np-look-blue .history-resume:hover, body.np-full-open.np-look-blue .history-incognito { background: rgba(156, 200, 255, 0.1); }
+body.np-full-open.np-look-blue .queue-drawer .btn-ghost-new { color: var(--npf-soft); border-color: rgba(111, 135, 169, 0.35); }
+body.np-full-open.np-look-blue .queue-drawer .btn-ghost-new:hover { color: var(--npf-text); border-color: var(--npf-soft); }
+.np-full.look-blue .heart-btn { color: var(--npf-soft); }
+.np-full.look-blue .heart-btn.liked, .np-full.look-blue .heart-btn:hover { color: var(--npf-accent); }

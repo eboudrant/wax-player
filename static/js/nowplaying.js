@@ -228,6 +228,7 @@ const NowPlaying = (() => {
     const meters = $('npf-meters');
     for (const t of THEMES) meters.classList.toggle(`theme-${t}`, t === theme);
     for (const t of THEMES) $('np-full').classList.toggle(`look-${t}`, t === theme);  // the whole screen follows the look
+    for (const t of THEMES) document.body.classList.toggle(`np-look-${t}`, t === theme);  // and what opens over it (drawer, volume)
     const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
     const btn = $('npf-theme');
     btn.title = `Meters: ${THEME_NAMES[theme]}. Switch to ${THEME_NAMES[next]}`;
