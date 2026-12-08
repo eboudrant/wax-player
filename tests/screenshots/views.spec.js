@@ -415,8 +415,8 @@ test.describe('Now Playing screen', () => {
     return n;
   });
 
-  async function openScreen(page) {
-    await openLibrary(page);
+  async function openScreen(page, opts = {}) {
+    await openLibrary(page, opts);
     await page.locator('#np-expand').click();
     await expect(page).toHaveURL(/#now$/);
     await expect(page.locator('#np-full')).toBeVisible();
@@ -444,6 +444,31 @@ test.describe('Now Playing screen', () => {
     await expect(page.locator('#npf-stage .npf-meter')).toHaveCount(2);
     await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
     await expect(page).toHaveScreenshot('now-playing-meters.png');
+  });
+
+  test('blue glow meters: a watts scale over the dB, in black glass', async ({ page }) => {
+    const meters = { delay_ms: 0, follow_volume: true, full_volume: 50, full_db: -6, full_measured: true, theme: 'blue', power_w: 150 };
+    await openScreen(page, { player: { meters } });
+    await page.locator('#npf-stage-btn').click();
+    await expect(page.locator('#npf-meters')).toHaveClass(/theme-blue/);
+    await expect.poll(() => page.locator('#npf-stage .npf-meter').first().getAttribute('data-theme')).toBe('blue');
+    await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#npf-meters')).toHaveScreenshot('meters-blue.png', { maxDiffPixels: 6000 });  // the needles move with the music
+  });
+
+  test('the palette button switches the look and saves it for the device', async ({ page }) => {
+    let saved = null;
+    await openScreen(page);
+    await page.route('**/api/renderers/meters', route => {  // after the API mock: the last route wins
+      saved = route.request().postDataJSON();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.RENDERERS) });
+    });
+    await page.locator('#npf-stage-btn').click();
+    await expect(page.locator('#npf-meters')).toHaveClass(/theme-warm/);
+    await page.locator('#npf-theme').click();
+    await expect(page.locator('#npf-meters')).toHaveClass(/theme-blue/);
+    await expect.poll(() => saved).toEqual({ udn: 'uuid:fake-1', theme: 'blue' });
   });
 
   test('album info on the Album tab', async ({ page }) => {
