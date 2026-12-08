@@ -88,16 +88,27 @@ from server import (
     player,
     renderers,
     scanner,
+    seektime,
     setup,
     trash,
     userdata,
     waveform,
 )
+from server.upnp import didl
 from server.upnp.device import UpnpError
 
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
-# DLNA: streaming transfer, byte seek supported (OP=01), as served in the Phase 0 spike
-DLNA_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+_NPT = re.compile(r"npt\s*=\s*([\d:.]+)\s*-\s*([\d:.]*)", re.IGNORECASE)
+
+
+def _npt_seconds(text: str) -> float:
+    """DLNA normal play time: '926.5' or '0:15:26.500' -> seconds."""
+    seconds = 0.0
+    for part in text.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
 CHUNK = 256 * 1024
 MAX_BODY_BYTES = 64 * 1024
 MAX_ART_BYTES = 5 * 1024 * 1024
@@ -584,14 +595,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
         f = libraries.resolve(track["path"]) if track else None
         if not f:
             return self._404()
-        return self._send_audio(f)
+        return self._send_audio(f, float(track.get("duration") or 0), track_id=int(track["id"]))
 
-    def _send_audio(self, f: Path):
-        """An audio file for a renderer or a page: Range, DLNA headers, HEAD."""
+    def _corrected_start(self, f: Path, track_id: int, start: int, duration: float) -> int:
+        """A renderer's byte request just after a seek wax-player sent: from the frame of the time asked for when the
+        renderer's own pick lands elsewhere (server/seektime.py). Else the request as it is."""
+        target = seektime.take_hint(track_id) if track_id and start > 0 else None
+        if target is None:
+            return start
+        try:
+            landing = seektime.time_of_byte(f, start)
+            if landing is None or abs(landing - target) <= seektime.TOLERANCE_SECONDS:
+                return start
+            exact, at = seektime.byte_at(f, target, duration)
+        except (seektime.SeekError, OSError, ValueError):
+            return start
+        if config.DEBUG_MEDIA:
+            print(f"  media seek corrected: bytes {start} ({landing:.1f}s) -> {exact} ({at:.1f}s) for {target:.1f}s", flush=True)
+        return exact
+
+    def _send_audio(self, f: Path, duration: float = 0.0, track_id: int = 0):
+        """An audio file for a renderer or a page: Range, DLNA headers (a time seek too), HEAD."""
         size = f.stat().st_size
         start, end = 0, size - 1
         partial = False
-        rng = self.headers.get("Range", "")
+        time_seek = ""
+        if config.DEBUG_MEDIA:
+            print(
+                f"  media {self.command} {self.path} Range={self.headers.get('Range', '-')}"
+                f" TimeSeekRange={self.headers.get('TimeSeekRange.dlna.org', '-')}"
+                f" features={self.headers.get('getcontentFeatures.dlna.org', '-')} agent={self.headers.get('User-Agent', '-')[:60]}",
+                flush=True,
+            )
+        tm = _NPT.search(self.headers.get("TimeSeekRange.dlna.org", "")) if config.DLNA_TIME_SEEK else None
+        if tm:  # a seek by time: the file's own bytes from the frame that holds that time (server/seektime.py)
+            try:
+                start, at = seektime.byte_at(f, _npt_seconds(tm.group(1)), duration)
+            except (seektime.SeekError, ValueError, OSError) as e:
+                print(f"  time seek failed on {f.name}: {e}")
+                self.send_response(416)
+                self.end_headers()
+                return
+            if start >= size:
+                self.send_response(416)
+                self.end_headers()
+                return
+            total = f"{duration:.3f}" if duration else "*"
+            time_seek = f"npt={at:.3f}-{total}/{total} bytes={start}-{end}/{size}"
+            if config.DEBUG_MEDIA:
+                print(f"  media time seek -> {time_seek}", flush=True)
+        rng = "" if tm else self.headers.get("Range", "")
         rm = re.fullmatch(r"bytes=(\d*)-(\d*)", rng.strip())
         if rm and (rm.group(1) or rm.group(2)):
             if rm.group(1):
@@ -605,6 +658,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             partial = True
+            start = self._corrected_start(f, track_id, start, duration)
         length = end - start + 1
         self.send_response(206 if partial else 200)
         self.send_header("Content-Type", AUDIO_MIME.get(f.suffix.lower(), "application/octet-stream"))
@@ -612,7 +666,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         if partial:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("contentFeatures.dlna.org", DLNA_FEATURES)
+        if time_seek:
+            self.send_header("TimeSeekRange.dlna.org", time_seek)
+        self.send_header("contentFeatures.dlna.org", didl.dlna_features())
         self.send_header("transferMode.dlna.org", "Streaming")
         self.end_headers()
         if self.command == "HEAD":

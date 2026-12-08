@@ -952,3 +952,16 @@ body.np-full-open #now-playing { visibility: hidden; }
 /* the removal confirmation opens over the Review list: above it, and dimming it */
 #remove-modal { z-index: 1053; }
 #remove-modal.active { background: rgba(10, 10, 10, 0.6); }
+
+/* the time under the pointer, above a seek bar (player.js attachSeekTip) */
+.seek-tip {
+  position: absolute; bottom: calc(100% + 10px); left: 0; transform: translateX(-50%);
+  padding: 2px 7px; border-radius: 6px; background: #2a2a2a; border: 1px solid rgba(154, 143, 131, 0.35);
+  color: #e5e2e1; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.5; white-space: nowrap;
+  pointer-events: none; opacity: 0; transition: opacity 0.12s; z-index: 5;
+}
+.seek-tip.on { opacity: 1; }
+.np-seek.wave .seek-tip { bottom: calc(100% + 4px); }
+/* a seek sent, the device not there yet: the thumb breathes on the target */
+@keyframes seek-wait { 50% { box-shadow: 0 0 0 7px rgba(253, 220, 177, 0.28), 0 1px 4px rgba(0, 0, 0, 0.5); } }
+.np-seek.seeking .np-thumb, .npf-seek.seeking .npf-thumb { animation: seek-wait 0.9s ease-in-out infinite; }

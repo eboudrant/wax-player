@@ -244,10 +244,25 @@ test.describe('Player', () => {
     await page.mouse.move(box.x + box.width * 0.5, y, { steps: 5 });
     await page.mouse.move(box.x + box.width * 0.75, y, { steps: 5 });
     await expect(page.locator('#np-time')).toHaveText('2:46 / 3:41');  // preview while dragging, nothing sent yet
+    await expect(page.locator('#np-seek .seek-tip')).toHaveText('2:46');  // the time under the pointer
     expect(seeks).toHaveLength(0);
     await page.mouse.up();
     await expect.poll(() => seeks.length).toBe(1);
     expect(seeks[0].position).toBe(166);  // 75% of 3:41
+    await expect(page.locator('#np-seek')).toHaveClass(/seeking/);  // on the target until the device reports it
+  });
+
+  test('hover the seek bar: the time under the pointer', async ({ page }) => {
+    await openLibrary(page);
+    await page.waitForLoadState('networkidle');
+    const box = await page.locator('#np-seek').boundingBox();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
+    await expect(page.locator('#np-seek .seek-tip')).toHaveClass(/on/);
+    await expect(page.locator('#np-seek .seek-tip')).toHaveText('1:51');  // half of 3:41 (110.5 s)
+    await page.waitForTimeout(200);  // its fade in
+    await expect(page).toHaveScreenshot('seek-hover.png', { clip: { x: box.x, y: Math.max(0, box.y - 40), width: box.width, height: box.height + 48 } });
+    await page.mouse.move(box.x + box.width * 0.5, box.y - 120);
+    await expect(page.locator('#np-seek .seek-tip')).not.toHaveClass(/on/);
   });
 
   test('waveform seek bar', async ({ page }) => {

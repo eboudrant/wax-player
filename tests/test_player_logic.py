@@ -111,6 +111,27 @@ class PlayerLogicTest(unittest.TestCase):
         self.dev.call = real_call
         self.assertEqual(self.pl.state()["index"], 1)  # still Song 2: the stale answer was ignored
 
+    def test_a_seek_shows_its_target_until_the_device_gets_there(self):
+        self.poll("PLAYING", 20)
+        real_call = self.dev.call
+        self.dev.call = lambda st, action, **a: {} if action == "Seek" else real_call(st, action, **a)  # slow to move
+        s = self.pl.seek(150)
+        self.assertAlmostEqual(s["position"], 150, delta=1, msg="the target, not the old place")
+        self.assertIsNone(s["clock"], "the precise clock waits for real readings")
+        s = self.poll("PLAYING", 21)
+        self.assertAlmostEqual(s["position"], 150, delta=1, msg="the device still reports its old place")
+        s = self.poll("PLAYING", 151)
+        self.assertEqual(s["position"], 151, "the device is there: its own word again")
+        self.assertIsNone(self.pl._seek_hold)
+        self.dev.call = real_call
+
+    def test_a_seek_the_device_never_makes_gives_way(self):
+        self.poll("PLAYING", 20)
+        self.pl.seek(150)
+        self.pl._seek_hold = (150.0, self.pl._seek_hold[1] - player.Player.SEEK_HOLD - 1)  # the hold has run out
+        s = self.poll("PLAYING", 25)
+        self.assertEqual(s["position"], 25)
+
     def test_stop_on_the_device_stays_stopped(self):
         self.poll("PLAYING", 60)
         s = self.poll("STOPPED", 60)

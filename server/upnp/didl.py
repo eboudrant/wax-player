@@ -6,8 +6,13 @@ from xml.sax.saxutils import escape
 
 from server.upnp.device import hms
 
-# Streaming transfer, byte seek supported (OP=01): what the Evo accepted in the Phase 0 spike
-DLNA_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+
+def dlna_features() -> str:
+    """Streaming transfer; seek by time and by bytes (OP=11), or by bytes only (OP=01, what the Phase 0 spike used)."""
+    from server import config
+
+    op = "11" if config.DLNA_TIME_SEEK else "01"
+    return f"DLNA.ORG_OP={op};DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
 
 def didl(url: str, mime: str, title: str, artist: str, album: str, art_url: str = "", duration: float = 0, item_id: str = "1") -> str:
@@ -25,6 +30,6 @@ def didl(url: str, mime: str, title: str, artist: str, album: str, art_url: str 
         f"<upnp:album>{escape(album)}</upnp:album>"
         f"{art}"
         "<upnp:class>object.item.audioItem.musicTrack</upnp:class>"
-        f'<res protocolInfo="http-get:*:{mime}:{DLNA_FEATURES}"{dur}>{escape(url)}</res>'
+        f'<res protocolInfo="http-get:*:{mime}:{dlna_features()}"{dur}>{escape(url)}</res>'
         "</item></DIDL-Lite>"
     )

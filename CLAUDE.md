@@ -77,6 +77,9 @@ history, size limit; `static/js/history.js` is the drawer's History tab), `serve
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).
 `server/loudness.py` (album loudness: ReplayGain tags or ffmpeg ebur128, u.album_loudness) + `server/levelling.py` (album gain
 through the device volume between albums, `Player.lev`),
+`server/seektime.py` (the byte of a time in FLAC/MP3/WAV/AIFF, files only read; DLNA time seek answers; and the Evo's own seek byte,
+lost in long silences, corrected on the next range request after a seek wax-player sent: `hint`/`take_hint`, `Handler._corrected_start`;
+`DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`) until the device reports it,
 `server/scanner.py` `_disc_folder_titles` (disc subfolders CD1/, Disc 2/ are one album when their titles agree but for a disc
 marking or punctuation; an untitled disc joins; discs with titles of their own, like a box of albums, stay apart),
 `server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep;
