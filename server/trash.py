@@ -168,7 +168,8 @@ def _only_album_files(folder: Path, album_files: set[Path]) -> bool:
             p = Path(dirpath) / n
             if p in album_files:
                 continue
-            if n.startswith(".") or Path(dirpath).name in config.SKIP_DIRS or p.suffix.lower() in SIDECARS:
+            in_system_dir = any(part in config.SKIP_DIRS for part in p.relative_to(folder).parts[:-1])  # @eaDir/01.flac/SYNOPHOTO_...
+            if n.startswith(".") or in_system_dir or p.suffix.lower() in SIDECARS:
                 continue
             return False
     return True
