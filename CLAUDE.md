@@ -73,7 +73,8 @@ history, size limit; `static/js/history.js` is the drawer's History tab), `serve
 `static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are never converted),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
 `static/js/nowplaying.js` (the Now Playing screen `#now`: VU meters from `server/meters.py` levels at the precise position of
-`player.PositionClock` (state.clock, page clock offset `serverOffset`), following `volume_db` per `renderers.meter_settings`; layout by container units),
+`player.PositionClock` (state.clock, page clock offset `serverOffset`), following `volume_db` per `renderers.meter_settings`; laid out by
+`static/js/np-layout.js`: one spacing everywhere, one column or two, the cover and meter sizes from the measured text, `tests/np-layout.test.js`),
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).
 `server/loudness.py` (album loudness: ReplayGain tags or ffmpeg ebur128, u.album_loudness) + `server/levelling.py` (album gain
 through the device volume between albums, `Player.lev`),

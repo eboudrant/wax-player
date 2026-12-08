@@ -609,6 +609,7 @@ const NowPlaying = (() => {
     if (vol && Date.now() - _volumeTouched > 2000 && document.activeElement !== $('npf-volume-range')) showVolume(s.volume);
     $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
     $('npf-meters-note').classList.toggle('hidden', !now);
+    _fitIfChanged();
     _kick();
   }
 
@@ -646,6 +647,7 @@ const NowPlaying = (() => {
     const about = $('npf-about');
     about.textContent = lead;
     about.classList.toggle('hidden', !lead);
+    _fitIfChanged();
   }
 
   function volumeStep(delta) {
@@ -661,6 +663,70 @@ const NowPlaying = (() => {
     range.value = v;
     range.style.setProperty('--fill', `${Math.min(100, (v / max) * 100)}%`);
     $('npf-volume-value').textContent = v;
+  }
+
+  // ── layout: np-layout.js decides from the sizes of the text and the controls ──
+
+  let fitFrame = 0;
+  let fitKey = '';
+
+  /** Lay the screen out again at the next frame (a resize, the drawer, another title, the fonts). */
+  function _fitSoon() {
+    if (open && !fitFrame) fitFrame = requestAnimationFrame(() => { fitFrame = 0; _fit(); });
+  }
+
+  function _fit() {
+    const full = $('np-full');
+    const body = full.querySelector('.npf-body');
+    const info = full.querySelector('.npf-info');
+    const note = $('npf-meters-note');
+    const W = body.clientWidth;
+    const top = full.querySelector('.npf-top').offsetHeight;
+    const H = top + body.clientHeight;
+    if (!W || !H) return;
+    if (document.fonts?.status === 'loading') document.fonts.ready.then(_fitSoon);  // the title's font: again once it is in
+    const measure = (wide, across) => {
+      full.classList.toggle('npf-wide', wide);
+      full.classList.toggle('npf-across', across);
+      const meters = getComputedStyle($('npf-meters'));
+      return {
+        top,
+        scrub: $('npf-scrub').offsetHeight,
+        wave: $('npf-seek').offsetHeight,
+        transport: full.querySelector('.npf-transport').offsetHeight,
+        actions: $('npf-actions').offsetHeight,
+        mg: parseFloat(meters.columnGap) || 0,
+        note: note.classList.contains('hidden') ? 0 : note.offsetHeight + (parseFloat(meters.rowGap) || 0),
+        infoAt: width => {
+          info.style.width = `${Math.max(0, width)}px`;
+          const h = info.offsetHeight;
+          info.style.width = '';
+          return h;
+        },
+      };
+    };
+    const r = NpLayout.solve({ W, H, stage, measure });
+    full.classList.toggle('npf-wide', !!r.wide);
+    full.classList.toggle('npf-across', !!r.across);
+    full.classList.toggle('npf-aligned', !!r.aligned);
+    full.classList.toggle('npf-split', !!r.split);
+    full.classList.toggle('npf-small-meters', r.meters > 0);
+    const set = (name, v) => body.style.setProperty(name, v === undefined ? '' : `${v}px`);
+    set('--npf-gap', r.gap);
+    set('--npf-art', r.art);
+    set('--npf-panel', r.panel);
+    set('--npf-meters', r.meters ? Math.floor(r.meters * NpLayout.METER * 2 + (parseFloat(getComputedStyle($('npf-meters')).columnGap) || 0)) : undefined);
+    set('--npf-big', r.big);
+    set('--npf-panel-h', r.panelH);
+    set('--npf-pad', r.pad);
+    _kick();
+  }
+
+  /** The text that sets the right column's height changed: lay out again. */
+  function _fitIfChanged() {
+    const key = ['npf-title', 'npf-artist', 'npf-album', 'npf-facts', 'npf-about'].map(id => `${$(id).textContent}|${$(id).classList.contains('hidden')}`).join('\n')
+      + $('npf-meters-note').classList.contains('hidden');
+    if (key !== fitKey) { fitKey = key; _fitSoon(); }
   }
 
   // ── open and close ──────────────────────────────────────
@@ -679,6 +745,7 @@ const NowPlaying = (() => {
     btn.title = stage === 'meters' ? 'Show the cover' : 'Big meters';
     btn.innerHTML = `<i class="bi ${stage === 'meters' ? 'bi-image' : 'bi-speedometer2'}"></i>`;
     btn.setAttribute('aria-pressed', String(stage === 'meters'));
+    _fitSoon();
   }
 
   function toggleStage() {
@@ -705,6 +772,7 @@ const NowPlaying = (() => {
     _placeMeters();
     $('npf-fullscreen').classList.toggle('hidden', !document.fullscreenEnabled);
     update(playerState);
+    _fit();  // now, not at the next frame: the first frame already laid out
     _keepAwake();
     _kick();
     setTimeout(() => $('npf-play').focus({ preventScroll: true }), 0);
@@ -768,7 +836,16 @@ const NowPlaying = (() => {
       if (!open || AppModal.top() || e.target.closest?.('input, select, textarea, [role="slider"], #queue-drawer')) return;
       if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); togglePlay(); }
     });
-    if (window.ResizeObserver) new ResizeObserver(() => _kick()).observe($('np-full'));
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => { _fitSoon(); _kick(); }).observe($('np-full'));
+      // the title block's height: the fonts coming in, another title, the album's story, a line more or less
+      let infoH = 0;
+      new ResizeObserver(([e]) => {
+        const h = Math.round(e.contentRect.height);
+        if (h !== infoH) { infoH = h; _fitSoon(); }
+      }).observe(document.querySelector('#np-full .npf-info'));
+    }
+    document.fonts?.addEventListener?.('loadingdone', _fitSoon);
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
   }
 

@@ -820,24 +820,24 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-device.offline i { color: #f59e0b; }
 .npf-body {
   position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  /* one spacing for the whole screen: the edges, the cover, the waveform, the text, the meters, the buttons, the volume, the two columns */
-  --npf-gap: clamp(14px, min(8cqw, 3.4cqh), 48px);
-  gap: var(--npf-gap); padding: var(--npf-gap); padding-top: min(var(--npf-gap), 24px); overflow: hidden;
+  /* one spacing for the whole screen, the edges included; np-layout.js sets it, and the sizes below (--npf-*) */
+  gap: var(--npf-gap, 24px); padding: var(--npf-gap, 24px); overflow: hidden;
 }
-.npf-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--npf-gap); min-height: 0; min-width: 0; flex: 0 1 auto; }
+.npf-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--npf-gap, 24px); min-height: 0; min-width: 0; flex: 0 0 auto; }
 .npf-scrub { display: flex; flex-direction: column; gap: 2px; width: 100%; }  /* the waveform and the times: as wide as the cover, under it */
 .npf-art {
-  width: max(120px, min(100cqw - 2 * var(--npf-gap), 100cqh - 370px - 5 * var(--npf-gap))); aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1c1b1b;
+  width: var(--npf-art, min(84cqw, 40cqh)); flex-shrink: 0; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1c1b1b;
   display: flex; align-items: center; justify-content: center; font-size: 6rem; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 .np-full.stage-meters .npf-art { display: none; }
 .npf-meters { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(8px, 1.4cqw, 16px); width: 100%; }
 .npf-meter { display: block; width: 100%; aspect-ratio: 1.55; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
 .npf-meters-note { grid-column: 1 / -1; text-align: center; font-size: 12px; color: #9a8f83; }
-.npf-stage .npf-meters { width: min(92cqw, (100cqh - 520px) * 1.55 * 2); }  /* big meters: side by side, L and R, as on an amp */
-.npf-meters-slot { width: 100%; align-self: center; display: none; }  /* small meters: only where there is room (below) */
-.npf-meters-slot:empty { display: none; }
-.npf-panel { display: flex; flex-direction: column; gap: var(--npf-gap); width: 100%; max-width: 640px; min-width: 0; }
+.npf-stage .npf-meters { width: var(--npf-big, min(92cqw, 100cqh)); }  /* big meters: side by side, L and R, as on an amp */
+.npf-meters-slot { display: none; justify-content: center; }  /* small meters: where np-layout.js finds the room */
+.np-full.npf-small-meters:not(.stage-meters) .npf-meters-slot { display: flex; }
+.npf-meters-slot .npf-meters { width: var(--npf-meters, 100%); }
+.npf-panel { display: flex; flex-direction: column; gap: var(--npf-gap, 24px); width: var(--npf-panel, 100%); max-width: 100%; min-width: 0; flex-shrink: 0; }
 .npf-title {
   font-family: "Noto Serif", Georgia, serif; font-weight: 700; color: #e5e2e1; line-height: 1.1;
   font-size: clamp(1.5rem, 3.4cqw, 3.2rem); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -867,7 +867,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 }
 .npf-seek.dragging .npf-thumb, .npf-seek:hover .npf-thumb { transform: scale(1.25); }
 .npf-seek:focus-visible { outline: 2px solid #fddcb1; outline-offset: 4px; border-radius: 4px; }
-.npf-times { display: flex; justify-content: space-between; font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; font-variant-numeric: tabular-nums; }
+.npf-times { display: flex; justify-content: space-between; height: 18px; line-height: 18px; font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: #9a8f83; font-variant-numeric: tabular-nums; }
 .npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 4cqw, 48px); }
 .npf-btn {
   width: clamp(48px, 5.5cqw, 64px); aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px;
@@ -893,42 +893,24 @@ body.np-full-open #now-playing { visibility: hidden; }
   .npf-heart { min-width: 40px; }
   .npf-volume-level { min-width: 2.6rem; }
 }
-/* Room budget. Tall (one column): the panel needs about 370 px and five gaps, the cover or the big meters get the rest; the small
-   meters only on a tall screen (a tablet upright), the album's story only on a wide one: the Album tab has them otherwise. */
+/* Two columns (np-layout.js): the cover (or the big meters) on the left, the rest on the right. Beside the cover the right
+   column is as tall as the cover and its waveform: the title level with the top of the cover, the volume row's middle
+   level with the waveform's (--npf-pad under it), the small meters in what the text and the controls leave. */
+.np-full.npf-wide .npf-body { flex-direction: row; }
+.np-full.npf-wide .npf-panel { flex: 1 1 0; width: auto; }
+.np-full.npf-wide.npf-aligned:not(.stage-meters) .npf-panel { height: var(--npf-panel-h); padding-bottom: var(--npf-pad); justify-content: space-between; }
+.np-full.npf-wide:not(.stage-meters) .npf-actions { height: 48px; }
+.np-full.npf-wide.npf-split:not(.stage-meters) .npf-transport { margin-top: auto; }  /* no room for meters: the buttons stay with the volume */
+.np-full.npf-wide:not(.stage-meters) .npf-title { margin-top: -0.08em; }  /* the letters' top, not the line's, level with the cover */
+/* the big meters across the top, the rest under them */
+.np-full.npf-across .npf-body { flex-direction: column; }
+/* the album's story: on two columns, on a tall enough screen (the Album tab has it otherwise) */
 .npf-about { display: none; }
-@container npfull (min-height: 1000px) {
-  .npf-art { width: min(100cqw - 2 * var(--npf-gap), 100cqh - 370px - 6 * var(--npf-gap) - 16cqh); }
-  .npf-meters-slot:not(:empty) { display: block; max-width: calc(16cqh * 1.55 * 2); }
-}
-/* wide: two columns, the cover or the big meters as tall as the screen allows */
-@container npfull (min-aspect-ratio: 5/4) {
-  .npf-body { flex-direction: row; --npf-gap: clamp(16px, min(5cqw, 7.2cqh), 80px); }  /* the same gap between the columns as under the cover */
-  .npf-art { width: min(40cqw, 100cqh - 150px - 3 * var(--npf-gap)); }
-  .npf-stage .npf-meters { width: min(48cqw, (100cqh - 200px) * 1.55 * 2); }
-  .npf-panel { flex: 1 1 0; }
-  .npf-about:not(.hidden) { display: -webkit-box; }
-  .npf-meters-slot:not(:empty) { display: block; max-width: calc((100cqh - 350px - 5 * var(--npf-gap)) * 1.55 * 2); }  /* the panel's width, as the height allows */
-}
-@container npfull (min-aspect-ratio: 5/4) and (max-height: 900px) { .npf-about:not(.hidden) { display: none; } }  /* the meters need the room */
-@container npfull (min-aspect-ratio: 5/4) and (min-height: 901px) { .npf-meters-slot:not(:empty) { max-width: calc((100cqh - 420px - 5 * var(--npf-gap)) * 1.55 * 2); } }
-/* big meters on a wide and tall screen: across the top, like an amp's front panel, the rest below */
-@container npfull (min-aspect-ratio: 5/4) and (min-height: 1000px) {
-  .np-full.stage-meters .npf-body { flex-direction: column; gap: var(--npf-gap); }
-  .np-full.stage-meters .npf-panel { flex: 0 0 auto; }
-  .np-full.stage-meters .npf-stage .npf-meters { width: min(100cqw - 2 * var(--npf-gap), (100cqh - 540px - 6 * var(--npf-gap)) * 1.55 * 2); }
-  .np-full.stage-meters .npf-about:not(.hidden) { display: none; }
-}
-@container npfull (min-aspect-ratio: 5/4) and (max-height: 760px) { .npf-meters-slot:not(:empty) { display: none; } }
-@container npfull (max-height: 680px) { .npf-about:not(.hidden) { display: none; } }
-/* short screens (a phone on its side): tighter, no small meters */
-@container npfull (min-aspect-ratio: 5/4) and (max-height: 520px) {
-  .npf-stage .npf-meters { width: min(48cqw, (100cqh - 90px) * 1.55 * 2); }
-  .npf-art { width: min(40cqw, 100cqh - 158px); }  /* a lower waveform under the cover */
-  .npf-stage .npf-seek.wave { height: 32px; }
-}
+.np-full.npf-wide .npf-about:not(.hidden) { display: -webkit-box; }
+@container npfull (max-height: 900px) { .np-full.npf-wide .npf-about:not(.hidden) { display: none; } }
+/* short screens (a phone on its side): tighter */
 @container npfull (max-height: 520px) {
   .npf-top { padding: 4px 12px; }
-  .npf-body { padding-bottom: 10px; --npf-gap: 10px; }
   .npf-title { font-size: 1.35rem; -webkit-line-clamp: 1; }
   .npf-btn { width: 44px; font-size: 1.4rem; }
   .npf-btn-main { width: 58px; font-size: 2rem; }
@@ -1062,3 +1044,4 @@ body.np-full-open.np-look-blue .queue-drawer .btn-ghost-new:hover { color: var(-
 .npf-seek.wave .npf-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
 .npf-seek.wave .seek-tip { bottom: calc(100% + 4px); }
 @container npfull (max-width: 600px) { .npf-seek.wave { height: 44px; } }
+@container npfull (max-height: 520px) { .npf-seek.wave { height: 32px; } }

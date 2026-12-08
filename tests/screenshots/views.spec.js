@@ -435,6 +435,12 @@ test.describe('Now Playing screen', () => {
     expect(Math.abs(wave.x - art.x)).toBeLessThan(2);
     expect(Math.abs(wave.width - art.width)).toBeLessThan(2);
     expect(wave.y).toBeGreaterThan(art.y + art.height);
+    if (isDesktop(page)) {  // two columns: the title level with the cover's top, the volume with the waveform's middle
+      const title = await page.locator('#npf-title').boundingBox();
+      const volume = await page.locator('#npf-volume-range').boundingBox();
+      expect(Math.abs(title.y - art.y), 'title top').toBeLessThan(8);
+      expect(Math.abs(volume.y + volume.height / 2 - (wave.y + wave.height / 2)), 'volume middle').toBeLessThan(3);
+    }
     if (isDesktop(page)) {
       await expect.poll(() => lit(page.locator('.npf-meter').first())).toBeGreaterThan(1000);
       await expect(page.locator('#npf-about')).toContainText('second studio album');
@@ -557,6 +563,85 @@ test.describe('Now Playing screen', () => {
     expect((await page.locator('#npf-art').boundingBox()).width).toBeGreaterThan(200);
     await expect(page).toHaveScreenshot('now-playing-sideways.png');
   });
+
+  /** The blocks of the screen and what breaks the layout's rules: one spacing for every gap and the edges, the cover square,
+   * nothing outside the screen, on two columns the title level with the cover's top and the volume with the waveform. */
+  async function layoutIssues(page) {
+    const m = await page.evaluate(() => {
+      const np = document.getElementById('np-full').getBoundingClientRect();
+      const body = document.querySelector('.npf-body');
+      const shown = el => el && el.offsetParent !== null && el.getBoundingClientRect().height > 0;
+      const blocks = {};
+      for (const [k, s] of Object.entries({ top: '.npf-top', art: '#npf-art', big: '#npf-stage .npf-meters', scrub: '#npf-scrub', wave: '#npf-seek',
+        info: '.npf-info', title: '#npf-title', meters: '#npf-meters-slot .npf-meters', transport: '.npf-transport', actions: '.npf-actions', panel: '.npf-panel' })) {
+        const el = document.querySelector(s);
+        if (!shown(el)) continue;
+        const r = el.getBoundingClientRect();
+        blocks[k] = { x: r.left - np.left, y: r.top - np.top, w: r.width, h: r.height, r: r.right - np.left, b: r.bottom - np.top };
+      }
+      return { W: np.width, H: np.height, g: parseFloat(getComputedStyle(body).rowGap), wide: getComputedStyle(body).flexDirection === 'row',
+        split: document.getElementById('np-full').classList.contains('npf-split'), blocks };
+    });
+    const { W, H, g, blocks: b } = m;
+    const near = (a, c, tol = 2) => Math.abs(a - c) <= tol;
+    const issues = [];
+    const content = ['art', 'big', 'scrub', 'info', 'meters', 'transport', 'actions'].filter(k => b[k]);
+    for (const k of content) {
+      if (b[k].x < -1 || b[k].r > W + 1 || b[k].y < b.top.b - 1 || b[k].b > H + 1) issues.push(`${k} outside the screen`);
+    }
+    if (b.art && !near(b.art.w, b.art.h, 1)) issues.push('the cover is not square');
+    const left = Math.min(...content.map(k => b[k].x));
+    const right = W - Math.max(...content.map(k => b[k].r));
+    const top = Math.min(...content.map(k => b[k].y)) - b.top.b;
+    const bottom = H - Math.max(...content.map(k => b[k].b));
+    if (!near(left, right) || !near(top, bottom)) issues.push(`not centred: left ${left}, right ${right}, top ${top}, bottom ${bottom}`);
+    if (left < g - 1 || top < g - 1) issues.push('an edge closer than the spacing');
+    let cols = [content];
+    if (m.wide) {
+      const first = content.filter(k => b[k].r <= b.panel.x + 2);
+      cols = [first, content.filter(k => !first.includes(k))];
+      if (!near(b.panel.x - Math.max(...first.map(k => b[k].r)), g)) issues.push('the gap between the columns');
+    }
+    for (const col of cols) {
+      col.sort((p, q) => b[p].y - b[q].y);
+      for (let i = 1; i < col.length; i++) {
+        const d = b[col[i]].y - b[col[i - 1]].b;
+        const splitGap = m.split && col[i - 1] === 'info' && col[i] === 'transport';  // no room for meters: the buttons stay with the volume
+        if (!near(d, g) && !(splitGap && d > g)) issues.push(`${col[i - 1]} to ${col[i]}: ${d.toFixed(1)} for ${g}`);
+      }
+    }
+    if (m.wide && b.art) {
+      if (!(b.title.y - b.art.y >= -7 && b.title.y - b.art.y <= 1)) issues.push('the title not level with the cover');
+      if (!near(b.actions.y + b.actions.h / 2, b.wave.y + b.wave.h / 2)) issues.push('the volume row not level with the waveform');
+    }
+    return issues;
+  }
+
+  for (const [w, h] of [[360, 640], [390, 844], [844, 390], [768, 1024], [1024, 768], [1280, 720], [1280, 800], [1440, 900], [1920, 1080], [2560, 1440]]) {
+    for (const stage of ['cover', 'meters']) {
+      for (const queue of w >= 1024 ? [false, true] : [false]) {
+        test(`layout ${w}x${h}, ${stage}${queue ? ', the drawer open' : ''}: one spacing, aligned, inside the screen`, async ({ page }) => {
+          test.skip(!isDesktop(page), 'every size from one project');
+          await page.setViewportSize({ width: w, height: h });
+          await openScreen(page);
+          if (stage === 'meters') await page.locator('#npf-stage-btn').click();
+          if (queue) await page.evaluate(() => NowPlaying.openDrawer('queue'));
+          await expect.poll(() => layoutIssues(page), { timeout: 5000 }).toEqual([]);
+        });
+      }
+    }
+  }
+
+  for (const [w, h] of [[1280, 720], [1280, 800], [1024, 768], [390, 844]]) {
+    test(`layout ${w}x${h}, a long title on two lines: the same rules`, async ({ page }) => {
+      test.skip(!isDesktop(page), 'every size from one project');
+      const base = FAKE.player();
+      await page.setViewportSize({ width: w, height: h });
+      await openScreen(page, { player: { track: { ...base.track, title: 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions',
+        artist: 'The Quiet Harbour featuring Mara Lindqvist and the Night Ferry Orchestra' } } });
+      await expect.poll(() => layoutIssues(page), { timeout: 5000 }).toEqual([]);
+    });
+  }
 
   test('every control fits the screen', async ({ page }) => {
     await openScreen(page);
