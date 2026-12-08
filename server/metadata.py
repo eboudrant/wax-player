@@ -330,7 +330,10 @@ def albums_to_fetch() -> list[int]:
         " ORDER BY a.added_at DESC",
         (now - RETRY_NOT_FOUND_DAYS * 86400, now - RETRY_ERROR_DAYS * 86400, MATCH_VERSION),
     )
-    return [r["id"] for r in rows]
+    from server import scanner
+
+    arriving = scanner.arriving_album_ids()  # still being copied: looked up once complete (the scanner asks for a pass)
+    return [r["id"] for r in rows if r["id"] not in arriving]
 
 
 def run_pass() -> int:

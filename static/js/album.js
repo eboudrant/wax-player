@@ -86,6 +86,8 @@ function _renderAlbumBody(album) {
             title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
         </div>
         <div class="flex flex-wrap gap-1.5">
+          ${album.arriving ? `<span class="arriving-chip" title="The album is still being copied to the music folder: more tracks may come">
+            <i class="bi bi-arrow-down-circle"></i> Arriving · ${album.track_count} track${album.track_count === 1 ? '' : 's'} so far</span>` : ''}
           ${album.year ? _chip(album.year) : ''}
           ${album.format ? _chip(album.format) : ''}
           ${discs > 1 ? _chip(`${discs} discs`) : ''}
@@ -362,6 +364,23 @@ async function openAlbumPage(id) {
   if (seq !== _showSeq) return;  // paging fast: only the last album asked for is shown
   _currentAlbum = album;
   _renderAlbumBody(album);
+}
+
+/** The page of an album being copied: shown again with the tracks arrived so far (init.js, when the arrivals change). */
+async function refreshArrivingAlbum(arriving) {
+  const a = _currentAlbum;
+  if (currentView !== 'album' || !a || !(a.arriving || arriving.includes(a.id))) return;
+  let album;
+  try {
+    album = await apiGet(`/api/albums/${a.id}`);
+  } catch (e) {
+    return;
+  }
+  if (currentView !== 'album' || _currentAlbum?.id !== a.id) return;
+  const y = window.scrollY;
+  _currentAlbum = album;
+  _renderAlbumBody(album);
+  window.scrollTo(0, y);
 }
 
 function closeAlbum() {

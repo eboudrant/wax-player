@@ -5,6 +5,7 @@
 let _scanPoll = null;
 let _lastScanFinished = 0;
 let _lastRegrouped = null;  // albums regrouped on the server (scanner.grouping_count)
+let _lastArriving = null;   // the albums being copied to the music folder (scan.arriving), as JSON
 
 function _renderStatus(s) {
   const badge = document.getElementById('nav-badge');
@@ -51,8 +52,13 @@ async function pollStatus() {
     }
     if (finished) _lastScanFinished = scan.finished_at;
     if (regrouped && !scan.running) _lastRegrouped = s.regrouped;
+    // new music arriving: the open album page shows its tracks so far, and the status is asked for more often
+    const arriving = scan.arriving?.albums || [];
+    const arrivingJson = JSON.stringify(arriving);
+    if (_lastArriving !== null && (regrouped || arrivingJson !== _lastArriving)) refreshArrivingAlbum([...arriving, ...JSON.parse(_lastArriving)]);
+    _lastArriving = arrivingJson;
     clearTimeout(_scanPoll);
-    _scanPoll = setTimeout(pollStatus, syncRunning(s) ? 1500 : 15000);
+    _scanPoll = setTimeout(pollStatus, syncRunning(s) ? 1500 : arriving.length ? 5000 : 15000);
   } catch (e) {
     document.getElementById('nav-badge').textContent = 'Offline';
     _scanPoll = setTimeout(pollStatus, 5000);

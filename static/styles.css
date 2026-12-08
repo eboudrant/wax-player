@@ -132,6 +132,19 @@ body { overscroll-behavior: none; }
   transition: color 0.15s;
 }
 .album-back:hover { color: #fddcb1; }
+/* an album still being copied to the music folder: its tracks so far, more on the way (library.js arrivingBadge) */
+.arriving-badge {
+  position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 9999px;
+  background: rgba(19, 19, 19, 0.82); color: #fddcb1; font-family: Manrope, system-ui, sans-serif; font-size: 10px; font-weight: 700;
+  letter-spacing: 0.12em; text-transform: uppercase; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.arriving-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 9999px; border: 1px solid rgba(253, 220, 177, 0.4);
+  color: #fddcb1; font-family: Manrope, system-ui, sans-serif; font-size: 12px;
+}
+.arriving-badge .bi, .arriving-chip .bi { animation: arriving 1.6s ease-in-out infinite; }
+@keyframes arriving { 50% { opacity: 0.35; transform: translateY(1px); } }
+@media (prefers-reduced-motion: reduce) { .arriving-badge .bi, .arriving-chip .bi { animation: none; } }
 .album-cover { aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #2a2a2a; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); }
 .album-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .album-cover .cover-edit-btn { z-index: 1; }

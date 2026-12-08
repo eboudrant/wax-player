@@ -31,6 +31,7 @@ GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also 
 GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
+POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
 POST /api/settings/queue_mode  {"mode": "device"|"shared"}: a queue per device (like Roon) or one for all (like Spotify)
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
 POST /api/browser/sync      {"client", "tab", "name", "report": {...}}: what the page plays -> what it should play
@@ -222,10 +223,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             f = art.art_path(p[len("/art/") :])
             return self.send_file(f, cache="public, max-age=31536000, immutable") if f else self._404()
         if p == "/api/albums":
-            return self.send_json(database.list_albums())
+            arriving = scanner.arriving_album_ids()  # still being copied: marked in the library
+            return self.send_json([{**a, "arriving": a["id"] in arriving} for a in database.list_albums()])
         m = re.fullmatch(r"/api/albums/(\d+)", p)
         if m:
             album = database.get_album(int(m.group(1)))
+            if album:
+                album["arriving"] = album["id"] in scanner.arriving_album_ids()
             return self.send_json(album) if album else self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
         if m:
@@ -399,6 +403,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/renderers/search":
             renderers.request_search()
             return self.send_json(self._renderers(), 202)
+        if p == "/api/settings/scan_check":
+            try:
+                scanner.set_check_minutes(int(body.get("minutes", -1)))
+            except (TypeError, ValueError) as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json({"scan": scanner.state()})
         if p == "/api/settings/queue_mode":
             try:
                 return self.send_json({"queue_mode": player.set_queue_mode(str(body.get("mode", "")), self._zone().zone_udn())})

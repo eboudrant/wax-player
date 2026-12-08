@@ -136,11 +136,19 @@ function _coverHtml(a, cls) {
     : `<i class="bi bi-vinyl text-3xl text-outline-v"></i>`;
 }
 
+/** An album still being copied to the music folder (server/scanner.py): its tracks so far, more on the way. */
+function arrivingBadge(a) {
+  return a.arriving
+    ? `<span class="arriving-badge" title="Still being copied: ${a.track_count} track${a.track_count === 1 ? '' : 's'} so far"><i class="bi bi-arrow-down-circle"></i> Arriving</span>`
+    : '';
+}
+
 function albumCardHtml(a) {
   return `
     <div class="flex flex-col gap-3 group cursor-pointer" onclick="showAlbum(${a.id})" title="${esc(a.folder)}">
       <div class="aspect-square bg-surface-low rounded-lg overflow-hidden relative shadow-2xl transition-transform duration-500 hover:scale-[1.02] flex items-center justify-center">
         ${_coverHtml(a, 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-700')}
+        ${arrivingBadge(a)}
       </div>
       <div class="flex flex-col gap-1">
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate">${esc(a.title)}</h3>
@@ -157,8 +165,9 @@ function wallCardHtml(a) {
   return `
     <div class="wall-card aspect-square" onclick="showAlbum(${a.id})" title="${esc(a.folder)}">
       <div class="wall-card-inner">
-        <div class="wall-card-front flex items-center justify-center bg-surface-low">
+        <div class="wall-card-front flex items-center justify-center bg-surface-low relative">
           ${_coverHtml(a, 'w-full h-full object-cover')}
+          ${arrivingBadge(a)}
         </div>
         <div class="wall-card-back">
           <p class="font-headline font-bold text-xs text-on-surface leading-tight text-center px-2 line-clamp-2">${esc(a.title)}</p>

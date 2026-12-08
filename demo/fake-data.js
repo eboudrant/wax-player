@@ -159,7 +159,8 @@ const LIBRARIES = {
     { name: '', path: '/music', display: '/volume1/music', primary: true, available: true, tracks: 12840 },
     { name: 'bandcamp', path: '/music2', display: '/music2', primary: false, available: true, tracks: 1204 },
   ],
-  scan: { running: false, phase: 'idle', total: 0, done: 0, started_at: NOW - 400, finished_at: NOW - 300, error: '', changes: { files: 14044, albums: 1162 } },
+  scan: { running: false, phase: 'idle', total: 0, done: 0, started_at: NOW - 400, finished_at: NOW - 300, error: '', changes: { files: 14044, albums: 1162 },
+    check_min: 5, arriving: { folders: 0, albums: [] } },
 };
 
 /** Waveform in the server's format (server/waveform.py): invented, a quiet intro, a louder middle, a fade out. */

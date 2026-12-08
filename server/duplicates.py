@@ -162,8 +162,11 @@ def explain(albums: list[dict]) -> dict:
 
 
 def find() -> dict:
-    """Errors first, then warnings, each sorted by artist and title."""
-    albums = [a for a in _albums() if title_key(a["title"]) not in _PLACEHOLDER_TITLES]
+    """Errors first, then warnings, each sorted by artist and title. An album still being copied is not looked at yet."""
+    from server import scanner
+
+    arriving = scanner.arriving_album_ids()
+    albums = [a for a in _albums() if title_key(a["title"]) not in _PLACEHOLDER_TITLES and a["id"] not in arriving]
     by_folder: dict[tuple[str, str], list[dict]] = defaultdict(list)
     by_album: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for a in albums:

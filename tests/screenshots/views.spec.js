@@ -28,6 +28,18 @@ test.describe('Library', () => {
     await expect(page).toHaveScreenshot('library.png');
   });
 
+  test('an album still being copied is marked arriving, on its tile and its page', async ({ page }) => {
+    const albums = FAKE.ALBUMS.map(a => ({ ...a, arriving: a.id === 1 }));
+    await mockApi(page, { albums, status: { scan: { ...FAKE.LIBRARIES.scan, arriving: { folders: 1, albums: [1] } } } });
+    await page.route('**/api/albums/1', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...FAKE.albumDetail(1), arriving: true }) }));
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid .arriving-badge')).toHaveCount(1);
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the tile
+    await expect(page.locator('#library-grid > *', { has: page.locator('.arriving-badge') })).toHaveScreenshot('library-arriving.png');
+    await page.goto('/#album/1');
+    await expect(page.locator('#detail-body .arriving-chip')).toContainText('Arriving · 6 tracks so far');
+  });
+
   test('cover wall', async ({ page }) => {
     test.skip(!isDesktop(page), 'the wall toggle is desktop only');
     await openLibrary(page);
@@ -838,10 +850,29 @@ test.describe('Pages', () => {
     await expect(page.locator('#queue-mode')).toHaveValue('device');
     await expect(page.locator('#queue-mode-help')).toContainText('Like Roon');
     await expect(page.locator('#settings-devices')).toContainText('Volume levelling between albums');
+    await expect(page.locator('#scan-check')).toHaveValue('5');  // new music looked for every 5 minutes
+    await expect(page.locator('#scan-arriving')).toHaveText('');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings.png');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section
     await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-devices.png');
+  });
+
+  test('settings: how often new music is looked for, and what is arriving', async ({ page }) => {
+    let sent = null;
+    const arriving = { ...FAKE.LIBRARIES.scan, arriving: { folders: 2, albums: [1] } };
+    await mockApi(page, { status: { scan: arriving } });
+    await page.route('**/api/libraries', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...FAKE.LIBRARIES, scan: arriving }) }));
+    await page.route('**/api/settings/scan_check', route => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ scan: { ...arriving, check_min: sent.minutes } }) });
+    });
+    await page.goto('/#settings');
+    await expect(page.locator('#scan-arriving')).toHaveText('New music arriving in 2 folders: each track is added once its copy is done.');
+    await page.locator('#scan-check').selectOption('15');
+    await expect.poll(() => sent).toEqual({ minutes: 15 });
+    await page.locator('#scan-check').selectOption('0');
+    await expect.poll(() => sent).toEqual({ minutes: 0 });
   });
 
   test('settings: duplicate albums, reviewed in a dialog, cleaned up by hand', async ({ page }) => {

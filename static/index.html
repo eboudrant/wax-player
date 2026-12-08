@@ -223,6 +223,14 @@
         <button id="settings-rescan" class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
         <span id="settings-scan" class="text-xs text-outline"></span>
       </div>
+      <!-- new music between scans: the folders' dates are looked at, a copy in progress is added track by track (server/scanner.py) -->
+      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-outline">
+        <label class="flex items-center gap-2">Look for new music
+          <select id="scan-check" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setScanCheck(this)"
+            title="Only the folders' dates are read, then the files of a folder that changed; set it off if your NAS should let its disks sleep"></select>
+        </label>
+        <span id="scan-arriving" class="text-primary-dim"></span>
+      </div>
       <!-- re-sync progress: files, album info, covers (filled by renderSyncProgress while one of them runs) -->
       <div id="settings-sync" class="hidden mt-5 space-y-4 bg-surface-low rounded-lg px-4 py-4"></div>
       <!-- duplicate albums: an error in one folder, a warning across folders; the cleanup is manual (filled by renderDuplicates) -->

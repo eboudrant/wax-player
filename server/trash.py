@@ -105,6 +105,8 @@ def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
     `groups`: the duplicate check already made (a batch makes it once)."""
     if album_id == keep_id:
         raise RemoveError("the copy kept cannot be removed", 400)
+    if {album_id, keep_id} & scanner.arriving_album_ids():
+        raise RemoveError("this album is still being copied: wait until it is complete", 409)
     _group_of(album_id, keep_id, groups)
     album = database.query("SELECT id, key, title, artist, folder FROM albums WHERE id = ?", (album_id,))
     keep = database.query("SELECT id, key, title, artist, folder FROM albums WHERE id = ?", (keep_id,))

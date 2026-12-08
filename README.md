@@ -69,6 +69,10 @@ albums across every genre and two pretend devices (nothing plays out loud).
 - **Duplicate albums**: Settings lists the albums found twice (an error when one folder's tags disagree, a warning for
   a copy in another folder) and suggests the copy to keep: lossless, the higher resolution, the most tracks.
   Fix them from that list, one by one or several at once; see "Fixing duplicate copies" below.
+- **New music, while you copy it**: every few minutes (5 by default, Settings > Library) wax-player looks at the
+  folders' dates, not every file, and reads the files of a folder that changed. A file still being copied is never
+  read: each track is added once its own copy is done, so an album fills in during the copy, marked "Arriving" until
+  nothing has come for 30 seconds. Album info, loudness and the duplicate check wait for the album to be complete.
 - **Several music folders**, a NAS share included; files are only read, never moved or retagged (except a duplicate
   copy you remove yourself, into a trash folder).
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
@@ -158,6 +162,7 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `DATA_DIR` | `./data` | `library.db` (cache of the files, safe to delete), `user.db` (your tags, likes and plays: back it up), cover art |
 | `HTTP_PORT` | `8780` | Web UI, API and media port |
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
+| `SCAN_CHECK_MIN` | `5` | Look for new music between scans: the folders' dates only (0 = off, e.g. to let a NAS's disks sleep; Settings > Library changes it: 1, 5, 15, 60) |
 | `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
 | `METADATA_ONLINE` | `1` | Look up album info (MusicBrainz, Wikipedia) and missing covers (Apple, Deezer, MusicBrainz): album titles and artists are sent to them |
 | `METADATA_LANG` | `en` | Wikipedia language for album stories (English, then other languages, as fallbacks) |

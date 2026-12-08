@@ -485,7 +485,7 @@
     // ── library views ─────────────────────────────────────
     function albumJson(a) {
       const ids = albumTrackIds(a.id);
-      return { ...a, liked: s.likedAlbums.includes(a.id), tags: s.tags[a.id] || [], plays: ids.reduce((n, id) => n + (s.plays[id] || 0), 0) };
+      return { ...a, liked: s.likedAlbums.includes(a.id), tags: s.tags[a.id] || [], plays: ids.reduce((n, id) => n + (s.plays[id] || 0), 0), arriving: false };
     }
 
     function trackJson(t) {
@@ -687,10 +687,15 @@
       };
     }
 
+    /** The last scan, and how often new music is looked for (Settings > Library; server/scanner.py check_minutes). */
+    function scanState() {
+      return { ...D.LIBRARIES.scan, check_min: s.scanCheck ?? 5 };
+    }
+
     function status() {
       tick();
       return {
-        albums: ALBUMS.length, tracks: TRACKS.length, music_dir: '/music', scan: D.LIBRARIES.scan, regrouped: 0,
+        albums: ALBUMS.length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: 0,
         album_info: { running: false }, covers: { running: false }, box_sets: { running: false }, version: 'demo',
       };
     }
@@ -747,7 +752,7 @@
         if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
         if (path === '/api/library/duplicates') return ok(duplicates());
         if (path === '/api/library/trash') return ok(trashStatus());
-        if (path === '/api/libraries') return ok(D.LIBRARIES);
+        if (path === '/api/libraries') return ok({ ...D.LIBRARIES, scan: scanState() });
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });
         if (path === '/api/tracks') return ok(listTracks(params));
         if (path === '/api/search') {
@@ -813,6 +818,12 @@
         s.volume = Math.min(s.volume, s.maxVolume[s.selected] ?? 100);
         changed();
         return ok(playerState());
+      }
+      if (path === '/api/settings/scan_check') {
+        if (![0, 1, 5, 15, 60].includes(body.minutes)) return err(400, 'minutes must be one of 0, 1, 5, 15, 60');
+        s.scanCheck = body.minutes;
+        changed();
+        return ok({ scan: scanState() });
       }
       if (path === '/api/settings/queue_mode') {
         if (!['device', 'shared'].includes(body.mode)) return err(400, 'queue mode must be one of device, shared');

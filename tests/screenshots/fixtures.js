@@ -60,6 +60,7 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/stats/listening') return json(route, listeningStats(url.search));
     if (p === '/api/libraries') return json(route, LIBRARIES);
+    if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
     if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });
     if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
     if (p === '/api/setup') {
