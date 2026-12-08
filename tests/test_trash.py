@@ -65,6 +65,9 @@ class TrashTest(unittest.TestCase):
         keep, keep_key, dup, dup_key = self.pair()
         (self.music / "Old/Blue/cover.jpg").write_bytes(b"img")
         (self.music / "Old/Blue/rip.log").write_text("eac")
+        thumbs = self.music / "Old/Blue/@eaDir/01.mp3"  # Synology's thumbnails, one folder per file
+        thumbs.mkdir(parents=True)
+        (thumbs / "SYNOPHOTO_THUMB_M.jpg.dat").write_bytes(b"t")
         self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 0)", (dup_key,))
         self.c.execute(
             "INSERT INTO u.plays (album_key, track_path, title, artist, album, duration, played_at) VALUES (?, 'Old/Blue/x.mp3', 'T', 'A', 'Blue', 200, 1)",
@@ -74,17 +77,17 @@ class TrashTest(unittest.TestCase):
         trash.set_allowed(True)
         p = trash.public(trash.plan(dup, keep))
         self.assertTrue(p["whole_folder"])
-        self.assertEqual(p["extra_files"], ["Old/Blue/cover.jpg", "Old/Blue/rip.log"])
+        self.assertEqual(p["extra_files"], ["Old/Blue/@eaDir/01.mp3/SYNOPHOTO_THUMB_M.jpg.dat", "Old/Blue/cover.jpg", "Old/Blue/rip.log"])
         r = trash.remove(dup, keep, "  blue ", self.lan)
-        self.assertEqual(r["moved"], 4)
+        self.assertEqual(r["moved"], 5)
         self.assertFalse((self.music / "Old/Blue").exists())
         self.assertTrue((self.music / "Hi/Blue").is_dir(), "the copy kept is untouched")
-        moved = list((self.music / trash.TRASH_DIR).rglob("*.mp3"))
+        moved = [f for f in (self.music / trash.TRASH_DIR).rglob("*.mp3") if f.is_file()]
         self.assertEqual(len(moved), 2)
         self.assertTrue(r["trash"].startswith("/volume1/music/.wax-trash/"))
         self.assertEqual(database.query("SELECT key FROM u.likes WHERE kind = 'album'"), [{"key": keep_key}])
         self.assertEqual(database.query("SELECT album_key FROM u.plays"), [{"album_key": keep_key}])
-        self.assertEqual(trash.status()["trash_files"], 4)
+        self.assertEqual(trash.status()["trash_files"], 5)
 
     def test_a_folder_with_other_music_keeps_it(self):
         keep, _, dup, _ = self.pair()
