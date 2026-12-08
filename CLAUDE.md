@@ -77,7 +77,9 @@ history, size limit; `static/js/history.js` is the drawer's History tab), `serve
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).
 `server/loudness.py` (album loudness: ReplayGain tags or ffmpeg ebur128, u.album_loudness) + `server/levelling.py` (album gain
 through the device volume between albums, `Player.lev`),
-`server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep; cleanup is always manual),
+`server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep),
+`server/trash.py` (the only code that changes music folders: removing a duplicate copy into `.wax-trash/`, off by default
+(`allow_file_removal`), LAN only, two confirmations in the page, the typed title checked again on the server; emptying the trash is separate),
 `server/calibrate.py` + `static/js/calibrate.js`: timing calibration of the meters (click track, taps on the server's clock,
 the player's poll pauses via `Player.calibrating`, the music comes back after).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across

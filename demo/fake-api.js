@@ -10,29 +10,71 @@
     const TRACKS = ALBUMS.flatMap(a => D.tracksFor(a).map(t => ({ ...t, album_id: a.id })));
     const trackById = new Map(TRACKS.map(t => [t.id, t]));
 
+    /** Removing duplicate copies (server/trash.py), pretended: nothing exists to remove, the trash is a list. */
+    const removal = { allowed: false, removed: new Set(), trash: [] };
+    function trashStatus() {
+      const size = removal.trash.reduce((n, f) => n + f.size, 0);
+      return {
+        allowed: removal.allowed, writable: true, local: true, trash_files: removal.trash.length, trash_size: size,
+        folders: [{ display: '/volume1/music', writable: true, trash_files: removal.trash.length, trash_size: size }],
+      };
+    }
+    function removalPlan(body) {
+      const g = body.album_id !== body.keep_id && duplicates().groups.find(x => x.albums.some(a => a.id === body.album_id) && x.albums.some(a => a.id === body.keep_id));
+      if (!g) return null;
+      const a = g.albums.find(x => x.id === body.album_id), k = g.albums.find(x => x.id === body.keep_id);
+      const files = Array.from({ length: Math.min(a.track_count, 12) }, (_, i) => `${a.folder.replace('/volume1/music/', '')}/${String(i + 1).padStart(2, '0')}.flac`);
+      return {
+        album: { id: a.id, title: a.title, artist: a.artist, folder: a.folder }, keep: { id: k.id, title: k.title, artist: k.artist, folder: k.folder },
+        whole_folder: g.level !== 'error', files, extra_files: g.level !== 'error' ? [`${a.folder.replace('/volume1/music/', '')}/cover.jpg`] : [],
+        size: files.length * 31e6,
+      };
+    }
+    function removalPost(path, body) {
+      if (path === '/api/library/removal') { removal.allowed = !!body.on; return { status: 200, body: trashStatus() }; }
+      if (path === '/api/library/trash/empty') {
+        if (!removal.allowed || body.confirm !== 'DELETE') return { status: 400, body: { error: 'the confirmation does not match' } };
+        const n = removal.trash.length, size = trashStatus().trash_size;
+        removal.trash = [];
+        return { status: 200, body: { deleted_files: n, deleted_size: size } };
+      }
+      const plan = removalPlan(body);
+      if (!plan) return { status: 409, body: { error: 'these two albums are not duplicates of each other' } };
+      if (path === '/api/library/remove/plan') return { status: 200, body: plan };
+      if (!removal.allowed || String(body.confirm || '').trim().toLowerCase() !== plan.album.title.toLowerCase()) {
+        return { status: 400, body: { error: 'the confirmation does not match' } };
+      }
+      removal.removed.add(plan.album.id);
+      for (const f of [...plan.files, ...plan.extra_files]) removal.trash.push({ path: f, size: 31e6 });
+      return { status: 200, body: { ...plan, moved: plan.files.length + plan.extra_files.length, trash: '/volume1/music/.wax-trash/demo' } };
+    }
+
     /** Duplicate albums (server/duplicates.py): invented copies of the first albums, one error and two warnings. */
     function duplicates() {
-      if (ALBUMS.length < 3) return { errors: 0, warnings: 0, groups: [] };
+      if (ALBUMS.length < 6) return { errors: 0, warnings: 0, groups: [] };
       const copy = (a, folder, extra) => ({
         id: a.id, title: a.title, artist: a.artist, year: a.year, format: a.format, track_count: a.track_count,
         duration: a.duration, art_hash: a.art_hash, folder, keep: false, ...extra,
       });
-      const [a, b, c] = ALBUMS;
+      const [a, b, c, d, e, f] = ALBUMS;  // d, e, f: the ids of the second copies (each copy is an album of its own)
       const groups = [
         { level: 'error', title: b.title, artist: b.artist, same_files: false, albums: [
           copy(b, `/volume1/music/${b.artist} - ${b.title}`, { keep: true }),
-          copy(b, `/volume1/music/${b.artist} - ${b.title}`, { title: `${b.title} (${b.year || 2001})`, track_count: 2, duration: 480 }),
+          copy(b, `/volume1/music/${b.artist} - ${b.title}`, { id: d.id, title: `${b.title} (${b.year || 2001})`, track_count: 2, duration: 480 }),
         ] },
         { level: 'warning', title: a.title, artist: a.artist, same_files: false, albums: [
           copy(a, `/volume1/music/${a.artist} - ${a.title}`, { format: 'FLAC 24/96', keep: true }),
-          copy(a, `/volume1/music/Old rips/${a.artist}/${a.title}`, { format: 'MP3' }),
+          copy(a, `/volume1/music/Old rips/${a.artist}/${a.title}`, { id: e.id, format: 'MP3' }),
         ] },
         { level: 'warning', title: c.title, artist: c.artist, same_files: true, albums: [
           copy(c, `/volume1/music/${c.artist} - ${c.title}`, { keep: true }),
-          copy(c, `/volume1/music/Downloads/${c.title}`),
+          copy(c, `/volume1/music/Downloads/${c.title}`, { id: f.id }),
         ] },
       ];
-      return { errors: 1, warnings: 2, groups };
+      const left = groups
+        .map(g => ({ ...g, albums: g.albums.filter(x => !removal.removed.has(x.id)) }))
+        .filter(g => g.albums.length > 1);
+      return { errors: left.filter(g => g.level === 'error').length, warnings: left.filter(g => g.level === 'warning').length, groups: left };
     }
     const tracksOf = new Map(ALBUMS.map(a => [a.id, []]));
     for (const t of TRACKS) tracksOf.get(t.album_id).push(t);
@@ -675,6 +717,7 @@
         }
         if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
         if (path === '/api/library/duplicates') return ok(duplicates());
+        if (path === '/api/library/trash') return ok(trashStatus());
         if (path === '/api/libraries') return ok(D.LIBRARIES);
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });
         if (path === '/api/tracks') return ok(listTracks(params));
@@ -727,6 +770,7 @@
         return ok({ listens: all.length, bytes: all.length * ROW_BYTES, first: all.length ? all[0].started_at : null, limit_mb: mb, limits_mb: LIMITS_MB });
       }
       if (path === '/api/scan') return { status: 202, body: { ok: true, scan: D.LIBRARIES.scan } };
+      if (path.startsWith('/api/library/')) return removalPost(path, body || {});
       if (path === '/api/setup/finish') return ok({ needed: false });
       if (path === '/api/libraries/add' || path === '/api/libraries/remove') return err(400, 'The demo has no music folders to change');
       if (path === '/api/renderers/search') return { status: 202, body: renderers() };

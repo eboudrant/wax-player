@@ -231,6 +231,19 @@
         <p id="duplicates-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Duplicate albums: checking…</p>
         <button id="duplicates-review" class="btn-ghost-new hidden" onclick="openDuplicates()"><i class="bi bi-list-check"></i> Review…</button>
       </div>
+      <!-- removing duplicate copies: off by default, LAN only, into a trash folder (server/trash.py; filled by renderTrash) -->
+      <div id="settings-removal" class="mt-2 bg-surface-low rounded-lg px-4 py-3 space-y-2">
+        <label class="flex items-center gap-2 text-sm text-on-surface">
+          <input id="allow-removal" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" onchange="setAllowRemoval(this.checked)">
+          <span>Allow removing duplicate copies from the Review list</span>
+        </label>
+        <p id="removal-help" class="text-xs text-outline"></p>
+        <div id="trash-row" class="hidden flex flex-wrap items-center gap-x-4 gap-y-2">
+          <i class="bi bi-trash3 text-lg text-outline"></i>
+          <p id="trash-usage" class="flex-1 min-w-[12rem] text-xs text-outline"></p>
+          <button id="trash-empty" class="btn-ghost-new btn-danger" onclick="openEmptyTrash()"><i class="bi bi-trash3"></i> Empty trash…</button>
+        </div>
+      </div>
     </section>
   </main>
 </div>
@@ -303,11 +316,24 @@
       <div class="p-5 pb-3 flex items-start justify-between gap-3">
         <div>
           <h3 class="font-headline font-bold text-2xl text-on-surface">Duplicate albums</h3>
-          <p class="text-xs text-outline mt-1">wax-player never deletes or moves files: remove the copies you don't want on disk, then rescan.</p>
+          <p class="text-xs text-outline mt-1">Remove the copies you don't want on disk, then rescan. Or allow removing them in Settings: they go to a trash folder, after two confirmations.</p>
         </div>
         <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="duplicates-body" class="px-5 pb-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+</div>
+
+<!-- confirmation of a file removal or of emptying the trash: two steps, the second typed (static/js/settings.js) -->
+<div class="app-modal" id="remove-modal">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col border border-danger/40">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <h3 id="remove-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="remove-body" class="px-5 pb-5 overflow-y-auto space-y-3 text-sm text-on-surface"></div>
     </div>
   </div>
 </div>

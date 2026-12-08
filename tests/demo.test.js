@@ -282,3 +282,22 @@ test('duplicate albums: an error and warnings, a copy to keep in each group', ()
   assert.deepEqual(r.body.groups.map(g => g.level), ['error', 'warning', 'warning']);
   for (const g of r.body.groups) assert.equal(g.albums.filter(a => a.keep).length, 1);
 });
+
+test('removing a duplicate copy (pretended): allowed first, confirmed with the title, then the trash is emptied', () => {
+  const api = createFakeApi({ ...D, HISTORY: [] }, null, () => D.NOW * 1000);
+  const get = p => api.handle('GET', p, new URLSearchParams()).body;
+  const post = (p, b) => api.handle('POST', p, new URLSearchParams(), b);
+  const g = get('/api/library/duplicates').groups[1];
+  const keep = g.albums.find(a => a.keep), copy = g.albums.find(a => !a.keep);
+  assert.equal(post('/api/library/remove', { album_id: copy.id, keep_id: keep.id, confirm: copy.title }).status, 400, 'off by default');
+  assert.equal(post('/api/library/removal', { on: true }).body.allowed, true);
+  assert.equal(post('/api/library/remove', { album_id: keep.id, keep_id: keep.id, confirm: keep.title }).status, 409, 'never the copy kept');
+  const plan = post('/api/library/remove/plan', { album_id: copy.id, keep_id: keep.id }).body;
+  assert.equal(plan.keep.id, keep.id);
+  assert.equal(post('/api/library/remove', { album_id: copy.id, keep_id: keep.id, confirm: copy.title }).status, 200);
+  assert.equal(get('/api/library/duplicates').warnings, 1);
+  assert.ok(get('/api/library/trash').trash_files > 0);
+  assert.equal(post('/api/library/trash/empty', { confirm: 'delete' }).status, 400);
+  assert.equal(post('/api/library/trash/empty', { confirm: 'DELETE' }).status, 200);
+  assert.equal(get('/api/library/trash').trash_files, 0);
+});
