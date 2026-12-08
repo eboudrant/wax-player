@@ -500,6 +500,35 @@ test.describe('Now Playing screen', () => {
     await expect(page).toHaveScreenshot('now-playing-meters.png');
   });
 
+  test('the info button in the top bar: the details or the cover, from the big meters too', async ({ page }) => {
+    await openScreen(page);
+    const btn = page.locator('#npf-details-btn');
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+    await btn.click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect(btn).toBeFocused();  // a toggle: the focus stays on it
+    await btn.click();
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#npf-stage-btn').click();  // the big meters: the button brings the cover's place back, with the details
+    await expect(page.locator('#npf-art')).toBeHidden();
+    await btn.click();
+    await expect(page.locator('#npf-art')).toBeVisible();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await expect(page.locator('#npf-stage-btn')).toHaveAttribute('aria-pressed', 'false');
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('nothing playing: no details to show', async ({ page }) => {
+    await mockApi(page, { player: { track: null, playing: false, queue_length: 0, has_next: false, has_previous: false } });
+    await page.goto('/#now');
+    await expect(page.locator('#npf-title')).toHaveText('Nothing playing');
+    await expect(page.locator('#npf-details-btn')).toBeDisabled();
+    await expect(page.locator('#npf-cover')).toBeDisabled();
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+  });
+
   test('blue glow meters: a watts scale over the dB, in black glass', async ({ page }) => {
     const meters = { delay_ms: 0, follow_volume: true, full_volume: 50, full_db: -6, full_measured: true, theme: 'blue', power_w: 150 };
     await openScreen(page, { player: { meters } });
@@ -609,7 +638,8 @@ test.describe('Now Playing screen', () => {
       const shown = el => el && el.offsetParent !== null && el.getBoundingClientRect().height > 0;
       const blocks = {};
       for (const [k, s] of Object.entries({ top: '.npf-top', art: '#npf-art', big: '#npf-stage .npf-meters', scrub: '#npf-scrub', wave: '#npf-seek',
-        info: '.npf-info', title: '#npf-title', meters: '#npf-meters-slot .npf-meters', transport: '.npf-transport', actions: '.npf-actions', panel: '.npf-panel' })) {
+        info: '.npf-info', title: '#npf-title', meters: '#npf-meters-slot .npf-meters', transport: '.npf-transport', actions: '.npf-actions', panel: '.npf-panel',
+        device: '#npf-device' })) {
         const el = document.querySelector(s);
         if (!shown(el)) continue;
         const r = el.getBoundingClientRect();
@@ -646,6 +676,7 @@ test.describe('Now Playing screen', () => {
         if (!near(d, g) && !(splitGap && d > g)) issues.push(`${col[i - 1]} to ${col[i]}: ${d.toFixed(1)} for ${g}`);
       }
     }
+    if (!near(b.device.x + b.device.w / 2, W / 2)) issues.push(`the device not in the middle of the top bar: ${b.device.x + b.device.w / 2} for ${W / 2}`);
     if (m.wide && b.art) {
       if (!(b.title.y - b.art.y >= -7 && b.title.y - b.art.y <= 1)) issues.push('the title not level with the cover');
       if (!near(b.actions.y + b.actions.h / 2, b.wave.y + b.wave.h / 2)) issues.push('the volume row not level with the waveform');
@@ -697,7 +728,7 @@ test.describe('Now Playing screen', () => {
   test('every control fits the screen', async ({ page }) => {
     await openScreen(page);
     const box = await page.locator('#np-full').boundingBox();
-    for (const sel of ['#npf-art', '#npf-play', '#npf-prev', '#npf-next', '#npf-seek', '#npf-heart', '#npf-device', '#npf-stage-btn']) {
+    for (const sel of ['#npf-art', '#npf-play', '#npf-prev', '#npf-next', '#npf-seek', '#npf-heart', '#npf-device', '#npf-details-btn', '#npf-stage-btn']) {
       const b = await page.locator(sel).boundingBox();
       expect(b.x, sel).toBeGreaterThanOrEqual(box.x);
       expect(b.y, sel).toBeGreaterThanOrEqual(box.y);

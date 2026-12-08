@@ -697,19 +697,45 @@ const NowPlaying = (() => {
   // ── the cover or the details: one square, a tap switches (the right column keeps its size) ──
 
   function _showSide() {
-    const details = side === 'details' && !$('npf-cover').disabled;
+    const none = $('npf-cover').disabled;
+    const details = side === 'details' && !none;
     $('npf-art').classList.toggle('show-details', details);
     $('npf-cover').inert = details;
     $('npf-details').inert = !details;
+    // the top bar's button: lit while the details show
+    const shown = details && stage !== 'meters';
+    const btn = $('npf-details-btn');
+    btn.disabled = none;
+    btn.setAttribute('aria-pressed', String(shown));
+    btn.title = shown ? 'Show the cover' : "The album's details";
+    btn.setAttribute('aria-label', btn.title);
+    const icon = `bi ${shown ? 'bi-info-circle-fill' : 'bi-info-circle'}`;
+    if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
     _showMore();
   }
 
-  function toggleDetails() {
+  /** `focus`: the keyboard follows (a tap on the cover or the details); not from the top bar's button, a toggle that keeps it. */
+  function toggleDetails(focus = true) {
     side = side === 'details' ? 'cover' : 'details';
     localStorage.setItem(SIDE_KEY, side);
     _showSide();
     const to = side === 'details' ? $('npf-details') : $('npf-cover');
-    if (!to.inert) to.focus({ preventScroll: true });  // the keyboard follows: Tab goes on from there, Escape comes back
+    if (focus && !to.inert) to.focus({ preventScroll: true });  // Tab goes on from there, Escape comes back
+  }
+
+  /** The top bar's info button: the details or the cover again; from the big meters, the cover's place with the details. */
+  function showDetails() {
+    if ($('npf-cover').disabled) return;
+    if (stage === 'meters') {
+      stage = 'cover';
+      localStorage.setItem(STAGE_KEY, stage);
+      side = 'details';
+      localStorage.setItem(SIDE_KEY, side);
+      _placeMeters();
+      _kick();
+      return;
+    }
+    toggleDetails(false);
   }
 
   /** A fade at the edge where the details go on (scrolled out of the square). */
@@ -816,6 +842,7 @@ const NowPlaying = (() => {
     btn.title = stage === 'meters' ? 'Show the cover' : 'Big meters';
     btn.innerHTML = `<i class="bi ${stage === 'meters' ? 'bi-image' : 'bi-speedometer2'}"></i>`;
     btn.setAttribute('aria-pressed', String(stage === 'meters'));
+    _showSide();
     _fitSoon();
   }
 
@@ -929,7 +956,7 @@ const NowPlaying = (() => {
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
   }
 
-  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, albumChanged, toggleFullscreen, volumeStep, showVolume, openDrawer, init, cycleTheme, isOpen: () => open };
+  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen, volumeStep, showVolume, openDrawer, init, cycleTheme, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }

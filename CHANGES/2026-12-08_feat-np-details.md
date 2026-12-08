@@ -9,12 +9,18 @@ Prompts summary:
   the container if necessary. that way the part with the vu meter will be fixed size and we can make sure vu meter are
   full width", then "or not full width but larger"
 - Beside the cover: the title, the artist and the album (owner's choice, from the plan)
+- "how do you flip to details?": nothing on the screen said so on a tablet or a TV (no hover), so an info button in the
+  top bar ("Yes, add it", "then merge it")
 
 ## Design
 - One square, two sides: the cover (a button: "Show the album's details") and the details, a short crossfade between
   them (none with reduced motion). A tap on the details (not on a link, a button or a section's title, nor to select
   text) shows the cover again; so does Escape when the details have the focus (then Escape closes the screen as before).
   The side is remembered (`wp.npSide`). Nothing playing: the cover, nothing to turn over.
+- The top bar's info button (beside Close) does the same and is lit while the details show; from the big meters it
+  brings the cover's place back with the details. It sits on the left so that each side of the bar has two buttons:
+  the bar is now a grid that keeps the device's name in the middle of the screen (it was 26 px left of it on a laptop,
+  with one button on the left and two on the right).
 - The details: the whole title, the artist, the album (to the Album tab), year, format, genre and the levelling, the
   track's place ("Track 2 of 6 · 3:41 · 3 plays", the disc on a set), and the album's story as in the Album tab
   (album.js `_albumInfoHtml`: sections, links, the Wikipedia credit). Another source on the device: what it reports.
@@ -30,18 +36,19 @@ Prompts summary:
   8 px below the waveform. The buttons no longer shrink, and the measures are taken free of the last layout's classes.
 
 ## Changes
-- `static/index.html`: `#npf-art` holds `#npf-cover` and `#npf-details`; the facts line moved there, the story preview
+- `static/index.html`: the info button `#npf-details-btn` beside Close; `#npf-art` holds `#npf-cover` and `#npf-details`; the facts line moved there, the story preview
   (`#npf-about`) is gone from the right column.
-- `static/js/nowplaying.js`: `toggleDetails`, `_showSide`, `_showTrackLine`, `_showMore` (the fades), `albumChanged`
+- `static/js/nowplaying.js`: `toggleDetails`, `showDetails` (the info button), `_showSide`, `_showTrackLine`, `_showMore` (the fades), `albumChanged`
   (after Refresh info), the click and Escape handling, the layout measured free of the last one.
 - `static/js/album.js`: Refresh info updates the details side.
 - `static/js/player.js`: `initVolumeWheel` leaves the wheel to a box with more to read (`data-wheel-scrolls`).
-- `static/styles.css`: the two sides, the fades, the one-line title (two lines with the big meters), round buttons that
+- `static/styles.css`: the top bar as a grid (the device in the middle), a disabled icon button, the two sides, the fades, the one-line title (two lines with the big meters), round buttons that
   never shrink; the blue look for the details.
 - `static/js/np-layout.js`: comment.
 - `tests/np-layout.test.js`: one line of text each gives larger meters, still level.
 - `tests/screenshots/views.spec.js`: the details test (the same square, the right column unmoved, scrolling, the wheel,
-  tap, Enter, Escape, remembered), a long title on one line beside the cover and on two with the big meters.
+  tap, Enter, Escape, remembered), the info button (also from the big meters), nothing playing (nothing to show), the
+  device in the middle of the top bar at every size, a long title on one line beside the cover and on two with the big meters.
 - Screenshots: `now-playing-details.png` (new) and the Now Playing ones.
 
 ## Verification

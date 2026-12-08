@@ -404,11 +404,14 @@
 <div id="np-full" class="np-full" role="dialog" aria-modal="false" aria-label="Now playing" hidden>
   <div id="npf-bg" class="npf-bg" aria-hidden="true"></div>
   <div class="npf-top">
-    <button class="npf-icon" onclick="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
+    <div class="flex items-center gap-1">
+      <button class="npf-icon" onclick="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
+      <button id="npf-details-btn" class="npf-icon" onclick="NowPlaying.showDetails()" aria-pressed="false" title="The album's details" aria-label="The album's details"><i class="bi bi-info-circle"></i></button>
+    </div>
     <button id="npf-device" class="npf-device" onclick="openRendererPicker()" title="Choose the device to play on">
       <i class="bi bi-speaker-fill"></i><span id="npf-device-name" class="truncate"></span>
     </button>
-    <div class="flex items-center gap-1">
+    <div class="flex items-center justify-end gap-1">
       <button id="npf-stage-btn" class="npf-icon" onclick="NowPlaying.toggleStage()" aria-pressed="false"></button>
       <button id="npf-fullscreen" class="npf-icon" onclick="NowPlaying.toggleFullscreen()" title="Full screen" aria-label="Full screen"><i class="bi bi-fullscreen"></i></button>
     </div>
