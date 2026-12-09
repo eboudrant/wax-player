@@ -208,7 +208,7 @@ test.describe('Library', () => {
     ]) {
       await page.unroute('**/api/albums/1');
       await page.route('**/api/albums/1', answer);
-      await page.evaluate(() => openAlbumPage(1));
+      await page.evaluate(() => { openAlbumPage(1); });  // not awaited: on a failure the page goes back to the library meanwhile
       await expect(toastText).toHaveText(text);
       await page.evaluate(() => Toasts.clear());
     }
