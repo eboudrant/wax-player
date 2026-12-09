@@ -356,7 +356,7 @@ async function openAlbumPage(id) {
     album = await apiGet(`/api/albums/${id}`);
   } catch (e) {
     if (seq === _showSeq) {
-      toast('Album not found', 'error');
+      toast(failureText(e, 'Album not found'), 'error');
       closeAlbum();
     }
     return;

@@ -198,6 +198,22 @@ test.describe('Library', () => {
     expect(await pull(80, 600)).toBe(false);  // scrolled: pulling down scrolls back up, as always
   });
 
+  test('an album that cannot be loaded says why: missing, a server error, or the server not reachable', async ({ page }) => {
+    await openLibrary(page);
+    const toastText = page.locator('#toast-container .app-toast:not(.closing)').last();
+    for (const [answer, text] of [
+      [route => route.fulfill({ status: 404, body: '{}' }), 'Album not found'],
+      [route => route.fulfill({ status: 500, body: '{}' }), 'wax-player had a problem (500): try again'],
+      [route => route.abort('connectionrefused'), 'wax-player cannot be reached: is the server running?'],
+    ]) {
+      await page.unroute('**/api/albums/1');
+      await page.route('**/api/albums/1', answer);
+      await page.evaluate(() => { openAlbumPage(1); });  // not awaited: on a failure the page goes back to the library meanwhile
+      await expect(toastText).toHaveText(text);
+      await page.evaluate(() => Toasts.clear());
+    }
+  });
+
   test('cover wall', async ({ page }) => {
     test.skip(!isDesktop(page), 'the wall toggle is desktop only');
     await openLibrary(page);
