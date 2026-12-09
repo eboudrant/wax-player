@@ -840,6 +840,10 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 .chart-tip { position: fixed; z-index: 80; pointer-events: none; background: #2a2a2a; border: 1px solid #4e453c; border-radius: 6px; padding: 6px 10px; font-size: 12px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); }
 
 /* incognito toggle in the top bar: an icon, with its label while it is on */
+.top-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9999px; color: #9a8f83; font-size: 15px; transition: color 0.15s, background 0.15s; }
+.top-icon-btn.hidden { display: none; }
+@media (max-width: 639px) { #fullscreen-btn { display: none; } }  /* a phone: no room in the top bar (Now Playing has its own) */
+.top-icon-btn:hover, .top-icon-btn[aria-pressed="true"] { color: #fddcb1; }
 .incognito-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 9999px; color: #9a8f83; transition: color 0.15s, background 0.15s; }
 .incognito-btn:hover { color: #fddcb1; }
 .incognito-btn .incognito-label { display: none; font-family: 'Manrope', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
@@ -1040,22 +1044,14 @@ body.np-full-open #now-playing { visibility: hidden; }
 @keyframes seek-wait { 50% { box-shadow: 0 0 0 7px rgba(253, 220, 177, 0.28), 0 1px 4px rgba(0, 0, 0, 0.5); } }
 .np-seek.seeking .np-thumb, .npf-seek.seeking .npf-thumb { animation: seek-wait 0.9s ease-in-out infinite; }
 
-/* meter themes (nowplaying.js THEMES): the palette button switches them; "blue": both meters in one black glass panel */
+/* meter themes (nowplaying.js THEMES, chosen in Settings): "blue": both meters in one black glass panel */
 .npf-meters { position: relative; }
-.npf-theme {
-  position: absolute; bottom: 6px; right: 6px; z-index: 2; width: 28px; height: 28px; border-radius: 50%;  /* the band's corner: clear of the lamps */
-  display: flex; align-items: center; justify-content: center; font-size: 14px;
-  color: #d1c4b8; background: rgba(32, 31, 31, 0.85); border: 1px solid rgba(78, 69, 60, 0.5);
-  opacity: 0.55; transition: opacity 0.15s, color 0.15s;
-}
-.npf-theme:hover, .npf-theme:focus-visible { opacity: 1; color: #fddcb1; }
 .npf-meters.theme-blue {
   padding: clamp(6px, 1.1cqw, 14px); border-radius: 14px;
   background: linear-gradient(180deg, #0d0f12 0%, #050607 55%, #020203 100%);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .npf-meters.theme-blue .npf-meter { border-radius: 6px; box-shadow: none; }
-.npf-meters.theme-blue .npf-theme { bottom: calc(clamp(6px, 1.1cqw, 14px) + 4px); right: calc(clamp(6px, 1.1cqw, 14px) + 4px); }
 
 /* Blue glow (nowplaying.js THEMES): the whole Now Playing screen in black glass, the cover's colours as a faint tint,
    the meters' backlight spilling onto the black, light blue controls */
@@ -1089,8 +1085,6 @@ body.np-full-open #now-playing { visibility: hidden; }
 .np-full.look-blue .npf-btn { background: rgba(28, 30, 36, 0.75); }
 .np-full.look-blue .npf-btn:hover { background: #262a33; }
 .np-full.look-blue .npf-btn-main, .np-full.look-blue .npf-btn-main:hover { background: var(--npf-accent); color: var(--npf-accent-ink); }
-.np-full.look-blue .npf-theme { color: var(--npf-soft); background: rgba(10, 11, 14, 0.85); border-color: rgba(125, 135, 150, 0.35); }
-.np-full.look-blue .npf-theme:hover { color: var(--npf-accent); }
 .np-full.look-blue .np-volume::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--npf-accent) var(--fill, 0%), rgba(125, 135, 150, 0.35) var(--fill, 0%)); }
 .np-full.look-blue .np-volume::-webkit-slider-thumb { background: var(--npf-accent); }  /* one rule per engine: a list with */
 .np-full.look-blue .np-volume::-moz-range-thumb { background: var(--npf-accent); }      /* the other's pseudo-element is dropped */

@@ -41,7 +41,7 @@ albums across every genre and two pretend devices (nothing plays out loud).
   fits any screen in either orientation and keeps it awake. The needles move like an amp's: with the sound (the levels
   measured in the file, at the position the device plays, worked out to a few hundredths of a second) and with the
   volume (the device's volume in dB, on Cambridge StreamMagic devices and in the browser), at the standard VU speed.
-  Two looks, per device (Settings, or the palette button on the meters): **Warm**, a backlit cream VU face, and **Blue
+  Two looks, per device (Settings > Devices): **Warm**, a backlit cream VU face, and **Blue
   glow**, the power meters of a classic high-end amplifier: an electric blue window in black glass, a watts scale over
   decibels down to -60 dB (set the amplifier's rated power per channel in Settings); with it the whole screen turns to
   black glass, the cover's colours as a faint tint, the controls in light blue.

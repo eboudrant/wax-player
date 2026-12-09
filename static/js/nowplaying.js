@@ -102,20 +102,12 @@ const NowPlaying = (() => {
 
   const MARKS = [[-40, '40'], [-35, ''], [-30, '30'], [-25, ''], [-20, '20'], [-15, ''], [-10, '10'], [-5, '5'], [0, '0'], [3, '+3']];
 
-  // ── themes: the look of the faces (renderers.METER_THEMES; Settings > Devices > Meters, or the palette button) ──
+  // ── themes: the look of the faces (renderers.METER_THEMES; chosen per device in Settings > Devices > Meters) ──
 
   const THEMES = ['warm', 'blue'];
-  const THEME_NAMES = { warm: 'Warm', blue: 'Blue glow' };
-
-  let themeChosen = null;  // { udn, theme, until }: the palette's choice, shown until the server reports it (5 s at most)
 
   function _theme() {
-    const s = playerState;
-    const reported = s?.meters?.theme;
-    if (themeChosen) {
-      if (reported === themeChosen.theme || Date.now() > themeChosen.until || s?.renderer?.udn !== themeChosen.udn) themeChosen = null;
-      else return themeChosen.theme;
-    }
+    const reported = playerState?.meters?.theme;
     return THEMES.includes(reported) ? reported : 'warm';
   }
 
@@ -232,27 +224,6 @@ const NowPlaying = (() => {
     for (const t of THEMES) $('np-full').classList.toggle(`look-${t}`, t === theme);  // the whole screen follows the look
     for (const t of THEMES) document.body.classList.toggle(`np-look-${t}`, t === theme);  // and what opens over it (drawer, volume)
     if (typeof Waveform !== 'undefined') Waveform.draw();  // the waveform takes the look's colours
-    const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-    const btn = $('npf-theme');
-    btn.title = `Meters: ${THEME_NAMES[theme]}. Switch to ${THEME_NAMES[next]}`;
-    btn.setAttribute('aria-label', btn.title);
-  }
-
-  /** The palette button: the next look, saved for the device (its meter settings), shown at once. */
-  async function cycleTheme() {
-    const s = playerState;
-    const udn = s?.renderer?.udn;
-    if (!s || !udn) return;
-    const next = THEMES[(THEMES.indexOf(_theme()) + 1) % THEMES.length];
-    themeChosen = { udn, theme: next, until: Date.now() + 5000 };
-    _showTheme();
-    for (const c of document.querySelectorAll('#np-full .npf-meter')) _drawMeter(c, Number(c.dataset.ch));
-    try {
-      const r = await fetch('/api/renderers/meters', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ udn, theme: next }) });
-      if (!r.ok) throw new Error((await r.json()).error || r.status);
-    } catch (e) {
-      toast(`Could not save the look: ${e.message}`, 'error');
-    }
   }
 
   // ── Blue glow: the power meter of a classic high-end amplifier: an electric blue window in black glass, one thick
@@ -875,7 +846,7 @@ const NowPlaying = (() => {
     el.hidden = false;
     document.body.classList.add('np-full-open');
     _placeMeters();
-    $('npf-fullscreen').classList.toggle('hidden', !document.fullscreenEnabled);
+    FullScreen.sync();
     update(playerState);
     _fit();  // now, not at the next frame: the first frame already laid out
     _keepAwake();
@@ -892,8 +863,7 @@ const NowPlaying = (() => {
     raf = 0;
     lastFrame = 0;
     wakeLock?.release().catch(() => {});
-    wakeLock = null;
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    wakeLock = null;  // full screen stays: it is the whole app's (helpers.js FullScreen)
   }
 
   /** Opened from the bar: a history entry, so Back closes it. */
@@ -914,10 +884,6 @@ const NowPlaying = (() => {
     }
   }
 
-  function toggleFullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else document.documentElement.requestFullscreen?.().catch(() => toast('Full screen is not available here'));
-  }
 
   function openDrawer(tab) {
     setDrawerTab(tab);
@@ -927,10 +893,6 @@ const NowPlaying = (() => {
   function init() {
     _initSeek();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { _keepAwake(); _kick(); } });
-    document.addEventListener('fullscreenchange', () => {
-      const icon = $('npf-fullscreen')?.querySelector('i');
-      if (icon) icon.className = `bi ${document.fullscreenElement ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`;
-    });
     // Escape: a dialog or the drawer closes first (their own handlers), then this screen
     document.addEventListener('keydown', e => {
       if (!open || e.key !== 'Escape' || queueIsOpen() || AppModal.top()) return;
@@ -963,7 +925,7 @@ const NowPlaying = (() => {
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
   }
 
-  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen, volumeStep, showVolume, openDrawer, init, cycleTheme, isOpen: () => open };
+  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), volumeStep, showVolume, openDrawer, init, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }
