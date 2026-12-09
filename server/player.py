@@ -653,8 +653,11 @@ class Player:
         pos = dev.call(AVT, "GetPositionInfo", InstanceID=0)
         answered = time.time()
         uri = pos.get("TrackURI", "")
-        # not one of our URLs: ask the device itself what it plays (any source), outside the lock
-        other = streammagic.now_playing(dev) if self._queue_pos(uri) is None or not self._is_our_host(uri) else None
+        # not one of our URLs, or ours but not playing: ask the device itself what it plays (any source), outside the lock.
+        # A device switched to another input (the Evo on Aux) keeps our paused track loaded: its UPnP side says nothing.
+        ours_loaded = self._queue_pos(uri) is not None and self._is_our_host(uri)
+        idle = info.get("CurrentTransportState", "") not in ("PLAYING", "TRANSITIONING")
+        other = streammagic.now_playing(dev) if not ours_loaded or idle else None
         zone = streammagic.zone(dev)
         standby = zone["standby"]
         vol = None
@@ -681,14 +684,18 @@ class Player:
             held = self._held_position(self.position, self.transport == "PLAYING", qpos if ours else None)
             if held is not None:
                 self.position = held
-            if other is not None and not ours:
+            # our track loaded but paused or stopped while the device plays something else: that source is on
+            taken_over = ours and other is not None and other["state"] == "play" and self.transport not in ("PLAYING", "TRANSITIONING")
+            if other is not None and (not ours or taken_over):
                 self.external = other["state"] in ACTIVE_STATES
                 self.now = other if self.external else None
                 if self.external:
                     self.position = other["position"]
+            elif ours:
+                self.external = False  # back on our track (also stopped): no other source any more
             elif self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
                 self.external = not ours and bool(pos.get("TrackURI"))
-            if ours:
+            if ours and not taken_over:
                 self.now = None
             if ours and qpos != self.index:
                 self.index = qpos  # the renderer moved on by itself (gapless SetNext)
