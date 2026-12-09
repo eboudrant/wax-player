@@ -9,7 +9,9 @@
   <meta name="apple-mobile-web-app-title" content="wax-player">
   <meta name="theme-color" content="#131313">
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
-  <link rel="apple-touch-icon" href="/static/logo.svg">
+  <!-- a Home Screen app (Safari > Share > Add to Home Screen; Chrome: Install): no browser bars, nothing to swipe out of -->
+  <link rel="apple-touch-icon" href="/static/icons/icon-180.png">
+  <link rel="manifest" href="/static/manifest.webmanifest">
   <title>wax-player</title>
 
   <!-- Tailwind CSS (design tokens copied from More'Wax) -->
@@ -57,7 +59,7 @@
 <body class="bg-bg text-on-surface font-body min-h-screen">
 
 <!-- ── HEADER ───────────────────────────────────────────────── -->
-<header class="sticky top-0 z-50 w-full bg-bg/80 backdrop-blur-xl border-b border-outline-v/10">
+<header class="sticky top-0 z-50 w-full bg-bg/80 backdrop-blur-xl border-b border-outline-v/10" style="padding-top: env(safe-area-inset-top)">
   <div class="flex justify-between items-center px-6 md:px-10 xl:px-14 py-3">
     <div class="flex items-center gap-3 cursor-pointer" onclick="_titleTap()">
       <img src="/static/logo.svg" alt="wax-player" class="h-8 w-8 rounded-full">

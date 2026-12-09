@@ -178,6 +178,16 @@ class LibraryTest(unittest.TestCase):
         self.get(f"/media/{tid}.flac", {"Range": "bytes=100-"})
         self.assertIsNone(seektime.take_hint(tid), "the open-ended request after the seek took it")
 
+    def test_home_screen_app_manifest_and_icons(self):
+        status, headers, body = self.get("/static/manifest.webmanifest")
+        self.assertEqual((status, headers["Content-Type"].split(";")[0]), (200, "application/manifest+json"))
+        manifest = json.loads(body)
+        self.assertEqual((manifest["display"], manifest["start_url"]), ("standalone", "/#library"))
+        for icon in manifest["icons"]:
+            self.assertEqual(self.get(icon["src"])[0], 200, icon["src"])
+        status, headers, body = self.get("/static/icons/icon-180.png")  # the Home Screen icon on an iPad or iPhone
+        self.assertEqual((status, headers["Content-Type"], body[:4]), (200, "image/png", b"\x89PNG"))
+
     def test_not_found_and_traversal(self):
         for path in ("/api/albums/999999", "/media/999999.flac", "/static/../server/config.py", "/static/%2e%2e/server.py", "/art/../library.db"):
             with self.assertRaises(urllib.error.HTTPError) as ctx:

@@ -171,6 +171,33 @@ test.describe('Library', () => {
     await expect(btn).toHaveAttribute('aria-pressed', 'false');
   });
 
+  test('opened from the Home Screen: no browser bars, so no full-screen button', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));  // iOS Home Screen app
+    await openLibrary(page);
+    await expect(page.locator('#fullscreen-btn')).toBeHidden();
+    await page.evaluate(() => NowPlaying.openScreen());
+    await expect(page.locator('#np-full')).toBeVisible();
+    await expect(page.locator('#npf-fullscreen')).toBeHidden();
+  });
+
+  test('in full screen, a pull down at the top of the page is held (Safari would leave full screen)', async ({ page }) => {
+    await openLibrary(page);
+    const pull = (dy, scroll = 0) => page.evaluate(([dy, scroll]) => {
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.documentElement });
+      window.scrollTo(0, scroll);
+      const at = y => [new Touch({ identifier: 1, target: document.body, clientX: 100, clientY: y })];
+      document.body.dispatchEvent(new TouchEvent('touchstart', { touches: at(200), bubbles: true, cancelable: true }));
+      const move = new TouchEvent('touchmove', { touches: at(200 + dy), bubbles: true, cancelable: true });
+      document.body.dispatchEvent(move);
+      delete document.fullscreenElement;
+      return move.defaultPrevented;
+    }, [dy, scroll]);
+    test.skip(!(await page.evaluate(() => typeof Touch === 'function' && 'ontouchstart' in window)), 'touch events');
+    expect(await pull(80)).toBe(true);  // at the top, pulling down: held
+    expect(await pull(-80)).toBe(false);  // scrolling the page down: free
+    expect(await pull(80, 600)).toBe(false);  // scrolled: pulling down scrolls back up, as always
+  });
+
   test('cover wall', async ({ page }) => {
     test.skip(!isDesktop(page), 'the wall toggle is desktop only');
     await openLibrary(page);
