@@ -204,6 +204,30 @@ class PlayerLogicTest(unittest.TestCase):
         self.assertIsNone(seektime.take_hint(1), "the device's next byte request is its own")
         self.assertIsNone(self.pl._seek_hold)
 
+    def test_another_input_over_a_paused_track(self):
+        """The Evo switched to Aux keeps our paused track loaded (its UPnP side says paused): StreamMagic says Aux plays."""
+        self.poll("PLAYING", 60)
+        aux = {"state": "play", "title": "", "artist": "", "album": "", "art_url": "", "source": "Aux", "position": 0.0, "duration": 0.0, "encoding": ""}
+        paused_ours = {**aux, "state": "pause", "source": "Media Player"}
+        with mock.patch.object(streammagic, "now_playing", return_value=aux) as asked:
+            s = self.poll("PAUSED_PLAYBACK", 60)
+        self.assertTrue(asked.called, "a paused track: the device is asked what it plays")
+        self.assertTrue(s["external"])
+        self.assertEqual((s["now"]["source"], s["playing"]), ("Aux", True))
+        with mock.patch.object(streammagic, "now_playing", return_value=paused_ours):
+            s = self.poll("PAUSED_PLAYBACK", 60)
+        self.assertFalse(s["external"], "our own pause is not another source")
+        self.assertEqual(s["track"]["title"], "Song 1")
+        with mock.patch.object(streammagic, "now_playing", return_value=aux):
+            self.poll("STOPPED", 0)
+        with mock.patch.object(streammagic, "now_playing", return_value=None):
+            s = self.poll("STOPPED", 0)
+        self.assertFalse(s["external"], "the other source gone: ours again, even stopped")
+        with mock.patch.object(streammagic, "now_playing", return_value=aux) as asked:
+            s = self.poll("PLAYING", 61)
+        self.assertFalse(asked.called, "our track playing: not asked (one request less per poll)")
+        self.assertFalse(s["external"])
+
     def test_stop_on_the_device_stays_stopped(self):
         self.poll("PLAYING", 60)
         s = self.poll("STOPPED", 60)
