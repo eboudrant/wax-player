@@ -24,6 +24,18 @@ from server import database, loudness, renderers, streammagic
 from server.upnp.device import RC, UpnpError
 
 SETTLE = 3.0  # seconds after wax-player set the volume: readings are its own change, not the knob
+# What a volume reading and a gain can be. A device once reported a volume of about 21 million dB (a placeholder for
+# "unknown"): taken as a reading, it became the saved gain, and every album start then set the volume to its lowest.
+DB_RANGE = (-120.0, 30.0)
+MIN_GAIN = -24.0  # the loudest masters need about -12 dB; the boost is capped by loudness.MAX_BOOST
+
+
+def _plausible_db(db: float | None) -> bool:
+    return db is not None and DB_RANGE[0] <= db <= DB_RANGE[1]
+
+
+def _plausible_gain(gain: float) -> bool:
+    return MIN_GAIN - 1.0 <= gain <= loudness.MAX_BOOST + 1.0
 
 
 def enabled(udn: str) -> bool:
@@ -79,19 +91,23 @@ class Leveller:
 
     def observe(self, step: int | None, db: float | None, album_id: int | None, position: float) -> None:
         """A poll's reading of the device's volume, and the album it plays."""
-        if db is None:
-            return
+        if not _plausible_db(db):
+            return  # no reading, or not a volume (a device's placeholder)
         with self.lock:
+            if not _plausible_gain(self.gain) or (self.base is not None and not _plausible_db(self.base)):
+                self.base, self.gain = None, 0.0  # a bad number from before: start again from this reading
             if self.base is None:  # first reading: after a restart, the device's volume still holds the gain set last
                 saved = _saved(self._udn())
-                if saved and self.on():
-                    self.gain = float(saved.get("gain", 0.0))
+                gain = saved.get("gain", 0.0) if saved else 0.0
+                if saved and self.on() and isinstance(gain, (int, float)) and _plausible_gain(gain):
+                    self.gain = float(gain)
                     key = _album_key(album_id)
                     if album_id is not None and key and saved.get("album_key") == key:
                         self.album_id = album_id  # the same album plays on: nothing to change
                 self.base = db - self.gain
             elif time.time() - self.set_at < SETTLE:
-                self.gain = db - self.base  # what our change really gave (the dB per step is often estimated)
+                if _plausible_gain(db - self.base):
+                    self.gain = db - self.base  # what our change really gave (the dB per step is often estimated)
             else:
                 self.base = db - self.gain  # the knob, the app: the listener's new volume
         if self.on() and album_id is not None and album_id != self.album_id and position >= 0:
@@ -119,6 +135,10 @@ class Leveller:
         dev = self.pl.device
         udn = self._udn()
         top = renderers.max_volume(udn)
+        gain = max(MIN_GAIN, min(loudness.MAX_BOOST, gain))
+        if not _plausible_db(self.base):
+            self.status = "no_volume"
+            return
         step = renderers.step_for_db(udn, self.base + gain, top)
         if step is None:
             self.status = "no_volume"
@@ -136,7 +156,7 @@ class Leveller:
             return
         self.set_at = time.time()
         db = renderers.db_at_step(udn, step)
-        self.gain = (db - self.base) if db is not None else gain
+        self.gain = (db - self.base) if db is not None and _plausible_gain(db - self.base) else gain
         _save(udn, _album_key(album_id) or "", self.gain)
 
     def schedule(self, entry: int, album_id: int, at: float) -> None:

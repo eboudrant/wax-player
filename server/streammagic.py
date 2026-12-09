@@ -63,7 +63,7 @@ def zone(dev: Device) -> dict:
     number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
     return {
         "standby": state.get("power") is False,
-        "volume_db": float(db) if number(db) else None,
+        "volume_db": float(db) if number(db) and -120 <= db <= 30 else None,  # not a placeholder for "unknown"
         "volume_percent": int(pct) if number(pct) else None,  # the step wax-player sets and limits (max volume)
     }
 

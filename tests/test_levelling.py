@@ -197,6 +197,24 @@ class LevellerTest(unittest.TestCase):
         self.assertEqual(self.dev.step, 30, "paused: the volume does not move")
         self.assertIsNone(self.lev.timer_for, "after Play the next poll times it again")
 
+    def test_a_bad_reading_or_saved_gain_never_drops_the_volume(self):
+        """A device reported about 21 million dB once: it became the saved gain and every album start went to step 1."""
+        self.lev.observe(30, 21474836.47, None, 0)  # a placeholder, not a volume: ignored
+        self.assertEqual((self.lev.base, self.lev.gain), (-40.0, 0.0))
+        self.pl.play_tracks([1], 0)
+        self.lev.observe(26, 21474836.47, 1, 1.0)  # right after our change, the same placeholder
+        self.assertEqual(self.lev.gain, -4.0, "the gain applied stays what it was")
+        renderers.save_settings(levelling_applied={self.dev.udn: {"album_key": "A1\x1fa", "gain": 21474695.5}})
+        again = levelling.Leveller(self.pl)
+        again.observe(26, self.dev.db(), None, 60.0)  # a restart with that bad gain saved
+        self.assertEqual((again.base, again.gain), (-44.0, 0.0), "the bad saved gain ignored: the volume as it is")
+        self.lev.gain, self.lev.base = 21474728.5, -21474768.5  # a bad number already in memory (before this fix)
+        self.lev.set_at = 0
+        self.lev.observe(26, self.dev.db(), 1, 61.0)
+        self.assertEqual((self.lev.base, self.lev.gain), (-44.0, 0.0), "started again from the reading")
+        self.pl.play_tracks([2], 0)
+        self.assertEqual(self.dev.step, 32, "the next album from the volume as it is: -44 dB + 6 dB, not step 1")
+
     def test_an_unavailable_folder_is_not_marked_unmeasurable(self):
         c = database.conn()
         c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (3, 'A3\x1fa', 'Album 3', 'Artist', 'A3')")
