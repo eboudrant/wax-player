@@ -107,7 +107,7 @@ function player(opts = {}) {
     renderer: RENDERERS.renderers[0],
     transport: 'PLAYING', playing: true, external: false, incognito: false,
     track: { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: false },
-    position: 83, index: 1, queue_length: 8, queue_version: 3, has_next: true, has_previous: true,
+    position: 83, index: 1, queue_length: 8, queue_version: 3, has_next: true, has_previous: true, repeat: 'off', shuffle: false,
     volume: 32, can_volume: true, max_volume: 50, connected: true, error: '',
     volume_db: -10, meters: { delay_ms: 0, follow_volume: true, full_volume: 50, full_db: -6, full_measured: true }, clock: null, server_time: NOW,
     levelling: { on: true, gain_db: -3.5, status: 'ready' },

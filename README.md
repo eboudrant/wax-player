@@ -34,7 +34,7 @@ albums across every genre and two pretend devices (nothing plays out loud).
   History is every listen, newest first, with how it ended (played, skipped, stopped at 2:13); Album is what plays now:
   its tracklist and its story. Back and Forward on the player walk that timeline, into yesterday's listens if you like;
   Play resumes a track where it stopped.
-- **Player**: waveform seek bar with the time under the pointer, seeks that land on the exact frame (also in a long
+- **Player**: repeat (the whole queue or one track) and shuffle, kept per device with its queue; waveform seek bar with the time under the pointer, seeks that land on the exact frame (also in a long
   silence, where a device's own pick can be minutes off), volume with an optional limit per device.
 - **Now Playing screen**: big cover and big buttons, the track's waveform as the seek bar (above the volume), a stereo pair of analog level meters in dB, the album at a glance, volume
   with the mouse wheel or a slider. Made for a tablet on a stand, a phone in the car or a screen across the room: it

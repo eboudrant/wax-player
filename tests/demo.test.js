@@ -317,3 +317,29 @@ test('meter themes: a look and a rated power per device', () => {
   const m = get('/api/player').meters;
   assert.deepEqual([m.theme, m.power_w], ['blue', 200]);
 });
+
+test('repeat and shuffle: the end of the queue stops, repeat all starts over, repeat one again, shuffle keeps the track', () => {
+  const { clock, get, post } = setup();
+  let s = post('/api/player/play', { album_id: 2, index: 5 }).body;  // the last track
+  assert.deepEqual([s.repeat, s.shuffle], ['off', false]);
+  assert.equal(s.has_next, false);
+  s = post('/api/player/repeat', { mode: 'all' }).body;
+  assert.equal(s.repeat, 'all');
+  assert.equal(s.has_next, true);
+  clock.advance(s.track.duration + 2);
+  assert.equal(get('/api/player').index, 0, 'repeat all: the first track again');
+  post('/api/player/repeat', { mode: 'one' });
+  const t = get('/api/player').track.id;
+  clock.advance(get('/api/player').track.duration + 2);
+  assert.equal(get('/api/player').track.id, t, 'repeat one: the same track');
+  assert.equal(post('/api/player/repeat', { mode: 'twice' }).status, 409);
+  s = post('/api/player/shuffle', { on: true }).body;
+  assert.equal(s.shuffle, true);
+  assert.equal(s.track.id, t, 'the track playing goes on');
+  s = post('/api/player/shuffle', { on: false }).body;
+  assert.deepEqual(get('/api/player/queue').items.map(i => i.id), D.tracksFor(D.ALBUMS[1]).map(x => x.id), 'the order back');
+  post('/api/player/repeat', { mode: 'off' });
+  post('/api/player/play', { album_id: 2, index: 5 });
+  clock.advance(10000);
+  assert.equal(get('/api/player').playing, false, 'repeat off: the end of the queue stops');
+});

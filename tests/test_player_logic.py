@@ -48,6 +48,34 @@ class ScriptedRenderer(Device):
         return {}
 
 
+class QueueingRenderer(ScriptedRenderer):
+    """Like the Evo: every SetNextAVTransportURI adds to its own queue (it does not replace the next one), it goes on
+    by itself through that queue, and GetMediaInfo tells the last next it was given."""
+
+    def __init__(self, udn="uuid:queueing"):
+        super().__init__(udn=udn)
+        self.own: list[str] = []
+        self.next_uri = ""
+
+    def call(self, service_type, action, **args):
+        if action == "SetAVTransportURI":
+            self.own, self.next_uri = [args["CurrentURI"]], ""
+        elif action == "SetNextAVTransportURI":
+            self.own.insert(self.own.index(self.uri) + 1 if self.uri in self.own else len(self.own), args["NextURI"])
+            self.next_uri = args["NextURI"]
+        elif action == "GetMediaInfo":
+            return {"NextURI": self.next_uri}
+        return super().call(service_type, action, **args)
+
+    def track_ends(self):
+        """The current track ends: on to the next of its own queue, or stopped."""
+        i = self.own.index(self.uri)
+        if i + 1 < len(self.own):
+            self.uri, self.rel = self.own[i + 1], 1
+        else:
+            self.transport = "STOPPED"
+
+
 class PlayerLogicTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -227,6 +255,103 @@ class PlayerLogicTest(unittest.TestCase):
             s = self.poll("PLAYING", 61)
         self.assertFalse(asked.called, "our track playing: not asked (one request less per poll)")
         self.assertFalse(s["external"])
+
+    def use_queueing_renderer(self):
+        self.dev = QueueingRenderer()
+        streammagic._known[self.dev.udn] = False
+        with renderers._lock:
+            renderers._devices[self.dev.udn] = self.dev
+        player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play", "SetNextAVTransportURI"}
+        self.addCleanup(lambda: renderers._devices.pop(self.dev.udn, None))
+        self.pl = player.Player(poll=False)
+        self.pl.select(self.dev.udn)
+
+    def nexts(self):
+        return self.dev.calls.count("SetNextAVTransportURI")
+
+    def test_the_end_of_the_album_stops_whatever_the_renderer_kept(self):
+        """The Evo kept a leftover next (a second Play, a restart): after the last track it played it, and wax-player
+        followed, so the album started over. Now the end of our queue stops the music."""
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2, 3], 0)
+        self.poll("PLAYING", 10)
+        self.assertEqual(self.nexts(), 1, "Song 2 queued next")
+        self.pl.next_queued = None  # a restart: wax-player does not know it sent it
+        self.poll("PLAYING", 11)
+        self.assertEqual(self.nexts(), 1, "the renderer already has it next: not sent twice")
+        self.dev.own.append(self.pl._item(1)[0])  # a leftover from before (as on the Evo today)
+        for i in (1, 2):
+            self.poll("PLAYING", 198)
+            self.dev.track_ends()
+            s = self.poll("PLAYING", 1)
+            self.assertEqual(s["index"], i)
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()  # Song 3 ends; the renderer goes on with its leftover Song 2
+        s = self.poll("PLAYING", 1)
+        self.assertEqual(self.dev.calls[-1], "Stop", "the end of the queue: stopped")
+        self.assertEqual((s["index"], s["playing"]), (2, False), "Song 3 stays the last one played")
+
+    def test_repeat_all_starts_the_queue_over_gaplessly(self):
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2], 0)
+        self.pl.set_repeat("all")
+        self.poll("PLAYING", 10)
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()
+        self.poll("PLAYING", 1)  # Song 2: the next one queued is Song 1 again
+        self.assertEqual(self.dev.next_uri, self.pl._item(0)[0])
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()
+        s = self.poll("PLAYING", 1)
+        self.assertEqual((s["index"], s["repeat"], s["has_next"]), (0, "all", True))
+        self.assertEqual(self.pl.next()["index"], 1)
+        self.assertEqual(self.pl.next()["index"], 0, "Next at the end: the start again")
+
+    def test_repeat_one_plays_the_track_again(self):
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2], 0)
+        self.pl.set_repeat("one")
+        self.poll("PLAYING", 10)
+        self.assertEqual(self.nexts(), 0, "the same track again is not chained: no next sent")
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()  # nothing next on the renderer: it stops
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["index"], self.dev.calls.count("SetAVTransportURI")), (0, 2), "Song 1 again")
+
+    def test_shuffle_keeps_the_track_playing_and_puts_the_order_back(self):
+        self.pl.play_tracks([1, 2, 3], 1)  # Song 2 plays
+        order = [e.entry for e in self.pl.queue]
+        player.random.seed(3)
+        s = self.pl.set_shuffle(True)
+        self.assertTrue(s["shuffle"])
+        self.assertEqual(self.pl.queue[s["index"]].track, 2, "the track playing goes on")
+        self.assertEqual(sorted(e.entry for e in self.pl.queue), sorted(order))
+        self.pl.add([1], "next")  # added while shuffled: right after the current one
+        s = self.pl.set_shuffle(False)
+        self.assertEqual([e.track for e in self.pl.queue], [1, 2, 1, 3], "the order back, the track added after the current one")
+        self.assertEqual(self.pl.queue[s["index"]].track, 2)
+        with self.assertRaises(ValueError):
+            self.pl.set_repeat("twice")
+
+    def test_shuffle_on_when_an_album_starts(self):
+        self.pl.set_shuffle(True)
+        s = self.pl.play_tracks([1, 2, 3], 2)
+        self.assertEqual((s["index"], self.pl.queue[0].track), (0, 3), "the track asked for first, the rest after it")
+        self.assertEqual(sorted(e.track for e in self.pl.queue), [1, 2, 3])
+
+    def test_repeat_and_shuffle_are_kept_across_a_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "queue.json"
+            pl = player.Player(queue_file=f, poll=False)
+            pl.select(self.dev.udn)
+            pl.play_tracks([1, 2, 3], 0)
+            pl.set_repeat("one")
+            pl.set_shuffle(True)
+            pl._save_queue()
+            again = player.Player(queue_file=f, poll=False)
+            self.assertEqual((again.repeat, again.shuffle), ("one", True))
+            again.set_shuffle(False)
+            self.assertEqual([e.track for e in again.queue], [1, 2, 3])
 
     def test_stop_on_the_device_stays_stopped(self):
         self.poll("PLAYING", 60)

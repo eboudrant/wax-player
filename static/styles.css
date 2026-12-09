@@ -980,6 +980,13 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-btn:hover { background: #353534; }
 .npf-btn:active { transform: scale(0.95); }
 .npf-btn:disabled { opacity: 0.3; pointer-events: none; }
+.npf-transport .npf-mode { width: 40px; height: 40px; font-size: 20px; flex-shrink: 0; }  /* repeat and shuffle, beside the big buttons */
+.npf-mode[aria-pressed="true"], .np-mode[aria-pressed="true"] { color: #fddcb1; }
+.npf-mode[aria-pressed="true"]::after, .np-mode[aria-pressed="true"]::after {  /* a dot under it when on, as on players */
+  content: ''; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor;
+}
+.npf-mode, .np-mode { position: relative; }
+.npf-mode:disabled, .np-mode:disabled { opacity: 0.3; pointer-events: none; }
 .npf-btn-main { width: clamp(64px, 7cqw, 84px); font-size: clamp(2.2rem, 3.4cqw, 2.8rem); background: #fddcb1; color: #402d0f; }
 .npf-btn-main:hover { background: #fddcb1; filter: brightness(1.08); }
 .npf-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; container: npactions / inline-size; }

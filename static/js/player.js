@@ -177,6 +177,43 @@ function playAlbum(albumId, index = 0) {
   playerCommand('play', { album_id: albumId, index });
 }
 
+// ── repeat and shuffle (server/player.py set_repeat, set_shuffle): kept per device, with its queue ──
+
+const REPEAT_NEXT = { off: 'all', all: 'one', one: 'off' };
+const REPEAT_LABEL = { off: 'Repeat: off', all: 'Repeat: the whole queue', one: 'Repeat: this track' };
+
+/** The repeat and shuffle buttons (the player bar's and the Now Playing screen's): lit when on. */
+function showPlayModes(s) {
+  const repeat = s?.repeat || 'off';
+  const ours = !!(s && !s.external && s.queue_length);
+  for (const b of document.querySelectorAll('[data-repeat]')) {
+    b.setAttribute('aria-pressed', String(repeat !== 'off'));
+    b.title = REPEAT_LABEL[repeat];
+    b.setAttribute('aria-label', b.title);
+    b.disabled = !ours;
+    const icon = `bi ${repeat === 'one' ? 'bi-repeat-1' : 'bi-repeat'}${b.id === 'np-repeat' ? ' text-lg' : ''}`;
+    if (b.firstElementChild?.className !== icon) b.innerHTML = `<i class="${icon}"></i>`;
+  }
+  for (const b of document.querySelectorAll('[data-shuffle]')) {
+    b.setAttribute('aria-pressed', String(!!s?.shuffle));
+    b.title = s?.shuffle ? 'Shuffle: on' : 'Shuffle';
+    b.setAttribute('aria-label', b.title);
+    b.disabled = !ours;
+  }
+}
+
+function cycleRepeat() {
+  const mode = REPEAT_NEXT[playerState?.repeat || 'off'];
+  showPlayModes({ ...playerState, repeat: mode });  // at once; the device's answer confirms it
+  playerCommand('repeat', { mode });
+}
+
+function toggleShuffle() {
+  const on = !playerState?.shuffle;
+  showPlayModes({ ...playerState, shuffle: on });
+  playerCommand('shuffle', { on });
+}
+
 function togglePlay() {
   if (!playerState) return;
   if (playerState.track) _optimistic({ playing: !playerState.playing });  // the bar stops or goes on at once
@@ -511,6 +548,7 @@ function _applyState(s, sent) {
   _anchorTo(s, dur);
   if (!_seeking) _showPosition(_expected(), dur);
   document.getElementById('np-play').innerHTML = `<i class="bi ${s.playing ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i>`;
+  showPlayModes(s);
   document.getElementById('np-prev').disabled = !t && !s.has_previous;
   document.getElementById('np-next').disabled = !s.has_next;
 

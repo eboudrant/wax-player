@@ -472,7 +472,7 @@ test.describe('Player', () => {
     await expect(page.locator('#np-seek')).toHaveClass(/wave/);
     const bar = await page.locator('#now-playing').boundingBox();
     const wave = await page.locator('#np-seek').boundingBox();
-    expect(wave.width).toBeGreaterThan(bar.width - 800);  // cover, title, controls and volume take the rest
+    expect(wave.width).toBeGreaterThan(bar.width - 880);  // cover, title, controls (repeat and shuffle too) and volume take the rest
     await expect(page.locator('#now-playing')).toHaveScreenshot('waveform-wide.png');
   });
 
@@ -854,6 +854,42 @@ test.describe('Now Playing screen', () => {
       expect(await value(), 'the device limit').toBeLessThanOrEqual(50);
       await expect.poll(() => sent.length).toBeGreaterThan(0);
       if (sel === '#npf-volume-range') await page.evaluate(() => NowPlaying.close());
+    }
+  });
+
+  test('repeat and shuffle buttons: on the bar and Now Playing, lit when on, repeat cycles off, all, one', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    let state = FAKE.player();
+    await page.route('**/api/player/{repeat,shuffle}', route => {
+      const body = route.request().postDataJSON();
+      const cmd = new URL(route.request().url()).pathname.split('/').pop();
+      sent.push([cmd, body]);
+      state = { ...state, ...(cmd === 'repeat' ? { repeat: body.mode } : { shuffle: body.on }) };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+    });
+    await page.goto('/#now');
+    await expect(page.locator('#np-full')).toBeVisible();
+    const repeat = page.locator('#npf-repeat');
+    const shuffle = page.locator('#npf-shuffle');
+    await expect(repeat).toHaveAttribute('aria-pressed', 'false');
+    await repeat.click();
+    await expect.poll(() => sent.at(-1)).toEqual(['repeat', { mode: 'all' }]);
+    await expect(repeat).toHaveAttribute('title', 'Repeat: the whole queue');
+    await repeat.click();
+    await expect.poll(() => sent.at(-1)).toEqual(['repeat', { mode: 'one' }]);
+    await expect(repeat.locator('i')).toHaveClass(/bi-repeat-1/);
+    await shuffle.click();
+    await expect.poll(() => sent.at(-1)).toEqual(['shuffle', { on: true }]);
+    await expect(shuffle).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(0, 0);
+    await expect(page.locator('.npf-transport')).toHaveScreenshot('transport-repeat-shuffle.png');
+    if (isDesktop(page)) {  // the player bar has them too (a phone's bar has no room: the Now Playing screen has them)
+      await page.evaluate(() => NowPlaying.close());
+      await expect(page.locator('#np-repeat')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#np-shuffle')).toHaveAttribute('aria-pressed', 'true');
+      await page.locator('#np-repeat').click();
+      await expect.poll(() => sent.at(-1)).toEqual(['repeat', { mode: 'off' }]);
     }
   });
 

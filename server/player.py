@@ -30,6 +30,7 @@ from server.upnp.didl import didl
 MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 POLL_SECONDS = 1.0
 ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
+REPEAT_MODES = ("off", "all", "one")
 END_MARGIN = 5.0  # seconds before the end of a track where a STOPPED renderer is taken as "finished the track"
 PAUSE_ENDS_LISTEN = 30 * 60  # a pause longer than this closes the listen in the history (stopped)
 _entry_ids = itertools.count(1)
@@ -157,6 +158,11 @@ class Player:
         self.lev = levelling.Leveller(self)  # volume levelling between albums (server/levelling.py)
         self._lead = 0.02
         self.volume_db: float | None = None  # the device's volume in dB, when it says (StreamMagic, a browser)
+        # repeat (off, all: the queue starts over, one: the track again) and shuffle (the tracks after the current one in
+        # a random order; _original keeps the order to go back to), kept with the queue
+        self.repeat = "off"
+        self.shuffle = False
+        self._original: list[int] | None = None
         self._load_queue()
         if poll:  # tests drive _poll() themselves
             threading.Thread(target=self._loop, name="player", daemon=True).start()
@@ -195,6 +201,10 @@ class Player:
         else:
             self.queue = _entries(queue)
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
+        self.repeat = saved.get("repeat") if saved.get("repeat") in REPEAT_MODES else "off"
+        self.shuffle = saved.get("shuffle") is True
+        original = saved.get("original")
+        self._original = [e for e in original if isinstance(e, int)] if self.shuffle and isinstance(original, list) else None
         self.version += 1
         self._saved_version = self.version
 
@@ -204,9 +214,10 @@ class Player:
         with self.lock:
             entries = list(self.queue)
             index, version = self.index, self.version
+            modes = {"repeat": self.repeat, "shuffle": self.shuffle, "original": self._original}
         paths = database.track_paths([e.track for e in entries])
         kept = [e for e in entries if e.track in paths]
-        data = {"udn": self.udn or "", "index": index, "paths": [paths[e.track] for e in kept], "entries": [e.entry for e in kept]}
+        data = {"udn": self.udn or "", "index": index, "paths": [paths[e.track] for e in kept], "entries": [e.entry for e in kept], **modes}
         tmp = self.queue_file.with_suffix(".tmp")
         try:
             tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -258,7 +269,16 @@ class Player:
                 self.device.call(AVT, "Stop", InstanceID=0)  # the music moves: this device goes quiet
             except UpnpError:
                 pass  # unreachable: nothing to stop
-        moved = {"queue": list(self.queue), "index": self.index, "cursor": self.history_cursor, "at": self.position, "mode": mode}
+        moved = {
+            "queue": list(self.queue),
+            "index": self.index,
+            "cursor": self.history_cursor,
+            "at": self.position,
+            "mode": mode,
+            "repeat": self.repeat,
+            "shuffle": self.shuffle,
+            "original": self._original,
+        }
         self._close_listen("stopped")  # Play resumes from it
         self.listen_entry = None
         self._started += 1  # a poll still in flight is out of date
@@ -273,6 +293,7 @@ class Player:
         self._close_listen("stopped")
         self.listen_entry = None
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
+        self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
         self.version += 1
         self.error, self.next_queued = "", None
         try:
@@ -345,7 +366,14 @@ class Player:
             self.queue = _entries(track_ids)
             self.version += 1
             self.history_cursor = None
-            return self._play_at(max(0, min(start, len(self.queue) - 1)))
+            start = max(0, min(start, len(self.queue) - 1))
+            if self.shuffle:  # the track asked for first, the others after it in a random order
+                self._original = [e.entry for e in self.queue]
+                first = self.queue.pop(start)
+                random.shuffle(self.queue)
+                self.queue.insert(0, first)
+                start = 0
+            return self._play_at(start)
 
     def play_album(self, album_id: int, start: int = 0, track_id: int | None = None) -> dict:
         """Play an album from position start, or from track_id when given (e.g. a search result)."""
@@ -378,13 +406,25 @@ class Player:
         self._wake.set()
         return self.state()
 
+    def _next_pos(self) -> int | None:
+        """(lock held) The queue position that plays after the current one: the next, the first again (repeat all), the
+        same one (repeat one), or None at the end."""
+        if not 0 <= self.index < len(self.queue):
+            return None
+        if self.repeat == "one":
+            return self.index
+        if self.index + 1 < len(self.queue):
+            return self.index + 1
+        return 0 if self.repeat == "all" else None
+
     def _queue_next(self):
-        """Send the following entry with SetNextAVTransportURI, again whenever the queue edit changed it."""
+        """Send the following entry with SetNextAVTransportURI, again whenever the queue edit changed it. The same track
+        again (repeat one, a queue of one) is not chained: the end-of-track fallback starts it again."""
         dev = self.device
-        nxt = self.index + 1
+        nxt = self._next_pos()
         if not dev or not dev.has(AVT) or "SetNextAVTransportURI" not in _actions(dev):
             return
-        wanted = self.queue[nxt].entry if nxt < len(self.queue) else None
+        wanted = self.queue[nxt].entry if nxt is not None and nxt != self.index else None
         if wanted == self.next_queued:
             return
         current = self.queue[self.index].entry if 0 <= self.index < len(self.queue) else None
@@ -396,11 +436,52 @@ class Player:
                 dev.call(AVT, "SetNextAVTransportURI", InstanceID=0, NextURI="", NextURIMetaData="")
             else:
                 url, meta = self._item(nxt)
-                dev.call(AVT, "SetNextAVTransportURI", InstanceID=0, NextURI=url, NextURIMetaData=meta)
+                # some renderers (the Evo) add a next track to their own queue instead of replacing the one they have:
+                # never send the one they already have next (after a restart, a second Play), or it plays twice
+                if self._renderer_next(dev) != url:
+                    dev.call(AVT, "SetNextAVTransportURI", InstanceID=0, NextURI=url, NextURIMetaData=meta)
         except UpnpError as e:
             if wanted is not None:
                 self.error = str(e)  # some renderers refuse an empty NextURI: harmless, the queue ends there anyway
         self.next_queued = wanted  # once per change; the STOPPED fallback still advances if the renderer refused
+
+    @staticmethod
+    def _renderer_next(dev) -> str | None:
+        """The next track the renderer has (GetMediaInfo NextURI), or None when it does not say."""
+        try:
+            return dev.call(AVT, "GetMediaInfo", InstanceID=0).get("NextURI") or None
+        except UpnpError:
+            return None
+
+    # ── repeat and shuffle ────────────────────────────────
+
+    def set_repeat(self, mode: str) -> dict:
+        if mode not in REPEAT_MODES:
+            raise ValueError(f"repeat must be one of {', '.join(REPEAT_MODES)}")
+        with self.lock:
+            self.repeat = mode
+            return self._edited()  # the next track may change (the first again, the same one)
+
+    def set_shuffle(self, on: bool) -> dict:
+        """On: the tracks after the current one in a random order (the one playing goes on). Off: the queue back in its
+        order, from where it is."""
+        with self.lock:
+            if on == self.shuffle:
+                return self.state()
+            current = self.queue[self.index].entry if 0 <= self.index < len(self.queue) else None
+            if on:
+                self._original = [e.entry for e in self.queue]
+                rest = self.queue[self.index + 1 :]
+                random.shuffle(rest)
+                self.queue[self.index + 1 :] = rest
+            else:
+                rank = {e: i for i, e in enumerate(self._original or [])}
+                self.queue.sort(key=lambda e: rank.get(e.entry, len(rank)))  # stable: tracks added since keep their order, at the end
+                self._original = None
+                if current is not None:
+                    self.index = next(i for i, e in enumerate(self.queue) if e.entry == current)
+            self.shuffle = on
+            return self._edited()
 
     # ── queue editing ─────────────────────────────────────
 
@@ -421,6 +502,10 @@ class Player:
             items = _entries(track_ids)
             at = self.index + 1 if where == "next" and self.index >= 0 else len(self.queue)
             self.queue[at:at] = items
+            if self._original is not None:  # shuffled: they keep that place when the order comes back
+                current = self.queue[self.index].entry if where == "next" and 0 <= self.index < len(self.queue) else None
+                spot = self._original.index(current) + 1 if current in self._original else len(self._original)
+                self._original[spot:spot] = [e.entry for e in items]
             return self._edited()
 
     def add_album(self, album_id: int, where: str = "end") -> dict:
@@ -513,6 +598,13 @@ class Player:
                     pl._close_listen("stopped")
         return self.state()
 
+    def dev_stop(self):
+        """(lock held) Stop the renderer at the end of our queue; the last track stays the current one."""
+        self._dev().call(AVT, "Stop", InstanceID=0)
+        self.user_stopped, self.transport = True, "STOPPED"
+        self._close_listen("finished")
+        self._started += 1  # a poll still in flight describes the leftover
+
     def stop(self) -> dict:
         with self.lock:
             self.user_stopped = True
@@ -523,9 +615,11 @@ class Player:
         if (done := self._device_control("next")) is not None:
             return done
         with self.lock:
-            if self.index + 1 >= len(self.queue):
-                raise UpnpError("end of the queue")
-            return self._play_at(self.index + 1)
+            if self.index + 1 < len(self.queue):
+                return self._play_at(self.index + 1)
+            if self.repeat != "off" and self.queue:
+                return self._play_at(0)  # repeat: past the end is the start again
+            raise UpnpError("end of the queue")
 
     def previous(self) -> dict:
         if (done := self._device_control("previous")) is not None:
@@ -698,7 +792,20 @@ class Player:
             if ours and not taken_over:
                 self.now = None
             if ours and qpos != self.index:
-                self.index = qpos  # the renderer moved on by itself (gapless SetNext)
+                finished = 0 <= self.index < len(self.queue) and (self.duration <= 0 or self.last_playing_position >= self.duration - END_MARGIN)
+                if finished and qpos != self._next_pos() and not self.user_stopped:
+                    # the track ended and the renderer went on with a leftover of its own queue (the Evo keeps every
+                    # track it was given next): our queue decides, the next of ours or, at its end, the music stops
+                    nxt = self._next_pos()
+                    try:
+                        if nxt is not None:
+                            self._play_at(nxt)
+                        else:
+                            self.dev_stop()
+                    except UpnpError as e:
+                        self.error = str(e)
+                    return
+                self.index = qpos  # the renderer moved on by itself (gapless SetNext, its own Next button)
                 self.version += 1
             if ours:
                 self.duration = seconds(pos.get("TrackDuration", ""))
@@ -719,9 +826,10 @@ class Player:
             # the device itself (its remote, the StreamMagic app) mid-track must not start the next track.
             near_end = self.duration <= 0 or self.last_playing_position >= self.duration - END_MARGIN
             if self.transport == "STOPPED" and self.was_playing and near_end and not self.user_stopped and not self.external:
-                if self.index + 1 < len(self.queue):
+                nxt = self._next_pos()
+                if nxt is not None:
                     try:
-                        self._play_at(self.index + 1)
+                        self._play_at(nxt)
                     except UpnpError as e:
                         self.error = str(e)
                 else:
@@ -745,9 +853,10 @@ class Player:
     def _schedule_levelling(self):
         """(lock held) The next entry starts another album: level for it when the previous album ends, as heard (the
         precise position, the device's sound delay), so the volume changes between the two albums."""
-        if not self.lev.on() or self.index + 1 >= len(self.queue):
+        nxt_pos = self._next_pos()
+        if not self.lev.on() or nxt_pos is None or nxt_pos == self.index:
             return
-        nxt = self._album_of(self.index + 1)
+        nxt = self._album_of(nxt_pos)
         if nxt is None or nxt == self._album_of(self.index):
             return
         loudness.want(nxt)  # measured before it starts, if it was not
@@ -757,7 +866,7 @@ class Player:
         if pos is None or spread is None or spread > 0.2 or not self.duration:
             return  # not precise yet: the next poll schedules it (or the poll that sees the new album levels it)
         delay = renderers.meter_settings(self.device.udn)["delay_ms"] / 1000
-        self.lev.schedule(self.queue[self.index + 1].entry, nxt, now + (self.duration - pos) + delay)
+        self.lev.schedule(self.queue[nxt_pos].entry, nxt, now + (self.duration - pos) + delay)
 
     def _count_listening(self, playing: bool):
         """Follow the current listen: seconds heard (one play past half the track or 4 min, as before) and its row in
@@ -928,7 +1037,9 @@ class Player:
                 "index": self.index,
                 "queue_length": len(self.queue),
                 "queue_version": self.version,
-                "has_next": bool(now) or (not self.external and self.index + 1 < len(self.queue)),
+                "has_next": bool(now) or (not self.external and (self.index + 1 < len(self.queue) or (self.repeat != "off" and bool(self.queue)))),
+                "repeat": self.repeat,  # off, all, one
+                "shuffle": self.shuffle,
                 # Back also goes past the start of the queue, into the history
                 "has_previous": bool(now) or (not self.external and (self.index > 0 or self._has_history())),
                 "volume": self.volume,

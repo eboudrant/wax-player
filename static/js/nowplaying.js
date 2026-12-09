@@ -576,6 +576,7 @@ const NowPlaying = (() => {
     $('npf-play').disabled = idle && !s?.queue_length;
     $('npf-prev').disabled = !t && !s?.has_previous;
     $('npf-next').disabled = !s?.has_next;
+    showPlayModes(s);  // player.js: the repeat and shuffle buttons here too
     $('npf-seek').classList.toggle('no-track', !t?.duration);
 
     const heart = $('npf-heart');

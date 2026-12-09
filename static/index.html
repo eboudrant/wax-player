@@ -399,9 +399,11 @@
       <span id="np-wave-dur" class="np-wave-time right-2"></span>
     </div>
     <div class="flex items-center gap-1 shrink-0">
+      <button id="np-shuffle" class="np-btn np-mode hidden md:inline-flex" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
       <button id="np-prev" class="np-btn" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
       <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
+      <button id="np-repeat" class="np-btn np-mode hidden md:inline-flex" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
       <button id="np-expand" class="np-btn" onclick="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
       <button id="np-queue" class="np-btn" onclick="toggleQueue()" title="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list text-xl"></i></button>
     </div>
@@ -465,9 +467,11 @@
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
       <div class="npf-transport">
+        <button id="npf-shuffle" class="npf-icon npf-mode" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
         <button id="npf-prev" class="npf-btn" onclick="playerCommand('previous')" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
         <button id="npf-play" class="npf-btn npf-btn-main" onclick="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
         <button id="npf-next" class="npf-btn" onclick="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
+        <button id="npf-repeat" class="npf-icon npf-mode" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
       </div>
       <div id="npf-actions" class="npf-actions">
         <span id="npf-heart" class="npf-heart"></span>
