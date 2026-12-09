@@ -98,6 +98,8 @@ from server import (
 from server.upnp import didl
 from server.upnp.device import UpnpError
 
+mimetypes.add_type("application/manifest+json", ".webmanifest")  # the Home Screen app's manifest (static/)
+
 AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 _NPT = re.compile(r"npt\s*=\s*([\d:.]+)\s*-\s*([\d:.]*)", re.IGNORECASE)
 

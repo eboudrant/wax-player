@@ -40,10 +40,12 @@ function toast(msg, type = '') {
 
 // ── full screen: the whole app (a tablet on a stand), from the top bar or the Now Playing screen; it stays on from page to
 // page (one page, routes in the address). Safari on iPad has the prefixed version; an iPhone has none: no button there.
+// Opened from the Home Screen (manifest.webmanifest) the app has no browser bars at all: no button either.
 
 const FullScreen = (() => {
   const d = document;
-  const enabled = () => !!(d.fullscreenEnabled || d.webkitFullscreenEnabled);
+  const homeScreen = () => !!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches);
+  const enabled = () => !homeScreen() && !!(d.fullscreenEnabled || d.webkitFullscreenEnabled);
   const active = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
   const failed = () => toast('Full screen is not available here');
 
@@ -73,6 +75,20 @@ const FullScreen = (() => {
 
   d.addEventListener('fullscreenchange', sync);
   d.addEventListener('webkitfullscreenchange', sync);
+
+  // Safari on iPad leaves full screen on a pull down at the top of the page: the button is the way out. A pull down
+  // where nothing above can scroll up is held (a list still scrolls, a slider still slides).
+  let start = null;
+  const canScrollUp = el => {
+    for (; el && el !== d.documentElement; el = el.parentElement) if (el.scrollTop > 0) return true;
+    return window.scrollY > 0;
+  };
+  d.addEventListener('touchstart', e => { start = active() && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+  d.addEventListener('touchmove', e => {
+    if (!start || !active() || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - start.y;
+    if (dy > 0 && dy > Math.abs(e.touches[0].clientX - start.x) && !canScrollUp(e.target)) e.preventDefault();
+  }, { passive: false });
   if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', sync);
   else sync();
   return { toggle, sync, active, enabled };

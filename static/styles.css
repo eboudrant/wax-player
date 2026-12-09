@@ -348,9 +348,10 @@ body { overscroll-behavior: none; }
 /* ── player ─────────────────────────────────────────────── */
 /* The bar stays sharp and usable above dialogs (album, queue, device picker): above their blurred backdrop (1040)
    and the dialogs themselves (1050), which leave room for it at the bottom. */
-#now-playing { bottom: 0; z-index: 1060; }
+#now-playing { bottom: 0; z-index: 1060; padding-bottom: env(safe-area-inset-bottom); }  /* the iPad's home bar (Home Screen app) */
 @media (max-width: 767px) {
-  #now-playing { bottom: 76px; }  /* above the bottom nav */
+  #now-playing { bottom: calc(76px + max(0px, env(safe-area-inset-bottom) - 24px)); padding-bottom: 0; }  /* above the bottom nav */
+  #bottom-nav { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
   body:has(.app-modal-visible) #now-playing { bottom: 0; }  /* full-screen dialogs cover the nav */
 }
 body.has-now-playing main { padding-bottom: 12rem; }

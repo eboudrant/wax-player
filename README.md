@@ -73,6 +73,9 @@ albums across every genre and two pretend devices (nothing plays out loud).
   folders' dates, not every file, and reads the files of a folder that changed. A file still being copied is never
   read: each track is added once its own copy is done, so an album fills in during the copy, marked "Arriving" until
   nothing has come for 30 seconds. Album info, loudness and the duplicate check wait for the album to be complete.
+- **A Home Screen app** on an iPad or a phone: in Safari, Share > Add to Home Screen (Chrome: Install). It opens with no
+  browser bars, nothing to swipe out of; in a browser, the full-screen button in the top bar (an iPad: only the button
+  leaves full screen, a pull down at the top of the page is held).
 - **Several music folders**, a NAS share included; files are only read, never moved or retagged (except a duplicate
   copy you remove yourself, into a trash folder).
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
