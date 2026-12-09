@@ -80,7 +80,7 @@ the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next)
 `server/loudness.py` (album loudness: ReplayGain tags or ffmpeg ebur128, u.album_loudness) + `server/levelling.py` (album gain
 through the device volume between albums, `Player.lev`),
 meter looks: `renderers.METER_THEMES` (warm, blue) and `power_w` in the meter settings, drawn by `nowplaying.js` `_drawMeter` /
-`_drawBlue` (blue: -60..+3 dB, `BLUE_MIN`), the palette button `NowPlaying.cycleTheme`; no brand name or logo on a face (public repo),
+`_drawBlue` (blue: -60..+3 dB, `BLUE_MIN`), chosen per device in Settings > Devices; no brand name or logo on a face (public repo),
 `server/seektime.py` (the byte of a time in FLAC/MP3/WAV/AIFF, files only read; DLNA time seek answers; and the Evo's own seek byte,
 lost in long silences, corrected on the next open-ended GET range request after a seek wax-player sent: `hint`/`take_hint`/`drop_hint`, `Handler._corrected_start`;
 `DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`, `SeekHold`: in the track it was made in, moved on only while the device plays) until the device reports it,

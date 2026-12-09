@@ -69,6 +69,9 @@
         <a href="#stats" class="nav-link-top" data-view="stats">Stats</a>
         <a href="#settings" class="nav-link-top" data-view="settings">Settings</a>
       </nav>
+      <button id="fullscreen-btn" data-fullscreen onclick="toggleFullscreen()" class="top-icon-btn hidden" title="Full screen" aria-label="Full screen" aria-pressed="false">
+        <i class="bi bi-fullscreen"></i>
+      </button>
       <button id="incognito-btn" onclick="toggleIncognito()" class="incognito-btn" aria-pressed="false" title="Incognito: stop recording what you play">
         <i class="bi bi-incognito"></i><span class="incognito-label">Incognito</span>
       </button>
@@ -421,7 +424,7 @@
     </button>
     <div class="flex items-center justify-end gap-1">
       <button id="npf-stage-btn" class="npf-icon" onclick="NowPlaying.toggleStage()" aria-pressed="false"></button>
-      <button id="npf-fullscreen" class="npf-icon" onclick="NowPlaying.toggleFullscreen()" title="Full screen" aria-label="Full screen"><i class="bi bi-fullscreen"></i></button>
+      <button id="npf-fullscreen" class="npf-icon" data-fullscreen onclick="toggleFullscreen()" title="Full screen" aria-label="Full screen"><i class="bi bi-fullscreen"></i></button>
     </div>
   </div>
   <div class="npf-body">
@@ -450,7 +453,6 @@
         <canvas class="npf-meter" data-ch="0" role="img" aria-label="Left level"></canvas>
         <canvas class="npf-meter" data-ch="1" role="img" aria-label="Right level"></canvas>
         <p id="npf-meters-note" class="npf-meters-note hidden">The meters follow the tracks of your library</p>
-        <button id="npf-theme" class="npf-theme" onclick="NowPlaying.cycleTheme()" title="Meters look" aria-label="Meters look"><i class="bi bi-palette"></i></button>
       </div>
     </div>
     <div class="npf-panel">

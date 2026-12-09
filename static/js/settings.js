@@ -159,7 +159,7 @@ function _meterSettingsHtml(d) {
         </label>
         <span class="${m.follow_volume ? '' : 'opacity-50'}" title="0 dB on the meters is a loud passage at the max volume set above, as on an amp at full power; lower volumes read lower">
           Full scale at volume ${m.full_volume >= 100 ? 100 : m.full_volume}: <span class="text-on-surface tabular-nums">${full}</span></span>
-        <label class="flex items-center gap-2" title="The look of the meters on the Now Playing screen (the palette button there switches it too)">
+        <label class="flex items-center gap-2" title="The look of the meters on the Now Playing screen">
           <span>Look</span>
           <select class="bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 pl-2 pr-7" onchange="saveMeterSettings('${udn}', { theme: this.value })"
             aria-label="Meters look for ${esc(d.name)}">

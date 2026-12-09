@@ -139,6 +139,38 @@ test.describe('Library', () => {
     await expect(page.locator('#detail-body .arriving-chip')).toContainText('Arriving · 6 tracks so far');
   });
 
+  test('full screen from the top bar on every page; it stays on from page to page and with Now Playing', async ({ page }) => {
+    await openLibrary(page);
+    if (page.viewportSize().width < 640) {  // a phone: no room in the top bar, the Now Playing screen has it
+      await expect(page.locator('#fullscreen-btn')).toBeHidden();
+      return;
+    }
+    const btn = page.locator('#fullscreen-btn');
+    const full = () => page.evaluate(() => !!document.fullscreenElement);
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await expect.poll(full).toBe(true);
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect(btn).toHaveAttribute('title', 'Exit full screen');
+    await page.evaluate(() => { location.hash = '#stats'; });
+    await expect(page.locator('#view-stats')).toBeVisible();
+    expect(await full()).toBe(true);  // another page: still full screen
+    await page.evaluate(() => NowPlaying.openScreen());
+    await expect(page.locator('#np-full')).toBeVisible();
+    await expect(page.locator('#npf-fullscreen')).toHaveAttribute('aria-pressed', 'true');  // one state, both buttons
+    await page.keyboard.press('Escape');  // Escape leaves full screen first, as browsers do
+    await page.evaluate(() => NowPlaying.close());
+    await expect(page.locator('#np-full')).toBeHidden();
+    if (!await full()) await btn.click();  // full screen needs a click (Escape may have left it)
+    await expect.poll(full).toBe(true);
+    await page.evaluate(() => NowPlaying.openScreen());
+    await page.evaluate(() => NowPlaying.close());
+    expect(await full()).toBe(true);  // closing Now Playing keeps it: it is the app's
+    await btn.click();
+    await expect.poll(full).toBe(false);
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+  });
+
   test('cover wall', async ({ page }) => {
     test.skip(!isDesktop(page), 'the wall toggle is desktop only');
     await openLibrary(page);
@@ -671,20 +703,6 @@ test.describe('Now Playing screen', () => {
     await expect(page.locator('#npf-art')).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('now-playing-blue.png', { maxDiffPixels: 12000 });
-  });
-
-  test('the palette button switches the look and saves it for the device', async ({ page }) => {
-    let saved = null;
-    await openScreen(page);
-    await page.route('**/api/renderers/meters', route => {  // after the API mock: the last route wins
-      saved = route.request().postDataJSON();
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.RENDERERS) });
-    });
-    await page.locator('#npf-stage-btn').click();
-    await expect(page.locator('#npf-meters')).toHaveClass(/theme-warm/);
-    await page.locator('#npf-theme').click();
-    await expect(page.locator('#npf-meters')).toHaveClass(/theme-blue/);
-    await expect.poll(() => saved).toEqual({ udn: 'uuid:fake-1', theme: 'blue' });
   });
 
   test('album info on the Album tab', async ({ page }) => {
