@@ -16,7 +16,7 @@ permissions:
 jobs:
   python-checks:
     name: Python
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest (26.04) lists no Ubuntu archive: apt finds no ffmpeg there
     strategy:
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
