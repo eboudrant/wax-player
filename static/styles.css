@@ -481,6 +481,12 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
 .np-volume::-moz-range-progress { height: 4px; border-radius: 2px; background: #fddcb1; }
 .np-volume::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fddcb1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
 .np-volume::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fddcb1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.np-volume { touch-action: none; }  /* a finger on it is the slider's (player.js attachTouchVolume), never a page scroll */
+@media (pointer: coarse) {  /* a finger: a 44 px zone to touch, a larger handle; the bar looks the same */
+  .np-volume { height: 44px; }
+  .np-volume::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -10px; }
+  .np-volume::-moz-range-thumb { width: 24px; height: 24px; }
+}
 
 .volume-osd {
   position: fixed;
