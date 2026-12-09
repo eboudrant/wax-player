@@ -24,8 +24,19 @@ function waxHeaders(extra = {}) {
 
 async function apiGet(path) {
   const r = await fetch(path, { cache: 'no-store', headers: waxHeaders() });
-  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  if (!r.ok) {
+    const e = new Error(`${path}: ${r.status}`);
+    e.status = r.status;  // the server answered: 404 is "not there", the rest a server error
+    throw e;
+  }
   return r.json();
+}
+
+/** What to tell when a request failed: the server is not reachable (no answer at all), or it answered with an error. */
+function failureText(e, notFound = 'Not found') {
+  if (e?.status === 404) return notFound;
+  if (e?.status) return `wax-player had a problem (${e.status}): try again`;
+  return 'wax-player cannot be reached: is the server running?';
 }
 
 async function apiPost(path, body = {}) {
