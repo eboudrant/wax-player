@@ -72,6 +72,61 @@ test.describe('Library', () => {
     await expect(page.locator('#sort-select')).toHaveValue('added');
   });
 
+  test('toasts pile up: three shown, the rest folded, spread open, cleared', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => { for (let i = 1; i <= 5; i++) actionToast({ text: `Album ${i}`, label: 'New album', sub: 'Artist', actions: [['Play', 'bi-play-fill', () => {}]] }); });
+    const shown = page.locator('#toast-container .app-toast:not(.closing):visible');
+    await expect(shown).toHaveCount(3);
+    await expect(shown.last()).toContainText('Album 5');  // the newest at the bottom
+    await expect(page.locator('.toast-more-btn')).toHaveText('+2 more');
+    await page.locator('.toast-more-btn').click();
+    await expect(shown).toHaveCount(5);
+    await page.locator('.toast-clear').click();
+    await expect(page.locator('#toast-container .app-toast:not(.closing)')).toHaveCount(0);
+  });
+
+  test('a toast is swiped away; a short drag springs back; the same toast twice is one', async ({ page }) => {
+    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });  // no toast leaves on its own meanwhile
+    await openLibrary(page);
+    await page.evaluate(() => { toast('Saved'); toast('Saved'); actionToast({ text: 'Swipe me', key: 'k' }); });
+    const live = page.locator('#toast-container .app-toast:not(.closing)');
+    await expect(live).toHaveCount(2);
+    const drag = async (part, px = 0) => {
+      const box = await live.last().boundingBox();  // measured each time: the stack may have moved
+      const dx = px || box.width * part;
+      await page.mouse.move(box.x + 20, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 20 + dx / 2, box.y + box.height / 2, { steps: 4 });
+      await page.mouse.move(box.x + 20 + dx, box.y + box.height / 2, { steps: 4 });
+      await page.mouse.up();
+    };
+    await drag(0, 40);
+    await expect(live).toHaveCount(2);  // not far enough: back in place
+    await expect(live.last()).toHaveCSS('transform', 'none');
+    await drag(0.6);
+    await expect(live).toHaveCount(1);
+    await expect(live).toContainText('Saved');
+  });
+
+  test('a notification stays 30 s, feedback 4 s; the clock stops under the pointer', async ({ page }) => {
+    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });
+    await openLibrary(page);
+    const live = page.locator('#toast-container .app-toast:not(.closing)');
+    await page.evaluate(() => { toast('Re-syncing the library'); actionToast({ text: 'New Album', key: 'n' }); });
+    await expect(live).toHaveCount(2);
+    await page.clock.fastForward(5000);
+    await expect(live).toHaveCount(1);
+    await expect(live).toContainText('New Album');
+    await page.locator('#toast-container .action-toast').hover();
+    await page.clock.fastForward(60000);
+    await expect(live).toHaveCount(1);  // paused while the pointer is on it
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(24000);
+    await expect(live).toHaveCount(1);
+    await page.clock.fastForward(2000);
+    await expect(live).toHaveCount(0);  // 30 s in all
+  });
+
   test('an album still being copied is marked arriving, on its tile and its page', async ({ page }) => {
     const albums = FAKE.ALBUMS.map(a => ({ ...a, arriving: a.id === 1 }));
     await mockApi(page, { albums, status: { scan: { ...FAKE.LIBRARIES.scan, arriving: { folders: 1, albums: [1] } } } });
