@@ -204,14 +204,24 @@
       changed();
     }
 
+    /** What plays after the current track (server/player.py _next_pos): the next, the first again (repeat all), the
+     *  same one (repeat one), or null at the end. */
+    function nextIndex() {
+      if (s.index < 0 || s.index >= s.queue.length) return null;
+      if (s.repeat === 'one') return s.index;
+      if (s.index + 1 < s.queue.length) return s.index + 1;
+      return s.repeat === 'all' ? 0 : null;
+    }
+
     /** Move the clock on: finished tracks are counted and the next one starts (gapless, as on the real device). */
     function tick() {
       let t = current();
       while (s.playing && t && position() >= t.duration) {
         const over = position() - t.duration;
         closeListen('finished', t.duration);
-        if (s.index + 1 < s.queue.length) {
-          s.index += 1;
+        const nxt = nextIndex();
+        if (nxt !== null) {
+          s.index = nxt;
           s.posBase = over;
           s.posAt = now();
           s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0, quiet: s.incognito };
@@ -282,7 +292,9 @@
         index: s.index,
         queue_length: s.queue.length,
         queue_version: s.version,
-        has_next: s.index + 1 < s.queue.length,
+        has_next: s.index + 1 < s.queue.length || (!!s.repeat && s.repeat !== 'off' && s.queue.length > 0),
+        repeat: s.repeat || 'off',
+        shuffle: !!s.shuffle,
         has_previous: s.index > 0 || allHistory().length > 0,
         volume: s.volume,
         can_volume: !!dev,
@@ -364,9 +376,35 @@
           changed();
           return playerState();
         case 'next':
-          if (s.index + 1 >= s.queue.length) throw new Conflict('end of the queue');
-          startAt(s.index + 1);
+          if (s.index + 1 < s.queue.length) startAt(s.index + 1);
+          else if (s.repeat && s.repeat !== 'off' && s.queue.length) startAt(0);
+          else throw new Conflict('end of the queue');
           return playerState();
+        case 'repeat':
+          if (!['off', 'all', 'one'].includes(body.mode)) throw new Conflict('repeat must be one of off, all, one');
+          s.repeat = body.mode;
+          changed();
+          return playerState();
+        case 'shuffle': {  // the tracks after the current one in a random order; off: the order back
+          const on = !!body.on;
+          if (on === !!s.shuffle) return playerState();
+          const cur = s.queue[s.index]?.entry;
+          if (on) {
+            s.original = s.queue.map(q => q.entry);
+            const rest = s.queue.slice(s.index + 1);
+            for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+            s.queue = [...s.queue.slice(0, s.index + 1), ...rest];
+          } else {
+            const rank = new Map((s.original || []).map((e, i) => [e, i]));
+            s.queue = [...s.queue].sort((x, y) => (rank.get(x.entry) ?? 1e9) - (rank.get(y.entry) ?? 1e9));
+            s.original = null;
+            if (cur !== undefined) s.index = s.queue.findIndex(q => q.entry === cur);
+          }
+          s.shuffle = on;
+          s.version += 1;
+          changed();
+          return playerState();
+        }
         case 'previous': {
           if (position() > 3 && current()) startAt(s.index, 0);
           else if (s.index > 0) startAt(s.index - 1);

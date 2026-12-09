@@ -534,6 +534,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         simple = {"pause": pl.pause, "resume": pl.resume, "stop": pl.stop, "next": pl.next, "previous": pl.previous}
         if cmd in simple:
             return simple[cmd]()
+        if cmd == "repeat":
+            return pl.set_repeat(str(body.get("mode", "")))
+        if cmd == "shuffle":
+            return pl.set_shuffle(bool(body.get("on")))
         if cmd == "incognito":
             return pl.set_incognito(bool(body.get("on")))
         if cmd == "seek":
