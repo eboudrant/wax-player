@@ -47,6 +47,7 @@ function _announceNewAlbums(before, after) {
       label: a.arriving ? 'New album, arriving' : 'New album',
       text: a.title,
       sub: a.artist,
+      key: `album:${a.id}`,
       actions: [['Go to', 'bi-arrow-right', () => showAlbum(a.id)], ['Play', 'bi-play-fill', () => playAlbum(a.id, 0)]],
     });
   }
