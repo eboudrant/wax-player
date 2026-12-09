@@ -590,7 +590,7 @@ const NowPlaying = (() => {
     $('npf-device').classList.toggle('offline', !!r && !s.connected);
     const vol = !!(s?.can_volume && s.volume !== null);
     $('npf-volume').classList.toggle('hidden', !vol);
-    if (vol && Date.now() - _volumeTouched > 2000 && document.activeElement !== $('npf-volume-range')) showVolume(s.volume);
+    if (vol && !_volumeHeld && Date.now() - _volumeTouched > 2000 && document.activeElement !== $('npf-volume-range')) showVolume(s.volume);
     $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
     $('npf-meters-note').classList.toggle('hidden', !now);
     _fitIfChanged();
@@ -923,6 +923,7 @@ const NowPlaying = (() => {
       toggleDetails();
     });
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
+    attachTouchVolume($('npf-volume-range'));  // a finger: a swipe's direction and speed, not where it lands
   }
 
   return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), volumeStep, showVolume, openDrawer, init, isOpen: () => open };

@@ -87,6 +87,7 @@ async function startScan() {
   }
   initSeekBar();
   initVolumeWheel();
+  attachTouchVolume(document.getElementById('np-volume'));
   Waveform.init();
   NowPlaying.init();
   Calibration.init();

@@ -348,6 +348,7 @@ function initSeekBar() {
 
 let _volumeTimer = null;
 let _volumeTouched = 0;  // last local change: polls in flight still carry the old level for a moment
+let _volumeHeld = false;  // a finger on a volume slider: nothing moves it but the finger
 const _maxVolume = () => playerState?.max_volume || 100;  // the device's limit, set in Settings
 
 function setVolume(v) {
@@ -380,6 +381,62 @@ function showVolumeOsd(v) {
 
 // mouse wheel over the volume: up louder, down quieter (a wheel notch is 2 steps, trackpads add up).
 // Also over the whole Now Playing screen (nowplaying.js).
+/**
+ * A volume slider for a finger (an iPad, a phone): a swipe along it, not a place on it. Right is louder, left quieter;
+ * a slow drag fine-tunes (down to 0.4 of the slider's own scale), a fast swipe goes further (up to 2.5 times); a tap
+ * nudges it TAP_STEPS towards its side of the handle (not a jump: a tap near the end must not blast the speakers); the
+ * swipe goes on off the bar. The browser's own slider moved only from its small handle and a
+ * slanted swipe scrolled the page. The mouse keeps the browser's slider. While held, no update from the device moves it.
+ */
+const TOUCH_VOLUME = { slow: 0.4, fast: 2.5, speed: 0.6, tap: 2, still: 6 };  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
+// a tap: steps, and how far (px) a finger may wander and still be a tap
+
+function attachTouchVolume(input) {
+  if (!input || input.dataset.touch) return;
+  input.dataset.touch = '1';
+  let drag = null;  // { id, x, x0, at, value, speed, moved }
+  // the browser's own slider must not act on a finger too (it would jump to where the finger lands)
+  for (const type of ['touchstart', 'touchmove']) input.addEventListener(type, e => e.preventDefault(), { passive: false });
+  input.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' || drag) return;
+    e.preventDefault();  // no jump to where the finger lands
+    drag = { id: e.pointerId, x: e.clientX, x0: e.clientX, at: performance.now(), value: Number(input.value), speed: 0, moved: false };
+    try { input.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic pointer: the moves still come */ }
+    _volumeHeld = true;
+  });
+  input.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    if (!drag.moved && Math.abs(e.clientX - drag.x0) < TOUCH_VOLUME.still) return;  // still a tap
+    drag.moved = true;
+    const dx = e.clientX - drag.x;
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.at);
+    drag.speed = drag.speed * 0.6 + (Math.abs(dx) / dt) * 0.4;  // smoothed: one jerky event does not leap
+    const gain = Math.min(TOUCH_VOLUME.fast, Math.max(TOUCH_VOLUME.slow, drag.speed / TOUCH_VOLUME.speed));
+    const span = Number(input.max || 100) - Number(input.min || 0);
+    const width = input.getBoundingClientRect().width || 200;
+    drag.value = Math.min(Number(input.max || 100), Math.max(Number(input.min || 0), drag.value + dx * (span / width) * gain));
+    drag.x = e.clientX;
+    drag.at = now;
+    if (Math.round(drag.value) !== Number(input.value)) setVolume(Math.round(drag.value));
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && e.type === 'pointerup') {  // a tap: a nudge towards its side of the handle
+      const r = input.getBoundingClientRect();
+      const span = Number(input.max || 100) - Number(input.min || 0);
+      const handle = r.left + ((Number(input.value) - Number(input.min || 0)) / (span || 1)) * r.width;
+      setVolume(Number(input.value) + (drag.x0 >= handle ? TOUCH_VOLUME.tap : -TOUCH_VOLUME.tap));
+    }
+    drag = null;
+    _volumeHeld = false;
+    _volumeTouched = Date.now();  // the device's next readings may still carry the level from before
+  };
+  input.addEventListener('pointerup', end);
+  input.addEventListener('pointercancel', end);
+}
+
 function initVolumeWheel(el = document.getElementById('np-volume-wrap')) {
   let acc = 0;
   el.addEventListener('wheel', e => {
@@ -463,7 +520,7 @@ function _applyState(s, sent) {
   volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
   const max = s.max_volume || 100;
   if (vol.max !== String(max)) vol.max = max;  // the slider ends at the device's limit
-  if (s.volume !== null && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
+  if (s.volume !== null && !_volumeHeld && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
   vol.style.setProperty('--fill', `${vol.value / max * 100}%`);
   document.getElementById('np-volume-wrap').title = max < 100 ? `Volume, up to ${max} (scroll to change)` : 'Volume (scroll to change)';
 
