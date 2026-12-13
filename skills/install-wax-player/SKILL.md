@@ -75,18 +75,20 @@ On a Synology, avoid DSM's 5000/5001.
 
 ## 4A. Docker Compose (Synology and other NAS)
 
-Create a folder for the data and give it to the container's user (uid and gid **999**, `wax`), otherwise the
-server cannot write its database:
+The user-facing guide is `docs/install-synology.md` in the repository (also QNAP, Unraid, TrueNAS): follow it, and
+point the user to it for the Container Manager steps.
+
+Create a folder for the data, and find the ids of the NAS user who owns it and can read the music (`id <user>`
+over SSH; on Synology often `uid=1026 gid=100`). The container runs the server as `PUID:PGID` and gives it the data
+folder at start (never root). Without them it uses its own user, 999:999, and the folder must be writable by it.
 
 ```bash
 sudo mkdir -p /volume1/docker/wax-player
-sudo chown -R 999:999 /volume1/docker/wax-player
+id <user>
 ```
 
-Check the image's user if in doubt: `docker run --rm --entrypoint id eboudrant/wax-player:latest`.
-The music folder must be readable by that user (on Synology: the share's permissions, or "Everyone: read").
-
-Write `docker-compose.yml` (adapt the two volume paths; `MUSIC_DIR_DISPLAY` is how folders are shown in the UI):
+Write `docker-compose.yml` (adapt the ids, the time zone and the two volume paths; `MUSIC_DIR_DISPLAY` is how
+folders are shown in the UI):
 
 ```yaml
 services:
@@ -96,6 +98,9 @@ services:
     network_mode: host
     restart: unless-stopped
     environment:
+      - PUID=1026
+      - PGID=100
+      - TZ=America/New_York
       - HTTP_PORT=8780
       - MUSIC_DIR_DISPLAY=/volume1/music
     volumes:
@@ -117,13 +122,15 @@ On Synology, Container Manager's Project UI does the same: Project, Create, past
 ```bash
 docker run -d --name wax-player \
   --network host \
+  -e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Europe/Paris \
   -v /path/to/music:/music:ro \
-  -v wax-player-data:/data \
+  -v /path/to/wax-player-data:/data \
   --restart unless-stopped \
   eboudrant/wax-player:latest
 ```
 
-A named volume (`wax-player-data`) needs no `chown`. A bind mount for `/data` does (`chown -R 999:999`).
+With `PUID`/`PGID` the container gives the data folder to that user at start; no `chown` by hand. Ask for the
+user's time zone for `TZ` (the daily backup runs at 03:30 local time).
 
 ## 4C. Native Python (macOS, Windows, Linux without Docker)
 
@@ -213,7 +220,7 @@ header. Let the user press Play.
 | Too many devices (TVs, other apps) | `RENDERER_FILTER=<brand or model>` lists only matching devices. |
 | New music takes a while to show | Between scans wax-player looks at the folders' dates every 5 minutes (Settings > Library > Look for new music, or `SCAN_CHECK_MIN`); a file is added once its copy is done, and Rescan now looks at once. Off (`0`): only the hourly scan finds it. |
 | Library stays empty | Wrong music path, the folder is not readable by the server's user (uid 999 in Docker), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
-| `unable to open database file`, permission denied on `/data` | The data folder is not writable by uid 999: `chown -R 999:999 <data folder>`. |
+| `unable to open database file`, permission denied on `/data` | Set `PUID`/`PGID` to the folder's owner (`id <user>`), or `chown -R <PUID>:<PGID> <data folder>`; the log says when the container could not change the owner (some network shares). |
 | `ffprobe` not found (native) | Install FFmpeg, or set `FFPROBE=/full/path/to/ffprobe` and `FFMPEG=...`. |
 | Port already in use | Another service on 8780: set `HTTP_PORT` / `--port`. |
 

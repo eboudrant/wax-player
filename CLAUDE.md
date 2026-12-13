@@ -51,7 +51,9 @@ Files:
 - `tools/play_album.py`: plays a whole album folder on a renderer, chaining tracks with SetNext; tags from
   ID3/Vorbis, then `.cue`, then file names. Logs track changes and renderer fetches with timestamps.
 - `tests/fake_renderer.py`, `tests/test_spike_e2e.py`: spike against a fake MediaRenderer. Need ffmpeg (not installed on this Mac).
-- `Dockerfile`, `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`), `.github/workflows/ci.yml` (checks) and `docker.yml` (Docker Hub publish), `release.yml` (versioned release).
+- `Dockerfile`, `docker-entrypoint.sh` (starts as root only to give `/data` to `PUID:PGID`, then `setpriv` to that user; `TZ` with tzdata),
+  `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`, PUID/PGID/TZ), `docs/install-synology.md` (the NAS guide),
+  `tests/docker-smoke.sh` (run by `docker.yml` before any push), `.github/workflows/ci.yml` (checks) and `docker.yml` (Docker Hub publish), `release.yml` (versioned release).
 
 ## Running against the Evo from this Mac Mini
 Run natively, not in Docker Desktop. Use a venv (`.venv`, Python 3.14 works). Terminal.app lacks macOS Local

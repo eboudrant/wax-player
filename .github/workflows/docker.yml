@@ -3,7 +3,8 @@ name: Docker
 # Publishes eboudrant/wax-player on Docker Hub (linux/amd64 and linux/arm64), like More'Wax:
 #   - after each merge to main: the "main" tag and the commit's short sha
 #   - versioned releases ("latest" and X.Y.Z) come from release.yml
-# Pull requests only build the image, so a broken Dockerfile shows before the merge.
+# Pull requests only build the image, so a broken Dockerfile shows before the merge. Before anything is pushed, the
+# image is started as a NAS runs it (tests/docker-smoke.sh: PUID/PGID, TZ, a scan, a backup, the music read-only).
 # Needs the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN repository secrets.
 
 on:
@@ -11,7 +12,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    paths: [Dockerfile, .dockerignore, server.py, "server/**", "static/**", .github/workflows/docker.yml]
+    paths: [Dockerfile, .dockerignore, docker-entrypoint.sh, tests/docker-smoke.sh, server.py, "server/**", "static/**", .github/workflows/docker.yml]
   workflow_dispatch:
 
 permissions:
@@ -56,6 +57,18 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build for the smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: wax-player:smoke
+          cache-from: type=gha
+
+      - name: Smoke test (as on a NAS)
+        run: sh tests/docker-smoke.sh wax-player:smoke
 
       - name: Extract metadata (tags, labels)
         id: meta
