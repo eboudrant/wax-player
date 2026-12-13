@@ -223,6 +223,13 @@
       </div>
     </section>
     <section>
+      <!-- backups of your own data (server/backup.py, static/js/backup.js) -->
+      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Backup</h3>
+      <p class="text-sm text-outline mb-4">Your likes, tags, plays, listening history, chosen covers, settings and queues, in one zip.
+        The music files are never in it.</p>
+      <div id="backup-settings" class="space-y-3"></div>
+    </section>
+    <section>
       <h3 class="font-headline font-bold text-2xl text-on-surface mb-3">Library</h3>
       <div class="flex flex-wrap items-center gap-3">
         <button id="settings-rescan" class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
@@ -541,6 +548,7 @@
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>
 <script src="/static/js/settings.js"></script>
+<script src="/static/js/backup.js"></script>
 <script src="/static/js/calibrate.js"></script>
 <script src="/static/js/setup.js"></script>
 <script src="/static/js/router.js"></script>

@@ -26,6 +26,7 @@ async function renderSettings() {
   _renderScanSummary(s.scan);
   renderDeviceSettings();
   renderHistorySettings();
+  renderBackupSettings();
   renderDuplicates();
 }
 
@@ -645,7 +646,7 @@ async function copyDuplicatePath(path) {
 
 // ── the two confirmations ──
 
-function _confirmStep2(expected, label, run, exact = false) {
+function _confirmStep2(expected, label, run, exact = false, icon = 'bi-trash3') {
   const body = document.getElementById('remove-body');
   body.insertAdjacentHTML('beforeend', `
     <div id="remove-step2" class="space-y-2 pt-2 border-t border-outline-v/30">
@@ -654,7 +655,7 @@ function _confirmStep2(expected, label, run, exact = false) {
              class="w-full bg-surface-low border border-outline-v/40 rounded-md text-sm text-on-surface py-2 px-3">
       <div class="flex justify-end gap-2 pt-1">
         <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
-        <button id="remove-go" class="btn-danger-solid" disabled><i class="bi bi-trash3"></i> ${esc(label)}</button>
+        <button id="remove-go" class="btn-danger-solid" disabled><i class="bi ${icon}"></i> ${esc(label)}</button>
       </div>
     </div>`);
   const input = document.getElementById('remove-typed');

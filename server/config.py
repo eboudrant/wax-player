@@ -35,6 +35,8 @@ MUSIC_DIR_DISPLAY = os.environ.get("MUSIC_DIR_DISPLAY") or str(MUSIC_DIR)
 ART_DIR = DATA_DIR / "art"
 DB_FILE = DATA_DIR / "library.db"  # cache of the music files: safe to delete, a scan rebuilds it
 USER_DB_FILE = DATA_DIR / "user.db"  # the owner's tags, likes and plays: back this one up
+# where backups go unless Settings says otherwise (server/backup.py); on a NAS another share mounted in Docker
+BACKUP_DIR = Path(os.environ["BACKUP_DIR"]).expanduser() if os.environ.get("BACKUP_DIR") else DATA_DIR / "backups"
 ART_DIR.mkdir(exist_ok=True)
 
 # Release version (set by the Docker build), or "dev" when run from a checkout

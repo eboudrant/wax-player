@@ -11,8 +11,10 @@ services:
       - HTTP_PORT=8780
       - MUSIC_DIR_DISPLAY=/volume1/music  # how album folders are shown in the UI (the host path of /music)
       - SCAN_INTERVAL_MIN=60
+      # - BACKUP_DIR=/backups           # backups on another share (and the volume below); default: /data/backups
       # - RENDERER_FILTER=cambridge     # list only these devices (default: every UPnP/DLNA player)
     volumes:
       - /volume1/music:/music:ro          # adjust to your music share; drop ":ro" only to fix duplicate copies from the Review list
-      - /volume1/docker/wax-player:/data  # library.db and cover art
+      - /volume1/docker/wax-player:/data  # library.db, user.db (your likes, tags, plays), cover art, backups
+      # - /volume1/backup/wax-player:/backups  # with BACKUP_DIR above; the folder writable by uid 999
     # Web UI: http://<nas-ip>:8780

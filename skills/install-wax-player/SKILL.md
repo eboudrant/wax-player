@@ -175,6 +175,13 @@ repo, `RunAtLoad` and `KeepAlive` true, and `EnvironmentVariables` with a `PATH`
 (`/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`) so `ffprobe` is found. The Local Network permission applies
 to this process too: check that devices show after a reboot.
 
+### Backups (suggest it, ask first)
+
+wax-player backs up the user's own data (likes, tags, plays, history, settings, queues) every day at 03:30 into
+`data/backups`, keeping 30 (Settings > Backup changes the time, the count and the folder, and restores). On a NAS,
+offer to put backups on another share: in the compose file, `- /volume1/backup/wax-player:/backups` under `volumes`
+and `BACKUP_DIR=/backups` under `environment`, the folder owned by uid 999 (`sudo chown -R 999:999 <folder>`).
+
 ## 5. Check the install
 
 ```bash
@@ -208,9 +215,9 @@ header. Let the user press Play.
 
 ## Upgrade
 
-Back up the data folder first (`user.db` holds the likes, tags, plays and history; `library.db` is a cache that a
-scan rebuilds). With the server stopped, a plain copy is enough; while it runs, use
-`sqlite3 user.db ".backup user-backup.db"`.
+Back up first: Settings > Backup > **Back up now** (or a plain copy of the data folder with the server stopped;
+while it runs, `sqlite3 user.db ".backup user-backup.db"`). `user.db` holds the likes, tags, plays and history;
+`library.db` is a cache that a scan rebuilds.
 
 ```bash
 # Docker Compose

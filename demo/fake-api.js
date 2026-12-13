@@ -10,6 +10,38 @@
     const TRACKS = ALBUMS.flatMap(a => D.tracksFor(a).map(t => ({ ...t, album_id: a.id })));
     const trackById = new Map(TRACKS.map(t => [t.id, t]));
 
+    /** Backups (server/backup.py), pretended: a list of zips that were never written; a restore is refused. */
+    const backups = {
+      settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false },
+      list: [1, 2, 3].map(d => {
+        const t = new Date(clock() - d * 86400000); t.setHours(3, 30, 0, 0);
+        const stamp = t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+        return { name: `wax-player-backup-${stamp}.zip`, size: 2.4e6 - d * 3e4, created: t.getTime() / 1000, where: 'local', safety: false };
+      }),
+    };
+    function backupState() {
+      const last = backups.list[0];
+      return {
+        settings: backups.settings, folder: backups.settings.dir || '/data/backups', keep_choices: [5, 10, 30, 90], local: true, backups: backups.list,
+        status: last ? { running: false, last_ok: last.created, last_size: last.size, last_name: last.name, error: '' } : { running: false },
+      };
+    }
+    function backupPost(path, body) {
+      if (path === '/api/backup/settings') {
+        Object.assign(backups.settings, body);
+        return { status: 200, body: backupState() };
+      }
+      if (path === '/api/backup/now') {
+        const t = new Date(clock());
+        const stamp = t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+        backups.list.unshift({ name: `wax-player-backup-${stamp}.zip`, size: 2.4e6, created: t.getTime() / 1000, where: 'local', safety: false });
+        backups.list = backups.list.slice(0, backups.settings.keep);
+        return { status: 200, body: backupState() };
+      }
+      if (path === '/api/backup/restore') return { status: 409, body: { error: 'The demo has no data to restore' } };
+      return { status: 404, body: { error: 'not found' } };
+    }
+
     /** Removing duplicate copies (server/trash.py), pretended: nothing exists to remove, the trash is a list. */
     const removal = { removed: new Set(), trash: [] };
     function trashStatus() {
@@ -790,6 +822,7 @@
         if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
         if (path === '/api/library/duplicates') return ok(duplicates());
         if (path === '/api/library/trash') return ok(trashStatus());
+        if (path === '/api/backup') return ok(backupState());
         if (path === '/api/libraries') return ok({ ...D.LIBRARIES, scan: scanState() });
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });
         if (path === '/api/tracks') return ok(listTracks(params));
@@ -843,6 +876,7 @@
       }
       if (path === '/api/scan') return { status: 202, body: { ok: true, scan: D.LIBRARIES.scan } };
       if (path.startsWith('/api/library/')) return removalPost(path, body || {});
+      if (path.startsWith('/api/backup/')) return backupPost(path, body || {});
       if (path === '/api/setup/finish') return ok({ needed: false });
       if (path === '/api/libraries/add' || path === '/api/libraries/remove') return err(400, 'The demo has no music folders to change');
       if (path === '/api/renderers/search') return { status: 202, body: renderers() };

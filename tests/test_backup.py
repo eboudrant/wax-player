@@ -1,0 +1,173 @@
+"""Backups of the owner's data: what a zip holds, keeping the last ones, every day, restoring (safely), the API."""
+
+import http.server
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from server import backup, config, database, renderers
+from server.handler import Handler
+
+
+class BackupTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.data = root / "data"
+        self.data.mkdir()
+        self.saved = (config.DATA_DIR, config.BACKUP_DIR, config.ART_DIR, renderers.SETTINGS_FILE)
+        config.DATA_DIR, config.BACKUP_DIR, config.ART_DIR = self.data, self.data / "backups", self.data / "art"
+        renderers.SETTINGS_FILE = self.data / "settings.json"
+        config.ART_DIR.mkdir()
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        from server import covers
+
+        self.c.executescript(covers.COVERS_SCHEMA)
+        self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', 'A\x1fa', 1)")
+        self.c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at) VALUES ('A\x1fa', 'abc123', 'musicbrainz', 'u', 1)")
+        self.c.commit()
+        (config.ART_DIR / "abc123-300.jpg").write_bytes(b"jpeg")
+        (config.ART_DIR / "fff000-300.jpg").write_bytes(b"files' own art: made again by a scan")
+        (self.data / "queues").mkdir()
+        (self.data / "queues" / "evo.json").write_text('{"index": 3}')
+        renderers.save_settings(incognito=False, music_dirs=[])
+
+    def tearDown(self):
+        self.c.close()
+        database._conn = None
+        config.DATA_DIR, config.BACKUP_DIR, config.ART_DIR, renderers.SETTINGS_FILE = self.saved
+        self.tmp.cleanup()
+
+    def likes(self, path=None):
+        import sqlite3
+
+        c = sqlite3.connect(str(path or self.data / "user.db"))
+        try:
+            return c.execute("SELECT key FROM likes").fetchall()
+        finally:
+            c.close()
+
+    def test_a_backup_holds_the_owners_data(self):
+        p = backup.make_zip(config.BACKUP_DIR)
+        self.assertTrue(backup.NAME.match(p.name))
+        with zipfile.ZipFile(p) as z:
+            names = set(z.namelist())
+            z.extract("user.db", self.tmp.name)
+            manifest = json.loads(z.read("manifest.json"))
+        self.assertEqual(names, {"user.db", "settings.json", "queues/evo.json", "covers/abc123-300.jpg", "manifest.json"})
+        self.assertEqual(self.likes(Path(self.tmp.name) / "user.db"), [("A\x1fa",)], "a consistent copy, written while open")
+        self.assertEqual(manifest["app"], "wax-player")
+        with zipfile.ZipFile(backup.make_zip(config.BACKUP_DIR, include_library=True)) as z:
+            self.assertIn("library.db", z.namelist(), "the library cache when asked")
+        self.assertEqual([p.name for p in config.BACKUP_DIR.glob(".*")], [], "no half-written file left")
+
+    def test_the_last_ones_are_kept(self):
+        for i in range(4):
+            (config.BACKUP_DIR).mkdir(exist_ok=True)
+            (config.BACKUP_DIR / f"wax-player-backup-2026010{i + 1}-030000.zip").write_bytes(b"x")
+        (config.BACKUP_DIR / "my-notes.zip").write_bytes(b"not ours")
+        self.assertEqual(backup.prune(config.BACKUP_DIR, 2), 2)
+        left = sorted(p.name for p in config.BACKUP_DIR.iterdir())
+        self.assertEqual(left, ["my-notes.zip", "wax-player-backup-20260103-030000.zip", "wax-player-backup-20260104-030000.zip"])
+
+    def test_run_and_settings(self):
+        backup.save_settings(keep=5, time="04:15")
+        r = backup.run()
+        self.assertEqual(len(r["done"]), 1)
+        self.assertEqual((backup.status()["last_name"], backup.settings()["time"]), (r["done"][0]["name"], "04:15"))
+        self.assertEqual(len(backup.list_local()), 1)
+        for bad in ({"keep": 7}, {"time": "25:00"}, {"dir": "relative/path"}):
+            with self.assertRaises(ValueError):
+                backup.save_settings(**bad)
+        other = Path(self.tmp.name) / "nas-share" / "wax-player"
+        backup.save_settings(dir=str(other))
+        self.assertTrue(other.is_dir(), "a folder chosen in Settings is made")
+        backup.run()
+        self.assertEqual(len(list(other.glob("wax-player-backup-*.zip"))), 1)
+        backup.save_settings(local_on=False)
+        self.assertEqual(backup.run()["done"], [], "off: nothing written")
+
+    def test_every_day_once_at_its_time(self):
+        t = time.mktime((2026, 12, 12, 10, 0, 0, 0, 0, -1))
+        self.assertFalse(backup._due(t, "11:00", None), "not yet")
+        self.assertTrue(backup._due(t, "03:30", None))
+        self.assertFalse(backup._due(t, "03:30", t - 3600), "tried today after its time")
+        self.assertTrue(backup._due(t, "03:30", t - 86400), "tried yesterday")
+
+    def test_restore_backs_up_first_and_applies_at_the_next_start(self):
+        saved = backup.make_zip(config.BACKUP_DIR)
+        self.c.execute("DELETE FROM u.likes")
+        self.c.commit()
+        (self.data / "queues" / "evo.json").write_text('{"index": 9}')
+        (config.ART_DIR / "abc123-300.jpg").unlink()
+        r = backup.restore(saved, exit_after=None)
+        self.assertTrue(r["safety"].startswith(backup.SAFETY_PREFIX), "the current data saved first")
+        self.assertTrue((self.data / backup.PENDING / "user.db").is_file())
+        self.c.close()
+        database._conn = None
+        self.assertTrue(backup.apply_pending(), "the next start")
+        self.assertEqual(self.likes(), [("A\x1fa",)])
+        self.assertEqual(json.loads((self.data / "queues" / "evo.json").read_text()), {"index": 3})
+        self.assertTrue((config.ART_DIR / "abc123-300.jpg").is_file(), "a chosen cover back")
+        self.assertFalse((self.data / backup.PENDING).exists())
+        self.assertFalse(backup.apply_pending(), "once")
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        self.assertEqual(len(self.c.execute("SELECT * FROM u.likes").fetchall()), 1)
+
+    def test_a_damaged_or_strange_backup_is_refused(self):
+        bad = config.BACKUP_DIR / "wax-player-backup-20260101-030000.zip"
+        config.BACKUP_DIR.mkdir(exist_ok=True)
+        bad.write_bytes(b"not a zip")
+        with self.assertRaises(backup.BackupError):
+            backup.restore(bad, exit_after=None)
+        with zipfile.ZipFile(bad, "w") as z:
+            z.writestr("manifest.json", '{"app": "wax-player"}')
+            z.writestr("user.db", "garbage")
+        with self.assertRaises(backup.BackupError):
+            backup.restore(bad, exit_after=None)
+        with zipfile.ZipFile(bad, "w") as z:
+            z.writestr("manifest.json", '{"app": "wax-player"}')
+            z.writestr("../../escape.db", "x")
+            z.writestr("user.db", "x")
+        with self.assertRaises(backup.BackupError):
+            backup.restore(bad, exit_after=None)
+        self.assertFalse((self.data / backup.PENDING).exists(), "nothing pending")
+        with self.assertRaises(backup.BackupError):
+            backup.local_file("../settings.json")
+
+    def test_the_api(self):
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.shutdown)
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+        def call(path, body=None, headers=None):
+            data = json.dumps(body).encode() if body is not None else None
+            req = urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json", **(headers or {})})
+            try:
+                with urllib.request.urlopen(req) as r:
+                    return r.status, r.read(), r.headers
+            except urllib.error.HTTPError as e:
+                return e.code, e.read(), e.headers
+
+        status, body, _ = call("/api/backup/now", {})
+        self.assertEqual(status, 200)
+        name = json.loads(body)["backups"][0]["name"]
+        status, body, headers = call(f"/api/backup/download/{name}")
+        self.assertEqual((status, headers["Content-Type"], body[:2]), (200, "application/zip", b"PK"))
+        self.assertEqual(call("/api/backup/now", {}, {"Cf-Connecting-Ip": "1.2.3.4"})[0], 403, "never through the tunnel")
+        self.assertEqual(call(f"/api/backup/download/{name}", headers={"Cf-Ray": "x"})[0], 403)
+        self.assertEqual(call("/api/backup/restore", {"name": name, "confirm": "yes"})[0], 400, "the word must be typed")
+        self.assertEqual(call("/api/backup/settings", {"keep": 7})[0], 400)
+        status, body, _ = call("/api/backup")
+        self.assertEqual((status, json.loads(body)["settings"]["keep"]), (200, 30))
+
+
+if __name__ == "__main__":
+    unittest.main()
