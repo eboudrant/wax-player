@@ -908,11 +908,13 @@ test.describe('Now Playing screen', () => {
     }
   });
 
-  test('the volume lab: the app\'s own swipe on a pretend device, nothing sent', async ({ page }) => {
+  test('the component lab: an index, and the volume page with the app\'s own swipe on a pretend device, nothing sent', async ({ page }) => {
     test.skip(isDesktop(page), 'a touch screen');
     const requests = [];
     page.on('request', r => { if (r.url().includes('/api/')) requests.push(r.url()); });
-    await page.goto('/static/volume-lab.html');
+    await page.goto('/static/lab/');
+    await page.locator('a.lab-item', { hasText: 'Volume' }).click();
+    await expect(page).toHaveURL(/\/static\/lab\/volume\.html$/);
     const cdp = await page.context().newCDPSession(page);
     const r = await page.locator('#npf-volume').boundingBox();  // the row: on a phone it has - and + but no slider
     const y = r.y + r.height / 2;

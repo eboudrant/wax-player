@@ -188,6 +188,11 @@ class LibraryTest(unittest.TestCase):
         status, headers, body = self.get("/static/icons/icon-180.png")  # the Home Screen icon on an iPad or iPhone
         self.assertEqual((status, headers["Content-Type"], body[:4]), (200, "image/png", b"\x89PNG"))
 
+    def test_the_component_lab_is_served(self):
+        for path in ("/static/lab/", "/static/lab", "/static/lab/index.html", "/static/lab/volume.html"):
+            status, headers, body = self.get(path)
+            self.assertEqual((status, headers["Content-Type"].split(";")[0]), (200, "text/html"), path)
+
     def test_not_found_and_traversal(self):
         for path in ("/api/albums/999999", "/media/999999.flac", "/static/../server/config.py", "/static/%2e%2e/server.py", "/art/../library.db"):
             with self.assertRaises(urllib.error.HTTPError) as ctx:

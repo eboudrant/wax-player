@@ -9,6 +9,8 @@ Prompts summary:
   work well"
 - "build a small ui so I can validate / test the new volume widget"
 - "tap should set volume where it was tapped" (it nudged by 2 steps)
+- "keep the test site somewhere, we're building the components from a design system": `static/lab/`, an index and
+  one page per component, the volume one first
 
 ## Design
 - The swipe zone is the whole volume row (the player bar's slider and its icon; on the Now Playing screen the slider,
@@ -20,7 +22,7 @@ Prompts summary:
 - Continuous: `setVolume` sent the level only once nothing had moved for 200 ms, so during a swipe the speakers did not
   follow. Now it is sent at most every 150 ms while it moves, the last value always (also for the mouse wheel and the
   slider). Timed with `performance.now()`: the screenshot tests freeze `Date.now()`, which hid that.
-- `static/volume-lab.html`: the app's own player.js on a pretend device, nothing sent to a server or a device. Both rows
+- `static/lab/volume.html`: the app's own player.js on a pretend device, nothing sent to a server or a device. Both rows
   (the player bar's, the Now Playing screen's), the level, the swipe's direction, speed and gain, held or not, the
   commands that would go out with their times, and sliders to tune `TOUCH_VOLUME` live.
 
@@ -28,7 +30,8 @@ Prompts summary:
 - `static/js/player.js`: `attachTouchVolume(input, zone)` (any direction, the whole zone), `setVolume` sends every 150 ms.
 - `static/js/init.js`, `static/js/nowplaying.js`: the zones (`#np-volume-wrap`, `#npf-volume`).
 - `static/styles.css`: `touch-action: none` on the zones.
-- `static/volume-lab.html` (new).
+- `static/lab/index.html`, `static/lab/volume.html` (new): the component lab. `server/handler.py`: a static folder
+  (`/static/lab/`) gives its index page. `CLAUDE.md`: the lab in the code map.
 - `tests/screenshots/views.spec.js`: the touch test (up, down, from the icon, sent while held), the lab test.
 
 ## Verification
@@ -40,5 +43,6 @@ Prompts summary:
 - The whole suite passes.
 
 ## Files modified
-- `static/js/player.js`, `static/js/init.js`, `static/js/nowplaying.js`, `static/styles.css`, `static/volume-lab.html`
+- `static/js/player.js`, `static/js/init.js`, `static/js/nowplaying.js`, `static/styles.css`, `static/lab/volume.html`
+- `server/handler.py`, `tests/test_library.py`, `CLAUDE.md`
 - `tests/screenshots/views.spec.js`, `CHANGES/2026-12-12_fix-volume-swipe.md`

@@ -219,7 +219,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p in ("/", "/index.html"):
             return self.send_file(config.STATIC_DIR / "index.html")
         if p.startswith("/static/"):
-            f = self._inside(config.STATIC_DIR, p[len("/static/") :])
+            rel = p[len("/static/") :]
+            if rel.endswith("/") or rel == "lab":  # a folder (the component lab): its index page
+                rel = rel.rstrip("/") + "/index.html"
+            f = self._inside(config.STATIC_DIR, rel)
             return self.send_file(f) if f else self._404()
         if p.startswith("/art/"):
             f = art.art_path(p[len("/art/") :])
