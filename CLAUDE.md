@@ -102,6 +102,7 @@ Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `
 `albums.txt` resolved into `catalog.js` by `tools/build_demo_catalog.py`, covers from the Cover Art Archive; the
 screenshot tests keep the invented `fake-data.js`), built by `demo/build.py`, published by `pages.yml`; `node --test tests/demo.test.js` tests the fake API.
 A new API endpoint or field used by the UI also needs `demo/fake-api.js` (and the screenshot mock).
+Component lab: `static/lab/` (served at /static/lab/): one page per component of the design system, the app's own code on pretend data, nothing sent to a device; a new component gets a page and a link in `static/lab/index.html`.
 Home Screen app: `static/manifest.webmanifest`, `static/icon.svg` and `static/icons/` (PNGs made from it with `sips`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
 Agent install guide: `skills/install-wax-player/SKILL.md`, also a Claude Code plugin and marketplace (`.claude-plugin/`):
 keep it in step with the README's install and configuration sections, and bump `plugin.json`'s version at each release.

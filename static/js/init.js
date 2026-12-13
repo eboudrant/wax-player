@@ -87,7 +87,7 @@ async function startScan() {
   }
   initSeekBar();
   initVolumeWheel();
-  attachTouchVolume(document.getElementById('np-volume'));
+  attachTouchVolume(document.getElementById('np-volume'), document.getElementById('np-volume-wrap'));  // the bar: the slider and its icon
   Waveform.init();
   NowPlaying.init();
   Calibration.init();
