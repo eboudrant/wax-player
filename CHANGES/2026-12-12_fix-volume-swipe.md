@@ -8,7 +8,7 @@ Prompts summary:
 - "fix the volume, the swipe to control volume should also be continuous and listen up down / right left, it didn't
   work well"
 - "build a small ui so I can validate / test the new volume widget"
-- "tap should set volume where it was tapped" (it nudged by 2 steps)
+- "tap should set volume where it was tapped" (it nudged by 2 steps); "I think the swipe is a little too sensitive"
 - "keep the test site somewhere, we're building the components from a design system": `static/lab/`, an index and
   one page per component, the volume one first
 
@@ -17,7 +17,8 @@ Prompts summary:
   the - and + buttons and the level), not only the thin slider: easier to hit, and on a phone, where the row has no
   slider, a swipe there works too.
 - Any direction: right or up is louder, left or down quieter (the distance along the swipe: x minus y), by its speed as
-  before (0.4 to 2.5 times the slider's own scale). A tap on the slider sets the volume where it was tapped (the
+  before, now gentler (0.25 to 1.5 times the slider's own scale, 1x at 0.8 px/ms; it was 0.4 to 2.5 at 0.6: "a little too
+  sensitive"). A tap on the slider sets the volume where it was tapped (the
   slider ends at the device's limit set in Settings); a tap on - or + is theirs.
 - Continuous: `setVolume` sent the level only once nothing had moved for 200 ms, so during a swipe the speakers did not
   follow. Now it is sent at most every 150 ms while it moves, the last value always (also for the mouse wheel and the

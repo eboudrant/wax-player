@@ -433,7 +433,7 @@ function showVolumeOsd(v) {
  * swipe goes on off the bar. The browser's own slider moved only from its small handle and a
  * slanted swipe scrolled the page. The mouse keeps the browser's slider. While held, no update from the device moves it.
  */
-const TOUCH_VOLUME = { slow: 0.4, fast: 2.5, speed: 0.6, still: 6 };  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
+const TOUCH_VOLUME = { slow: 0.25, fast: 1.5, speed: 0.8, still: 6 };  // tuned on the iPad: 0.4 / 2.5 / 0.6 was too sensitive  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
 // how far (px) a finger may wander and still be a tap
 
 /**
