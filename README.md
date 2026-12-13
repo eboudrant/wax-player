@@ -136,20 +136,26 @@ python3 server.py --music ~/Music      # music folder (more can be added in Sett
 ```bash
 docker run -d --name wax-player \
   --network host \
+  -e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Europe/Paris \
   -v /path/to/music:/music:ro \
-  -v wax-player-data:/data \
+  -v /path/to/wax-player-data:/data \
   --restart unless-stopped \
   eboudrant/wax-player:latest
 ```
+
+`PUID` / `PGID`: the user the server runs as (the container gives it the data folder at start; never root).
+`TZ`: your time zone, for the daily backup's time.
 
 Host networking is required: device discovery (SSDP) and device events do not cross Docker's bridge network. Docker
 Desktop on macOS and Windows does not offer it reliably: use option A there.
 
 ### Option C: Docker Compose (Synology and other NAS)
 
-[`docker-compose.synology.yml`](docker-compose.synology.yml) is ready for a Synology NAS (Container Manager, or
-`sudo docker compose -f docker-compose.synology.yml up -d` over SSH). Edit the music volume if your share is not
-`/volume1/music`. Web UI at `http://<nas-ip>:8780`.
+**Step by step: [docs/install-synology.md](docs/install-synology.md)** (Container Manager, your user's ids, first
+start, updating, backups, remote access, and notes for QNAP, Unraid and TrueNAS).
+
+[`docker-compose.synology.yml`](docker-compose.synology.yml) is the file: change the lines marked `<--` (your
+user's ids, time zone and shares). Web UI at `http://<nas-ip>:8780`.
 
 Images are published for `linux/amd64` and `linux/arm64`: `latest` is the last release, `main` follows the main branch.
 
@@ -160,6 +166,8 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `PUID` / `PGID` | `999` | Docker: the user and group the server runs as, given the data folder at start (on a NAS: `id <user>`) |
+| `TZ` | `UTC` | Docker: your time zone (`Europe/Paris`), for the daily backup's time and the History |
 | `MUSIC_DIR` | `/music` | Music folder to scan (more can be added in Settings) |
 | `MUSIC_DIR_DISPLAY` | `MUSIC_DIR` | How album folders are shown in the UI (in Docker: the host path, e.g. `/volume1/music`) |
 | `DATA_DIR` | `./data` | `library.db` (cache of the files, safe to delete), `user.db` (your tags, likes and plays: back it up), cover art |

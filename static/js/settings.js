@@ -28,6 +28,9 @@ async function renderSettings() {
   renderHistorySettings();
   renderBackupSettings();
   renderDuplicates();
+  apiGet('/api/status').then(st => {
+    document.getElementById('settings-version').textContent = `wax-player ${st.version || ''}`;
+  }).catch(() => {});
 }
 
 // ── listening history: size and limit ────────────────────

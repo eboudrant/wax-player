@@ -1150,6 +1150,7 @@ test.describe('Pages', () => {
     await expect(page.locator('#settings-devices')).toContainText('Volume levelling between albums');
     await expect(page.locator('#scan-check')).toHaveValue('5');  // new music looked for every 5 minutes
     await expect(page.locator('#scan-arriving')).toHaveText('');
+    await expect(page.locator('#settings-version')).toHaveText('wax-player 1.2.3');  // to check an update
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings.png');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section
