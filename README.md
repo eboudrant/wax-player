@@ -196,6 +196,29 @@ the library cache only if you tick it (a scan makes it again).
 
 Changing backups, downloading and restoring work from your local network only, not through a remote connection.
 
+### Backups to Google Drive
+
+Google Drive is a second destination, beside the folder or instead of it, with its own number of backups kept. The
+same zip goes to a "wax-player backups" folder in your Drive. wax-player asks only for the `drive.file` permission:
+it sees the files it creates, nothing else in your Drive.
+
+Google needs an API client of your own (a public project cannot ship one). Once, in a few minutes, free:
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com), create a project (any name, e.g. "wax-player").
+2. **APIs & Services > Library**: enable the **Google Drive API**.
+3. **Google Auth Platform** (OAuth consent screen): an app name and your address, audience **External**. Then
+   **Audience > Publish app**: an app left in "Testing" has its access expire after 7 days, which would stop the daily
+   backups. `drive.file` needs no review by Google.
+4. **Clients > Create client**, type **TVs and Limited Input devices**: copy the **Client ID** and **Client secret**.
+5. In wax-player, Settings > Backup > Google Drive: paste them, **Save**, then **Connect**. wax-player shows a code:
+   open `google.com/device` on any phone or computer, enter it, choose your account and allow (if Google says the
+   app is not verified, it is your own: **Advanced**, then continue). The page updates by itself. No browser is
+   needed on the NAS.
+
+The client secret and the access are kept in `data/google-drive.json` (readable by wax-player only), never shown in
+the page and never put in a backup. **Disconnect** forgets them and revokes the access; the backups stay in your
+Drive. A backup on the Drive is restored from the same list, the same way.
+
 ### Fixing duplicate copies
 
 Settings > Library > Review… lists duplicate albums. Fix them there, one by one (**Fix…** on a copy) or several at
@@ -288,6 +311,7 @@ data/                  # DATA_DIR, git-ignored
 ├── settings.json      # music folders, last device chosen, queue setting, volume limits, setup choices
 ├── queues/            # the play queue of each device, kept across restarts
 ├── backups/           # Settings > Backup: wax-player-backup-<date>.zip (BACKUP_DIR elsewhere)
+├── google-drive.json  # the Google API client and access for Drive backups (never in a backup)
 ├── art/               # cover art in two sizes
 ├── waveform/          # waveform cache
 └── meters/            # VU meter levels cache

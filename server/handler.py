@@ -40,7 +40,9 @@ POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player ne
 GET  /calibration/clicks.wav   the click track of the timing calibration (server/calibrate.py)
 GET  /api/calibration?token=   a calibration's progress; POST /api/calibration/start, /tap {token, at}, /finish, /save
 GET  /api/backup             backup settings, status and the local backups; GET /api/backup/download/<name> (LAN only)
-POST /api/backup/settings {local_on, dir, keep, time, include_library}; /now; /restore {name, confirm: "RESTORE"} (LAN only)
+POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on, drive_keep}; /now;
+     /restore {name, confirm: "RESTORE", where: local|drive, id}; /drive/client {client_id, client_secret};
+     /drive/connect (a code for google.com/device); /drive/disconnect (LAN only)
 GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api/library/trash: writable, trash size
 POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
      {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
@@ -81,6 +83,7 @@ from server import (
     covers,
     database,
     duplicates,
+    gdrive,
     history,
     levelling,
     libraries,
@@ -500,11 +503,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
 
     def _backup_state(self) -> dict:
+        drive, drive_error = backup.list_drive()
         return {
             "settings": backup.settings(),
             "folder": str(backup.local_dir()),
             "status": backup.status(),
             "backups": backup.list_local(),
+            "drive": {**gdrive.state(), "backups": drive, "error": drive_error},
             "keep_choices": list(backup.KEEP_CHOICES),
             "local": not trash.through_tunnel(self.headers),
         }
@@ -515,7 +520,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": "backups can only be changed from the local network"}, 403)
         try:
             if p == "/api/backup/settings":
-                keys = ("local_on", "dir", "keep", "time", "include_library")
+                keys = ("local_on", "dir", "keep", "time", "include_library", "drive_on", "drive_keep")
                 backup.save_settings(**{k: body[k] for k in keys if k in body})
                 return self.send_json(self._backup_state())
             if p == "/api/backup/now":
@@ -524,8 +529,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if p == "/api/backup/restore":
                 if str(body.get("confirm", "")).strip() != backup.RESTORE_WORD:
                     return self.send_json({"error": f"type {backup.RESTORE_WORD} to restore"}, 400)
+                if body.get("where") == "drive":
+                    return self.send_json(backup.restore_drive(str(body.get("id", ""))))
                 return self.send_json(backup.restore(backup.local_file(str(body.get("name", "")))))
+            if p == "/api/backup/drive/client":
+                gdrive.set_client(str(body.get("client_id", "")), str(body.get("client_secret", "")))
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/drive/connect":
+                gdrive.start_connect()
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/drive/disconnect":
+                gdrive.disconnect()
+                backup.save_settings(drive_on=False)
+                return self.send_json(self._backup_state())
         except backup.BackupError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        except gdrive.DriveError as e:
             return self.send_json({"error": str(e)}, e.status)
         except (TypeError, ValueError) as e:
             return self.send_json({"error": str(e)}, 400)

@@ -65,8 +65,13 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/backup' || p === '/api/backup/settings') {  // a setting saved: the state again
       const b = (d, size) => ({ name: `wax-player-backup-2026120${d}-033000.zip`, size, created: NOW - (9 - d) * 86400, where: 'local', safety: false });
       return json(route, {
-        settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false }, folder: '/data/backups', keep_choices: [5, 10, 30, 90], local: true,
-        status: { running: false, last_ok: NOW - 86400, last_size: 2412000, error: '' }, backups: [b(8, 2412000), b(7, 2398000), b(6, 2391000)],
+        settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false, drive_on: true, drive_keep: 30 }, folder: '/data/backups', keep_choices: [5, 10, 30, 90], local: true,
+        status: { running: false, last_ok: NOW - 86400, last_size: 2412000, error: '', drive_last_ok: NOW - 86400, drive_last_size: 2412000 },
+        backups: [b(8, 2412000), b(7, 2398000), b(6, 2391000)],
+        drive: opts.drive || {
+          configured: true, client_id: '1-fake.apps.googleusercontent.com', connected: true, account: 'listener@example.com', pending: null, error: '',
+          backups: [{ ...b(8, 2412000), where: 'drive', id: 'drive-8' }, { ...b(7, 2398000), where: 'drive', id: 'drive-7' }],
+        },
       });
     }
     if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });

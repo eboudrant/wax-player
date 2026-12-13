@@ -1,8 +1,10 @@
 // ─────────────────────────────────────────────────────────────────
-//  SETTINGS > BACKUP: a local folder, every day and on demand, the last N kept; download, restore (server/backup.py)
+//  SETTINGS > BACKUP: a local folder and Google Drive, every day and on demand, the last N kept on each; download,
+//  restore (server/backup.py, server/gdrive.py: the Drive is connected with a code entered at google.com/device)
 // ─────────────────────────────────────────────────────────────────
 
 let _backup = null;
+let _drivePoll = null;
 
 function _backupWhen(t) {
   return new Date(t * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -24,13 +26,17 @@ async function renderBackupSettings() {
     ? `Last backup ${_backupWhen(st.last_ok)} · ${fmtSize(st.last_size || 0)}`
     : 'No backup yet';
   const error = st.error ? `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(st.error)}</p>` : '';
-  const list = b.backups.length
-    ? b.backups.map(x => `
+  const drive = b.drive || { backups: [] };
+  const all = [...b.backups, ...(drive.backups || [])].sort((x, y) => y.created - x.created);
+  const list = all.length
+    ? all.map(x => `
       <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-outline-v/20 first:border-t-0">
-        <span class="flex-1 min-w-[10rem] text-sm text-on-surface">${_backupWhen(x.created)}${x.safety ? ' <span class="text-xs text-outline">· before a restore</span>' : ''}</span>
+        <span class="flex-1 min-w-[10rem] text-sm text-on-surface">
+          <i class="bi ${x.where === 'drive' ? 'bi-cloud' : 'bi-hdd'} text-outline mr-1" title="${x.where === 'drive' ? 'Google Drive' : 'Local folder'}"></i>
+          ${_backupWhen(x.created)}${x.safety ? ' <span class="text-xs text-outline">· before a restore</span>' : ''}</span>
         <span class="text-xs text-outline">${fmtSize(x.size)}</span>
-        <a class="btn-ghost-new ${lan ? '' : 'pointer-events-none opacity-40'}" href="/api/backup/download/${encodeURIComponent(x.name)}" download><i class="bi bi-download"></i> Download</a>
-        <button class="btn-ghost-new" ${off} data-name="${esc(x.name)}" onclick="startRestore(this.dataset.name)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
+        ${x.where === 'drive' ? '' : `<a class="btn-ghost-new ${lan ? '' : 'pointer-events-none opacity-40'}" href="/api/backup/download/${encodeURIComponent(x.name)}" download><i class="bi bi-download"></i> Download</a>`}
+        <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" onclick="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
       </li>`).join('')
     : '<li class="py-2 text-sm text-outline">None yet.</li>';
   box.innerHTML = `
@@ -62,14 +68,124 @@ async function renderBackupSettings() {
                spellcheck="false" class="flex-1 min-w-[14rem] bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1.5 px-3 font-mono">
         <button class="btn-ghost-new" ${off} onclick="saveBackupSettings({ dir: document.getElementById('backup-dir').value })">Use this folder</button>
       </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <button id="backup-now" class="btn-ghost-new" ${off || (st.running ? 'disabled' : '')} onclick="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
-        <span id="backup-last" class="text-xs text-outline">${last}</span>
-      </div>
+      <p class="text-xs text-outline">${last}</p>
       ${error}
-      ${lan ? '' : '<p class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}
     </div>
+    ${_driveCard(drive, s, st, off)}
+    <div class="flex flex-wrap items-center gap-3">
+      <button id="backup-now" class="btn-ghost-new" ${off || (st.running || (!s.local_on && !s.drive_on) ? 'disabled' : '')} onclick="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
+      <span class="text-xs text-outline">${s.local_on && s.drive_on ? 'to the folder and Google Drive' : s.drive_on ? 'to Google Drive' : s.local_on ? 'to the folder' : 'turn a destination on first'}</span>
+    </div>
+    ${lan ? '' : '<p class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}
     <ul id="backup-list" class="bg-surface-low rounded-lg px-4 py-1">${list}</ul>`;
+  _watchDriveCode(drive);
+}
+
+function _driveCard(d, s, st, off) {
+  const head = (sub, right = '') => `
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <i class="bi bi-cloud text-xl text-primary"></i>
+        <div class="flex-1 min-w-[12rem]">
+          <p class="text-sm text-on-surface">Google Drive</p>
+          <p class="text-xs text-outline break-all">${sub}</p>
+        </div>${right}
+      </div>`;
+  const field = 'bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1.5 px-3 font-mono';
+  let body;
+  if (!d.configured) {
+    body = head('Not set up') + `
+      <p class="text-xs text-outline">Google needs an API client of your own, made once in Google Cloud (free, a few minutes):
+        the steps are in the README, under "Backups to Google Drive". Then paste its client ID and secret here.
+        wax-player only sees the files it creates in your Drive.</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="drive-client-id" type="text" placeholder="Client ID (…apps.googleusercontent.com)" ${off} spellcheck="false" autocomplete="off" class="flex-1 min-w-[14rem] ${field}">
+        <input id="drive-client-secret" type="password" placeholder="Client secret" ${off} autocomplete="off" class="flex-1 min-w-[10rem] ${field}">
+        <button class="btn-ghost-new" ${off} onclick="saveDriveClient()">Save</button>
+      </div>`;
+  } else if (!d.connected) {
+    const p = d.pending;
+    const code = p && p.user_code && !p.error
+      ? `<div class="rounded-md border border-primary/40 px-4 py-3 space-y-1">
+          <p class="text-xs text-outline">On any phone or computer, open
+            <a class="text-primary underline" href="${esc(p.verification_url)}" target="_blank" rel="noopener">${esc(p.verification_url.replace(/^https?:\/\//, ''))}</a>
+            and enter this code:</p>
+          <p id="drive-code" class="font-mono text-2xl tracking-widest text-on-surface">${esc(p.user_code)}</p>
+          <p class="text-xs text-outline">Waiting for Google… this page updates by itself.</p>
+        </div>`
+      : '';
+    const err = p && p.error ? `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(p.error)}</p>` : '';
+    body = head('Not connected', `<button id="drive-connect" class="btn-ghost-new" ${off} onclick="connectDrive(this)"><i class="bi bi-link-45deg"></i> ${code ? 'New code' : 'Connect'}</button>`)
+      + code + err + `<button class="text-xs text-outline underline" ${off} onclick="forgetDriveClient()">Use another API client</button>`;
+  } else {
+    const last = st.drive_last_ok ? `Last upload ${_backupWhen(st.drive_last_ok)} · ${fmtSize(st.drive_last_size || 0)}` : 'Nothing uploaded yet';
+    const errs = [st.drive_error, d.error].filter(Boolean)
+      .map(e => `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(e)}</p>`).join('');
+    body = head(`${esc(d.account || 'Connected')} · folder "wax-player backups"`, `
+        <label class="flex items-center gap-2 text-xs text-outline">
+          <input id="drive-on" type="checkbox" ${s.drive_on ? 'checked' : ''} ${off} onchange="saveBackupSettings({ drive_on: this.checked })"> Every day</label>`) + `
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
+        <label class="flex items-center gap-2">keep the last
+          <select id="drive-keep" ${off} onchange="saveBackupSettings({ drive_keep: Number(this.value) })"
+                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8">
+            ${(_backup.keep_choices || []).map(n => `<option value="${n}" ${n === s.drive_keep ? 'selected' : ''}>${n}</option>`).join('')}
+          </select></label>
+        <button class="underline" ${off} onclick="disconnectDrive()">Disconnect</button>
+      </div>
+      <p class="text-xs text-outline">${last}</p>${errs}`;
+  }
+  return `<div id="backup-drive" class="bg-surface-low rounded-lg px-4 py-3 space-y-3">${body}</div>`;
+}
+
+function _watchDriveCode(d) {
+  // while a code is shown, look every 3 s whether it was entered
+  clearTimeout(_drivePoll);
+  const waiting = d && !d.connected && d.pending && d.pending.user_code && !d.pending.error;
+  if (!waiting || !document.getElementById('backup-drive')) return;
+  _drivePoll = setTimeout(async () => {
+    const was = _backup?.drive?.connected;
+    await renderBackupSettings();
+    if (!was && _backup?.drive?.connected) toast('Google Drive connected', 'success');
+  }, 3000);
+}
+
+async function saveDriveClient() {
+  try {
+    await _filesPost('/api/backup/drive/client', {
+      client_id: document.getElementById('drive-client-id').value,
+      client_secret: document.getElementById('drive-client-secret').value,
+    });
+    toast('Google API client saved', 'success');
+  } catch (e) {
+    toast(String(e.message), 'error');
+  }
+  renderBackupSettings();
+}
+
+function forgetDriveClient() {
+  _backup.drive = { ..._backup.drive, configured: false };
+  const card = document.getElementById('backup-drive');
+  card.outerHTML = _driveCard(_backup.drive, _backup.settings, _backup.status || {}, '');
+}
+
+async function connectDrive(btn) {
+  btn.disabled = true;
+  try {
+    await _filesPost('/api/backup/drive/connect', {});
+  } catch (e) {
+    toast(String(e.message), 'error');
+  }
+  renderBackupSettings();
+}
+
+async function disconnectDrive() {
+  if (!confirm('Disconnect Google Drive? The backups already there stay in your Drive.')) return;
+  try {
+    await _filesPost('/api/backup/drive/disconnect', {});
+    toast('Google Drive disconnected', 'success');
+  } catch (e) {
+    toast(String(e.message), 'error');
+  }
+  renderBackupSettings();
 }
 
 async function saveBackupSettings(changes) {
@@ -95,9 +211,12 @@ async function backupNow(btn) {
   renderBackupSettings();
 }
 
-function startRestore(name) {
-  const x = (_backup?.backups || []).find(b => b.name === name);
+function startRestore(key, where = 'local') {
+  const x = where === 'drive'
+    ? (_backup?.drive?.backups || []).find(b => b.id === key)
+    : (_backup?.backups || []).find(b => b.name === key);
   if (!x) return;
+  const name = x.name;
   document.getElementById('remove-title').textContent = 'Restore a backup';
   document.getElementById('remove-body').innerHTML = `
     <p>Your likes, tags, plays, listening history, chosen covers, settings and queues go back to how they were on
@@ -115,7 +234,7 @@ function startRestore(name) {
     document.getElementById('remove-step1').remove();
     _confirmStep2('RESTORE', 'Restore', async typed => {
       try {
-        await _filesPost('/api/backup/restore', { name, confirm: typed });
+        await _filesPost('/api/backup/restore', { name, where, id: x.id, confirm: typed });
         AppModal.hide('remove-modal');
         toast('Restoring: wax-player starts again in a few seconds', 'success');
         _reloadWhenBack();

@@ -1222,9 +1222,10 @@ test.describe('Pages', () => {
     await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
     const box = page.locator('#backup-settings');
     await expect(box).toContainText('/data/backups');
-    await expect(page.locator('#backup-list li')).toHaveCount(3);
+    await expect(page.locator('#backup-list li')).toHaveCount(5);  // with the Drive's
     await expect(page.locator('#backup-keep')).toHaveValue('30');
     await expect(page.locator('#backup-time')).toHaveValue('03:30');
+    await page.waitForLoadState('networkidle');  // fonts and icons in
     await expect(box).toHaveScreenshot('settings-backup.png');
     await page.locator('#backup-keep').selectOption('10');
     await expect.poll(() => sent.length).toBe(1);
@@ -1237,6 +1238,36 @@ test.describe('Pages', () => {
     await expect(page.locator('#remove-go')).toBeDisabled();  // exactly RESTORE
     await page.locator('#remove-typed').fill('RESTORE');
     await expect(page.locator('#remove-go')).toBeEnabled();
+  });
+
+  test('settings: Google Drive backups, connected with a code entered at google.com/device', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
+    const drive = page.locator('#backup-drive');
+    await expect(drive).toContainText('listener@example.com');
+    await expect(page.locator('#drive-on')).toBeChecked();
+    await expect(page.locator('#backup-list li')).toHaveCount(5);  // 3 in the folder, 2 on the Drive, newest first
+    const onDrive = page.locator('#backup-list li', { has: page.locator('.bi-cloud') });
+    await expect(onDrive).toHaveCount(2);
+    await expect(onDrive.locator('a', { hasText: 'Download' })).toHaveCount(0);  // it is in your Drive
+    await page.waitForLoadState('networkidle');  // fonts and icons in
+    await expect(page.locator('#backup-settings')).toHaveScreenshot('settings-backup-drive.png');
+    await onDrive.first().locator('button', { hasText: 'Restore' }).click();
+    await expect(page.locator('#remove-title')).toHaveText('Restore a backup');
+  });
+
+  test('settings: Google Drive not connected yet: the code to enter', async ({ page }) => {
+    await mockApi(page, { drive: {
+      configured: true, client_id: '1-fake.apps.googleusercontent.com', connected: false, account: '', error: '', backups: [],
+      pending: { user_code: 'WXYZ-ABCD', verification_url: 'https://www.google.com/device', expires: 4102444800 },
+    } });
+    await page.goto('/#settings');
+    await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
+    await expect(page.locator('#drive-code')).toHaveText('WXYZ-ABCD');
+    await expect(page.locator('#backup-drive')).toContainText('google.com/device');
+    await page.waitForLoadState('networkidle');  // fonts and icons in
+    await expect(page.locator('#backup-drive')).toHaveScreenshot('settings-backup-drive-code.png');
   });
 
   test('settings: fixing one duplicate, confirmed twice', async ({ page }) => {
