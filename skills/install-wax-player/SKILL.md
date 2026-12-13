@@ -181,6 +181,10 @@ wax-player backs up the user's own data (likes, tags, plays, history, settings, 
 `data/backups`, keeping 30 (Settings > Backup changes the time, the count and the folder, and restores). On a NAS,
 offer to put backups on another share: in the compose file, `- /volume1/backup/wax-player:/backups` under `volumes`
 and `BACKUP_DIR=/backups` under `environment`, the folder owned by uid 999 (`sudo chown -R 999:999 <folder>`).
+Google Drive is another destination: it needs the user's own Google API client (type "TVs and Limited Input
+devices", the app published so its access does not expire after 7 days); the README's "Backups to Google Drive"
+has the steps. The user pastes the client in Settings and enters a code at google.com/device: never ask for their
+Google password or handle the client secret yourself.
 
 ## 5. Check the install
 

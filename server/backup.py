@@ -6,7 +6,9 @@ covers), the covers chosen online (their images: only data/art has them), settin
 data/.env; library.db only when asked (a scan rebuilds it). Taken consistently while wax-player runs (SQLite's backup).
 
 Where: a local folder (BACKUP_DIR, data/backups unless Settings says otherwise; on a NAS another share mounted in
-Docker), every day at a set time and on demand, the last `keep` kept. Google Drive is another destination (later).
+Docker), every day at a set time and on demand, the last `keep` kept. Google Drive is another destination
+(server/gdrive.py), with its own count: the same zip is made once and sent to each destination that is on, and one
+failing does not stop the other.
 
 Restore: from the LAN only, the word RESTORE typed. The current data is backed up first ("before restore"), the backup
 is checked, unpacked into data/restore-pending, and the server starts itself again (the same command, in the same
@@ -28,14 +30,15 @@ import time
 import zipfile
 from pathlib import Path
 
-from server import config, database, renderers
+from server import config, database, gdrive, renderers
 
 PREFIX = "wax-player-backup-"
 SAFETY_PREFIX = "wax-player-before-restore-"
 NAME = re.compile(r"^wax-player-(?:backup|before-restore)-\d{8}-\d{6}\.zip$")
 KEEP_CHOICES = (5, 10, 30, 90)
 RESTORE_WORD = "RESTORE"
-DEFAULTS = {"local_on": True, "dir": "", "keep": 30, "time": "03:30", "include_library": False}
+DEFAULTS = {"local_on": True, "dir": "", "keep": 30, "time": "03:30", "include_library": False, "drive_on": False, "drive_keep": 30}
+DRIVE_CACHE_S = 60  # the Drive's list, read again after a minute or a change
 PENDING = "restore-pending"
 
 _lock = threading.Lock()  # one backup or restore at a time
@@ -65,6 +68,10 @@ def settings() -> dict:
         out["time"] = saved["time"]
     if isinstance(saved.get("include_library"), bool):
         out["include_library"] = saved["include_library"]
+    if isinstance(saved.get("drive_on"), bool):
+        out["drive_on"] = saved["drive_on"]
+    if saved.get("drive_keep") in KEEP_CHOICES:
+        out["drive_keep"] = saved["drive_keep"]
     return out
 
 
@@ -82,6 +89,12 @@ def save_settings(**changes) -> dict:
         clean["time"] = str(changes["time"])
     if "include_library" in changes:
         clean["include_library"] = bool(changes["include_library"])
+    if "drive_on" in changes:
+        clean["drive_on"] = bool(changes["drive_on"])
+    if "drive_keep" in changes:
+        if int(changes["drive_keep"]) not in KEEP_CHOICES:
+            raise ValueError(f"keep must be one of {', '.join(map(str, KEEP_CHOICES))}")
+        clean["drive_keep"] = int(changes["drive_keep"])
     if "dir" in changes:
         d = str(changes["dir"]).strip()
         if d:
@@ -219,19 +232,86 @@ def run(reason: str = "now") -> dict:
         try:
             s = settings()
             _set_status(last_try=time.time())  # the day's attempt, made or failed: the next one is tomorrow
-            done = []
-            if s["local_on"]:
-                try:
-                    p = make_zip(local_dir())
-                    prune(local_dir(), s["keep"])
-                    done.append({"where": "local", "name": p.name, "size": p.stat().st_size})
-                    _set_status(last_ok=time.time(), last_size=p.stat().st_size, last_name=p.name, last_reason=reason, error="")
-                except (OSError, sqlite3.Error, zipfile.BadZipFile) as e:
-                    _set_status(error=f"local backup failed: {e}", error_at=time.time())
-                    raise BackupError(f"the backup failed: {e}", 500) from e
+            done, errors = [], []
+            with tempfile.TemporaryDirectory() as work:
+                p = None
+                if s["local_on"]:
+                    try:
+                        p = make_zip(local_dir())
+                        prune(local_dir(), s["keep"])
+                        done.append({"where": "local", "name": p.name, "size": p.stat().st_size})
+                        _set_status(last_ok=time.time(), last_size=p.stat().st_size, last_name=p.name, last_reason=reason, error="")
+                    except (OSError, sqlite3.Error, zipfile.BadZipFile) as e:
+                        p = None
+                        errors.append(f"local folder: {e}")
+                        _set_status(error=f"local backup failed: {e}", error_at=time.time())
+                if s["drive_on"]:
+                    try:
+                        p = p or make_zip(Path(work))
+                        gdrive.upload(p)
+                        prune_drive(s["drive_keep"])
+                        done.append({"where": "drive", "name": p.name, "size": p.stat().st_size})
+                        _set_status(drive_last_ok=time.time(), drive_last_size=p.stat().st_size, drive_error="")
+                    except (gdrive.DriveError, OSError, sqlite3.Error, zipfile.BadZipFile) as e:
+                        errors.append(f"Google Drive: {e}")
+                        _set_status(drive_error=str(e), drive_error_at=time.time())
+                    _drive_cache.clear()
+            if errors:
+                raise BackupError("the backup failed: " + "; ".join(errors), 500)
             return {"done": done, **status()}
         finally:
             _running = False
+
+
+# ── Google Drive ─────────────────────────────────────────
+
+_drive_cache: dict = {}
+
+
+def prune_drive(keep: int) -> int:
+    """Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local)."""
+    found = sorted((f for f in gdrive.list_backups() if NAME.match(f["name"]) and f["name"].startswith(PREFIX)), key=lambda f: f["name"])
+    old = found[:-keep] if keep > 0 else []
+    for f in old:
+        gdrive.delete(f["id"])
+    return len(old)
+
+
+def _created(name: str) -> float:
+    m = re.search(r"(\d{8})-(\d{6})", name)
+    return time.mktime(time.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")) if m else 0.0
+
+
+def list_drive() -> tuple[list[dict], str]:
+    """The backups on the Drive (cached a minute) and an error to show, if it could not be read."""
+    if not settings()["drive_on"] or not gdrive.connected():
+        return [], ""
+    if _drive_cache.get("at", 0) > time.time() - DRIVE_CACHE_S:
+        return _drive_cache["list"], ""
+    try:
+        files = gdrive.list_backups()
+    except gdrive.DriveError as e:
+        return [], str(e)
+    out = [
+        {"name": f["name"], "id": f["id"], "size": int(f.get("size") or 0), "created": _created(f["name"]), "where": "drive", "safety": False}
+        for f in files
+        if NAME.match(f["name"])
+    ]
+    _drive_cache.update(at=time.time(), list=out)
+    return out, ""
+
+
+def restore_drive(file_id: str, exit_after: float | None = 1.5) -> dict:
+    """Download a backup from the Drive and restore it like a local one."""
+    match = next((f for f in list_drive()[0] if f["id"] == file_id), None)
+    if not match:
+        raise BackupError("no such backup on Google Drive", 404)
+    with tempfile.TemporaryDirectory() as work:
+        try:
+            p = gdrive.download(file_id, Path(work) / match["name"])
+        except gdrive.DriveError as e:
+            raise BackupError(str(e), e.status) from e
+        return restore(p, exit_after)
 
 
 def local_file(name: str) -> Path:
@@ -342,7 +422,7 @@ def start_background() -> None:
             _wake.wait(timeout=60)
             _wake.clear()
             s = settings()
-            if s["local_on"] and _due(time.time(), s["time"], status().get("last_try")):
+            if (s["local_on"] or s["drive_on"]) and _due(time.time(), s["time"], status().get("last_try")):
                 try:
                     run("daily")
                 except BackupError as e:

@@ -12,7 +12,7 @@
 
     /** Backups (server/backup.py), pretended: a list of zips that were never written; a restore is refused. */
     const backups = {
-      settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false },
+      settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false, drive_on: false, drive_keep: 30 },
       list: [1, 2, 3].map(d => {
         const t = new Date(clock() - d * 86400000); t.setHours(3, 30, 0, 0);
         const stamp = t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
@@ -24,6 +24,7 @@
       return {
         settings: backups.settings, folder: backups.settings.dir || '/data/backups', keep_choices: [5, 10, 30, 90], local: true, backups: backups.list,
         status: last ? { running: false, last_ok: last.created, last_size: last.size, last_name: last.name, error: '' } : { running: false },
+        drive: { configured: false, client_id: '', connected: false, account: '', pending: null, error: '', backups: [] },
       };
     }
     function backupPost(path, body) {
@@ -39,6 +40,7 @@
         return { status: 200, body: backupState() };
       }
       if (path === '/api/backup/restore') return { status: 409, body: { error: 'The demo has no data to restore' } };
+      if (path.startsWith('/api/backup/drive/')) return { status: 409, body: { error: 'The demo cannot connect to Google Drive' } };
       return { status: 404, body: { error: 'not found' } };
     }
 
