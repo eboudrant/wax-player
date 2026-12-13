@@ -433,14 +433,14 @@ function showVolumeOsd(v) {
  * swipe goes on off the bar. The browser's own slider moved only from its small handle and a
  * slanted swipe scrolled the page. The mouse keeps the browser's slider. While held, no update from the device moves it.
  */
-const TOUCH_VOLUME = { slow: 0.4, fast: 2.5, speed: 0.6, tap: 2, still: 6 };  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
-// a tap: steps, and how far (px) a finger may wander and still be a tap
+const TOUCH_VOLUME = { slow: 0.4, fast: 2.5, speed: 0.6, still: 6 };  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
+// how far (px) a finger may wander and still be a tap
 
 /**
  * Volume with a finger (an iPad, a phone), on the whole volume area (`zone`: the slider, its icons, the level): a swipe
  * in any direction, right or up louder, left or down quieter, by its distance and speed (fine when slow, further when
- * fast), sent while it moves; a tap on the slider nudges TAP_STEPS towards its side of the handle (not a jump: a tap
- * near the end must not blast the speakers), a tap on a button is that button's. The mouse keeps the browser's slider.
+ * fast), sent while it moves; a tap on the slider sets the volume there (its end is the device's limit, Settings), a
+ * tap on a button is that button's. The mouse keeps the browser's slider.
  * While held, no update from the device moves it.
  */
 function attachTouchVolume(input, zone = input) {
@@ -479,11 +479,11 @@ function attachTouchVolume(input, zone = input) {
   });
   const end = e => {
     if (!drag || e.pointerId !== drag.id) return;
-    if (!drag.moved && e.type === 'pointerup' && drag.onSlider) {  // a tap on the slider: a nudge towards its side of the handle
+    if (!drag.moved && e.type === 'pointerup' && drag.onSlider) {  // a tap on the slider: the volume where it was tapped
       const r = input.getBoundingClientRect();
-      const span = Number(input.max || 100) - Number(input.min || 0);
-      const handle = r.left + ((Number(input.value) - Number(input.min || 0)) / (span || 1)) * r.width;
-      setVolume(Number(input.value) + (drag.x0 >= handle ? TOUCH_VOLUME.tap : -TOUCH_VOLUME.tap));
+      const min = Number(input.min || 0);
+      const f = Math.min(1, Math.max(0, (drag.x0 - r.left) / (r.width || 1)));
+      setVolume(Math.round(min + f * (Number(input.max || 100) - min)));
     }
     drag = null;
     _volumeHeld = false;

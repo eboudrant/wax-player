@@ -35,7 +35,7 @@
 <body>
   <h1>Volume lab</h1>
   <p class="lab-note">Try the volume swipe here with a finger (an iPad, a phone): right or up is louder, left or down quieter, slow
-    for fine steps, fast to go further; a tap on the slider nudges it by 2. The code is the app's own (player.js), but
+    for fine steps, fast to go further; a tap on the slider sets the volume there. The code is the app's own (player.js), but
     <b>nothing is sent to a device</b>: the commands it would send are listed below. The tuning values change it live;
     tell which ones feel right.</p>
 
@@ -147,7 +147,7 @@
 
     // live tuning of the app's own values
     const tune = [['slow', 'slowest gain', 0.1, 1.5, 0.05], ['fast', 'fastest gain', 1, 5, 0.1], ['speed', '1x speed (px/ms)', 0.1, 2, 0.05],
-      ['tap', 'tap steps', 0, 5, 1], ['still', 'tap wander (px)', 2, 20, 1]];
+      ['still', 'tap wander (px)', 2, 20, 1]];
     const box = document.getElementById('lab-tune');
     for (const [key, label, min, max, step] of tune) {
       box.insertAdjacentHTML('beforeend', `<label for="t-${key}">${label}</label><input id="t-${key}" type="range" min="${min}" max="${max}" step="${step}" value="${TOUCH_VOLUME[key]}"><b id="v-${key}">${TOUCH_VOLUME[key]}</b>`);

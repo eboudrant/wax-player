@@ -8,13 +8,15 @@ Prompts summary:
 - "fix the volume, the swipe to control volume should also be continuous and listen up down / right left, it didn't
   work well"
 - "build a small ui so I can validate / test the new volume widget"
+- "tap should set volume where it was tapped" (it nudged by 2 steps)
 
 ## Design
 - The swipe zone is the whole volume row (the player bar's slider and its icon; on the Now Playing screen the slider,
   the - and + buttons and the level), not only the thin slider: easier to hit, and on a phone, where the row has no
   slider, a swipe there works too.
 - Any direction: right or up is louder, left or down quieter (the distance along the swipe: x minus y), by its speed as
-  before (0.4 to 2.5 times the slider's own scale). A tap on the slider still nudges 2 steps; a tap on - or + is theirs.
+  before (0.4 to 2.5 times the slider's own scale). A tap on the slider sets the volume where it was tapped (the
+  slider ends at the device's limit set in Settings); a tap on - or + is theirs.
 - Continuous: `setVolume` sent the level only once nothing had moved for 200 ms, so during a swipe the speakers did not
   follow. Now it is sent at most every 150 ms while it moves, the last value always (also for the mouse wheel and the
   slider). Timed with `performance.now()`: the screenshot tests freeze `Date.now()`, which hid that.
@@ -30,7 +32,7 @@ Prompts summary:
 - `tests/screenshots/views.spec.js`: the touch test (up, down, from the icon, sent while held), the lab test.
 
 ## Verification
-- Screenshot tests with real touch events at an iPad's size, both rows: a tap nudges 2 either way; a slow swipe right is
+- Screenshot tests with real touch events at an iPad's size, both rows: a tap sets the volume where it was tapped (80%: 40, half: 25 with a limit of 50); a slow swipe right is
   louder; volume commands go out while the finger moves (2 or more during one swipe); a swipe up is louder, down quieter;
   from the speaker icon beside the slider too; left quieter; a fast swipe goes further than a slow one; held against
   device updates; the device limit. The lab: a swipe up on the row (a phone: no slider there) raises the level, the

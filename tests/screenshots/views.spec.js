@@ -795,7 +795,7 @@ test.describe('Now Playing screen', () => {
     }
   });
 
-  test('volume with a finger: a swipe by its direction and speed, a tap nudges, held against updates', async ({ page }) => {
+  test('volume with a finger: a swipe by its direction and speed, a tap sets it there, held against updates', async ({ page }) => {
     test.skip(isDesktop(page), 'a touch screen (the phone project, at a tablet size)');
     const sent = [];
     await page.setViewportSize({ width: 1024, height: 768 });  // an iPad: the sliders show
@@ -838,10 +838,10 @@ test.describe('Now Playing screen', () => {
       await page.evaluate(() => setVolume(25));  // from the middle (the last slider ended at the limit)
       let start = await value();
       expect(start).toBe(25);
-      await swipe(0, 120, null, 0.95);  // a tap at the right end of the bar
-      expect(await value(), 'a tap right of the handle: 2 louder, no jump to the end').toBe(start + 2);
-      await swipe(0, 120, null, 0.05);
-      expect(await value(), 'left of it: 2 quieter').toBe(start);
+      await swipe(0, 120, null, 0.8);  // a tap at 80% of the slider
+      expect(await value(), 'a tap: the volume where it was tapped').toBe(40);
+      await swipe(0, 120, null, 0.5);
+      expect(await value(), 'half way: half the slider (its end is the device limit, 50)').toBe(25);
       start = await value();
       await swipe(60, 600);
       const slow = (await value()) - start;
