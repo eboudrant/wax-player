@@ -51,7 +51,7 @@ def main(argv=None):
 
     import http.server
 
-    from server import config, database, levelling, libraries, loudness, metadata, player, renderers, scanner, setup
+    from server import backup, config, database, levelling, libraries, loudness, metadata, player, renderers, scanner, setup
     from server.handler import Handler
 
     if args.version:
@@ -65,8 +65,10 @@ def main(argv=None):
         print("    Windows:        winget install ffmpeg\n")
         sys.exit(1)
 
+    backup.apply_pending()  # a restore asked for before the restart: its files in place before anything opens them
     database.connect()
     setup.apply_saved()
+    backup.start_background()
     metadata.start_background()
     loudness.start_background(levelling.any_enabled)  # album loudness, while volume levelling is on for a device
     scanner.start_background()

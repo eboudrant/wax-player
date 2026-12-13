@@ -62,6 +62,13 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/libraries') return json(route, LIBRARIES);
     if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
     if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });
+    if (p === '/api/backup' || p === '/api/backup/settings') {  // a setting saved: the state again
+      const b = (d, size) => ({ name: `wax-player-backup-2026120${d}-033000.zip`, size, created: NOW - (9 - d) * 86400, where: 'local', safety: false });
+      return json(route, {
+        settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false }, folder: '/data/backups', keep_choices: [5, 10, 30, 90], local: true,
+        status: { running: false, last_ok: NOW - 86400, last_size: 2412000, error: '' }, backups: [b(8, 2412000), b(7, 2398000), b(6, 2391000)],
+      });
+    }
     if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
     if (p === '/api/setup') {
       return json(route, opts.setup ? { needed: true, folders: [], metadata_online: true, metadata_online_locked: false, version: 'dev', ...opts.setup } : { needed: false });

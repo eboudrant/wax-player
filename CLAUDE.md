@@ -104,6 +104,9 @@ screenshot tests keep the invented `fake-data.js`), built by `demo/build.py`, pu
 A new API endpoint or field used by the UI also needs `demo/fake-api.js` (and the screenshot mock).
 Component lab: `static/lab/` (served at /static/lab/): one page per component of the design system, the app's own code on pretend data, nothing sent to a device; a new component gets a page and a link in `static/lab/index.html`.
 Home Screen app: `static/manifest.webmanifest`, `static/icon.svg` and `static/icons/` (PNGs made from it with `sips`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
+Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues
+(library.db if asked), into a local folder (`BACKUP_DIR`, or Settings) daily and on demand, the last N kept; restore typed RESTORE,
+LAN only, the current data backed up first, applied at the next start (`apply_pending`, before the database opens) after `_restart` (os.execv).
 Agent install guide: `skills/install-wax-player/SKILL.md`, also a Claude Code plugin and marketplace (`.claude-plugin/`):
 keep it in step with the README's install and configuration sections, and bump `plugin.json`'s version at each release.
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),

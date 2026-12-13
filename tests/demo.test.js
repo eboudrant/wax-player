@@ -343,3 +343,14 @@ test('repeat and shuffle: the end of the queue stops, repeat all starts over, re
   clock.advance(10000);
   assert.equal(get('/api/player').playing, false, 'repeat off: the end of the queue stops');
 });
+
+test('backups (pretended): settings, back up now, keep the last ones, a restore refused', () => {
+  const { get, post } = setup();
+  const b = get('/api/backup');
+  assert.equal(b.settings.keep, 30);
+  assert.ok(b.backups.length > 0 && b.status.last_ok);
+  post('/api/backup/settings', { keep: 5 });
+  for (let i = 0; i < 6; i++) post('/api/backup/now', {});
+  assert.equal(get('/api/backup').backups.length, 5, 'the last 5 kept');
+  assert.equal(post('/api/backup/restore', { name: b.backups[0].name, confirm: 'RESTORE' }).status, 409);
+});

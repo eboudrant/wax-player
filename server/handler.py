@@ -39,6 +39,8 @@ POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /calibration/clicks.wav   the click track of the timing calibration (server/calibrate.py)
 GET  /api/calibration?token=   a calibration's progress; POST /api/calibration/start, /tap {token, at}, /finish, /save
+GET  /api/backup             backup settings, status and the local backups; GET /api/backup/download/<name> (LAN only)
+POST /api/backup/settings {local_on, dir, keep, time, include_library}; /now; /restore {name, confirm: "RESTORE"} (LAN only)
 GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api/library/trash: writable, trash size
 POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
      {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
@@ -71,6 +73,7 @@ from pathlib import Path
 
 from server import (
     art,
+    backup,
     boxsets,
     browser,
     calibrate,
@@ -295,6 +298,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(duplicates.find())
         if p == "/api/library/trash":
             return self.send_json({**trash.status(), "local": not trash.through_tunnel(self.headers)})
+        if p == "/api/backup":
+            return self.send_json(self._backup_state())
+        if p.startswith("/api/backup/download/"):
+            if trash.through_tunnel(self.headers):  # your listening history: only on the local network
+                return self.send_json({"error": "backups can only be downloaded from the local network"}, 403)
+            try:
+                f = backup.local_file(urllib.parse.unquote(p[len("/api/backup/download/") :]))
+            except backup.BackupError as e:
+                return self.send_json({"error": str(e)}, e.status)
+            data = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{f.name}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+            return None
         if p == "/api/stats/library":
             return self.send_json(libstats.library_stats())
         if p == "/api/stats/listening":
@@ -344,6 +365,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             done = self._library_files(p, body)
             if done is not None:
                 return done
+        if p.startswith("/api/backup/"):
+            return self._backup_post(p, body)
         if p == "/api/scan":
             covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
             boxsets.request_retry()  # and for box sets
@@ -475,6 +498,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _query(self, key: str) -> str:
         return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
+
+    def _backup_state(self) -> dict:
+        return {
+            "settings": backup.settings(),
+            "folder": str(backup.local_dir()),
+            "status": backup.status(),
+            "backups": backup.list_local(),
+            "keep_choices": list(backup.KEEP_CHOICES),
+            "local": not trash.through_tunnel(self.headers),
+        }
+
+    def _backup_post(self, p: str, body: dict):
+        """Backups (server/backup.py): settings, now, restore; from the LAN only (they write folders, read the history)."""
+        if trash.through_tunnel(self.headers):
+            return self.send_json({"error": "backups can only be changed from the local network"}, 403)
+        try:
+            if p == "/api/backup/settings":
+                keys = ("local_on", "dir", "keep", "time", "include_library")
+                backup.save_settings(**{k: body[k] for k in keys if k in body})
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/now":
+                backup.run("now")
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/restore":
+                if str(body.get("confirm", "")).strip() != backup.RESTORE_WORD:
+                    return self.send_json({"error": f"type {backup.RESTORE_WORD} to restore"}, 400)
+                return self.send_json(backup.restore(backup.local_file(str(body.get("name", "")))))
+        except backup.BackupError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        except (TypeError, ValueError) as e:
+            return self.send_json({"error": str(e)}, 400)
+        return self._404()
 
     def _library_files(self, p: str, body: dict):
         """Removing duplicate copies (server/trash.py): moved to a trash folder, emptied on its own; LAN only."""

@@ -1214,6 +1214,31 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');  // the error stays: one by one only
   });
 
+  test('settings: backups, a local folder every day, restore confirmed with RESTORE', async ({ page }) => {
+    await mockApi(page);
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/backup/')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
+    await page.goto('/#settings');
+    await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
+    const box = page.locator('#backup-settings');
+    await expect(box).toContainText('/data/backups');
+    await expect(page.locator('#backup-list li')).toHaveCount(3);
+    await expect(page.locator('#backup-keep')).toHaveValue('30');
+    await expect(page.locator('#backup-time')).toHaveValue('03:30');
+    await expect(box).toHaveScreenshot('settings-backup.png');
+    await page.locator('#backup-keep').selectOption('10');
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual(['/api/backup/settings', { keep: 10 }]);
+    await page.locator('#backup-list li').first().locator('button', { hasText: 'Restore' }).click();
+    await expect(page.locator('#remove-title')).toHaveText('Restore a backup');
+    await expect(page.locator('#remove-body')).toContainText('backed up first');
+    await page.locator('#remove-next').click();
+    await page.locator('#remove-typed').fill('restore');
+    await expect(page.locator('#remove-go')).toBeDisabled();  // exactly RESTORE
+    await page.locator('#remove-typed').fill('RESTORE');
+    await expect(page.locator('#remove-go')).toBeEnabled();
+  });
+
   test('settings: fixing one duplicate, confirmed twice', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings');

@@ -163,6 +163,7 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `MUSIC_DIR` | `/music` | Music folder to scan (more can be added in Settings) |
 | `MUSIC_DIR_DISPLAY` | `MUSIC_DIR` | How album folders are shown in the UI (in Docker: the host path, e.g. `/volume1/music`) |
 | `DATA_DIR` | `./data` | `library.db` (cache of the files, safe to delete), `user.db` (your tags, likes and plays: back it up), cover art |
+| `BACKUP_DIR` | `DATA_DIR/backups` | Where backups go (Settings > Backup can choose another folder); in Docker, mount a share there |
 | `HTTP_PORT` | `8780` | Web UI, API and media port |
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
 | `SCAN_CHECK_MIN` | `5` | Look for new music between scans: the folders' dates only (0 = off, e.g. to let a NAS's disks sleep; Settings > Library changes it: 1, 5, 15, 60) |
@@ -176,6 +177,24 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `RENDERER_FILTER` | | Only list devices whose manufacturer, model or name contains this (e.g. `cambridge`); empty lists every UPnP renderer |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
+
+### Backups
+
+Settings > Backup saves your own data in one zip of a few MB: likes, tags, plays, the listening history, album
+loudness, the covers you chose online, your settings and each device's queue. The music files are never in it, and
+the library cache only if you tick it (a scan makes it again).
+
+- **When**: every day at a time you choose (03:30 unless you change it), and with **Back up now**.
+- **Where**: `data/backups` unless you set `BACKUP_DIR` or choose a folder in Settings. On a NAS, put backups on
+  another share or disk: mount it in the compose file (`- /volume1/backup/wax-player:/backups`) and set
+  `BACKUP_DIR=/backups`. Synology Hyper Backup or Cloud Sync can then copy that folder anywhere.
+- **Kept**: the last 30 (5, 10, 30 or 90); wax-player only ever removes its own `wax-player-backup-*.zip` files.
+- **Download** a backup from the list to keep a copy elsewhere.
+- **Restore**: from the list, confirmed by typing `RESTORE`. Your current data is backed up first (listed as "before a
+  restore"), so a restore can be undone; wax-player then starts again with the restored data (the same command, in
+  the same process: Docker, a service or a terminal alike).
+
+Changing backups, downloading and restoring work from your local network only, not through a remote connection.
 
 ### Fixing duplicate copies
 
@@ -268,6 +287,7 @@ data/                  # DATA_DIR, git-ignored
 ├── user.db            # your likes, tags, plays, chosen covers, album info: back this one up
 ├── settings.json      # music folders, last device chosen, queue setting, volume limits, setup choices
 ├── queues/            # the play queue of each device, kept across restarts
+├── backups/           # Settings > Backup: wax-player-backup-<date>.zip (BACKUP_DIR elsewhere)
 ├── art/               # cover art in two sizes
 ├── waveform/          # waveform cache
 └── meters/            # VU meter levels cache
