@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>wax-player: volume lab</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/static/styles.css">
+  <style>
+    /* a test bench for the volume swipe (player.js attachTouchVolume): the real code, a pretend device */
+    body { background: #131313; color: #e5e2e1; font-family: Manrope, system-ui, sans-serif; margin: 0; padding: 24px; }
+    h1 { font-family: "Noto Serif", Georgia, serif; font-size: 1.6rem; margin: 0 0 4px; }
+    .lab-note { color: #9a8f83; font-size: 0.85rem; margin: 0 0 24px; max-width: 46rem; line-height: 1.5; }
+    .lab-card { background: #201f1f; border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; max-width: 46rem; }
+    .lab-card h2 { font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: #e1c198; margin: 0 0 14px; }
+    .lab-level { font-size: 4rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+    .lab-level small { font-size: 1rem; color: #9a8f83; font-weight: 600; }
+    .lab-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: baseline; }
+    .lab-stat { min-width: 8rem; }
+    .lab-stat b { display: block; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+    .lab-stat span { font-size: 0.75rem; color: #9a8f83; }
+    .lab-log { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #d1c4b8; max-height: 12rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+    .lab-log li { padding: 2px 0; border-bottom: 1px solid rgba(78, 69, 60, 0.3); }
+    .lab-tune { display: grid; grid-template-columns: 9rem 1fr 3.5rem; gap: 8px 12px; align-items: center; font-size: 0.85rem; }
+    .lab-tune input { width: 100%; }
+    .lab-held { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: #2a2a2a; color: #9a8f83; }
+    .lab-held.on { background: #fddcb1; color: #402d0f; }
+    #np-volume-wrap { display: flex; align-items: center; gap: 8px; width: 16rem; }
+    .lab-npf { container: npactions / inline-size; width: 100%; max-width: 30rem; }
+    .lab-npf .npf-volume { display: flex; }
+    #volume-osd { display: none !important; }
+    button.lab-btn { background: #2a2a2a; color: #e5e2e1; border: 1px solid #4e453c; border-radius: 999px; padding: 6px 14px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Volume lab</h1>
+  <p class="lab-note">Try the volume swipe here with a finger (an iPad, a phone): right or up is louder, left or down quieter, slow
+    for fine steps, fast to go further; a tap on the slider nudges it by 2. The code is the app's own (player.js), but
+    <b>nothing is sent to a device</b>: the commands it would send are listed below. The tuning values change it live;
+    tell which ones feel right.</p>
+
+  <div class="lab-card">
+    <h2>Level <span id="lab-held" class="lab-held">not held</span></h2>
+    <div class="lab-row">
+      <div class="lab-level"><span id="lab-level">25</span><small> / <span id="lab-max">50</span></small></div>
+      <div class="lab-stat"><b id="lab-dir">·</b><span>last direction</span></div>
+      <div class="lab-stat"><b id="lab-speed">0</b><span>speed, px/ms</span></div>
+      <div class="lab-stat"><b id="lab-gain">0</b><span>gain (0.4 to 2.5)</span></div>
+      <div class="lab-stat"><b id="lab-sent">0</b><span>commands sent</span></div>
+    </div>
+  </div>
+
+  <div class="lab-card">
+    <h2>Player bar</h2>
+    <div id="np-volume-wrap" title="Volume">
+      <i class="bi bi-volume-down text-outline"></i>
+      <input id="np-volume" type="range" min="0" max="50" value="25" class="np-volume w-full" oninput="setVolume(this.value)">
+    </div>
+  </div>
+
+  <div class="lab-card">
+    <h2>Now Playing screen</h2>
+    <div class="lab-npf">
+      <div id="npf-volume" class="npf-volume" title="Volume">
+        <button class="npf-icon" onclick="setVolume(Number(document.getElementById('np-volume').value) - 2)" aria-label="Quieter"><i class="bi bi-volume-down-fill"></i></button>
+        <input id="npf-volume-range" type="range" min="0" max="50" value="25" class="np-volume npf-volume-range" aria-label="Volume" oninput="setVolume(this.value)">
+        <span class="npf-volume-level"><span id="npf-volume-value" class="npf-volume-value">25</span></span>
+        <button class="npf-icon" onclick="setVolume(Number(document.getElementById('np-volume').value) + 2)" aria-label="Louder"><i class="bi bi-volume-up-fill"></i></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="lab-card">
+    <h2>Tuning (TOUCH_VOLUME, VOLUME_EVERY)</h2>
+    <div class="lab-tune" id="lab-tune"></div>
+    <p class="lab-note" style="margin:12px 0 0">The gain is the speed over "1x speed", kept between "slowest" and "fastest". These reset when the
+      page reloads; the app keeps its own values until they are changed in the code.</p>
+  </div>
+
+  <div class="lab-card">
+    <h2>Commands that would go to the device <button class="lab-btn" style="float:right" onclick="labClear()">Clear</button></h2>
+    <ul class="lab-log" id="lab-log"></ul>
+  </div>
+
+  <div id="toast-container"></div>
+  <div id="volume-osd"><i></i><span id="volume-osd-value"></span><div><div id="volume-osd-fill"></div></div><span id="volume-osd-limit"></span></div>
+
+  <script src="/static/js/helpers.js"></script>
+  <script src="/static/js/toasts.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/player.js"></script>
+  <script>
+    // a pretend device: no request ever leaves this page
+    playerState = { can_volume: true, max_volume: 50, volume: 25, renderer: { udn: 'lab', name: 'Lab' }, connected: true };
+    let labSent = 0;
+    const labT0 = performance.now();
+    window.playerCommand = (cmd, body) => {
+      labSent += 1;
+      document.getElementById('lab-sent').textContent = labSent;
+      const li = document.createElement('li');
+      li.textContent = `${((performance.now() - labT0) / 1000).toFixed(2)} s  ${cmd} ${JSON.stringify(body)}`;
+      document.getElementById('lab-log').prepend(li);
+      playerState.volume = body.volume;
+      return Promise.resolve();
+    };
+    window._schedulePoll = () => {};
+    // what NowPlaying.showVolume does on the real screen
+    var NowPlaying = { showVolume(v) {
+      const r = document.getElementById('npf-volume-range');
+      r.value = v;
+      r.style.setProperty('--fill', `${(v / 50) * 100}%`);
+      document.getElementById('npf-volume-value').textContent = v;
+      document.getElementById('lab-level').textContent = v;
+    } };
+    window.labClear = () => { document.getElementById('lab-log').innerHTML = ''; labSent = 0; document.getElementById('lab-sent').textContent = 0; };
+
+    attachTouchVolume(document.getElementById('np-volume'), document.getElementById('np-volume-wrap'));
+    attachTouchVolume(document.getElementById('npf-volume-range'), document.getElementById('npf-volume'));
+    document.getElementById('np-volume').style.setProperty('--fill', '50%');
+    document.getElementById('npf-volume-range').style.setProperty('--fill', '50%');
+
+    // the readouts: direction and speed of the finger, the gain it gives, held or not
+    let last = null;
+    for (const zone of [document.getElementById('np-volume-wrap'), document.getElementById('npf-volume')]) {
+      zone.addEventListener('pointerdown', e => { last = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+      zone.addEventListener('pointermove', e => {
+        if (!last) return;
+        const dx = e.clientX - last.x, dy = e.clientY - last.y, dt = Math.max(1, performance.now() - last.t);
+        if (Math.hypot(dx, dy) < 2) return;
+        const speed = Math.hypot(dx, dy) / dt;
+        const gain = Math.min(TOUCH_VOLUME.fast, Math.max(TOUCH_VOLUME.slow, speed / TOUCH_VOLUME.speed));
+        document.getElementById('lab-dir').textContent = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right: louder' : 'left: quieter') : (dy < 0 ? 'up: louder' : 'down: quieter');
+        document.getElementById('lab-speed').textContent = speed.toFixed(2);
+        document.getElementById('lab-gain').textContent = gain.toFixed(2);
+        last = { x: e.clientX, y: e.clientY, t: performance.now() };
+      });
+      const off = () => { last = null; };
+      zone.addEventListener('pointerup', off);
+      zone.addEventListener('pointercancel', off);
+    }
+    setInterval(() => {
+      const el = document.getElementById('lab-held');
+      el.classList.toggle('on', _volumeHeld);
+      el.textContent = _volumeHeld ? 'held: updates from the device wait' : 'not held';
+      document.getElementById('lab-level').textContent = document.getElementById('np-volume').value;
+    }, 100);
+
+    // live tuning of the app's own values
+    const tune = [['slow', 'slowest gain', 0.1, 1.5, 0.05], ['fast', 'fastest gain', 1, 5, 0.1], ['speed', '1x speed (px/ms)', 0.1, 2, 0.05],
+      ['tap', 'tap steps', 0, 5, 1], ['still', 'tap wander (px)', 2, 20, 1]];
+    const box = document.getElementById('lab-tune');
+    for (const [key, label, min, max, step] of tune) {
+      box.insertAdjacentHTML('beforeend', `<label for="t-${key}">${label}</label><input id="t-${key}" type="range" min="${min}" max="${max}" step="${step}" value="${TOUCH_VOLUME[key]}"><b id="v-${key}">${TOUCH_VOLUME[key]}</b>`);
+      document.getElementById(`t-${key}`).addEventListener('input', e => { TOUCH_VOLUME[key] = Number(e.target.value); document.getElementById(`v-${key}`).textContent = e.target.value; });
+    }
+  </script>
+</body>
+</html>

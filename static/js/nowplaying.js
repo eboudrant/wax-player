@@ -924,7 +924,7 @@ const NowPlaying = (() => {
       toggleDetails();
     });
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
-    attachTouchVolume($('npf-volume-range'));  // a finger: a swipe's direction and speed, not where it lands
+    attachTouchVolume($('npf-volume-range'), $('npf-volume'));  // a finger: a swipe anywhere on the volume row, any direction
   }
 
   return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), volumeStep, showVolume, openDrawer, init, isOpen: () => open };

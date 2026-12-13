@@ -816,19 +816,22 @@ test.describe('Now Playing screen', () => {
       /** A real finger (the browser's touch events): down on the slider at `at` of its width, `dx` px over `ms`, up;
        *  `during`: the device reports that volume before the finger lifts. Gives the value while still held. */
       const cdp = await page.context().newCDPSession(page);
-      const swipe = async (dx, ms, during = null, at = 0.5, steps = 6) => {
-        const r = await slider.boundingBox();
-        const y = r.y + r.height / 2;
-        const x0 = r.x + r.width * at;
-        const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-        await touch('touchStart', x0);
+      let sentWhileHeld = 0;
+      const swipe = async (dx, ms, during = null, at = 0.5, steps = 6, dy = 0, from = slider) => {
+        const r = await from.boundingBox();
+        const y0 = r.y + r.height / 2;
+        const x0 = from === slider ? r.x + r.width * at : r.x + r.width / 2;
+        const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        await touch('touchStart', x0, y0);
+        const before = sent.length;
         for (let i = 1; i <= steps; i++) {
           await page.waitForTimeout(ms / steps);
-          await touch('touchMove', x0 + (dx * i) / steps);
+          await touch('touchMove', x0 + (dx * i) / steps, y0 + (dy * i) / steps);
         }
         if (during !== null) await page.evaluate(v => _applyState({ ...playerState, volume: v }, playerState.zone), during);
         const held = await value();
-        await touch('touchEnd', x0 + dx);
+        sentWhileHeld = sent.length - before;
+        await touch('touchEnd', x0 + dx, y0 + dy);
         await page.waitForTimeout(50);
         return held;
       };
@@ -843,9 +846,21 @@ test.describe('Now Playing screen', () => {
       await swipe(60, 600);
       const slow = (await value()) - start;
       expect(slow, 'a slow swipe right: louder').toBeGreaterThan(0);
+      expect(sentWhileHeld, 'sent while the finger moves, not only once it stops').toBeGreaterThanOrEqual(2);
+      let before = await value();
+      await swipe(0, 600, null, 0.5, 6, -60);
+      expect(await value(), 'a swipe up: louder').toBeGreaterThan(before);
+      before = await value();
+      await swipe(0, 600, null, 0.5, 6, 60);
+      expect(await value(), 'down: quieter').toBeLessThan(before);
+      before = await value();
+      await swipe(60, 600, null, 0.5, 6, 0, page.locator(sel === '#np-volume' ? '#np-volume-wrap i' : '#npf-volume .bi-volume-down-fill'));
+      expect(await value(), 'from the speaker icon beside the slider too').toBeGreaterThan(before);
+      before = await value();
       await swipe(-60, 600);
-      expect(await value(), 'left: quieter, back').toBeLessThanOrEqual(start + 1);
-      const before = await value();
+      expect(await value(), 'left: quieter').toBeLessThan(before);
+      await page.evaluate(() => setVolume(10));  // room to go up (the swipes above may have reached the limit)
+      before = await value();
       await swipe(60, 0, null, 0.5, 2);  // two big moves: a flick (each touch takes some 60 ms to reach the page here)
       expect((await value()) - before, 'a fast swipe goes further than a slow one').toBeGreaterThan(slow);
       const held = await swipe(-20, 300, 3);
@@ -891,6 +906,29 @@ test.describe('Now Playing screen', () => {
       await page.locator('#np-repeat').click();
       await expect.poll(() => sent.at(-1)).toEqual(['repeat', { mode: 'off' }]);
     }
+  });
+
+  test('the volume lab: the app\'s own swipe on a pretend device, nothing sent', async ({ page }) => {
+    test.skip(isDesktop(page), 'a touch screen');
+    const requests = [];
+    page.on('request', r => { if (r.url().includes('/api/')) requests.push(r.url()); });
+    await page.goto('/static/volume-lab.html');
+    const cdp = await page.context().newCDPSession(page);
+    const r = await page.locator('#npf-volume').boundingBox();  // the row: on a phone it has - and + but no slider
+    const y = r.y + r.height / 2;
+    const touch = (type, x, yy = y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: yy }] });
+    const x = r.x + r.width / 2;
+    await touch('touchStart', x);
+    for (let i = 1; i <= 5; i++) {
+      await page.waitForTimeout(80);
+      await touch('touchMove', x, y - i * 12);  // straight up
+    }
+    await expect(page.locator('#lab-held')).toHaveText(/held/);
+    await touch('touchEnd', x);
+    await expect.poll(async () => Number(await page.locator('#lab-level').textContent())).toBeGreaterThan(25);
+    await expect(page.locator('#lab-dir')).toHaveText('up: louder');
+    await expect.poll(async () => Number(await page.locator('#lab-sent').textContent())).toBeGreaterThan(0);
+    expect(requests, 'a pretend device: nothing reaches the server').toEqual([]);
   });
 
   test('quiet listening: the meters switch to a more sensitive range, shown on the face', async ({ page }) => {
