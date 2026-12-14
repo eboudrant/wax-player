@@ -119,7 +119,7 @@ jobs:
         run: |
           shopt -s nullglob
           exit_code=0
-          for f in static/js/*.js demo/*.js; do
+          for f in static/js/*.js static/wax-design/*.js demo/*.js; do
             if ! node --check "$f" 2>&1; then
               echo "Syntax error in $f"
               exit_code=1
