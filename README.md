@@ -9,6 +9,7 @@ It shares its look with [More'Wax](https://github.com/eboudrant/more-wax), the v
 
 **[Try the demo](https://eboudrant.github.io/wax-player/)**: the real interface in your browser, with about 400 well-known
 albums across every genre and two pretend devices (nothing plays out loud).
+**[See the design system](https://eboudrant.github.io/wax-player/design/)**: wax-design's tokens, themes and components.
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 

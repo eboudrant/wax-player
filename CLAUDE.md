@@ -104,7 +104,15 @@ Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `
 `albums.txt` resolved into `catalog.js` by `tools/build_demo_catalog.py`, covers from the Cover Art Archive; the
 screenshot tests keep the invented `fake-data.js`), built by `demo/build.py`, published by `pages.yml`; `node --test tests/demo.test.js` tests the fake API.
 A new API endpoint or field used by the UI also needs `demo/fake-api.js` (and the screenshot mock).
-Component lab: `static/lab/` (served at /static/lab/): one page per component of the design system, the app's own code on pretend data, nothing sent to a device; a new component gets a page and a link in `static/lab/index.html`.
+Design system: wax-design, `static/wax-design/` (plan: `docs/design-system.md`): `tokens.css` (palette, roles, radii,
+elevation, fonts as `--wx-` custom properties, colours as RGB channels), `tailwind-preset.js` (Tailwind's names read the
+tokens), `theme.js` (`WaxDesign`: themes, apply, tokens for canvas), `themes/<id>.css` (a theme sets roles only). One theme
+for the app (`server/appearance.py`, Settings > Appearance); the app's own per-theme touches and component tokens are at the
+top of `styles.css`. `tests/test_design_tokens.py` forbids raw colours in the app's CSS, HTML and JS: add a token instead.
+Written to be shared with More'Wax later (it knows nothing about either app).
+Showcase (the component lab): `static/lab/` (served at /static/lab/, and on GitHub Pages at /design/): tokens, themes side by
+side, components, volume swipe; relative paths only, the app's own code on pretend data, nothing sent to a device; a new
+component goes in `components.html`, a new theme shows up by itself.
 Home Screen app: `static/manifest.webmanifest`, `static/icon.svg` and `static/icons/` (PNGs made from it with `sips`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
 Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues
 (library.db if asked), into a local folder (`BACKUP_DIR`, or Settings) daily and on demand, the last N kept; restore typed RESTORE,

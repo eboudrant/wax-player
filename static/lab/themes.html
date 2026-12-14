@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#131313">
+  <!-- wax-design, as the app loads it (relative paths: the lab also runs on GitHub Pages, under the demo) -->
+  <link rel="stylesheet" href="../wax-design/tokens.css">
+  <link rel="stylesheet" href="../wax-design/themes/blue-glow.css">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script src="../wax-design/tailwind-preset.js"></script>
+  <script src="../wax-design/theme.js"></script>
+  <script>tailwind.config = { darkMode: 'class', presets: [window.waxTailwindPreset] };</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="lab.css">
+  <title>wax-design: themes</title>
+</head>
+<body class="bg-bg text-on-surface font-body">
+<main class="lab-main" style="max-width:1600px">
+  <h1>Themes</h1>
+  <p class="lab-lead">The same pieces of the app in every theme, side by side. Each panel carries its own <code>data-theme</code>: the roles
+    are inherited, so a theme can apply to the whole page or to a part of it.</p>
+  <p class="lab-note">A new theme: copy <code>wax-design/themes/blue-glow.css</code>, set its roles, add it to <code>theme.js</code> and
+    <code>index.html</code>; the app's own touches per theme (the meter face, the Now Playing screen) go in <code>styles.css</code>
+    under <code>[data-theme="id"]</code>. It appears here, in Tokens, and in Settings &gt; Appearance.</p>
+  <div class="lab-themes" id="themes"></div>
+</main>
+<script src="../js/helpers.js"></script>
+<script src="../js/library.js"></script>
+<script src="../js/album.js"></script>
+<script src="lab.js"></script>
+<script>
+  window.showAlbum = window.toggleLike = () => {};
+  const panel = t => `
+    <section class="lab-theme" data-theme="${t.id}">
+      <div class="lab-theme-name"><b>${t.name}</b><code>data-theme="${t.id}" · meters: <span data-face></span></code></div>
+      <div class="lab-theme-body">
+        <div class="flex justify-between items-center">
+          <span class="font-headline italic font-bold text-on-surface tracking-tighter text-xl">wax-player</span>
+          <nav class="flex items-center gap-5 font-body text-sm font-medium">
+            <a class="nav-link-top active">Library</a><a class="nav-link-top">Stats</a><a class="nav-link-top">Settings</a></nav>
+        </div>
+        <nav class="flex gap-5"><a class="browse-tab active">Albums</a><a class="browse-tab">Artists</a><a class="browse-tab">Genres</a><a class="browse-tab">Tracks</a></nav>
+        <div class="flex gap-2 flex-wrap"><button class="filter-chip"><i class="bi bi-heart mr-1"></i>Liked</button>
+          <button class="filter-chip active">late night</button><span class="tag-chip">own on vinyl<button><i class="bi bi-x"></i></button></span></div>
+        <div class="grid grid-cols-3 gap-4">${Lab.ALBUMS.slice(0, 3).map(albumCardHtml).join('')}</div>
+        <div class="bg-surface-low rounded-lg">
+          <div class="track-row"><span class="font-label text-xs text-outline text-right tabular-nums">1</span>
+            <div class="min-w-0"><p class="text-sm text-on-surface truncate">Harbour Lights</p></div>
+            <span class="flex items-center gap-2">${heartButton('track', 1, true)}<span class="font-label text-xs text-outline tabular-nums">4:05</span></span></div>
+          <div class="track-row"><span class="font-label text-xs text-outline text-right tabular-nums">2</span>
+            <div class="min-w-0"><p class="text-sm text-on-surface truncate">Low Tide Letters</p></div>
+            <span class="flex items-center gap-2">${heartButton('track', 2, false)}<span class="font-label text-xs text-outline tabular-nums">3:12</span></span></div>
+        </div>
+        <div class="flex gap-3 flex-wrap items-center"><button class="btn-primary-new"><i class="bi bi-play-fill"></i> Play</button>
+          <button class="btn-ghost-new"><i class="bi bi-shuffle"></i> Shuffle</button><button class="btn-ghost-new btn-danger">Remove</button></div>
+        <div class="lab-inline flex flex-col gap-2">
+          <div class="app-toast success"><span class="toast-text">Theme saved</span><button class="toast-close"><i class="bi bi-x-lg"></i></button></div>
+        </div>
+        <div class="flex items-center gap-4 bg-surface/90 rounded-xl px-4 py-3">
+          <img src="${Lab.ALBUMS[5].lab_cover}" class="w-12 h-12 rounded-md" alt="">
+          <div class="min-w-0 flex-1"><p class="text-sm text-on-surface truncate">The Long Way Round</p><p class="text-xs text-on-surface-v truncate">The Quiet Harbour · Paper Lanterns</p>
+            <div class="mt-2 h-1 rounded-full bg-outline-v/60 overflow-hidden"><div class="h-full bg-primary" style="width:38%"></div></div></div>
+          <button class="w-11 h-11 rounded-full bg-primary text-on-primary inline-flex items-center justify-center text-xl"><i class="bi bi-pause-fill"></i></button>
+          <input type="range" class="np-volume w-24" value="32" style="--fill:32%">
+        </div>
+        <div class="grid grid-cols-5 gap-2 text-[10px] font-label uppercase tracking-widest text-outline">
+          ${['bg', 'surface', 'surface-high', 'primary', 'outline'].map(r => `<div><div class="h-8 rounded-md border border-outline-v/40" style="background: rgb(var(--wx-${r}))"></div><span>${r}</span></div>`).join('')}
+        </div>
+      </div>
+    </section>`;
+  const root = document.getElementById('themes');
+  root.innerHTML = WaxDesign.themes.map(panel).join('');
+  for (const s of root.querySelectorAll('.lab-theme')) s.querySelector('[data-face]').textContent = WaxDesign.token(s, 'meter-face') || 'warm';
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 """Demo site build (demo/build.py): the real UI plus the loader, the service worker and the fake API."""
 
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +31,8 @@ class DemoBuildTest(unittest.TestCase):
                 "demo-banner.js",
                 ".nojekyll",
                 "static/js/player.js",
+                "design/index.html",
+                "static/lab/index.html",
             ):
                 self.assertTrue((out / name).is_file(), name)
             app = (out / "app.html").read_text()
@@ -37,6 +40,17 @@ class DemoBuildTest(unittest.TestCase):
             self.assertIn('<script src="demo-banner.js"></script>', app)
             self.assertIn("/static/js/init.js", app, "the UI itself is unchanged")
             self.assertIn("register('sw.js')", (out / "index.html").read_text())
+
+    def test_the_showcase_runs_without_the_server(self):
+        """The lab is served from the site's folder on GitHub Pages: no path from the site's root, and the design/ link reaches it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = load_build().build(Path(tmp) / "site")
+            self.assertIn('url=../static/lab/"', (out / "design" / "index.html").read_text())
+            for page in sorted((out / "static" / "lab").glob("*.html")):
+                local = [ref for ref in re.findall(r'(?:src|href)="([^"#:]+)"', page.read_text()) if not ref.startswith("http") and "${" not in ref]
+                self.assertEqual([r for r in local if r.startswith("/")], [], f"{page.name}: relative paths only")
+                for ref in local:
+                    self.assertTrue((page.parent / ref).resolve().exists(), f"{page.name}: {ref}")
 
 
 if __name__ == "__main__":

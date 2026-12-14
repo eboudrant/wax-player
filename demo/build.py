@@ -5,6 +5,7 @@ Build the demo site (GitHub Pages) into a folder, default _site/:
   app.html            the real web UI (static/index.html), plus a redirect to the loader and the demo banner
   static/             the real UI files, unchanged
   sw.js, fake-*.js    the service worker and the fake API it serves (see demo/sw.js)
+  design/             the design system's showcase: a link to the component lab (static/lab/), which needs no server
 Run: python3 demo/build.py [out_dir]
 """
 
@@ -14,6 +15,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "demo"
+
+# design/: a short address for the showcase of wax-design (static/lab/ runs as it is, from relative paths)
+DESIGN = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>wax-design</title>
+<meta http-equiv="refresh" content="0; url=../static/lab/"><link rel="canonical" href="../static/lab/"></head>
+<body><a href="../static/lab/">wax-design: the design system of wax-player</a></body></html>
+"""
 
 # app.html is only meant to be served by the service worker: opened any other way, go to the loader
 GUARD = "<script>if (!navigator.serviceWorker || !navigator.serviceWorker.controller) location.replace('./' + location.hash);</script>"
@@ -35,6 +43,8 @@ def build(out: Path) -> Path:
     shutil.copy(DEMO / "banner.js", out / "demo-banner.js")
     for name in ("sw.js", "fake-data.js", "fake-api.js", "demo-data.js", "catalog.js"):
         shutil.copy(DEMO / name, out / name)
+    (out / "design").mkdir()
+    (out / "design" / "index.html").write_text(DESIGN)
     (out / ".nojekyll").write_text("")
     return out
 
