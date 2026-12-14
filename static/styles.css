@@ -1,16 +1,17 @@
-/* wax-player: design system styles, copied from More'Wax static/styles.css (not shared, see CLAUDE.md) */
+/* wax-player: the app's component styles, on the wax-design tokens (static/wax-design/); first copied from More'Wax */
 
+/* the old short names, kept for the rules below: they read the wax-design tokens (static/wax-design/tokens.css) */
 :root {
-  --bg:        #131313;
-  --surface:   #201f1f;
-  --surface2:  #2a2a2a;
-  --border:    #4e453c;
-  --accent:    #fddcb1;
-  --accent2:   #e1c198;
-  --text:      #e5e2e1;
-  --muted:     #9a8f83;
-  --danger:    #f87171;
-  --green:     #4ade80;
+  --bg:        rgb(var(--wx-bg));
+  --surface:   rgb(var(--wx-surface));
+  --surface2:  rgb(var(--wx-surface-high));
+  --border:    rgb(var(--wx-outline-v));
+  --accent:    rgb(var(--wx-primary));
+  --accent2:   rgb(var(--wx-primary-dim));
+  --text:      rgb(var(--wx-on-surface));
+  --muted:     rgb(var(--wx-outline));
+  --danger:    rgb(var(--wx-danger));
+  --green:     rgb(var(--wx-success));
 }
 
 *, *::before, *::after { box-sizing: border-box; }

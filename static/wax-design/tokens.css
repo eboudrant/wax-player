@@ -1,0 +1,59 @@
+/* wax-design: the design tokens shared by wax-player and More'Wax (see README.md).
+   Three layers, all CSS custom properties with the --wx- prefix:
+     1. palette   raw colours, never used by a component directly
+     2. roles     what components and Tailwind's colour names use; a theme sets these
+     3. component tokens, only where a component must differ from the roles (defaults to a role)
+   Colours are RGB channels ("253 220 177"), so Tailwind's opacity modifiers keep working (bg-bg/80):
+   in CSS write rgb(var(--wx-primary)) or rgb(var(--wx-primary) / 0.55).
+   The default theme, Warm, is on :root; themes/<id>.css sets the roles under [data-theme="<id>"]. */
+
+:root {
+  /* ── 1. palette ─────────────────────────────────────────── */
+  --wx-ink-950: 19 19 19;       /* #131313 */
+  --wx-ink-900: 28 27 27;       /* #1c1b1b */
+  --wx-ink-850: 32 31 31;       /* #201f1f */
+  --wx-ink-800: 42 42 42;       /* #2a2a2a */
+  --wx-ink-700: 53 53 52;       /* #353534 */
+  --wx-ink-100: 229 226 225;    /* #e5e2e1 */
+  --wx-taupe-700: 78 69 60;     /* #4e453c */
+  --wx-taupe-400: 154 143 131;  /* #9a8f83 */
+  --wx-taupe-200: 209 196 184;  /* #d1c4b8 */
+  --wx-sand-200: 253 220 177;   /* #fddcb1 */
+  --wx-sand-300: 225 193 152;   /* #e1c198 */
+  --wx-sand-350: 224 192 151;   /* #e0c097 */
+  --wx-brown-900: 64 45 15;     /* #402d0f */
+  --wx-red-400: 248 113 113;    /* #f87171 */
+  --wx-green-400: 74 222 128;   /* #4ade80 */
+  --wx-amber-500: 245 158 11;   /* #f59e0b */
+  --wx-black: 0 0 0;
+  --wx-white: 255 255 255;
+
+  /* ── 2. roles (the Warm theme) ──────────────────────────── */
+  --wx-color-scheme: dark;
+  /* surfaces, darkest first */
+  --wx-bg: var(--wx-ink-950);
+  --wx-surface-low: var(--wx-ink-900);
+  --wx-surface: var(--wx-ink-850);
+  --wx-surface-high: var(--wx-ink-800);
+  --wx-surface-top: var(--wx-ink-700);
+  --wx-scrim: var(--wx-black);           /* modal backdrops, cover overlays, shadows */
+  /* content */
+  --wx-on-surface: var(--wx-ink-100);    /* text */
+  --wx-on-surface-v: var(--wx-taupe-200); /* secondary text */
+  --wx-outline: var(--wx-taupe-400);     /* muted text, icons */
+  --wx-outline-v: var(--wx-taupe-700);   /* borders, dividers */
+  /* brand */
+  --wx-primary: var(--wx-sand-200);
+  --wx-primary-dim: var(--wx-sand-300);
+  --wx-primary-ctr: var(--wx-sand-350);
+  --wx-on-primary: var(--wx-brown-900);  /* text and icons on primary */
+  /* status */
+  --wx-danger: var(--wx-red-400);
+  --wx-success: var(--wx-green-400);
+  --wx-warning: var(--wx-amber-500);
+
+  /* ── type ───────────────────────────────────────────────── */
+  --wx-font-headline: "Noto Serif", Georgia, serif;
+  --wx-font-body: Manrope, system-ui, sans-serif;
+  --wx-font-label: Manrope, system-ui, sans-serif;
+}
