@@ -34,6 +34,12 @@
 }
 
 /* the app's touches per theme (the roles come from static/wax-design/themes/) */
+[data-theme="ember"] {
+  --wx-meter-face: warm;                      /* the backlit card suits the valves' glow */
+  --wx-wave-ahead: var(--wx-tube-700);
+  --wx-npf-bg-opacity: 0.26;                  /* the cover behind, a little fainter: the orange stays the light */
+  --wx-npf-thumb-ring: 0.16;
+}
 [data-theme="blue-glow"] {
   --wx-meter-face: blue;
   --wx-wave-ahead: var(--wx-sky-400);

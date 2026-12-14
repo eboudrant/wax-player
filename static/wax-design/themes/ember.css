@@ -1,0 +1,18 @@
+/* wax-design theme: Ember. The glow of a tube amp's valves on charcoal: warm greys, a bright orange accent.
+   A theme sets roles only (tokens.css), under its own name; theme.js puts the name on <html>. */
+[data-theme="ember"] {
+  --wx-color-scheme: dark;
+  --wx-bg: var(--wx-char-950);
+  --wx-surface-low: var(--wx-char-900);
+  --wx-surface: var(--wx-char-850);
+  --wx-surface-high: var(--wx-char-800);
+  --wx-surface-top: var(--wx-char-700);
+  --wx-on-surface: var(--wx-char-100);
+  --wx-on-surface-v: var(--wx-char-200);
+  --wx-outline: var(--wx-char-400);
+  --wx-outline-v: var(--wx-char-600);
+  --wx-primary: var(--wx-tube-400);
+  --wx-primary-dim: var(--wx-tube-500);
+  --wx-primary-ctr: var(--wx-tube-300);
+  --wx-on-primary: var(--wx-tube-950);
+}

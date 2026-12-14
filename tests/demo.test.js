@@ -315,6 +315,8 @@ test('the theme: one for the app; a rated power per device for the blue meters',
   assert.equal(post('/api/settings/theme', { theme: 'gold' }).status, 400);
   assert.equal(post('/api/settings/theme', { theme: 'blue-glow' }).status, 200);
   assert.equal(get('/api/status').theme, 'blue-glow');
+  assert.equal(post('/api/settings/theme', { theme: 'ember' }).status, 200);
+  assert.equal(get('/api/status').theme, 'ember');
   assert.equal(post('/api/renderers/meters', { udn, power_w: 200 }).status, 200);
   const m = get('/api/player').meters;
   assert.equal(m.power_w, 200);

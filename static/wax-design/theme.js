@@ -10,6 +10,7 @@
   const THEMES = [
     { id: 'warm', name: 'Warm' },
     { id: 'blue-glow', name: 'Blue glow' },
+    { id: 'ember', name: 'Ember' },
   ];
   const root = document.documentElement;
   const known = id => THEMES.some(t => t.id === id);
