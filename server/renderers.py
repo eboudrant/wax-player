@@ -71,8 +71,7 @@ def set_max_volume(udn: str, value: int) -> int:
     return value
 
 
-METER_DEFAULTS = {"delay_ms": 0, "follow_volume": True, "theme": "warm", "power_w": 150}
-METER_THEMES = ("warm", "blue")  # the look of the meters' faces (static/js/nowplaying.js THEMES)
+METER_DEFAULTS = {"delay_ms": 0, "follow_volume": True, "power_w": 150}  # the faces' look follows the app's theme (appearance.py)
 # the amplifier's rated power per channel, for the blue meters' watts scale (full power at the max volume)
 # Above the volumes seen, a volume curve flattens (the Evo: about 2 dB a step near 12%, 0.7 above 16%): beyond them the
 # dB per step is never taken steeper than this, so a few low readings cannot put full scale far too high.
@@ -162,8 +161,6 @@ def meter_settings(udn: str) -> dict:
         out["delay_ms"] = saved["delay_ms"]
     if isinstance(saved.get("follow_volume"), bool):
         out["follow_volume"] = saved["follow_volume"]
-    if saved.get("theme") in METER_THEMES:
-        out["theme"] = saved["theme"]
     if isinstance(saved.get("power_w"), int) and 1 <= saved["power_w"] <= 5000:
         out["power_w"] = saved["power_w"]
     out["full_volume"] = max_volume(udn)
@@ -182,10 +179,6 @@ def set_meter_settings(udn: str, **changes) -> dict:
         clean["delay_ms"] = v
     if "follow_volume" in changes:
         clean["follow_volume"] = bool(changes["follow_volume"])
-    if "theme" in changes:
-        if changes["theme"] not in METER_THEMES:
-            raise ValueError(f"theme must be one of {', '.join(METER_THEMES)}")
-        clean["theme"] = changes["theme"]
     if "power_w" in changes:
         v = int(changes["power_w"])
         if not 1 <= v <= 5000:
@@ -193,6 +186,7 @@ def set_meter_settings(udn: str, **changes) -> dict:
         clean["power_w"] = v
     with _lock:
         all_meters = dict(load_settings().get("meters", {}))
+        # "theme": the look these meters had before themes were global, kept for appearance.theme()
         kept = {k: v for k, v in all_meters.get(udn, {}).items() if k in ("delay_ms", "follow_volume", "theme", "power_w", "curve")}
         all_meters[udn] = {**kept, **clean}
         save_settings(meters=all_meters)

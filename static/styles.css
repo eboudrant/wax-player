@@ -15,6 +15,39 @@
   --wx-wave-hover-alpha: 0.55;
   --wx-wave-rest: var(--wx-outline);          /* the rest */
   --wx-wave-rest-alpha: 0.55;
+  --wx-meter-face: warm;                      /* nowplaying.js FACES: warm or blue */
+  --wx-meter-glass-1: var(--wx-glass-100);    /* the blue face's black glass panel, top to bottom */
+  --wx-meter-glass-2: var(--wx-glass-200);
+  --wx-meter-glass-3: var(--wx-glass-300);
+  --wx-meter-glass-shine: var(--wx-white);
+  --wx-meter-glow: var(--wx-electric-500);    /* its light on the glass around it */
+  --wx-npf-btn-ink: var(--wx-on-surface);     /* Now Playing: the transport icons */
+  --wx-npf-album: var(--wx-primary-dim);      /* the album link, and under the pointer */
+  --wx-npf-album-hover: var(--wx-primary);
+  --wx-npf-bg-opacity: 0.3;                   /* the cover behind, blurred: how much shows */
+  --wx-npf-bg-blur: 70px;
+  --wx-npf-bg-saturate: 1.3;
+  --wx-npf-bg-fade: 0.2;                      /* the background over it, top to bottom */
+  --wx-npf-bg-fade-end: 0.85;
+  --wx-npf-bg-fade-stop: 100%;
+  --wx-npf-thumb-ring: 0;                     /* a ring of the primary colour around the seek thumb */
+}
+
+/* the app's touches per theme (the roles come from static/wax-design/themes/) */
+[data-theme="blue-glow"] {
+  --wx-meter-face: blue;
+  --wx-wave-ahead: var(--wx-sky-400);
+  --wx-wave-rest-alpha: 0.5;
+  --wx-npf-btn-ink: var(--wx-primary);
+  --wx-npf-album: var(--wx-primary);
+  --wx-npf-album-hover: var(--wx-sky-150);
+  --wx-npf-bg-opacity: 0.24;
+  --wx-npf-bg-blur: 80px;
+  --wx-npf-bg-saturate: 1.35;
+  --wx-npf-bg-fade: 0.35;
+  --wx-npf-bg-fade-end: 0.94;
+  --wx-npf-bg-fade-stop: 75%;
+  --wx-npf-thumb-ring: 0.18;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -879,9 +912,12 @@ body.np-full-open #now-playing { visibility: hidden; }
 @media (min-width: 1024px) { body.queue-open .np-full { right: var(--queue-w); } }
 .npf-bg {
   position: absolute; inset: -12%; background-size: cover; background-position: center;
-  filter: blur(70px) saturate(1.3); opacity: 0.3; pointer-events: none;
+  filter: blur(var(--wx-npf-bg-blur)) saturate(var(--wx-npf-bg-saturate)); opacity: var(--wx-npf-bg-opacity); pointer-events: none;
 }
-.npf-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(var(--wx-bg) / 0.2), rgb(var(--wx-bg) / 0.85)); }
+.npf-bg::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgb(var(--wx-bg) / var(--wx-npf-bg-fade)), rgb(var(--wx-bg) / var(--wx-npf-bg-fade-end)) var(--wx-npf-bg-fade-stop));
+}
 .npf-top {  /* the device in the middle of the screen, whatever the buttons on each side */
   position: relative; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center;
   gap: 12px; padding: 12px 16px;
@@ -958,10 +994,10 @@ body.np-full-open #now-playing { visibility: hidden; }
 .np-full.stage-meters .npf-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: clamp(1.05rem, 1.8cqw, 1.5rem); margin-top: 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .npf-album {
-  display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-primary-dim)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: Manrope, system-ui, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
 }
-.npf-album:hover:not(:disabled) { color: rgb(var(--wx-primary)); text-decoration: underline; }
+.npf-album:hover:not(:disabled) { color: rgb(var(--wx-npf-album-hover)); text-decoration: underline; }
 .npf-album:disabled { cursor: default; }
 .npf-facts { font-family: Manrope, system-ui, sans-serif; font-size: 13px; color: rgb(var(--wx-outline)); }
 .npf-facts:empty { display: none; }
@@ -972,7 +1008,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-fill { height: 100%; width: 0; background: rgb(var(--wx-primary)); }
 .npf-thumb {
   position: absolute; top: 50%; left: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 9999px;
-  background: rgb(var(--wx-primary)); box-shadow: 0 2px 8px rgb(var(--wx-scrim) / 0.5); transition: transform 0.15s;
+  background: rgb(var(--wx-primary)); box-shadow: 0 0 0 3px rgb(var(--wx-primary) / var(--wx-npf-thumb-ring)), 0 2px 8px rgb(var(--wx-scrim) / 0.5); transition: transform 0.15s;
 }
 .npf-seek.dragging .npf-thumb, .npf-seek:hover .npf-thumb { transform: scale(1.25); }
 .npf-seek:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; border-radius: 4px; }
@@ -980,7 +1016,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 4cqw, 48px); }
 .npf-btn {  /* never shrunk by a narrow row: np-layout.js measures them, and the final column always holds them */
   width: clamp(48px, 5.5cqw, 64px); flex-shrink: 0; aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px;
-  font-size: clamp(1.5rem, 2.4cqw, 2rem); color: rgb(var(--wx-on-surface)); background: rgb(var(--wx-surface-high) / 0.65); transition: background 0.15s, transform 0.1s;
+  font-size: clamp(1.5rem, 2.4cqw, 2rem); color: rgb(var(--wx-npf-btn-ink)); background: rgb(var(--wx-surface-high) / 0.65); transition: background 0.15s, transform 0.1s;
 }
 .npf-btn:hover { background: rgb(var(--wx-surface-top)); }
 .npf-btn:active { transform: scale(0.95); }
@@ -1063,87 +1099,21 @@ body.np-full-open #now-playing { visibility: hidden; }
 @keyframes seek-wait { 50% { box-shadow: 0 0 0 7px rgb(var(--wx-primary) / 0.28), 0 1px 4px rgb(var(--wx-scrim) / 0.5); } }
 .np-seek.seeking .np-thumb, .npf-seek.seeking .npf-thumb { animation: seek-wait 0.9s ease-in-out infinite; }
 
-/* ── legacy Blue glow: begin (moves to static/wax-design/themes/; the raw-colour test skips this block until then) ── */
-/* meter themes (nowplaying.js THEMES, chosen in Settings): "blue": both meters in one black glass panel */
+/* the meter faces (nowplaying.js FACES), chosen by the theme (--wx-meter-face): the blue one, both meters in one black glass panel */
 .npf-meters { position: relative; }
-.npf-meters.theme-blue {
+.npf-meters.face-blue {
   padding: clamp(6px, 1.1cqw, 14px); border-radius: 14px;
-  background: linear-gradient(180deg, #0d0f12 0%, #050607 55%, #020203 100%);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: linear-gradient(180deg, rgb(var(--wx-meter-glass-1)) 0%, rgb(var(--wx-meter-glass-2)) 55%, rgb(var(--wx-meter-glass-3)) 100%);
+  box-shadow: 0 14px 40px rgb(var(--wx-scrim) / 0.6), inset 0 1px 0 rgb(var(--wx-meter-glass-shine) / 0.06);
 }
-.npf-meters.theme-blue .npf-meter { border-radius: 6px; box-shadow: none; }
-
-/* Blue glow (nowplaying.js THEMES): the whole Now Playing screen in black glass, the cover's colours as a faint tint,
-   the meters' backlight spilling onto the black, light blue controls */
-.np-full.look-blue, body.np-full-open.np-look-blue {
-  --npf-accent: #9cc8ff; --npf-accent-ink: #061634; --npf-text: #dce9ff; --npf-soft: #a9c3e8; --npf-dim: #6f87a9;
-}
-.np-full.look-blue { background: #050506; color: var(--npf-text); }
-.np-full.look-blue { --wx-wave-played: 156 200 255; --wx-wave-ahead: 111 151 204; --wx-wave-hover: 156 200 255; --wx-wave-rest: 111 135 169; --wx-wave-rest-alpha: 0.5; }
-.np-full.look-blue .npf-bg { opacity: 0.24; filter: blur(80px) saturate(1.35); }
-.np-full.look-blue .npf-bg::after { background: linear-gradient(180deg, rgba(5, 5, 6, 0.35), rgba(5, 5, 6, 0.94) 75%); }
-.np-full.look-blue.stage-meters .npf-stage { position: relative; }
-.np-full.look-blue.stage-meters .npf-stage::before {  /* the meters' light on the glass around them */
+.npf-meters.face-blue .npf-meter { border-radius: 6px; box-shadow: none; }
+/* the blue meters' light on the glass around them */
+.np-full.face-blue.stage-meters .npf-stage { position: relative; }
+.np-full.face-blue.stage-meters .npf-stage::before {
   content: ''; position: absolute; inset: -20% -10%; pointer-events: none; z-index: 0;
-  background: radial-gradient(ellipse 55% 45% at 50% 50%, rgba(52, 84, 238, 0.16), rgba(52, 84, 238, 0) 70%);
+  background: radial-gradient(ellipse 55% 45% at 50% 50%, rgb(var(--wx-meter-glow) / 0.16), rgb(var(--wx-meter-glow) / 0) 70%);
 }
-.np-full.look-blue.stage-meters .npf-stage > * { position: relative; z-index: 1; }
-.np-full.look-blue .npf-icon { color: var(--npf-soft); }
-.np-full.look-blue .npf-icon:hover, .np-full.look-blue .npf-icon[aria-pressed="true"] { color: var(--npf-accent); }
-.np-full.look-blue .npf-device { color: var(--npf-soft); border-color: rgba(125, 135, 150, 0.4); }
-.np-full.look-blue .npf-device:hover { color: var(--npf-accent); border-color: var(--npf-dim); }
-.np-full.look-blue .npf-device i { color: var(--npf-accent); }
-.np-full.look-blue .npf-artist, .np-full.look-blue .npf-details { color: var(--npf-soft); }
-.np-full.look-blue .npf-art { background: #0b0c10; }
-.np-full.look-blue .npf-d-title { color: var(--npf-text); }
-.np-full.look-blue .npf-d-about:not(:empty) { border-top-color: rgba(111, 135, 169, 0.25); }
-.np-full.look-blue .npf-album { color: var(--npf-accent); }
-.np-full.look-blue .npf-album:hover:not(:disabled) { color: #d4e6ff; }
-.np-full.look-blue .npf-facts, .np-full.look-blue .npf-d-track, .np-full.look-blue .npf-times, .np-full.look-blue .npf-volume-db, .np-full.look-blue .npf-meters-note { color: var(--npf-dim); }
-.np-full.look-blue .npf-seek-line { background: rgba(125, 135, 150, 0.28); }
-.np-full.look-blue .npf-fill, .np-full.look-blue .npf-thumb { background: var(--npf-accent); }
-.np-full.look-blue .npf-seek:focus-visible { outline-color: var(--npf-accent); }
-.np-full.look-blue .npf-btn { background: rgba(28, 30, 36, 0.75); }
-.np-full.look-blue .npf-btn:hover { background: #262a33; }
-.np-full.look-blue .npf-btn-main, .np-full.look-blue .npf-btn-main:hover { background: var(--npf-accent); color: var(--npf-accent-ink); }
-.np-full.look-blue .np-volume::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--npf-accent) var(--fill, 0%), rgba(125, 135, 150, 0.35) var(--fill, 0%)); }
-.np-full.look-blue .np-volume::-webkit-slider-thumb { background: var(--npf-accent); }  /* one rule per engine: a list with */
-.np-full.look-blue .np-volume::-moz-range-thumb { background: var(--npf-accent); }      /* the other's pseudo-element is dropped */
-.np-full.look-blue .np-volume::-moz-range-progress { background: var(--npf-accent); }
-.np-full.look-blue .seek-tip { background: #0c0e12; border-color: rgba(156, 200, 255, 0.35); }
-.np-full.look-blue .npf-seek.seeking .npf-thumb { animation-name: seek-wait-blue; }
-@keyframes seek-wait-blue { 50% { box-shadow: 0 0 0 7px rgba(156, 200, 255, 0.3), 0 1px 4px rgba(0, 0, 0, 0.5); } }
-
-/* Blue glow, every colour blue: text, icons, buttons and sliders on the screen, and what opens over it */
-.np-full.look-blue .npf-title, .np-full.look-blue .npf-volume-value { color: var(--npf-text); }
-.np-full.look-blue .npf-btn:not(.npf-btn-main) { color: var(--npf-accent); }  /* the main one keeps its dark icon on light blue */
-.np-full.look-blue .npf-icon, .np-full.look-blue .npf-heart, .np-full.look-blue .npf-volume .bi { color: var(--npf-soft); }
-.np-full.look-blue .npf-icon:hover, .np-full.look-blue .npf-icon[aria-pressed="true"], .np-full.look-blue .npf-heart .bi-heart-fill { color: var(--npf-accent); }
-.np-full.look-blue .npf-device.offline i { color: var(--npf-accent); }
-.np-full.look-blue .npf-thumb { box-shadow: 0 0 0 3px rgba(156, 200, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.5); }
-.np-full.look-blue .seek-tip { color: var(--npf-text); }
-body.np-full-open.np-look-blue .volume-osd { background: rgba(8, 10, 14, 0.9); }
-body.np-full-open.np-look-blue .volume-osd .text-primary { color: var(--npf-accent); }
-body.np-full-open.np-look-blue .volume-osd .text-on-surface { color: var(--npf-text); }
-body.np-full-open.np-look-blue .volume-osd-bar { background: rgba(111, 135, 169, 0.35); }
-body.np-full-open.np-look-blue #volume-osd-fill { background: var(--npf-accent); }
-body.np-full-open.np-look-blue .queue-drawer { background: #08090c; border-left-color: rgba(111, 135, 169, 0.25); color: var(--npf-text); }
-body.np-full-open.np-look-blue .queue-drawer .text-primary, body.np-full-open.np-look-blue .queue-drawer .text-primary-dim { color: var(--npf-accent); }
-body.np-full-open.np-look-blue .queue-drawer .bg-primary { background-color: var(--npf-accent); color: var(--npf-accent-ink); }
-body.np-full-open.np-look-blue .queue-drawer .text-on-surface { color: var(--npf-text); }
-body.np-full-open.np-look-blue .queue-drawer .text-outline, body.np-full-open.np-look-blue .queue-drawer .text-on-surface-variant { color: var(--npf-dim); }
-body.np-full-open.np-look-blue .queue-drawer .bg-surface-low, body.np-full-open.np-look-blue .queue-drawer .bg-surface-high { background-color: rgba(20, 24, 32, 0.9); }
-body.np-full-open.np-look-blue .drawer-tab { color: var(--npf-dim); }
-body.np-full-open.np-look-blue .drawer-tab:hover, body.np-full-open.np-look-blue .drawer-tab.active { color: var(--npf-text); }
-body.np-full-open.np-look-blue .history-meta, body.np-full-open.np-look-blue .history-outcome { color: var(--npf-dim); }
-body.np-full-open.np-look-blue .history-outcome.playing, body.np-full-open.np-look-blue .history-resume, body.np-full-open.np-look-blue .history-incognito { color: var(--npf-accent); }
-body.np-full-open.np-look-blue .history-resume { border-color: rgba(156, 200, 255, 0.35); }
-body.np-full-open.np-look-blue .history-resume:hover, body.np-full-open.np-look-blue .history-incognito { background: rgba(156, 200, 255, 0.1); }
-body.np-full-open.np-look-blue .queue-drawer .btn-ghost-new { color: var(--npf-soft); border-color: rgba(111, 135, 169, 0.35); }
-body.np-full-open.np-look-blue .queue-drawer .btn-ghost-new:hover { color: var(--npf-text); border-color: var(--npf-soft); }
-.np-full.look-blue .heart-btn { color: var(--npf-soft); }
-.np-full.look-blue .heart-btn.liked, .np-full.look-blue .heart-btn:hover { color: var(--npf-accent); }
-/* ── legacy Blue glow: end ── */
+.np-full.face-blue.stage-meters .npf-stage > * { position: relative; z-index: 1; }
 
 /* the Now Playing seek bar as a waveform (waveform.js), when the track has one: the line and thumb give way to it */
 .npf-wave { display: none; }

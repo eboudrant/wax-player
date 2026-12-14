@@ -732,15 +732,15 @@ test.describe('Now Playing screen', () => {
   });
 
   test('blue glow meters: a watts scale over the dB, in black glass', async ({ page }) => {
-    const meters = { delay_ms: 0, follow_volume: true, full_volume: 50, full_db: -6, full_measured: true, theme: 'blue', power_w: 150 };
-    await openScreen(page, { player: { meters } });
+    const meters = { delay_ms: 0, follow_volume: true, full_volume: 50, full_db: -6, full_measured: true, power_w: 150 };
+    await openScreen(page, { player: { meters }, status: { theme: 'blue-glow' } });  // the app's theme gives the meters their face
     await page.locator('#npf-stage-btn').click();
-    await expect(page.locator('#npf-meters')).toHaveClass(/theme-blue/);
-    await expect.poll(() => page.locator('#npf-stage .npf-meter').first().getAttribute('data-theme')).toBe('blue');
+    await expect(page.locator('#npf-meters')).toHaveClass(/face-blue/);
+    await expect.poll(() => page.locator('#npf-stage .npf-meter').first().getAttribute('data-face')).toBe('blue');
     await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
     await page.mouse.move(0, 0);
     await expect(page.locator('#npf-meters')).toHaveScreenshot('meters-blue.png', { maxDiffPixels: 6000 });  // the needles move with the music
-    await expect(page.locator('#np-full')).toHaveClass(/look-blue/);  // the whole screen in black glass, light blue controls
+    await expect(page.locator('#np-full')).toHaveClass(/face-blue/);  // the whole screen in black glass, light blue controls
     await expect(page).toHaveScreenshot('now-playing-blue-meters.png', { maxDiffPixels: 12000 });
     await page.locator('#npf-stage-btn').click();  // back to the cover: its colours, faint, on the black
     await expect(page.locator('#npf-art')).toBeVisible();
@@ -1155,6 +1155,36 @@ test.describe('Pages', () => {
     await expect(page).toHaveScreenshot('settings.png');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section
     await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-devices.png');
+  });
+
+  test('settings: the theme, for the whole app at once', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await expect(page.locator('#theme-select')).toHaveValue('warm');
+    await expect(page.locator('#theme-select option')).toHaveText(['Warm', 'Blue glow']);
+    const power = page.locator('#settings-devices label', { hasText: 'Rated power' }).first();
+    await expect(power).toBeHidden();  // for the blue meters only
+    const saved = page.waitForRequest(r => r.url().endsWith('/api/settings/theme'));
+    await page.locator('#theme-select').selectOption('blue-glow');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
+    expect((await saved).postDataJSON()).toEqual({ theme: 'blue-glow' });
+    await expect(power).toBeVisible();
+    await expect.poll(() => page.locator('meta[name="theme-color"]').getAttribute('content')).toBe('rgba(5, 5, 6, 1)');  // the browser's bar too
+    expect(await page.evaluate(() => localStorage.getItem('wax-design-theme'))).toBe('blue-glow');  // the next visit starts in it
+  });
+
+  test('Blue glow: the whole app in black glass and light blue', async ({ page }) => {
+    await openLibrary(page, { status: { theme: 'blue-glow' } });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
+    await expect(page).toHaveScreenshot('blue-glow-library.png');
+    await page.goto('/#album/1');
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('blue-glow-album.png');
+    await page.goto('/#settings');
+    await expect(page.locator('#theme-select')).toHaveValue('blue-glow');
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('blue-glow-settings.png');
   });
 
   test('settings: how often new music is looked for, and what is arriving', async ({ page }) => {

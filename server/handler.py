@@ -33,6 +33,7 @@ POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
 POST /api/settings/queue_mode  {"mode": "device"|"shared"}: a queue per device (like Roon) or one for all (like Spotify)
+POST /api/settings/theme  {"theme": "warm"|"blue-glow"|...}: the app's theme, for every page (server/appearance.py)
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
 POST /api/browser/sync      {"client", "tab", "name", "report": {...}}: what the page plays -> what it should play
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
@@ -47,7 +48,7 @@ GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api
 POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
      {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
 POST /api/renderers/levelling  {"udn": ..., "on": bool}: volume levelling between albums (server/levelling.py)
-POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?, "theme"? (warm, blue), "power_w"?}: VU meters per device
+POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "follow_volume"?, "power_w"?}: VU meters per device
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
@@ -74,6 +75,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from server import (
+    appearance,
     art,
     backup,
     boxsets,
@@ -348,6 +350,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "box_sets": boxsets.state(),
                     "music_dir": str(config.MUSIC_DIR),
                     "version": config.VERSION,
+                    "theme": appearance.theme(),  # the app's theme (static/wax-design/theme.js applies it)
                 }
             )
         if p.startswith("/media/"):
@@ -440,6 +443,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"scan": scanner.state()})
+        if p == "/api/settings/theme":
+            try:
+                return self.send_json({"theme": appearance.set_theme(str(body.get("theme", "")))})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
         if p == "/api/settings/queue_mode":
             try:
                 return self.send_json({"queue_mode": player.set_queue_mode(str(body.get("mode", "")), self._zone().zone_udn())})
@@ -483,7 +491,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 udn = str(body["udn"])
                 if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
                     return self.send_json({"error": "a browser's settings are its own"}, 403)
-                changes = {k: body[k] for k in ("delay_ms", "follow_volume", "theme", "power_w") if k in body}
+                changes = {k: body[k] for k in ("delay_ms", "follow_volume", "power_w") if k in body}
                 renderers.set_meter_settings(udn, **changes)
                 return self.send_json(self._renderers())
             m = re.fullmatch(r"/api/history/(\d+)/play", p)

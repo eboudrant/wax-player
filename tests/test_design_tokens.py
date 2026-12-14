@@ -16,19 +16,13 @@ RGB = re.compile(r"rgba?\(\s*\d")
 
 # not converted yet, each one removed by the PR that converts it
 PENDING_FILES = set()
-LEGACY_BEGIN, LEGACY_END = "legacy Blue glow: begin", "legacy Blue glow: end"
 
 
 def raw_colours(path: Path):
     rel = path.relative_to(STATIC).as_posix()
-    found, skipping = [], False
+    found = []
     for n, line in enumerate(path.read_text().splitlines(), 1):
-        if LEGACY_BEGIN in line:
-            skipping = True
-        if LEGACY_END in line:
-            skipping = False
-            continue
-        if skipping or 'name="theme-color"' in line:  # the browser's bar colour must be a literal (theme.js sets it)
+        if 'name="theme-color"' in line:  # the browser's bar colour must be a literal (theme.js sets it)
             continue
         if path.suffix == ".html" and "href=" in line and HEX.search(line) and "#" in line.split("href=", 1)[1][:3]:
             line = re.sub(r'href="#[^"]*"', "", line)  # links to the app's views (#library) are not colours

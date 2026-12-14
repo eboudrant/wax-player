@@ -172,7 +172,8 @@
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
-      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume, theme, power_w } }
+      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume, power_w } }
+      theme: 'warm',  // the app's theme (server/appearance.py, Settings > Appearance)
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
       nextEntry: 9,
@@ -300,7 +301,7 @@
       const saved = (s.meters || {})[udn] || {};
       const top = s.maxVolume[udn] ?? 100;  // full scale: the device's dB at its max volume, as on the server
       return {
-        delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, theme: saved.theme || 'warm', power_w: saved.power_w || 150,
+        delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, power_w: saved.power_w || 150,
         full_volume: top, full_db: volumeDb(top), full_measured: true,
       };
     }
@@ -769,6 +770,7 @@
       return {
         albums: ALBUMS.length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: 0,
         album_info: { running: false }, covers: { running: false }, box_sets: { running: false }, version: 'demo',
+        theme: s.theme || 'warm',
       };
     }
 
@@ -899,6 +901,12 @@
         changed();
         return ok({ scan: scanState() });
       }
+      if (path === '/api/settings/theme') {
+        if (!['warm', 'blue-glow'].includes(body.theme)) return err(400, 'theme must be one of warm, blue-glow');
+        s.theme = body.theme;
+        changed();
+        return ok({ theme: s.theme });
+      }
       if (path === '/api/settings/queue_mode') {
         if (!['device', 'shared'].includes(body.mode)) return err(400, 'queue mode must be one of device, shared');
         s.queueMode = body.mode;
@@ -921,16 +929,12 @@
           m.delay_ms = v;
         }
         if ('follow_volume' in body) m.follow_volume = !!body.follow_volume;
-        if ('theme' in body) {
-          if (!['warm', 'blue'].includes(body.theme)) return err(400, 'theme must be one of warm, blue');
-          m.theme = body.theme;
-        }
         if ('power_w' in body) {
           const v = Math.round(Number(body.power_w));
           if (!(v >= 1 && v <= 5000)) return err(400, 'power must be between 1 and 5000 W');
           m.power_w = v;
         }
-        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, follow_volume: m.follow_volume, theme: m.theme, power_w: m.power_w } };
+        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, follow_volume: m.follow_volume, power_w: m.power_w } };
         changed();
         return ok(renderers());
       }

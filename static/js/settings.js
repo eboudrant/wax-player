@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  SETTINGS: music folders to scan (several allowed), rescan, queue per device or shared, volume limit per device
+//  SETTINGS: music folders to scan (several allowed), rescan, the theme, queue per device or shared, volume limit per device
 // ─────────────────────────────────────────────────────────────────
 
 let _browsePath = '';
@@ -24,6 +24,7 @@ async function renderSettings() {
         <i class="bi bi-x-lg"></i> Remove</button>
     </div>`).join('');
   _renderScanSummary(s.scan);
+  renderThemeSetting();
   renderDeviceSettings();
   renderHistorySettings();
   renderBackupSettings();
@@ -163,15 +164,7 @@ function _meterSettingsHtml(d) {
         </label>
         <span class="${m.follow_volume ? '' : 'opacity-50'}" title="0 dB on the meters is a loud passage at the max volume set above, as on an amp at full power; lower volumes read lower">
           Full scale at volume ${m.full_volume >= 100 ? 100 : m.full_volume}: <span class="text-on-surface tabular-nums">${full}</span></span>
-        <label class="flex items-center gap-2" title="The look of the meters on the Now Playing screen">
-          <span>Look</span>
-          <select class="bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 pl-2 pr-7" onchange="saveMeterSettings('${udn}', { theme: this.value })"
-            aria-label="Meters look for ${esc(d.name)}">
-            <option value="warm" ${m.theme !== 'blue' ? 'selected' : ''}>Warm</option>
-            <option value="blue" ${m.theme === 'blue' ? 'selected' : ''}>Blue glow</option>
-          </select>
-        </label>
-        <label class="flex items-center gap-2 ${m.theme === 'blue' ? '' : 'hidden'}" title="The amplifier's rated power per channel: the blue meters' watts scale (full power at the max volume)">
+        <label class="flex items-center gap-2 ${WaxDesign.token(null, 'meter-face') === 'blue' ? '' : 'hidden'}" title="The amplifier's rated power per channel: the blue meters' watts scale (full power at the max volume)">
           <span>Rated power</span>
           <input type="number" min="1" max="5000" step="1" value="${m.power_w || 150}" class="w-20 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 px-2"
             onchange="saveMeterSettings('${udn}', { power_w: Math.max(1, Math.min(5000, Math.round(Number(this.value) || 150))) })" aria-label="Rated power for ${esc(d.name)}">
@@ -197,6 +190,31 @@ async function saveMeterSettings(udn, changes) {
   renderDeviceSettings();
   if (typeof pollPlayer === 'function') pollPlayer();  // the Now Playing screen takes it at once
 }
+
+// ── appearance: one theme for the whole app (server/appearance.py, static/wax-design/theme.js) ──
+
+function renderThemeSetting() {
+  const select = document.getElementById('theme-select');
+  if (!select) return;
+  select.innerHTML = WaxDesign.themes.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  select.value = WaxDesign.theme();
+}
+
+async function setTheme(select) {
+  const before = WaxDesign.theme();
+  WaxDesign.apply(select.value);  // at once; every other page follows with its next status
+  try {
+    await apiPost('/api/settings/theme', { theme: select.value });
+  } catch (e) {
+    WaxDesign.apply(before);
+    toast('Could not change the theme', 'error');
+  }
+}
+
+document.addEventListener('wx-themechange', () => {
+  renderThemeSetting();
+  if (document.getElementById('settings-devices')?.children.length) renderDeviceSettings();  // the rated power is for the blue meters
+});
 
 // ── queue: one per device (like Roon) or one for every device (like Spotify), server/player.py zones ──
 

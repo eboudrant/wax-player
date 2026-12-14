@@ -1,0 +1,18 @@
+/* wax-design theme: Blue glow. Black glass and light blue: the colours of a classic high-end amplifier's meters.
+   A theme sets roles only (tokens.css), under its own name; theme.js puts the name on <html>. */
+[data-theme="blue-glow"] {
+  --wx-color-scheme: dark;
+  --wx-bg: var(--wx-night-950);
+  --wx-surface-low: var(--wx-night-900);
+  --wx-surface: var(--wx-night-850);
+  --wx-surface-high: var(--wx-night-800);
+  --wx-surface-top: var(--wx-night-700);
+  --wx-on-surface: var(--wx-sky-100);
+  --wx-on-surface-v: var(--wx-sky-300);
+  --wx-outline: var(--wx-sky-500);
+  --wx-outline-v: var(--wx-night-600);
+  --wx-primary: var(--wx-sky-200);
+  --wx-primary-dim: var(--wx-sky-350);
+  --wx-primary-ctr: var(--wx-sky-350);
+  --wx-on-primary: var(--wx-sky-950);
+}
