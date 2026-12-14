@@ -589,8 +589,14 @@ class OtherSourceTest(unittest.TestCase):
             self.pl.poll_once()
         self.assertFalse(self.pl.state()["connected"])
         self.assertFalse(self.pl.state()["can_volume"])  # no volume control without the device
+        self.assertIn("Scripted unreachable", self.pl.state()["error"])
         self.pl.poll_once()
         self.assertTrue(self.pl.state()["connected"])
+        self.assertEqual(self.pl.state()["error"], "")  # answering again clears the poll's own error
+        self.pl.error = "Could not play this track"  # an action's error is not the poll's: it stays
+        self.pl.poll_once()
+        self.assertEqual(self.pl.state()["error"], "Could not play this track")
+        self.pl.error = ""
         FakeStreamMagic.power = False  # standby: still on the network, but nothing would be heard
         self.pl.poll_once()
         self.assertFalse(self.pl.state()["connected"])
