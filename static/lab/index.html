@@ -3,29 +3,55 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>wax-player: component lab</title>
+  <meta name="theme-color" content="#131313">
+  <!-- wax-design, as the app loads it (relative paths: the lab also runs on GitHub Pages, under the demo) -->
+  <link rel="stylesheet" href="../wax-design/tokens.css">
+  <link rel="stylesheet" href="../wax-design/themes/blue-glow.css">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script src="../wax-design/tailwind-preset.js"></script>
+  <script src="../wax-design/theme.js"></script>
+  <script>tailwind.config = { darkMode: 'class', presets: [window.waxTailwindPreset] };</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="/static/wax-design/tokens.css">
-  <link rel="stylesheet" href="/static/styles.css">
-  <style>
-    /* the component lab: one page per component of the design system, the app's own code on pretend data */
-    body { background: #131313; color: #e5e2e1; font-family: Manrope, system-ui, sans-serif; margin: 0; padding: 24px; }
-    h1 { font-family: "Noto Serif", Georgia, serif; font-size: 1.6rem; margin: 0 0 4px; }
-    p { color: #9a8f83; font-size: 0.85rem; max-width: 46rem; line-height: 1.5; }
-    a.lab-item { display: flex; gap: 14px; align-items: center; max-width: 46rem; background: #201f1f; border-radius: 12px; padding: 16px 20px;
-                 margin-bottom: 12px; color: #e5e2e1; text-decoration: none; }
-    a.lab-item:hover { background: #2a2a2a; }
-    a.lab-item i { font-size: 1.6rem; color: #fddcb1; }
-    a.lab-item b { display: block; }
-    a.lab-item span { font-size: 0.8rem; color: #9a8f83; }
-  </style>
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="lab.css">
+  <title>wax-design: the design system of wax-player</title>
 </head>
-<body>
-  <h1>Component lab</h1>
-  <p>One page per component, to try and tune it on any screen (an iPad, a phone) with the app's own code on pretend data:
-    nothing is sent to a device. Open it from the wax-player server at /static/lab/.</p>
-  <!-- a new component: a page in static/lab/, a link here -->
-  <a class="lab-item" href="volume.html"><i class="bi bi-volume-up-fill"></i>
-    <div><b>Volume</b><span>The swipe on the player bar and the Now Playing screen: any direction, speed, a tap sets it there.</span></div></a>
+<body class="bg-bg text-on-surface font-body">
+<main class="lab-main">
+  <h1>wax-design</h1>
+  <p class="lab-lead">The design system of wax-player, written to be shared with More'Wax: design tokens, themes and components,
+    plain CSS and JS with no build step. Every page here runs the app's own CSS and templates on pretend data; nothing is sent to a device.
+    Pick a theme at the top: the whole lab follows it.</p>
+  <p class="lab-note">Source: <code>static/wax-design/</code> (the shared system) and <code>static/styles.css</code> (the app's components).
+    The plan and its reasons: <code>docs/design-system.md</code>.</p>
+
+  <h2>How it is built</h2>
+  <div class="lab-grid">
+    <div class="lab-card"><h3>1. Palette</h3><p class="lab-note">Raw colours, as RGB channels: <code>--wx-sand-200: 253 220 177</code>.
+      Never used by a component directly.</p></div>
+    <div class="lab-card"><h3>2. Roles</h3><p class="lab-note">What things are: <code>--wx-bg</code>, <code>--wx-surface</code>, <code>--wx-primary</code>,
+      <code>--wx-on-surface</code>... Tailwind's names read them (<code>bg-surface</code>, <code>text-primary/50</code>). A theme sets these.</p></div>
+    <div class="lab-card"><h3>3. Component tokens</h3><p class="lab-note">Where a component needs its own value: <code>--wx-wave-played</code>,
+      <code>--wx-meter-face</code>, <code>--wx-npf-album</code>. They default to a role.</p></div>
+    <div class="lab-card"><h3>Themes</h3><p class="lab-note">One file per theme in <code>wax-design/themes/</code>, setting the roles under
+      <code>[data-theme="id"]</code>. One theme for the whole app, chosen in Settings &gt; Appearance.</p></div>
+  </div>
+
+  <h2>Pages</h2>
+  <div class="lab-grid">
+    <a class="lab-item" href="tokens.html"><i class="bi bi-palette2"></i>
+      <div><b>Tokens</b><span>Roles in every theme with their contrast, the palette, type, radii, elevation.</span></div></a>
+    <a class="lab-item" href="themes.html"><i class="bi bi-circle-half"></i>
+      <div><b>Themes</b><span>The same pieces of the app in every theme, side by side: the page to design a theme on.</span></div></a>
+    <a class="lab-item" href="components.html"><i class="bi bi-grid-1x2"></i>
+      <div><b>Components</b><span>Buttons, chips, cards, navigation, toasts, dialogs, sliders: states, classes, tokens.</span></div></a>
+    <a class="lab-item" href="volume.html"><i class="bi bi-volume-up-fill"></i>
+      <div><b>Volume swipe</b><span>The swipe on the player bar and the Now Playing screen, to try with a finger.</span></div></a>
+  </div>
+</main>
+<script src="lab.js"></script>
 </body>
 </html>

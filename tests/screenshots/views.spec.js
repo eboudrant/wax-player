@@ -915,6 +915,7 @@ test.describe('Now Playing screen', () => {
     await page.goto('/static/lab/');
     await page.locator('a.lab-item', { hasText: 'Volume' }).click();
     await expect(page).toHaveURL(/\/static\/lab\/volume\.html$/);
+    await page.locator('#npf-volume').scrollIntoViewIfNeeded();  // under the lab's header
     const cdp = await page.context().newCDPSession(page);
     const r = await page.locator('#npf-volume').boundingBox();  // the row: on a phone it has - and + but no slider
     const y = r.y + r.height / 2;
@@ -1350,5 +1351,28 @@ test.describe('Pages', () => {
     await expect(page.locator('#settings-rescan')).toBeDisabled();
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
     await expect(box).toHaveScreenshot('settings-sync.png');
+  });
+});
+
+test.describe('Design system showcase (static/lab/)', () => {
+  test('themes side by side, each panel in its own theme', async ({ page }) => {
+    await page.goto('/static/lab/themes.html');
+    await expect(page.locator('.lab-theme')).toHaveCount(2);
+    await expect(page.locator('.lab-theme[data-theme="blue-glow"] [data-face]')).toHaveText('blue');
+    await expect(page.locator('#lab-version')).toHaveText(/^v\d/);
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('lab-themes.png', { fullPage: true });
+  });
+
+  test('tokens: the roles of every theme, their contrast; the lab has a theme of its own', async ({ page }) => {
+    await page.goto('/static/lab/tokens.html');
+    await expect(page.locator('#roles td.mono').first()).toHaveText('--wx-bg');
+    await expect(page.locator('#contrast tr').nth(1)).toContainText('14.4');  // on-surface on bg, Warm
+    await page.locator('#lab-theme').selectOption('blue-glow');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
+    expect(await page.evaluate(() => localStorage.getItem('wax-design-theme'))).toBeNull();  // the app's own choice is left alone
+    await page.waitForLoadState('networkidle');
+    await page.addStyleTag({ content: '.lab-header { position: static; }' });  // the sticky header would cover the table
+    await expect(page.locator('#roles')).toHaveScreenshot('lab-tokens-roles.png');
   });
 });

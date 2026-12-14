@@ -56,8 +56,10 @@
   --wx-electric-500: 52 84 238; /* #3454ee */
   --wx-black: 0 0 0;
   --wx-white: 255 255 255;
+}
 
-  /* ── 2. roles (the Warm theme) ──────────────────────────── */
+/* ── 2. roles: the Warm theme, the default; also under [data-theme="warm"], so a part of a page can show it ── */
+:root, [data-theme="warm"] {
   --wx-color-scheme: dark;
   /* surfaces, darkest first */
   --wx-bg: var(--wx-ink-950);

@@ -3,40 +3,43 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>wax-player: volume lab</title>
+  <title>wax-design: volume swipe</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="/static/wax-design/tokens.css">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="../wax-design/tokens.css">
+  <link rel="stylesheet" href="../wax-design/themes/blue-glow.css">
+  <script src="../wax-design/theme.js"></script>
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="lab.css">
   <style>
     /* a test bench for the volume swipe (player.js attachTouchVolume): the real code, a pretend device */
-    body { background: #131313; color: #e5e2e1; font-family: Manrope, system-ui, sans-serif; margin: 0; padding: 24px; }
+    body { background: rgb(var(--wx-bg)); color: rgb(var(--wx-on-surface)); font-family: var(--wx-font-body); margin: 0; padding: 24px; }
     /* the app's buttons come plain from Tailwind's base styles (not loaded here): the same reset */
     button { background: transparent; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; cursor: pointer; }
-    h1 { font-family: "Noto Serif", Georgia, serif; font-size: 1.6rem; margin: 0 0 4px; }
-    .lab-note { color: #9a8f83; font-size: 0.85rem; margin: 0 0 24px; max-width: 46rem; line-height: 1.5; }
-    .lab-card { background: #201f1f; border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; max-width: 46rem; }
-    .lab-card h2 { font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: #e1c198; margin: 0 0 14px; }
+    h1 { font-family: var(--wx-font-headline); font-size: 1.6rem; margin: 0 0 4px; }
+    .lab-note { color: rgb(var(--wx-outline)); font-size: 0.85rem; margin: 0 0 24px; max-width: 46rem; line-height: 1.5; }
+    .lab-card { background: rgb(var(--wx-surface)); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; max-width: 46rem; }
+    .lab-card h2 { font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(var(--wx-primary-dim)); margin: 0 0 14px; }
     .lab-level { font-size: 4rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
-    .lab-level small { font-size: 1rem; color: #9a8f83; font-weight: 600; }
+    .lab-level small { font-size: 1rem; color: rgb(var(--wx-outline)); font-weight: 600; }
     .lab-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: baseline; }
     .lab-stat { min-width: 8rem; }
     .lab-stat b { display: block; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
-    .lab-stat span { font-size: 0.75rem; color: #9a8f83; }
-    .lab-log { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #d1c4b8; max-height: 12rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
-    .lab-log li { padding: 2px 0; border-bottom: 1px solid rgba(78, 69, 60, 0.3); }
+    .lab-stat span { font-size: 0.75rem; color: rgb(var(--wx-outline)); }
+    .lab-log { font-family: ui-monospace, monospace; font-size: 0.8rem; color: rgb(var(--wx-on-surface-v)); max-height: 12rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+    .lab-log li { padding: 2px 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3); }
     .lab-tune { display: grid; grid-template-columns: 9rem 1fr 3.5rem; gap: 8px 12px; align-items: center; font-size: 0.85rem; }
     .lab-tune input { width: 100%; }
-    .lab-held { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: #2a2a2a; color: #9a8f83; }
-    .lab-held.on { background: #fddcb1; color: #402d0f; }
+    .lab-held { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-outline)); }
+    .lab-held.on { background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
     #np-volume-wrap { display: flex; align-items: center; gap: 8px; width: 16rem; }
     .lab-npf { container: npactions / inline-size; width: 100%; max-width: 30rem; }
     .lab-npf .npf-volume { display: flex; }
     #volume-osd { display: none !important; }
-    button.lab-btn { background: #2a2a2a; color: #e5e2e1; border: 1px solid #4e453c; border-radius: 999px; padding: 6px 14px; font-weight: 600; }
+    button.lab-btn { background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface)); border: 1px solid rgb(var(--wx-outline-v)); border-radius: 999px; padding: 6px 14px; font-weight: 600; }
   </style>
 </head>
 <body>
-  <h1><a href="./" style="color:#9a8f83;text-decoration:none">Lab</a> / Volume</h1>
+  <h1>Volume swipe</h1>
   <p class="lab-note">Try the volume swipe here with a finger (an iPad, a phone): right or up is louder, left or down quieter, slow
     for fine steps, fast to go further; a tap on the slider sets the volume there. The code is the app's own (player.js), but
     <b>nothing is sent to a device</b>: the commands it would send are listed below. The tuning values change it live;
@@ -88,10 +91,11 @@
   <div id="toast-container"></div>
   <div id="volume-osd"><i></i><span id="volume-osd-value"></span><div><div id="volume-osd-fill"></div></div><span id="volume-osd-limit"></span></div>
 
-  <script src="/static/js/helpers.js"></script>
-  <script src="/static/js/toasts.js"></script>
-  <script src="/static/js/api.js"></script>
-  <script src="/static/js/player.js"></script>
+  <script src="../js/helpers.js"></script>
+  <script src="../js/toasts.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/player.js"></script>
+  <script src="lab.js"></script>
   <script>
     // a pretend device: no request ever leaves this page
     playerState = { can_volume: true, max_volume: 50, volume: 25, renderer: { udn: 'lab', name: 'Lab' }, connected: true };

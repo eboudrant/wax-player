@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#131313">
+  <!-- wax-design, as the app loads it (relative paths: the lab also runs on GitHub Pages, under the demo) -->
+  <link rel="stylesheet" href="../wax-design/tokens.css">
+  <link rel="stylesheet" href="../wax-design/themes/blue-glow.css">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script src="../wax-design/tailwind-preset.js"></script>
+  <script src="../wax-design/theme.js"></script>
+  <script>tailwind.config = { darkMode: 'class', presets: [window.waxTailwindPreset] };</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="lab.css">
+  <title>wax-design: tokens</title>
+</head>
+<body class="bg-bg text-on-surface font-body">
+<main class="lab-main">
+  <h1>Tokens</h1>
+  <p class="lab-lead">Everything here is read from the stylesheets as they are: a new token, or a new theme, shows up without touching this page.</p>
+
+  <h2>Roles</h2>
+  <p class="lab-note">What components use. A theme sets these (<code>wax-design/themes/</code>); in CSS <code>rgb(var(--wx-primary))</code>, in Tailwind <code>text-primary</code>.</p>
+  <div class="lab-card" style="overflow-x:auto"><table class="lab-table" id="roles"></table></div>
+
+  <h2>Contrast</h2>
+  <p class="lab-note">Text on its usual background, per theme (WCAG ratio: 4.5 for body text, 3 for large text and icons).</p>
+  <div class="lab-card" style="overflow-x:auto"><table class="lab-table" id="contrast"></table></div>
+
+  <h2>Palette</h2>
+  <p class="lab-note">The raw colours of <code>tokens.css</code>. Never used by a component directly: a role or a component token points at them.</p>
+  <div class="lab-swatches" id="palette"></div>
+
+  <h2>Type</h2>
+  <div class="lab-card" id="type"></div>
+
+  <h2>Radii</h2>
+  <p class="lab-note">Tailwind's <code>rounded-*</code> read these too: a theme can make the whole app sharper or softer.</p>
+  <div class="lab-stage" id="radii" style="border-radius: var(--wx-radius-xl)"></div>
+
+  <h2>Elevation</h2>
+  <div class="lab-stage" id="elevation" style="border-radius: var(--wx-radius-xl); padding: 40px 24px"></div>
+</main>
+<script src="lab.js"></script>
+<script>
+  const ROLES = [
+    ['Surfaces', ['bg', 'surface-low', 'surface', 'surface-high', 'surface-top', 'scrim']],
+    ['Content', ['on-surface', 'on-surface-v', 'outline', 'outline-v', 'on-scrim']],
+    ['Brand', ['primary', 'primary-dim', 'primary-ctr', 'on-primary']],
+    ['Status', ['danger', 'danger-soft', 'danger-strong', 'on-danger', 'success', 'warning']],
+  ];
+  const PAIRS = [['on-surface', 'bg'], ['on-surface-v', 'surface'], ['outline', 'bg'], ['primary', 'bg'], ['on-primary', 'primary'], ['danger', 'surface']];
+  const hex = ch => '#' + ch.trim().split(/\s+/).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+  const lum = ch => {
+    const [r, g, b] = ch.trim().split(/\s+/).map(n => { const c = Number(n) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+
+  // a hidden probe per theme: the roles as that theme computes them
+  const probes = Object.fromEntries(WaxDesign.themes.map(t => {
+    const el = document.createElement('div');
+    el.dataset.theme = t.id;
+    el.hidden = true;
+    document.body.append(el);
+    return [t.id, el];
+  }));
+  const value = (theme, name) => WaxDesign.token(probes[theme], name);
+
+  function render() {
+    const themes = WaxDesign.themes;
+    document.getElementById('roles').innerHTML = '<tr><th>Role</th>' + themes.map(t => `<th>${t.name}</th>`).join('') + '</tr>' +
+      ROLES.map(([group, names]) => `<tr><td colspan="${themes.length + 1}"><h3 style="margin:8px 0 0">${group}</h3></td></tr>` +
+        names.map(n => `<tr><td class="mono">--wx-${n}</td>` + themes.map(t => {
+          const v = value(t.id, n);
+          return `<td><span class="lab-chip"><i style="background: rgb(${v})"></i><span class="mono">${hex(v)}</span></span></td>`;
+        }).join('') + '</tr>').join('')).join('');
+
+    document.getElementById('contrast').innerHTML = '<tr><th>Text on</th>' + themes.map(t => `<th>${t.name}</th>`).join('') + '</tr>' +
+      PAIRS.map(([fg, bg]) => `<tr><td class="mono">${fg} on ${bg}</td>` + themes.map(t => {
+        const r = ratio(value(t.id, fg), value(t.id, bg));
+        const cls = r >= 4.5 ? 'lab-ok' : r >= 3 ? 'lab-low' : 'lab-bad';
+        return `<td><span class="lab-chip"><i style="background: rgb(${value(t.id, bg)}); color: rgb(${value(t.id, fg)}); display:inline-flex; align-items:center; justify-content:center; width:36px; font-weight:700; font-size:12px">Aa</i><span class="${cls}">${r.toFixed(1)}</span></span></td>`;
+      }).join('') + '</tr>').join('');
+  }
+
+  // the palette, as declared in tokens.css
+  function palette() {
+    const out = [];
+    for (const sheet of document.styleSheets) {
+      if (!sheet.href || !sheet.href.endsWith('/wax-design/tokens.css')) continue;
+      for (const rule of sheet.cssRules) {
+        if (rule.selectorText !== ':root') continue;
+        for (const prop of rule.style) {
+          const v = rule.style.getPropertyValue(prop).trim();
+          if (prop.startsWith('--wx-') && /^\d+ \d+ \d+$/.test(v)) out.push([prop, v]);
+        }
+      }
+    }
+    document.getElementById('palette').innerHTML = out.map(([p, v]) =>
+      `<div class="lab-swatch"><i style="background: rgb(${v})"></i><div><b>${p}</b><span>${hex(v)}</span></div></div>`).join('');
+  }
+
+  function scale() {
+    document.getElementById('type').innerHTML = [
+      ['--wx-font-headline', 'font-headline font-bold text-3xl', 'Paper Lanterns'],
+      ['--wx-font-headline italic', 'font-headline italic text-xl text-on-surface-v', 'The Quiet Harbour'],
+      ['--wx-font-body', 'font-body text-base text-on-surface-v', 'Every listen is kept for the History tab and the statistics.'],
+      ['--wx-font-label', 'font-label text-xs font-bold uppercase tracking-widest text-primary-dim', 'FLAC 24/96 · 9 tracks'],
+      ['--wx-font-body, small', 'font-body text-[11px] text-outline', '2019 · Ambient · levelled \u22123.5 dB'],
+    ].map(([t, cls, text]) => `<div style="display:flex; gap:20px; align-items:baseline; padding:10px 0; border-bottom:1px solid rgb(var(--wx-outline-v) / 0.2)">
+      <code style="width:12rem; flex-shrink:0; font-size:11px; color: rgb(var(--wx-outline))">${t}</code><span class="${cls}">${text}</span></div>`).join('');
+    document.getElementById('radii').innerHTML = ['sm', '', 'md', 'lg', 'panel', 'xl', '2xl', '3xl', 'full'].map(r => {
+      const name = r ? `--wx-radius-${r}` : '--wx-radius';
+      return `<div class="lab-state"><div style="width:72px; height:72px; background: rgb(var(--wx-surface-high)); border: 1px solid rgb(var(--wx-outline-v)); border-radius: var(${name})"></div>
+        <small>${r || 'default'} · ${WaxDesign.token(null, name.slice(5))}</small></div>`;
+    }).join('');
+    document.getElementById('elevation').innerHTML = [1, 2, 3, 4, 5].map(n => `<div class="lab-state">
+      <div style="width:120px; height:80px; background: rgb(var(--wx-surface)); border-radius: var(--wx-radius-panel); box-shadow: var(--wx-elevation-${n})"></div>
+      <small>--wx-elevation-${n}</small></div>`).join('');
+  }
+
+  render(); palette(); scale();
+  document.addEventListener('wx-themechange', () => { render(); scale(); });
+</script>
+</body>
+</html>
