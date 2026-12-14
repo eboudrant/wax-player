@@ -25,6 +25,14 @@
   --wx-red-400: 248 113 113;    /* #f87171 */
   --wx-green-400: 74 222 128;   /* #4ade80 */
   --wx-amber-500: 245 158 11;   /* #f59e0b */
+  --wx-ink-990: 10 10 10;       /* #0a0a0a */
+  --wx-ink-980: 14 14 14;       /* #0e0e0e */
+  --wx-sand-50: 255 241 220;    /* #fff1dc */
+  --wx-red-200: 254 202 202;    /* #fecaca */
+  --wx-red-700: 185 28 28;      /* #b91c1c */
+  --wx-orange-600: 210 142 5;   /* #d28e05 */
+  --wx-blue-500: 51 140 237;    /* #338ced */
+  --wx-pink-500: 226 77 139;    /* #e24d8b */
   --wx-black: 0 0 0;
   --wx-white: 255 255 255;
 
@@ -37,6 +45,7 @@
   --wx-surface-high: var(--wx-ink-800);
   --wx-surface-top: var(--wx-ink-700);
   --wx-scrim: var(--wx-black);           /* modal backdrops, cover overlays, shadows */
+  --wx-on-scrim: var(--wx-white);        /* text and icons over a cover or a scrim */
   /* content */
   --wx-on-surface: var(--wx-ink-100);    /* text */
   --wx-on-surface-v: var(--wx-taupe-200); /* secondary text */
@@ -49,6 +58,9 @@
   --wx-on-primary: var(--wx-brown-900);  /* text and icons on primary */
   /* status */
   --wx-danger: var(--wx-red-400);
+  --wx-danger-soft: var(--wx-red-200);   /* a danger text on hover */
+  --wx-danger-strong: var(--wx-red-700); /* a solid danger button */
+  --wx-on-danger: var(--wx-white);
   --wx-success: var(--wx-green-400);
   --wx-warning: var(--wx-amber-500);
 
