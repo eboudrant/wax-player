@@ -222,7 +222,7 @@ function _groupCardHtml(g, icon, onclick, round = false) {
     <button class="browse-card group${round ? ' browse-card-round' : ''}" onclick="${onclick}">
       ${_mosaicHtml(g.albums, icon)}
       <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">${esc(g.name)}</h3>
-      <p class="font-label text-[10px] text-outline uppercase tracking-widest mt-1">${g.albums.length} album${g.albums.length === 1 ? '' : 's'}</p>
+      <p class="font-label text-3xs text-outline uppercase tracking-widest mt-1">${g.albums.length} album${g.albums.length === 1 ? '' : 's'}</p>
     </button>`;
 }
 
@@ -230,7 +230,7 @@ const _CARD_GRID = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fi
 const _ARTIST_GRID = 'grid grid-cols-3 md:grid-cols-4 lg:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-8';  // many more artists than genres
 
 function _browseHeaderHtml(crumbs, title, count) {
-  const path = crumbs.map(([label, hash]) => `<a class="album-back" href="${esc(hash)}">${esc(label)}</a>`).join('<i class="bi bi-chevron-right text-[10px] text-outline-v"></i>');
+  const path = crumbs.map(([label, hash]) => `<a class="album-back" href="${esc(hash)}">${esc(label)}</a>`).join('<i class="bi bi-chevron-right text-3xs text-outline-v"></i>');
   return `
     <div class="mb-8">
       <div class="flex flex-wrap items-center gap-2 mb-2">${path}</div>
@@ -394,7 +394,7 @@ function _tlRowHtml(t, i) {
       <span class="tl-md text-xs text-outline tabular-nums">${t.year || ''}</span>
       <span class="tl-xl text-xs text-outline tabular-nums truncate">${_shortDate(date)}</span>
       <span class="tl-xl text-xs text-outline tabular-nums text-right">${t.plays || ''}</span>
-      <span class="tl-xl text-[11px] font-label text-outline uppercase tracking-wider truncate">${esc(_quality(t))}</span>
+      <span class="tl-xl text-2xs font-label text-outline uppercase tracking-wider truncate">${esc(_quality(t))}</span>
       <span class="flex items-center justify-end gap-1">
         <span class="track-actions" onclick="event.stopPropagation()">
           ${heartButton('track', t.id, !!t.liked)}

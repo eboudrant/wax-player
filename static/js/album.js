@@ -29,7 +29,7 @@ function _tracklistHtml(album) {
     if (multiDisc && t.disc_no !== lastDisc) {
       lastDisc = t.disc_no;
       const own = _discTitle(t.disc_title, album.title);  // a box set: each disc keeps its own title
-      header = `<div class="pt-4 pb-1 font-label text-[10px] uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}${own ? ` <span class="text-on-surface-v normal-case tracking-normal text-xs font-body ml-1">${esc(own)}</span>` : ''}</div>`;
+      header = `<div class="pt-4 pb-1 font-label text-3xs uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}${own ? ` <span class="text-on-surface-v normal-case tracking-normal text-xs font-body ml-1">${esc(own)}</span>` : ''}</div>`;
     }
     return `${header}
       <div class="track-row track-playable" data-track-id="${t.id}" onclick="playAlbum(${album.id}, ${i})" title="Play from here">
@@ -80,7 +80,7 @@ function _renderAlbumBody(album) {
       <div class="w-full max-w-sm @2xl:max-w-none mx-auto">${coverHtml}</div>
       <div class="min-w-0 space-y-5">
         <div>
-          <p class="font-label text-[11px] uppercase tracking-[0.15em] font-bold text-primary mb-2">${discs > 1 ? `Album · ${discs} discs` : 'Album'}</p>
+          <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">${discs > 1 ? `Album · ${discs} discs` : 'Album'}</p>
           <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words">${esc(album.title)}</h3>
           <a href="${esc(artistHash(album.artist))}" class="block font-headline italic text-xl text-on-surface-v hover:text-primary transition-colors mt-2 truncate"
             title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
@@ -162,7 +162,7 @@ function _albumInfoHtml(album) {
       ${info.lead ? `<div class="about-text">${_paragraphs(info.lead)}</div>` : ''}
       ${sections}
       ${links ? `<div class="flex flex-wrap gap-2 pt-1">${links}</div>` : ''}
-      <p class="text-[11px] text-outline-v">${source}</p>
+      <p class="text-2xs text-outline-v">${source}</p>
     </section>`;
 }
 
@@ -231,7 +231,7 @@ async function loadDrawerAlbum(force = false) {
       <div class="min-w-0 flex-1">
         <h4 class="font-headline font-bold text-xl text-on-surface leading-tight line-clamp-2">${esc(album.title)}</h4>
         <p class="font-headline italic text-on-surface-v truncate">${esc(album.artist)}</p>
-        <button class="mt-1 font-label text-[11px] uppercase tracking-[0.12em] font-bold text-primary-dim hover:text-primary" onclick="showAlbum(${album.id})">
+        <button class="mt-1 font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim hover:text-primary" onclick="showAlbum(${album.id})">
           Album page <i class="bi bi-arrow-right"></i></button>
       </div>
       ${heartButton('album', album.id, album.liked, 'text-xl')}
