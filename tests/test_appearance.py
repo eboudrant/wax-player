@@ -48,11 +48,15 @@ class ThemeFilesTest(unittest.TestCase):
     def test_the_lists_agree(self):
         files = appearance.themes()
         self.assertIn("blue-glow", files)
+        self.assertIn("ember", files)
         listed = re.findall(r"\{ id: '([\w-]+)', name: '[^']+' \}", (STATIC / "wax-design" / "theme.js").read_text())
         self.assertEqual(sorted(listed), sorted(files))
         html = (STATIC / "index.html").read_text()
         for name in files[1:]:
             self.assertIn(f'href="/static/wax-design/themes/{name}.css"', html)
+        for page in sorted((STATIC / "lab").glob("*.html")):  # the showcase shows every theme
+            for name in files[1:]:
+                self.assertIn(f'href="../wax-design/themes/{name}.css"', page.read_text(), page.name)
 
     def test_a_theme_sets_roles_only_under_its_name(self):
         roles = set(re.findall(r"(--wx-[\w-]+):\s*var\(--wx-[\w-]+\)", (STATIC / "wax-design" / "tokens.css").read_text()))

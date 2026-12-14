@@ -1162,7 +1162,7 @@ test.describe('Pages', () => {
     await mockApi(page);
     await page.goto('/#settings');
     await expect(page.locator('#theme-select')).toHaveValue('warm');
-    await expect(page.locator('#theme-select option')).toHaveText(['Warm', 'Blue glow']);
+    await expect(page.locator('#theme-select option')).toHaveText(['Warm', 'Blue glow', 'Ember']);
     const power = page.locator('#settings-devices label', { hasText: 'Rated power' }).first();
     await expect(power).toBeHidden();  // for the blue meters only
     const saved = page.waitForRequest(r => r.url().endsWith('/api/settings/theme'));
@@ -1186,6 +1186,23 @@ test.describe('Pages', () => {
     await expect(page.locator('#theme-select')).toHaveValue('blue-glow');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('blue-glow-settings.png');
+  });
+
+  test('Ember: the whole app in a tube amp\'s glow, the warm meters', async ({ page }) => {
+    await openLibrary(page, { status: { theme: 'ember' } });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'ember');
+    await expect(page).toHaveScreenshot('ember-library.png');
+    await page.goto('/#album/1');
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('ember-album.png');
+    await page.goto('/#now');
+    await expect(page.locator('#np-full')).toBeVisible();
+    await expect(page.locator('#np-full')).toHaveClass(/face-warm/);
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());  // opened by its address: no keyboard focus ring in the picture
+    await expect(page).toHaveScreenshot('ember-now-playing.png', { maxDiffPixels: 12000 });  // the needles move with the music
   });
 
   test('settings: how often new music is looked for, and what is arriving', async ({ page }) => {
@@ -1357,7 +1374,7 @@ test.describe('Pages', () => {
 test.describe('Design system showcase (static/lab/)', () => {
   test('themes side by side, each panel in its own theme', async ({ page }) => {
     await page.goto('/static/lab/themes.html');
-    await expect(page.locator('.lab-theme')).toHaveCount(2);
+    await expect(page.locator('.lab-theme')).toHaveCount(3);
     await expect(page.locator('.lab-theme[data-theme="blue-glow"] [data-face]')).toHaveText('blue');
     await expect(page.locator('#lab-version')).toHaveText(/^v\d/);
     await page.waitForLoadState('networkidle');

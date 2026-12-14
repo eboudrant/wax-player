@@ -902,7 +902,7 @@
         return ok({ scan: scanState() });
       }
       if (path === '/api/settings/theme') {
-        if (!['warm', 'blue-glow'].includes(body.theme)) return err(400, 'theme must be one of warm, blue-glow');
+        if (!['warm', 'blue-glow', 'ember'].includes(body.theme)) return err(400, 'theme must be one of warm, blue-glow, ember');
         s.theme = body.theme;
         changed();
         return ok({ theme: s.theme });
