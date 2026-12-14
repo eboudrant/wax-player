@@ -106,6 +106,28 @@ const NowPlaying = (() => {
 
   const THEMES = ['warm', 'blue'];
 
+  // wax-design: meter face materials: begin. The colours of the two faces, as drawn objects (a backlit card, blue glass):
+  // they belong to the drawings, not to a theme; the warm face's card, band and letter take the theme's roles (_faceRoles).
+  const FACES = {
+    warm: {
+      glow: ['253 226 184', '225 193 152', '150 118 82'],  // the backlight, centre to edge
+      ink: '43 33 24', red: '176 42 30', lampOn: '240 70 50', lampOff: '90 40 32', lampHalo: '255 80 50', needle: '31 23 18',
+    },
+    blue: {
+      glass: '3 4 5', window: '1 3 12', glow: ['66 104 255', '52 84 238', '34 56 196'], ink: '6 10 48', shadow: '0 4 30',
+      needle: '3 4 10', engraving: '196 210 232', gloss: '255 255 255', shade: '0 0 0',
+    },
+  };
+  // wax-design: meter face materials: end
+
+  // the theme's colours on the warm face, read from the tokens when the screen shows its theme (_showTheme)
+  let _faceRoles = null;
+  function _readFaceRoles() {
+    const t = name => WaxDesign.token($('npf-meters'), name);
+    _faceRoles = { card: t('surface-low'), band: t('surface'), line: t('outline-v'), letter: t('primary-dim'), font: t('font-body') };
+    return _faceRoles;
+  }
+
   function _theme() {
     const reported = playerState?.meters?.theme;
     return THEMES.includes(reported) ? reported : 'warm';
@@ -125,12 +147,14 @@ const NowPlaying = (() => {
     ctx.roundRect(0, 0, w, h, r);
     ctx.clip();
     // the face, lit from behind: warm when playing, nearly dark when not
+    const F = FACES.warm;
+    const roles = _faceRoles || _readFaceRoles();
     const lit = 0.18 + 0.82 * light;
     const g = ctx.createRadialGradient(w / 2, h * 0.75, h * 0.1, w / 2, h * 0.6, w * 0.75);
-    g.addColorStop(0, `rgba(253, 226, 184, ${lit})`);
-    g.addColorStop(0.6, `rgba(225, 193, 152, ${lit * 0.92})`);
-    g.addColorStop(1, `rgba(150, 118, 82, ${lit * 0.85})`);
-    ctx.fillStyle = '#1c1b1b';
+    g.addColorStop(0, WaxDesign.color(F.glow[0], lit));
+    g.addColorStop(0.6, WaxDesign.color(F.glow[1], lit * 0.92));
+    g.addColorStop(1, WaxDesign.color(F.glow[2], lit * 0.85));
+    ctx.fillStyle = WaxDesign.color(roles.card);
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
@@ -140,8 +164,8 @@ const NowPlaying = (() => {
     const R = Math.min(h * 0.9, w * 0.62);
     const ang = t => ((-SWING_DEG + 2 * SWING_DEG * t) * Math.PI) / 180;
     const at = (t, rad) => [px + Math.sin(ang(t)) * rad, py - Math.cos(ang(t)) * rad];
-    const ink = `rgba(43, 33, 24, ${0.35 + 0.6 * lit})`;
-    const red = `rgba(176, 42, 30, ${0.35 + 0.6 * lit})`;
+    const ink = WaxDesign.color(F.ink, 0.35 + 0.6 * lit);
+    const red = WaxDesign.color(F.red, 0.35 + 0.6 * lit);
 
     // scale: the arc, red from 0 VU up
     const arc = (from, to, rad, color, width) => {
@@ -156,7 +180,7 @@ const NowPlaying = (() => {
     arc(t0, _travel(3), R * 0.78, red, Math.max(3, h * 0.035));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `600 ${Math.max(9, h * 0.085)}px Manrope, system-ui, sans-serif`;
+    ctx.font = `600 ${Math.max(9, h * 0.085)}px ${roles.font}`;
     for (const [vu, label] of MARKS) {
       const t = _travel(vu);
       const [x1, y1] = at(t, R * 0.78);
@@ -173,11 +197,11 @@ const NowPlaying = (() => {
         ctx.fillText(label, lx, ly);
       }
     }
-    ctx.font = `600 ${Math.max(8, h * 0.07)}px Manrope, system-ui, sans-serif`;  // the unit, small
+    ctx.font = `600 ${Math.max(8, h * 0.07)}px ${roles.font}`;  // the unit, small
     ctx.fillStyle = ink;
     ctx.fillText('dB', px, h * 0.62);
     if (range) {  // the range switch: what to take off the reading
-      ctx.font = `600 ${Math.max(7, h * 0.055)}px Manrope, system-ui, sans-serif`;
+      ctx.font = `600 ${Math.max(7, h * 0.055)}px ${roles.font}`;
       ctx.fillText(`range \u2212${range}`, px, h * 0.71);
     }
     c.dataset.range = String(range);  // the screenshot tests read it
@@ -189,15 +213,15 @@ const NowPlaying = (() => {
     const lr = Math.max(4, h * 0.035);
     ctx.beginPath();
     ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-    ctx.fillStyle = n.lamp > 0.02 ? `rgba(240, 70, 50, ${0.35 + 0.65 * n.lamp})` : `rgba(90, 40, 32, ${0.25 + 0.4 * lit})`;
-    if (n.lamp > 0.02) { ctx.shadowColor = 'rgba(255, 80, 50, 0.9)'; ctx.shadowBlur = lr * 3 * n.lamp; }
+    ctx.fillStyle = n.lamp > 0.02 ? WaxDesign.color(F.lampOn, 0.35 + 0.65 * n.lamp) : WaxDesign.color(F.lampOff, 0.25 + 0.4 * lit);
+    if (n.lamp > 0.02) { ctx.shadowColor = WaxDesign.color(F.lampHalo, 0.9); ctx.shadowBlur = lr * 3 * n.lamp; }
     ctx.fill();
     ctx.shadowBlur = 0;
 
     // the needle
     const [nx, ny] = at(Math.max(-0.02, n.x), R * 0.93);
     ctx.beginPath();
-    ctx.strokeStyle = '#1f1712';
+    ctx.strokeStyle = WaxDesign.color(F.needle);
     ctx.lineWidth = Math.max(1.2, h * 0.012);
     ctx.lineCap = 'round';
     ctx.moveTo(px, py);
@@ -206,12 +230,12 @@ const NowPlaying = (() => {
 
     // the bottom band hides the pivot; the channel on it
     const band = h * 0.8;
-    ctx.fillStyle = '#201f1f';
+    ctx.fillStyle = WaxDesign.color(roles.band);
     ctx.fillRect(0, band, w, h - band);
-    ctx.fillStyle = 'rgba(78, 69, 60, 0.8)';
+    ctx.fillStyle = WaxDesign.color(roles.line, 0.8);
     ctx.fillRect(0, band, w, 1);
-    ctx.font = `700 ${Math.max(9, h * 0.075)}px Manrope, system-ui, sans-serif`;
-    ctx.fillStyle = '#e1c198';
+    ctx.font = `700 ${Math.max(9, h * 0.075)}px ${roles.font}`;
+    ctx.fillStyle = WaxDesign.color(roles.letter);
     ctx.textAlign = 'left';
     ctx.fillText(ch ? 'R' : 'L', Math.max(10, h * 0.07), band + (h - band) / 2);
     ctx.restore();
@@ -223,6 +247,7 @@ const NowPlaying = (() => {
     for (const t of THEMES) meters.classList.toggle(`theme-${t}`, t === theme);
     for (const t of THEMES) $('np-full').classList.toggle(`look-${t}`, t === theme);  // the whole screen follows the look
     for (const t of THEMES) document.body.classList.toggle(`np-look-${t}`, t === theme);  // and what opens over it (drawer, volume)
+    _readFaceRoles();  // the warm face's card, band and letter, in the theme's colours
     if (typeof Waveform !== 'undefined') Waveform.draw();  // the waveform takes the look's colours
   }
 
@@ -238,8 +263,9 @@ const NowPlaying = (() => {
 
   function _drawBlue(c, ch, ctx, w, h) {
     const n = needles[ch];
+    const F = FACES.blue;
     const lit = 0.12 + 0.88 * light;
-    ctx.fillStyle = '#030405';  // black glass, with the window cut in it
+    ctx.fillStyle = WaxDesign.color(F.glass);  // black glass, with the window cut in it
     ctx.fillRect(0, 0, w, h);
     const m = Math.max(4, h * 0.045);
     const wx = m, wy = m, ww = w - 2 * m, wh = h * 0.84 - m;
@@ -249,12 +275,12 @@ const NowPlaying = (() => {
     ctx.roundRect(wx, wy, ww, wh, wr);
     ctx.clip();
     // the face: an even electric blue, a little brighter in the middle, dark when the amp sleeps
-    ctx.fillStyle = '#01030c';
+    ctx.fillStyle = WaxDesign.color(F.window);
     ctx.fillRect(wx, wy, ww, wh);
     const g = ctx.createRadialGradient(w / 2, wy + wh * 0.55, wh * 0.1, w / 2, wy + wh * 0.55, ww * 0.62);
-    g.addColorStop(0, `rgba(66, 104, 255, ${lit})`);
-    g.addColorStop(0.7, `rgba(52, 84, 238, ${lit * 0.97})`);
-    g.addColorStop(1, `rgba(34, 56, 196, ${lit * 0.94})`);
+    g.addColorStop(0, WaxDesign.color(F.glow[0], lit));
+    g.addColorStop(0.7, WaxDesign.color(F.glow[1], lit * 0.97));
+    g.addColorStop(1, WaxDesign.color(F.glow[2], lit * 0.94));
     ctx.fillStyle = g;
     ctx.fillRect(wx, wy, ww, wh);
 
@@ -266,7 +292,7 @@ const NowPlaying = (() => {
     const ay = wy + wh * 0.5 + Ra * Math.cos((SWING * Math.PI) / 180) - wh * 0.02;  // the band's ends sit at mid height
     const angA = t => ((-SWING + 2 * SWING * t) * Math.PI) / 180;
     const onArc = (t, r) => [ax + Math.sin(angA(t)) * r, ay - Math.cos(angA(t)) * r];
-    const ink = `rgba(6, 10, 48, ${0.5 + 0.48 * lit})`;
+    const ink = WaxDesign.color(F.ink, 0.5 + 0.48 * lit);
     const band = Math.max(3, h * 0.04);
     const gap = (Math.max(1.5, h * 0.012) / Ra);  // radians: the breaks in the band at each 10 dB
     ctx.strokeStyle = ink;
@@ -337,7 +363,7 @@ const NowPlaying = (() => {
     ctx.save();
     ctx.translate(h * 0.01, h * 0.014);
     ctx.beginPath();
-    ctx.strokeStyle = `rgba(0, 4, 30, ${0.25 * lit})`;
+    ctx.strokeStyle = WaxDesign.color(F.shadow, 0.25 * lit);
     ctx.lineWidth = Math.max(1.5, h * 0.012);
     ctx.filter = `blur(${Math.max(1, h * 0.007)}px)`;
     ctx.moveTo(px, py);
@@ -345,7 +371,7 @@ const NowPlaying = (() => {
     ctx.stroke();
     ctx.restore();
     ctx.beginPath();
-    ctx.strokeStyle = '#03040a';
+    ctx.strokeStyle = WaxDesign.color(F.needle);
     ctx.lineWidth = Math.max(1, h * 0.0085);
     ctx.moveTo(px, py);
     ctx.lineTo(nx, ny);
@@ -353,15 +379,15 @@ const NowPlaying = (() => {
 
     // the window's edge, shaded: the face sits behind the glass
     const edge = ctx.createLinearGradient(0, wy, 0, wy + wh);
-    edge.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
-    edge.addColorStop(0.1, 'rgba(0, 0, 0, 0)');
-    edge.addColorStop(0.88, 'rgba(0, 0, 0, 0)');
-    edge.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
+    edge.addColorStop(0, WaxDesign.color(F.shade, 0.45));
+    edge.addColorStop(0.1, WaxDesign.color(F.shade, 0));
+    edge.addColorStop(0.88, WaxDesign.color(F.shade, 0));
+    edge.addColorStop(1, WaxDesign.color(F.shade, 0.4));
     ctx.fillStyle = edge;
     ctx.fillRect(wx, wy, ww, wh);
     ctx.restore();
     ctx.lineWidth = Math.max(1, h * 0.008);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+    ctx.strokeStyle = WaxDesign.color(F.shade, 0.8);
     ctx.beginPath();
     ctx.roundRect(wx, wy, ww, wh, wr);
     ctx.stroke();
@@ -369,15 +395,15 @@ const NowPlaying = (() => {
     // the channel, engraved in the glass under the window
     ctx.font = font(h * 0.05);
     ctx.letterSpacing = `${Math.max(1, h * 0.012)}px`;
-    ctx.fillStyle = 'rgba(196, 210, 232, 0.5)';
+    ctx.fillStyle = WaxDesign.color(F.engraving, 0.5);
     ctx.fillText(ch ? 'RIGHT' : 'LEFT', w / 2, h * 0.92);
     ctx.letterSpacing = '0px';
 
     // the glass: a soft reflection across the top
     const gloss = ctx.createLinearGradient(0, 0, w * 0.35, h * 0.9);
-    gloss.addColorStop(0, 'rgba(255, 255, 255, 0.09)');
-    gloss.addColorStop(0.45, 'rgba(255, 255, 255, 0.02)');
-    gloss.addColorStop(0.46, 'rgba(255, 255, 255, 0)');
+    gloss.addColorStop(0, WaxDesign.color(F.gloss, 0.09));
+    gloss.addColorStop(0.45, WaxDesign.color(F.gloss, 0.02));
+    gloss.addColorStop(0.46, WaxDesign.color(F.gloss, 0));
     ctx.fillStyle = gloss;
     ctx.fillRect(0, 0, w, h);
   }
