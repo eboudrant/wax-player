@@ -85,6 +85,24 @@
   --wx-success: var(--wx-green-400);
   --wx-warning: var(--wx-amber-500);
 
+  /* ── shape: radii (Tailwind's rounded-* read them too) ──── */
+  --wx-radius-sm: 2px;
+  --wx-radius: 4px;
+  --wx-radius-md: 6px;
+  --wx-radius-lg: 8px;     /* cards, rows, chips' boxes */
+  --wx-radius-panel: 10px; /* toasts, the Now Playing cover and meters */
+  --wx-radius-xl: 12px;    /* album covers */
+  --wx-radius-2xl: 16px;
+  --wx-radius-3xl: 24px;
+  --wx-radius-full: 9999px; /* pills, round buttons */
+
+  /* ── elevation: shadows, darkest on what floats highest ─── */
+  --wx-elevation-1: 0 2px 8px rgb(var(--wx-scrim) / 0.4);
+  --wx-elevation-2: 0 4px 12px rgb(var(--wx-scrim) / 0.4);
+  --wx-elevation-3: 0 4px 16px rgb(var(--wx-scrim) / 0.5);
+  --wx-elevation-4: 0 8px 32px rgb(var(--wx-scrim) / 0.5);
+  --wx-elevation-5: 0 25px 50px -12px rgb(var(--wx-scrim) / 0.6);
+
   /* ── type ───────────────────────────────────────────────── */
   --wx-font-headline: "Noto Serif", Georgia, serif;
   --wx-font-body: Manrope, system-ui, sans-serif;
