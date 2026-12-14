@@ -192,8 +192,8 @@ function albumCardHtml(a) {
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate">${esc(a.title)}</h3>
         <p class="font-body text-xs text-on-surface-v truncate">${esc(a.artist)}</p>
         <div class="flex items-center gap-2 mt-1 min-w-0">
-          ${a.year ? `<span class="font-label text-[10px] text-outline uppercase tracking-widest">${a.year}</span><span class="w-1 h-1 bg-outline-v rounded-full shrink-0"></span>` : ''}
-          <span class="font-label text-[10px] text-outline uppercase tracking-widest truncate">${esc(a.format)}</span>
+          ${a.year ? `<span class="font-label text-3xs text-outline uppercase tracking-widest">${a.year}</span><span class="w-1 h-1 bg-outline-v rounded-full shrink-0"></span>` : ''}
+          <span class="font-label text-3xs text-outline uppercase tracking-widest truncate">${esc(a.format)}</span>
         </div>
       </div>
     </div>`;
@@ -209,8 +209,8 @@ function wallCardHtml(a) {
         </div>
         <div class="wall-card-back">
           <p class="font-headline font-bold text-xs text-on-surface leading-tight text-center px-2 line-clamp-2">${esc(a.title)}</p>
-          <p class="font-body text-[10px] text-on-surface-v text-center px-2 truncate w-full mt-1">${esc(a.artist)}</p>
-          ${a.year ? `<span class="mt-2 text-[9px] font-label uppercase tracking-widest text-outline">${a.year}</span>` : ''}
+          <p class="font-body text-3xs text-on-surface-v text-center px-2 truncate w-full mt-1">${esc(a.artist)}</p>
+          ${a.year ? `<span class="mt-2 text-4xs font-label uppercase tracking-widest text-outline">${a.year}</span>` : ''}
         </div>
       </div>
     </div>`;

@@ -27,7 +27,7 @@ function _ago(ts) {
 function _statTile(value, label) {
   return `<div class="bg-surface-low rounded-lg p-4">
     <p class="font-headline font-bold text-3xl text-primary tabular-nums">${value}</p>
-    <p class="font-label text-[10px] uppercase tracking-widest text-outline mt-1">${label}</p>
+    <p class="font-label text-3xs uppercase tracking-widest text-outline mt-1">${label}</p>
   </div>`;
 }
 
@@ -172,7 +172,7 @@ async function renderLibraryStats() {
       ${section('Formats', s.formats.map(f => _barRow(f.label, f.tracks, s.formats[0].tracks,
         `${f.tracks.toLocaleString()} tracks · ${pct(f.tracks)} · ${fmtSize(f.size)}`)).join(''))}
       ${section('Audio quality', _bars(s.quality, q => `${q.count.toLocaleString()} · ${pct(q.count)}`),
-        s.resolutions.length ? `<p class="font-label text-[10px] uppercase tracking-widest text-outline mt-6 mb-1">Lossless resolutions</p>${_bars(s.resolutions)}` : '')}
+        s.resolutions.length ? `<p class="font-label text-3xs uppercase tracking-widest text-outline mt-6 mb-1">Lossless resolutions</p>${_bars(s.resolutions)}` : '')}
       ${section('Decades', _bars(s.decades, d => `${d.count} albums`))}
       ${section('Genres', s.genres.length ? _bars(s.genres, g => `${g.count} albums`) : '<p class="text-sm text-outline">No genre tags.</p>')}
       ${section('Most albums', _bars(s.artists, a => `${a.count} albums`))}
@@ -361,9 +361,9 @@ function _listeningDetailHtml(s) {
         <span><i class="oc-key oc-stopped"></i>Stopped ${_pct(o.stopped / closed)}</span>
       </div>` : ''}
       <div class="grid md:grid-cols-2 gap-x-12 gap-y-12 mt-10">
-        <div><h4 class="font-label text-[10px] uppercase tracking-widest text-outline mb-2">Most skipped</h4>
+        <div><h4 class="font-label text-3xs uppercase tracking-widest text-outline mb-2">Most skipped</h4>
           <div class="space-y-0.5">${skipped || '<p class="text-sm text-outline">No track skipped twice.</p>'}</div></div>
-        <div><h4 class="font-label text-[10px] uppercase tracking-widest text-outline mb-2">Played start to finish</h4>
+        <div><h4 class="font-label text-3xs uppercase tracking-widest text-outline mb-2">Played start to finish</h4>
           <div class="space-y-0.5">${full || '<p class="text-sm text-outline">No album played start to finish yet.</p>'}</div></div>
       </div>`)}`;
 }

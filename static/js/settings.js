@@ -332,7 +332,7 @@ function renderSyncProgress(s) {
   const covDetail = cov.running ? `${count(cov)} · ${cov.found || 0} found` : cov.total ? `${cov.found || 0} of ${cov.total} found`
     : (scan.running || info.running ? 'waiting' : 'nothing missing');
   box.innerHTML = `
-    <p class="font-label text-[11px] uppercase tracking-[0.12em] font-bold ${running ? 'text-primary' : 'text-green'}">
+    <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold ${running ? 'text-primary' : 'text-green'}">
       ${running ? 'Re-sync in progress' : 'Re-sync finished'}</p>
     ${_syncStep('Music files', scan.running ? scan : { done: 1 }, scanDetail)}
     ${_syncStep('Box sets and multi-CD releases (MusicBrainz)', boxes.running || boxes.total ? boxes : null, boxDetail)}

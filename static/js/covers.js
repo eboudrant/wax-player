@@ -39,7 +39,7 @@ function searchCovers() {
   const box = document.getElementById('cover-results');
   box.innerHTML = COVER_SOURCES.filter(s => !(q && s.id === 'files')).map(s => `
     <section>
-      <h4 class="font-label text-[11px] uppercase tracking-[0.12em] font-bold text-outline mb-2">${s.name}</h4>
+      <h4 class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline mb-2">${s.name}</h4>
       <div id="cover-src-${s.id}" class="cover-grid">
         <div class="col-span-full text-xs text-outline flex items-center gap-2 py-3">
           <span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…
@@ -71,7 +71,7 @@ function _renderCoverSource(source, list, error) {
       <button class="cover-choice ${current ? 'current' : ''}" onclick="chooseCover('${source}', ${i}, this)" title="Use this cover">
         <span class="cover-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.closest('.cover-choice').remove()"></span>
         <span class="block text-xs text-on-surface truncate mt-1">${esc(c.label || '')}</span>
-        <span class="block text-[10px] text-outline truncate">${esc(c.detail || '')}</span>
+        <span class="block text-3xs text-outline truncate">${esc(c.detail || '')}</span>
       </button>`;
   }).join('');
 }
