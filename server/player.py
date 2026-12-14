@@ -126,6 +126,7 @@ class Player:
         self.duration = 0.0
         self.volume: int | None = None
         self.error = ""
+        self._poll_error = ""  # the error the last failed poll set, cleared when the device answers again
         self.connected = False  # the last poll of the device answered
         self.standby = False  # the device says it is in standby (StreamMagic devices)
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
@@ -958,10 +959,14 @@ class Player:
         """One poll of the device; an unreachable device is "not connected" until it answers again."""
         try:
             self._poll()
-            self.connected = True
+            with self.lock:
+                self.connected = True
+                if self.error and self.error == self._poll_error:
+                    self.error = ""  # the device answers again: its "unreachable" is over (an action's own error stays)
+                self._poll_error = ""
         except UpnpError as e:
             with self.lock:
-                self.error = str(e)
+                self.error = self._poll_error = str(e)
                 self.connected = False
         except Exception as e:  # noqa: BLE001 - never let the poll thread die
             with self.lock:
