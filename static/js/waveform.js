@@ -12,16 +12,24 @@ const Waveform = (() => {
   let wave = null;      // { trackId, points }: one shape, drawn in every seek bar
   let loadingId = null;
 
-  // the colours of the played part, the hovered part ahead, the hovered part behind, the rest
-  const WARM = { played: '#fddcb1', playedAhead: '#c9a77d', hovered: 'rgba(253, 220, 177, 0.55)', rest: 'rgba(154, 143, 131, 0.55)' };
-  const BLUE = { played: '#9cc8ff', playedAhead: '#6f97cc', hovered: 'rgba(156, 200, 255, 0.55)', rest: 'rgba(111, 135, 169, 0.5)' };
-  const isBlue = () => document.getElementById('np-full')?.classList.contains('look-blue');
+  // the colours of the played part, the hovered part ahead, the hovered part behind, the rest: the canvas's own
+  // wax-design tokens (--wx-wave-*, styles.css), so each seek bar takes the colours of the theme it is in
+  function _colors(c) {
+    const s = getComputedStyle(c);
+    const v = name => s.getPropertyValue(`--wx-wave-${name}`).trim();
+    return {
+      played: WaxDesign.color(v('played')),
+      playedAhead: WaxDesign.color(v('ahead')),
+      hovered: WaxDesign.color(v('hover'), v('hover-alpha')),
+      rest: WaxDesign.color(v('rest'), v('rest-alpha')),
+    };
+  }
 
-  // the seek bars with a waveform: the player bar, and the Now Playing screen (in its look's colours)
+  // the seek bars with a waveform: the player bar, and the Now Playing screen
   // px: the played part's edge as last drawn, in device pixels (-1: nothing drawn)
   const TARGETS = {
-    bar: { seek: 'np-seek', canvas: 'np-wave', colors: () => WARM, pos: 0, dur: 0, hover: null, cache: null, px: -1 },
-    full: { seek: 'npf-seek', canvas: 'npf-wave', colors: () => (isBlue() ? BLUE : WARM), pos: 0, dur: 0, hover: null, cache: null, px: -1 },
+    bar: { seek: 'np-seek', canvas: 'np-wave', pos: 0, dur: 0, hover: null, cache: null, px: -1 },
+    full: { seek: 'npf-seek', canvas: 'npf-wave', pos: 0, dur: 0, hover: null, cache: null, px: -1 },
   };
   /** Where the played part ends on a canvas `w` CSS pixels wide, in device pixels. */
   const edgePx = (t, w) => (t.dur ? Math.round(Math.min(1, t.pos / t.dur) * w * (window.devicePixelRatio || 1)) : -1);
@@ -109,7 +117,7 @@ const Waveform = (() => {
     if (!t.cache || t.cache.wave !== wave || t.cache.n !== n) t.cache = { wave, n, bars: _bars(n) };  // redrawn every frame
     const bars = t.cache.bars;
     const base = Math.round(h * SPLIT);
-    const colors = t.colors();
+    const colors = _colors(c);
     const hover = t.hover;
     // the played part ends at the exact pixel, inside a bar if need be: the bars are drawn twice, the played colors
     // clipped to the left of that pixel

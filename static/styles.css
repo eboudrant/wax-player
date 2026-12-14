@@ -1,13 +1,20 @@
 /* wax-player: the app's component styles, on the wax-design tokens (static/wax-design/); first copied from More'Wax */
 
-/* component tokens of the app's own components (wax-design rule: a component reads roles or these, never a literal colour) */
-:root {
+/* component tokens of the app's own components (wax-design rule: a component reads roles or these, never a literal colour);
+   on [data-theme] too, so they follow the roles of the theme they are in */
+:root, [data-theme] {
   --wx-chart-finished: var(--wx-orange-600);  /* stats.js outcome bar */
   --wx-chart-skipped: var(--wx-blue-500);
   --wx-chart-stopped: var(--wx-pink-500);
   --wx-chart-hover: var(--wx-sand-50);        /* a timeline column under the pointer */
   --wx-scrim-deep: var(--wx-ink-990);         /* the remove-music dialog's backdrop */
   --wx-nav-shadow: var(--wx-ink-980);         /* the bottom nav's shadow, upwards */
+  --wx-wave-played: var(--wx-primary);        /* waveform.js: the played part */
+  --wx-wave-ahead: var(--wx-sand-500);        /* the played part past the pointer */
+  --wx-wave-hover: var(--wx-primary);         /* the part up to the pointer */
+  --wx-wave-hover-alpha: 0.55;
+  --wx-wave-rest: var(--wx-outline);          /* the rest */
+  --wx-wave-rest-alpha: 0.55;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -1072,6 +1079,7 @@ body.np-full-open #now-playing { visibility: hidden; }
   --npf-accent: #9cc8ff; --npf-accent-ink: #061634; --npf-text: #dce9ff; --npf-soft: #a9c3e8; --npf-dim: #6f87a9;
 }
 .np-full.look-blue { background: #050506; color: var(--npf-text); }
+.np-full.look-blue { --wx-wave-played: 156 200 255; --wx-wave-ahead: 111 151 204; --wx-wave-hover: 156 200 255; --wx-wave-rest: 111 135 169; --wx-wave-rest-alpha: 0.5; }
 .np-full.look-blue .npf-bg { opacity: 0.24; filter: blur(80px) saturate(1.35); }
 .np-full.look-blue .npf-bg::after { background: linear-gradient(180deg, rgba(5, 5, 6, 0.35), rgba(5, 5, 6, 0.94) 75%); }
 .np-full.look-blue.stage-meters .npf-stage { position: relative; }

@@ -15,10 +15,7 @@ HEX = re.compile(r"(?<![\w&-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4}
 RGB = re.compile(r"rgba?\(\s*\d")
 
 # not converted yet, each one removed by the PR that converts it
-PENDING_FILES = {
-    "js/nowplaying.js",  # the meter faces (canvas)
-    "js/waveform.js",  # the waveform (canvas)
-}
+PENDING_FILES = set()
 LEGACY_BEGIN, LEGACY_END = "legacy Blue glow: begin", "legacy Blue glow: end"
 
 
