@@ -108,7 +108,8 @@ Design system: wax-design, `static/wax-design/` (plan: `docs/design-system.md`):
 elevation, fonts as `--wx-` custom properties, colours as RGB channels), `tailwind-preset.js` (Tailwind's names read the
 tokens), `theme.js` (`WaxDesign`: themes, apply, tokens for canvas), `themes/<id>.css` (a theme sets roles only). One theme
 for the app (`server/appearance.py`, Settings > Appearance); the app's own per-theme touches and component tokens are at the
-top of `styles.css`. `tests/test_design_tokens.py` forbids raw colours in the app's CSS, HTML and JS: add a token instead.
+top of `styles.css`. Typography: fonts per theme (`--wx-font-*`, their web fonts `--wx-font-source`, asked for by `theme.js`), the
+type scale (`--wx-text-*`, Tailwind `text-*`) times `--wx-text-scale` (Settings > Appearance > Text size, per browser). `tests/test_design_tokens.py` forbids raw colours in the app's CSS, HTML and JS: add a token instead.
 Written to be shared with More'Wax later (it knows nothing about either app).
 Showcase (the component lab): `static/lab/` (served at /static/lab/, and on GitHub Pages at /design/): tokens, themes side by
 side, components, volume swipe; relative paths only, the app's own code on pretend data, nothing sent to a device; a new

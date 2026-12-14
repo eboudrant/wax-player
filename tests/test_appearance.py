@@ -64,7 +64,8 @@ class ThemeFilesTest(unittest.TestCase):
             text = f.read_text()
             self.assertIn(f'[data-theme="{f.stem}"]', text)
             set_here = set(re.findall(r"(--wx-[\w-]+)\s*:", text))
-            self.assertLessEqual(set_here, roles | {"--wx-color-scheme"}, f"{f.name}: a theme sets the roles of tokens.css")
+            fonts = set(re.findall(r"(--wx-font-[\w-]+)\s*:", (STATIC / "wax-design" / "tokens.css").read_text()))
+            self.assertLessEqual(set_here, roles | fonts | {"--wx-color-scheme"}, f"{f.name}: a theme sets the roles and fonts of tokens.css")
 
 
 if __name__ == "__main__":

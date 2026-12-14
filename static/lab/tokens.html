@@ -14,7 +14,7 @@
   <script>tailwind.config = { darkMode: 'class', presets: [window.waxTailwindPreset] };</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- the web fonts: theme.js asks for the shown theme's (--wx-font-source) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="lab.css">
@@ -38,7 +38,21 @@
   <div class="lab-swatches" id="palette"></div>
 
   <h2>Type</h2>
+  <p class="lab-note">The font roles, as the theme shown sets them; each theme can bring its own (<code>--wx-font-*</code>), and
+    <code>theme.js</code> asks Google Fonts for the shown theme's (<code>--wx-font-source</code>) only.</p>
   <div class="lab-card" id="type"></div>
+  <h3>Fonts per theme</h3>
+  <div class="lab-card" style="overflow-x:auto"><table class="lab-table" id="fonts"></table></div>
+
+  <h2>Type scale</h2>
+  <p class="lab-note">Every size of the app is a step of this scale, times <code>--wx-text-scale</code>: the text size of a
+    browser (Settings &gt; Appearance), which grows the text without the spacing. Try one here: only this card follows.</p>
+  <div class="lab-card">
+    <label class="lab-theme-pick" style="margin-bottom:12px">Text size
+      <input type="range" id="scale-pick" min="0.8" max="1.5" step="0.05" value="1" style="width:12rem">
+      <span id="scale-val" class="tabular-nums">1.00</span></label>
+    <div id="scale"></div>
+  </div>
 
   <h2>Radii</h2>
   <p class="lab-note">Tailwind's <code>rounded-*</code> read these too: a theme can make the whole app sharper or softer.</p>
@@ -126,8 +140,37 @@
       <small>--wx-elevation-${n}</small></div>`).join('');
   }
 
-  render(); palette(); scale();
-  document.addEventListener('wx-themechange', () => { render(); scale(); });
+  const STEPS = ['4xs', '3xs', '2xs', 'xs', 'sm', 'base', 'lg', 'xl', '2xl', '3xl', '4xl', '5xl'];
+  function typeScale() {
+    const box = document.getElementById('scale');
+    box.dataset.theme = WaxDesign.theme();  // re-derives the scale with this card's own text size
+    box.style.setProperty('--wx-text-scale', document.getElementById('scale-pick').value);
+    box.innerHTML = STEPS.map(n => `<div style="display:flex; gap:20px; align-items:baseline; padding:6px 0; border-bottom:1px solid rgb(var(--wx-outline-v) / 0.2)">
+      <code style="width:9rem; flex-shrink:0; font-size:11px; color: rgb(var(--wx-outline))">text-${n}</code>
+      <span class="text-on-surface" style="font-size: var(--wx-text-${n}); white-space:nowrap; overflow:hidden; text-overflow:ellipsis">Paper Lanterns, The Quiet Harbour</span></div>`).join('');
+    for (const row of box.children) {
+      const sample = row.querySelector('span');
+      row.querySelector('code').textContent += ` · ${Math.round(parseFloat(getComputedStyle(sample).fontSize) * 10) / 10}px`;
+    }
+  }
+  document.getElementById('scale-pick').addEventListener('input', e => {
+    document.getElementById('scale-val').textContent = Number(e.target.value).toFixed(2);
+    typeScale();
+  });
+
+  function fonts() {
+    const roles = ['font-headline', 'font-body', 'font-label', 'font-mono'];
+    document.getElementById('fonts').innerHTML = '<tr><th>Theme</th><th>Headline</th><th>Body</th><th>Label</th><th>Mono</th></tr>' +
+      WaxDesign.themes.map(t => `<tr data-theme="${t.id}"><td>${t.name}</td>` + roles.map(r => {
+        const v = value(t.id, r);
+        return `<td><div style="font-family: var(--wx-${r}); font-size: 1.05rem; color: rgb(var(--wx-on-surface))">Paper Lanterns</div>
+          <div class="mono" style="font-size:10px; color: rgb(var(--wx-outline)); max-width: 14rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${v.replace(/</g, '&lt;')}</div></td>`;
+      }).join('') + '</tr>').join('');
+    for (const row of document.querySelectorAll('#fonts tr[data-theme]')) WaxDesign.loadFonts(row);
+  }
+
+  render(); palette(); scale(); fonts(); typeScale();
+  document.addEventListener('wx-themechange', () => { render(); scale(); typeScale(); });
 </script>
 </body>
 </html>

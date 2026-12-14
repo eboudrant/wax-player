@@ -71,6 +71,8 @@
   --wx-electric-500: 52 84 238; /* #3454ee */
   --wx-black: 0 0 0;
   --wx-white: 255 255 255;
+
+  --wx-text-scale: 1;  /* the text size of this browser (theme.js): 0.9, 1, 1.15, 1.3 */
 }
 
 /* ── 2. roles: the Warm theme, the default; also under [data-theme="warm"], so a part of a page can show it ── */
@@ -124,11 +126,14 @@
   --wx-font-headline: "Noto Serif", Georgia, serif;
   --wx-font-body: Manrope, system-ui, sans-serif;
   --wx-font-label: Manrope, system-ui, sans-serif;
+  --wx-font-source: "family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800";
   --wx-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
 
-  /* the type scale: every size of the app, times --wx-text-scale (the text size of this browser, theme.js) so the
-     text grows or shrinks without the spacing. Tailwind's text-* read these, with their line heights. */
-  --wx-text-scale: 1;
+/* ── the type scale: every size of the app, times --wx-text-scale (the text size of this browser, theme.js), so the text
+   grows or shrinks without the spacing. Tailwind's text-* read these, with their line heights. On [data-theme] too, so a
+   part of a page can show another text size. ── */
+:root, [data-theme] {
   --wx-text-4xs: calc(0.5625rem * var(--wx-text-scale));  /* 9px */
   --wx-text-3xs: calc(0.625rem * var(--wx-text-scale));   /* 10px: labels in capitals */
   --wx-text-2xs: calc(0.6875rem * var(--wx-text-scale));  /* 11px */

@@ -1205,6 +1205,45 @@ test.describe('Pages', () => {
     await expect(page).toHaveScreenshot('ember-now-playing.png', { maxDiffPixels: 12000 });  // the needles move with the music
   });
 
+  test('text size: this browser only, every text bigger, the spacing kept', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    page.on('request', r => { if (r.method() === 'POST') sent.push(r.url()); });
+    await page.goto('/#settings');
+    await expect(page.locator('#text-size-select option')).toHaveText(['Small', 'Default', 'Large', 'Larger']);
+    await expect(page.locator('#text-size-select')).toHaveValue('default');
+    await page.locator('#text-size-select').selectOption('larger');
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--wx-text-scale'))).toBe('1.3');
+    expect(await page.evaluate(() => localStorage.getItem('wax-design-text-size'))).toBe('larger');
+    expect(sent, 'nothing sent: the size is this browser\'s').toEqual([]);
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('text-larger-library.png');
+    await page.goto('/#now');
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    await expect(page).toHaveScreenshot('text-larger-now-playing.png', { maxDiffPixels: 12000 });  // the needles move
+  });
+
+  test('fonts per theme: the theme shown asks for its own, once', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    const links = page.locator('link[data-wx-fonts]');
+    await expect(links).toHaveCount(1);  // Warm's
+    await expect(links.first()).toHaveAttribute('href', /family=Noto\+Serif.*family=Manrope/);
+    // a theme with fonts of its own (as a theme file would set them)
+    await page.addStyleTag({ content: '[data-theme="ember"] { --wx-font-source: "family=Space+Grotesk:wght@400;700"; --wx-font-headline: "Space Grotesk", sans-serif; }' });
+    await page.locator('#theme-select').selectOption('ember');
+    await expect(links).toHaveCount(2);
+    await expect(links.nth(1)).toHaveAttribute('href', /family=Space\+Grotesk/);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#view-settings h2')).fontFamily)).toContain('Space Grotesk');
+    await page.locator('#theme-select').selectOption('warm');
+    await page.locator('#theme-select').selectOption('ember');
+    await expect(links).toHaveCount(2);  // asked once
+  });
+
   test('settings: how often new music is looked for, and what is arriving', async ({ page }) => {
     let sent = null;
     const arriving = { ...FAKE.LIBRARIES.scan, arriving: { folders: 2, albums: [1] } };
@@ -1385,6 +1424,11 @@ test.describe('Design system showcase (static/lab/)', () => {
     await page.goto('/static/lab/tokens.html');
     await expect(page.locator('#roles td.mono').first()).toHaveText('--wx-bg');
     await expect(page.locator('#contrast tr').nth(1)).toContainText('14.4');  // on-surface on bg, Warm
+    await expect(page.locator('#fonts tr[data-theme]')).toHaveCount(3);  // the fonts of every theme
+    await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('14px');
+    await page.locator('#scale-pick').fill('1.5');  // only the card follows the slider
+    await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('21px');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.lab-lead')).fontSize)).toBe('16px');
     await page.locator('#lab-theme').selectOption('blue-glow');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
     expect(await page.evaluate(() => localStorage.getItem('wax-design-theme'))).toBeNull();  // the app's own choice is left alone

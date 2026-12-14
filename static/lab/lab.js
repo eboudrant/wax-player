@@ -11,10 +11,8 @@ const Lab = (() => {
   const KEY = 'wax-design-lab-theme';
 
   function setTheme(id) {
-    if (!WaxDesign.themes.some(t => t.id === id)) id = 'warm';
-    document.documentElement.dataset.theme = id;
-    try { localStorage.setItem(KEY, id); } catch (e) { /* private mode */ }
-    document.dispatchEvent(new CustomEvent('wx-themechange', { detail: { theme: id } }));
+    WaxDesign.apply(id, { save: false });  // its fonts too, the app's choice left alone
+    try { localStorage.setItem(KEY, document.documentElement.dataset.theme); } catch (e) { /* private mode */ }
   }
 
   function header() {
@@ -38,7 +36,7 @@ const Lab = (() => {
   // the lab's own theme, before the first paint (theme.js put the app's there)
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch (e) { /* none */ }
-  if (saved && WaxDesign.themes.some(t => t.id === saved)) document.documentElement.dataset.theme = saved;
+  if (saved && WaxDesign.themes.some(t => t.id === saved)) WaxDesign.apply(saved, { save: false });
   document.addEventListener('DOMContentLoaded', header);
 
   // ── pretend albums: covers drawn here (no server, no image files) ──
