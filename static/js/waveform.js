@@ -169,5 +169,7 @@ const Waveform = (() => {
     }
   }
 
+  document.addEventListener('wx-themechange', () => draw());  // the theme changed: its colours
+
   return { update, setPosition, draw, init };
 })();

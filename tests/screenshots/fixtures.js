@@ -28,6 +28,7 @@ function libraryFiles() {
 async function mockApi(page, opts = {}) {
   await page.clock.setFixedTime(new Date(NOW * 1000));
   const albums = opts.albums || ALBUMS;
+  let theme = opts.status?.theme || 'warm';  // the app's theme (Settings > Appearance), as the server keeps it
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.route('**/art/**', route => {
@@ -43,7 +44,7 @@ async function mockApi(page, opts = {}) {
     if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
     if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
     if (m) return json(route, albumDetail(Number(m[1])));
-    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', ...opts.status });
+    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', ...opts.status, theme });
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), zone: '', track: null, renderer: null, queue_length: 0 } : player(opts.player));
     if (p === '/api/player/queue') return json(route, queue());
     if (p === '/api/player/art') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg('fake000000000007') });
@@ -60,6 +61,7 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/stats/listening') return json(route, listeningStats(url.search));
     if (p === '/api/libraries') return json(route, LIBRARIES);
+    if (p === '/api/settings/theme') { theme = route.request().postDataJSON().theme; return json(route, { theme }); }
     if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
     if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });
     if (p === '/api/backup' || p === '/api/backup/settings') {  // a setting saved: the state again

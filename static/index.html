@@ -16,6 +16,7 @@
 
   <!-- wax-design: the design tokens (static/wax-design/), read by Tailwind through its preset -->
   <link rel="stylesheet" href="/static/wax-design/tokens.css">
+  <link rel="stylesheet" href="/static/wax-design/themes/blue-glow.css">
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <script src="/static/wax-design/tailwind-preset.js"></script>
   <script src="/static/wax-design/theme.js"></script>
@@ -165,6 +166,15 @@
       <div id="folder-browser" class="hidden mt-3 bg-surface-low rounded-lg p-2"></div>
       <p class="text-xs text-outline mt-3">In Docker, a folder must be mounted into the container first (a <code>volumes:</code> line in the
         compose file); then add its path inside the container, e.g. <code>/music2</code>.</p>
+    </section>
+    <section>
+      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Appearance</h3>
+      <p class="text-sm text-outline mb-4">One theme for the whole app, on every browser: its colours, and the meters of the Now Playing screen.</p>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+        <i class="bi bi-palette text-xl text-primary"></i>
+        <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
+        <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+      </div>
     </section>
     <section>
       <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Devices</h3>

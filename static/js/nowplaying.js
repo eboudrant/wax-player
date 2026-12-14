@@ -83,8 +83,8 @@ const NowPlaying = (() => {
   }
 
   /** dB -> needle travel 0..1, even steps of dB (as an amp's power meter): -40 at the start, +3 at the end. */
-  // the scale's low end depends on the look: the blue power meters read down to -60 dB
-  const _scaleMin = () => (_theme() === 'blue' ? BLUE_MIN : SCALE_MIN);
+  // the scale's low end depends on the face: the blue power meters read down to -60 dB
+  const _scaleMin = () => (_face() === 'blue' ? BLUE_MIN : SCALE_MIN);
   const _travel = db => (db === -Infinity ? -0.02 : Math.max(-0.02, Math.min(1.06, (db - _scaleMin()) / (SCALE_MAX - _scaleMin()))));
 
   // ── drawing ─────────────────────────────────────────────
@@ -102,9 +102,15 @@ const NowPlaying = (() => {
 
   const MARKS = [[-40, '40'], [-35, ''], [-30, '30'], [-25, ''], [-20, '20'], [-15, ''], [-10, '10'], [-5, '5'], [0, '0'], [3, '+3']];
 
-  // ── themes: the look of the faces (renderers.METER_THEMES; chosen per device in Settings > Devices > Meters) ──
+  // ── faces: the look of the meters, set by the app's theme (--wx-meter-face in styles.css: warm or blue) ──
 
-  const THEMES = ['warm', 'blue'];
+  const FACE_NAMES = ['warm', 'blue'];
+  let _faceName = 'warm';
+  const _face = () => _faceName;
+  function _readFace() {
+    const f = WaxDesign.token($('np-full'), 'meter-face');
+    _faceName = FACE_NAMES.includes(f) ? f : 'warm';
+  }
 
   // wax-design: meter face materials: begin. The colours of the two faces, as drawn objects (a backlit card, blue glass):
   // they belong to the drawings, not to a theme; the warm face's card, band and letter take the theme's roles (_faceRoles).
@@ -128,19 +134,14 @@ const NowPlaying = (() => {
     return _faceRoles;
   }
 
-  function _theme() {
-    const reported = playerState?.meters?.theme;
-    return THEMES.includes(reported) ? reported : 'warm';
-  }
-
   function _drawMeter(c, ch) {
     const { w, h, dpr } = _size(c);
     if (!w || !h) return;
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    c.dataset.theme = _theme();  // the screenshot tests read it
-    if (_theme() === 'blue') return _drawBlue(c, ch, ctx, w, h);
+    c.dataset.face = _face();  // the screenshot tests read it
+    if (_face() === 'blue') return _drawBlue(c, ch, ctx, w, h);
     const r = Math.min(10, h * 0.06);
     ctx.save();
     ctx.beginPath();
@@ -241,15 +242,16 @@ const NowPlaying = (() => {
     ctx.restore();
   }
 
+  /** The theme's meter face on the screen (its classes: the glass panel and the glow of the blue one). */
   function _showTheme() {
-    const theme = _theme();
-    const meters = $('npf-meters');
-    for (const t of THEMES) meters.classList.toggle(`theme-${t}`, t === theme);
-    for (const t of THEMES) $('np-full').classList.toggle(`look-${t}`, t === theme);  // the whole screen follows the look
-    for (const t of THEMES) document.body.classList.toggle(`np-look-${t}`, t === theme);  // and what opens over it (drawer, volume)
+    _readFace();
+    const face = _face();
+    for (const f of FACE_NAMES) $('npf-meters').classList.toggle(`face-${f}`, f === face);
+    for (const f of FACE_NAMES) $('np-full').classList.toggle(`face-${f}`, f === face);
     _readFaceRoles();  // the warm face's card, band and letter, in the theme's colours
-    if (typeof Waveform !== 'undefined') Waveform.draw();  // the waveform takes the look's colours
+    if (typeof Waveform !== 'undefined') Waveform.draw();  // the waveform takes the theme's colours
   }
+  document.addEventListener('wx-themechange', () => { if (open) _showTheme(); });
 
   // ── Blue glow: the power meter of a classic high-end amplifier: an electric blue window in black glass, one thick
   // shallow scale band broken every 10 dB, watts above it (the rated power at 0 dB, milliwatts as "m"), decibels below,

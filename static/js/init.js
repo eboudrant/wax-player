@@ -39,6 +39,7 @@ function syncRunning(s) {
 async function pollStatus() {
   try {
     const s = await apiGet('/api/status');
+    if (s.theme) WaxDesign.apply(s.theme);  // the app's theme, chosen on any page (Settings > Appearance)
     _renderStatus(s);
     const scan = s.scan || {};
     // Reload albums when a scan finishes, when albums were regrouped in the background (box sets found after the
