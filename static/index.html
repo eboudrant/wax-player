@@ -25,7 +25,7 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- the web fonts: theme.js asks for the shown theme's (--wx-font-source) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
   <link rel="stylesheet" href="/static/styles.css">
@@ -170,11 +170,19 @@
     </section>
     <section>
       <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Appearance</h3>
-      <p class="text-sm text-outline mb-4">One theme for the whole app, on every browser: its colours, and the meters of the Now Playing screen.</p>
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
-        <i class="bi bi-palette text-xl text-primary"></i>
-        <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
-        <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+      <p class="text-sm text-outline mb-4">One theme for the whole app, on every browser: its colours, its fonts, and the meters of the Now Playing screen.
+        The text size is this browser's own: an iPad in the hand and a screen across the room need different sizes.</p>
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+          <i class="bi bi-palette text-xl text-primary"></i>
+          <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
+          <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+          <i class="bi bi-fonts text-xl text-primary"></i>
+          <label for="text-size-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Text size <span class="text-xs text-outline">· this browser</span></label>
+          <select id="text-size-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTextSizeSetting(this)"></select>
+        </div>
       </div>
     </section>
     <section>

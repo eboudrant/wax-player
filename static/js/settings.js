@@ -198,6 +198,16 @@ function renderThemeSetting() {
   if (!select) return;
   select.innerHTML = WaxDesign.themes.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   select.value = WaxDesign.theme();
+  const size = document.getElementById('text-size-select');
+  if (size) {
+    size.innerHTML = WaxDesign.textSizes.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+    size.value = WaxDesign.textSize();
+  }
+}
+
+/** The text size of this browser only (static/wax-design/theme.js): nothing is sent to the server. */
+function setTextSizeSetting(select) {
+  WaxDesign.setTextSize(select.value);
 }
 
 async function setTheme(select) {

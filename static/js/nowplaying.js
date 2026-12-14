@@ -252,6 +252,7 @@ const NowPlaying = (() => {
     if (typeof Waveform !== 'undefined') Waveform.draw();  // the waveform takes the theme's colours
   }
   document.addEventListener('wx-themechange', () => { if (open) _showTheme(); });
+  document.addEventListener('wx-textsizechange', () => { if (open) _fitSoon(); });  // the text took more or less room
 
   // ── Blue glow: the power meter of a classic high-end amplifier: an electric blue window in black glass, one thick
   // shallow scale band broken every 10 dB, watts above it (the rated power at 0 dB, milliwatts as "m"), decibels below,
