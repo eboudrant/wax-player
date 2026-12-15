@@ -40,6 +40,19 @@ test('pause keeps the position, the end of the queue stops', () => {
   assert.equal(s.track, null);
 });
 
+test('Play after the end: the queue from its start, or what was added since', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 1, index: 0 });
+  clock.advance(100000);
+  const end = get('/api/player');
+  assert.deepEqual([end.playing, end.has_next, end.index], [false, false, end.queue_length - 1]);
+  assert.equal(post('/api/player/resume').body.index, 0);
+  clock.advance(100000);
+  get('/api/player');
+  post('/api/player/queue/add', { track_ids: [201], where: 'end' });
+  assert.equal(post('/api/player/resume').body.index, end.queue_length);
+});
+
 test('queue edits: add next, move, remove, the playing track is protected', () => {
   const { get, post } = setup();
   post('/api/player/play', { album_id: 1, index: 0 });

@@ -132,6 +132,7 @@ class Player:
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.user_stopped = True
+        self.ended = False  # the queue played to its end: Play goes on with what was added since, or starts it over
         self.next_queued: int | None = None  # entry id already sent with SetNextAVTransportURI
         self.was_playing = False
         self.last_playing_position = 0.0  # where the renderer was at the last poll that saw it playing
@@ -202,6 +203,7 @@ class Player:
         else:
             self.queue = _entries(queue)
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
+        self.ended = saved.get("ended") is True
         self.repeat = saved.get("repeat") if saved.get("repeat") in REPEAT_MODES else "off"
         self.shuffle = saved.get("shuffle") is True
         original = saved.get("original")
@@ -215,7 +217,7 @@ class Player:
         with self.lock:
             entries = list(self.queue)
             index, version = self.index, self.version
-            modes = {"repeat": self.repeat, "shuffle": self.shuffle, "original": self._original}
+            modes = {"repeat": self.repeat, "shuffle": self.shuffle, "original": self._original, "ended": self.ended}
         paths = database.track_paths([e.track for e in entries])
         kept = [e for e in entries if e.track in paths]
         data = {"udn": self.udn or "", "index": index, "paths": [paths[e.track] for e in kept], "entries": [e.entry for e in kept], **modes}
@@ -279,11 +281,12 @@ class Player:
             "repeat": self.repeat,
             "shuffle": self.shuffle,
             "original": self._original,
+            "ended": self.ended,
         }
         self._close_listen("stopped")  # Play resumes from it
         self.listen_entry = None
         self._started += 1  # a poll still in flight is out of date
-        self.queue, self.index, self.history_cursor = [], -1, None
+        self.queue, self.index, self.history_cursor, self.ended = [], -1, None, False
         self.version += 1
         self.transport, self.position, self.duration = "NO_MEDIA_PRESENT", 0.0, 0.0
         self.external, self.now, self.was_playing, self.user_stopped, self.next_queued = False, None, False, True, None
@@ -295,6 +298,7 @@ class Player:
         self.listen_entry = None
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
         self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
+        self.ended = moved.get("ended", False)
         self.version += 1
         self.error, self.next_queued = "", None
         try:
@@ -403,7 +407,7 @@ class Player:
         self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
         self._started += 1
-        self.user_stopped, self.external, self.error = False, False, ""
+        self.user_stopped, self.external, self.error, self.ended = False, False, "", False
         self._wake.set()
         return self.state()
 
@@ -578,6 +582,8 @@ class Player:
             return done
         with self.lock:
             if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") and self.queue:
+                if self.ended:  # what was added after the end, or the queue from its start
+                    return self._play_at(self._next_pos() or 0)
                 pos = min(max(self.index, 0), len(self.queue) - 1)
                 state = self._play_at(pos)
                 at = history.resume_point(self.queue[pos].track)  # where this track last stopped, if part way
@@ -601,10 +607,17 @@ class Player:
 
     def dev_stop(self):
         """(lock held) Stop the renderer at the end of our queue; the last track stays the current one."""
-        self._dev().call(AVT, "Stop", InstanceID=0)
-        self.user_stopped, self.transport = True, "STOPPED"
+        if self.transport not in ("STOPPED", "NO_MEDIA_PRESENT"):  # it may have stopped by itself
+            self._dev().call(AVT, "Stop", InstanceID=0)
+            self.transport = "STOPPED"
+        self._end_of_queue()
         self._close_listen("finished")
         self._started += 1  # a poll still in flight describes the leftover
+
+    def _end_of_queue(self):
+        """(lock held) The last track is over."""
+        self.user_stopped = self.ended = True
+        self.version += 1  # saved with the queue
 
     def stop(self) -> dict:
         with self.lock:
@@ -806,9 +819,11 @@ class Player:
                     except UpnpError as e:
                         self.error = str(e)
                     return
-                self.index = qpos  # the renderer moved on by itself (gapless SetNext, its own Next button)
-                self.version += 1
-            if ours:
+                # a stopped renderer plays nothing to follow: at the end of its queue the Evo points at its first track
+                if self.transport not in ("STOPPED", "NO_MEDIA_PRESENT"):
+                    self.index = qpos  # the renderer moved on by itself (gapless SetNext, its own Next button)
+                    self.version += 1
+            if ours and qpos == self.index:
                 self.duration = seconds(pos.get("TrackDuration", ""))
                 if self.duration <= 0 and 0 <= self.index < len(self.queue):
                     t = database.get_track(self.queue[self.index].track)
@@ -821,7 +836,7 @@ class Player:
                 self.clock.reset()
             self._count_listening(playing)
             if playing:
-                self.error = ""
+                self.error, self.ended = "", False
                 self._queue_next()
             # fallback: the renderer stopped at the end of a track without chaining. Only at the end: a Stop from
             # the device itself (its remote, the StreamMagic app) mid-track must not start the next track.
@@ -834,7 +849,7 @@ class Player:
                     except UpnpError as e:
                         self.error = str(e)
                 else:
-                    self.user_stopped = True  # end of the queue
+                    self._end_of_queue()
             if self.transport == "STOPPED" and self.was_playing and not near_end:
                 self.user_stopped = True  # stopped on the device: stay stopped
             if playing:
