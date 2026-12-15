@@ -1224,6 +1224,10 @@ test.describe('Pages', () => {
     await expect(page.locator('#npf-seek')).toHaveClass(/wave/);
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement?.blur());
+    // the device's name is cut, it never covers the buttons beside it
+    const [left, device, right] = await Promise.all(['#npf-details-btn', '#npf-device', '#npf-stage-btn'].map(s => page.locator(s).boundingBox()));
+    expect(device.x).toBeGreaterThanOrEqual(left.x + left.width);
+    expect(device.x + device.width).toBeLessThanOrEqual(right.x);
     await expect(page).toHaveScreenshot('text-larger-now-playing.png', { maxDiffPixels: 12000 });  // the needles move
   });
 
