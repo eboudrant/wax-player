@@ -382,7 +382,8 @@
 <!-- ── NOW PLAYING BAR ─────────────────────────────────────── -->
 <div id="now-playing" class="hidden fixed left-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-t border-outline-v/20">
   <!-- one row from lg up (cover, title, waveform, controls, volume), the full width of the window: the waveform takes
-       what is left. Below lg the seek bar spans the top of the bar -->
+       what is left. Below lg the seek bar spans the top of the bar. On phones the title gets the room of Previous and the
+       expand button (the cover and the title open the Now Playing screen too) -->
   <div class="np-row flex flex-wrap lg:flex-nowrap items-center gap-x-3 px-4 py-2">
     <div id="np-art" class="w-12 h-12 rounded bg-surface-low overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"></div>
     <span id="np-heart" class="shrink-0"></span>
@@ -400,11 +401,11 @@
     </div>
     <div class="flex items-center gap-1 shrink-0">
       <button id="np-shuffle" class="np-btn np-mode hidden md:inline-flex" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
-      <button id="np-prev" class="np-btn" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
+      <button id="np-prev" class="np-btn hidden sm:inline-flex" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
       <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
       <button id="np-repeat" class="np-btn np-mode hidden md:inline-flex" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
-      <button id="np-expand" class="np-btn" onclick="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
+      <button id="np-expand" class="np-btn hidden sm:inline-flex" onclick="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
       <button id="np-queue" class="np-btn" onclick="toggleQueue()" title="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list text-xl"></i></button>
     </div>
     <div id="np-volume-wrap" class="hidden md:flex items-center gap-2 shrink-0 w-32" title="Volume (scroll to change)">

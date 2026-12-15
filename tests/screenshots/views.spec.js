@@ -476,6 +476,17 @@ test.describe('Player', () => {
     await expect(page.locator('#now-playing')).toHaveScreenshot('waveform-wide.png');
   });
 
+  test('on a phone the title has room: play, next and Up next only', async ({ page }) => {
+    test.skip(isDesktop(page), 'phones');
+    await openLibrary(page);
+    await expect(page.locator('#np-prev')).toBeHidden();
+    await expect(page.locator('#np-expand')).toBeHidden();  // the cover and the title open the Now Playing screen
+    await expect(page.locator('#np-next')).toBeVisible();
+    expect((await page.locator('#np-title').boundingBox()).width).toBeGreaterThan(100);
+    await page.locator('#np-art').click();
+    await expect(page).toHaveURL(/#now$/);
+  });
+
   test('no waveform: plain seek line', async ({ page }) => {
     await mockApi(page);
     await page.route('**/api/tracks/*/waveform', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
@@ -603,7 +614,7 @@ test.describe('Now Playing screen', () => {
 
   async function openScreen(page, opts = {}) {
     await openLibrary(page, opts);
-    await page.locator('#np-expand').click();
+    await page.locator('#np-title').click();  // the title opens it on every screen (the expand button is not on phones)
     await expect(page).toHaveURL(/#now$/);
     await expect(page.locator('#np-full')).toBeVisible();
     await expect(page.locator('#npf-facts')).toHaveText('2019 · FLAC 16/44.1 · Ambient · levelled \u22123.5 dB');  // the album gain applied
