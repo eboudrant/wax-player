@@ -44,7 +44,7 @@ def _albums() -> list[dict]:
         " (SELECT MAX(codec IN ('mp3')) FROM tracks t WHERE t.album_id = a.id) AS lossy,"
         " (SELECT MIN(bits) FROM tracks t WHERE t.album_id = a.id) AS bits,"
         " (SELECT MIN(sample_rate) FROM tracks t WHERE t.album_id = a.id) AS sample_rate"
-        " FROM albums a WHERE a.track_count > 0"
+        " FROM albums a WHERE a.track_count > 0 AND substr(a.key, 1, 4) != 'set' || char(31)"  # a set the owner made is not a copy
     )
 
 

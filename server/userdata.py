@@ -183,7 +183,8 @@ def counts_as_play(listened: float, duration: float) -> bool:
 
 def record_play(track_id: int, renderer: str = "") -> None:
     rows = database.query(
-        "SELECT t.path, t.title, t.artist, t.duration, a.key, a.title AS album FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id = ?",
+        f"SELECT t.path, t.title, t.artist, t.duration, {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album"  # nosec B608 - a constant
+        " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
         (track_id,),
     )
     if not rows:
@@ -202,15 +203,16 @@ def stats(days: int | None = None, limit: int = 20) -> dict:
     """Listening statistics, over everything or the last `days` days."""
     since = time.time() - days * 86400 if days else 0
     one = database.query(
-        "SELECT COUNT(*) AS plays, COALESCE(SUM(duration), 0) AS seconds, COUNT(DISTINCT track_path) AS tracks,"
-        " COUNT(DISTINCT album_key) AS albums, COUNT(DISTINCT artist) AS artists, MIN(played_at) AS first"
-        " FROM u.plays WHERE played_at >= ?",
+        "SELECT COUNT(*) AS plays, COALESCE(SUM(p.duration), 0) AS seconds, COUNT(DISTINCT track_path) AS tracks,"
+        " COUNT(DISTINCT COALESCE(d.album_key, p.album_key)) AS albums, COUNT(DISTINCT p.artist) AS artists, MIN(played_at) AS first"
+        " FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key WHERE played_at >= ?",
         (since,),
     )[0]
     top_albums = database.query(
-        "SELECT p.album_key, MAX(p.album) AS album, COUNT(*) AS plays, a.id, a.artist, a.art_hash"
-        " FROM u.plays p LEFT JOIN albums a ON a.key = p.album_key WHERE p.played_at >= ?"
-        " GROUP BY p.album_key ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
+        "SELECT COALESCE(d.album_key, p.album_key) AS key, CASE WHEN d.album_key IS NULL THEN MAX(p.album) ELSE a.title END AS album,"
+        " COUNT(*) AS plays, a.id, a.artist, a.art_hash FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key"
+        " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, p.album_key) WHERE p.played_at >= ?"
+        " GROUP BY COALESCE(d.album_key, p.album_key) ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
         (since, limit),
     )
     top_tracks = database.query(
@@ -232,6 +234,6 @@ def stats(days: int | None = None, limit: int = 20) -> dict:
         (limit,),
     )
     for row in top_albums + top_tracks:
-        row.pop("album_key", None)
+        row.pop("key", None)
         row.pop("track_path", None)
     return {"days": days, "totals": one, "top_albums": top_albums, "top_tracks": top_tracks, "top_artists": top_artists, "recent": recent}

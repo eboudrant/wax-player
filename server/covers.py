@@ -95,6 +95,10 @@ def _from_files(album: dict) -> list[dict]:
     if rows and (track := libraries.real(rows[0]["path"], libs)):
         sources.append((track, "Embedded in the tracks"))
     out, seen = [], set()
+    for r in database.query("SELECT name, title, art_hash FROM set_discs WHERE album_key = ? ORDER BY position", (album["key"],)):
+        if r["art_hash"] and r["art_hash"] not in seen:  # a set the owner made: its discs' covers first
+            seen.add(r["art_hash"])
+            out.append({"source": "files", "label": r["name"] or r["title"], "detail": "", "digest": r["art_hash"], "thumb": f"/art/{r['art_hash']}-300.jpg"})
     for path, label in sources:
         digest = art.make_thumbnails(path)
         if digest and digest not in seen:

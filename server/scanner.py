@@ -278,7 +278,7 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
-GROUPING_VERSION = 4  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+GROUPING_VERSION = 5  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
 
 
 def _grouping_version() -> int:
@@ -356,16 +356,101 @@ def grouping_count() -> int:
     return _grouped
 
 
+ALBUM_FIELDS = ("title", "artist", "year", "genre", "folder", "track_count", "duration", "format", "added_at")
+
+
+def _album_values(tracks: list[dict]) -> dict:
+    """What an album row says, from its tracks in order."""
+    artists = {t["artist"] for t in tracks if t["artist"]}
+    formats = {_format_label(t) for t in tracks}
+    return {
+        "title": tracks[0]["album"],
+        "artist": _most_common([t["album_artist"] for t in tracks]) or (artists.pop() if len(artists) == 1 else "Various Artists"),
+        "year": max(t["year"] for t in tracks),
+        "genre": _most_common([t["genre"] for t in tracks]),
+        "folder": tracks[0]["album_folder"],
+        "track_count": len(tracks),
+        "duration": sum(t["duration"] for t in tracks),
+        "format": formats.pop() if len(formats) == 1 else "Mixed",
+        "added_at": max(t["mtime"] for t in tracks),
+    }
+
+
+def _set_folder(discs: list[str], groups: dict[str, list[dict]]) -> str:
+    """The folder of a set: the one holding all its discs and nothing else, or its first disc's."""
+    folders = [groups[k][0]["album_folder"] for k in discs]
+    common = folders[0].split("/")
+    for f in folders[1:]:
+        parts = f.split("/")
+        n = next((i for i, (x, y) in enumerate(zip(common, parts, strict=False)) if x != y), min(len(common), len(parts)))
+        common = common[:n]
+    place = "/".join(common)
+    if not place or (place.startswith("@") and "/" not in place):
+        return folders[0]
+    inside = {k for k, tracks in groups.items() if tracks[0]["album_folder"] == place or tracks[0]["album_folder"].startswith(f"{place}/")}
+    return place if inside <= set(discs) else folders[0]
+
+
+def _lay_sets(c, groups: dict[str, list[dict]]) -> tuple[dict[str, dict], list[dict]]:
+    """Lay the owner's sets (server/albumsets.py) over the albums: in `groups` the discs give way to one album per set.
+    Returns (the sets' own title, artist, year and folder by album key, the rows of set_discs)."""
+    from server import albumsets
+
+    own: dict[str, dict] = {}
+    rows: list[dict] = []
+    home = dict(groups)  # the albums before the sets
+    for s in albumsets.load(c):
+        discs = [d for d in s["discs"] if d["disc_key"] in groups]
+        if not discs:
+            continue  # none of them in the library now: the set waits for them
+        key = albumsets.set_key(s["id"])
+        tracks, number = [], 0
+        for d in discs:
+            mine = groups.pop(d["disc_key"])
+            values = _album_values(mine)
+            rows.append({"disc_key": d["disc_key"], "album_key": key, "position": number + 1, "name": d["name"], **values})
+            last = None
+            for t in mine:  # an album of several discs takes as many numbers
+                if t["album_disc"] != last:
+                    last, number = t["album_disc"], number + 1
+                t["album_disc"], t["disc_name"] = number, d["name"] or values["title"]
+            tracks += mine
+        groups[key] = tracks
+        own[key] = {"title": s["title"], "artist": s["artist"], "folder": _set_folder([d["disc_key"] for d in discs], home)}
+        if s["year"]:
+            own[key]["year"] = s["year"]
+    return own, rows
+
+
+_KEPT = "art_hash, art_src, art_src_mtime"  # what an album keeps while it is in a set, with its id
+
+
+def _store_set_discs(c, rows: list[dict]) -> None:
+    """The albums inside sets, with the id and the cover each had as an album (and has again when it leaves the set)."""
+    # SQL is safe in this function: the column names are constants, values are bound parameters
+    kept = {r["key"]: tuple(r)[1:] for r in c.execute(f"SELECT key, id, {_KEPT} FROM albums")}  # nosec B608
+    kept.update({r["disc_key"]: tuple(r)[1:] for r in c.execute(f"SELECT disc_key, album_id, {_KEPT} FROM set_discs")})  # nosec B608
+    c.execute("DELETE FROM set_discs")
+    fields = ("disc_key", "album_key", "position", "name", *ALBUM_FIELDS)
+    c.executemany(
+        f"INSERT INTO set_discs ({', '.join(fields)}, album_id, {_KEPT}) VALUES ({', '.join('?' * (len(fields) + 4))})",  # nosec B608
+        [(*(r[f] for f in fields), *kept.get(r["disc_key"], (None, "", "", 0.0))) for r in rows],
+    )
+
+
 def rebuild_albums() -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
     (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
-    side by side, box sets found online)."""
-    from server import boxsets
+    side by side, box sets found online), then the sets the owner made by hand over that (server/albumsets.py)."""
+    from server import albumsets, boxsets
 
     with database.lock():
         c = database.conn()
         rows = [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
-        old_keys = dict(c.execute("SELECT t.id, a.key FROM tracks t JOIN albums a ON a.id = t.album_id").fetchall())
+        # the album each track had before, sets aside: a set is not a move
+        old_keys = {
+            i: k for i, k in c.execute("SELECT t.id, COALESCE(NULLIF(t.home_key, ''), a.key) FROM tracks t LEFT JOIN albums a ON a.id = t.album_id") if k
+        }
         boxes = boxsets.mapping(c)
         side_by_side = _same_title_discs(rows)
         disc_sets = _disc_folder_titles(rows)
@@ -375,8 +460,10 @@ def rebuild_albums() -> int:
             unit, disc = track_disc(t)
             t["album_folder"] = unit
             t["album_artist"] = strip_disc(t["album_artist"])[0]
+            t["disc_name"] = ""
             box = boxes.get(f"{unit}\x1f{disc}")
             if box:  # one disc of a box set: the box is the album
+                t["disc_name"] = t["album"]
                 t["album"], t["album_artist"], t["album_disc"] = box["title"], box["artist"], box["position"]
                 groups.setdefault(f"{box['parent']}\x1f{box['title'].casefold()}\x1fbox", []).append(t)
                 continue
@@ -390,7 +477,6 @@ def rebuild_albums() -> int:
             if by_parent:  # discs of one album sit side by side: another artist's album of the same title stays apart
                 key += f"\x1f{_artist_key(t['album_artist'])}"
             groups.setdefault(key, []).append(t)
-        existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
         moves: dict[str, set[str]] = {}  # album key of an earlier scan -> the keys its tracks have now (merged or split)
         track_keys: dict[str, str] = {}  # track path -> its new album key, for tracks that changed album
         for key, tracks in groups.items():
@@ -399,36 +485,38 @@ def rebuild_albums() -> int:
                     t["album_disc"] = t["album_disc"] or 1  # "Xen Cuts" next to "Xen Cuts - CD2": the first disc
             tracks.sort(key=lambda t: (t["album_disc"], t["track_no"], t["path"]))
             for t in tracks:
+                t["home_key"] = key
                 old = old_keys.get(t["id"])
                 if old and old != key:
                     moves.setdefault(old, set()).add(key)
                     track_keys[t["path"]] = key
-            artists = {t["artist"] for t in tracks if t["artist"]}
-            artist = _most_common([t["album_artist"] for t in tracks]) or (artists.pop() if len(artists) == 1 else "Various Artists")
-            formats = {_format_label(t) for t in tracks}
-            values = {
-                "title": tracks[0]["album"],
-                "artist": artist,
-                "year": max(t["year"] for t in tracks),
-                "genre": _most_common([t["genre"] for t in tracks]),
-                "folder": tracks[0]["album_folder"],
-                "track_count": len(tracks),
-                "duration": sum(t["duration"] for t in tracks),
-                "format": formats.pop() if len(formats) == 1 else "Mixed",
-                "added_at": max(t["mtime"] for t in tracks),
-            }
+        alive = set(groups)
+        albumsets.follow(c, moves, alive)
+        own, set_rows = _lay_sets(c, groups)
+        existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
+        was_disc = {r["disc_key"]: dict(r) for r in c.execute(f"SELECT disc_key, album_id AS id, {_KEPT} FROM set_discs")}  # nosec B608 - a constant
+        _store_set_discs(c, set_rows)
+        for key, tracks in groups.items():
+            values = {**_album_values(tracks), **own.get(key, {})}
             if key in existing:
                 # SQL is safe here: column names are the fixed keys of `values` built above, values are bound parameters
                 c.execute(f"UPDATE albums SET {', '.join(f'{k}=?' for k in values)} WHERE id=?", (*values.values(), existing[key]))  # nosec B608
                 album_id = existing[key]
             else:
+                if key in was_disc:  # out of a set: the cover it had, and its id if it is free
+                    values.update({k: v for k, v in was_disc[key].items() if k != "disc_key"})
+                    if not values["id"] or values["id"] in existing.values():
+                        del values["id"]
                 sql = f"INSERT INTO albums (key, {', '.join(values)}) VALUES (?, {', '.join('?' * len(values))})"  # nosec B608
                 cur = c.execute(sql, (key, *values.values()))
                 album_id = cur.lastrowid
-            c.executemany("UPDATE tracks SET album_id=?, album_disc=? WHERE id=?", [(album_id, t["album_disc"], t["id"]) for t in tracks])
+            c.executemany(
+                "UPDATE tracks SET album_id=?, album_disc=?, home_key=?, disc_name=? WHERE id=?",
+                [(album_id, t["album_disc"], t["home_key"], t["disc_name"], t["id"]) for t in tracks],
+            )
         gone = [(k,) for k in existing if k not in groups]
         c.executemany("DELETE FROM albums WHERE key=?", gone)
-        userdata.move_album_keys(c, moves, track_keys, alive=set(groups))
+        userdata.move_album_keys(c, moves, track_keys, alive=alive)
         c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
         c.commit()
         global _grouped
@@ -437,6 +525,8 @@ def rebuild_albums() -> int:
 
 
 def _art_source(libs: list, album: dict) -> Path | None:
+    """The image file or track an album's cover comes from; `album` is an album, or a disc inside a set ("disc_key")."""
+    where, arg = ("home_key=?", album["disc_key"]) if "disc_key" in album else ("album_id=?", album["id"])
     folder = libraries.real(album["folder"], libs)
     if folder is None:
         return None
@@ -444,23 +534,62 @@ def _art_source(libs: list, album: dict) -> Path | None:
     if img:
         return img
     # disc subfolders (CD1/...) may hold the image instead of the album folder
-    for (sub,) in {(r["folder"],) for r in database.query("SELECT DISTINCT folder FROM tracks WHERE album_id=?", (album["id"],))}:
+    for (sub,) in {(r["folder"],) for r in database.query(f"SELECT DISTINCT folder FROM tracks WHERE {where}", (arg,))}:  # nosec B608 - a constant
         sub_dir = libraries.real(sub, libs)
         if sub != album["folder"] and sub_dir and (img := art.find_folder_image(sub_dir)):
             return img
-    rows = database.query("SELECT path FROM tracks WHERE album_id=? AND has_art=1 ORDER BY album_disc, track_no LIMIT 1", (album["id"],))
+    rows = database.query(f"SELECT path FROM tracks WHERE {where} AND has_art=1 ORDER BY album_disc, track_no LIMIT 1", (arg,))  # nosec B608
     return libraries.real(rows[0]["path"], libs) if rows else None
+
+
+def _store_art(album: dict, digest: str, src: str | None = None, mtime: float = 0.0) -> None:
+    """Write a cover where it belongs: albums, or set_discs for a disc inside a set. `src` None: only the cover."""
+    table, col, arg = ("set_discs", "disc_key", album["disc_key"]) if "disc_key" in album else ("albums", "id", album["id"])
+    with database.lock():
+        c = database.conn()
+        # SQL is safe here: the table and column are the constants above
+        if src is None:
+            c.execute(f"UPDATE {table} SET art_hash=? WHERE {col}=?", (digest, arg))  # nosec B608
+        else:
+            c.execute(f"UPDATE {table} SET art_hash=?, art_src=?, art_src_mtime=? WHERE {col}=?", (digest, src, mtime, arg))  # nosec B608
+        c.commit()
+
+
+def set_covers() -> None:
+    """The cover of each set the owner made: the one picked for it, else its cover disc's, else its first disc's with one."""
+    from server import albumsets
+
+    chosen = covers.chosen_digests()
+    of_disc: dict[str, list[tuple[str, str]]] = {}
+    for r in database.query("SELECT album_key, disc_key, art_hash FROM set_discs ORDER BY position"):
+        of_disc.setdefault(r["album_key"], []).append((r["disc_key"], r["art_hash"]))
+    wanted = {albumsets.set_key(r["id"]): r["cover"] for r in database.query("SELECT id, cover FROM u.album_sets WHERE ungrouped = 0")}
+    for a in database.query("SELECT id, key, art_hash FROM albums WHERE key IN (SELECT album_key FROM set_discs)"):
+        discs = of_disc.get(a["key"], [])
+        digest = next((h for k, h in discs if k == wanted.get(a["key"]) and h), "") or next((h for _, h in discs if h), "")
+        if a["key"] in chosen:
+            picked, auto = chosen[a["key"]]
+            if auto and digest:
+                covers.forget_auto(a["key"])  # a disc has a cover now
+            else:
+                digest = picked
+        if digest != a["art_hash"]:
+            _store_art(a, digest)
 
 
 def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = None) -> int:
     """(Re)make thumbnails for albums whose art source is new or changed (only the albums with tracks in `folders`)."""
-    albums = database.query("SELECT id, key, folder, art_hash, art_src, art_src_mtime FROM albums")
+    columns = "folder, art_hash, art_src, art_src_mtime"
+    albums = database.query(f"SELECT id, key, {columns} FROM albums WHERE key NOT IN (SELECT album_key FROM set_discs)")  # nosec B608 - a constant
+    inside = database.query(f"SELECT disc_key, disc_key AS key, {columns} FROM set_discs")  # nosec B608 - the discs of sets keep theirs
     if folders is not None:
         ids = album_ids_in(folders)
         albums = [a for a in albums if a["id"] in ids]
+        touched = {r["home_key"] for r in database.query("SELECT DISTINCT home_key, folder FROM tracks WHERE disc_name != ''") if r["folder"] in folders}
+        inside = [d for d in inside if d["disc_key"] in touched]
     chosen = covers.chosen_digests()  # a cover picked by the owner wins over the files; an automatic pick does not
     todo = []
-    for a in albums:
+    for a in albums + inside:
         src = _art_source(libs, a)
         if a["key"] in chosen:
             digest, auto = chosen[a["key"]]
@@ -469,10 +598,7 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
                 a["art_src"] = ""  # make the files' art again below
             else:
                 if a["art_hash"] != digest:
-                    with database.lock():
-                        c = database.conn()
-                        c.execute("UPDATE albums SET art_hash=? WHERE id=?", (digest, a["id"]))
-                        c.commit()
+                    _store_art(a, digest)
                 continue
         if src is None:
             if a["art_hash"]:
@@ -493,38 +619,39 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
     def work(item):
         a, src, mtime = item
         digest = art.make_thumbnails(src) if src else ""
-        return a["id"], digest, (libraries.virtual_of(src, libs) or "") if src else "", mtime
+        return a, digest, (libraries.virtual_of(src, libs) or "") if src else "", mtime
 
     updated = 0
     with ThreadPoolExecutor(max_workers=max(1, config.SCAN_WORKERS)) as pool:
-        for i, (album_id, digest, rel, mtime) in enumerate(pool.map(work, todo), 1):
-            with database.lock():
-                c = database.conn()
-                c.execute("UPDATE albums SET art_hash=?, art_src=?, art_src_mtime=? WHERE id=?", (digest, rel, mtime, album_id))
-                c.commit()
+        for i, (a, digest, rel, mtime) in enumerate(pool.map(work, todo), 1):
+            _store_art(a, digest, rel, mtime)
             updated += 1
             if progress:
                 _set(done=i)
+    set_covers()
+    if updated:
+        from server import albumsets
+
+        albumsets.forget()  # what it shows of the albums has their covers
     return updated
 
 
 def refresh_album_art(album_id: int) -> str:
     """Art of one album from its files, now (after its chosen cover is forgotten). Returns the art hash or ''."""
     libs = libraries.roots()
-    rows = database.query("SELECT id, folder FROM albums WHERE id = ?", (album_id,))
+    rows = database.query("SELECT id, folder, key IN (SELECT album_key FROM set_discs) AS is_set FROM albums WHERE id = ?", (album_id,))
     if not rows:
         return ""
+    if rows[0]["is_set"]:  # a set has no files of its own: its discs' cover
+        set_covers()
+        return database.query("SELECT art_hash FROM albums WHERE id = ?", (album_id,))[0]["art_hash"]
     src = _art_source(libs, rows[0])
     digest = art.make_thumbnails(src) if src else ""
     try:
         mtime = src.stat().st_mtime if src else 0.0
     except OSError:
         mtime = 0.0
-    rel = (libraries.virtual_of(src, libs) or "") if src else ""
-    with database.lock():
-        c = database.conn()
-        c.execute("UPDATE albums SET art_hash=?, art_src=?, art_src_mtime=? WHERE id=?", (digest, rel, mtime, album_id))
-        c.commit()
+    _store_art(rows[0], digest, (libraries.virtual_of(src, libs) or "") if src else "", mtime)
     return digest
 
 

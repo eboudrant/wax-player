@@ -86,6 +86,7 @@ class MultiDiscTest(unittest.TestCase):
                 "INSERT INTO albums (key, title, artist, folder) VALUES (?, 'Anthology [CD2]', 'Beastie Boys', 'Beastie Boys - Anthology')", (old2,)
             )
             c.execute("UPDATE tracks SET album_id = ? WHERE album_id = ? AND title = 'A2'", (cur.lastrowid, album["id"]))
+            c.execute("UPDATE tracks SET home_key = ''")
             c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'rap', 0), (?, 'rap', 0), (?, 'nyc', 0)", (old1, old2, old2))
             c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 0)", (old2,))
             c.execute("INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at) VALUES ('x', ?, 'A1', '', '', 1, 0)", (old1,))

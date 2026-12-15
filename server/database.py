@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS tracks (
     channels     INTEGER NOT NULL DEFAULT 0,
     has_art      INTEGER NOT NULL DEFAULT 0,
     album_id     INTEGER,
-    album_disc   INTEGER NOT NULL DEFAULT 0       -- disc in its album, set when grouping (a box set renumbers its discs)
+    album_disc   INTEGER NOT NULL DEFAULT 0,      -- disc in its album, set when grouping (a box set renumbers its discs)
+    home_key     TEXT NOT NULL DEFAULT '',        -- key of its album before the owner's sets (server/albumsets.py)
+    disc_name    TEXT NOT NULL DEFAULT ''         -- name of its disc, in a set or a box set
 );
 CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_id);
 
@@ -59,6 +61,28 @@ CREATE TABLE IF NOT EXISTS albums (
     art_src       TEXT NOT NULL DEFAULT '', -- file the art came from (image or track)
     art_src_mtime REAL NOT NULL DEFAULT 0
 );
+
+-- the albums the owner grouped into sets (server/albumsets.py), as they would be in `albums`
+CREATE TABLE IF NOT EXISTS set_discs (
+    disc_key      TEXT PRIMARY KEY,         -- their own album key: the owner's data about them stays under it
+    album_key     TEXT NOT NULL,            -- the set's album
+    album_id      INTEGER,                  -- the id it had in `albums`, and has again when it leaves the set
+    position      INTEGER NOT NULL,         -- number of its first disc in the set
+    name          TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    artist        TEXT NOT NULL,
+    year          INTEGER NOT NULL,
+    genre         TEXT NOT NULL,
+    folder        TEXT NOT NULL,
+    track_count   INTEGER NOT NULL,
+    duration      REAL NOT NULL,
+    format        TEXT NOT NULL,
+    added_at      REAL NOT NULL,
+    art_hash      TEXT NOT NULL DEFAULT '',
+    art_src       TEXT NOT NULL DEFAULT '',
+    art_src_mtime REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS set_discs_album ON set_discs(album_key);
 """
 
 _lock = threading.RLock()
@@ -79,8 +103,11 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.executescript(SCHEMA)
-        if "album_disc" not in {r[1] for r in _conn.execute("PRAGMA table_info(tracks)")}:  # libraries made before box sets
-            _conn.execute("ALTER TABLE tracks ADD COLUMN album_disc INTEGER NOT NULL DEFAULT 0")
+        have = {r[1] for r in _conn.execute("PRAGMA table_info(tracks)")}
+        for name, kind in (("album_disc", "INTEGER NOT NULL DEFAULT 0"), ("home_key", "TEXT NOT NULL DEFAULT ''"), ("disc_name", "TEXT NOT NULL DEFAULT ''")):
+            if name not in have:  # libraries made before box sets, or before the owner's sets
+                _conn.execute(f"ALTER TABLE tracks ADD COLUMN {name} {kind}")
+        _conn.execute("CREATE INDEX IF NOT EXISTS tracks_home ON tracks(home_key)")
         _conn.execute("ATTACH DATABASE ? AS u", (str(user_db_file),))
         _conn.execute("PRAGMA u.journal_mode=WAL")
         _conn.executescript(USER_SCHEMA)
@@ -102,6 +129,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server.discogs import DISCOGS_SCHEMA
 
         _conn.executescript(DISCOGS_SCHEMA)
+        from server.albumsets import SET_SCHEMA
+
+        _conn.executescript(SET_SCHEMA)
         return _conn
 
 
@@ -118,7 +148,11 @@ def query(sql: str, args: tuple = ()) -> list[dict]:
         return [dict(r) for r in conn().execute(sql, args).fetchall()]
 
 
-ALBUM_LIST_COLUMNS = "id, title, artist, year, genre, track_count, duration, format, added_at, art_hash, folder"
+ALBUM_LIST_COLUMNS = "id, key, title, artist, year, genre, track_count, duration, format, added_at, art_hash, folder"
+
+# The album a track belongs to apart from the owner's sets (tracks t, albums a): what is written about a track (plays,
+# listens, loudness) goes under this key, so it stays with the disc when the set is taken apart
+HOME_KEY = "COALESCE(NULLIF(t.home_key, ''), a.key)"
 
 
 def display_path(folder: str) -> str:
@@ -132,24 +166,43 @@ def display_path(folder: str) -> str:
 _ALBUM_USER_COLUMNS = (
     "(SELECT group_concat(tag, char(31)) FROM u.album_tags t WHERE t.album_key = albums.key) AS tags,"
     " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'album' AND l.key = albums.key) AS liked,"
-    " (SELECT COUNT(*) FROM u.plays p WHERE p.album_key = albums.key) AS plays"
+    " (SELECT COUNT(*) FROM u.plays p WHERE p.album_key = albums.key)"
+    " + (SELECT COUNT(*) FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE d.album_key = albums.key) AS plays,"
+    " (SELECT COUNT(DISTINCT album_disc) FROM tracks t WHERE t.album_id = albums.id) AS discs"
 )
 
 
 def _with_user_data(album: dict) -> dict:
     album["tags"] = sorted(album["tags"].split("\x1f"), key=str.casefold) if album.get("tags") else []
     album["liked"] = bool(album.get("liked"))
+    album["set"] = album["key"].startswith("set\x1f")  # grouped by the owner (server/albumsets.py)
     return album
+
+
+def _disc_names() -> dict[int, list]:
+    """Album id -> [[disc number, name]] for sets and box sets: the library finds an album by the names of its discs."""
+    out: dict[int, list] = {}
+    for r in query("SELECT DISTINCT album_id, album_disc, disc_name FROM tracks WHERE disc_name != '' ORDER BY album_id, album_disc"):
+        out.setdefault(r["album_id"], []).append([r["album_disc"], r["disc_name"]])
+    return out
 
 
 def list_albums() -> list[dict]:
     # SQL is safe here: column lists are module constants, values are bound parameters
     rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, {_ALBUM_USER_COLUMNS} FROM albums ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE")  # nosec B608
-    return [_with_user_data(r) for r in rows]
+    names = _disc_names()
+    out = []
+    for r in rows:
+        a = _with_user_data(r)
+        del a["key"]
+        if a["id"] in names:
+            a["disc_names"] = names[a["id"]]
+        out.append(a)
+    return out
 
 
 def get_album(album_id: int) -> dict | None:
-    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, key, {_ALBUM_USER_COLUMNS} FROM albums WHERE id = ?", (album_id,))  # nosec B608
+    rows = query(f"SELECT {ALBUM_LIST_COLUMNS}, {_ALBUM_USER_COLUMNS} FROM albums WHERE id = ?", (album_id,))  # nosec B608
     if not rows:
         return None
     album = _with_user_data(rows[0])
@@ -164,7 +217,8 @@ def get_album(album_id: int) -> dict | None:
     album["cover_source"] = (chosen(key) or {}).get("source", "")  # set when the owner picked the cover
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
-        "SELECT id, title, artist, track_no, album_disc AS disc_no, album AS disc_title, duration, codec, sample_rate, bits, path,"
+        "SELECT id, title, artist, track_no, album_disc AS disc_no, COALESCE(NULLIF(disc_name, ''), album) AS disc_title,"
+        " duration, codec, sample_rate, bits, path,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = tracks.path) AS liked,"
         " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = tracks.path) AS plays,"
         " (SELECT COALESCE(SUM(l.listened), 0) FROM u.listens l WHERE l.track_path = tracks.path) AS listened"
@@ -172,7 +226,22 @@ def get_album(album_id: int) -> dict | None:
         (album_id,),
     )
     album["listened"] = sum(t["listened"] for t in album["tracks"])  # time spent listening to this album, all listens
+    if album["set"]:
+        _add_set(album, key)
     return album
+
+
+def _add_set(album: dict, key: str) -> None:
+    """What the page of a set shows besides an album: its discs' covers, its folders, the discs not in the library now."""
+    discs = query("SELECT disc_key, position, art_hash, folder FROM set_discs WHERE album_key = ? ORDER BY position", (key,))
+    set_id = key.partition("\x1f")[2]
+    known = query("SELECT disc_key, name, title FROM u.album_set_discs WHERE set_id = ? ORDER BY position", (set_id,))
+    here = {d["disc_key"] for d in discs}
+    album["set_id"] = set_id
+    album["disc_art"] = {d["position"]: d["art_hash"] for d in discs}
+    album["missing_discs"] = [d["name"] or d["title"] for d in known if d["disc_key"] not in here]
+    if any(d["folder"] != album["folder"] and not d["folder"].startswith(f"{album['folder']}/") for d in discs):
+        album["paths"] = list(dict.fromkeys(display_path(d["folder"]) for d in discs))
 
 
 def rebuild_search_index() -> None:
@@ -193,7 +262,7 @@ def search_tracks(text: str, limit: int = 50) -> list[dict]:
     if not q:
         return []
     return query(
-        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.album_disc AS disc_no, t.album_id, a.title AS album, a.art_hash,"
+        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.album_disc AS disc_no, t.disc_name, t.album_id, a.title AS album, a.art_hash,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
         " WHERE tracks_fts MATCH ? ORDER BY bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
@@ -244,7 +313,7 @@ def get_tracks(track_ids: list[int]) -> dict[int, dict]:
         return {}
     marks = ",".join("?" * len(ids))
     rows = query(
-        "SELECT t.id, t.title, t.artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - placeholders only
+        "SELECT t.id, t.title, t.artist, t.duration, t.album_id, t.album_disc AS disc_no, t.disc_name, a.title AS album, a.art_hash"  # nosec B608 - placeholders only
         f" FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id IN ({marks})",
         tuple(ids),
     )
@@ -271,6 +340,18 @@ def track_ids_by_path(paths: list[str]) -> dict[str, int]:
 def get_track(track_id: int) -> dict | None:
     rows = query("SELECT * FROM tracks WHERE id = ?", (track_id,))
     return rows[0] if rows else None
+
+
+def set_of_disc(album_id: int) -> int | None:
+    """The set that took in the album which had this id (a link, a page opened before it was grouped)."""
+    rows = query("SELECT a.id FROM set_discs d JOIN albums a ON a.key = d.album_key WHERE d.album_id = ?", (album_id,))
+    return rows[0]["id"] if rows else None
+
+
+def home_key(track_id: int) -> str:
+    """The key of the track's album, its disc's own in a set."""
+    rows = query(f"SELECT {HOME_KEY} AS key FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id = ?", (track_id,))  # nosec B608 - a constant
+    return rows[0]["key"] if rows else ""
 
 
 def counts() -> dict:

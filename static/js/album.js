@@ -19,6 +19,49 @@ function _discCount(album) {
   return new Set((album.tracks || []).map(t => t.disc_no || 0)).size;
 }
 
+/** "Disc 2 Low Tide", with its cover when the discs of a set have their own, and buttons to play that disc only. */
+function _discHeadingHtml(album, t) {
+  const own = _discTitle(t.disc_title, album.title);  // a set or a box set: each disc keeps its own title
+  const ids = album.tracks.filter(x => x.disc_no === t.disc_no).map(x => x.id).join(',');
+  const art = new Set(Object.values(album.disc_art || {}).filter(Boolean)).size > 1 ? album.disc_art[t.disc_no] : '';
+  return `<div class="disc-heading" data-disc="${t.disc_no || 0}">
+      ${art ? `<img src="/art/${esc(art)}-300.jpg" alt="" loading="lazy" class="w-9 h-9 rounded object-cover shrink-0">` : ''}
+      <p class="min-w-0 flex-1 truncate font-label text-3xs uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}${own ? ` <span class="text-on-surface-v normal-case tracking-normal text-xs font-body ml-1">${esc(own)}</span>` : ''}</p>
+      <span class="flex items-center shrink-0">
+        <button class="track-action" onclick="playerCommand('play', {track_ids: [${ids}]})" title="Play this disc" aria-label="Play disc ${t.disc_no}"><i class="bi bi-play-fill"></i></button>
+        <button class="track-action" onclick="queueTracks([${ids}], 'next')" title="Play this disc next" aria-label="Play disc ${t.disc_no} next"><i class="bi bi-arrow-return-right"></i></button>
+        <button class="track-action" onclick="queueTracks([${ids}], 'end')" title="Add this disc to the queue" aria-label="Add disc ${t.disc_no} to the queue"><i class="bi bi-plus-lg"></i></button>
+      </span>
+    </div>`;
+}
+
+const DISC_STRIP_FROM = 4;  // discs: fewer are a short scroll away
+
+/** Numbers to jump to a disc of a long set. */
+function _discStripHtml(album) {
+  const discs = new Map(album.tracks.map(t => [t.disc_no || 0, _discTitle(t.disc_title, album.title)]));
+  if (discs.size < DISC_STRIP_FROM) return '';
+  return `<nav class="disc-strip" aria-label="Discs">${[...discs].map(([n, name]) =>
+    `<button onclick="jumpToDisc(${n})" title="${esc(name ? `Disc ${n}: ${name}` : `Disc ${n}`)}">${n || '?'}</button>`).join('')}</nav>`;
+}
+
+function jumpToDisc(n) {
+  const el = document.querySelector(`#detail-body .disc-heading[data-disc="${n}"]`);
+  el?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+}
+
+/** The album's folder, or the folders of a set's discs when they are apart; each with a button to copy it. */
+function _pathsHtml(album) {
+  return (album.paths || [album.path]).map(p => `
+        <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
+          <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
+          <span class="album-path flex-1 min-w-0 font-mono text-xs text-on-surface-v break-all select-all">${esc(p)}</span>
+          <button class="shrink-0 text-outline hover:text-primary transition-colors" onclick="copyAlbumPath(this)" title="Copy the folder path">
+            <i class="bi bi-clipboard text-sm"></i>
+          </button>
+        </div>`).join('');
+}
+
 function _tracklistHtml(album) {
   const discs = new Set(album.tracks.map(t => t.disc_no || 0));
   const multiDisc = discs.size > 1;
@@ -28,8 +71,7 @@ function _tracklistHtml(album) {
     let header = '';
     if (multiDisc && t.disc_no !== lastDisc) {
       lastDisc = t.disc_no;
-      const own = _discTitle(t.disc_title, album.title);  // a box set: each disc keeps its own title
-      header = `<div class="pt-4 pb-1 font-label text-3xs uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}${own ? ` <span class="text-on-surface-v normal-case tracking-normal text-xs font-body ml-1">${esc(own)}</span>` : ''}</div>`;
+      header = _discHeadingHtml(album, t);
     }
     return `${header}
       <div class="track-row track-playable" data-track-id="${t.id}" onclick="playAlbum(${album.id}, ${i})" title="Play from here">
@@ -102,23 +144,24 @@ function _renderAlbumBody(album) {
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
           <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'next')" title="Play after the current track"><i class="bi bi-arrow-return-right"></i> Play next</button>
           <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue"><i class="bi bi-plus-lg"></i> Add to queue</button>
+          ${album.set ? `<button class="btn-ghost-new" onclick="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup"><i class="bi bi-collection"></i> Edit set</button>` : ''}
           ${heartButton('album', album.id, album.liked, 'text-xl')}
           <span class="text-xs text-outline truncate">${playerState?.renderer ? `on ${esc(playerState.renderer.name)}` : 'choose a device first'}</span>
         </div>
         ${_tagEditorHtml(album)}
+        ${AlbumSets.hintHtml(album)}
+        ${album.missing_discs?.length ? `<p class="text-xs text-outline"><i class="bi bi-exclamation-triangle text-amber mr-1"></i>Not in the library right now: ${esc(album.missing_discs.join(', '))}. Back when the folder is.</p>` : ''}
       </div>
     </div>
     <div class="grid gap-8 mt-10 @5xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)] items-start">
-      <div class="bg-surface-low rounded-lg px-3 py-1 min-w-0">${_tracklistHtml(album)}</div>
+      <div class="min-w-0">
+        ${_discStripHtml(album)}
+        <div class="bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>
+      </div>
       <div class="space-y-4 min-w-0">
         <div id="album-info">${_albumInfoHtml(album)}</div>
-        <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
-          <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
-          <span class="flex-1 min-w-0 font-mono text-xs text-on-surface-v break-all select-all" id="album-path">${esc(album.path)}</span>
-          <button class="shrink-0 text-outline hover:text-primary transition-colors" onclick="copyAlbumPath()" title="Copy the folder path">
-            <i class="bi bi-clipboard text-sm"></i>
-          </button>
-        </div>
+${_pathsHtml(album)}
+        ${album.set || album.arriving || album.set_hint ? '' : `<button class="set-link" onclick="AlbumSets.open([${album.id}])"><i class="bi bi-collection"></i> Group with other discs</button>`}
       </div>
     </div>`;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
@@ -324,15 +367,16 @@ function removeAlbumTag(albumId, tag) {
   _saveAlbumTags(albumId, (_currentAlbum?.tags || []).filter(t => t !== tag));
 }
 
-async function copyAlbumPath() {
-  const text = document.getElementById('album-path')?.textContent || '';
+async function copyAlbumPath(btn) {
+  const el = btn.parentElement.querySelector('.album-path');
+  const text = el.textContent;
   try {
     await navigator.clipboard.writeText(text);
     toast('Folder path copied', 'success');
   } catch (e) {
     // clipboard API needs HTTPS or localhost: fall back to selecting the text
     const range = document.createRange();
-    range.selectNodeContents(document.getElementById('album-path'));
+    range.selectNodeContents(el);
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(range);
@@ -369,6 +413,10 @@ async function openAlbumPage(id) {
     return;
   }
   if (seq !== _showSeq) return;  // paging fast: only the last album asked for is shown
+  if (album.set && album.id !== id) {  // an album grouped since: the server answers with its set
+    history.replaceState(null, '', `#album/${album.id}`);
+    _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === album.id));
+  }
   _currentAlbum = album;
   _renderAlbumBody(album);
 }

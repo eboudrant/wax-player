@@ -77,6 +77,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from server import (
+    albumsets,
     appearance,
     art,
     backup,
@@ -244,8 +245,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/albums/(\d+)", p)
         if m:
             album = database.get_album(int(m.group(1)))
+            if not album and (in_set := database.set_of_disc(int(m.group(1)))):
+                album = database.get_album(in_set)  # grouped since: its set
             if album:
                 album["arriving"] = album["id"] in scanner.arriving_album_ids()
+                album["set_hint"] = albumsets.suggestion_for(album["id"])  # it looks like one disc of a set
             return self.send_json(album) if album else self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
         if m:
@@ -304,6 +308,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(userdata.liked_tracks())
         if p == "/api/library/duplicates":
             return self.send_json(duplicates.find())
+        if p == "/api/sets/suggestions":
+            return self.send_json(albumsets.suggestions())
+        if p == "/api/sets/draft":
+            ids = [int(x) for x in self._query("albums").split(",") if x.isdigit()]
+            try:
+                return self.send_json(albumsets.draft(ids[: albumsets.MAX_DISCS]))
+            except KeyError:
+                return self._404()
+            except albumsets.SetError as e:
+                return self.send_json({"error": str(e)}, e.status)
         if p == "/api/library/trash":
             return self.send_json({**trash.status(), "local": not trash.through_tunnel(self.headers)})
         if p == "/api/discogs":
@@ -380,6 +394,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._backup_post(p, body)
         if p.startswith("/api/discogs/"):
             return self._discogs_post(p, body)
+        if p == "/api/sets" or p.startswith("/api/sets/"):
+            return self._sets_post(p, body)
         if p == "/api/scan":
             covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
             boxsets.request_retry()  # and for box sets
@@ -537,6 +553,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
         return self._404()
+
+    def _sets_post(self, p: str, body: dict):
+        """Albums the owner groups into one (server/albumsets.py). Nothing on disk changes: the owner's data only."""
+        try:
+            if p in ("/api/sets/refuse", "/api/sets/allow"):
+                albumsets.refuse(str(body.get("place", "")), undo=p.endswith("/allow"))
+                return self.send_json({"ok": True})
+            m = re.fullmatch(r"/api/sets(?:/([0-9a-f]{32})(/ungroup|/restore)?)?", p)
+            if not m:
+                return self._404()
+            if m.group(2) == "/ungroup":
+                return self.send_json({"albums": albumsets.ungroup(m.group(1)), "set": m.group(1)})
+            album_id = albumsets.restore(m.group(1)) if m.group(2) else albumsets.save(body, m.group(1) or "")
+        except albumsets.SetError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        return self.send_json({"album": album_id})
 
     def _backup_state(self) -> dict:
         drive, drive_error = backup.list_drive()

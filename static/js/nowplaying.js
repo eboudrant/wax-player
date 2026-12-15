@@ -683,7 +683,10 @@ const NowPlaying = (() => {
       const discs = new Set(a.tracks.map(x => x.disc_no || 0)).size;
       const onDisc = a.tracks.filter(x => (x.disc_no || 0) === (tr.disc_no || 0)).length;
       if (tr.track_no) parts.push(`Track ${tr.track_no} of ${onDisc}`);
-      if (discs > 1) parts.push(`Disc ${tr.disc_no || '?'} of ${discs}`);
+      if (discs > 1) {
+        const name = _discTitle(tr.disc_title, a.title);
+        parts.push(`Disc ${tr.disc_no || '?'} of ${discs}${name ? `, ${name}` : ''}`);
+      }
     }
     if (t?.duration) parts.push(fmtDuration(t.duration));
     if (tr?.plays) parts.push(`${tr.plays} play${tr.plays === 1 ? '' : 's'}`);

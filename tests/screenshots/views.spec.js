@@ -1505,3 +1505,141 @@ test.describe('Design system showcase (static/lab/)', () => {
     await expect(page.locator('#roles')).toHaveScreenshot('lab-tokens-roles.png');
   });
 });
+
+test.describe('Sets: albums grouped into one', () => {
+  const dialog = page => page.locator('#set-modal');
+  const names = page => dialog(page).locator('.set-name').evaluateAll(els => els.map(e => e.value));
+
+  async function open(page, hash) {
+    await mockApi(page, { live: true });
+    await page.goto(`/${hash}`);
+    await page.waitForLoadState('networkidle');
+  }
+
+  test('from an album: the likely set filled in, its order changed, grouped, taken apart, brought back', async ({ page }) => {
+    await open(page, '#album/9');
+    await expect(page.locator('.set-hint')).toContainText('Disc 2 of a set of 2?');
+    await expect(page.locator('.set-hint')).toHaveScreenshot('set-hint.png');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    await expect(dialog(page).locator('#set-title')).toHaveValue('Tides');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+    await expect(page).toHaveScreenshot('set-group.png');
+
+    // the handle dragged with the mouse, then the arrow keys
+    const grip = n => dialog(page).locator('.set-grip').nth(n);
+    const a = await grip(0).boundingBox(), b = await grip(1).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + 6, { steps: 5 });
+    await page.mouse.up();
+    expect(await names(page)).toEqual(['Slow Weather', 'Paper Lanterns']);
+    await grip(1).focus();
+    await page.keyboard.press('ArrowUp');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+
+    await dialog(page).locator('.set-name').nth(1).fill('Slow');
+    await dialog(page).locator('#set-search').fill('harbour lights');  // another album added
+    await dialog(page).locator('#set-found .set-add').first().click();
+    await expect(dialog(page).locator('#set-save')).toHaveText('Group 3 discs');
+    await dialog(page).locator('.set-remove').nth(2).click();
+    await dialog(page).locator('#set-save').click();
+
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+    await expect(page.locator('#detail-body .disc-heading')).toHaveCount(2);
+    await expect(page.locator('#detail-body .disc-heading').nth(1)).toContainText('Slow');
+    await expect(page.locator('#nav-badge')).toHaveText('11 albums');
+    await page.locator('#toast-container .toast-close').first().click();
+    await expect(page.locator('#toast-container .app-toast:not(.closing)')).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('set-album.png');
+
+    await page.getByRole('button', { name: 'Edit set' }).click();
+    await page.locator('#set-ungroup').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
+    await page.locator('#toast-container').getByText('Undo').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+  });
+
+  test('covers selected on the wall, in the order they are tapped', async ({ page }) => {
+    await open(page, '#library');
+    const card = id => page.locator(`#library-grid [data-album-id="${id}"]`);
+    if (isDesktop(page)) {
+      await page.locator('#select-toggle').click();
+      await expect(page.locator('#select-count')).toHaveText('Tap the covers to group');
+      await card(7).click();
+    } else {  // a phone: a long press starts it, and does not open the album
+      await card(7).scrollIntoViewIfNeeded();
+      const box = await card(7).boundingBox();
+      const at = { pointerType: 'touch', pointerId: 5, bubbles: true, clientX: box.x + 40, clientY: box.y + 40 };
+      await page.clock.resume();
+      await card(7).locator('.select-on').dispatchEvent('pointerdown', at);
+      await expect(page.locator('#select-count')).toHaveText('1 selected');
+      await card(7).locator('.select-on').dispatchEvent('pointerup', at);
+      await card(7).locator('.select-on').dispatchEvent('click');
+      await expect(page.locator('#view-album')).toBeHidden();
+      await expect(page.locator('#select-count')).toHaveText('1 selected');
+    }
+    await expect(page.locator('#select-group')).toBeDisabled();
+    for (const id of [3, 5, 2, 11]) await card(id).click();
+    await card(11).click();  // out again
+    await expect(page.locator('#select-count')).toHaveText('4 selected');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('library-select.png');
+    await page.locator('#select-group').click();
+    await expect(dialog(page).locator('.set-disc')).toHaveCount(4);
+    expect(await names(page)).toEqual(['Neon Atlas', 'Glass Orchard', 'Low Tide Radio', 'Night Ferry']);
+    await dialog(page).locator('#set-cover').click();  // each disc has its own cover: choose
+    await expect(dialog(page).locator('.set-cover-choice')).toHaveCount(4);
+    await dialog(page).locator('.set-cover-choice').nth(2).click();
+    await dialog(page).locator('#set-title').fill('Four of a Kind');
+    await dialog(page).locator('#set-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Four of a Kind');
+    await expect(page.locator('#detail-body .disc-strip button')).toHaveCount(4);  // numbers to jump to a disc
+    await expect(page.locator('body')).not.toHaveClass(/selecting/);
+    await page.locator('#detail-body .disc-strip').scrollIntoViewIfNeeded();
+    await page.locator('.disc-strip button').nth(2).click();
+    await expect(page.locator('#detail-body .disc-heading').nth(2)).toBeInViewport();
+  });
+
+  test('the library finds a set by a disc, and the queue names its discs', async ({ page }) => {
+    await open(page, '#album/1');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    await page.locator('#set-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+    await page.locator('#detail-body .disc-heading').nth(1).getByRole('button', { name: 'Add disc 2 to the queue' }).click();
+    await page.locator('#np-queue').click();
+    await expect(page.locator('#queue-list .queue-disc').last()).toHaveText('Disc 2 · Slow Weather');
+    await page.evaluate(() => { closeQueue(); location.hash = '#library'; });
+    await page.locator('#filter-input').fill('slow weather');
+    await expect(page.locator('#library-grid [data-album-id]')).toHaveCount(1);
+    await expect(page.locator('#library-grid')).toContainText('Disc 2: Slow Weather');
+    await expect(page.locator('#library-grid')).toContainText('2 discs');
+  });
+
+  test('Settings lists the likely sets; one refused is not suggested again', async ({ page }) => {
+    await open(page, '#settings');
+    await expect(page.locator('#sets-summary')).toHaveText('1 likely set of discs shown as separate albums');
+    await page.locator('#sets-review').click();
+    await expect(page.locator('#sets-modal .set-suggestion')).toContainText('Tides');
+    await expect(page.locator('#sets-modal .app-modal-content')).toHaveScreenshot('sets-review.png');
+    await page.locator('#sets-modal').getByText('Not a set').click();
+    await expect(page.locator('#sets-summary')).toHaveText('No discs to group.');
+    await page.locator('#toast-container').getByText('Undo').click();
+    await expect(page.locator('#sets-summary')).toHaveText('1 likely set of discs shown as separate albums');
+  });
+
+  test('the grouping step with the largest text, in each theme', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('wax-design-text-size', 'larger'));
+    await open(page, '#album/9');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    await expect(dialog(page).locator('#set-title')).toHaveValue('Tides');
+    for (const theme of ['blue-glow', 'ember']) {
+      await page.evaluate(id => WaxDesign.apply(id), theme);
+      await page.waitForLoadState('networkidle');
+      const fits = await dialog(page).locator('.app-modal-content').evaluate(el => [...el.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1));
+      expect(fits).toBe(true);
+      await expect(page).toHaveScreenshot(`set-group-${theme}-larger.png`);
+    }
+  });
+});

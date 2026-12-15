@@ -44,7 +44,8 @@ def _rows(since: float) -> list[dict]:
         " COALESCE(NULLIF(l.year, 0), NULLIF(t.year, 0), a.year, 0) AS year, COALESCE(NULLIF(l.codec, ''), t.codec, '') AS codec,"
         " COALESCE(NULLIF(l.sample_rate, 0), t.sample_rate, 0) AS sample_rate, COALESCE(NULLIF(l.bits, 0), t.bits, 0) AS bits,"
         " t.id AS track_id, a.id AS album_id, a.art_hash, a.artist AS album_artist"
-        " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN albums a ON a.key = l.album_key"
+        " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN set_discs d ON d.disc_key = l.album_key"
+        " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, l.album_key)"
         " LEFT JOIN u.album_info i ON i.album_key = l.album_key"
         " WHERE l.started_at >= ? ORDER BY l.started_at, l.id",
         (since,),
@@ -183,7 +184,9 @@ def compute(rows: list[dict], library: dict, now: float, tz_minutes: int = 0, da
 def listening_stats(days: int | None = None, tz_minutes: int = 0, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     since = now - days * 86400 if days else 0
-    album_tracks = {r["key"]: r["n"] for r in database.query("SELECT a.key, COUNT(t.id) AS n FROM albums a JOIN tracks t ON t.album_id = a.id GROUP BY a.id")}
+    # an album "start to finish": each disc of a set the owner made counts as the album it was
+    per_album = f"SELECT {database.HOME_KEY} AS key, COUNT(*) AS n FROM tracks t JOIN albums a ON a.id = t.album_id GROUP BY 1"  # nosec B608 - a constant
+    album_tracks = {r["key"]: r["n"] for r in database.query(per_album)}
     n_tracks = database.query("SELECT COUNT(*) AS n FROM tracks WHERE album_id IS NOT NULL")[0]["n"]
-    library = {"albums": len(album_tracks), "tracks": n_tracks, "album_tracks": album_tracks}
+    library = {"albums": database.counts()["albums"], "tracks": n_tracks, "album_tracks": album_tracks}
     return compute(_rows(since), library, now, tz_minutes, days)

@@ -18,10 +18,12 @@ async function loadAlbums() {
   const json = JSON.stringify(list);
   if (json !== _albumsJson) {  // the hourly rescan of an unchanged library does not redraw the wall
     const before = _albumsLoaded ? albums : null;
+    if (typeof _playingAlbums !== 'undefined') _playingAlbums.clear();  // album ids may stand for other albums now
     _albumsLoaded = true;
     _albumsJson = json;
     albums = list;
     renderLibrary();
+    Selection.refresh();
     if (before) _announceNewAlbums(before, list);
   }
   loadTags();
@@ -33,6 +35,8 @@ const NEW_ALBUMS_ONE_BY_ONE = 3;  // more at once (a whole folder of music): one
 
 /** Albums in a folder the library did not have before (not a regrouping: discs merged, a box set found). */
 function _announceNewAlbums(before, after) {
+  const sets = list => list.filter(a => a.set).map(a => `${a.id}:${a.discs}`).sort().join();
+  if (sets(before) !== sets(after)) return;  // a set grouped, changed or taken apart (albumsets.js): no new music
   const ids = new Set(before.map(a => a.id));
   const folders = new Set(before.map(a => a.folder));
   const fresh = after.filter(a => !ids.has(a.id) && !folders.has(a.folder));
@@ -154,7 +158,7 @@ function sortedFiltered() {
   if (q && !browseIsList()) {
     const words = q.split(/\s+/);
     items = items.filter(a => {
-      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')}`.toLowerCase();
+      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')} ${(a.disc_names || []).map(d => d[1]).join(' ')}`.toLowerCase();
       return words.every(w => hay.includes(w));
     });
   }
@@ -181,18 +185,31 @@ function arrivingBadge(a) {
     : '';
 }
 
+/** "Disc 2: Low Tide": the disc the search found in a set or a box set, when its title does not say it. */
+function _foundDisc(a) {
+  const words = (document.getElementById('filter-input')?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!a.disc_names || !words.length || browseIsList()) return '';
+  const own = `${a.title} ${a.artist}`.toLowerCase();
+  const missing = words.filter(w => !own.includes(w));
+  const d = missing.length && a.disc_names.find(([, name]) => missing.every(w => name.toLowerCase().includes(w)));
+  return d ? `Disc ${d[0]}: ${d[1]}` : '';
+}
+
 function albumCardHtml(a) {
+  const disc = _foundDisc(a);
   return `
-    <div class="flex flex-col gap-3 group cursor-pointer" onclick="showAlbum(${a.id})" title="${esc(a.folder)}">
-      <div class="aspect-square bg-surface-low rounded-lg overflow-hidden relative shadow-2xl transition-transform duration-500 hover:scale-[1.02] flex items-center justify-center">
+    <div class="flex flex-col gap-3 group cursor-pointer" data-album-id="${a.id}" onclick="Selection.tap(${a.id})" title="${esc(a.folder)}">
+      <div class="select-on aspect-square bg-surface-low rounded-lg overflow-hidden relative shadow-2xl transition-transform duration-500 hover:scale-[1.02] flex items-center justify-center">
         ${_coverHtml(a, 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-700')}
         ${arrivingBadge(a)}
       </div>
       <div class="flex flex-col gap-1">
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate">${esc(a.title)}</h3>
         <p class="font-body text-xs text-on-surface-v truncate">${esc(a.artist)}</p>
+        ${disc ? `<p class="text-xs text-primary truncate">${esc(disc)}</p>` : ''}
         <div class="flex items-center gap-2 mt-1 min-w-0">
           ${a.year ? `<span class="font-label text-3xs text-outline uppercase tracking-widest">${a.year}</span><span class="w-1 h-1 bg-outline-v rounded-full shrink-0"></span>` : ''}
+          ${a.discs > 1 ? `<span class="font-label text-3xs text-outline uppercase tracking-widest shrink-0">${a.discs} discs</span><span class="w-1 h-1 bg-outline-v rounded-full shrink-0"></span>` : ''}
           <span class="font-label text-3xs text-outline uppercase tracking-widest truncate">${esc(a.format)}</span>
         </div>
       </div>
@@ -201,16 +218,16 @@ function albumCardHtml(a) {
 
 function wallCardHtml(a) {
   return `
-    <div class="wall-card aspect-square" onclick="showAlbum(${a.id})" title="${esc(a.folder)}">
+    <div class="wall-card aspect-square" data-album-id="${a.id}" onclick="Selection.tap(${a.id})" title="${esc(a.folder)}">
       <div class="wall-card-inner">
-        <div class="wall-card-front flex items-center justify-center bg-surface-low relative">
+        <div class="wall-card-front select-on flex items-center justify-center bg-surface-low relative">
           ${_coverHtml(a, 'w-full h-full object-cover')}
           ${arrivingBadge(a)}
         </div>
         <div class="wall-card-back">
           <p class="font-headline font-bold text-xs text-on-surface leading-tight text-center px-2 line-clamp-2">${esc(a.title)}</p>
           <p class="font-body text-3xs text-on-surface-v text-center px-2 truncate w-full mt-1">${esc(a.artist)}</p>
-          ${a.year ? `<span class="mt-2 text-4xs font-label uppercase tracking-widest text-outline">${a.year}</span>` : ''}
+          ${a.year || a.discs > 1 ? `<span class="mt-2 text-4xs font-label uppercase tracking-widest text-outline">${[a.year || '', a.discs > 1 ? `${a.discs} discs` : ''].filter(Boolean).join(' · ')}</span>` : ''}
         </div>
       </div>
     </div>`;
@@ -257,4 +274,5 @@ function renderLibrary() {
     grid.className = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-12';
     grid.innerHTML = items.map(albumCardHtml).join('');
   }
+  Selection.mark();
 }
