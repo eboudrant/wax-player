@@ -1174,9 +1174,12 @@ test.describe('Pages', () => {
     expect(await page.evaluate(() => localStorage.getItem('wax-design-theme'))).toBe('blue-glow');  // the next visit starts in it
   });
 
-  test('Blue glow: the whole app in black glass and light blue', async ({ page }) => {
+  test('Blue glow: the whole app in black glass and light blue, in Saira', async ({ page }) => {
     await openLibrary(page, { status: { theme: 'blue-glow' } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
+    await expect(page.locator('link[data-wx-fonts][href*="family=Saira"]')).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => document.fonts.check('700 16px Saira'))).toBe(true);
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^Saira/);
     await expect(page).toHaveScreenshot('blue-glow-library.png');
     await page.goto('/#album/1');
     await expect(page.locator('#detail-body h3').first()).toBeVisible();
