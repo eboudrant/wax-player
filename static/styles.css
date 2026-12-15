@@ -928,7 +928,7 @@ body.np-full-open #now-playing { visibility: hidden; }
   position: relative; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center;
   gap: 12px; padding: 12px 16px;
 }
-.npf-top > .npf-device { justify-self: center; }
+.npf-top > .npf-device { justify-self: center; max-width: min(50cqw, 100%); }  /* never past its column: the name is cut, not the buttons covered */
 .npf-icon {
   width: 48px; height: 48px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
   border-radius: var(--wx-radius-full); font-size: calc(22px * var(--wx-text-scale)); color: rgb(var(--wx-on-surface-v)); transition: color 0.15s, background 0.15s;
@@ -940,6 +940,11 @@ body.np-full-open #now-playing { visibility: hidden; }
   display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 50cqw; padding: 8px 16px;
   border: 1px solid rgb(var(--wx-outline-v) / 0.6); border-radius: var(--wx-radius-full); color: rgb(var(--wx-on-surface-v));
   font-family: var(--wx-font-body); font-size: var(--wx-text-xs); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+}
+/* phones: the icons' own boxes are margin enough, the room goes to the device's name */
+@container npfull (max-width: 479px) {
+  .npf-top { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .npf-device { padding-left: 12px; padding-right: 12px; }
 }
 .npf-device:hover { color: rgb(var(--wx-primary)); border-color: rgb(var(--wx-outline)); }
 .npf-device i { color: rgb(var(--wx-primary)); }
