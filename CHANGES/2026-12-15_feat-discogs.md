@@ -43,6 +43,8 @@ Prompts summary:
   master, its pressings and a search; the rate limit; the routes, refused through the tunnel.
 - Screenshot tests: the chip, the Discogs covers and the message when it refuses, no Discogs section without a token,
   Settings without and with a token.
+- `mobile/now-playing-meters.png` taken again: the one from PR 107 had caught the needles before they settled, and failed
+  on `main` too. Three runs here and the pictures of two failed CI runs agree on the new one.
 - A test copy of the owner's library on another port, with no device.
 - Full suite, ruff, bandit, node tests.
 
