@@ -76,6 +76,7 @@ async function mockApi(page, opts = {}) {
         },
       });
     }
+    if (p.startsWith('/api/discogs')) return json(route, { configured: true, username: 'example_listener', error: '', online: true, search: { running: false, done: 8, total: 8, found: 6 }, local: true, ...opts.discogs });
     if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
     if (p === '/api/setup') {
       return json(route, opts.setup ? { needed: true, folders: [], metadata_online: true, metadata_online_locked: false, version: 'dev', ...opts.setup } : { needed: false });

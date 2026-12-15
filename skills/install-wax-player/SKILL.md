@@ -205,6 +205,9 @@ missing covers are looked up online (MusicBrainz, Wikipedia, Apple, Deezer: albu
 them; say so to the user). The first scan reads every file with `ffprobe`; a large library on a NAS share takes a while,
 and albums appear as they are read.
 
+Discogs covers and more Discogs links need the user's own token, pasted by them in Settings > Discogs (the README's
+"Discogs" section); never ask for it in the conversation.
+
 On an iPad or a phone, suggest Safari > Share > Add to Home Screen: wax-player then opens as an app, without the
 browser's bars (it keeps its own settings: choose the device again there once).
 

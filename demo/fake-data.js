@@ -76,7 +76,7 @@ const INFO = {
   ],
   links: [
     { type: 'MusicBrainz', url: 'https://musicbrainz.org/' },
-    { type: 'Discogs', url: 'https://www.discogs.com/' },
+    { type: 'Discogs', url: 'https://www.discogs.com/master/1' },
     { type: 'Review', url: 'https://example.org/review' },
   ],
   wikipedia_lang: 'en',
@@ -86,7 +86,8 @@ const INFO = {
 function albumDetail(id) {
   const a = ALBUMS.find(x => x.id === id) || ALBUMS[0];
   const tracks = tracksFor(a);
-  return { ...a, path: `/volume1/music/${a.folder}`, tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), info: a.id === 1 ? INFO : { status: 'not_found' } };
+  return { ...a, path: `/volume1/music/${a.folder}`, tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), info: a.id === 1 ? INFO : { status: 'not_found' },
+    discogs_url: a.id <= 2 ? `https://www.discogs.com/master/${a.id}` : '', discogs_covers: true };
 }
 
 const RENDERERS = {
@@ -232,6 +233,7 @@ function coverCandidates(source) {
   }));
   if (source === 'files') return [{ source, label: 'folder.jpg', detail: '', digest: 'fake000000000000', thumb: '/art/fake000000000000-300.jpg' }];
   if (source === 'musicbrainz') return online(3, 'Paper Moons', '1999 · UK · CD');
+  if (source === 'discogs') return online(4, 'Paper Moons', '1999 · UK · LP, Album');
   if (source === 'apple') return online(2, 'Paper Moons (Deluxe)', 'Example Artist · 2019');
   return [];
 }

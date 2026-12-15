@@ -177,7 +177,7 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `SCAN_INTERVAL_MIN` | `60` | Rescan period (0 = startup and on demand only) |
 | `SCAN_CHECK_MIN` | `5` | Look for new music between scans: the folders' dates only (0 = off, e.g. to let a NAS's disks sleep; Settings > Library changes it: 1, 5, 15, 60) |
 | `SCAN_WORKERS` | `8` | Parallel ffprobe calls |
-| `METADATA_ONLINE` | `1` | Look up album info (MusicBrainz, Wikipedia) and missing covers (Apple, Deezer, MusicBrainz): album titles and artists are sent to them |
+| `METADATA_ONLINE` | `1` | Look up album info (MusicBrainz, Wikipedia) and missing covers (Apple, Deezer, MusicBrainz; Discogs if you gave a token): album titles and artists are sent to them |
 | `METADATA_LANG` | `en` | Wikipedia language for album stories (English, then other languages, as fallbacks) |
 | `WAVEFORM` | `1` | Waveform seek bar, computed with ffmpeg on first play (cached in `data/waveform`, about 4 KB a track, `WAVEFORM_CACHE_MB` caps it, default 100) |
 | `METERS_CACHE_MB` | `100` | Room for the VU meter levels of the Now Playing screen, measured with ffmpeg when a track is shown there (`data/meters`, about 30 KB for 5 minutes) |
@@ -186,6 +186,22 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `RENDERER_FILTER` | | Only list devices whose manufacturer, model or name contains this (e.g. `cambridge`); empty lists every UPnP renderer |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
+
+### Discogs
+
+An album's page links to it on Discogs when MusicBrainz knows the link: nothing to set up. With a token from your own
+Discogs account (free), wax-player also:
+
+- looks for the albums MusicBrainz has no Discogs link for, by artist and title, in the background. A large library
+  takes a while the first time (at most 30 requests a minute, half of what Discogs allows);
+- offers Discogs covers in **Change cover**: the images of the album's page and the front of each pressing, or what a
+  search finds. They are smaller than the other sources' (about 600 pixels). Discogs is never used to pick a cover
+  automatically.
+
+Make a **personal access token** on [discogs.com/settings/developers](https://www.discogs.com/settings/developers)
+and paste it in Settings > Discogs (from your local network only). It is kept in `data/discogs.json`, readable by
+wax-player's user only, sent to Discogs only, never shown again and never in a backup. Discogs' images are for
+personal, non-commercial use: see its [API terms](https://support.discogs.com/hc/en-us/articles/360009334593).
 
 ### Backups
 
@@ -297,7 +313,7 @@ graph LR
     Server["Python server<br/><small>server/: library, queue, UPnP control</small>"]
     Files[("Music folders<br/><small>read only</small>")]
     Player["UPnP / DLNA player"]
-    Online["MusicBrainz, Wikipedia,<br/>Apple, Deezer<br/><small>optional</small>"]
+    Online["MusicBrainz, Wikipedia,<br/>Apple, Deezer, Discogs<br/><small>optional</small>"]
 
     Browser <-->|HTTP| Server
     Server -->|ffprobe| Files
@@ -321,6 +337,7 @@ data/                  # DATA_DIR, git-ignored
 ├── queues/            # the play queue of each device, kept across restarts
 ├── backups/           # Settings > Backup: wax-player-backup-<date>.zip (BACKUP_DIR elsewhere)
 ├── google-drive.json  # the Google API client and access for Drive backups (never in a backup)
+├── discogs.json       # the Discogs token (never in a backup)
 ├── art/               # cover art in two sizes
 ├── waveform/          # waveform cache
 └── meters/            # VU meter levels cache

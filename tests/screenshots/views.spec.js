@@ -365,12 +365,43 @@ test.describe('Album', () => {
     await expect(page.locator('#cover-src-musicbrainz .cover-choice')).toHaveCount(3);
     await expect(page.locator('#cover-src-apple .cover-choice')).toHaveCount(2);
     await expect(page.locator('#cover-src-deezer')).toContainText('Nothing found');
+    await expect(page.locator('#cover-src-discogs .cover-choice')).toHaveCount(4);
     await expect(page.locator('#cover-src-files .cover-choice.current')).toHaveCount(1);  // the cover in use
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('cover-picker.png');
     await page.locator('#cover-src-musicbrainz .cover-choice').first().click();
     await expect(page.locator('#cover-modal.active')).toBeHidden();
     await expect(page.locator('#detail-body img').first()).toHaveAttribute('src', /fake000000000011/);
+  });
+
+  test('Discogs: a chip to the album there, its covers last in the picker, its message when it refuses', async ({ page }) => {
+    await openAlbum(page, 2);  // MusicBrainz does not know this one
+    const chip = page.locator('#detail-body .discogs-chip');
+    await expect(chip).toHaveAttribute('href', 'https://www.discogs.com/master/2');
+    await expect(chip).toHaveAttribute('rel', 'noopener');
+    await page.locator('.cover-edit-btn').click();
+    const discogs = page.locator('#cover-results section').last();
+    await expect(discogs.locator('.cover-choice')).toHaveCount(4);
+    await discogs.scrollIntoViewIfNeeded();
+    await page.waitForLoadState('networkidle');
+    await page.mouse.move(0, 0);  // no hover
+    await expect(page.locator('#cover-modal .app-modal-content')).toHaveScreenshot('cover-picker-discogs.png');
+    await page.route('**/api/albums/2/covers?source=discogs*', r => r.fulfill({ json: { candidates: [], error: 'Discogs asks to slow down: try again in a minute' } }));
+    await page.locator('#cover-query').fill('Other words');
+    await page.locator('#cover-query').press('Enter');
+    await expect(page.locator('#cover-src-discogs')).toContainText('slow down');
+    await page.goto('/#album/5');  // not on Discogs either
+    await expect(page.locator('#detail-body')).toContainText('Play next');
+    await expect(page.locator('#detail-body .discogs-chip')).toHaveCount(0);
+  });
+
+  test('Discogs: without a token the picker does not mention it', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), discogs_covers: false } }));
+    await page.goto('/#album/1');
+    await page.locator('.cover-edit-btn').click();
+    await expect(page.locator('#cover-src-deezer')).toBeVisible();
+    await expect(page.locator('#cover-src-discogs')).toHaveCount(0);
   });
 
   test('box set: discs keep their own titles', async ({ page }) => {
@@ -1318,6 +1349,25 @@ test.describe('Pages', () => {
     await expect(page.locator('#remove-modal')).toBeHidden();
     await expect(page.locator('#duplicates-body')).not.toContainText('can remove');
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');  // the error stays: one by one only
+  });
+
+  test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {
+    await mockApi(page, { discogs: { configured: false, username: '' } });
+    await page.goto('/#settings');
+    const box = page.locator('#discogs-settings');
+    await expect(box).toContainText('No token yet');
+    await expect(page.locator('#discogs-token')).toHaveAttribute('type', 'password');
+    await expect(box).toHaveScreenshot('settings-discogs-none.png');
+    await page.route('**/api/discogs/token', r => r.fulfill({ status: 400, json: { error: 'Discogs refused this token' } }));
+    await page.locator('#discogs-token').fill('not-a-real-token');
+    await page.locator('#discogs-save').click();
+    await expect(page.locator('body')).toContainText('Discogs refused this token');
+    await expect(page.locator('#discogs-token')).toHaveValue('not-a-real-token');  // to correct it
+    await mockApi(page);  // accepted
+    await page.locator('#discogs-save').click();
+    await expect(box).toContainText('Connected as example_listener');
+    await expect(page.locator('#discogs-token')).toHaveCount(0);
+    await expect(box).toHaveScreenshot('settings-discogs.png');
   });
 
   test('settings: backups, a local folder every day, restore confirmed with RESTORE', async ({ page }) => {

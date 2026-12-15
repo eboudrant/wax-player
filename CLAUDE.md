@@ -120,6 +120,10 @@ Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip o
 LAN only, the current data backed up first, applied at the next start (`apply_pending`, before the database opens) after `_restart` (os.execv).
 Google Drive: `server/gdrive.py` (OAuth device flow with the owner's own API client, `drive.file` scope, a "wax-player backups" folder,
 resumable uploads; secrets in `data/google-drive.json`, 0600, never in a backup or the page), `tests/test_gdrive.py` against a pretend Google.
+Discogs: `server/discogs.py` + `static/js/discogs.js` (Settings > Discogs): the owner's personal access token (`data/discogs.json`, 0600, LAN only,
+never to the page or a backup; the API answers nothing without one), links for albums MusicBrainz has none for (`u.album_discogs`, a background
+pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers for the picker only (`covers`, a pressing's full image on choosing:
+`discogs:release/<id>`), `tests/test_discogs.py` against a pretend Discogs. `album.discogs_url` and `album.discogs_covers` drive the page.
 Agent install guide: `skills/install-wax-player/SKILL.md`, also a Claude Code plugin and marketplace (`.claude-plugin/`):
 keep it in step with the README's install and configuration sections, and bump `plugin.json`'s version at each release.
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),

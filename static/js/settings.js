@@ -27,6 +27,7 @@ async function renderSettings() {
   renderThemeSetting();
   renderDeviceSettings();
   renderHistorySettings();
+  renderDiscogsSettings();
   renderBackupSettings();
   renderDuplicates();
   apiGet('/api/status').then(st => {

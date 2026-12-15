@@ -96,6 +96,7 @@ function _renderAlbumBody(album) {
           ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
           ${album.plays ? _chip(`${album.plays} plays`) : ''}
           ${album.listened >= 60 ? _chip(`${fmtLength(album.listened)} listened`) : ''}
+          ${discogsChip(album)}
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
@@ -129,16 +130,21 @@ function _paragraphs(text) {
   return text.split(/\n{1,}/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
 }
 
-function _albumInfoHtml(album) {
+/** `discogs`: the Discogs link with the others; not where the chips above already have it. */
+function _albumInfoHtml(album, discogs = false) {
   const info = album.info;
   const refresh = `<button class="text-xs text-outline hover:text-primary transition-colors" onclick="refreshAlbumInfo(${album.id}, this)" title="Look this album up again online">
     <i class="bi bi-arrow-repeat"></i> Refresh info</button>`;
   if (!info) {
     return `<div class="flex items-center justify-between text-xs text-outline"><span><i class="bi bi-hourglass-split mr-1"></i>Album info not fetched yet.</span>${refresh}</div>`;
   }
+  const all = (info.links || []).filter(l => l.type !== 'Discogs');
+  if (discogs && album.discogs_url) all.splice(all[0]?.type === 'MusicBrainz' ? 1 : 0, 0, { type: 'Discogs', url: album.discogs_url });
+  const links = all.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="about-link">${esc(l.type)} <i class="bi bi-box-arrow-up-right"></i></a>`).join('');
   if (info.status !== 'found') {
     const why = info.status === 'error' ? 'Could not reach the online sources; it will be retried.' : 'No information found online for this album.';
-    return `<div class="flex items-center justify-between text-xs text-outline"><span>${why}</span>${refresh}</div>`;
+    return `<div class="flex items-center justify-between text-xs text-outline"><span>${why}</span>${refresh}</div>
+      ${links ? `<div class="flex flex-wrap gap-2 pt-3">${links}</div>` : ''}`;
   }
   const facts = [];
   if (info.first_release_date) facts.push(`Released ${esc(info.first_release_date)}`);
@@ -146,7 +152,6 @@ function _albumInfoHtml(album) {
   const genres = (info.genres || []).map(g => `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(g)}</span>`).join('');
   const sections = (info.sections || []).map(s => `
     <details class="about-section"><summary>${esc(s.title)}</summary><div class="about-text">${_paragraphs(s.text)}</div></details>`).join('');
-  const links = (info.links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="about-link">${esc(l.type)} <i class="bi bi-box-arrow-up-right"></i></a>`).join('');
   const source = info.wikipedia_url
     ? `Text from <a href="${esc(info.wikipedia_url)}" target="_blank" rel="noopener" class="underline hover:text-primary">Wikipedia${info.wikipedia_lang && info.wikipedia_lang !== 'en' ? ` (${esc(info.wikipedia_lang)})` : ''}</a>,
        <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener" class="underline hover:text-primary">CC BY-SA 4.0</a>. Album data from MusicBrainz.`
@@ -176,6 +181,7 @@ async function refreshAlbumInfo(albumId, btn) {
       _currentAlbum = album;
       document.getElementById('album-info').innerHTML = _albumInfoHtml(album);
     }
+    updateDiscogsChips(album);
     const inDrawer = document.getElementById('drawer-album-info');
     if (inDrawer && _drawerAlbumId === albumId) inDrawer.innerHTML = _albumInfoHtml(album);
     if (typeof NowPlaying !== 'undefined') NowPlaying.albumChanged(albumId);
@@ -243,6 +249,7 @@ async function loadDrawerAlbum(force = false) {
       ${_chip(`${album.track_count} tracks`)}
       ${_chip(fmtLength(album.duration))}
       ${album.genre ? `<span class="border border-outline-v/30 px-2.5 py-0.5 text-xs font-label rounded-full text-outline">${esc(album.genre)}</span>` : ''}
+      ${discogsChip(album)}
     </div>
     <div class="bg-surface-low rounded-lg px-2 py-1 drawer-tracks">${_tracklistHtml(album)}</div>
     <div id="drawer-album-info" class="pt-4">${_albumInfoHtml(album)}</div>`;

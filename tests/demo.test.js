@@ -359,3 +359,10 @@ test('backups (pretended): settings, back up now, keep the last ones, a restore 
   assert.equal(get('/api/backup').backups.length, 5, 'the last 5 kept');
   assert.equal(post('/api/backup/restore', { name: b.backups[0].name, confirm: 'RESTORE' }).status, 409);
 });
+
+test('Discogs: links on the albums, no token in the demo', () => {
+  const { get, post } = setup();
+  assert.match(get('/api/albums/1').discogs_url, /^https:\/\/www\.discogs\.com\/master\/\d+$/);
+  assert.equal(get('/api/discogs').configured, false);
+  assert.equal(post('/api/discogs/token', { token: 'x' }).status, 409);
+});
