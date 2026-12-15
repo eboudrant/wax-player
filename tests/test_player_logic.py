@@ -291,6 +291,70 @@ class PlayerLogicTest(unittest.TestCase):
         self.assertEqual(self.dev.calls[-1], "Stop", "the end of the queue: stopped")
         self.assertEqual((s["index"], s["playing"]), (2, False), "Song 3 stays the last one played")
 
+    def play_to_the_end(self):
+        """Songs 1 to 3 play through on the queueing renderer, which then stops and points at its first track again (the
+        Evo does)."""
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2, 3], 0)
+        for _ in (1, 2):
+            self.poll("PLAYING", 10)
+            self.poll("PLAYING", 198)
+            self.dev.track_ends()
+            self.poll("PLAYING", 1)
+        self.poll("PLAYING", 198)
+        self.dev.uri = self.dev.own[0]
+        self.dev.calls.clear()
+        return self.poll("STOPPED", 0)
+
+    def test_the_end_of_the_album_stays_the_end_when_the_renderer_rewinds(self):
+        """The Evo stops after the last track and points at the first one: wax-player followed it on the second poll, so
+        Up next listed the whole album again."""
+        s = self.play_to_the_end()
+        for _ in range(3):
+            self.assertEqual((s["index"], s["playing"], s["has_next"]), (2, False, False), "Song 3 stays the last one: nothing next")
+            self.assertEqual((s["track"]["title"], s["error"]), ("Song 3", ""))
+            s = self.poll("STOPPED", 0)
+        self.assertNotIn("Stop", self.dev.calls, "already stopped: nothing to send")
+        self.assertNotIn("Play", self.dev.calls)
+        self.assertEqual(database.query("SELECT outcome FROM u.listens ORDER BY id DESC LIMIT 1")[0]["outcome"], "finished")
+        # Play on the device itself: it plays Song 1, and the queue follows
+        self.assertEqual(self.poll("PLAYING", 3)["index"], 0)
+        self.assertFalse(self.pl.ended)
+
+    def test_play_after_the_end_starts_the_queue_over(self):
+        self.play_to_the_end()
+        self.poll("STOPPED", 0)
+        s = self.pl.resume()
+        self.assertEqual((s["index"], s["playing"]), (0, True))
+
+    def test_play_after_the_end_goes_on_with_what_was_added(self):
+        self.play_to_the_end()
+        self.pl.add([1], "end")
+        self.assertTrue(self.poll("STOPPED", 0)["has_next"])
+        self.assertEqual(self.pl.resume()["index"], 3, "the track added, not the album again")
+
+    def test_the_end_of_the_queue_is_kept_across_a_restart(self):
+        self.play_to_the_end()
+        with tempfile.TemporaryDirectory() as d:
+            self.pl.queue_file = Path(d) / "queue.json"
+            self.pl._save_queue()
+            pl = player.Player(queue_file=self.pl.queue_file, poll=False)
+        pl.select(self.dev.udn)
+        pl._poll()
+        self.assertEqual(pl.state()["index"], 2, "the renderer still points at Song 1: not followed")
+        self.assertEqual(pl.resume()["index"], 0)
+
+    def test_a_stop_on_the_device_in_the_middle_keeps_the_track(self):
+        """Stopped part way, the device points at its first track: the queue stays where it was, and Play goes on there."""
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2, 3], 1)
+        self.poll("PLAYING", 60)
+        self.dev.uri = self.pl._item(0)[0]
+        self.poll("STOPPED", 0)
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["index"], s["track"]["title"]), (1, "Song 2"))
+        self.assertEqual(self.pl.resume()["index"], 1)
+
     def test_repeat_all_starts_the_queue_over_gaplessly(self):
         self.use_queueing_renderer()
         self.pl.play_tracks([1, 2], 0)

@@ -233,7 +233,7 @@
       s.posBase = pos;
       s.posAt = now();
       s.playing = true;
-      s.stopped = false;
+      s.stopped = s.ended = false;
       const t = current();
       s.listen = t ? { track: t.id, started_at: Math.floor(now()), from: pos, quiet: s.incognito } : null;
       changed();
@@ -262,7 +262,7 @@
           s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0, quiet: s.incognito };
         } else {
           s.playing = false;
-          s.stopped = true;
+          s.stopped = s.ended = true;
           s.posBase = 0;
         }
         changed();
@@ -288,7 +288,7 @@
         zones[s.selected] = { queue: s.queue, index: s.index, posBase: s.playing ? position() : s.posBase, cursor: s.cursor };
         const z = zones[udn] || { queue: [], index: -1, posBase: 0, cursor: null };
         delete zones[udn];
-        Object.assign(s, { queue: z.queue, index: z.index, posBase: z.posBase, posAt: now(), cursor: z.cursor, playing: false, stopped: false });
+        Object.assign(s, { queue: z.queue, index: z.index, posBase: z.posBase, posAt: now(), cursor: z.cursor, playing: false, stopped: false, ended: false });
       } else {
         delete zones[udn];  // its own queue is replaced by the one that comes along
       }
@@ -391,7 +391,8 @@
           changed();
           return playerState();
         case 'resume':
-          if (s.stopped) startAt(Math.max(0, s.index), resumePoint(current()));
+          if (s.ended) startAt(nextIndex() ?? 0);  // what was added after the end, or the queue from its start
+          else if (s.stopped) startAt(Math.max(0, s.index), resumePoint(current()));
           else { s.posAt = now(); s.playing = true; changed(); }
           return playerState();
         case 'incognito':  // nothing recorded while it is on; the track playing then is not recorded either
