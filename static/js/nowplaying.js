@@ -869,6 +869,10 @@ const NowPlaying = (() => {
     } catch (e) { wakeLock = null; }
   }
 
+  let _byKeyboard = false;  // the last input: keys or a pointer
+  document.addEventListener('keydown', () => { _byKeyboard = true; }, true);
+  document.addEventListener('pointerdown', () => { _byKeyboard = false; }, true);
+
   function show() {
     if (open) return;
     open = true;
@@ -881,7 +885,8 @@ const NowPlaying = (() => {
     _fit();  // now, not at the next frame: the first frame already laid out
     _keepAwake();
     _kick();
-    setTimeout(() => $('npf-play').focus({ preventScroll: true }), 0);
+    // a ring on Play only when opened from the keyboard: a click or a tap on the cover or the title (not buttons) would show one
+    setTimeout(() => $('npf-play').focus({ preventScroll: true, focusVisible: _byKeyboard }), 0);
   }
 
   function hide() {
