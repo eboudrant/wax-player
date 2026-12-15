@@ -670,7 +670,7 @@ const NowPlaying = (() => {
     factsText = [a.year, a.format, a.genre].filter(Boolean).join(' · ');
     _showFactsLine(playerState);
     _showTrackLine(playerState?.track);
-    $('npf-d-about').innerHTML = _albumInfoHtml(a);
+    $('npf-d-about').innerHTML = _albumInfoHtml(a, true);
     _showMore();
   }
 
@@ -698,7 +698,7 @@ const NowPlaying = (() => {
     try { a = await playingAlbum(id); } catch (e) { return; }
     if (factsFor !== id) return;  // another album meanwhile: its own data stays
     detailsAlbum = a;
-    $('npf-d-about').innerHTML = _albumInfoHtml(a);
+    $('npf-d-about').innerHTML = _albumInfoHtml(a, true);
     _showMore();
   }
 

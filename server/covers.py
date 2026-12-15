@@ -2,7 +2,8 @@
 wax-player: choose an album cover, one album at a time, on demand
 Candidates come from the album's own files (folder images, the embedded picture) and from open sources:
   - MusicBrainz / Cover Art Archive: the front of every release of the album's release group (CC0 data, free images);
-  - Apple (iTunes Search API) and Deezer (public search API): no key needed.
+  - Apple (iTunes Search API) and Deezer (public search API): no key needed;
+  - Discogs (server/discogs.py), once the owner gave a token: only in the picker, never for an automatic pick.
 The browser never talks to those sites: thumbnails go through /api/covers/image, which only fetches from known image
 hosts. A chosen cover is stored as thumbnails like any other art (data/art/<hash>-<size>.jpg) and remembered in user.db
 (u.album_covers, keyed by album key), so it survives rescans and wins over the art found in the files.
@@ -18,24 +19,24 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from server import art, config, database, libraries, metadata
+from server import art, config, database, discogs, libraries, metadata
 
 COVERS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.album_covers (
     album_key TEXT PRIMARY KEY,
     digest    TEXT NOT NULL,              -- art hash of the chosen image; '' = keep the files' art (or none)
-    source    TEXT NOT NULL,              -- files / musicbrainz / apple / deezer
+    source    TEXT NOT NULL,              -- files / musicbrainz / apple / deezer / discogs
     url       TEXT NOT NULL DEFAULT '',   -- where it was downloaded from
     chosen_at REAL NOT NULL,
     auto      INTEGER NOT NULL DEFAULT 0  -- 1: picked by the automatic pass, not by the owner
 );
 """
 
-SOURCES = ("files", "musicbrainz", "apple", "deezer")
+SOURCES = ("files", "musicbrainz", "apple", "deezer", "discogs")
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_PER_SOURCE = 24
 # image hosts the server may fetch from (https only): the sources above and their CDNs
-IMAGE_HOSTS = ("coverartarchive.org", "archive.org", "mzstatic.com", "dzcdn.net")
+IMAGE_HOSTS = ("coverartarchive.org", "archive.org", "mzstatic.com", "dzcdn.net", "i.discogs.com")
 
 
 class CoverError(ValueError):
@@ -174,6 +175,10 @@ def _deezer(album: dict, query: str) -> list[dict]:
     return out
 
 
+def _discogs(album: dict, query: str) -> list[dict]:
+    return discogs.covers(album, query, MAX_PER_SOURCE) if discogs.enabled() else []
+
+
 def candidates(album_id: int, source: str, query: str = "") -> list[dict]:
     """Covers one source offers for an album. query replaces the album's artist and title in online searches."""
     album = _album(album_id)
@@ -182,7 +187,7 @@ def candidates(album_id: int, source: str, query: str = "") -> list[dict]:
         return _from_files(album)
     if not config.METADATA_ONLINE:
         return []
-    fn = {"musicbrainz": _musicbrainz, "apple": _apple, "deezer": _deezer}.get(source)
+    fn = {"musicbrainz": _musicbrainz, "apple": _apple, "deezer": _deezer, "discogs": _discogs}.get(source)
     if fn is None:
         raise CoverError(f"unknown source: {source}")
     return fn(album, query)
@@ -218,6 +223,11 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
             raise CoverError("unknown image")
         source = "files"
     elif url:
+        if url.startswith("discogs:"):  # a pressing: Discogs gives its full image one at a time
+            try:
+                url = discogs.image_of(url)
+            except discogs.DiscogsError as e:
+                raise CoverError(str(e)) from e
         _, data = fetch_image(url)
         fd, tmp = tempfile.mkstemp(suffix=".img", dir=config.ART_DIR)
         try:

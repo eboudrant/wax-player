@@ -827,6 +827,7 @@
         if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
         if (path === '/api/library/duplicates') return ok(duplicates());
         if (path === '/api/library/trash') return ok(trashStatus());
+        if (path === '/api/discogs') return ok({ configured: false, username: '', error: '', online: true, search: { running: false, done: 0, total: 0, found: 0 }, local: true });
         if (path === '/api/backup') return ok(backupState());
         if (path === '/api/libraries') return ok({ ...D.LIBRARIES, scan: scanState() });
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });
@@ -881,6 +882,7 @@
       }
       if (path === '/api/scan') return { status: 202, body: { ok: true, scan: D.LIBRARIES.scan } };
       if (path.startsWith('/api/library/')) return removalPost(path, body || {});
+      if (path.startsWith('/api/discogs/')) return err(409, 'The demo does not use a Discogs token');
       if (path.startsWith('/api/backup/')) return backupPost(path, body || {});
       if (path === '/api/setup/finish') return ok({ needed: false });
       if (path === '/api/libraries/add' || path === '/api/libraries/remove') return err(400, 'The demo has no music folders to change');

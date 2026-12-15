@@ -805,6 +805,16 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
   color: rgb(var(--wx-on-surface-v));
 }
 .about-link:hover { color: rgb(var(--wx-primary)); }
+/* the album's page on Discogs, last of the album's chips */
+.discogs-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--wx-text-xs);
+  padding: 2px 10px;
+  border-radius: var(--wx-radius-full);
+  border: 1px solid rgb(var(--wx-primary) / 0.4);
+  color: rgb(var(--wx-primary));
+}
+.discogs-chip:hover { background: rgb(var(--wx-primary) / 0.12); }
 
 /* ── disabled buttons ───────────────────────────────────── */
 .btn-ghost-new:disabled { opacity: 0.35; cursor: not-allowed; }

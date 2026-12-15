@@ -16,7 +16,7 @@ GET  /api/setup             first-run wizard state (needed while the library is 
 POST /api/setup/finish      {"metadata_online": bool}: ends the wizard and starts the scan
 GET  /api/tags              tags in use with album counts
 POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
-GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer&q=  cover candidates; /api/covers/image?u= thumbnail proxy
+GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer|discogs&q=  cover candidates; /api/covers/image?u= thumbnail proxy
 POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/reset goes back to the files' art
 POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
@@ -44,6 +44,8 @@ GET  /api/backup             backup settings, status and the local backups; GET 
 POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on, drive_keep}; /now;
      /restore {name, confirm: "RESTORE", where: local|drive, id}; /drive/client {client_id, client_secret};
      /drive/connect (a code for google.com/device); /drive/disconnect (LAN only)
+GET  /api/discogs           whether a Discogs token is set, the account, the search for links (server/discogs.py);
+     POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
 GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api/library/trash: writable, trash size
 POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
      {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
@@ -84,6 +86,7 @@ from server import (
     config,
     covers,
     database,
+    discogs,
     duplicates,
     gdrive,
     history,
@@ -303,6 +306,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(duplicates.find())
         if p == "/api/library/trash":
             return self.send_json({**trash.status(), "local": not trash.through_tunnel(self.headers)})
+        if p == "/api/discogs":
+            return self.send_json(self._discogs_state())
         if p == "/api/backup":
             return self.send_json(self._backup_state())
         if p.startswith("/api/backup/download/"):
@@ -373,6 +378,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return done
         if p.startswith("/api/backup/"):
             return self._backup_post(p, body)
+        if p.startswith("/api/discogs/"):
+            return self._discogs_post(p, body)
         if p == "/api/scan":
             covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
             boxsets.request_retry()  # and for box sets
@@ -382,6 +389,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             if not metadata.enrich(int(m.group(1))):
                 return self._404()
+            discogs.refresh(int(m.group(1)))
             return self.send_json(database.get_album(int(m.group(1))))
         m = re.fullmatch(r"/api/albums/(\d+)/cover(/reset)?", p)
         if m:
@@ -509,6 +517,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _query(self, key: str) -> str:
         return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
+
+    def _discogs_state(self) -> dict:
+        return {**discogs.state(), "local": not trash.through_tunnel(self.headers)}
+
+    def _discogs_post(self, p: str, body: dict):
+        """The Discogs token (server/discogs.py), from the LAN only."""
+        if trash.through_tunnel(self.headers):
+            return self.send_json({"error": "the Discogs token can only be changed from the local network"}, 403)
+        try:
+            if p == "/api/discogs/token":
+                discogs.set_token(str(body.get("token", "")))
+                return self.send_json(self._discogs_state())
+            if p == "/api/discogs/forget":
+                discogs.forget_token()
+                return self.send_json(self._discogs_state())
+        except discogs.DiscogsError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        except ValueError as e:
+            return self.send_json({"error": str(e)}, 400)
+        return self._404()
 
     def _backup_state(self) -> dict:
         drive, drive_error = backup.list_drive()

@@ -113,6 +113,7 @@
       const { c } = META.get(a.id);
       return {
         ...a, path: `/volume1/music/${a.folder}`, tracks: tracksFor(a),
+        discogs_url: c.discogs ? `https://www.discogs.com/${c.discogs}` : '', discogs_covers: false,  // the demo has no token
         info: {
           status: 'found', first_release_date: c.date, primary_type: 'Album', genres: c.tags,
           links: [{ type: 'MusicBrainz', url: `https://musicbrainz.org/release-group/${c.rg}` }],

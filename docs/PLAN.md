@@ -157,6 +157,7 @@ as a fallback for renderers without SetNext.
 - [x] Album editorial after each scan: MusicBrainz match (date, type, genres, links to Discogs, AllMusic, reviews),
   Wikipedia introduction and prose sections via Wikidata (CC BY-SA, attributed), stored in `user.db`; Refresh per album.
   AllMusic is linked only: no public API, scraping is against its terms.
+- [x] Discogs: a link on the album's page, and covers in the picker with the owner's token
 - Optional MusicBrainz / Discogs enrichment (credits, labels, years)
 - "On vinyl" badge via More'Wax HTTP API (read-only, matched on Discogs master ID)
 - Listening history

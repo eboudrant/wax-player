@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────
 //  COVER PICKER: every cover we can find for one album, pick one
-//  (the album's files, MusicBrainz / Cover Art Archive, Apple, Deezer)
+//  (the album's files, MusicBrainz / Cover Art Archive, Apple, Deezer, and Discogs once a token is set)
 // ─────────────────────────────────────────────────────────────────
 
 const COVER_SOURCES = [
@@ -8,6 +8,7 @@ const COVER_SOURCES = [
   { id: 'musicbrainz', name: 'MusicBrainz' },
   { id: 'apple', name: 'Apple' },
   { id: 'deezer', name: 'Deezer' },
+  { id: 'discogs', name: 'Discogs' },
 ];
 let _coverAlbum = null;
 let _coverSeq = 0;
@@ -37,7 +38,8 @@ function searchCovers() {
   const q = document.getElementById('cover-query').value.trim();
   _coverFound = {};
   const box = document.getElementById('cover-results');
-  box.innerHTML = COVER_SOURCES.filter(s => !(q && s.id === 'files')).map(s => `
+  const sources = COVER_SOURCES.filter(s => !(q && s.id === 'files') && (s.id !== 'discogs' || _coverAlbum.discogs_covers));
+  box.innerHTML = sources.map(s => `
     <section>
       <h4 class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline mb-2">${s.name}</h4>
       <div id="cover-src-${s.id}" class="cover-grid">
@@ -46,8 +48,7 @@ function searchCovers() {
         </div>
       </div>
     </section>`).join('');
-  for (const s of COVER_SOURCES) {
-    if (q && s.id === 'files') continue;
+  for (const s of sources) {
     const params = new URLSearchParams({ source: s.id });
     if (q) params.set('q', q);
     apiGet(`/api/albums/${_coverAlbum.id}/covers?${params}`)
@@ -61,7 +62,7 @@ function _renderCoverSource(source, list, error) {
   const el = document.getElementById(`cover-src-${source}`);
   if (!el) return;
   if (!list.length) {
-    el.innerHTML = `<p class="col-span-full text-xs text-outline-v py-2">${error ? 'Not available right now' : source === 'files' ? 'No image in the album folder or the tracks' : 'Nothing found'}</p>`;
+    el.innerHTML = `<p class="col-span-full text-xs text-outline-v py-2">${error ? (source === 'discogs' ? esc(error) : 'Not available right now') : source === 'files' ? 'No image in the album folder or the tracks' : 'Nothing found'}</p>`;
     return;
   }
   el.innerHTML = list.map((c, i) => {

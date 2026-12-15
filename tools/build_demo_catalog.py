@@ -132,6 +132,13 @@ def pick_release(rg_id: str) -> dict | None:
     return sorted(with_art, key=rank)[0] if with_art else None
 
 
+def discogs_page(rg_id: str) -> str:
+    """The album's page on Discogs, as MusicBrainz links it: "master/<id>" or "release/<id>", "" when it has none."""
+    urls = [r.get("url", {}).get("resource", "") for r in get(f"release-group/{rg_id}", inc="url-rels").get("relations", []) if r.get("type") == "discogs"]
+    found = [m.group(1) for u in urls if (m := re.search(r"discogs\.com/((?:master|release)/\d+)", u))]
+    return found[0] if found else ""
+
+
 def resolve(genre: str, artist: str, title: str) -> dict | None:
     for rg in find_groups(artist, title):
         rel = pick_release(rg["id"])
@@ -158,6 +165,7 @@ def resolve(genre: str, artist: str, title: str) -> dict | None:
         "date": date,
         "rg": rg["id"],
         "release": rel["id"],
+        "discogs": discogs_page(rg["id"]),
         "tags": [t["name"] for t in tags[:4]],
         "tracks": tracks,
     }
@@ -198,7 +206,10 @@ def main():
     for i, ln in enumerate(lines, 1):
         genre, artist, title = (p.strip() for p in ln.split("|"))
         if f"{artist} | {title}" in known:
-            albums.append({**known[f"{artist} | {title}"], "genre": genre})
+            a = {**known[f"{artist} | {title}"], "genre": genre}
+            if "discogs" not in a:  # added to the catalog later
+                a["discogs"] = discogs_page(a["rg"])
+            albums.append(a)
             continue
         try:
             a = resolve(genre, artist, title)
