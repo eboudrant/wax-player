@@ -60,18 +60,23 @@ def request_retry() -> None:
 def candidates() -> dict[str, dict]:
     """Folders that may hold a box set: 2 to 40 albums of one artist.
     folder -> {"artist", "discs": [(album folder, disc, [track titles in order])], "signature", "merged"}
-    "merged": its albums already make one album, by their tags or as a box found earlier."""
+    "merged": its albums already make one album, by their tags or as a box found earlier.
+    "grouped": the owner put some of them in a set (server/albumsets.py): not looked up, the owner's choice stands."""
     from server import scanner
 
-    rows = database.query("SELECT folder, album, album_artist, artist, disc_no, track_no, title, path, album_id FROM tracks ORDER BY path")
+    rows = database.query(
+        "SELECT folder, album, album_artist, artist, disc_no, track_no, title, path, album_id,"
+        " EXISTS(SELECT 1 FROM set_discs d WHERE d.disc_key = tracks.home_key) AS grouped FROM tracks ORDER BY path"
+    )
     units: dict[str, dict] = {}
     for t in rows:
         unit, disc = scanner.track_disc(t)
-        u = units.setdefault(unit, {"discs": {}, "artists": Counter(), "albums": set(), "tagged": 0})
+        u = units.setdefault(unit, {"discs": {}, "artists": Counter(), "albums": set(), "tagged": 0, "grouped": False})
         u["discs"].setdefault(disc, []).append((t["track_no"], t["path"], t["title"]))
         u["artists"][(t["album_artist"] or t["artist"]).strip()] += 1
         u["tagged"] += bool(t["album_artist"].strip())
         u["albums"].add(t["album_id"])
+        u["grouped"] = u["grouped"] or bool(t["grouped"])
     by_parent: dict[str, list[str]] = {}
     for unit in units:
         parent = unit.rpartition("/")[0]
@@ -91,7 +96,7 @@ def candidates() -> dict[str, dict]:
                 discs.append((k, disc, [title for _, _, title in sorted(tracks)]))
         signature = json.dumps([(k, d, len(titles)) for k, d, titles in discs])
         merged = len(set().union(*(units[k]["albums"] for k in kids))) == 1
-        out[parent] = {"artist": artist, "discs": discs, "signature": signature, "merged": merged}
+        out[parent] = {"artist": artist, "discs": discs, "signature": signature, "merged": merged, "grouped": any(units[k]["grouped"] for k in kids)}
     return out
 
 
@@ -220,6 +225,8 @@ def to_look_up(cands: dict[str, dict], retry: bool = False) -> list[str]:
     out = []
     for parent, cand in cands.items():
         r = known.get(parent)
+        if cand.get("grouped"):
+            continue
         if cand["merged"] and (r is None or r["status"] != "found"):
             continue  # one album already (discs by their tags): nothing to look up
         if r is None or r["signature"] != cand["signature"]:

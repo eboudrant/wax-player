@@ -90,6 +90,9 @@ function albumDetail(id) {
     discogs_url: a.id <= 2 ? `https://www.discogs.com/master/${a.id}` : '', discogs_covers: true };
 }
 
+// a likely set: discs of one set shown as separate albums (demo/fake-api.js suggestions)
+const SETS = [{ place: 'Fake Music/The Quiet Harbour - Tides', title: 'Tides', artist: 'The Quiet Harbour', year: 2022, discs: [[1, 'Paper Lanterns'], [9, 'Slow Weather']] }];
+
 const RENDERERS = {
   renderers: [
     { udn: 'uuid:fake-1', name: 'Living Room', manufacturer: 'Cambridge Audio', model: 'Evo 150', host: '10.0.0.20', selected: true, last_seen: NOW, max_volume: 50,
@@ -261,7 +264,7 @@ function listenHistory() {
   return out;
 }
 
-const api = { historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, coverSvg, coverCandidates };
+const api = { historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

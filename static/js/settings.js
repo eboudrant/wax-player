@@ -30,6 +30,7 @@ async function renderSettings() {
   renderDiscogsSettings();
   renderBackupSettings();
   renderDuplicates();
+  AlbumSets.renderSummary();
   apiGet('/api/status').then(st => {
     document.getElementById('settings-version').textContent = `wax-player ${st.version || ''}`;
   }).catch(() => {});

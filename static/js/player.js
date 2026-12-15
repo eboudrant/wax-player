@@ -693,10 +693,15 @@ async function _loadQueue(force = false) {
   const total = q.items.length;
   document.getElementById('queue-clear').disabled = upcoming === 0;
   let html = '';
+  let last = null;
   items.forEach(it => {
     if (it.pos === q.index) html += '<div class="queue-section">Now playing</div>';
     if (it.pos === q.index + 1) html += `<div class="queue-section">Up next · ${upcoming}</div>`;
     if (q.index < 0 && it.pos === 0) html += `<div class="queue-section">Queued · ${items.length}</div>`;
+    if (it.disc_name && (it.album_id !== last?.album_id || it.disc_no !== last?.disc_no)) {  // a set or a box set: which disc plays next
+      html += `<div class="queue-disc">Disc ${it.disc_no}${_discTitle(it.disc_name, it.album) ? ` · ${esc(it.disc_name)}` : ''}</div>`;
+    }
+    last = it;
     html += _queueRowHtml(it, total, q.index);  // nothing moves above the current track: that is the past
   });
   list.innerHTML = html;

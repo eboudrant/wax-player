@@ -108,6 +108,11 @@
       return (TRACKS.get(album.id) || []).map(t => ({ ...t }));
     }
 
+    // a likely set to group (the demo's fake API suggestions): two records of one series
+    const idOf = title => ALBUMS.find(a => a.title === title)?.id;
+    const ambient = [[idOf('Ambient 1: Music for Airports'), 'Music for Airports'], [idOf('Ambient 2: The Plateaux of Mirror'), 'The Plateaux of Mirror']];
+    const SETS = ambient.every(([id]) => id) ? [{ place: 'Ambient/Brian Eno - Ambient', title: 'Ambient', artist: 'Brian Eno', year: 1978, discs: ambient }] : [];
+
     function albumDetail(id) {
       const a = ALBUMS.find(x => x.id === id) || ALBUMS[0];
       const { c } = META.get(a.id);
@@ -188,7 +193,7 @@
 
     const total = ALBUMS.reduce((s, a) => s + a.track_count, 0);
     return {
-      NOW, ALBUMS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverSvg: FAKE.coverSvg,
+      NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverSvg: FAKE.coverSvg,
       HISTORY, START_ALBUMS: [top[0].id, top[1].id],
       RENDERERS: FAKE.RENDERERS,
       LIBRARIES: {

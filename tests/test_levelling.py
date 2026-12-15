@@ -56,7 +56,7 @@ class MeasureTest(unittest.TestCase):
                             str(tagged / f"0{n}.flac")], check=True)  # fmt: skip
         database.connect(root / "library.db", root / "user.db")
         scanner.scan(config.MUSIC_DIR)
-        cls.ids = {r["title"]: r["id"] for r in database.query("SELECT id, title FROM albums")}
+        cls.keys = {r["title"]: r["key"] for r in database.query("SELECT key, title FROM albums")}
 
     @classmethod
     def tearDownClass(cls):
@@ -64,24 +64,27 @@ class MeasureTest(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_measured_with_ebur128_and_kept(self):
-        res = loudness.measure_album(self.ids["Loud"])
+        res = loudness.measure_album(self.keys["Loud"])
         self.assertEqual(res["source"], "r128")
         self.assertAlmostEqual(res["lufs"], -21.0, delta=1.0)
-        self.assertEqual(loudness.album_gain(self.ids["Loud"]), (loudness.gain_for(res["lufs"]), "ready"))
-        key = database.query("SELECT key FROM albums WHERE id = ?", (self.ids["Loud"],))[0]["key"]
+        self.assertEqual(loudness.album_gain(self.keys["Loud"]), (loudness.gain_for(res["lufs"]), "ready"))
+        key = self.keys["Loud"]
         self.assertEqual(loudness.stored(key)["lufs"], res["lufs"], "kept in user.db")
 
     def test_replaygain_tags_are_read(self):
-        res = loudness.measure_album(self.ids["Tagged"])
+        res = loudness.measure_album(self.keys["Tagged"])
         self.assertEqual((res["source"], res["lufs"]), ("tags", loudness.RG_REFERENCE + 3.5))
 
     def test_unknown_album_is_asked_for(self):
         with database.lock():
             database.conn().execute("DELETE FROM u.album_loudness")
             database.conn().commit()
-        self.assertEqual(loudness.album_gain(self.ids["Loud"]), (None, "measuring"))
-        self.assertIn(self.ids["Loud"], loudness._wanted)
+        self.assertEqual(loudness.album_gain(self.keys["Loud"]), (None, "measuring"))
+        self.assertIn(self.keys["Loud"], loudness._wanted)
         loudness._wanted.clear()
+
+
+A1, A2 = "A1\x1fa", "A2\x1fa"  # the album keys
 
 
 class VolumeRenderer(ScriptedRenderer):
@@ -147,7 +150,7 @@ class LevellerTest(unittest.TestCase):
         self.assertEqual(self.pl.state()["levelling"], {"on": True, "gain_db": -4.0, "status": "ready"})
         self.lev.set_at = 0  # later: the knob
         self.dev.step = 20
-        self.lev.observe(self.dev.step, self.dev.db(), 1, 30.0)
+        self.lev.observe(self.dev.step, self.dev.db(), A1, 30.0)
         self.assertEqual(self.lev.base, -46.0, "the listener's volume is the knob's less the album's gain")
         self.pl.play_tracks([2], 0)
         self.assertEqual(self.dev.step, 30, "-46 dB + 6 dB")
@@ -161,7 +164,7 @@ class LevellerTest(unittest.TestCase):
 
     def test_the_gain_really_applied_is_read_back(self):
         self.pl.play_tracks([1], 0)  # step 26, expected -44 dB
-        self.lev.observe(26, -45.0, 1, 1.0)  # the device says -45 (its curve differs from the estimate)
+        self.lev.observe(26, -45.0, A1, 1.0)  # the device says -45 (its curve differs from the estimate)
         self.assertEqual((self.lev.base, self.lev.gain), (-40.0, -5.0))
 
     def test_turned_off_gives_the_volume_back(self):
@@ -172,27 +175,27 @@ class LevellerTest(unittest.TestCase):
         self.assertEqual(self.pl.state()["levelling"]["status"], "off")
 
     def test_a_gapless_change_is_timed(self):
-        self.lev.schedule(entry=99, album_id=2, at=time.time() + 0.05)
-        self.lev.schedule(entry=99, album_id=2, at=time.time() + 0.05)  # once per entry
+        self.lev.schedule(entry=99, album_key=A2, at=time.time() + 0.05)
+        self.lev.schedule(entry=99, album_key=A2, at=time.time() + 0.05)  # once per entry
         time.sleep(0.3)
         self.assertEqual(self.dev.step, 36, "-40 dB + 6 dB at the end of the previous album")
 
     def test_a_restart_keeps_the_gain_of_the_album_playing(self):
         self.pl.play_tracks([1], 0)  # step 26: -4 dB kept in settings
         again = levelling.Leveller(self.pl)
-        again.observe(26, self.dev.db(), 1, 60.0)  # the first reading after a restart, mid-album
-        self.assertEqual((again.base, again.gain, again.album_id), (-40.0, -4.0, 1))
+        again.observe(26, self.dev.db(), A1, 60.0)  # the first reading after a restart, mid-album
+        self.assertEqual((again.base, again.gain, again.album_key), (-40.0, -4.0, A1))
 
     def test_a_restart_during_another_album_starts_from_the_gain_set_last(self):
         self.pl.play_tracks([2], 0)  # step 36: +6 dB kept in settings
         again = levelling.Leveller(self.pl)
-        again.observe(36, self.dev.db(), 1, 60.0)  # after a restart the device plays album 1 (set elsewhere)
+        again.observe(36, self.dev.db(), A1, 60.0)  # after a restart the device plays album 1 (set elsewhere)
         self.assertEqual(again.base, -40.0, "the listener's volume, not the boosted one")
         self.assertEqual(self.dev.step, 26, "album 1 from the listener's volume: -40 - 4 dB, not +6 - 4")
 
     def test_a_pause_before_the_end_of_an_album_waits(self):
         self.pl.transport = "PAUSED_PLAYBACK"
-        self.lev.schedule(entry=7, album_id=2, at=time.time() + 0.05)
+        self.lev.schedule(entry=7, album_key=A2, at=time.time() + 0.05)
         time.sleep(0.3)
         self.assertEqual(self.dev.step, 30, "paused: the volume does not move")
         self.assertIsNone(self.lev.timer_for, "after Play the next poll times it again")
@@ -202,7 +205,7 @@ class LevellerTest(unittest.TestCase):
         self.lev.observe(30, 21474836.47, None, 0)  # a placeholder, not a volume: ignored
         self.assertEqual((self.lev.base, self.lev.gain), (-40.0, 0.0))
         self.pl.play_tracks([1], 0)
-        self.lev.observe(26, 21474836.47, 1, 1.0)  # right after our change, the same placeholder
+        self.lev.observe(26, 21474836.47, A1, 1.0)  # right after our change, the same placeholder
         self.assertEqual(self.lev.gain, -4.0, "the gain applied stays what it was")
         renderers.save_settings(levelling_applied={self.dev.udn: {"album_key": "A1\x1fa", "gain": 21474695.5}})
         again = levelling.Leveller(self.pl)
@@ -210,7 +213,7 @@ class LevellerTest(unittest.TestCase):
         self.assertEqual((again.base, again.gain), (-44.0, 0.0), "the bad saved gain ignored: the volume as it is")
         self.lev.gain, self.lev.base = 21474728.5, -21474768.5  # a bad number already in memory (before this fix)
         self.lev.set_at = 0
-        self.lev.observe(26, self.dev.db(), 1, 61.0)
+        self.lev.observe(26, self.dev.db(), A1, 61.0)
         self.assertEqual((self.lev.base, self.lev.gain), (-44.0, 0.0), "started again from the reading")
         self.pl.play_tracks([2], 0)
         self.assertEqual(self.dev.step, 32, "the next album from the volume as it is: -44 dB + 6 dB, not step 1")
@@ -223,7 +226,7 @@ class LevellerTest(unittest.TestCase):
             " VALUES (3, 'A3/01.flac', 'A3', 0, 0, 'Song 3', 'Artist', 'Album 3', 1, 200, 3)"
         )
         c.commit()
-        self.assertIsNone(loudness.measure_album(3), "the file is not there")
+        self.assertIsNone(loudness.measure_album("A3\x1fa"), "the file is not there")
         self.assertIsNone(loudness.stored("A3\x1fa"), "measured when the folder is back")
 
 

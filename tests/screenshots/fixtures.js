@@ -23,7 +23,19 @@ function libraryFiles() {
   };
 }
 
-/** Mock every API wax-player calls. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
+/** The albums, tags, queue and sets of a page that changes them (opts.live): the demo's fake API with its state. */
+function liveApi() {
+  const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
+  const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/tags|sets(\/.*)?|tags|search|like|status|player(\/queue)?(\/add)?)$/;
+  return (route, url) => {
+    if (!mine.test(url.pathname)) return null;
+    const req = route.request();
+    const r = api.handle(req.method(), url.pathname, url.searchParams, req.method() === 'POST' ? req.postDataJSON() : {});
+    return route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
+  };
+}
+
+/** Mock every API wax-player calls. opts.live: albums, sets, tags and queue keep what the page changes. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
  *  first-run wizard with that state. */
 async function mockApi(page, opts = {}) {
   await page.clock.setFixedTime(new Date(NOW * 1000));
@@ -36,9 +48,12 @@ async function mockApi(page, opts = {}) {
     return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(name.split('-')[0]) });
   });
   const files = libraryFiles();
+  const live = opts.live ? liveApi() : null;
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     const p = url.pathname;
+    const answered = live?.(route, url);
+    if (answered) return answered;
     const m = p.match(/^\/api\/albums\/(\d+)$/);
     if (p === '/api/albums') return json(route, albums);
     if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
@@ -52,7 +67,7 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/tags') return json(route, [{ tag: 'late night', count: 2 }, { tag: 'own on vinyl', count: 1 }]);
     if (p === '/api/liked/tracks') return json(route, tracksFor(ALBUMS[0]).slice(2, 3).map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash })));
     if (p === '/api/stats/library') return json(route, LIBRARY_STATS);
-    if (p.startsWith('/api/library/')) return files(route);
+    if (p.startsWith('/api/library/') || p === '/api/sets/suggestions') return files(route);
     const cv = p.match(/^\/api\/albums\/(\d+)\/covers$/);
     if (cv) return json(route, { candidates: coverCandidates(url.searchParams.get('source')) });
     if (p === '/api/covers/image') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(url.searchParams.get('u').slice(-16)) });

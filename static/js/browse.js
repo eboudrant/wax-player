@@ -146,6 +146,9 @@ function _renderBrowseChrome() {
   dir.innerHTML = `<i class="bi ${trackDesc ? 'bi-sort-down-alt' : 'bi-sort-up-alt'}"></i>`;
   dir.title = trackDesc ? 'Descending' : 'Ascending';
   document.getElementById('view-toggle').style.visibility = browseIsList() ? 'hidden' : '';
+  const pick = document.getElementById('select-toggle');  // no covers to select in a list
+  pick.style.visibility = browseIsList() ? 'hidden' : '';
+  pick.classList.toggle('max-md:hidden', browseIsList());  // a phone: the search box gets its place
   document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
   document.getElementById('filter-input').placeholder = {
     tracks: 'Search tracks…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',

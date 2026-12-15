@@ -90,6 +90,11 @@ lost in long silences, corrected on the next open-ended GET range request after 
 file once its copy is done (`FILE_QUIET`), `_arriving` folders until `FOLDER_QUIET`, `arriving_album_ids()` skipped by album
 info, loudness, duplicates and the trash; `tests/test_new_music.py`), `server/scanner.py` `_disc_folder_titles` (disc subfolders CD1/, Disc 2/ are one album when their titles agree but for a disc
 marking or punctuation; an untitled disc joins; discs with titles of their own, like a box of albums, stay apart),
+`server/albumsets.py` + `static/js/albumsets.js` (albums the owner groups into one multi-disc album: `u.album_sets`, `u.album_set_discs` by album key.
+A layer over `rebuild_albums` (`_lay_sets`): `tracks.home_key` is the album key without the sets, the albums inside leave `albums` for `set_discs`
+with their id and cover, and nothing of theirs is rewritten: plays, listens and loudness stay under the disc's key, so read them through
+`set_discs` (or `database.HOME_KEY`) and levelling works by that key, per disc. Suggestions (`_clusters`) come from folders, never from equal
+titles, which are copies. `Selection` is the Select mode of the wall), `tests/test_albumsets.py`,
 `server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep;
 `explain` says what an error is: copies (same track titles) or a split album with tags that disagree, and only copies can be fixed; the discs
 of one set (own subfolders or disc tags, other tracks) are not listed: owner decision),

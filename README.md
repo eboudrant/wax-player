@@ -59,6 +59,10 @@ albums across every genre and two pretend devices (nothing plays out loud).
 - **Album pages**: release date, label, album story and genres from MusicBrainz and Wikipedia, box sets and
   multi-disc releases grouped as one album (CD1/, CD 2/, Disc 3/ subfolders too, when their titles differ only by a
   disc marking or punctuation; discs with titles of their own stay apart), missing covers found online (or chosen by hand).
+- **Sets you group yourself**: several albums become one multi-disc album, from an album's page, by selecting covers on
+  the wall (the Select button, or a long press on a phone), or from the likely sets listed in Settings > Library. Order
+  and name the discs, choose the title and cover, play the set or one disc. No music file changes; ungrouping gives every
+  album back with its tags, likes, cover and plays.
 - **Your own data**: likes, tags, play counts and time listened per track and album, a detailed listening history
   (about 5 MB a year of regular listening, with a size limit in Settings) and listening statistics, kept apart from the
   library cache and keyed by file path, so they survive rescans.

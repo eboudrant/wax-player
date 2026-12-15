@@ -154,12 +154,12 @@ class NewMusicTest(unittest.TestCase):
         _tone(f, "One", "Album", 1)
         _age(f, 3600)
         scanner.scan(self.music, settle=True)
-        (aid,) = [r["id"] for r in database.query("SELECT id FROM albums")]
+        ((aid, key),) = [(r["id"], r["key"]) for r in database.query("SELECT id, key FROM albums")]
         self.assertIn(aid, metadata.albums_to_fetch())
-        self.assertIn(aid, loudness._todo())
+        self.assertIn(key, loudness._todo())
         with mock.patch.object(scanner, "arriving_album_ids", return_value={aid}):
             self.assertNotIn(aid, metadata.albums_to_fetch(), "album info: once complete")
-            self.assertNotIn(aid, loudness._todo(), "loudness: once complete")
+            self.assertNotIn(key, loudness._todo(), "loudness: once complete")
             with mock.patch.object(duplicates, "_albums", return_value=[{"id": aid, "title": "Album"}]):
                 self.assertEqual(duplicates.find()["groups"], [], "not a duplicate while it arrives")
             with self.assertRaises(trash.RemoveError) as e:

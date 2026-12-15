@@ -62,10 +62,37 @@
     <div class="lab-stage" style="align-items:flex-start">
       <div class="lab-state" style="width:180px"><small>card</small><div id="card-1" style="width:100%"></div></div>
       <div class="lab-state" style="width:180px"><small>card, arriving</small><div id="card-2" style="width:100%"></div></div>
+      <div class="lab-state" style="width:180px"><small>card, selected, a disc found</small><div id="card-3" style="width:100%"></div></div>
       <div class="lab-state" style="width:150px"><small>wall: hover flips it</small><div id="wall-1" style="width:100%"></div></div>
     </div>
     <div class="lab-meta"><b>From</b> <code>albumCardHtml()</code> <code>wallCardHtml()</code> (library.js) · <b>Classes</b> <code>wall-card</code>
       <code>arriving-badge</code> · <b>Tokens</b> surface-low, on-surface, on-surface-v, outline, font-headline, radius-lg</div>
+  </div>
+
+  <h2>Sets of discs</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block">
+      <div class="lab-state" style="max-width:640px; display:block"><small>hint on an album's page</small><div id="set-hint-demo"></div></div>
+      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>numbers to jump to a disc, disc heading</small><div id="disc-strip-demo"></div><div id="disc-heading-demo"></div></div>
+      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>disc in the grouping step: one, moved, not in the library</small>
+        <ol>
+          <li class="set-disc"><button class="set-grip" aria-label="Move"><i class="bi bi-grip-vertical"></i></button><span class="set-number">1</span>
+            <span class="w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>
+            <span class="min-w-0"><input class="set-name" type="text" value="First Light" aria-label="Name"><span class="block text-xs text-outline truncate">11 tracks · ORBITS: First Light</span></span>
+            <button class="track-action" aria-label="Take out"><i class="bi bi-x-lg"></i></button></li>
+          <li class="set-disc dragging"><button class="set-grip" aria-label="Move"><i class="bi bi-grip-vertical"></i></button><span class="set-number">2</span>
+            <span class="w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>
+            <span class="min-w-0"><input class="set-name" type="text" value="Low Tide" aria-label="Name"><span class="block text-xs text-outline truncate">9 tracks · ORBITS: Low Tide</span></span>
+            <button class="track-action" aria-label="Take out"><i class="bi bi-x-lg"></i></button></li>
+          <li class="set-disc missing"><button class="set-grip" aria-label="Move"><i class="bi bi-grip-vertical"></i></button><span class="set-number">3</span>
+            <span class="w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>
+            <span class="min-w-0"><input class="set-name" type="text" value="Remixes" aria-label="Name"><span class="block text-xs text-outline truncate">Not in the library right now</span></span>
+            <button class="track-action" aria-label="Take out"><i class="bi bi-x-lg"></i></button></li>
+        </ol></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>AlbumSets.hintHtml()</code> (albumsets.js) <code>_discStripHtml()</code> <code>_discHeadingHtml()</code> (album.js) · <b>Classes</b>
+      <code>set-hint</code> <code>disc-strip</code> <code>disc-heading</code> <code>set-disc</code> <code>.dragging</code> <code>.missing</code> <code>set-field</code> <code>set-name</code>
+      <code>select-mark</code> · <b>Tokens</b> primary, surface-low, surface-high, outline, outline-v, on-surface, radius, radius-lg</div>
   </div>
 
   <h2>Track row</h2>
@@ -166,17 +193,28 @@
 <script src="../js/toasts.js"></script>
 <script src="../js/library.js"></script>
 <script src="../js/album.js"></script>
+<script src="../js/albumsets.js"></script>
 <script src="lab.js"></script>
 <script>
   const [a1, a2, a3] = Lab.ALBUMS;
   document.getElementById('card-1').innerHTML = albumCardHtml(a1);
   document.getElementById('card-2').innerHTML = albumCardHtml({ ...a2, arriving: true });
   document.getElementById('wall-1').innerHTML = wallCardHtml(a3);
+  document.getElementById('card-3').innerHTML = albumCardHtml({ ...a3, discs: 3 });
+  const picked = document.getElementById('card-3').firstElementChild;
+  picked.classList.add('selected');
+  picked.querySelector('.select-on').insertAdjacentHTML('beforeend', '<span class="select-mark">1</span>');
+  // a set of discs: the hint, the numbers and one heading, drawn by the app's own code
+  const discs = ['First Light', 'Low Tide', 'Remixes', 'Demos'].map((name, i) => ({ id: i + 1, disc_no: i + 1, disc_title: name }));
+  const set = { id: 1, title: 'Orbits', tracks: discs };
+  document.getElementById('set-hint-demo').innerHTML = AlbumSets.hintHtml({ id: 1, set_hint: { place: '', disc: 2, count: 3, album: null } });
+  document.getElementById('disc-strip-demo').innerHTML = _discStripHtml(set);
+  document.getElementById('disc-heading-demo').innerHTML = _discHeadingHtml(set, discs[1]);
   document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl');
   document.getElementById('heart-on').innerHTML = heartButton('album', 2, true, 'text-xl');
   document.getElementById('heart-row').innerHTML = heartButton('track', 3, true);
   // the lab plays nothing: a click on a card or a heart does nothing
-  window.showAlbum = window.toggleLike = window.playAlbum = window.queueTracks = () => {};
+  window.showAlbum = window.toggleLike = window.playAlbum = window.queueTracks = window.playerCommand = AlbumSets.open = AlbumSets.refuse = () => {};
 </script>
 </body>
 </html>

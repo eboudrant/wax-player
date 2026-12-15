@@ -2,7 +2,7 @@
 wax-player: volume levelling between albums (album gain), through the device's own volume
 Files are never changed. When an album starts, the device's volume is set to the listener's volume plus that album's
 gain (server/loudness.py: loud albums down, quiet ones up a little), within the device's max volume. Within an album
-the volume never moves: gapless albums and continuous mixes are untouched.
+(each disc of a set the owner made is one: their levels can be far apart) the volume never moves: gapless albums and continuous mixes are untouched.
 
 The listener's volume (`base`, dB) is what the device's volume would be without levelling: the knob, the app or the
 WiimKnob move it, and the next album is levelled from there. Right after wax-player set the volume (SETTLE s) a reading
@@ -20,7 +20,7 @@ from __future__ import annotations
 import threading
 import time
 
-from server import database, loudness, renderers, streammagic
+from server import loudness, renderers, streammagic
 from server.upnp.device import RC, UpnpError
 
 SETTLE = 3.0  # seconds after wax-player set the volume: readings are its own change, not the knob
@@ -72,7 +72,7 @@ class Leveller:
 
     def __init__(self, pl):
         self.pl = pl
-        self.album_id: int | None = None  # the album the volume is levelled for
+        self.album_key: str | None = None  # the album the volume is levelled for
         self.gain = 0.0  # dB applied now (0: none)
         self.base: float | None = None  # the listener's volume, in dB
         self.set_at = 0.0
@@ -89,7 +89,7 @@ class Leveller:
 
     # ── readings ──────────────────────────────────────────
 
-    def observe(self, step: int | None, db: float | None, album_id: int | None, position: float) -> None:
+    def observe(self, step: int | None, db: float | None, album_key: str | None, position: float) -> None:
         """A poll's reading of the device's volume, and the album it plays."""
         if not _plausible_db(db):
             return  # no reading, or not a volume (a device's placeholder)
@@ -101,21 +101,20 @@ class Leveller:
                 gain = saved.get("gain", 0.0) if saved else 0.0
                 if saved and self.on() and isinstance(gain, (int, float)) and _plausible_gain(gain):
                     self.gain = float(gain)
-                    key = _album_key(album_id)
-                    if album_id is not None and key and saved.get("album_key") == key:
-                        self.album_id = album_id  # the same album plays on: nothing to change
+                    if album_key and saved.get("album_key") == album_key:
+                        self.album_key = album_key  # the same album plays on: nothing to change
                 self.base = db - self.gain
             elif time.time() - self.set_at < SETTLE:
                 if _plausible_gain(db - self.base):
                     self.gain = db - self.base  # what our change really gave (the dB per step is often estimated)
             else:
                 self.base = db - self.gain  # the knob, the app: the listener's new volume
-        if self.on() and album_id is not None and album_id != self.album_id and position >= 0:
-            self.album_starts(album_id)  # an album the player did not start itself (another page, the device)
+        if self.on() and album_key and album_key != self.album_key and position >= 0:
+            self.album_starts(album_key)  # an album the player did not start itself (another page, the device)
 
     # ── changes ───────────────────────────────────────────
 
-    def album_starts(self, album_id: int) -> None:
+    def album_starts(self, album_key: str) -> None:
         """Set the device's volume for this album (the listener's volume + its gain)."""
         with self.lock:
             if not self.on():
@@ -124,14 +123,14 @@ class Leveller:
             if self.base is None:
                 self.status = "no_volume"  # the device's volume is not known yet: next album
                 return
-            gain, status = loudness.album_gain(album_id)
+            gain, status = loudness.album_gain(album_key)
             self.status = status
-            self.album_id = album_id
+            self.album_key = album_key
             if gain is None:
                 gain = 0.0  # not measured yet: the listener's volume as it is
-            self._apply(gain, album_id)
+            self._apply(gain, album_key)
 
-    def _apply(self, gain: float, album_id: int | None) -> None:
+    def _apply(self, gain: float, album_key: str | None) -> None:
         dev = self.pl.device
         udn = self._udn()
         top = renderers.max_volume(udn)
@@ -157,28 +156,28 @@ class Leveller:
         self.set_at = time.time()
         db = renderers.db_at_step(udn, step)
         self.gain = (db - self.base) if db is not None and _plausible_gain(db - self.base) else gain
-        _save(udn, _album_key(album_id) or "", self.gain)
+        _save(udn, album_key or "", self.gain)
 
-    def schedule(self, entry: int, album_id: int, at: float) -> None:
-        """Level for `album_id` at time `at` (the end of the previous album as heard), once per queue entry."""
+    def schedule(self, entry: int, album_key: str, at: float) -> None:
+        """Level for this album at time `at` (the end of the previous album as heard), once per queue entry."""
         with self.lock:
             if self.timer_for == entry or not self.on():
                 return
             if self._timer:
                 self._timer.cancel()
             self.timer_for = entry
-            self._timer = threading.Timer(max(0.0, at - time.time()), self._at_boundary, args=(entry, album_id))
+            self._timer = threading.Timer(max(0.0, at - time.time()), self._at_boundary, args=(entry, album_key))
             self._timer.daemon = True
             self._timer.start()
 
-    def _at_boundary(self, entry: int, album_id: int) -> None:
+    def _at_boundary(self, entry: int, album_key: str) -> None:
         """The timer: the previous album ends now, as heard. Paused meanwhile: not yet (a poll after Play times it again)."""
         if self.pl.transport == "PAUSED_PLAYBACK":
             with self.lock:
                 if self.timer_for == entry:
                     self._timer, self.timer_for = None, None
             return
-        self.album_starts(album_id)
+        self.album_starts(album_key)
 
     def cancel(self) -> None:
         with self.lock:
@@ -191,15 +190,8 @@ class Leveller:
         with self.lock:
             self.cancel()
             if self.base is not None and abs(self.gain) >= 0.5 and self.pl.device:
-                self._apply(0.0, self.album_id)
-            self.gain, self.album_id, self.status = 0.0, None, "off"
+                self._apply(0.0, self.album_key)
+            self.gain, self.album_key, self.status = 0.0, None, "off"
 
     def json(self) -> dict:
-        return {"on": self.on(), "gain_db": round(self.gain, 1) if self.album_id is not None else None, "status": self.status if self.on() else "off"}
-
-
-def _album_key(album_id: int | None) -> str:
-    if album_id is None:
-        return ""
-    rows = database.query("SELECT key FROM albums WHERE id = ?", (album_id,))
-    return rows[0]["key"] if rows else ""
+        return {"on": self.on(), "gain_db": round(self.gain, 1) if self.album_key is not None else None, "status": self.status if self.on() else "off"}

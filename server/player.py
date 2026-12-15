@@ -396,7 +396,7 @@ class Player:
         self.lev.cancel()
         self._seek_hold = None  # another track: a seek made in the previous one is over
         album = self._album_of(pos)
-        if album is not None and album != self.lev.album_id:
+        if album is not None and album != self.lev.album_key:
             self.lev.album_starts(album)  # before Play: the album starts at its level
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
@@ -860,11 +860,11 @@ class Player:
             lev_position = self.position
         self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position)
 
-    def _album_of(self, pos: int) -> int | None:
+    def _album_of(self, pos: int) -> str | None:
+        """The key of the album at this queue position (in a set, its disc's own), for levelling."""
         if not 0 <= pos < len(self.queue):
             return None
-        t = database.get_track(self.queue[pos].track)
-        return t["album_id"] if t else None
+        return database.home_key(self.queue[pos].track) or None
 
     def _schedule_levelling(self):
         """(lock held) The next entry starts another album: level for it when the previous album ends, as heard (the
@@ -1029,6 +1029,8 @@ class Player:
                         "artist": t["artist"],
                         "album": album.get("title", t["album"]),
                         "album_id": t["album_id"],
+                        "disc_no": t["album_disc"],
+                        "disc_name": t["disc_name"],
                         "art_hash": album.get("art_hash", ""),
                         "duration": self.duration or t["duration"],
                         "liked": bool(database.query("SELECT 1 FROM u.likes WHERE kind = 'track' AND key = ?", (t["path"],))),

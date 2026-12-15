@@ -70,8 +70,9 @@ def setup(c) -> None:
 
 def open_listen(track_id: int, position: float, renderer: str) -> int | None:
     rows = database.query(
-        "SELECT t.path, t.title, t.artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, a.key, a.title AS album,"
-        " a.genre AS album_genre, a.year AS album_year FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id = ?",
+        "SELECT t.path, t.title, t.artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
+        f" {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album, a.genre AS album_genre, a.year AS album_year"  # nosec B608 - a constant
+        " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
         (track_id,),
     )
     if not rows:

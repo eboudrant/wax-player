@@ -379,3 +379,53 @@ test('Discogs: links on the albums, no token in the demo', () => {
   assert.equal(get('/api/discogs').configured, false);
   assert.equal(post('/api/discogs/token', { token: 'x' }).status, 409);
 });
+
+test('sets: a likely set grouped, played, found by a disc, changed, taken apart and brought back', () => {
+  const { get, post } = setup();
+  assert.equal(get('/api/albums/9').set_hint.count, 2);
+  const [likely] = get('/api/sets/suggestions');
+  assert.deepEqual(likely.discs.map(d => d.name), ['Paper Lanterns', 'Slow Weather']);
+  const draft = get('/api/sets/draft', 'albums=9');
+  const before = get('/api/albums');
+  const id = post('/api/sets', draft).body.album;
+  const list = get('/api/albums');
+  assert.equal(list.length, before.length - 1);
+  const card = list.find(a => a.id === id);
+  assert.deepEqual([card.title, card.set, card.discs, card.track_count], ['Tides', true, 2, 12]);
+  assert.deepEqual(card.disc_names, [[1, 'Paper Lanterns'], [2, 'Slow Weather']]);
+  assert.deepEqual(card.tags, ['late night', 'own on vinyl'], 'the tags of its discs');
+  const page = get(`/api/albums/${id}`);
+  assert.deepEqual([...new Set(page.tracks.map(t => `${t.disc_no} ${t.disc_title}`))], ['1 Paper Lanterns', '2 Slow Weather']);
+  assert.equal(get('/api/albums/9').id, id, 'a link to a disc opens its set');
+  assert.deepEqual(get('/api/sets/suggestions'), []);
+
+  assert.equal(post('/api/player/play', { album_id: id, index: 6 }).body.queue_length, 12);
+  assert.equal(get('/api/player').track.album, 'Tides');
+  assert.deepEqual([get('/api/player/queue').items[6].disc_no, get('/api/player/queue').items[6].disc_name], [2, 'Slow Weather']);
+
+  post(`/api/albums/${id}/tags`, { tags: [...card.tags, 'box'] });
+  const edit = get('/api/sets/draft', `albums=${id},3`);
+  assert.equal(edit.discs.length, 3, 'an album selected with a set joins it');
+  assert.equal(post(`/api/sets/${edit.set}`, { ...edit, title: 'High Tides', discs: edit.discs.slice(0, 2).reverse() }).body.album, id);
+  assert.equal(get(`/api/albums/${id}`).tracks[0].disc_title, 'Slow Weather');
+
+  assert.deepEqual(post(`/api/sets/${edit.set}/ungroup`).body.albums, [9, 1]);
+  assert.equal(get('/api/albums').length, before.length);
+  assert.deepEqual(get('/api/albums/9').tags, ['box'], 'what was added to the set goes to its discs');
+  assert.equal(post(`/api/sets/${edit.set}/restore`).body.album, id);
+  assert.equal(get(`/api/albums/${id}`).title, 'High Tides');
+});
+
+test('sets: refused input, and a folder that is not a set', () => {
+  const { get, post } = setup();
+  const draft = get('/api/sets/draft', 'albums=1');
+  assert.equal(post('/api/sets', { ...draft, title: ' ' }).status, 400);
+  assert.equal(post('/api/sets', { ...draft, discs: draft.discs.slice(0, 1) }).status, 400);
+  assert.equal(post('/api/sets', { ...draft, discs: [{ id: 1 }, { id: 999 }] }).status, 409);
+  assert.equal(post(`/api/sets/${'0'.repeat(32)}/ungroup`).status, 404);
+  const { place } = get('/api/sets/suggestions')[0];
+  post('/api/sets/refuse', { place });
+  assert.equal(get('/api/albums/1').set_hint, null);
+  post('/api/sets/allow', { place });
+  assert.equal(get('/api/albums/1').set_hint.disc, 1);
+});

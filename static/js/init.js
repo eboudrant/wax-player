@@ -92,6 +92,8 @@ async function startScan() {
   Waveform.init();
   NowPlaying.init();
   Calibration.init();
+  AlbumSets.init();
+  Selection.init();
   await pollPlayer();  // before opening an album, so it knows the selected device
   await maybeShowSetup();  // first launch: the setup wizard covers the page until it is done
   routeFromHash(startHash);  // after the list is loaded, so an #album/<id> link can page through it

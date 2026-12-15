@@ -6,6 +6,7 @@ module knows how loud each album is, in LUFS (EBU R128 integrated loudness):
   2. otherwise measured with ffmpeg's ebur128 filter (the EBU R128 reference algorithm, as libebur128), track by track,
      the album's loudness being the duration-weighted energy mean of its tracks.
 Kept in user.db (u.album_loudness, by album key): measuring a whole library is slow, a rescan must not lose it.
+In a set the owner made (server/albumsets.py) each disc keeps its own loudness: the discs of a box can be 7 dB apart.
 
 Measured on demand (an album about to play goes first) and by a background pass at low priority, which only runs
 while levelling is on for a device. One ffmpeg at a time.
@@ -37,7 +38,7 @@ CREATE TABLE IF NOT EXISTS u.album_loudness (
 """
 
 _measure_lock = threading.Lock()  # one ffmpeg at a time
-_wanted: list[int] = []  # album ids to measure first (about to play)
+_wanted: list[str] = []  # keys of the albums to measure first (about to play)
 _wanted_lock = threading.Lock()
 _trigger = threading.Event()
 _state = {"running": False, "done": 0, "total": 0, "current": ""}
@@ -104,11 +105,14 @@ def measure_track(path) -> float | None:
     return parse_integrated(out.stderr.decode(errors="replace"))
 
 
-def _album(album_id: int) -> tuple[str, list[dict]] | None:
-    rows = database.query("SELECT key FROM albums WHERE id = ?", (album_id,))
-    if not rows:
-        return None
-    return rows[0]["key"], database.query("SELECT path, duration FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no", (album_id,))
+def _tracks(key: str) -> list[dict]:
+    """The tracks of an album, or of one disc of a set, by its own key."""
+    order = " ORDER BY t.disc_no, t.track_no"
+    rows = database.query(f"SELECT t.path, t.duration FROM tracks t WHERE t.home_key = ?{order}", (key,))  # nosec B608 - a constant
+    if rows:
+        return rows
+    # a library not regrouped yet since an update: by the album
+    return database.query(f"SELECT t.path, t.duration FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.key = ?{order}", (key,))  # nosec B608
 
 
 def stored(album_key: str, tracks: int | None = None) -> dict | None:
@@ -130,12 +134,11 @@ def _store(album_key: str, lufs: float | None, source: str, tracks: int) -> None
         c.commit()
 
 
-def measure_album(album_id: int) -> dict | None:
+def measure_album(key: str) -> dict | None:
     """Loudness of an album: kept, from its tags, or measured now (slow: the whole album is decoded)."""
-    found = _album(album_id)
-    if not found:
+    tracks = _tracks(key)
+    if not tracks:
         return None
-    key, tracks = found
     have = stored(key, len(tracks))
     if have:
         return have
@@ -157,24 +160,23 @@ def measure_album(album_id: int) -> dict | None:
     return {"lufs": lufs, "source": source, "tracks": len(tracks)}
 
 
-def album_gain(album_id: int) -> tuple[float | None, str]:
+def album_gain(key: str) -> tuple[float | None, str]:
     """(dB to turn the volume by, status) without waiting: status is ready, measuring (asked for) or unknown."""
-    found = _album(album_id)
-    if not found:
+    tracks = _tracks(key)
+    if not tracks:
         return None, "unknown"
-    key, tracks = found
     have = stored(key, len(tracks))
     if have:
         return gain_for(have["lufs"]), "ready" if have["lufs"] is not None else "unknown"
-    want(album_id)
+    want(key)
     return None, "measuring"
 
 
-def want(album_id: int) -> None:
+def want(key: str) -> None:
     """Measure this album before the others (it is about to play)."""
     with _wanted_lock:
-        if album_id not in _wanted:
-            _wanted.append(album_id)
+        if key not in _wanted:
+            _wanted.append(key)
     _trigger.set()
 
 
@@ -187,15 +189,16 @@ def state() -> dict:
     return dict(_state)
 
 
-def _todo() -> list[int]:
+def _todo() -> list[str]:
     rows = database.query(
-        "SELECT a.id FROM albums a WHERE NOT EXISTS (SELECT 1 FROM u.album_loudness l WHERE l.album_key = a.key"
-        " AND l.tracks = (SELECT COUNT(*) FROM tracks t WHERE t.album_id = a.id)) ORDER BY a.added_at DESC"
+        f"SELECT x.key, x.id FROM (SELECT {database.HOME_KEY} AS key, a.id, a.added_at, COUNT(*) AS n"  # nosec B608 - a constant
+        " FROM tracks t JOIN albums a ON a.id = t.album_id GROUP BY 1) x"
+        " WHERE NOT EXISTS (SELECT 1 FROM u.album_loudness l WHERE l.album_key = x.key AND l.tracks = x.n) ORDER BY x.added_at DESC"
     )
     from server import scanner
 
     arriving = scanner.arriving_album_ids()  # still being copied: measured once complete (the scanner wakes this pass)
-    return [r["id"] for r in rows if r["id"] not in arriving]
+    return [r["key"] for r in rows if r["id"] not in arriving]
 
 
 def start_background(enabled) -> None:
@@ -208,27 +211,27 @@ def start_background(enabled) -> None:
             _trigger.clear()
             while True:
                 with _wanted_lock:
-                    album_id = _wanted.pop(0) if _wanted else None
-                if album_id is None:
+                    key = _wanted.pop(0) if _wanted else None
+                if key is None:
                     break
                 try:
-                    measure_album(album_id)
+                    measure_album(key)
                 except Exception as e:  # noqa: BLE001 - keep the worker alive
-                    print(f"  loudness of album {album_id} failed: {e}")
+                    print(f"  loudness of {key!r} failed: {e}")
             if not enabled():
                 continue
             todo = _todo()
             _state.update(running=bool(todo), done=0, total=len(todo))
-            for i, album_id in enumerate(todo, 1):
+            for i, key in enumerate(todo, 1):
                 with _wanted_lock:
                     urgent = bool(_wanted)
                 if urgent or not enabled():
                     _trigger.set()  # an album to play first (or levelling turned off): back to the top
                     break
                 try:
-                    measure_album(album_id)
+                    measure_album(key)
                 except Exception as e:  # noqa: BLE001
-                    print(f"  loudness of album {album_id} failed: {e}")
+                    print(f"  loudness of {key!r} failed: {e}")
                 _state["done"] = i
             _state.update(running=False, current="")
 
