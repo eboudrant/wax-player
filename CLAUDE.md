@@ -69,6 +69,8 @@ X-Wax-Client / X-Wax-Zone headers, queue mode "device" like Roon or "shared" lik
 `server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),
 `server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; resume points, Back into
 history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids),
+`server/spelling.py` (accented names: macOS and a NAS spell them differently (NFD/NFC), so after a scan the data in user.db follows the library's
+spelling; a new `u.` table keyed by a path, folder or album key must be added to its lists), `tests/test_spelling.py`,
 `server/metadata.py` (album editorial: MusicBrainz + Wikidata + Wikipedia, background pass after scans, 1 req/s to MB),
 `server/listenstats.py` (detailed listening stats from `u.listens`, mirrored in `demo/fake-api.js` listeningStats),
 `server/browser.py` (the browser as a renderer: `BrowserDevice` answers the player's UPnP calls from the page's syncs),
