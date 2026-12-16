@@ -1,6 +1,7 @@
 # Moving wax-player to the NAS, and updating it afterwards
 
-Status: plan, waiting for the owner's OK. Nothing is installed on the NAS yet.
+Status: OK from the owner on 2026-12-16. Changes A and B are written and wait for their merge (pull requests 114 and 115), then comes
+release 0.9.0. Nothing is installed on the NAS yet.
 
 ## In short
 
@@ -25,8 +26,8 @@ old**. `latest` is still 0.8.0, which has neither PUID/PGID nor backups.
 
 | | Change | Why |
 |---|---|---|
-| A | Likes, plays, tags and covers follow an album whose name has accents | macOS and Linux can store `é` in two different ways. wax-player finds your data by file path, so those albums could lose theirs in the move. See the rehearsal below. |
-| B | A backup by itself before the first start of a new version, and the image tested before a release | An update can then always be undone, even when you forgot to back up. Today the release workflow publishes `latest` without running the NAS test that `main` goes through. |
+| A (PR 114) | Likes, plays, tags and covers follow an album whose name has accents | macOS and Linux can store `é` in two different ways. wax-player finds your data by file path, so those albums could lose theirs in the move. See the rehearsal below. |
+| B (PR 115) | A backup by itself before the first start of a new version, and the image tested before a release | An update can then always be undone, even when you forgot to back up. Today the release workflow publishes `latest` without running the NAS test that `main` goes through. |
 | C | Release 0.9.0, after a code review of everything since 0.8.0 | The first version made for a NAS. The install guide gets the pinned number. |
 
 ## 2. Try it on the NAS, with nothing at stake
@@ -34,7 +35,8 @@ old**. `latest` is still 0.8.0, which has neither PUID/PGID nor backups.
 The current server stays as it is and keeps playing. The steps in detail are in
 [install-synology.md](install-synology.md); this is the order.
 
-1. Check that the NAS has **Container Manager** (DSM 7.2 or later).
+1. Finish the **DSM update first** (7.2.2-72806 Update 11), and let the NAS run normally for a day: one change at a time. Then
+   install **Container Manager** from Package Center if it is not there (it needs DSM 7.2 or later).
 2. Create the folder `docker/wax-player`, and note your user's `PUID` and `PGID`.
 3. Container Manager > Project > Create, with this file. Change the lines marked `<--`:
 
@@ -126,8 +128,10 @@ Give it one or two weeks before calling it final.
    the YAML (`0.9.0` to `0.10.0`), and build it again. The music stops for a moment.
 5. **Check** the version at the bottom of Settings, and play a track.
 
-**To undo an update:** put the old number back and build again. If the data itself looks wrong, also restore the backup
-made before the update.
+You do not have to back up by hand: the first start of a new version backs your data up before it opens it.
+
+**To undo an update:** put the old number back and build again. If the data itself looks wrong, also restore the backup marked
+"before a new version" (Settings > Backup).
 
 Numbers: `0.9.1` for fixes only, `0.10.0` for new features. There is no hurry to take every release.
 
@@ -141,25 +145,23 @@ Numbers: `0.9.1` for fixes only, `0.10.0` for new features. There is no hurry to
 
 ## What was tried, and what was not
 
-Rehearsed on 2026-12-16 with the published `main` image, in Docker on a Linux disk, with silent stand-in files named
-like part of a real library (181 albums, 2787 tracks) and a copy of a real backup:
+Rehearsed on 2026-12-16 in a container on a Linux disk, with silent stand-ins for a whole real library (16,291 files, 1272
+albums, names spelled as a NAS may store them) and a copy of a real backup:
 
 | | Result |
 |---|---|
 | Start, scan, run as PUID:PGID, files owned by them | works |
 | Restore a backup made on the Mac | works: restarts by itself, theme, streamer and volume limit kept |
-| Plays and listens still attached to their track | 97 %; every missing one is an accented name (change A) |
-| Albums whose covers, info and loudness come loose | 32 of 1272 in the full library, all accented names (change A) |
+| Likes, plays, listens, tags, covers, album info | with change A: **all of them attached**. Without it: about 3 % of plays and 32 albums lost |
+| A new version on the same data | with change B: backs the data up first, then starts |
 | Going back to an older version (0.8.0) with newer data | works: starts, scans, finds the same data |
 
 Not tried:
 
-- **The real NAS.** Its DSM version, its speed for the first scan, and the exact Container Manager buttons.
-- **How the NAS stores accented names.** The rehearsal assumed the bad case. Change A makes both cases work.
+- **The real NAS.** Its speed for the first scan, and the exact Container Manager buttons.
+- **How the NAS stores accented names.** Both cases work with change A.
 - **The streamer driven from the NAS.** The rehearsal had no access to it, on purpose.
 
-## Decisions for the owner
+## Decided
 
-1. **Pinned version** on the NAS rather than `latest`. Recommended: an update then only happens when you ask.
-2. **Bring the history over** rather than start afresh. Recommended, after change A.
-3. **The automatic backup before a new version** (change B). Recommended: it is what makes undoing safe.
+The owner agreed on 2026-12-16 to: a pinned version on the NAS, the history brought over, and a backup before each new version.
