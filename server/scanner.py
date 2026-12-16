@@ -20,7 +20,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from server import art, config, covers, database, libraries, tags, userdata
+from server import art, config, covers, database, libraries, spelling, tags, userdata
 
 _state_lock = threading.Lock()
 _state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
@@ -199,11 +199,15 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
             return {"files": len(found), "probed": len(changed), "removed": len(removed), "art_updated": arts}
         _set(phase="grouping albums")
-        if changed or removed or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+        boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
+        if changed or removed or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
             albums = rebuild_albums()
             database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
         else:
             albums = database.counts()["albums"]
+        if spelling.follow_albums():
+            albums = rebuild_albums()
+            database.rebuild_search_index()
         _set(phase="cover art")
         arts = refresh_art(libs)
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}
