@@ -18,17 +18,15 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Two jobs: in one, the deployment asked for the upload half a second after it, before GitHub listed it, and failed
 jobs:
-  deploy:
-    name: Build & Deploy
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
+    name: Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 
-      - name: Build the demo site
+      - name: Build the site
         run: python3 demo/build.py _site
 
       - name: Setup Pages
@@ -39,6 +37,14 @@ jobs:
         with:
           path: _site
 
+  deploy:
+    name: Deploy
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
