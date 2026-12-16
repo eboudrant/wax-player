@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import albumsets, boxsets, config, covers, database, duplicates, history, libstats, listenstats, loudness, renderers, scanner, userdata
+from server import albumsets, boxsets, config, covers, database, duplicates, history, libraries, libstats, listenstats, loudness, renderers, scanner, userdata
 from server.handler import Handler
 
 # folder, album title, artist, year, songs
@@ -246,6 +246,28 @@ class NothingLostTest(SetsCase):
         self.assertEqual(s["library"]["albums_total"], len(database.list_albums()))
         self.assertEqual(libstats.library_stats()["yours"]["never_played"], len(database.list_albums()) - 1)
         self.assertEqual(history.page()["items"][0]["album"], "ORBITS: Low Tide", "the history keeps the disc's own title")
+
+
+class DiscImageTest(SetsCase):
+    """Every disc folder has an image of its own: the album's cover is the first disc's, at every start."""
+
+    def test_the_first_disc_wins(self):
+        music = self.root / "music"
+        names = ["Zinc", "Amber", "Coal", "Opal", "Jade", "Quartz"]  # in disc order, not in the alphabet's
+        c = database.conn()
+        for n, name in enumerate(names, 1):
+            add_album(f"Stones/{name}", "Stones", "Ada Reyes", 2021, [f"{name} song"])
+            c.execute("UPDATE tracks SET disc_no = ? WHERE folder = ?", (n, f"Stones/{name}"))
+            (music / "Stones" / name).mkdir(parents=True)
+            (music / "Stones" / name / "cover.jpg").write_bytes(b"x")
+        c.commit()
+        scanner.rebuild_albums()
+        album = database.query("SELECT id, folder FROM albums WHERE title = 'Stones'")[0]
+        self.assertEqual(len(database.get_album(album["id"])["tracks"]), 6)
+        libs = libraries.single(music)
+        self.assertEqual(scanner._art_source(libs, album), music / "Stones" / "Zinc" / "cover.jpg")
+        (music / "Stones" / "Zinc" / "cover.jpg").unlink()
+        self.assertEqual(scanner._art_source(libs, album), music / "Stones" / "Amber" / "cover.jpg", "the next disc with one")
 
 
 class EditTest(SetsCase):

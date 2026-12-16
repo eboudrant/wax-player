@@ -533,8 +533,9 @@ def _art_source(libs: list, album: dict) -> Path | None:
     img = art.find_folder_image(folder)
     if img:
         return img
-    # disc subfolders (CD1/...) may hold the image instead of the album folder
-    for (sub,) in {(r["folder"],) for r in database.query(f"SELECT DISTINCT folder FROM tracks WHERE {where}", (arg,))}:  # nosec B608 - a constant
+    # disc subfolders (CD1/...) may hold the image instead of the album folder: the first disc that has one, always the same
+    by_disc = f"SELECT folder FROM tracks WHERE {where} GROUP BY folder ORDER BY MIN(album_disc), folder"  # nosec B608 - a constant
+    for sub in [r["folder"] for r in database.query(by_disc, (arg,))]:
         sub_dir = libraries.real(sub, libs)
         if sub != album["folder"] and sub_dir and (img := art.find_folder_image(sub_dir)):
             return img
