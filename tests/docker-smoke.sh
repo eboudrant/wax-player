@@ -52,6 +52,20 @@ done
 docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-before-update-.*\.zip$' || { echo "FAIL: no backup before the new version"; exit 1; }
 echo "ok: a new version backs the data up first, and keeps it"
 
+# no PUID: the data folder's owner, as a folder made in File Station
+docker rm -f "$NAME" >/dev/null
+docker run -d --name "$NAME" -e RENDERER_FILTER=none -e METADATA_ONLINE=0 -v "$WORK/music:/music:ro" -v "$VOL:/data" "$IMAGE" >/dev/null
+for i in $(seq 1 20); do docker logs "$NAME" 2>&1 | grep -q "is running" && break; sleep 1; done
+ids=$(docker exec "$NAME" stat -c %u:%g /proc/1)
+[ "$ids" = "1234:4321" ] || { echo "FAIL: without PUID the server runs as $ids, not the data folder's owner"; exit 1; }
+docker logs "$NAME" 2>&1 | grep -q "cannot read the music" && { echo "FAIL: the music is readable, and it says it is not"; exit 1; }
+echo "ok: without PUID, runs as the data folder's owner"
+
+# a music folder that user may not read is said in the log
+said=$(docker run --rm -v "$VOL:/data" --tmpfs /music:mode=0700 "$IMAGE" true 2>&1)
+echo "$said" | grep -q "cannot read the music folder" || { echo "FAIL: an unreadable music folder is not reported: $said"; exit 1; }
+echo "ok: an unreadable music folder is reported"
+
 docker exec "$NAME" sh -c 'touch /music/x 2>/dev/null' && { echo "FAIL: the music is writable"; exit 1; }
 echo "ok: the music is read-only"
 echo "smoke test passed"

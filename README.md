@@ -108,7 +108,9 @@ In Claude Code:
 /plugin install wax-player@wax-player
 ```
 
-then ask "install wax-player on my NAS". With another agent, point it at the file:
+then ask "install wax-player on my NAS". On a **Synology**, a second skill,
+[`skills/install-on-synology`](skills/install-on-synology/SKILL.md), works in DSM's own pages in a browser the agent controls:
+you sign in yourself, it shows you every setting before it creates anything, and it also does updates. With another agent, point it at the file:
 "Follow https://raw.githubusercontent.com/eboudrant/wax-player/main/skills/install-wax-player/SKILL.md to install
 wax-player on this machine."
 
@@ -148,7 +150,8 @@ docker run -d --name wax-player \
   eboudrant/wax-player:latest
 ```
 
-`PUID` / `PGID`: the user the server runs as (the container gives it the data folder at start; never root).
+`PUID` / `PGID`: the user the server runs as (the container gives it the data folder at start; never root). Without them, the
+user who owns the data folder.
 `TZ`: your time zone, for the daily backup's time.
 
 Host networking is required: device discovery (SSDP) and device events do not cross Docker's bridge network. Docker
@@ -156,7 +159,7 @@ Desktop on macOS and Windows does not offer it reliably: use option A there.
 
 ### Option C: Docker Compose (Synology and other NAS)
 
-**Step by step: [docs/install-synology.md](docs/install-synology.md)** (Container Manager, your user's ids, first
+**Step by step: [docs/install-synology.md](docs/install-synology.md)** (Container Manager, first
 start, updating, backups, remote access, and notes for QNAP, Unraid and TrueNAS).
 
 [`docker-compose.synology.yml`](docker-compose.synology.yml) is the file: change the lines marked `<--` (your
@@ -171,7 +174,7 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PUID` / `PGID` | `999` | Docker: the user and group the server runs as, given the data folder at start (on a NAS: `id <user>`) |
+| `PUID` / `PGID` | the owner of `/data` | Docker: the user and group the server runs as, given the data folder at start (`999` when root owns it) |
 | `TZ` | `UTC` | Docker: your time zone (`Europe/Paris`), for the daily backup's time and the History |
 | `MUSIC_DIR` | `/music` | Music folder to scan (more can be added in Settings) |
 | `MUSIC_DIR_DISPLAY` | `MUSIC_DIR` | How album folders are shown in the UI (in Docker: the host path, e.g. `/volume1/music`) |

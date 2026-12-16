@@ -51,8 +51,8 @@ Files:
 - `tools/play_album.py`: plays a whole album folder on a renderer, chaining tracks with SetNext; tags from
   ID3/Vorbis, then `.cue`, then file names. Logs track changes and renderer fetches with timestamps.
 - `tests/fake_renderer.py`, `tests/test_spike_e2e.py`: spike against a fake MediaRenderer. Need ffmpeg (not installed on this Mac).
-- `Dockerfile`, `docker-entrypoint.sh` (starts as root only to give `/data` to `PUID:PGID`, then `setpriv` to that user; `TZ` with tzdata),
-  `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`, PUID/PGID/TZ), `docs/install-synology.md` (the NAS guide),
+- `Dockerfile`, `docker-entrypoint.sh` (starts as root only to give `/data` to `PUID:PGID`, then `setpriv` to that user; without them, `/data`'s owner; `TZ` with tzdata),
+  `docker-compose.synology.yml` (host network, `/volume1/music:/music:ro`, TZ), `docs/install-synology.md` (the NAS guide),
   `tests/docker-smoke.sh` (run by `docker.yml` before any push), `.github/workflows/ci.yml` (checks) and `docker.yml` (Docker Hub publish), `release.yml` (versioned release).
 
 ## Running against the Evo from this Mac Mini
@@ -132,8 +132,9 @@ Discogs: `server/discogs.py` + `static/js/discogs.js` (Settings > Discogs): the 
 never to the page or a backup; the API answers nothing without one), links for albums MusicBrainz has none for (`u.album_discogs`, a background
 pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers for the picker only (`covers`, a pressing's full image on choosing:
 `discogs:release/<id>`), `tests/test_discogs.py` against a pretend Discogs. `album.discogs_url` and `album.discogs_covers` drive the page.
-Agent install guide: `skills/install-wax-player/SKILL.md`, also a Claude Code plugin and marketplace (`.claude-plugin/`):
-keep it in step with the README's install and configuration sections. At each release, bump the version in `plugin.json`, `SKILL.md`,
+Agent install guide: `skills/install-wax-player/SKILL.md`, and `skills/install-on-synology/SKILL.md` (in DSM's pages, in a browser;
+`tests/test_install_docs.py` keeps the compose file, the guide and the skills the same), also a Claude Code plugin and marketplace (`.claude-plugin/`):
+keep it in step with the README's install and configuration sections. At each release, bump the version in `plugin.json`, both `SKILL.md`,
 `docs/install-synology.md` and `docker-compose.synology.yml` (the NAS pins a version by number: `docs/nas-deployment.md`).
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).

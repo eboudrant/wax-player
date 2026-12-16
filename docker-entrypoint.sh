@@ -1,12 +1,19 @@
 #!/bin/sh
 # wax-player's container start: run the server as the NAS user who owns the folders (PUID / PGID), not as root.
-# Without PUID / PGID: the image's own user, wax (999:999), as before. Started with --user: that user, nothing changed.
+# Without PUID / PGID: the user who owns the data folder (on a NAS, whoever made it in File Station), or the image's own
+# user, wax (999:999), when that is root. Started with --user: that user, nothing changed.
 set -e
 
 if [ "$(id -u)" != "0" ]; then
   exec "$@"
 fi
 
+DATA="${DATA_DIR:-/data}"
+owner=$(stat -c %u "$DATA" 2>/dev/null || echo 0)
+if [ -z "${PUID:-}" ] && [ "$owner" != "0" ]; then
+  PUID=$owner
+  PGID="${PGID:-$(stat -c %g "$DATA")}"
+fi
 PUID="${PUID:-999}"
 PGID="${PGID:-999}"
 case "$PUID$PGID" in
@@ -26,6 +33,12 @@ for dir in "${DATA_DIR:-/data}" "${BACKUP_DIR:-}"; do
     chown -R "$PUID:$PGID" "$dir" || echo "wax-player: could not change the owner of $dir (a network share?): make it writable by $PUID:$PGID" >&2
   fi
 done
+
+# Said at the start, where it is looked for: an unreadable music share otherwise shows as an empty library
+if ! setpriv --reuid "$PUID" --regid "$PGID" --clear-groups ls "${MUSIC_DIR:-/music}" >/dev/null 2>&1; then
+  echo "wax-player: user $PUID:$PGID cannot read the music folder: give that user read permission on the music share" >&2
+fi
+echo "wax-player: runs as user $PUID:$PGID"
 
 export HOME=/app
 exec setpriv --reuid "$PUID" --regid "$PGID" --clear-groups "$@"

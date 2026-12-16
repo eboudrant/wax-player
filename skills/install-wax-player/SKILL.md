@@ -78,34 +78,34 @@ On a Synology, avoid DSM's 5000/5001.
 The user-facing guide is `docs/install-synology.md` in the repository (also QNAP, Unraid, TrueNAS): follow it, and
 point the user to it for the Container Manager steps.
 
-Create a folder for the data, and find the ids of the NAS user who owns it and can read the music (`id <user>`
-over SSH; on Synology often `uid=1026 gid=100`). The container runs the server as `PUID:PGID` and gives it the data
-folder at start (never root). Without them it uses its own user, 999:999, and the folder must be writable by it.
+**A Synology, with a browser you can control**: use the `install-on-synology` skill of this plugin, which works in DSM's pages.
+The rest of this step is for SSH, and for other NAS.
+
+Create a folder for the data **as the NAS user who can read the music**, not with `sudo`: the container runs the server as the
+owner of that folder. When that is not possible, give the ids with `PUID` and `PGID` (`id <user>`; on Synology often
+`uid=1026 gid=100`). A folder owned by root is given to the image's own user, 999:999.
 
 ```bash
-sudo mkdir -p /volume1/docker/wax-player
-id <user>
+mkdir -p /volume1/docker/wax-player /volume1/docker/wax-player-data
 ```
 
-Write `docker-compose.yml` (adapt the ids, the time zone and the two volume paths; `MUSIC_DIR_DISPLAY` is how
+Write `/volume1/docker/wax-player/docker-compose.yml` (adapt the time zone and the volume paths; `MUSIC_DIR_DISPLAY` is how
 folders are shown in the UI):
 
 ```yaml
 services:
   wax-player:
-    image: eboudrant/wax-player:0.9.0    # the last release: https://github.com/eboudrant/wax-player/releases
+    image: eboudrant/wax-player:0.9.1    # the last release: https://github.com/eboudrant/wax-player/releases
     container_name: wax-player
     network_mode: host
     restart: unless-stopped
     environment:
-      - PUID=1026
-      - PGID=100
       - TZ=America/New_York
-      - HTTP_PORT=8780
       - MUSIC_DIR_DISPLAY=/volume1/music
+      - HTTP_PORT=8780
     volumes:
       - /volume1/music:/music:ro
-      - /volume1/docker/wax-player:/data
+      - /volume1/docker/wax-player-data:/data
 ```
 
 The repo's `docker-compose.synology.yml` is the same file. Start it:
@@ -187,7 +187,7 @@ to this process too: check that devices show after a reboot.
 wax-player backs up the user's own data (likes, tags, plays, history, settings, queues) every day at 03:30 into
 `data/backups`, keeping 30 (Settings > Backup changes the time, the count and the folder, and restores). On a NAS,
 offer to put backups on another share: in the compose file, `- /volume1/backup/wax-player:/backups` under `volumes`
-and `BACKUP_DIR=/backups` under `environment`, the folder owned by uid 999 (`sudo chown -R 999:999 <folder>`).
+and `BACKUP_DIR=/backups` under `environment` (the container gives the folder to the server's user).
 Google Drive is another destination: it needs the user's own Google API client (type "TVs and Limited Input
 devices", the app published so its access does not expire after 7 days); the README's "Backups to Google Drive"
 has the steps. The user pastes the client in Settings and enters a code at google.com/device: never ask for their
@@ -222,7 +222,7 @@ header. Let the user press Play.
 | Device listed, but it does not play or skips at once | The device cannot reach wax-player on TCP 8780: a firewall on the host, or the wrong address. Set `PUBLIC_HOST=<host-lan-ip>` (the address the device fetches music and covers from), especially on hosts with several network interfaces, VPNs or Docker bridges. |
 | Too many devices (TVs, other apps) | `RENDERER_FILTER=<brand or model>` lists only matching devices. |
 | New music takes a while to show | Between scans wax-player looks at the folders' dates every 5 minutes (Settings > Library > Look for new music, or `SCAN_CHECK_MIN`); a file is added once its copy is done, and Rescan now looks at once. Off (`0`): only the hourly scan finds it. |
-| Library stays empty | Wrong music path, the folder is not readable by the server's user (uid 999 in Docker), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
+| Library stays empty | Wrong music path, the folder is not readable by the server's user (in Docker the data folder's owner, or `PUID`; the log says `cannot read the music folder`), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
 | `unable to open database file`, permission denied on `/data` | Set `PUID`/`PGID` to the folder's owner (`id <user>`), or `chown -R <PUID>:<PGID> <data folder>`; the log says when the container could not change the owner (some network shares). |
 | `ffprobe` not found (native) | Install FFmpeg, or set `FFPROBE=/full/path/to/ffprobe` and `FFMPEG=...`. |
 | Port already in use | Another service on 8780: set `HTTP_PORT` / `--port`. |
