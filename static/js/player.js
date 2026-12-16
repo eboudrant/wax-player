@@ -548,9 +548,10 @@ function _applyState(s, sent) {
   document.getElementById('np-title').textContent = t ? t.title
     : now ? (now.title || now.source || 'Playing from another source')
     : (idleQueue ? `${s.queue_length} tracks queued` : 'Playing from another source');
-  document.getElementById('np-artist').textContent = t ? `${t.artist} · ${t.album}`
-    : now ? [now.artist, now.source || s.renderer.name].filter(Boolean).join(' · ')
-    : (idleQueue ? 'Press play to start' : s.renderer.name);
+  // the artist's name leads to the artist page (links.js); a tap on the rest opens the Now Playing screen
+  drawLinks(document.getElementById('np-artist'), t ? `${artistLink(t.artist)} · ${esc(t.album)}`
+    : now ? [artistLink(now.artist), esc(now.source || s.renderer.name)].filter(Boolean).join(' · ')
+    : esc(idleQueue ? 'Press play to start' : s.renderer.name));
   document.getElementById('np-art').onclick = t || s.external ? openNowPlaying : null;  // the cover opens the full player
   const heart = document.getElementById('np-heart');
   const heartKey = t ? `${t.id}:${t.liked}` : '';

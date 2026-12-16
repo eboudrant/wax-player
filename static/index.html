@@ -470,7 +470,7 @@
     <span id="np-heart" class="shrink-0"></span>
     <div class="flex-1 min-w-0 lg:flex-none lg:w-60 cursor-pointer" onclick="openNowPlaying()" title="Now playing screen">
       <p id="np-title" class="text-sm text-on-surface truncate font-medium"></p>
-      <p id="np-artist" class="text-xs text-on-surface-v truncate"></p>
+      <p id="np-artist" class="wx-link-line text-xs text-on-surface-v truncate"></p>
       <p id="np-time" class="font-label text-3xs text-outline tabular-nums"></p>
     </div>
     <div id="np-seek" class="np-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
@@ -544,7 +544,7 @@
     <div class="npf-panel">
       <div class="npf-info">
         <h2 id="npf-title" class="npf-title"></h2>
-        <p id="npf-artist" class="npf-artist"></p>
+        <p class="npf-artist"><span id="npf-artist" class="wx-link-line truncate"></span></p>
         <button id="npf-album" class="npf-album" title="About this album"></button>
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
@@ -611,6 +611,7 @@
 <script src="/static/js/modal.js"></script>
 <script src="/static/js/library.js"></script>
 <script src="/static/js/browse.js"></script>
+<script src="/static/js/links.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/albumsets.js"></script>
 <script src="/static/js/covers.js"></script>

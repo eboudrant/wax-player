@@ -90,6 +90,21 @@ body { overscroll-behavior: none; }
   color: rgb(var(--wx-primary));
 }
 
+/* ── LINKS ON NAMES (links.js) ──────────────────────────── */
+/* at rest the text around them, so that lists stay calm; the colour and the line come with the pointer or the keyboard */
+.wx-link { color: inherit; text-decoration: none; border-radius: var(--wx-radius-sm); transition: color 0.15s; }
+@media (hover: hover) {
+  .wx-link:hover { color: rgb(var(--wx-primary)); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+}
+.wx-link:active { color: rgb(var(--wx-primary)); }
+.wx-link:focus-visible { color: rgb(var(--wx-primary)); outline: 2px solid rgb(var(--wx-primary)); outline-offset: 1px; }
+/* a line cut with an ellipsis cuts what sticks out of it too (the ring, the zone to touch): room around it, the layout unchanged */
+.wx-link-line { display: block; padding: var(--wx-link-above, 4px) 10px var(--wx-link-below, 16px); margin: calc(-1 * var(--wx-link-above, 4px)) -10px calc(-1 * var(--wx-link-below, 16px)); }
+@media (pointer: coarse) {  /* a finger: a zone taller and wider than the letters */
+  .wx-link-line .wx-link { position: relative; z-index: 1; padding: var(--wx-link-above, 4px) 10px var(--wx-link-below, 16px); margin: 0 -10px; }
+  .wx-link-line .wx-link:focus-visible { outline: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }  /* a keyboard there: a ring would go round the zone, not the name */
+}
+
 /* ── CUSTOM MODAL SYSTEM ────────────────────────────────── */
 .app-modal {
   display: none;
@@ -1013,7 +1028,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 }
 /* the big meters view has no cover to turn over: the title there takes two lines, as long as the column holds them */
 .np-full.stage-meters .npf-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-text-scale)); margin-top: 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-text-scale)); margin-top: 0.3em; --wx-link-above: 8px; --wx-link-below: 8px; }
 .npf-album {
   display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--wx-font-body); font-size: var(--wx-text-xs); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;

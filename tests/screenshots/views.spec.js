@@ -541,6 +541,81 @@ test.describe('Player', () => {
     await expect(page.locator('#now-playing')).toHaveScreenshot('another-source.png');
   });
 
+  test('the artist in the bar leads to the artist page, the rest of the bar to Now Playing', async ({ page }) => {
+    await openLibrary(page);
+    const link = page.locator('#np-artist a');
+    await expect(link).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#np-artist')).toHaveText('The Quiet Harbour · Paper Lanterns');
+    if (isDesktop(page)) {
+      await link.click();
+    } else {  // a finger: the zone is larger than the letters, a tap just under them counts
+      const zone = await link.boundingBox();
+      expect(zone.height, 'zone to touch').toBeGreaterThanOrEqual(32);
+      await page.touchscreen.tap(zone.x + zone.width / 2, zone.y + zone.height - 6);
+    }
+    await expect(page).toHaveURL(/#library\/artists\/the%20quiet%20harbour$/);
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await expect(page.locator('#np-full')).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/#library$/);
+    // the album's name, beside the link, still opens the Now Playing screen; so does the title
+    const line = await page.locator('#np-artist').boundingBox();
+    const name = await link.boundingBox();
+    await page.mouse.click(name.x + name.width + 12, line.y + 10);
+    await expect(page).toHaveURL(/#now$/);
+    await page.goBack();
+    await page.locator('#np-title').click();
+    await expect(page).toHaveURL(/#now$/);
+  });
+
+  test('the artist link with the keyboard; it stays the same element from poll to poll', async ({ page }) => {
+    await openLibrary(page);
+    const link = page.locator('#np-artist a');
+    await link.evaluate(el => { el.dataset.seen = '1'; });
+    for (let i = 0; i < 2; i++) await page.waitForResponse('**/api/player');
+    await expect(link).toHaveAttribute('data-seen', '1');
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+  });
+
+  test('an artist with no page is plain text; the artist of another source is a link when the library has it', async ({ page }) => {
+    const track = { id: 1, title: 'Harbour Lights', artist: 'A Guest feat. Nobody', album: 'Paper Lanterns', album_id: 1, art_hash: '', duration: 221, liked: false };
+    await openLibrary(page, { player: { track } });
+    await expect(page.locator('#np-artist')).toHaveText('A Guest feat. Nobody · Paper Lanterns');
+    await expect(page.locator('#np-artist a')).toHaveCount(0);
+    await page.locator('#np-artist').click();
+    await expect(page).toHaveURL(/#now$/);
+    await expect(page.locator('#npf-artist')).toHaveText('A Guest feat. Nobody');
+    await expect(page.locator('#npf-artist a')).toHaveCount(0);
+
+    const now = { title: 'Morning Show', artist: 'Velvet Static', album: '', source: 'Internet Radio', duration: 0, encoding: '', state: 'play', art: '' };
+    await openLibrary(page, { player: { track: null, external: true, now } });
+    await page.reload();
+    await expect(page.locator('#np-artist a')).toHaveText('Velvet Static');
+  });
+
+  test('the artist link from over the page: the drawer, a dialog and the search words step aside', async ({ page }) => {
+    await openLibrary(page);
+    const link = page.locator('#np-artist a');
+    await page.locator('#filter-input').fill('brass');
+    await page.locator('#np-queue').click();
+    await expect(page.locator('body')).toHaveClass(/queue-open/);
+    await link.click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);  // all of the artist's albums, not only those matching "brass"
+    await expect(page.locator('#filter-input')).toHaveValue('');
+    if (isDesktop(page)) await expect(page.locator('body')).toHaveClass(/queue-open/);  // beside the page: it stays
+    else await expect(page.locator('body')).not.toHaveClass(/queue-open/);
+    await page.goto('/#settings');
+    await page.evaluate(() => { closeQueue(); AppModal.show('sets-modal'); });
+    await expect(page.locator('#sets-modal')).toHaveClass(/active/);
+    await link.click();
+    await expect(page.locator('#sets-modal')).toBeHidden();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#browse-body h2')).toBeInViewport();
+  });
+
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
     test.skip(!isDesktop(page), 'the volume slider is desktop only');
     await openLibrary(page);
@@ -800,6 +875,40 @@ test.describe('Now Playing screen', () => {
     await expect(page.locator('#drawer-album-info')).toContainText('About this album');
     await expect(page.locator('#drawer-tab-album')).toHaveClass(/active/);
     await expect(page).toHaveScreenshot('now-playing-album.png');
+  });
+
+  test('the artist leads to the artist page; Back returns to Now Playing, then to the page before', async ({ page }) => {
+    await openScreen(page);
+    const link = page.locator('#npf-artist a');
+    await expect(link).toHaveText('The Quiet Harbour');
+    if (isDesktop(page)) {
+      await link.click();
+    } else {
+      const zone = await link.boundingBox();
+      expect(zone.height, 'zone to touch').toBeGreaterThanOrEqual(36);
+      await page.touchscreen.tap(zone.x + zone.width / 2, zone.y + zone.height / 2);
+    }
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#now-playing')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#now$/);
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
+  test('the artist on the details side is a link too; a tap elsewhere there still shows the cover', async ({ page }) => {
+    await openScreen(page);
+    await page.locator('#npf-cover').click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await page.locator('#npf-d-title').click();
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await page.locator('#npf-cover').click();
+    await page.locator('#npf-d-artist a').click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
   });
 
   test('opens from a link, closes with Escape and Back', async ({ page }) => {
@@ -1517,6 +1626,18 @@ test.describe('Design system showcase (static/lab/)', () => {
     await expect(page.locator('#lab-version')).toHaveText(/^v\d/);
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('lab-themes.png', { fullPage: true });
+  });
+
+  test('components: a name with a page is a link, one without is plain text; the lab stays where it is', async ({ page }) => {
+    await page.goto('/static/lab/components.html');
+    const link = page.locator('#link-artist a');
+    await expect(link).toHaveText('Astrid Vale');
+    await expect(page.locator('#link-none')).toHaveText('A Guest feat. Nobody · Orbit Songs');
+    await expect(page.locator('#link-none a')).toHaveCount(0);
+    await expect(page.locator('#card-1')).toContainText('Orbit Songs');  // the rest of the page is drawn
+    await expect(page.locator('#heart-on .heart-btn')).toBeVisible();
+    await link.click();
+    expect(new URL(page.url()).hash).toBe('');
   });
 
   test('tokens: the roles of every theme, their contrast; the lab has a theme of its own', async ({ page }) => {
