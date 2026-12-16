@@ -38,6 +38,16 @@ and agrees before anything is created or changed.
   late: wait for a window to settle. Prefer an element found by its name to a position. A name is often there twice, the first
   one hidden: use the one on the screen.
 - The main menu (top left) has every app.
+- DSM signs out after a while without use. Ask the user to sign in again, and go on where you were.
+
+### DSM's text editor for a project's file
+
+- **Paste a text, do not type it**: the editor adds its own indentation to what is typed, and every line slides to the right. A
+  digit or a word inside a line can be typed.
+- **DSM can save the text as it was one change before the last one**, whatever the editor shows: an empty file after a paste,
+  `0.9.` after typing `0.9.2`. So after the real change, go to the very end of the text and add two spaces there, one at a time.
+- **Read back what was saved, not what is shown**: save with "Only save the changes", go back to the list of projects, open the
+  project and YAML Configurations again. Only then Action > **Build**. In that menu, keep away from Clean and Delete.
 - The labels below come from Synology's documentation for DSM 7. Yours can differ by version and language. Go by what the
   screen says, and when a step is not there, stop and look rather than guess.
 - After two tries at the same step, stop and tell the user what you see.
@@ -74,9 +84,7 @@ Ask, or read on the screen:
    The signed-in user owns what they create, and wax-player runs as the owner of `wax-player-data`: it needs no user number.
 4. **Container Manager > Project > Create**:
    - Project name `wax-player`; Path: **Set Path**, unfold `docker`, the `wax-player` folder, Select.
-   - Source: **Create docker-compose.yml**. An editor opens. **Paste the text, do not type it**: the editor adds its own
-     indentation to what is typed, and every line slides to the right. If you can only send a paste event, press a real key
-     after it (a space, then Backspace), or DSM does not see the text.
+   - Source: **Create docker-compose.yml**. An editor opens: see "DSM's text editor" above. Paste, then the two spaces at the end.
    - **Read the editor back, and look at the line under it.** "Enter the content for the docker-compose.yml" means that DSM has
      nothing, even when the text is there to see. Do not go on before it is gone.
    - This is the text, with the version, the time zone and the paths found above:
@@ -102,7 +110,7 @@ Ask, or read on the screen:
    minute or a few: wait, do not press again.
 
 `Top-level object must be a mapping`: DSM saved an empty file. The project is there, without a container. Open it, **YAML
-Configurations**, paste the text again as above, **Save**, then "Build and start the project".
+Configurations**, paste the text again, with the two spaces, save, read it back, Action > Build.
 
 ## 3. Check
 
@@ -145,7 +153,9 @@ The way back: stop the project on the NAS, start the old one.
 1. Read the notes of every release between the two, and tell the user what changes.
 2. On their yes (the music stops, so ask whether something is playing): Container Manager > Project, open `wax-player`,
    **Stop**. The file can only be changed while the project is stopped.
-3. **YAML Configurations**: change only the number after `eboudrant/wax-player:`, **Save**, "Build and start the project", OK.
+3. **YAML Configurations**: change only the number after `eboudrant/wax-player:`, then the two spaces at the end of the text.
+   **Save**, "Only save the changes", read it back, Action > **Build**. It downloads the new version and starts it.
+   `manifest for eboudrant/wax-player:... not found`: the number was saved wrong. Nothing is lost: correct it the same way.
 4. Check the version at the bottom of Settings. wax-player made a backup by itself before the new version opened the data
    (Settings > Backup, "before a new version").
 

@@ -106,7 +106,8 @@ The file names the version, so nothing changes until you change that number. The
 [the releases](https://github.com/eboudrant/wax-player/releases).
 
 - In Container Manager: **Project**, open `wax-player`, **Stop** (the file can only be changed while it is stopped). Then
-  **YAML Configurations**: change the number after `eboudrant/wax-player:`, **Save**, "Build and start the project".
+  **YAML Configurations**: change the number after `eboudrant/wax-player:`, **Save**, "Build and start the project". If it says
+  `manifest ... not found`, look at the number again: correct it, add a space at the end of the text, and save once more.
 - Over SSH: change the number in `/volume1/docker/wax-player/docker-compose.yml`, then
   `cd /volume1/docker/wax-player && sudo docker compose up -d`.
 

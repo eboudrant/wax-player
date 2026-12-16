@@ -40,6 +40,12 @@ curl -fs -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$
 docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-backup-.*\.zip$' || { echo "FAIL: backup not written"; exit 1; }
 echo "ok: a backup made"
 
+began=$(date +%s)
+docker stop -t 10 "$NAME" >/dev/null
+took=$(($(date +%s) - began))
+[ "$took" -lt 8 ] || { echo "FAIL: the stop took $took s: the server was killed"; exit 1; }
+echo "ok: stops when asked"
+
 # an update: another version starts on the same data, which it backs up first
 docker rm -f "$NAME" >/dev/null
 docker run -d --name "$NAME" -p "$PORT:$PORT" -e HTTP_PORT="$PORT" -e PUID=1234 -e PGID=4321 -e RENDERER_FILTER=none -e METADATA_ONLINE=0 \

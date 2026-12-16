@@ -9,6 +9,7 @@ On first launch, the web UI opens a setup wizard (music folder, device, online a
 import argparse
 import os
 import shutil
+import signal
 import sys
 
 
@@ -40,6 +41,10 @@ def lan_ip() -> str:
 
     ip = ssdp.lan_ips()[0]
     return "" if ip.startswith("127.") else ip
+
+
+def _stop(signum, frame):
+    raise KeyboardInterrupt
 
 
 def main(argv=None):
@@ -86,6 +91,7 @@ def main(argv=None):
     print(f"    data:    {config.DATA_DIR}")
     print(f"    web UI:  http://localhost:{config.HTTP_PORT}" + (f"  (on your network: http://{ip}:{config.HTTP_PORT})" if ip else ""))
     print()
+    signal.signal(signal.SIGTERM, _stop)  # Docker's and launchd's stop: at once, not killed after 10 s
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
