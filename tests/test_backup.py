@@ -155,6 +155,39 @@ class BackupTest(unittest.TestCase):
             self.assertIsNone(backup.before_new_version())
         self.assertEqual((self.data / backup.LAST_VERSION).read_text(), "1.0.0\n")
 
+    def test_a_full_disk_does_not_stop_the_server(self):
+        full = OSError(28, "No space left on device")
+        with mock.patch.object(config, "VERSION", "1.1.0"), mock.patch.object(backup, "_write_zip", side_effect=full):
+            with mock.patch.object(renderers, "save_settings", side_effect=full):
+                self.assertIsNone(backup.before_new_version())  # no exception: the server goes on and starts
+
+    def test_a_half_written_zip_is_not_left_there(self):
+        def part(tmp, *_):
+            tmp.write_bytes(b"half")
+            raise OSError(28, "No space left on device")
+
+        with mock.patch.object(backup, "_write_zip", part), self.assertRaises(OSError):
+            backup.make_zip(config.BACKUP_DIR)
+        self.assertEqual(list(config.BACKUP_DIR.iterdir()), [])
+
+    def test_the_daily_backup_goes_on_after_any_error(self):
+        tries = []
+
+        def run(reason):
+            tries.append(reason)
+            raise [OSError("disk"), KeyError("id"), backup.BackupError("no")][len(tries) % 3]
+
+        class Stop(BaseException):
+            pass
+
+        wake = mock.Mock(wait=mock.Mock(side_effect=[None, None, None, None, Stop]))
+        with mock.patch.object(backup, "run", run), mock.patch.object(backup, "_due", return_value=True), mock.patch.object(backup, "_wake", wake):
+            with mock.patch.object(backup.threading, "Thread") as thread:
+                backup.start_background()
+            with self.assertRaises(Stop):
+                thread.call_args.kwargs["target"]()
+        self.assertEqual(len(tries), 4)
+
     def test_a_failed_backup_is_reported_and_tried_again(self):
         with mock.patch.object(config, "VERSION", "1.1.0"):
             with mock.patch.object(backup, "make_zip", side_effect=OSError("disk full")):
@@ -179,7 +212,14 @@ class BackupTest(unittest.TestCase):
             z.writestr("user.db", "x")
         with self.assertRaises(backup.BackupError):
             backup.restore(bad, exit_after=None)
-        self.assertFalse((self.data / backup.PENDING).exists(), "nothing pending")
+        good = backup.make_zip(config.BACKUP_DIR)
+        for manifest in ("{not json", '["wax-player"]'):  # a good database, but a manifest that cannot be read
+            with zipfile.ZipFile(bad, "w") as z, zipfile.ZipFile(good) as g:
+                z.writestr("user.db", g.read("user.db"))
+                z.writestr("manifest.json", manifest)
+            with self.assertRaises(backup.BackupError):
+                backup.restore(bad, exit_after=None)
+        self.assertFalse((self.data / backup.PENDING).exists(), "nothing pending: it would be applied at the next start")
         with self.assertRaises(backup.BackupError):
             backup.local_file("../settings.json")
 

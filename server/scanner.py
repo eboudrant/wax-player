@@ -669,6 +669,7 @@ def request_scan():
 
 FILE_QUIET = 10.0  # a file written less than this long ago is still being copied
 FOLDER_QUIET = 30.0  # a folder where nothing arrived for this long: its copy is over, the album complete
+SCAN_RETRY = 60.0  # a full scan that failed (no music folder) is tried again after this long
 RECHECK_SECONDS = 10.0  # a folder still arriving is looked at this often (longer when a look is slow)
 CHECK_CHOICES = (0, 1, 5, 15, 60)  # minutes between folder checks offered in Settings (0: off)
 
@@ -730,7 +731,9 @@ def _settle(changed: list[str], found: dict, removed: list[str], folders: set[st
             sig = found[p]
             prev = _seen.get(p)
             folder = Path(p).parent.as_posix()
-            if now - sig[0] < FILE_QUIET or (prev is not None and prev != sig):
+            age = now - sig[0]
+            # a date in the future (a wrong clock) says nothing: such a file is done once a look finds it unchanged
+            if (age < FILE_QUIET and not (age < 0 and prev == sig)) or (prev is not None and prev != sig):
                 _seen[p] = sig  # still being written (or it changed since the last look)
                 _arriving[folder] = now
                 continue
@@ -905,17 +908,23 @@ def start_background(interval_min: int | None = None):
         last_check = time.time()
         check_took = 0.0
         next_look = 0.0
+        failed = ""
         while True:
             now = time.time()
-            if _trigger.is_set() or (now >= next_full and (interval or not next_full)):
+            if _trigger.is_set() or now >= next_full:
                 _trigger.clear()
+                wait = interval or float("inf")
                 try:
                     changes = scan(settle=True)
                     print(f"  library scan: {changes}")
+                    failed = ""
                 except Exception as e:  # noqa: BLE001
-                    print(f"  library scan failed: {e}")
+                    if str(e) != failed:  # said once, not at every try
+                        failed = str(e)
+                        print(f"  library scan failed, tried again every {SCAN_RETRY:.0f} s: {e}")
+                    wait = min(wait, SCAN_RETRY)  # the music folder is not mounted yet: soon after it is
                 now = time.time()
-                next_full = now + interval if interval else float("inf")
+                next_full = now + wait
                 last_check = now
                 next_look = now + RECHECK_SECONDS
                 _arrivals_changed()

@@ -837,6 +837,30 @@ test.describe('Now Playing screen', () => {
     }
   });
 
+  test('the volume buttons with a finger: a tap is a click, a swipe from one is a swipe', async ({ page }) => {
+    test.skip(isDesktop(page), 'a touch screen');
+    const sent = [];
+    await mockApi(page);
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON().volume);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player({ volume: sent.at(-1) })) });
+    });
+    await page.goto('/#now');
+    await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await page.getByRole('button', { name: 'Louder' }).tap();
+    await expect.poll(() => sent).toEqual([34]);  // once, not twice
+    await page.getByRole('button', { name: 'Quieter' }).tap();
+    await expect.poll(() => sent).toEqual([34, 32]);
+    const b = await page.getByRole('button', { name: 'Louder' }).boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, dy) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: b.x + b.width / 2, y: b.y + b.height / 2 + dy }] });
+    await touch('touchStart', 0);
+    for (let i = 1; i <= 6; i++) { await page.waitForTimeout(60); await touch('touchMove', i * 15); }
+    await touch('touchEnd', 90);
+    await page.waitForTimeout(300);
+    expect(sent.at(-1), 'a swipe down from +: quieter, and no click at its end').toBeLessThan(32);
+  });
+
   test('volume with a finger: a swipe by its direction and speed, a tap sets it there, held against updates', async ({ page }) => {
     test.skip(isDesktop(page), 'a touch screen (the phone project, at a tablet size)');
     const sent = [];
@@ -1424,6 +1448,11 @@ test.describe('Pages', () => {
     await expect(page.locator('#backup-drive')).toContainText('google.com/device');
     await page.waitForLoadState('networkidle');  // fonts and icons in
     await expect(page.locator('#backup-drive')).toHaveScreenshot('settings-backup-drive-code.png');
+    const asked = page.waitForResponse(r => new URL(r.url()).pathname === '/api/backup');
+    await page.locator('#backup-dir').fill('/backups/wax');
+    await asked;  // the check made every 3 s while the code shows
+    await page.waitForTimeout(200);
+    await expect(page.locator('#backup-dir')).toHaveValue('/backups/wax');  // a folder being typed stays
   });
 
   test('settings: fixing one duplicate, confirmed twice', async ({ page }) => {

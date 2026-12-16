@@ -93,7 +93,7 @@ folders are shown in the UI):
 ```yaml
 services:
   wax-player:
-    image: eboudrant/wax-player:latest
+    image: eboudrant/wax-player:0.9.0    # the last release: https://github.com/eboudrant/wax-player/releases
     container_name: wax-player
     network_mode: host
     restart: unless-stopped
@@ -229,12 +229,12 @@ header. Let the user press Play.
 
 ## Upgrade
 
-Back up first: Settings > Backup > **Back up now** (or a plain copy of the data folder with the server stopped;
-while it runs, `sqlite3 user.db ".backup user-backup.db"`). `user.db` holds the likes, tags, plays and history;
+A released image (0.9.0 and later) backs the data up by itself at the first start of a new version. Otherwise back up
+first: Settings > Backup > **Back up now** (or a plain copy of the data folder with the server stopped; while it runs, `sqlite3 user.db ".backup user-backup.db"`). `user.db` holds the likes, tags, plays and history;
 `library.db` is a cache that a scan rebuilds.
 
 ```bash
-# Docker Compose
+# Docker Compose: first change the version in the file (image: eboudrant/wax-player:X.Y.Z), then
 sudo docker compose pull && sudo docker compose up -d
 # Docker run: docker pull eboudrant/wax-player:latest, then remove and re-create the container with the same command
 # Native

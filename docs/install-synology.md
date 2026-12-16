@@ -49,7 +49,7 @@ In **Container Manager > Project > Create**:
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:latest
+       image: eboudrant/wax-player:0.9.0    # the version: an update changes this number
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
@@ -103,10 +103,14 @@ On a phone or tablet, **Add to Home Screen** makes wax-player an app of its own,
 Your data is backed up by itself before a new version opens it for the first time (Settings > Backup, "before a new
 version"; the last 5 are kept). To undo an update, go back to the old version and restore that backup.
 
-- Over SSH (the surest): `cd /volume1/docker/wax-player && sudo docker compose pull && sudo docker compose up -d`.
-- In Container Manager: **Image** marks `eboudrant/wax-player` when a newer one exists; **Update** it, then
-  **Project > wax-player > Action > Build** to start the project on it. Settings shows the version that runs (at
-  the bottom): if it did not change, use the SSH command.
+The file names the version (`eboudrant/wax-player:0.9.0`), so nothing changes until you change that number. The versions
+and what is new in each: [the releases](https://github.com/eboudrant/wax-player/releases).
+
+- In Container Manager: **Project > wax-player**, stop it, change the number in its YAML configuration, and build it again.
+- Over SSH: change the number in `/volume1/docker/wax-player/docker-compose.yml`, then
+  `cd /volume1/docker/wax-player && sudo docker compose up -d`.
+
+Settings shows the version that runs, at the bottom.
 
 Your data is in the data folder, not in the container: updating never loses it.
 

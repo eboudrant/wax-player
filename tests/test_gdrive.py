@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 from server import backup, config, database, gdrive, renderers
 
@@ -75,7 +76,8 @@ class FakeGoogle(http.server.BaseHTTPRequestHandler):
         if url.path == "/drive/files":
             meta = json.loads(raw)
             g["folders"].append(meta["name"])
-            return self._send(200, {"id": "folder-1"})
+            g["gone"] = ""
+            return self._send(200, {"id": f"folder-{len(g['folders'])}"})
         if url.path == "/upload/files":
             meta = json.loads(raw)
             g["session"] = meta
@@ -99,10 +101,12 @@ class FakeGoogle(http.server.BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(url.query))
         if url.path == "/drive/files":
             if "mimeType" in q.get("q", ""):
-                return self._send(200, {"files": [{"id": "folder-1"}] if g["folders"] else []})
+                return self._send(200, {"files": [{"id": f"folder-{len(g['folders'])}"}] if g["folders"] and not g["gone"] else []})
             files = [{"id": f["id"], "name": f["name"], "size": str(len(f["data"]))} for f in g["files"].values()]
             return self._send(200, {"files": sorted(files, key=lambda f: f["name"], reverse=True)})
         fid = url.path.rsplit("/", 1)[-1]
+        if fid == f"folder-{len(g['folders'])}" and g["gone"] != "deleted":
+            return self._send(200, {"id": fid, "trashed": g["gone"] == "trashed"})
         if fid in g["files"] and q.get("alt") == "media":
             data = g["files"][fid]["data"]
             self.send_response(200)
@@ -132,7 +136,7 @@ class DriveTest(unittest.TestCase):
         self.c = database.connect(self.data / "library.db", self.data / "user.db")
         self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', 'saved-on-drive', 1)")
         self.c.commit()
-        FakeGoogle.g = self.g = {"access": "access-0", "pending": 1, "token_calls": [], "folders": [], "files": {}}
+        FakeGoogle.g = self.g = {"access": "access-0", "pending": 1, "token_calls": [], "folders": [], "gone": "", "files": {}}
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeGoogle)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
@@ -201,6 +205,24 @@ class DriveTest(unittest.TestCase):
         listed, error = backup.list_drive()
         self.assertEqual((len(listed), error), (5, ""))
         self.assertTrue(backup.status()["drive_last_ok"])
+
+    def test_a_folder_trashed_or_deleted_on_the_drive_is_made_again(self):
+        self.connect()
+        backup.save_settings(local_on=False, drive_on=True)
+        for n, gone in enumerate(("", "trashed", "deleted"), 1):
+            self.g["gone"] = gone
+            backup.run()
+            self.assertEqual(list(self.g["files"].values())[-1]["parents"], [f"folder-{n}"], gone)
+            time.sleep(1.05)  # one name per second
+        self.assertEqual(len(self.g["folders"]), 3)
+
+    def test_an_answer_that_makes_no_sense_is_reported(self):
+        self.connect()
+        backup.save_settings(local_on=True, drive_on=True)
+        with mock.patch.object(gdrive, "upload", side_effect=KeyError("id")), self.assertRaises(backup.BackupError):
+            backup.run()
+        self.assertTrue(backup.status()["last_ok"], "the local one was made")
+        self.assertTrue(backup.status()["drive_error"])
 
     def test_both_destinations_and_one_failing(self):
         self.connect()
