@@ -1,73 +1,83 @@
 # wax-player on a Synology NAS
 
-A step-by-step install with Container Manager (DSM 7.2 and later), then updating, backups and remote access.
-No terminal and no SSH needed. Other NAS brands: see [the end of this page](#other-nas).
+wax-player runs on the NAS, reads your music share without ever changing it, and plays on the UPnP / DLNA players of your network:
+streamers, amplifiers, AV receivers. You use it from a browser on a phone, a tablet or a computer.
 
-**With Claude Code**, the skill [`install-on-synology`](../skills/install-on-synology/SKILL.md) does these steps with you in
-the browser: you sign in, it shows you each setting before it creates anything (see the README).
+About 15 minutes in DSM, the NAS's own pages. No terminal, no SSH.
 
-wax-player runs in a container on the NAS, reads your music share (read-only), and plays on the UPnP / DLNA
-players of your network (streamers, amplifiers, AV receivers). You use it from a browser on any phone, tablet or
-computer.
+<!-- github -->
+**[The same guide as a web page](https://eboudrant.github.io/wax-player/install/)** also writes the project's file for you.
+<!-- /github -->
+
+With **Claude Code**, the skill [`install-on-synology`](../skills/install-on-synology/SKILL.md) does these steps with you in a
+browser: you sign in, and it shows you every setting before it creates anything.
+
+Another NAS: see [the end of this page](#other-nas).
 
 ## What you need
 
-- A Synology NAS that offers **Container Manager** (Package Center). Intel / AMD and ARM64 models both work.
+- A Synology NAS with DSM 7.2 or later that offers **Container Manager** in Package Center. Install it if it is not there.
 - An administrator's account on it.
-- Your music on a shared folder, for example `music`. FLAC, MP3, WAV and AIFF.
+- Your music in a shared folder, for example `music`: FLAC, MP3, WAV or AIFF.
 - A network player on the same network as the NAS.
 
-## 1. Folders
+## 1. Two folders and a permission
 
-In **File Station**, in the `docker` shared folder (Container Manager makes it when it is installed), create two folders:
+In **File Station**, open the `docker` shared folder (Container Manager made it) and create two folders, **with your own user**:
 
-- `wax-player`: for the project, which is one small file.
-- `wax-player-data`: for wax-player's own data, that is the library cache, your likes, tags and plays, cover art and backups.
+- `wax-player`, for the project: one small file.
+- `wax-player-data`, for wax-player's own data: your likes, tags and plays, the covers, the backups.
 
-They are two on purpose: deleting a project in Container Manager also deletes its data, and yours is then not in it.
+They are two because deleting a project in Container Manager deletes its data too. Yours is then not in it.
 
-**Create them with your own user.** wax-player runs as the user who made `wax-player-data`.
+wax-player runs as the user who made `wax-player-data`, and that user needs **a permission of its own** on the music. In
+**Control Panel > Shared Folder**, select your music share, **Edit**, **Permissions**. On your user's row, tick **Read/Write** (or
+Read Only), then **Save**.
 
-**Give that user a permission of its own on the music.** Control Panel > Shared Folder > your music share > Edit >
-**Permissions**: on your user's row, **Read/Write** or **Read Only** must be ticked. "Read/Write" in the Group Permissions column
-is not enough: an administrator gets in through the group, and wax-player runs without it. (It cannot change your files either
-way: the music is connected read-only.)
+![The Permissions tab of the music share: on your user's row, Read/Write is ticked](synology/permission.png)
 
-In File Station, right-click your music folder > **Properties**: its **Location** (for example `/volume1/music`) goes in the next
-step. Close that window with Cancel.
+"Read/Write" in the *Group Permissions* column is not enough: an administrator gets in through the group, and wax-player runs
+without it. It cannot change your files in any case, as the music is connected read-only.
 
 ## 2. The project
 
-In **Container Manager > Project > Create**:
+<!-- github -->
+First the project's file, `docker-compose.yml`. Change the lines marked `<--` to your NAS, or let
+[the web page](https://eboudrant.github.io/wax-player/install/#2-the-project) write it:
+<!-- /github -->
+<!-- page: First the project's file, for your NAS. Nothing you type here leaves this page: -->
 
-1. **Project name**: `wax-player`. **Path**: Set Path, the `docker/wax-player` folder.
-2. **Source**: **Create docker-compose.yml**. Change the lines marked `<--` in this text first (in a text editor), then
-   **paste** it. Typing in DSM's editor adds spaces, and spaces matter in this file:
+```yaml
+services:
+  wax-player:
+    image: eboudrant/wax-player:0.9.2    # the version: an update changes this number
+    container_name: wax-player
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - TZ=America/New_York                      # <-- your time zone
+      - MUSIC_DIR_DISPLAY=/volume1/music         # <-- your music folder's location
+      - HTTP_PORT=8780
+    volumes:
+      - /volume1/music:/music:ro                 # <-- your music folder's location, then :/music:ro
+      - /volume1/docker/wax-player-data:/data    # <-- the data folder's location, then :/data
+```
 
-   ```yaml
-   services:
-     wax-player:
-       image: eboudrant/wax-player:0.9.2    # the version: an update changes this number
-       container_name: wax-player
-       network_mode: host
-       restart: unless-stopped
-       environment:
-         - TZ=America/New_York                      # <-- your time zone
-         - MUSIC_DIR_DISPLAY=/volume1/music         # <-- your music folder's location
-         - HTTP_PORT=8780
-       volumes:
-         - /volume1/music:/music:ro                 # <-- your music folder's location, then :/music:ro
-         - /volume1/docker/wax-player-data:/data    # <-- another volume than volume1: change it here too
-   ```
+A folder's location: in File Station, right-click it, **Properties**, **Location**. Close that window with Cancel. `:ro` means
+read-only.
 
-   `:ro` is read-only: wax-player cannot change a music file. `TZ` is a name from the
-   [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) (`Europe/Paris`, `Asia/Tokyo`...). The
-   repository's [`docker-compose.synology.yml`](../docker-compose.synology.yml) is the same file with the other options.
-3. **Next**: no web portal. **Next**: "Start the project once it is created" ticked, **Done**. A window shows the download and the
-   start, for a minute or a few. It ends with `Exit Code: 0`.
+Then in **Container Manager > Project > Create**:
 
-`Top-level object must be a mapping` means that DSM saved an empty file: open the project, **YAML Configurations**, paste the
-text again, **Save**, "Build and start the project".
+1. **Project name**: `wax-player`.
+2. **Path**: **Set Path**, then the `docker/wax-player` folder.
+3. **Source**: *Upload docker-compose.yml*, **Browse**, and the file.
+4. **Next**, **Next** again (no web portal), **Done**. A window shows the download and the start, for a minute or a few. It ends with
+   `Exit Code: 0`.
+
+![The Create Project window: project name, path, and the uploaded file](synology/create-project.png)
+
+Without a file to upload: *Create docker-compose.yml* opens an editor. **Paste** the text there, as typing in it adds spaces, and
+spaces matter in this file.
 
 `network_mode: host` matters: without it, wax-player cannot find your players or follow them.
 
@@ -105,11 +115,19 @@ version"; the last 5 are kept). To undo an update, go back to the old version an
 The file names the version, so nothing changes until you change that number. The versions and what is new in each:
 [the releases](https://github.com/eboudrant/wax-player/releases).
 
-- In Container Manager: **Project**, open `wax-player`, **Stop** (the file can only be changed while it is stopped). Then
-  **YAML Configurations**: change the number after `eboudrant/wax-player:`, **Save**, "Build and start the project". If it says
-  `manifest ... not found`, look at the number again: correct it, add a space at the end of the text, and save once more.
-- Over SSH: change the number in `/volume1/docker/wax-player/docker-compose.yml`, then
-  `cd /volume1/docker/wax-player && sudo docker compose up -d`.
+In **Container Manager > Project**, open `wax-player`:
+
+1. **Stop**. The file can only be changed while the project is stopped.
+2. **YAML Configurations**: change the number after `eboudrant/wax-player:`.
+3. **Save**, *Build and start the project*, **OK**.
+
+![The project's page: the Stop button, and the YAML Configurations tab](synology/update.png)
+
+If it says `manifest ... not found`, look at the number again: correct it, add a space at the end of the text, and save once more.
+
+Over SSH: change the number in the file in `/volume1/docker/wax-player` (`docker-compose.yml`, or `compose.yaml` when it was
+written in DSM's editor), then
+`cd /volume1/docker/wax-player && sudo docker compose up -d`.
 
 Do not use **Clean** or **Delete** to update: they remove containers and images, and Delete the project's data.
 
@@ -149,6 +167,7 @@ The players themselves always use the local address; only your browser goes thro
 
 | What you see | What to do |
 |---|---|
+| `Top-level object must be a mapping` when the project starts | DSM saved an empty file. Open the project, YAML Configurations, paste the text, add a space at its end, Save, *Build and start the project* |
 | `cannot read the music folder` in the log, or no albums after the scan | The user who made `wax-player-data` has no permission of its own on the music share, only its group's: tick Read Only or Read/Write on its row (step 1). It works at once, then Settings > Library > Rescan now. Or the `/music` volume has the wrong path |
 | `unable to open database file` | wax-player cannot write `wax-player-data`: make that folder again with your own user, or check its permissions (File Station > Properties > Permission) |
 | To run as another user | `PUID` and `PGID` in the project's file, with the numbers `id <user>` gives over SSH |

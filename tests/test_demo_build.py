@@ -17,6 +17,22 @@ def load_build():
 
 
 class DemoBuildTest(unittest.TestCase):
+    def test_the_install_guide_is_a_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = load_build().build(Path(tmp) / "site") / "install"
+            page = (out / "index.html").read_text()
+            for name in re.findall(r'(?:src|href)="([^"#:]+)"', page):
+                self.assertTrue((out / name).exists(), name)
+            ids = set(re.findall(r' id="([^"]+)"', page))
+            self.assertLessEqual(set(re.findall(r'href="#([^"]+)"', page)), ids, "links inside the page")
+            self.assertEqual(page.count('<pre data-lang="yaml">'), 1, "the example the form is made from")
+            self.assertGreaterEqual(page.count("<figure>"), 3)
+            text = re.sub(r"<pre.*?</pre>|<code>.*?</code>|<script.*?</script>", "", page, flags=re.S)
+            for left in ("**", "](", "```", "<!-- ", "{{", "\x00", "&lt;--"):
+                self.assertNotIn(left, text)
+            self.assertIn("<em>Group Permissions</em>", page)
+            self.assertNotIn("The same guide as a web page", page)
+
     def test_site_has_the_app_the_loader_and_the_worker(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = load_build().build(Path(tmp) / "site")

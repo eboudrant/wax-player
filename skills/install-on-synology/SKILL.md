@@ -11,8 +11,8 @@ and agrees before anything is created or changed.
 
 ## Rules
 
-- **The user signs in to DSM, always**, with an administrator's account (Container Manager needs one). Open the sign-in page and ask them to sign in, with their code if DSM asks for one.
-  Never ask for a password or a code, never type one, never read one from a page or a file. If the browser offers to save it,
+- **The user signs in to DSM, always**, with an administrator's account (Container Manager needs one). Open the sign-in page and
+  ask them to sign in, with their code if DSM asks for one. Never ask for a password or a code, never type one, never read one from a page or a file. If the browser offers to save it,
   leave that to them.
 - **Say what you are about to create or change, and wait for a yes**: before installing Container Manager, before creating the
   folders and the project (with every setting, see step 2), before an update, before going back. A yes covers what you listed,
@@ -39,6 +39,9 @@ and agrees before anything is created or changed.
   one hidden: use the one on the screen.
 - The main menu (top left) has every app.
 - DSM signs out after a while without use. Ask the user to sign in again, and go on where you were.
+- The labels below are those of DSM 7.2.2 in English. Yours can differ by version and language. Go by what the
+  screen says, and when a step is not there, stop and look rather than guess.
+- After two tries at the same step, stop and tell the user what you see.
 
 ### DSM's text editor for a project's file
 
@@ -48,9 +51,6 @@ and agrees before anything is created or changed.
   `0.9.` after typing `0.9.2`. So after the real change, go to the very end of the text and add two spaces there, one at a time.
 - **Read back what was saved, not what is shown**: save with "Only save the changes", go back to the list of projects, open the
   project and YAML Configurations again. Only then Action > **Build**. In that menu, keep away from Clean and Delete.
-- The labels below come from Synology's documentation for DSM 7. Yours can differ by version and language. Go by what the
-  screen says, and when a step is not there, stop and look rather than guess.
-- After two tries at the same step, stop and tell the user what you see.
 
 ## 1. What to know before starting
 
@@ -84,8 +84,10 @@ Ask, or read on the screen:
    The signed-in user owns what they create, and wax-player runs as the owner of `wax-player-data`: it needs no user number.
 4. **Container Manager > Project > Create**:
    - Project name `wax-player`; Path: **Set Path**, unfold `docker`, the `wax-player` folder, Select.
-   - Source: **Create docker-compose.yml**. An editor opens: see "DSM's text editor" above. Paste, then the two spaces at the end.
-   - **Read the editor back, and look at the line under it.** "Enter the content for the docker-compose.yml" means that DSM has
+   - Source: if you can choose a file in a page (an upload tool), write the text below to a file named `docker-compose.yml` and
+     use **Upload docker-compose.yml**: no editor, no surprise. Else **Create docker-compose.yml**. An editor opens: see "DSM's
+     text editor" above. Paste, then the two spaces at the end.
+   - With the editor: **read it back, and look at the line under it.** "Enter the content for the docker-compose.yml" means that DSM has
      nothing, even when the text is there to see. Do not go on before it is gone.
    - This is the text, with the version, the time zone and the paths found above:
 
