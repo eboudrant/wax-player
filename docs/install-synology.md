@@ -100,7 +100,8 @@ On a phone or tablet, **Add to Home Screen** makes wax-player an app of its own,
 
 ## 5. Updating
 
-Back up first: **Settings > Backup > Back up now** in wax-player.
+Your data is backed up by itself before a new version opens it for the first time (Settings > Backup, "before a new
+version"; the last 5 are kept). To undo an update, go back to the old version and restore that backup.
 
 - Over SSH (the surest): `cd /volume1/docker/wax-player && sudo docker compose pull && sudo docker compose up -d`.
 - In Container Manager: **Image** marks `eboudrant/wax-player` when a newer one exists; **Update** it, then

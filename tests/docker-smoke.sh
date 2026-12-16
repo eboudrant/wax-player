@@ -40,6 +40,18 @@ curl -fs -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$
 docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-backup-.*\.zip$' || { echo "FAIL: backup not written"; exit 1; }
 echo "ok: a backup made"
 
+# an update: another version starts on the same data, which it backs up first
+docker rm -f "$NAME" >/dev/null
+docker run -d --name "$NAME" -p "$PORT:$PORT" -e HTTP_PORT="$PORT" -e PUID=1234 -e PGID=4321 -e RENDERER_FILTER=none -e METADATA_ONLINE=0 \
+  -e WAX_VERSION=9.9.9 -v "$WORK/music:/music:ro" -v "$VOL:/data" "$IMAGE" >/dev/null
+for i in $(seq 1 30); do
+  if curl -fs "http://127.0.0.1:$PORT/api/status" 2>/dev/null | grep -q '"tracks": 1'; then break; fi
+  [ "$i" = 30 ] && { echo "FAIL: the new version does not start on the same data"; exit 1; }
+  sleep 1
+done
+docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-before-update-.*\.zip$' || { echo "FAIL: no backup before the new version"; exit 1; }
+echo "ok: a new version backs the data up first, and keeps it"
+
 docker exec "$NAME" sh -c 'touch /music/x 2>/dev/null' && { echo "FAIL: the music is writable"; exit 1; }
 echo "ok: the music is read-only"
 echo "smoke test passed"

@@ -66,6 +66,7 @@ def main(argv=None):
         sys.exit(1)
 
     backup.apply_pending()  # a restore asked for before the restart: its files in place before anything opens them
+    backup.before_new_version()  # the data as the last version left it, before this one opens it
     database.connect()
     setup.apply_saved()
     backup.start_background()

@@ -10,6 +10,9 @@ Docker), every day at a set time and on demand, the last `keep` kept. Google Dri
 (server/gdrive.py), with its own count: the same zip is made once and sent to each destination that is on, and one
 failing does not stop the other.
 
+Before a new version: the first start of another released version than the last one copies the data as that one left it,
+before anything opens it (before_new_version), so an update can be undone with its data.
+
 Restore: from the LAN only, the word RESTORE typed. The current data is backed up first ("before restore"), the backup
 is checked, unpacked into data/restore-pending, and the server starts itself again (the same command, in the same
 process: Docker, launchd or a terminal alike); at start it moves the pending files into place before it opens anything
@@ -34,12 +37,14 @@ from server import config, database, gdrive, renderers
 
 PREFIX = "wax-player-backup-"
 SAFETY_PREFIX = "wax-player-before-restore-"
-NAME = re.compile(r"^wax-player-(?:backup|before-restore)-\d{8}-\d{6}\.zip$")
+UPDATE_PREFIX = "wax-player-before-update-"
+NAME = re.compile(r"^wax-player-(?:backup|before-restore|before-update)-\d{8}-\d{6}\.zip$")
 KEEP_CHOICES = (5, 10, 30, 90)
 RESTORE_WORD = "RESTORE"
 DEFAULTS = {"local_on": True, "dir": "", "keep": 30, "time": "03:30", "include_library": False, "drive_on": False, "drive_keep": 30}
 DRIVE_CACHE_S = 60  # the Drive's list, read again after a minute or a change
 PENDING = "restore-pending"
+LAST_VERSION = "last-version"  # in the data folder: the released version that opened it last
 
 _lock = threading.Lock()  # one backup or restore at a time
 _wake = threading.Event()
@@ -152,28 +157,32 @@ def _snapshot(src: Path, dst: Path) -> None:
         s.close()
 
 
-def _chosen_cover_files() -> list[Path]:
+def _chosen_cover_files(user_db: Path) -> list[Path]:
     """The images of covers chosen online: their only copy is data/art (the files' own art is made again by a scan)."""
+    c = sqlite3.connect(str(user_db))
     try:
-        rows = database.query("SELECT DISTINCT digest FROM u.album_covers WHERE digest != '' AND source != 'files'")
+        rows = c.execute("SELECT DISTINCT digest FROM album_covers WHERE digest != '' AND source != 'files'").fetchall()
     except sqlite3.Error:
-        return []
+        return []  # a user.db from before covers could be chosen
+    finally:
+        c.close()
     out = []
-    for r in rows:
-        out += sorted(config.ART_DIR.glob(f"{r['digest']}-*.jpg"))
+    for (digest,) in rows:
+        out += sorted(config.ART_DIR.glob(f"{digest}-*.jpg"))
     return out
 
 
-def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None = None) -> Path:
-    """Write one backup zip into dest_dir (atomically: a hidden file renamed at the end). Returns its path."""
+def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None = None, dbs: tuple[Path, Path] | None = None) -> Path:
+    """Write one backup zip into dest_dir (atomically: a hidden file renamed at the end). Returns its path.
+    dbs: the library and user databases, when the server has not opened them yet."""
     include_library = settings()["include_library"] if include_library is None else include_library
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     final = dest_dir / f"{prefix}{stamp}.zip"
     if final.exists():  # two in the same second
         time.sleep(1.1)
-        return make_zip(dest_dir, prefix, include_library)
-    library_db, user_db = _db_paths()
+        return make_zip(dest_dir, prefix, include_library, dbs)
+    library_db, user_db = dbs or _db_paths()
     tmp = dest_dir / f".{final.name}.part"
     files = []
     with tempfile.TemporaryDirectory() as work:
@@ -193,7 +202,7 @@ def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None 
             for p in sorted((config.DATA_DIR / "queues").glob("*.json")):
                 z.write(p, f"queues/{p.name}")
                 files.append(f"queues/{p.name}")
-            for p in _chosen_cover_files():
+            for p in _chosen_cover_files(w / "user.db"):
                 z.write(p, f"covers/{p.name}")
                 files.append(f"covers/{p.name}")
             manifest = {"app": "wax-player", "version": config.VERSION, "created": time.time(), "files": files}
@@ -220,7 +229,7 @@ def list_local() -> list[dict]:
         if not NAME.match(p.name):
             continue
         st = p.stat()
-        out.append({"name": p.name, "size": st.st_size, "created": st.st_mtime, "where": "local", "safety": p.name.startswith(SAFETY_PREFIX)})
+        out.append({"name": p.name, "size": st.st_size, "created": st.st_mtime, "where": "local", "safety": not p.name.startswith(PREFIX)})
     return out
 
 
@@ -403,6 +412,33 @@ def apply_pending() -> bool:
     shutil.rmtree(pending, ignore_errors=True)
     print("  a backup was restored", flush=True)
     return True
+
+
+# ── before a new version ──────────────────────────────────
+
+
+def before_new_version() -> Path | None:
+    """At start, before anything is opened: when another released version opened this data last (or it is not known which),
+    a backup of the data as it is. Not from a checkout ("dev"). A failure is reported and does not stop the server; it is
+    tried again at the next start."""
+    if config.VERSION == "dev":
+        return None
+    mark = config.DATA_DIR / LAST_VERSION
+    last = mark.read_text().strip() if mark.is_file() else ""
+    if last == config.VERSION:
+        return None
+    made = None
+    try:
+        user_db = config.DATA_DIR / "user.db"
+        if user_db.is_file():
+            made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=(config.DATA_DIR / "library.db", user_db))
+            prune(local_dir(), 5, UPDATE_PREFIX)
+            print(f"  new version ({last or 'unknown'} -> {config.VERSION}): your data backed up first, {made.name}", flush=True)
+        mark.write_text(config.VERSION + "\n")
+    except (OSError, sqlite3.Error, zipfile.BadZipFile) as e:
+        print(f"  the backup before version {config.VERSION} failed: {e}", flush=True)
+        _set_status(error=f"the backup before version {config.VERSION} failed: {e}", error_at=time.time())
+    return made
 
 
 # ── every day ─────────────────────────────────────────────

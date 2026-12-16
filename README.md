@@ -224,6 +224,8 @@ the library cache only if you tick it (a scan makes it again).
   the same process: Docker, a service or a terminal alike).
 
 Changing backups, downloading and restoring work from your local network only, not through a remote connection.
+- Before an update: the first start of a new version backs your data up by itself before opening it (the last 5 are
+  kept), so you can go back to the old version and restore what it had.
 
 ### Backups to Google Drive
 

@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from server import backup, config, database, renderers
 from server.handler import Handler
@@ -119,6 +120,47 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(backup.apply_pending(), "once")
         self.c = database.connect(self.data / "library.db", self.data / "user.db")
         self.assertEqual(len(self.c.execute("SELECT * FROM u.likes").fetchall()), 1)
+
+    def _zips(self):
+        return sorted(config.BACKUP_DIR.glob(f"{backup.UPDATE_PREFIX}*.zip"))
+
+    def test_a_new_version_backs_the_data_up_before_opening_it(self):
+        self.c.close()  # as at a start: nothing has opened the data yet
+        database._conn = None
+        with mock.patch.object(database, "connect", side_effect=AssertionError("the data was opened")):
+            with mock.patch.object(config, "VERSION", "dev"):
+                self.assertIsNone(backup.before_new_version(), "not from a checkout")
+            with mock.patch.object(config, "VERSION", "1.0.0"):
+                first = backup.before_new_version()
+                self.assertIsNotNone(first, "which version it was is not known: backed up")
+                self.assertIsNone(backup.before_new_version(), "the same version again")
+            with mock.patch.object(config, "VERSION", "1.1.0"):
+                self.assertIsNotNone(backup.before_new_version(), "an update")
+            with mock.patch.object(config, "VERSION", "1.0.0"):
+                self.assertIsNotNone(backup.before_new_version(), "going back is another version too")
+        self.assertEqual(len(self._zips()), 3)
+        with zipfile.ZipFile(first) as z:
+            self.assertEqual(set(z.namelist()), {"user.db", "settings.json", "queues/evo.json", "covers/abc123-300.jpg", "manifest.json"})
+        self.assertTrue(all(b["safety"] for b in backup.list_local()))
+        pending = self.data / "check"
+        pending.mkdir()
+        backup._check(first, pending)  # a backup like the others: it can be restored
+        self.assertEqual(self.likes(pending / "user.db"), [("A\x1fa",)])
+
+    def test_a_new_install_has_nothing_to_back_up(self):
+        self.c.close()
+        database._conn = None
+        (self.data / "user.db").unlink()
+        with mock.patch.object(config, "VERSION", "1.0.0"):
+            self.assertIsNone(backup.before_new_version())
+        self.assertEqual((self.data / backup.LAST_VERSION).read_text(), "1.0.0\n")
+
+    def test_a_failed_backup_is_reported_and_tried_again(self):
+        with mock.patch.object(config, "VERSION", "1.1.0"):
+            with mock.patch.object(backup, "make_zip", side_effect=OSError("disk full")):
+                self.assertIsNone(backup.before_new_version())
+            self.assertIn("disk full", backup.status()["error"])
+            self.assertIsNotNone(backup.before_new_version(), "tried again at the next start")
 
     def test_a_damaged_or_strange_backup_is_refused(self):
         bad = config.BACKUP_DIR / "wax-player-backup-20260101-030000.zip"
