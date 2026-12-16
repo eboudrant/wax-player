@@ -196,6 +196,130 @@ class NewMusicTest(unittest.TestCase):
         self.assertEqual(scanner._changed_folders(libraries.roots()), set(), "nothing to compare with yet")
 
 
+class VanishingShareTest(unittest.TestCase):
+    """A share that goes away must not empty the library (2026-12-16: 16,269 of 16,291 tracks left it)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.music, self.away = root / "music", root / "away"
+        saved = (config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE)
+
+        def restore():
+            config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE = saved
+            NewMusicTest.clear()
+            scanner._dirs.clear()
+            scanner._doubt = {}
+            scanner._trigger.clear()
+
+        self.addCleanup(restore)
+        config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE = self.music, root / "art", False, root / "settings.json"
+        config.ART_DIR.mkdir()
+        for a in range(10):
+            (self.music / f"Album {a}").mkdir(parents=True)
+            for t in range(12):
+                f = self.music / f"Album {a}" / f"{t:02}.flac"
+                f.write_bytes(b"x")
+                _age(f, 3600)
+        database.connect(root / "library.db", root / "user.db")
+
+        def probe(libs, vpath, *_):
+            return {f: "" for f in scanner.TRACK_FIELDS} | {"title": vpath, "album": vpath.split("/")[0], "artist": "X"} | dict.fromkeys(
+                ("track_no", "disc_no", "year", "duration", "sample_rate", "bits", "channels", "has_art"), 0
+            )  # fmt: skip
+
+        p = mock.patch.object(scanner, "_probe_one", probe)
+        p.start()
+        self.addCleanup(p.stop)
+        self.clock = time.time()
+        p = mock.patch.object(scanner.time, "time", lambda: self.clock)
+        p.start()
+        self.addCleanup(p.stop)
+        scanner._doubt = {}
+        scanner.scan(settle=True)
+        self.assertEqual(self.count(), 120)
+
+    def count(self):
+        return database.counts()["tracks"]
+
+    def look(self):
+        scanner.watch_step(libraries.roots(), True)
+
+    def scan_fails(self):
+        with self.assertRaises(FileNotFoundError):
+            scanner.scan(settle=True)
+
+    def test_gone_while_the_folder_check_reads_it(self):
+        real = scanner._list_folders
+
+        def unmounted_meanwhile(*args):
+            self.music.rename(self.away)
+            return real(*args)
+
+        folder_dates = scanner._folder_dates
+        with mock.patch.object(scanner, "_folder_dates", lambda libs: {".": 0.0} if folder_dates(libs) else {}):
+            with mock.patch.object(scanner, "_list_folders", unmounted_meanwhile), self.assertRaises(FileNotFoundError):
+                self.look()
+        self.assertEqual(self.count(), 120)
+        self.away.rename(self.music)
+        self.assertEqual(scanner.scan(settle=True)["removed"], 0)
+
+    def test_an_empty_mount_point(self):
+        self.music.rename(self.away)
+        self.music.mkdir()  # what Docker makes for a volume that is not there
+        self.scan_fails()
+        self.clock += 3600
+        self.scan_fails()
+        self.look()
+        self.assertEqual(self.count(), 120)
+        self.assertIn("not available or empty", scanner.state()["error"])
+
+    def test_a_folder_that_cannot_be_read_keeps_its_tracks(self):
+        scandir = os.scandir
+
+        def broken(path="."):
+            if str(path).endswith("Album 3"):
+                raise TimeoutError(60, "Operation timed out", str(path))
+            return scandir(path)
+
+        with mock.patch.object(scanner.os, "scandir", broken):
+            self.assertEqual(scanner.scan(settle=True)["removed"], 0)
+            self.assertEqual(scanner.scan(settle=True, folders={"Album 3"})["removed"], 0)
+        self.assertEqual(self.count(), 120)
+
+    def test_many_gone_at_once_are_looked_for_twice(self):
+        for a in range(1, 10):
+            (self.music / f"Album {a}").rename(self.music.parent / f"Album {a}")
+        self.look()
+        self.assertEqual(self.count(), 120, "the folder check leaves it to the full scan")
+        self.assertTrue(scanner._trigger.is_set(), "asked for at once")
+        self.assertEqual(scanner.scan(settle=True)["unsure"], 108)
+        self.assertEqual(scanner.scan(settle=True)["unsure"], 108, "too soon to agree")
+        self.assertEqual(self.count(), 120)
+        self.assertIn("looked for again", scanner.state()["error"])
+        (self.music.parent / "Album 1").rename(self.music / "Album 1")  # some come back
+        self.clock += scanner.SCAN_RETRY
+        self.assertEqual(scanner.scan(settle=True)["removed"], 96)
+        self.assertEqual((self.count(), scanner.state()["error"]), (24, ""))
+
+    def test_a_folder_taken_out_of_the_settings_leaves_at_once(self):
+        other = self.music.parent / "other"
+        shutil.copytree(self.music, other)
+        for f in other.rglob("*.flac"):
+            _age(f, 3600)
+        root = libraries.add(str(other))
+        scanner.scan(settle=True)
+        self.assertEqual(self.count(), 240)
+        libraries.remove(root.name)
+        self.assertEqual(scanner.scan(settle=True)["removed"], 120)
+
+    def test_one_album_deleted_leaves_at_once(self):
+        shutil.rmtree(self.music / "Album 4")
+        self.look()
+        self.assertEqual(self.count(), 108)
+
+
 class MissingFolderTest(unittest.TestCase):
     def test_a_failed_scan_is_tried_again_soon(self):
         """The server started before the share was mounted: scanned within a minute of its return, not at the hourly scan."""

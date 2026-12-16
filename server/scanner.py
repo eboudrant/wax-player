@@ -42,10 +42,21 @@ def _set(**kw):
         _state.update(kw)
 
 
-def walk(root: Path, dirs: dict[str, float] | None = None) -> dict[str, tuple[float, int]]:
-    """Relative path -> (mtime, size) for every audio file under root; `dirs` gets every folder's date (relative, "." for root)."""
+def _is_gone(e: OSError) -> bool:
+    """The system says it does not exist; any other error (a share that stops answering) says nothing about it."""
+    return isinstance(e, (FileNotFoundError, NotADirectoryError))
+
+
+def walk(root: Path, dirs: dict[str, float] | None = None, unread: set[str] | None = None) -> dict[str, tuple[float, int]]:
+    """Relative path -> (mtime, size) for every audio file under root; `dirs` gets every folder's date (relative, "." for
+    root), `unread` the folders and files that could not be read, though nothing says they are gone."""
     found: dict[str, tuple[float, int]] = {}
-    for dirpath, dirnames, filenames in os.walk(root):
+
+    def failed(e: OSError) -> None:
+        if unread is not None and not _is_gone(e) and e.filename:
+            unread.add(Path(e.filename).relative_to(root).as_posix())
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=failed):
         dirnames[:] = sorted(d for d in dirnames if d not in config.SKIP_DIRS and not d.startswith("."))
         if dirs is not None:
             try:
@@ -58,7 +69,8 @@ def walk(root: Path, dirs: dict[str, float] | None = None) -> dict[str, tuple[fl
             full = Path(dirpath) / name
             try:
                 st = full.stat()
-            except OSError:
+            except OSError as e:
+                failed(e)
                 continue
             found[full.relative_to(root).as_posix()] = (st.st_mtime, st.st_size)
     return found
@@ -118,11 +130,12 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         _set(running=True, phase="walking", total=0, done=0, started_at=time.time(), error="")
     try:
         found: dict[str, tuple[float, int]] = {}
+        unread: set[str] = set()
         missing = [r for r in libs if not r.path.is_dir()]
         if len(missing) == len(libs):
             raise FileNotFoundError(f"music folder not found: {', '.join(str(r.path) for r in missing)}")
         if quiet:
-            found = _list_folders(libs, missing, folders)
+            found = _list_folders(libs, missing, folders, unread)
             marks = ",".join("?" * len(folders))
             # SQL is safe: placeholders only
             known_rows = database.query(f"SELECT path, mtime, size FROM tracks WHERE folder IN ({marks})", tuple(folders)) if folders else []  # nosec B608
@@ -131,7 +144,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             for r in libs:
                 if r not in missing:
                     rel_dirs: dict[str, float] = {}
-                    found.update({r.prefix + rel: sig for rel, sig in walk(r.path, rel_dirs).items()})
+                    rel_unread: set[str] = set()
+                    found.update({r.prefix + rel: sig for rel, sig in walk(r.path, rel_dirs, rel_unread).items()})
+                    unread |= {_virtual_dir(r, u) for u in rel_unread}
                     dirs.update({_virtual_dir(r, d): m for d, m in rel_dirs.items()})
             with _watch_lock:
                 _dirs.clear()
@@ -140,12 +155,25 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         known = {r["path"]: (r["mtime"], r["size"]) for r in known_rows}
         changed = [rel for rel, sig in found.items() if known.get(rel) != sig]
 
+        def under(vpath: str, r) -> bool:
+            return vpath.startswith(r.prefix) if r.name else not vpath.startswith("@")
+
+        # a share can go away while it is read, and leaves nothing or an empty folder behind (so does a volume that is not
+        # mounted in a container): looked at again now, before anything is taken for deleted
+        empty = [r for r in libs if r not in missing and not _holds_something(r.path) and any(under(p, r) for p in known)]
+        missing += empty
+        if empty and len(missing) == len(libs):
+            raise FileNotFoundError(f"music folder not available or empty: {', '.join(str(r.path) for r in missing)}")
+
         def unavailable(vpath: str) -> bool:
             # a folder that is not mounted right now keeps its tracks (an unplugged share must not empty the library)
-            return any((vpath.startswith(r.prefix) if r.name else not vpath.startswith("@")) for r in missing)
+            return any(under(vpath, r) for r in missing) or any(u in (vpath, ".") or vpath.startswith(f"{u}/") for u in unread)
 
         # gone files leave the library; so do files of a folder taken out of the settings
         removed = [rel for rel in known if rel not in found and not unavailable(rel)]
+        dropped = [p for p in removed if not any(under(p, r) for r in libs)]  # of a folder taken out: nothing to doubt
+        removed, unsure = _sure_gone([p for p in removed if any(under(p, r) for r in libs)], quiet)
+        removed += dropped
         if settle:
             changed = _settle(changed, found, removed, folders)
         if not quiet:
@@ -212,6 +240,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         arts = refresh_art(libs)
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}
         warning = f"not available, kept as is: {', '.join(str(r.path) for r in missing)}" if missing else ""
+        if unsure:
+            changes["unsure"] = unsure
+            warning = f"{unsure} tracks are not in the music folder: looked for again in a minute before they leave the library"
         _set(running=False, phase="idle", finished_at=time.time(), changes=changes, error=warning)
         from server import metadata
 
@@ -696,8 +727,43 @@ def _root_of(folder: str, libs: list):
     return parts[0] if parts else None
 
 
-def _list_folders(libs: list, missing: list, folders: set[str]) -> dict[str, tuple[float, int]]:
-    """The audio files directly in each folder (a folder gone: none). A folder of an unmounted music folder is skipped."""
+def _holds_something(root: Path) -> bool:
+    """A music folder that answers and has something in it (an empty one is a mount point without its share)."""
+    try:
+        with os.scandir(root) as it:
+            return any(e.name not in config.SKIP_DIRS and not e.name.startswith(".") for e in it)
+    except OSError:
+        return False
+
+
+MANY_TRACKS, MANY_SHARE = 50, 0.1  # more tracks than this, and than this part of the library, gone at once: not believed at once
+_doubt: dict = {}  # the tracks a full scan found gone, and when: {"paths", "at"}
+
+
+def _sure_gone(removed: list[str], quiet: bool) -> tuple[list[str], int]:
+    """(the tracks that leave the library, how many wait). A large part of the library gone at once is more often a share
+    going away than files deleted: two full scans, SCAN_RETRY apart, must agree. The folder check leaves it to them."""
+    global _doubt
+    if len(removed) <= MANY_TRACKS or len(removed) <= MANY_SHARE * database.counts()["tracks"]:
+        if not quiet:
+            _doubt = {}
+        return removed, 0
+    if quiet:
+        request_scan()
+        return [], len(removed)
+    now = time.time()
+    if _doubt and now - _doubt["at"] >= SCAN_RETRY * 0.9:
+        sure = [p for p in removed if p in _doubt["paths"]]
+        _doubt = {}
+        return sure, len(removed) - len(sure)
+    if not _doubt:
+        _doubt = {"paths": set(removed), "at": now}
+    return [], len(removed)
+
+
+def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]) -> dict[str, tuple[float, int]]:
+    """The audio files directly in each folder (a folder gone: none). A folder of an unmounted music folder is skipped;
+    one that cannot be read, though nothing says it is gone, goes to `unread`."""
     found: dict[str, tuple[float, int]] = {}
     for vf in folders:
         r = _root_of(vf, libs)
@@ -711,10 +777,14 @@ def _list_folders(libs: list, missing: list, folders: set[str]) -> dict[str, tup
                         continue
                     try:
                         st = e.stat()
-                    except OSError:
+                    except OSError as err:
+                        if not _is_gone(err):
+                            unread.add(_join(vf, e.name))
                         continue
                     found[_join(vf, e.name)] = (st.st_mtime, st.st_size)
-        except OSError:
+        except OSError as err:
+            if not _is_gone(err):
+                unread.add(vf)
             continue  # gone: its tracks leave
     return found
 
@@ -918,6 +988,8 @@ def start_background(interval_min: int | None = None):
                     changes = scan(settle=True)
                     print(f"  library scan: {changes}")
                     failed = ""
+                    if changes.get("unsure"):
+                        wait = min(wait, SCAN_RETRY)
                 except Exception as e:  # noqa: BLE001
                     if str(e) != failed:  # said once, not at every try
                         failed = str(e)
