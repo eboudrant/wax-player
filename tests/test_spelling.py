@@ -32,6 +32,14 @@ class RespelledTest(unittest.TestCase):
         both = {nfc("é") + nfd("é"), nfd("é") + nfc("é")}  # two files that differ only by their spelling
         self.assertEqual(spelling.respelled({nfd("éé")}, both), {})
 
+    def test_characters_windows_does_not_allow(self):
+        mac, nas = nfd("Beyoncé - CARTER /01 What?.flac"), nfc("Beyoncé - CARTER\uf028/01 What\uf025.flac")
+        self.assertEqual(spelling.respelled({mac}, {nas, "Plain"}), {mac: nas})
+        self.assertEqual(spelling.respelled({nas}, {mac, "Plain"}), {nas: mac})
+        self.assertEqual(spelling.respelled({"Who?/1.flac"}, {"Who\uf025/1.flac"}), {"Who?/1.flac": "Who\uf025/1.flac"})  # all ASCII on the Mac
+        shown = '"*:<>?\\| .'
+        self.assertEqual(spelling.same("".join(chr(0xF020 + i) for i in range(10))), shown)
+
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
 class FollowTest(unittest.TestCase):

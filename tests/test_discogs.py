@@ -324,7 +324,8 @@ class DiscogsTest(unittest.TestCase):
             waits.append(s)
             discogs._sent.clear()  # a minute later
 
-        with mock.patch.object(discogs.time, "sleep", sleep):
+        # the module's own clock: time.sleep itself is also used by threads other tests left behind
+        with mock.patch.object(discogs, "time", mock.Mock(wraps=time, sleep=sleep)):
             discogs.request("/masters/1")
             self.assertEqual(waits, [])  # the picker goes first
             discogs.request("/masters/1", background=True)

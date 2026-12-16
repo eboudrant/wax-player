@@ -10,7 +10,7 @@ services:
   wax-player:
     # Public image on Docker Hub (amd64 and arm64). A version by its number: an update happens when you change it.
     # ("latest" is the last release, "main" follows every merge: for trying things out.)
-    image: eboudrant/wax-player:0.9.2
+    image: eboudrant/wax-player:0.9.3
     container_name: wax-player
     network_mode: host
     restart: unless-stopped

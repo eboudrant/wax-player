@@ -95,7 +95,7 @@ folders are shown in the UI):
 ```yaml
 services:
   wax-player:
-    image: eboudrant/wax-player:0.9.2    # the last release: https://github.com/eboudrant/wax-player/releases
+    image: eboudrant/wax-player:0.9.3    # the last release: https://github.com/eboudrant/wax-player/releases
     container_name: wax-player
     network_mode: host
     restart: unless-stopped
