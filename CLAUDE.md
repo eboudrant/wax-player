@@ -133,7 +133,8 @@ never to the page or a backup; the API answers nothing without one), links for a
 pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers for the picker only (`covers`, a pressing's full image on choosing:
 `discogs:release/<id>`), `tests/test_discogs.py` against a pretend Discogs. `album.discogs_url` and `album.discogs_covers` drive the page.
 Agent install guide: `skills/install-wax-player/SKILL.md`, also a Claude Code plugin and marketplace (`.claude-plugin/`):
-keep it in step with the README's install and configuration sections, and bump `plugin.json`'s version at each release.
+keep it in step with the README's install and configuration sections. At each release, bump the version in `plugin.json`, `SKILL.md`,
+`docs/install-synology.md` and `docker-compose.synology.yml` (the NAS pins a version by number: `docs/nas-deployment.md`).
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).
 
