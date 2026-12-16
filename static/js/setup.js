@@ -68,12 +68,13 @@ function _setupFolderStep() {
   setupBrowse(_setup.path || (folders[0] ? '' : '~'));
 }
 
+/** `path`: a folder, '~' for the home folder, '' for the music folder already set. */
 async function setupBrowse(path) {
   const box = document.getElementById('setup-browser');
   if (!box) return;
   let r;
   try {
-    const res = await fetch(`/api/fs?path=${encodeURIComponent(path || '~')}`);
+    const res = await fetch(`/api/fs?path=${encodeURIComponent(path)}`);
     r = await res.json();
     if (!res.ok) throw new Error(r.error);
   } catch (e) {

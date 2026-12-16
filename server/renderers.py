@@ -312,8 +312,9 @@ def search(sweep: bool = True) -> None:
             return
         _state["searching"] = True
     try:
-        local_ip = ssdp.local_ip_towards()
-        locations = ssdp.msearch(MEDIA_RENDERER, timeout=3, source_ip=local_ip)
+        local_ips = ssdp.lan_ips()
+        with ThreadPoolExecutor(max_workers=len(local_ips)) as pool:
+            locations = set().union(*pool.map(lambda ip: ssdp.msearch(MEDIA_RENDERER, timeout=3, source_ip=ip), local_ips))
         saved = load_settings().get("renderer_location")
         if saved:
             locations.add(saved)
@@ -322,7 +323,8 @@ def search(sweep: bool = True) -> None:
             if loc:
                 locations.add(loc)
         if sweep:
-            locations |= streammagic_sweep(local_ip)
+            for ip in local_ips:
+                locations |= streammagic_sweep(ip)
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(lambda loc: add_location(loc, force=True), locations))
     finally:

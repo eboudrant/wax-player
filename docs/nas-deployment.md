@@ -6,7 +6,7 @@ with the `install-on-synology` skill, to try it. Nothing is installed on the NAS
 
 ## In short
 
-- The NAS runs a **released version, pinned by number** (`0.9.1`). It changes only when you change that number.
+- The NAS runs a **released version, pinned by number** (`0.9.2`). It changes only when you change that number.
 - The development computer keeps following `main`, with its own data, on another port.
 - The music is mounted **read-only**, and the current server is **stopped, not removed**, until you trust the NAS.
 - Going back takes a minute at every step.
@@ -20,7 +20,7 @@ old**. `latest` is still 0.8.0, which has neither PUID/PGID nor backups.
                                    |
                                    |  Release, by hand, when you are happy with main
                                    v
-                                 0.9.1 (image "0.9.1")  ----->  one line changed in the project
+                                 0.9.2 (image "0.9.2")  ----->  one line changed in the project
 ```
 
 ## 1. Before installing: three changes in wax-player
@@ -44,7 +44,7 @@ The current server stays as it is and keeps playing. The steps in detail are in
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:0.9.1     # the version: the only line an update changes
+       image: eboudrant/wax-player:0.9.2     # the version: the only line an update changes
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
@@ -106,7 +106,7 @@ Give it one or two weeks before calling it final.
 
 | | NAS (stable) | Development computer |
 |---|---|---|
-| Runs | a release, `0.9.1` | the code being worked on, natively |
+| Runs | a release, `0.9.2` | the code being worked on, natively |
 | Port | 8780 | **8790** |
 | Data | the real data | a copy, in a folder of its own |
 | Plays on | the streamer | the browser; the streamer only for a test |
@@ -123,8 +123,8 @@ Give it one or two weeks before calling it final.
 1. **Develop** as today: branch, pull request, checks, merge. Nothing reaches the NAS.
 2. **Use `main`** on the computer for a few days.
 3. **Release** when it is good: GitHub > Actions > Release, with the next number.
-4. **Read the release notes**, then on the NAS: Container Manager > Project > wax-player > YAML Configurations: change the
-   number (`0.9.1` to `0.10.0`), and deploy. The music stops for a moment.
+4. **Read the release notes**, then on the NAS: Container Manager > Project > wax-player , **Stop**, then YAML
+   Configurations: change the number (`0.9.2` to `0.10.0`), Save, "Build and start the project". The music stops for a moment.
 5. **Check** the version at the bottom of Settings, and play a track.
 
 You do not have to back up by hand: the first start of a new version backs your data up before it opens it.

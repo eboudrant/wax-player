@@ -2,12 +2,16 @@
 SSDP: active M-SEARCH and a passive NOTIFY listener (UDP sockets, standard library).
 The Evo 150 SE ignores M-SEARCH but announces itself with NOTIFY, so both are needed (docs/PLAN.md, Phase 0).
 Sockets are bound to a concrete LAN IP: with two interfaces on one subnet, macOS refuses multicast from 0.0.0.0.
+Every network of the house is searched (lan_ips), not the system's preferred one: on a NAS with a VPN that one is the VPN.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
+import struct
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -25,6 +29,47 @@ def local_ip_towards(host: str = "239.255.255.250") -> str:
         return "127.0.0.1"
     finally:
         s.close()
+
+
+# ioctl requests (address, flags) and the flags read, for Linux and macOS
+_SIOCGIFADDR, _SIOCGIFFLAGS = (0xC0206921, 0xC0206911) if sys.platform == "darwin" else (0x8915, 0x8913)
+_UP, _LOOPBACK, _POINT_TO_POINT = 0x1, 0x8, 0x10
+_VIRTUAL = ("docker", "br-", "veth", "virbr", "cni", "vmnet", "bridge")  # containers' and virtual machines' own networks
+
+
+def _interfaces() -> list[tuple[str, str, int]]:
+    """(name, IPv4 address, flags) of the network interfaces that have one; [] where the system cannot be asked."""
+    try:
+        import fcntl
+    except ImportError:  # Windows
+        return []
+    out = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        for _, name in socket.if_nameindex():
+            req = struct.pack("256s", name.encode()[:15])
+            try:
+                address = socket.inet_ntoa(fcntl.ioctl(s.fileno(), _SIOCGIFADDR, req)[20:24])
+                flags = struct.unpack("H", fcntl.ioctl(s.fileno(), _SIOCGIFFLAGS, req)[16:18])[0]
+            except OSError:
+                continue  # no address, or gone meanwhile
+            out.append((name, address, flags))
+    return out
+
+
+def lan_ips() -> list[str]:
+    """This machine's addresses on the networks where a player can be: not a VPN (point to point), not Docker's own
+    networks. The one of the default route first. At least one address, the system's choice, when none is left."""
+    preferred = local_ip_towards()
+    found = [
+        address
+        for name, address, flags in _interfaces()
+        if flags & _UP and not flags & (_LOOPBACK | _POINT_TO_POINT) and not name.startswith(_VIRTUAL) and ipaddress.ip_address(address).is_private
+    ]
+    found = [a for a in dict.fromkeys(found) if not ipaddress.ip_address(a).is_link_local]
+    one_each: dict[str, str] = {}  # two interfaces on one network (a cable and Wi-Fi): searched once
+    for a in sorted(found, key=lambda a: a != preferred):
+        one_each.setdefault(a.rpartition(".")[0], a)
+    return list(one_each.values()) or [preferred]
 
 
 def _header(text: str, name: str) -> str:
@@ -72,15 +117,28 @@ class NotifyListener(threading.Thread):
         self.source_ip = source_ip
         self.error = ""
 
+    @staticmethod
+    def _join(s: socket.socket, sources: list[str]) -> None:
+        """Listen on every network; one that refuses does not stop the others."""
+        joined, refused = 0, None
+        for ip in sources:
+            try:
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(GROUP[0]) + socket.inet_aton(ip))
+                joined += 1
+            except OSError as e:
+                refused = e
+        if refused and not joined:
+            raise refused
+
     def run(self):
-        source_ip = self.source_ip or local_ip_towards()
+        sources = [self.source_ip] if self.source_ip else lan_ips()
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
         try:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             if hasattr(socket, "SO_REUSEPORT"):
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)  # Synology Media Server also listens on 1900
             s.bind(("", GROUP[1]))  # nosec B104 - multicast listener must bind the any address
-            s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(GROUP[0]) + socket.inet_aton(source_ip))
+            self._join(s, sources)
         except OSError as e:
             self.error = f"SSDP listener unavailable: {e}"
             print(f"  {self.error}")
