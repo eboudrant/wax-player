@@ -26,8 +26,10 @@ Prompts summary:
 - On a copy of the Mac's own data: nothing changes. With that album named as on the NAS: its play and its info are attached
   again (308 to 309 plays, 1271 to 1272 albums with info).
 - `tests/test_player_logic.py`: the same track of the same queue from another address; it fails on the old code.
+- `tests/test_discogs.py`: one test replaced `time.sleep` for every thread, and failed in CI when another test's thread was still
+  waiting. It replaces only the module's own clock now.
 - Full Python suite: 386 OK.
 
 ## Files modified
 - `server/spelling.py`, `server/database.py`, `server/player.py`, `server/upnp/ssdp.py`, `tests/test_spelling.py`,
-  `tests/test_player_logic.py`, and the files that name the version
+  `tests/test_player_logic.py`, `tests/test_discogs.py`, and the files that name the version
