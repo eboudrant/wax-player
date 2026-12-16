@@ -1,0 +1,167 @@
+# Moving wax-player to the NAS, and updating it afterwards
+
+Status: OK from the owner on 2026-12-16. Changes A and B are written and wait for their merge (pull requests 114 and 115), then comes
+release 0.9.0. Nothing is installed on the NAS yet.
+
+## In short
+
+- The NAS runs a **released version, pinned by number** (`0.9.0`). It changes only when you change that number.
+- The development computer keeps following `main`, with its own data, on another port.
+- The music is mounted **read-only**, and the current server is **stopped, not removed**, until you trust the NAS.
+- Going back takes a minute at every step.
+
+Three small things must be done in wax-player first (part 1). The main one: **the image a NAS would install today is too
+old**. `latest` is still 0.8.0, which has neither PUID/PGID nor backups.
+
+```
+ development computer                 GitHub                       NAS
+ branch -> pull request  ----->  main  (image "main")
+                                   |
+                                   |  Release, by hand, when you are happy with main
+                                   v
+                                 0.9.0 (image "0.9.0")  ----->  one line changed in the project
+```
+
+## 1. Before installing: three changes in wax-player
+
+| | Change | Why |
+|---|---|---|
+| A (PR 114) | Likes, plays, tags and covers follow an album whose name has accents | macOS and Linux can store `é` in two different ways. wax-player finds your data by file path, so those albums could lose theirs in the move. See the rehearsal below. |
+| B (PR 115) | A backup by itself before the first start of a new version, and the image tested before a release | An update can then always be undone, even when you forgot to back up. Today the release workflow publishes `latest` without running the NAS test that `main` goes through. |
+| C | Release 0.9.0, after a code review of everything since 0.8.0 | The first version made for a NAS. The install guide gets the pinned number. |
+
+## 2. Try it on the NAS, with nothing at stake
+
+The current server stays as it is and keeps playing. The steps in detail are in
+[install-synology.md](install-synology.md); this is the order.
+
+1. Finish the **DSM update first** (7.2.2-72806 Update 11), and let the NAS run normally for a day: one change at a time. Then
+   install **Container Manager** from Package Center if it is not there (it needs DSM 7.2 or later).
+2. Create the folder `docker/wax-player`, and note your user's `PUID` and `PGID`.
+3. Container Manager > Project > Create, with this file. Change the lines marked `<--`:
+
+   ```yaml
+   services:
+     wax-player:
+       image: eboudrant/wax-player:0.9.0     # the version: the only line an update changes
+       container_name: wax-player
+       network_mode: host
+       restart: unless-stopped
+       environment:
+         - PUID=1026                         # <--
+         - PGID=100                          # <--
+         - TZ=America/New_York               # <--
+         - HTTP_PORT=8780
+         - MUSIC_DIR_DISPLAY=/volume1/music  # <--
+       volumes:
+         - /volume1/music:/music:ro          # <-- read-only: wax-player cannot change a music file
+         - /volume1/docker/wax-player:/data  # <--
+   ```
+
+4. Open `http://<nas-ip>:8780`, finish the short wizard, and let the first scan end.
+5. Play an album with **This browser** as the player.
+
+**Do not choose the streamer on the NAS yet.** Two wax-players on the same port, set to the same streamer, can take each
+other's music for their own and both try to control it.
+
+**Check before going on:** the number of albums is about the same as today, covers show, an album plays to its end.
+
+**To undo:** stop and delete the project, and delete `docker/wax-player`. Nothing else was touched.
+
+## 3. The switch
+
+1. On the current server: stop the music, then Settings > Backup > **Back up now**.
+2. Stop the current server, and keep it from starting at the next login: two servers would then control the streamer.
+   Its folder and data stay where they are.
+
+   ```bash
+   launchctl disable gui/$(id -u)/com.waxplayer.server && launchctl bootout gui/$(id -u)/com.waxplayer.server
+   ```
+
+3. Copy the newest `wax-player-backup-….zip` into `docker/wax-player/backups` on the NAS (File Station).
+4. On the NAS: Settings > Backup > choose that file > **Restore**. wax-player restarts with your likes, tags, plays,
+   history, chosen covers, theme, meter and volume settings, and queues.
+5. Choose the streamer and play an album.
+
+Then, once:
+
+- **Reconnect Discogs and Google Drive** in Settings if you use them. Their keys are never put in a backup.
+- **Settings > Library > look for new music**: the restored value is the old server's. Checking often can keep the NAS
+  disks awake; every 60 minutes, or off, lets them sleep more.
+- Change the bookmark and the Home Screen app to the NAS address.
+
+**Check:** the streamer plays an album without gaps, the volume limit is right, History shows your old listens, and the
+next morning Settings > Backup shows a backup of the night.
+
+**To go back:** stop the project on the NAS, then start the old server:
+
+```bash
+launchctl enable gui/$(id -u)/com.waxplayer.server && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.waxplayer.server.plist
+```
+
+It has everything up to the switch. To keep what you played since, restore a NAS backup on it.
+
+Give it one or two weeks before calling it final.
+
+## 4. Afterwards: stable on the NAS, development on the computer
+
+| | NAS (stable) | Development computer |
+|---|---|---|
+| Runs | a release, `0.9.0` | the code being worked on, natively |
+| Port | 8780 | **8790** |
+| Data | the real data | a copy, in a folder of its own |
+| Plays on | the streamer | the browser; the streamer only for a test |
+| Changes when | you change one line | all the time |
+
+- The old background server on the computer stays off (it was disabled at the switch). Its data can be deleted once you
+  no longer need a way back.
+- Development starts without any streamer (`RENDERER_FILTER=none`), so a test cannot interrupt the music.
+- For a test on the real streamer: pause the NAS's music, start the development server with the streamer allowed, and
+  stop it when done. The other port is what lets each server see that the music is not its own.
+
+### An update, each time
+
+1. **Develop** as today: branch, pull request, checks, merge. Nothing reaches the NAS.
+2. **Use `main`** on the computer for a few days.
+3. **Release** when it is good: GitHub > Actions > Release, with the next number.
+4. **Read the release notes**, then on the NAS: Container Manager > Project > wax-player, stop it, change the number in
+   the YAML (`0.9.0` to `0.10.0`), and build it again. The music stops for a moment.
+5. **Check** the version at the bottom of Settings, and play a track.
+
+You do not have to back up by hand: the first start of a new version backs your data up before it opens it.
+
+**To undo an update:** put the old number back and build again. If the data itself looks wrong, also restore the backup marked
+"before a new version" (Settings > Backup).
+
+Numbers: `0.9.1` for fixes only, `0.10.0` for new features. There is no hurry to take every release.
+
+### What is left out on purpose
+
+- **Automatic updates** (Watchtower, or the `latest` or `main` tags on the NAS): an update could arrive in the middle of an
+  album, or bring a bug nobody has tried.
+- **Access from outside the house**: wax-player has no login. It deserves a step of its own, later.
+- **Fixing duplicate copies from Settings**: it needs a writable music folder. It can be allowed for an afternoon by
+  removing `:ro`.
+
+## What was tried, and what was not
+
+Rehearsed on 2026-12-16 in a container on a Linux disk, with silent stand-ins for a whole real library (16,291 files, 1272
+albums, names spelled as a NAS may store them) and a copy of a real backup:
+
+| | Result |
+|---|---|
+| Start, scan, run as PUID:PGID, files owned by them | works |
+| Restore a backup made on the Mac | works: restarts by itself, theme, streamer and volume limit kept |
+| Likes, plays, listens, tags, covers, album info | with change A: **all of them attached**. Without it: about 3 % of plays and 32 albums lost |
+| A new version on the same data | with change B: backs the data up first, then starts |
+| Going back to an older version (0.8.0) with newer data | works: starts, scans, finds the same data |
+
+Not tried:
+
+- **The real NAS.** Its speed for the first scan, and the exact Container Manager buttons.
+- **How the NAS stores accented names.** Both cases work with change A.
+- **The streamer driven from the NAS.** The rehearsal had no access to it, on purpose.
+
+## Decided
+
+The owner agreed on 2026-12-16 to: a pinned version on the NAS, the history brought over, and a backup before each new version.
