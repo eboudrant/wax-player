@@ -3,6 +3,8 @@ wax-player: accented names, spelled two ways
 Unicode can spell "é" as one character (NFC) or as "e" and an accent (NFD). macOS gives file names in the second form,
 a NAS usually stores the first: the same music folder has other paths when wax-player moves from one to the other, and
 the owner's data (likes, tags, plays, covers, sets: keyed by path and album key) would not be found again.
+A name with a character that Windows does not allow (a "?", a space at the end) differs too: macOS stores it on a share as a
+private character, U+F020 to U+F029, and shows it as it was; the NAS itself sees the private one.
 After a scan, a key that is not in the library while the same name spelled the other way is, takes the library's
 spelling. Files are never touched, a key that is in the library is never changed, and it works in both directions.
 """
@@ -29,21 +31,24 @@ ALBUM_COLUMNS = (
 SET_COLUMNS = (("album_set_discs", "disc_key", ""), ("album_sets", "cover", ""))
 
 
+# what macOS writes on an SMB share for the characters Windows does not allow (the "Services for Macintosh" mapping)
+_PRIVATE = {0xF020 + i: c for i, c in enumerate('"*:<>?\\| .')}
+
+
 def same(name: str) -> str:
     """One form for both spellings, to compare names."""
-    return unicodedata.normalize("NFC", name)
+    return unicodedata.normalize("NFC", name.translate(_PRIVATE))
 
 
 def respelled(wanted: set[str], have: set[str]) -> dict[str, str]:
     """Names not in `have` -> the same name as `have` spells it. Two files that differ only by their spelling (Linux
     allows it) are ambiguous: left alone."""
-    lost = {n for n in wanted if not n.isascii() and n not in have}
+    lost = {n for n in wanted if n not in have}
     if not lost:
         return {}
     by_form: dict[str, list[str]] = {}
     for n in have:
-        if not n.isascii():
-            by_form.setdefault(same(n), []).append(n)
+        by_form.setdefault(same(n), []).append(n)
     return {n: found[0] for n in lost if len(found := by_form.get(same(n), [])) == 1}
 
 

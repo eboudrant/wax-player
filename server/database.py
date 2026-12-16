@@ -334,7 +334,7 @@ def track_ids_by_path(paths: list[str]) -> dict[str, int]:
         chunk = paths[i : i + 500]
         rows = query(f"SELECT id, path FROM tracks WHERE path IN ({','.join('?' * len(chunk))})", tuple(chunk))  # nosec B608
         out.update({r["path"]: r["id"] for r in rows})
-    if any(p not in out and not p.isascii() for p in paths):  # a queue from another system: see server/spelling.py
+    if any(p not in out for p in paths):  # a queue from another system: see server/spelling.py
         from server import spelling
 
         have = {r["path"]: r["id"] for r in query("SELECT id, path FROM tracks")}
