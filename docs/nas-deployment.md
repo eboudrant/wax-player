@@ -1,11 +1,12 @@
 # Moving wax-player to the NAS, and updating it afterwards
 
-Status: OK from the owner on 2026-12-16. Changes A and B are written and wait for their merge (pull requests 114 and 115), then comes
-release 0.9.0. Nothing is installed on the NAS yet.
+Status: OK from the owner on 2026-12-16. Changes A and B are in 0.9.0. The install waits for **0.9.1**: 0.9.0 can empty its list of
+music files when the music folder vanishes for a moment (fixed the same day), and 0.9.1 needs no user numbers. It will be done
+with the `install-on-synology` skill, to try it. Nothing is installed on the NAS yet.
 
 ## In short
 
-- The NAS runs a **released version, pinned by number** (`0.9.0`). It changes only when you change that number.
+- The NAS runs a **released version, pinned by number** (`0.9.1`). It changes only when you change that number.
 - The development computer keeps following `main`, with its own data, on another port.
 - The music is mounted **read-only**, and the current server is **stopped, not removed**, until you trust the NAS.
 - Going back takes a minute at every step.
@@ -19,7 +20,7 @@ old**. `latest` is still 0.8.0, which has neither PUID/PGID nor backups.
                                    |
                                    |  Release, by hand, when you are happy with main
                                    v
-                                 0.9.0 (image "0.9.0")  ----->  one line changed in the project
+                                 0.9.1 (image "0.9.1")  ----->  one line changed in the project
 ```
 
 ## 1. Before installing: three changes in wax-player
@@ -37,25 +38,23 @@ The current server stays as it is and keeps playing. The steps in detail are in
 
 1. Finish the **DSM update first** (7.2.2-72806 Update 11), and let the NAS run normally for a day: one change at a time. Then
    install **Container Manager** from Package Center if it is not there (it needs DSM 7.2 or later).
-2. Create the folder `docker/wax-player`, and note your user's `PUID` and `PGID`.
+2. Create two folders with your own user: `docker/wax-player` and `docker/wax-player-data`. wax-player runs as their owner.
 3. Container Manager > Project > Create, with this file. Change the lines marked `<--`:
 
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:0.9.0     # the version: the only line an update changes
+       image: eboudrant/wax-player:0.9.1     # the version: the only line an update changes
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
        environment:
-         - PUID=1026                         # <--
-         - PGID=100                          # <--
          - TZ=America/New_York               # <--
          - HTTP_PORT=8780
          - MUSIC_DIR_DISPLAY=/volume1/music  # <--
        volumes:
          - /volume1/music:/music:ro          # <-- read-only: wax-player cannot change a music file
-         - /volume1/docker/wax-player:/data  # <--
+         - /volume1/docker/wax-player-data:/data  # <--
    ```
 
 4. Open `http://<nas-ip>:8780`, finish the short wizard, and let the first scan end.
@@ -66,7 +65,7 @@ other's music for their own and both try to control it.
 
 **Check before going on:** the number of albums is about the same as today, covers show, an album plays to its end.
 
-**To undo:** stop and delete the project, and delete `docker/wax-player`. Nothing else was touched.
+**To undo:** stop the project. To remove it, delete it and the two folders. Nothing else was touched.
 
 ## 3. The switch
 
@@ -78,7 +77,7 @@ other's music for their own and both try to control it.
    launchctl disable gui/$(id -u)/com.waxplayer.server && launchctl bootout gui/$(id -u)/com.waxplayer.server
    ```
 
-3. Copy the newest `wax-player-backup-….zip` into `docker/wax-player/backups` on the NAS (File Station).
+3. Copy the newest `wax-player-backup-….zip` into `docker/wax-player-data/backups` on the NAS (File Station).
 4. On the NAS: Settings > Backup > choose that file > **Restore**. wax-player restarts with your likes, tags, plays,
    history, chosen covers, theme, meter and volume settings, and queues.
 5. Choose the streamer and play an album.
@@ -107,7 +106,7 @@ Give it one or two weeks before calling it final.
 
 | | NAS (stable) | Development computer |
 |---|---|---|
-| Runs | a release, `0.9.0` | the code being worked on, natively |
+| Runs | a release, `0.9.1` | the code being worked on, natively |
 | Port | 8780 | **8790** |
 | Data | the real data | a copy, in a folder of its own |
 | Plays on | the streamer | the browser; the streamer only for a test |
@@ -124,13 +123,13 @@ Give it one or two weeks before calling it final.
 1. **Develop** as today: branch, pull request, checks, merge. Nothing reaches the NAS.
 2. **Use `main`** on the computer for a few days.
 3. **Release** when it is good: GitHub > Actions > Release, with the next number.
-4. **Read the release notes**, then on the NAS: Container Manager > Project > wax-player, stop it, change the number in
-   the YAML (`0.9.0` to `0.10.0`), and build it again. The music stops for a moment.
+4. **Read the release notes**, then on the NAS: Container Manager > Project > wax-player > YAML Configurations: change the
+   number (`0.9.1` to `0.10.0`), and deploy. The music stops for a moment.
 5. **Check** the version at the bottom of Settings, and play a track.
 
 You do not have to back up by hand: the first start of a new version backs your data up before it opens it.
 
-**To undo an update:** put the old number back and build again. If the data itself looks wrong, also restore the backup marked
+**To undo an update:** put the old number back and deploy again. If the data itself looks wrong, also restore the backup marked
 "before a new version" (Settings > Backup).
 
 Numbers: `0.9.1` for fixes only, `0.10.0` for new features. There is no hurry to take every release.

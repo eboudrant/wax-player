@@ -1,7 +1,10 @@
 # wax-player on a Synology NAS
 
 A step-by-step install with Container Manager (DSM 7.2 and later), then updating, backups and remote access.
-About 15 minutes. Other NAS brands: see [the end of this page](#other-nas).
+No terminal and no SSH needed. Other NAS brands: see [the end of this page](#other-nas).
+
+**With Claude Code**, the skill [`install-on-synology`](../skills/install-on-synology/SKILL.md) does these steps with you in
+the browser: you sign in, it shows you each setting before it creates anything (see the README).
 
 wax-player runs in a container on the NAS, reads your music share (read-only), and plays on the UPnP / DLNA
 players of your network (streamers, amplifiers, AV receivers). You use it from a browser on any phone, tablet or
@@ -15,68 +18,54 @@ computer.
 
 ## 1. Folders
 
-In **File Station**:
+In **File Station**, in the `docker` shared folder (Container Manager makes it when it is installed), create two folders:
 
-1. In the `docker` shared folder (Container Manager made it), create a folder `wax-player`. wax-player keeps its
-   data there: the library cache, your likes, tags and plays, cover art and backups.
-2. Optional: a folder for backups on another share or disk, for example `backup/wax-player`. Hyper Backup or Cloud
-   Sync can then copy it anywhere. Without it, backups go to `docker/wax-player/backups`.
+- `wax-player`: for the project, which is one small file.
+- `wax-player-data`: for wax-player's own data, that is the library cache, your likes, tags and plays, cover art and backups.
 
-## 2. Your user's ids (PUID, PGID)
+They are two on purpose: deleting a project in Container Manager also deletes its data, and yours is then not in it.
 
-wax-player runs as a user of your NAS, so it can write its data folder and read your music. You need that user's
-numeric ids:
+**Create them with your own user.** wax-player runs as the user who made `wax-player-data`, and that user must be able to
+read the music share (Control Panel > Shared Folder > the share > Edit > Permissions). Yours usually can.
 
-1. **Control Panel > Terminal & SNMP**: tick **Enable SSH service** (you can turn it off again after this step).
-2. From a computer: `ssh <your user>@<nas-ip>`, then:
+While you are there, right-click your music folder > **Properties**: its **Location** (for example `/volume1/music`) goes in
+the next step.
 
-   ```bash
-   id <your user>
-   ```
-
-   It prints something like `uid=1026(<your user>) gid=100(users) ...`: here PUID is `1026` and PGID is `100`.
-
-That user must be able to read the music share (Control Panel > Shared Folder > the share > Edit > Permissions).
-Your own user usually can.
-
-## 3. The project
+## 2. The project
 
 In **Container Manager > Project > Create**:
 
-1. **Project name**: `wax-player`. **Path**: the `docker/wax-player` folder from step 1.
-2. **Source**: *Create docker-compose.yml*, and paste this, changing the lines marked `<--`:
+1. **Project name**: `wax-player`. **Path**: the `docker/wax-player` folder.
+2. **Source**: create a docker-compose.yml with the editor, and paste this, changing the lines marked `<--`:
 
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:0.9.0    # the version: an update changes this number
+       image: eboudrant/wax-player:0.9.1    # the version: an update changes this number
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
        environment:
-         - PUID=1026                           # <-- from step 2
-         - PGID=100                            # <-- from step 2
-         - TZ=America/New_York                 # <-- your time zone
+         - TZ=America/New_York                      # <-- your time zone
+         - MUSIC_DIR_DISPLAY=/volume1/music         # <-- your music folder's location
          - HTTP_PORT=8780
-         - MUSIC_DIR_DISPLAY=/volume1/music    # <-- how album folders are shown (the host path of /music)
-         # - BACKUP_DIR=/backups               # with the backup volume below
        volumes:
-         - /volume1/music:/music:ro            # <-- your music share
-         - /volume1/docker/wax-player:/data    # <-- the folder from step 1
-         # - /volume1/backup/wax-player:/backups   # <-- optional, from step 1
+         - /volume1/music:/music:ro                 # <-- your music folder's location, then :/music:ro
+         - /volume1/docker/wax-player-data:/data    # <-- another volume than volume1: change it here too
    ```
 
-   This is the repository's [`docker-compose.synology.yml`](../docker-compose.synology.yml). `TZ` is a name from
-   the [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) (`Europe/Paris`,
-   `Asia/Tokyo`...). If your music is on another volume, the paths start with `/volume2` and so on.
-3. **Next** (no web portal needed), **Done**. Container Manager downloads the image and starts it.
+   `:ro` is read-only: wax-player cannot change a music file. `TZ` is a name from the
+   [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) (`Europe/Paris`, `Asia/Tokyo`...). The
+   repository's [`docker-compose.synology.yml`](../docker-compose.synology.yml) is the same file with the other options.
+3. **Next**: no web portal. Check the summary, let the project start, **Done**. Container Manager downloads the image, which
+   takes a few minutes.
 
 `network_mode: host` matters: without it, wax-player cannot find your players or follow them.
 
 Over SSH instead of the UI: put that file in `/volume1/docker/wax-player/docker-compose.yml`, then
 `cd /volume1/docker/wax-player && sudo docker compose up -d`.
 
-## 4. First start
+## 3. First start
 
 Open `http://<nas-ip>:8780` in a browser. A short wizard asks:
 
@@ -98,34 +87,38 @@ On a phone or tablet, **Add to Home Screen** makes wax-player an app of its own,
   `environment` list, then rebuild the project.
 - The log: Container Manager > Container > wax-player > Log.
 
-## 5. Updating
+## 4. Updating
 
 Your data is backed up by itself before a new version opens it for the first time (Settings > Backup, "before a new
 version"; the last 5 are kept). To undo an update, go back to the old version and restore that backup.
 
-The file names the version (`eboudrant/wax-player:0.9.0`), so nothing changes until you change that number. The versions
-and what is new in each: [the releases](https://github.com/eboudrant/wax-player/releases).
+The file names the version, so nothing changes until you change that number. The versions and what is new in each:
+[the releases](https://github.com/eboudrant/wax-player/releases).
 
-- In Container Manager: **Project > wax-player**, stop it, change the number in its YAML configuration, and build it again.
+- In Container Manager: **Project**, open `wax-player`, **YAML Configurations**: change the number after
+  `eboudrant/wax-player:`, then save and deploy. The music stops for a moment.
 - Over SSH: change the number in `/volume1/docker/wax-player/docker-compose.yml`, then
   `cd /volume1/docker/wax-player && sudo docker compose up -d`.
+
+Do not use **Clean** or **Delete** to update: they remove containers and images, and Delete the project's data.
 
 Settings shows the version that runs, at the bottom.
 
 Your data is in the data folder, not in the container: updating never loses it.
 
-## 6. Backups
+## 5. Backups
 
 wax-player backs up its own data every day (Settings > Backup): your likes, tags, plays, listening history, chosen
 covers, settings and queues, a few MB, the last 30 kept. Your music files are not in it: they are on your shares,
 which Hyper Backup or Snapshot Replication already protect.
 
-- Backups go to `docker/wax-player/backups`, or to the backup share of step 1 (with `BACKUP_DIR` and its volume).
+- Backups go to `docker/wax-player-data/backups`. To put them on another share or disk, make a folder there, and add its
+  volume and `BACKUP_DIR` to the project's file (both are in the repository's compose file, to uncomment).
 - **Hyper Backup** can take that folder to another disk, a USB drive or a cloud.
 - Google Drive is also offered, in Settings > Backup (the README has the steps).
 - **Restore** from Settings > Backup. A restore keeps a copy of your current data first.
 
-## 7. Using it away from home
+## 6. Using it away from home
 
 wax-player has **no login**: never forward port 8780 on your router to the internet.
 
@@ -145,9 +138,9 @@ The players themselves always use the local address; only your browser goes thro
 
 | What you see | What to do |
 |---|---|
-| `could not change the owner of /data` in the log | The data folder is on a share that refuses `chown`: give it to your PUID user in File Station (Properties > Permission) |
-| `unable to open database file` | The data folder is not writable by PUID:PGID: check the ids (step 2) and the folder's permissions |
-| No albums after the scan | The music share is not readable by PUID: check the share's permissions; or the `/music` volume points to the wrong path |
+| `cannot read the music folder` in the log, or no albums after the scan | The user who made `wax-player-data` has no permission on the music share: give it Read in Control Panel > Shared Folder > the share > Edit > Permissions. Or the `/music` volume has the wrong path |
+| `unable to open database file` | wax-player cannot write `wax-player-data`: make that folder again with your own user, or check its permissions (File Station > Properties > Permission) |
+| To run as another user | `PUID` and `PGID` in the project's file, with the numbers `id <user>` gives over SSH |
 | The daily backup runs at the wrong hour | `TZ` is missing or misspelled: the log's times show which time zone is used |
 | Port 8780 already in use | Another package uses it: set `HTTP_PORT=8790` (any free port) and open that one |
 
@@ -156,7 +149,7 @@ The players themselves always use the local address; only your browser goes thro
 The same compose file works anywhere Docker runs with host networking; only the paths and ids change.
 
 - **QNAP** (Container Station > Applications > Create, paste the file): shares are under `/share/` (for example
-  `/share/Music:/music:ro` and `/share/Container/wax-player:/data`). The admin user is usually `PUID=1000`,
+  `/share/Music:/music:ro` and `/share/Container/wax-player-data:/data`). The admin user is usually `PUID=1000`,
   `PGID=100`; check with `id <user>` over SSH.
 - **Unraid** (Docker > Add Container, or the Compose Manager plugin): `/mnt/user/music:/music:ro`,
   `/mnt/user/appdata/wax-player:/data`, network type **Host**, `PUID=99`, `PGID=100` (Unraid's `nobody:users`).
