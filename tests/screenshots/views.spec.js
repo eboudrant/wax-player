@@ -254,7 +254,9 @@ test.describe('Setup wizard', () => {
   }
 
   test('music folder', async ({ page }) => {
+    const asked = page.waitForRequest(r => new URL(r.url()).pathname === '/api/fs');
     await openSetup(page, { folders: [FOLDER] });
+    expect(new URL((await asked).url()).searchParams.get('path'), 'the music folder, not the home folder (/app in Docker)').toBe('');
     await expect(page.locator('#setup-browser')).toContainText('Vinyl Rips');
     await expect(page.locator('#setup-next')).toBeEnabled();
     await expect(page).toHaveScreenshot('setup-folder.png');

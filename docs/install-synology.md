@@ -13,6 +13,7 @@ computer.
 ## What you need
 
 - A Synology NAS that offers **Container Manager** (Package Center). Intel / AMD and ARM64 models both work.
+- An administrator's account on it.
 - Your music on a shared folder, for example `music`. FLAC, MP3, WAV and AIFF.
 - A network player on the same network as the NAS.
 
@@ -25,23 +26,28 @@ In **File Station**, in the `docker` shared folder (Container Manager makes it w
 
 They are two on purpose: deleting a project in Container Manager also deletes its data, and yours is then not in it.
 
-**Create them with your own user.** wax-player runs as the user who made `wax-player-data`, and that user must be able to
-read the music share (Control Panel > Shared Folder > the share > Edit > Permissions). Yours usually can.
+**Create them with your own user.** wax-player runs as the user who made `wax-player-data`.
 
-While you are there, right-click your music folder > **Properties**: its **Location** (for example `/volume1/music`) goes in
-the next step.
+**Give that user a permission of its own on the music.** Control Panel > Shared Folder > your music share > Edit >
+**Permissions**: on your user's row, **Read/Write** or **Read Only** must be ticked. "Read/Write" in the Group Permissions column
+is not enough: an administrator gets in through the group, and wax-player runs without it. (It cannot change your files either
+way: the music is connected read-only.)
+
+In File Station, right-click your music folder > **Properties**: its **Location** (for example `/volume1/music`) goes in the next
+step. Close that window with Cancel.
 
 ## 2. The project
 
 In **Container Manager > Project > Create**:
 
-1. **Project name**: `wax-player`. **Path**: the `docker/wax-player` folder.
-2. **Source**: create a docker-compose.yml with the editor, and paste this, changing the lines marked `<--`:
+1. **Project name**: `wax-player`. **Path**: Set Path, the `docker/wax-player` folder.
+2. **Source**: **Create docker-compose.yml**. Change the lines marked `<--` in this text first (in a text editor), then
+   **paste** it. Typing in DSM's editor adds spaces, and spaces matter in this file:
 
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:0.9.1    # the version: an update changes this number
+       image: eboudrant/wax-player:0.9.2    # the version: an update changes this number
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
@@ -57,8 +63,11 @@ In **Container Manager > Project > Create**:
    `:ro` is read-only: wax-player cannot change a music file. `TZ` is a name from the
    [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) (`Europe/Paris`, `Asia/Tokyo`...). The
    repository's [`docker-compose.synology.yml`](../docker-compose.synology.yml) is the same file with the other options.
-3. **Next**: no web portal. Check the summary, let the project start, **Done**. Container Manager downloads the image, which
-   takes a few minutes.
+3. **Next**: no web portal. **Next**: "Start the project once it is created" ticked, **Done**. A window shows the download and the
+   start, for a minute or a few. It ends with `Exit Code: 0`.
+
+`Top-level object must be a mapping` means that DSM saved an empty file: open the project, **YAML Configurations**, paste the
+text again, **Save**, "Build and start the project".
 
 `network_mode: host` matters: without it, wax-player cannot find your players or follow them.
 
@@ -83,6 +92,7 @@ On a phone or tablet, **Add to Home Screen** makes wax-player an app of its own,
 - The player and the NAS must be on the same network (no guest network, no VLAN between them).
 - **Control Panel > Security > Firewall**: if the firewall is on, allow TCP `8780` (the players fetch the music from
   wax-player on that port) and UDP `1900` (discovery) from your local network.
+- A NAS with a VPN connection: wax-player before 0.9.2 searched the VPN instead of your home network.
 - Some players do not answer discovery: add their address with `RENDERER_HOSTS=192.168.1.50` in the
   `environment` list, then rebuild the project.
 - The log: Container Manager > Container > wax-player > Log.
@@ -95,8 +105,8 @@ version"; the last 5 are kept). To undo an update, go back to the old version an
 The file names the version, so nothing changes until you change that number. The versions and what is new in each:
 [the releases](https://github.com/eboudrant/wax-player/releases).
 
-- In Container Manager: **Project**, open `wax-player`, **YAML Configurations**: change the number after
-  `eboudrant/wax-player:`, then save and deploy. The music stops for a moment.
+- In Container Manager: **Project**, open `wax-player`, **Stop** (the file can only be changed while it is stopped). Then
+  **YAML Configurations**: change the number after `eboudrant/wax-player:`, **Save**, "Build and start the project".
 - Over SSH: change the number in `/volume1/docker/wax-player/docker-compose.yml`, then
   `cd /volume1/docker/wax-player && sudo docker compose up -d`.
 
@@ -138,7 +148,7 @@ The players themselves always use the local address; only your browser goes thro
 
 | What you see | What to do |
 |---|---|
-| `cannot read the music folder` in the log, or no albums after the scan | The user who made `wax-player-data` has no permission on the music share: give it Read in Control Panel > Shared Folder > the share > Edit > Permissions. Or the `/music` volume has the wrong path |
+| `cannot read the music folder` in the log, or no albums after the scan | The user who made `wax-player-data` has no permission of its own on the music share, only its group's: tick Read Only or Read/Write on its row (step 1). It works at once, then Settings > Library > Rescan now. Or the `/music` volume has the wrong path |
 | `unable to open database file` | wax-player cannot write `wax-player-data`: make that folder again with your own user, or check its permissions (File Station > Properties > Permission) |
 | To run as another user | `PUID` and `PGID` in the project's file, with the numbers `id <user>` gives over SSH |
 | The daily backup runs at the wrong hour | `TZ` is missing or misspelled: the log's times show which time zone is used |

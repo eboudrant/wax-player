@@ -9,7 +9,6 @@ On first launch, the web UI opens a setup wizard (music folder, device, online a
 import argparse
 import os
 import shutil
-import socket
 import sys
 
 
@@ -36,13 +35,11 @@ def apply_args(args: argparse.Namespace) -> None:
 
 
 def lan_ip() -> str:
-    """This machine's LAN address (no packet is sent: connect() on UDP only picks the route)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.connect(("192.0.2.1", 9))  # TEST-NET-1, never reached
-            return s.getsockname()[0]
-        except OSError:
-            return ""
+    """This machine's address on the home network, '' when there is none."""
+    from server.upnp import ssdp
+
+    ip = ssdp.lan_ips()[0]
+    return "" if ip.startswith("127.") else ip
 
 
 def main(argv=None):
