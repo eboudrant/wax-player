@@ -33,7 +33,7 @@ async function renderBackupSettings() {
       <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-outline-v/20 first:border-t-0">
         <span class="flex-1 min-w-[10rem] text-sm text-on-surface">
           <i class="bi ${x.where === 'drive' ? 'bi-cloud' : 'bi-hdd'} text-outline mr-1" title="${x.where === 'drive' ? 'Google Drive' : 'Local folder'}"></i>
-          ${_backupWhen(x.created)}${x.safety ? ' <span class="text-xs text-outline">· before a restore</span>' : ''}</span>
+          ${_backupWhen(x.created)}${x.safety ? ` <span class="text-xs text-outline">· before ${x.name.includes('-before-update-') ? 'a new version' : 'a restore'}</span>` : ''}</span>
         <span class="text-xs text-outline">${fmtSize(x.size)}</span>
         ${x.where === 'drive' ? '' : `<a class="btn-ghost-new ${lan ? '' : 'pointer-events-none opacity-40'}" href="/api/backup/download/${encodeURIComponent(x.name)}" download><i class="bi bi-download"></i> Download</a>`}
         <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" onclick="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>

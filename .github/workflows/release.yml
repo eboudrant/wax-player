@@ -81,6 +81,25 @@ jobs:
             if [ "$DRY_RUN" = "true" ]; then echo ""; echo "**Dry run: nothing tagged, released or pushed**"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The image is tried as a NAS runs it before anything is tagged or pushed: "latest" never gets an untested image
+      - name: Set up QEMU (multi-arch)
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build for the smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: wax-player:smoke
+          cache-from: type=gha
+
+      - name: Smoke test (as on a NAS)
+        run: sh tests/docker-smoke.sh wax-player:smoke
+
       - name: Create tag
         if: ${{ !inputs.dry_run }}
         env:
@@ -98,14 +117,6 @@ jobs:
           tag_name: v${{ inputs.version }}
           name: v${{ inputs.version }}
           generate_release_notes: true
-
-      - name: Set up QEMU (multi-arch)
-        if: ${{ !inputs.dry_run }}
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        if: ${{ !inputs.dry_run }}
-        uses: docker/setup-buildx-action@v4
 
       - name: Log in to Docker Hub
         if: ${{ !inputs.dry_run }}
