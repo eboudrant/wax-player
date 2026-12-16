@@ -5,6 +5,7 @@ Build the demo site (GitHub Pages) into a folder, default _site/:
   app.html            the real web UI (static/index.html), plus a redirect to the loader and the demo banner
   static/             the real UI files, unchanged
   sw.js, fake-*.js    the service worker and the fake API it serves (see demo/sw.js)
+  install/            the Synology guide as a page, with a form that writes the project's file (demo/guide.py)
   design/             the design system's showcase: a link to the component lab (static/lab/), which needs no server
 Run: python3 demo/build.py [out_dir]
 """
@@ -14,6 +15,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "demo"))
+import guide  # noqa: E402 - demo/guide.py, beside this file
+
 DEMO = ROOT / "demo"
 
 # design/: a short address for the showcase of wax-design (static/lab/ runs as it is, from relative paths)
@@ -45,6 +49,11 @@ def build(out: Path) -> Path:
         shutil.copy(DEMO / name, out / name)
     (out / "design").mkdir()
     (out / "design" / "index.html").write_text(DESIGN)
+    (out / "install").mkdir()
+    (out / "install" / "index.html").write_text(guide.page())
+    for name in ("install.css", "install.js"):
+        shutil.copy(DEMO / name, out / "install" / name)
+    shutil.copytree(ROOT / "docs" / "synology", out / "install" / "synology")
     (out / ".nojekyll").write_text("")
     return out
 

@@ -159,7 +159,8 @@ Desktop on macOS and Windows does not offer it reliably: use option A there.
 
 ### Option C: Docker Compose (Synology and other NAS)
 
-**Step by step: [docs/install-synology.md](docs/install-synology.md)** (Container Manager, first
+**Synology, step by step: [the install guide](https://eboudrant.github.io/wax-player/install/)**, with pictures and a form that
+writes the project's file. Its text is [docs/install-synology.md](docs/install-synology.md) (Container Manager, first
 start, updating, backups, remote access, and notes for QNAP, Unraid and TrueNAS).
 
 [`docker-compose.synology.yml`](docker-compose.synology.yml) is the file: change the lines marked `<--` (your

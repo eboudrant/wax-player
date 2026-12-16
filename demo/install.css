@@ -1,0 +1,55 @@
+/* The install guide's page (demo/guide.py), on wax-design's tokens */
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+body { margin: 0; background: rgb(var(--wx-bg)); color: rgb(var(--wx-on-surface-v)); font: 400 1rem/1.65 var(--wx-font-body); }
+header, main, footer { max-width: 50rem; margin: 0 auto; padding: 0 clamp(16px, 4vw, 32px); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding-top: 20px; padding-bottom: 20px; }
+.brand { white-space: nowrap; display: flex; align-items: center; gap: 10px; flex: 1; color: rgb(var(--wx-on-surface)); text-decoration: none;
+  font: italic 700 1.25rem var(--wx-font-headline); letter-spacing: -0.03em; }
+.brand img { width: 32px; height: 32px; border-radius: 50%; }
+header nav { display: flex; gap: 20px; font-size: 0.9rem; }
+header nav a { color: rgb(var(--wx-on-surface-v)); text-decoration: none; }
+a { color: rgb(var(--wx-primary)); text-underline-offset: 3px; }
+a:hover, header nav a:hover { color: rgb(var(--wx-on-surface)); }
+:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
+
+h1, h2, h3 { color: rgb(var(--wx-on-surface)); font-family: var(--wx-font-headline); line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 6vw, 2.9rem); margin: 24px 0 20px; }
+h2 { font-size: 1.7rem; margin: 56px 0 12px; }
+h3 { font-size: 1.2rem; margin: 32px 0 8px; }
+strong { color: rgb(var(--wx-on-surface)); font-weight: 600; }
+li { margin: 6px 0; }
+li::marker { color: rgb(var(--wx-outline)); }
+ul, ol { padding-left: 1.4em; }
+.contents ul { display: flex; flex-wrap: wrap; gap: 4px 20px; list-style: none; margin: 0 0 24px; padding: 0 0 16px; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.5);
+  font-size: 0.9rem; }
+.contents li { margin: 0; }
+.contents a { text-decoration: none; }
+
+code { font: 0.86em/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: rgb(var(--wx-on-surface)); background: rgb(var(--wx-surface-high)); padding: 1px 5px;
+  border-radius: var(--wx-radius); overflow-wrap: anywhere; }
+pre { background: rgb(var(--wx-surface)); border-radius: var(--wx-radius-lg); padding: 16px; overflow-x: auto; margin: 16px 0; }
+pre code { background: none; padding: 0; overflow-wrap: normal; white-space: pre; }
+figure { margin: 20px 0; }
+figure img { display: block; width: 100%; max-width: 764px; height: auto; border-radius: var(--wx-radius-lg); }
+.table { overflow-x: auto; margin: 16px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+th, td { text-align: left; vertical-align: top; padding: 10px 16px 10px 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.5); min-width: 11rem; }
+th { color: rgb(var(--wx-outline)); font-weight: 600; }
+
+.maker { background: rgb(var(--wx-surface)); border-radius: var(--wx-radius-lg); padding: 20px; margin: 16px 0; }
+.maker pre { background: rgb(var(--wx-bg)); margin: 16px 0; }
+.maker label { display: block; margin-bottom: 14px; color: rgb(var(--wx-on-surface)); font-size: 0.93rem; }
+.maker small { display: block; color: rgb(var(--wx-outline)); font-size: 0.82rem; }
+.maker input { display: block; width: 100%; margin-top: 4px; padding: 9px 12px; background: rgb(var(--wx-bg)); color: rgb(var(--wx-on-surface));
+  border: 1px solid rgb(var(--wx-outline-v)); border-radius: var(--wx-radius-md); font: 0.93rem ui-monospace, SFMono-Regular, Menlo, monospace; }
+.maker input[aria-invalid="true"] { border-color: rgb(var(--wx-danger)); }
+.maker .error { color: rgb(var(--wx-danger)); font-size: 0.85rem; margin: 0 0 12px; }
+.maker .error:empty { display: none; }
+.maker .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.maker button { padding: 10px 20px; border: 1px solid rgb(var(--wx-outline-v)); border-radius: 999px; background: none; color: rgb(var(--wx-on-surface));
+  font: 600 0.93rem var(--wx-font-body); cursor: pointer; }
+.maker button.main { background: rgb(var(--wx-primary)); border-color: transparent; color: rgb(var(--wx-on-primary)); }
+.maker button:disabled { opacity: 0.4; cursor: default; }
+footer { margin-top: 72px; padding-top: 20px; padding-bottom: 48px; border-top: 1px solid rgb(var(--wx-outline-v) / 0.5); color: rgb(var(--wx-outline)); font-size: 0.85rem; }
