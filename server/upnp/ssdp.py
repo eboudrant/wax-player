@@ -72,6 +72,11 @@ def lan_ips() -> list[str]:
     return list(one_each.values()) or [preferred]
 
 
+def own_ips() -> set[str]:
+    """Every address of this machine, on any network."""
+    return {address for _, address, _ in _interfaces()} | {"127.0.0.1"}
+
+
 def _header(text: str, name: str) -> str:
     m = re.search(rf"(?im)^{name}:\s*(.+?)\s*$", text)
     return m.group(1) if m else ""

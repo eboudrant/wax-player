@@ -491,6 +491,19 @@ class PlayerLogicTest(unittest.TestCase):
         pl._poll()
         self.assertTrue(pl.state()["external"])
 
+    def test_another_wax_player_on_the_same_device_is_another_source(self):
+        """Two servers of the house, the second one restored from the first one's backup: the same port, the same queue."""
+        ours = self.dev.uri
+        self.assertIn(f"127.0.0.1:{config.HTTP_PORT}/media/1.", ours)
+        self.dev.uri = ours.replace("127.0.0.1", "10.0.0.99")  # the same track of the same queue, from the other server
+        self.dev.calls.clear()
+        self.assertTrue(self.poll("PLAYING", 100)["external"])
+        self.assertTrue(self.poll("PLAYING", 198)["external"])
+        self.poll("STOPPED", 0)  # its track ends: the other server goes on with its queue, this one keeps quiet
+        self.assertEqual([c for c in self.dev.calls if not c.startswith("Get")], [])
+        self.dev.uri = ours
+        self.assertFalse(self.poll("PLAYING", 10)["external"])
+
     def _second(self):
         other = ScriptedRenderer(udn="uuid:other", host="10.0.0.21")
         streammagic._known[other.udn] = False

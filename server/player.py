@@ -951,9 +951,13 @@ class Player:
         if uri.startswith("/media/"):
             return True  # a browser on this server (relative URL)
         try:
-            return urllib.parse.urlparse(uri).port == config.HTTP_PORT
+            at = urllib.parse.urlparse(uri)
+            if at.port != config.HTTP_PORT:
+                return False
         except ValueError:
             return False
+        # another wax-player of the house has the same port: its music is another source, not ours
+        return at.hostname == config.PUBLIC_HOST or at.hostname in ssdp.own_ips() or at.hostname == ssdp.local_ip_towards(self._dev().host)
 
     def _loop(self):
         while True:
