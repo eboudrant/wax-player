@@ -27,8 +27,13 @@ SETTINGS_FILE = config.DATA_DIR / "settings.json"
 _lock = threading.RLock()
 _devices: dict[str, Device] = {}  # udn -> device
 _seen_at: dict[str, float] = {}  # udn -> last time seen
-_rejected: dict[str, float] = {}  # location -> time (not a matching renderer; retry after a while)
+_rejected: dict[str, float] = {}  # location -> not asked again before this time (see the two delays below)
 _state = {"searching": False, "last_search": 0.0, "listener_error": ""}
+
+NOT_MATCHING_HOLD = 600.0  # seconds: it answered, and is not a renderer for us
+UNREACHABLE_HOLD = 10.0  # it did not answer: short, as a device that is waking up announces itself again
+RETRY_SECONDS = 15.0  # the saved device is asked for this often until it answers
+RETRY_SEARCH, RETRY_SEARCH_MAX = 300.0, 3600.0  # and the whole network searched, less and less often (a new address)
 
 
 # ── settings ──────────────────────────────────────────────
@@ -210,19 +215,19 @@ def add_location(location: str, force: bool = False) -> Device | None:
             if dev.location == location:
                 _seen_at[dev.udn] = time.time()
                 return dev
-        if not force and time.time() - _rejected.get(location, 0) < 600:
+        if not force and time.time() < _rejected.get(location, 0):
             return None
     try:
         dev = load(location)
     except (UpnpError, OSError, ValueError) as e:
         with _lock:
-            _rejected[location] = time.time()
+            _rejected[location] = time.time() + UNREACHABLE_HOLD
         if force:
             print(f"  renderer at {location} not usable: {e}")
         return None
     if not matches(dev):
         with _lock:
-            _rejected[location] = time.time()
+            _rejected[location] = time.time() + NOT_MATCHING_HOLD
         return None
     with _lock:
         _devices[dev.udn] = dev
@@ -335,8 +340,27 @@ def _on_notify(location: str, nt: str) -> None:
         add_location(location)
 
 
+def _saved_missing() -> str:
+    """The description URL of the device chosen last, while it has not been found since the start ("" otherwise)."""
+    s = load_settings()
+    udn = str(s.get("renderer_udn") or "")
+    return "" if not udn or udn.startswith("browser:") or get(udn) else str(s.get("renderer_location") or "")
+
+
+def keep_looking(sleep=time.sleep) -> None:
+    """Ask for the saved device until it answers (blocking). One search at the start is not enough: after a reboot the
+    server can be up before the network is, and the device can be off or asleep at that moment."""
+    waited, search_every = 0.0, RETRY_SEARCH
+    while location := _saved_missing():
+        sleep(RETRY_SECONDS)
+        waited += RETRY_SECONDS
+        if add_location(location) is None and waited >= search_every:
+            waited, search_every = 0.0, min(search_every * 2, RETRY_SEARCH_MAX)
+            search(sweep=True)
+
+
 def start() -> None:
-    """Start the NOTIFY listener, then a first search in the background."""
+    """Start the NOTIFY listener, then in the background a first search, and more until the saved device is found."""
     listener = ssdp.NotifyListener(_on_notify)
     listener.start()
 
@@ -344,5 +368,6 @@ def start() -> None:
         time.sleep(0.5)
         _state["listener_error"] = listener.error
         search(sweep=True)
+        keep_looking()
 
     threading.Thread(target=first, name="renderer-first-search", daemon=True).start()
