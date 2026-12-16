@@ -100,6 +100,22 @@ class NewMusicTest(unittest.TestCase):
         self.assertEqual(scanner.arriving_folders(), set(), "nothing arrived for a while: complete")
         self.complete.assert_called_once()
 
+    def test_a_file_dated_in_the_future_is_read_once_it_stays_the_same(self):
+        f = self.music / "Artist - Album" / "01.flac"
+        f.parent.mkdir()
+        f.write_bytes(self.whole.read_bytes()[:300])
+        _age(f, -86400)  # a wrong clock: dated tomorrow
+        scanner.scan(self.music, settle=True)
+        f.write_bytes(self.whole.read_bytes())
+        _age(f, -86500)
+        self.look()
+        self.assertEqual(self.tracks(), [], "new, then changed: still being copied")
+        self.look()
+        self.assertEqual(self.tracks(), ["Artist - Album/01.flac"], "unchanged since the last look")
+        self.later(scanner.FOLDER_QUIET + 1)
+        self.look()
+        self.assertEqual(scanner.arriving_folders(), set())
+
     def test_a_file_moved_in_whole_is_read_at_once(self):
         f = self.music / "Artist - Moved" / "01.flac"
         _tone(f, "One", "Moved", 1)
@@ -178,6 +194,38 @@ class NewMusicTest(unittest.TestCase):
 
     def test_no_folder_check_before_a_first_look(self):
         self.assertEqual(scanner._changed_folders(libraries.roots()), set(), "nothing to compare with yet")
+
+
+class MissingFolderTest(unittest.TestCase):
+    def test_a_failed_scan_is_tried_again_soon(self):
+        """The server started before the share was mounted: scanned within a minute of its return, not at the hourly scan."""
+
+        class Stop(BaseException):
+            pass
+
+        for interval, then in ((60, 3600), (0, None)):
+            clock, scans = [1000.0], []
+
+            def scan(settle, clock=clock, scans=scans):
+                scans.append(clock[0] - 1000)
+                if len(scans) < 4:
+                    raise FileNotFoundError("music folder not found: /x")
+                return {}
+
+            def wait(timeout, clock=clock):
+                clock[0] += timeout
+                if clock[0] > 1000 + 2 * 3600:
+                    raise Stop
+
+            trigger = mock.Mock(wait=wait, is_set=lambda: False)
+            with mock.patch.object(scanner, "scan", scan), mock.patch.object(scanner, "_trigger", trigger), mock.patch.object(scanner, "_arrivals_changed"):
+                with mock.patch.object(scanner, "check_minutes", return_value=0), mock.patch.object(scanner.time, "time", lambda clock=clock: clock[0]):
+                    with mock.patch.object(scanner.threading, "Thread") as thread:
+                        scanner.start_background(interval)
+                    with self.assertRaises(Stop):
+                        thread.call_args.kwargs["target"]()
+            self.assertEqual(scans[:4], [0, 60, 120, 180])
+            self.assertEqual(scans[4:5], [180 + then] if then else [], "then at its usual pace (0: never by itself)")
 
 
 if __name__ == "__main__":

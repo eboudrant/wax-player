@@ -8,7 +8,7 @@ import unicodedata
 import unittest
 from pathlib import Path
 
-from server import albumsets, config, database, renderers, scanner, spelling
+from server import albumsets, backup, config, database, renderers, scanner, spelling
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -121,6 +121,26 @@ class FollowTest(unittest.TestCase):
         self.assertEqual([r["key"] for r in database.query("SELECT key FROM albums")], [albumsets.set_key("s1")])
         self.assertEqual({r["disc_key"] for r in database.query("SELECT disc_key FROM set_discs")}, {plain, self.key})
         self.assertEqual(self.column("album_sets", "cover"), [self.key])
+
+    def test_sets_of_a_restored_backup_are_laid_though_no_file_changed(self):
+        saved = (config.DATA_DIR, config.BACKUP_DIR)
+        self.addCleanup(lambda: (setattr(config, "DATA_DIR", saved[0]), setattr(config, "BACKUP_DIR", saved[1])))
+        config.DATA_DIR, config.BACKUP_DIR = self.root, self.root / "backups"
+        self.run_sql("INSERT INTO u.album_sets (id, title, artist, created) VALUES ('s1', 'Both', 'Artist', 1)")
+        for i, r in enumerate(database.query("SELECT key FROM albums"), 1):
+            self.run_sql("INSERT INTO u.album_set_discs (set_id, disc_key, position) VALUES ('s1', ?, ?)", r["key"], i)
+        zipped = backup.make_zip(config.BACKUP_DIR)
+        self.run_sql("DELETE FROM u.album_sets")
+        self.run_sql("DELETE FROM u.album_set_discs")
+        scanner.scan()
+        self.assertEqual(database.counts()["albums"], 2)
+        backup.restore(zipped, exit_after=None)
+        database.conn().close()
+        database._conn = None
+        self.assertTrue(backup.apply_pending())
+        database.connect(self.root / "library.db", self.root / "user.db")
+        scanner.scan()
+        self.assertEqual([r["title"] for r in database.query("SELECT title FROM albums")], ["Both"])
 
     def test_a_box_found_online_keeps_its_discs(self):
         folder, parent = nfd(self.FOLDER), nfd("Zoë")

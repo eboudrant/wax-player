@@ -426,13 +426,6 @@ function showVolumeOsd(v) {
 
 // mouse wheel over the volume: up louder, down quieter (a wheel notch is 2 steps, trackpads add up).
 // Also over the whole Now Playing screen (nowplaying.js).
-/**
- * A volume slider for a finger (an iPad, a phone): a swipe along it, not a place on it. Right is louder, left quieter;
- * a slow drag fine-tunes (down to 0.4 of the slider's own scale), a fast swipe goes further (up to 2.5 times); a tap
- * nudges it TAP_STEPS towards its side of the handle (not a jump: a tap near the end must not blast the speakers); the
- * swipe goes on off the bar. The browser's own slider moved only from its small handle and a
- * slanted swipe scrolled the page. The mouse keeps the browser's slider. While held, no update from the device moves it.
- */
 const TOUCH_VOLUME = { slow: 0.25, fast: 1.5, speed: 0.8, still: 6 };  // tuned on the iPad: 0.4 / 2.5 / 0.6 was too sensitive  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
 // how far (px) a finger may wander and still be a tap
 
@@ -448,12 +441,15 @@ function attachTouchVolume(input, zone = input) {
   zone.dataset.touch = '1';
   let drag = null;  // { id, x, y, x0, y0, at, value, speed, moved, onSlider }
   // the browser's own slider (and the page's scroll) must not act on a finger too
-  for (const type of ['touchstart', 'touchmove']) zone.addEventListener(type, e => e.preventDefault(), { passive: false });
+  for (const type of ['touchstart', 'touchmove']) zone.addEventListener(type, e => {
+    e.preventDefault();
+    if (drag) drag.touch = true;  // no click comes after this: a tap on a button is clicked below
+  }, { passive: false });
   zone.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || drag) return;
     if (!e.target.closest('button')) e.preventDefault();  // no jump to where the finger lands
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: performance.now(),
-             value: Number(input.value), speed: 0, moved: false, onSlider: e.target === input };
+             value: Number(input.value), speed: 0, moved: false, onSlider: e.target === input, button: e.target.closest('button') };
     try { zone.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic pointer: the moves still come */ }
     _volumeHeld = true;
   });
@@ -485,9 +481,11 @@ function attachTouchVolume(input, zone = input) {
       const f = Math.min(1, Math.max(0, (drag.x0 - r.left) / (r.width || 1)));
       setVolume(Math.round(min + f * (Number(input.max || 100) - min)));
     }
+    const tapped = !drag.moved && e.type === 'pointerup' && drag.touch ? drag.button : null;
     drag = null;
     _volumeHeld = false;
     _volumeTouched = Date.now();  // the device's next readings may still carry the level from before
+    tapped?.click();
   };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);

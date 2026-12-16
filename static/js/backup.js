@@ -142,9 +142,11 @@ function _watchDriveCode(d) {
   const waiting = d && !d.connected && d.pending && d.pending.user_code && !d.pending.error;
   if (!waiting || !document.getElementById('backup-drive')) return;
   _drivePoll = setTimeout(async () => {
-    const was = _backup?.drive?.connected;
+    const now = (await apiGet('/api/backup').catch(() => null))?.drive;
+    // drawn again only when something changed: a folder being typed above stays
+    if (!now || JSON.stringify([now.connected, now.pending]) === JSON.stringify([d.connected, d.pending])) return _watchDriveCode(d);
     await renderBackupSettings();
-    if (!was && _backup?.drive?.connected) toast('Google Drive connected', 'success');
+    if (now.connected) toast('Google Drive connected', 'success');
   }, 3000);
 }
 

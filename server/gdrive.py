@@ -15,6 +15,7 @@ backup (a restored backup must not bring back another account's tokens). Standar
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import threading
@@ -113,7 +114,7 @@ def _request(method: str, url: str, data: bytes | None = None, headers: dict | N
             return r.status, r.read(), dict(r.headers)
     except urllib.error.HTTPError as e:
         return e.code, e.read(), dict(e.headers or {})
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except (OSError, http.client.HTTPException) as e:  # not reached, or cut part way
         raise DriveError(f"Google Drive could not be reached: {getattr(e, 'reason', e)}") from e
 
 
@@ -271,11 +272,16 @@ def _api(method: str, url: str, data: bytes | None = None, headers: dict | None 
     return body, h
 
 
-def _folder() -> str:
-    """The id of the "wax-player backups" folder, made the first time (drive.file: only a folder wax-player made is found)."""
-    d = _load()
-    if d.get("folder_id"):
-        return d["folder_id"]
+def _folder(check: bool = False) -> str:
+    """The id of the "wax-player backups" folder, made the first time (drive.file: only a folder wax-player made is found).
+    check: the one known is still there and not in the Drive's trash, where what goes in is deleted with it."""
+    fid = _load().get("folder_id")
+    if fid and check:
+        seen = json.loads(_api("GET", f"{DRIVE}/files/{urllib.parse.quote(fid)}?fields=id,trashed", ok=(200, 404))[0] or b"{}")
+        if not seen.get("id") or seen.get("trashed"):
+            fid = ""
+    if fid:
+        return fid
     q = urllib.parse.urlencode({"q": f"name = '{FOLDER_NAME}' and mimeType = '{FOLDER_MIME}' and trashed = false", "fields": "files(id)"})
     found = json.loads(_api("GET", f"{DRIVE}/files?{q}")[0]).get("files", [])
     if found:
@@ -292,7 +298,7 @@ def _folder() -> str:
 
 def upload(path: Path) -> dict:
     """A resumable upload in one PUT (no size limit like a multipart one's 5 MB)."""
-    meta = json.dumps({"name": path.name, "parents": [_folder()]}).encode()
+    meta = json.dumps({"name": path.name, "parents": [_folder(check=True)]}).encode()
     _, h = _api(
         "POST",
         f"{UPLOAD}/files?uploadType=resumable",

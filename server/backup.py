@@ -31,6 +31,7 @@ import tempfile
 import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from server import config, database, gdrive, renderers
@@ -131,9 +132,13 @@ def status() -> dict:
 
 
 def _set_status(**kw) -> None:
-    with renderers._lock:
-        s = renderers.load_settings().get("backup_status", {})
-        renderers.save_settings(backup_status={**(s if isinstance(s, dict) else {}), **kw})
+    """What Settings shows. Best effort: on a full disk neither a backup nor the server's start may fail over this."""
+    try:
+        with renderers._lock:
+            s = renderers.load_settings().get("backup_status", {})
+            renderers.save_settings(backup_status={**(s if isinstance(s, dict) else {}), **kw})
+    except OSError as e:
+        print(f"  the backup's status could not be saved: {e}", flush=True)
 
 
 # ── making a backup ───────────────────────────────────────
@@ -184,11 +189,21 @@ def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None 
         return make_zip(dest_dir, prefix, include_library, dbs)
     library_db, user_db = dbs or _db_paths()
     tmp = dest_dir / f".{final.name}.part"
+    try:
+        _write_zip(tmp, library_db if include_library else None, user_db)
+        tmp.replace(final)
+    except BaseException:
+        tmp.unlink(missing_ok=True)  # half written (a full disk): not left there
+        raise
+    return final
+
+
+def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
     files = []
     with tempfile.TemporaryDirectory() as work:
         w = Path(work)
         _snapshot(user_db, w / "user.db")
-        if include_library:
+        if library_db:
             _snapshot(library_db, w / "library.db")
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as z:
             for name in ("user.db", "library.db"):
@@ -207,8 +222,6 @@ def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None 
                 files.append(f"covers/{p.name}")
             manifest = {"app": "wax-player", "version": config.VERSION, "created": time.time(), "files": files}
             z.writestr("manifest.json", json.dumps(manifest, indent=2))
-    tmp.replace(final)
-    return final
 
 
 def prune(dest_dir: Path, keep: int, prefix: str = PREFIX) -> int:
@@ -261,7 +274,7 @@ def run(reason: str = "now") -> dict:
                         prune_drive(s["drive_keep"])
                         done.append({"where": "drive", "name": p.name, "size": p.stat().st_size})
                         _set_status(drive_last_ok=time.time(), drive_last_size=p.stat().st_size, drive_error="")
-                    except (gdrive.DriveError, OSError, sqlite3.Error, zipfile.BadZipFile) as e:
+                    except Exception as e:  # noqa: BLE001 - whatever the other side answers, it is reported
                         errors.append(f"Google Drive: {e}")
                         _set_status(drive_error=str(e), drive_error_at=time.time())
                     _drive_cache.clear()
@@ -346,10 +359,10 @@ def _check(zip_path: Path, into: Path) -> dict:
                 if n.startswith("/") or ".." in Path(n).parts or not re.fullmatch(r"[\w.\-]+(/[\w.\-]+)?", n):
                     raise BackupError("this backup has unexpected files", 409)
             z.extractall(into)
-    except zipfile.BadZipFile as e:
+        manifest = json.loads((into / "manifest.json").read_text())
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as e:
         raise BackupError("the backup file is damaged", 409) from e
-    manifest = json.loads((into / "manifest.json").read_text())
-    if manifest.get("app") != "wax-player":
+    if not isinstance(manifest, dict) or manifest.get("app") != "wax-player":
         raise BackupError("not a wax-player backup", 409)
     c = sqlite3.connect(str(into / "user.db"))
     try:
@@ -380,7 +393,7 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
         pending.mkdir()
         try:
             manifest = _check(zip_path, pending)
-        except BackupError:
+        except BaseException:  # nothing of it may stay: what is in there is applied at the next start
             shutil.rmtree(pending, ignore_errors=True)
             raise
     if exit_after is not None:
@@ -410,8 +423,26 @@ def apply_pending() -> bool:
         for p in (pending / "covers").iterdir():
             p.replace(config.ART_DIR / p.name)
     shutil.rmtree(pending, ignore_errors=True)
+    _regroup_next_scan()
     print("  a backup was restored", flush=True)
     return True
+
+
+def _regroup_next_scan() -> None:
+    """The restored user.db has sets and box sets of its own: the first scan lays them over the library kept here,
+    also when no music file changed (scanner.GROUPING_VERSION, 0: not grouped yet)."""
+    library = config.DATA_DIR / "library.db"
+    if not library.is_file():
+        return
+    try:
+        c = sqlite3.connect(str(library))
+        try:
+            c.execute("PRAGMA user_version = 0")
+            c.commit()
+        finally:
+            c.close()
+    except sqlite3.Error as e:
+        print(f"  the albums are grouped again at the next change only: {e}", flush=True)
 
 
 # ── before a new version ──────────────────────────────────
@@ -424,11 +455,11 @@ def before_new_version() -> Path | None:
     if config.VERSION == "dev":
         return None
     mark = config.DATA_DIR / LAST_VERSION
-    last = mark.read_text().strip() if mark.is_file() else ""
-    if last == config.VERSION:
-        return None
     made = None
     try:
+        last = mark.read_text().strip() if mark.is_file() else ""
+        if last == config.VERSION:
+            return None
         user_db = config.DATA_DIR / "user.db"
         if user_db.is_file():
             made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=(config.DATA_DIR / "library.db", user_db))
@@ -461,7 +492,7 @@ def start_background() -> None:
             if (s["local_on"] or s["drive_on"]) and _due(time.time(), s["time"], status().get("last_try")):
                 try:
                     run("daily")
-                except BackupError as e:
+                except Exception as e:  # noqa: BLE001 - one bad day must not end the daily backups
                     print(f"  {e}", flush=True)
 
     threading.Thread(target=loop, name="backup", daemon=True).start()
