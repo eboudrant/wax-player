@@ -587,13 +587,14 @@ const NowPlaying = (() => {
     // beside the cover one line each (the whole of them on the details side, and as a tooltip)
     $('npf-title').textContent = title;
     $('npf-title').title = title;
-    $('npf-artist').textContent = artist;
+    const artistHtml = idle ? esc(artist) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
+    drawLinks($('npf-artist'), artistHtml);
     const album = $('npf-album');
     album.textContent = albumName;
     album.disabled = !t;
     album.onclick = t ? () => openDrawer('album') : null;
     $('npf-d-title').textContent = title;
-    $('npf-d-artist').textContent = artist;
+    drawLinks($('npf-d-artist'), artistHtml);
     $('npf-d-album').textContent = albumName;
     $('npf-d-album').disabled = !t;
     cover.disabled = idle;  // nothing to tell about

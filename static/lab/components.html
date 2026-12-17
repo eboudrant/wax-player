@@ -114,6 +114,19 @@
       <b>Tokens</b> on-surface, outline, surface-high, primary</div>
   </div>
 
+  <h2>Links on names</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state" style="width:260px"><small>an artist with a page: point at it, or Tab to it</small>
+        <p id="link-artist" class="wx-link-line text-sm text-on-surface-v truncate" style="width:100%"></p></div>
+      <div class="lab-state" style="width:260px"><small>an artist without one: plain text</small>
+        <p id="link-none" class="wx-link-line text-sm text-on-surface-v truncate" style="width:100%"></p></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>artistLink()</code> (links.js) · <b>Classes</b> <code>wx-link</code>, in a line cut with an ellipsis
+      <code>wx-link-line</code> (room for the ring and for a finger) · at rest the text around it; under the pointer or with the keyboard, the colour
+      and a line or a ring · <b>Tokens</b> primary, radius-sm</div>
+  </div>
+
   <h2>Heart</h2>
   <div class="lab-component">
     <div class="lab-stage">
@@ -192,11 +205,18 @@
 <script src="../js/helpers.js"></script>
 <script src="../js/toasts.js"></script>
 <script src="../js/library.js"></script>
+<script src="../js/browse.js"></script>
+<script src="../js/links.js"></script>
 <script src="../js/album.js"></script>
 <script src="../js/albumsets.js"></script>
 <script src="lab.js"></script>
 <script>
+  // the lab has no pages to go to: a link here stays where it is
+  window.addEventListener('click', e => { if (e.target.closest('.wx-link')) { e.preventDefault(); e.stopPropagation(); } }, true);
   const [a1, a2, a3] = Lab.ALBUMS;
+  albums = Lab.ALBUMS;
+  document.getElementById('link-artist').innerHTML = `${artistLink(a1.artist)} · ${esc(a1.title)}`;
+  document.getElementById('link-none').innerHTML = `${artistLink('A Guest feat. Nobody')} · ${esc(a1.title)}`;
   document.getElementById('card-1').innerHTML = albumCardHtml(a1);
   document.getElementById('card-2').innerHTML = albumCardHtml({ ...a2, arriving: true });
   document.getElementById('wall-1').innerHTML = wallCardHtml(a3);

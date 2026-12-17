@@ -75,6 +75,7 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 `server/listenstats.py` (detailed listening stats from `u.listens`, mirrored in `demo/fake-api.js` listeningStats),
 `server/browser.py` (the browser as a renderer: `BrowserDevice` answers the player's UPnP calls from the page's syncs),
 `static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are never converted),
+`static/js/links.js` (names that lead to their page: `artistLink`, plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
 `static/js/nowplaying.js` (the Now Playing screen `#now`: VU meters from `server/meters.py` levels at the precise position of
 `player.PositionClock` (state.clock, page clock offset `serverOffset`), following `volume_db` per `renderers.meter_settings`; laid out by
