@@ -7,7 +7,7 @@ GET  /art/<hash>-<size>.jpg cover art, content-addressed, cached forever
 GET  /api/albums            album list for the cover wall
 GET  /api/albums/<id>       album with its tracks
 GET  /api/status            library counts and scan progress
-GET  /api/search?q=...      tracks matching every word (title, artist, album), best first
+GET  /api/search?q=...&tag=&liked=1  tracks matching every word (title, artist, album), best first (an artist's own when q is their name)
 GET  /api/tracks?sort=&desc=1&q=&offset=&limit=  all tracks, sorted (title, artist, album, year, duration, added, plays, played, quality)
 GET  /api/libraries         music folders with track counts
 POST /api/libraries/add     {"path": "/Volumes/other"}, then rescans; /remove {"name": ...} stops scanning a folder
@@ -364,8 +364,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             days = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("days", [""])[0]
             return self.send_json(userdata.stats(int(days) if days.isdigit() and int(days) > 0 else None))
         if p == "/api/search":
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
-            return self.send_json({"query": q, "tracks": database.search_tracks(q)})
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            q = qs.get("q", [""])[0]
+            return self.send_json({"query": q, "tracks": database.search_tracks(q, tag=qs.get("tag", [""])[0], liked=qs.get("liked") == ["1"])})
         if p == "/api/tracks":
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             arg = lambda k, d="": qs.get(k, [d])[0]  # noqa: E731

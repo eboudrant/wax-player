@@ -236,6 +236,96 @@ test.describe('Library', () => {
     await expect(page).toHaveScreenshot('library-search.png');
   });
 
+  test('a search that names an artist: the albums first, then the tracks', async ({ page }) => {
+    await openLibrary(page);
+    const top = sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top);
+    const box = page.locator('#filter-input');
+    await box.fill('quiet');  // the beginning of The Quiet Harbour
+    await expect(page.locator('#library-albums-head')).toBeVisible();
+    await expect(page.locator('#library-grid [data-album-id]').first()).toContainText('The Quiet Harbour');
+    await expect(page.locator('#library-tracks .track-row-search').first()).toContainText('The Quiet Harbour');
+    expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
+    await expect(page.locator('main h3:visible', { hasText: /^Albums$/ })).toHaveCount(1);
+    await expect(page).toHaveScreenshot('library-search-artist.png');
+    await box.fill('paper');  // a title: the tracks first, as ever
+    await expect(page.locator('#library-tracks .track-row-search').first()).toContainText('Paper');
+    await expect(page.locator('#library-albums-head')).toBeHidden();
+    expect(await top('#library-tracks')).toBeLessThan(await top('#library-grid'));
+    await expect(page.locator('main h3:visible', { hasText: /^Albums$/ })).toHaveCount(1);
+    await page.locator('#filter-clear').click();
+    await expect(page.locator('#library-tracks')).toBeHidden();
+    await expect(page.locator('#library-albums-head')).toBeHidden();
+  });
+
+  test('a search within a tag: its albums and its tracks only, and a way out', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.locator('.filter-chip', { hasText: 'own on vinyl' }).click();
+    const cards = page.locator('#library-grid [data-album-id]');
+    const rows = page.locator('#library-tracks .track-row-search');
+    await expect(cards).toHaveCount(1);
+    const { inside, outside, count } = await page.evaluate(() => {
+      const inside = albums.find(a => a.tags.includes('own on vinyl')).artist;
+      const outside = albums.find(a => !a.tags.includes('own on vinyl') && a.artist !== inside).artist;
+      return { inside, outside, count: albums.filter(a => a.artist === outside).length };
+    });
+    await page.locator('#filter-input').fill(outside);
+    const note = page.locator('#library-narrowed');
+    await expect(note).toContainText(`No album matches in “own on vinyl”, ${count} in the whole library.`);
+    await expect(page.locator('#library-tracks')).toHaveText(`No track matches “${outside}” in “own on vinyl”.`);
+    expect((await note.boundingBox()).y).toBeLessThan((await page.locator('#library-tracks').boundingBox()).y);
+    await page.locator('#filter-input').fill(inside);  // what is in the tag is found
+    await expect(cards).toHaveCount(1);
+    await expect(rows.first()).toContainText(inside);
+    await page.locator('#filter-input').fill(outside);
+    await note.getByText('Search the whole library').click();
+    await expect(cards).toHaveCount(count);
+    await expect(rows.first()).toContainText(outside);
+    await expect(page.locator('.filter-chip.active')).toHaveCount(0);
+    await page.locator('.filter-chip', { hasText: 'own on vinyl' }).click();  // a button pressed with the text there: the tracks follow
+    await expect(rows).toHaveCount(0);
+    await page.locator('.filter-chip', { hasText: 'own on vinyl' }).click();
+    await expect(rows.first()).toContainText(outside);
+    await page.locator('#filter-input').fill('nothing like this');
+    await expect(page.locator('#library-grid')).toHaveText('No album matches.');
+  });
+
+  test('punctuation and accents do not hide an album', async ({ page }) => {
+    await openLibrary(page);
+    const cards = page.locator('#library-grid [data-album-id]');
+    for (const text of ['Paper Lanterns,', 'paper-lanterns', '(quiet harbour)', 'påper lantérns']) {
+      await page.locator('#filter-input').fill(text);
+      await expect(cards.first(), text).toContainText('The Quiet Harbour');
+    }
+    expect(await page.evaluate(() => [namesArtist('the quiet harbour,', 'The Quiet Harbour'), namesArtist('quiet', 'The Quiet Harbour'), namesArtist('harbour', 'The Quiet Harbour'),
+      namesArtist('mira', 'Mira feat. Someone'), namesArtist('!!!', '!!!'), searchWords('!!!').length])).toEqual([2, 1, 0, 2, 2, 1]);
+  });
+
+  test('many albums of the artist named: the first rows, and all of them on request', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => {
+      const a = albums.find(x => x.artist === 'The Quiet Harbour');
+      for (let i = 0; i < 20; i++) albums.push({ ...a, id: 9000 + i, title: `Bootleg ${i + 1}` });
+      albums.push({ ...a, id: 9100, artist: 'Aaron Example', title: 'Songs of the Quiet Harbour' });  // only mentions the name
+      renderLibrary();
+    });
+    await page.locator('#filter-input').fill('the quiet harbour');
+    const cards = page.locator('#library-grid [data-album-id]');
+    const more = page.locator('#library-albums-more button');
+    const total = Number(await page.locator('#library-albums-head span').textContent());
+    expect(total).toBeGreaterThan(20);
+    expect(await cards.count()).toBeLessThan(total);
+    await expect(more).toHaveText(`Show all ${total} albums`);
+    await more.click();
+    await expect(cards).toHaveCount(total);
+    await expect(more).toBeHidden();
+    await expect(cards.last()).toContainText('Aaron Example');
+    await page.locator('#filter-input').fill('the quiet');  // another search: the first rows again
+    await expect(more).toBeVisible();
+    await page.evaluate(() => { location.hash = '#library/artists'; });  // a list of names has no albums under it
+    await expect(page.locator('#library-albums-head')).toBeHidden();
+    await expect(more).toBeHidden();
+  });
+
   test('nothing playing, no device', async ({ page }) => {
     await openLibrary(page, { player: null });
     await expect(page.locator('#now-playing')).toBeHidden();

@@ -1,0 +1,82 @@
+"""The order of the tracks a search finds: an artist's own tracks first when the text is their name."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from server import database
+
+ALBUMS = [(1, "Tall Grass", "Mira"), (2, "Night Bus", "Various Artists"), (3, "Harbour Songs", "The Lanterns"), (4, "\u00c9toile", "Zo\u00e9 Blanc")]
+TRACKS = [  # title, artist, album
+    ("Opening", "Mira", 1),
+    ("Second Wind", "Mira", 1),
+    ("Duet", "Someone Else", 1),
+    ("Mira", "Night Drivers", 2),
+    ("Dancing with Mira", "Night Drivers", 2),
+    ("A Guest Song", "Mira feat. Someone", 2),
+    ("Mira Mira", "Mirabel", 2),
+    ("Lanterns", "Night Drivers", 2),
+    ("Slow Boat", "The Lanterns", 3),
+    ("Neige", "Zo\u00e9 Blanc", 4),
+]
+
+
+class SearchOrderTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        c = database.connect(root / "library.db", root / "user.db")
+        for i, title, artist in ALBUMS:
+            c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (?, ?, ?, ?, ?)", (i, f"{i}\x1f{title}", title, artist, str(i)))
+        for n, (title, artist, album) in enumerate(TRACKS):
+            c.execute(
+                "INSERT INTO tracks (path, folder, mtime, size, title, artist, album, album_id) VALUES (?, ?, 0, 0, ?, ?, ?, ?)",
+                (f"{album}/{n}.flac", str(album), title, artist, ALBUMS[album - 1][1], album),
+            )
+        # the artist of the album, for the tracks of other artists on it
+        c.execute("UPDATE tracks SET album_artist = (SELECT artist FROM albums a WHERE a.id = album_id)")
+        c.commit()
+        database.rebuild_search_index()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def titles(self, text, **kw):
+        return [t["title"] for t in database.search_tracks(text, **kw)]
+
+    def test_an_artists_name_brings_their_tracks_first(self):
+        found = self.titles("mira")
+        self.assertEqual(set(found[:3]), {"Opening", "Second Wind", "A Guest Song"})  # theirs, with a guest too
+        self.assertEqual(found[3], "Duet")  # then the rest of their album
+        self.assertEqual(set(found[4:]), {"Mira", "Dancing with Mira", "Mira Mira"})  # then what mentions the name; Mirabel is someone else
+        self.assertNotIn("Mira", self.titles("mira", limit=4))  # a common word in titles does not push them out
+
+    def test_names_as_they_are_typed(self):
+        for text in ("lanterns", "The Lanterns", "LANTERNS ", "lanterns,"):
+            self.assertEqual(self.titles(text)[0], "Slow Boat", text)
+        self.assertEqual(self.titles("zoe blanc"), ["Neige"])
+
+    def test_within_a_tag_or_the_liked_tracks(self):
+        c = database.conn()
+        c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES ('1\x1fTall Grass', 'late night', 0)")
+        c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('track', '1/0.flac', 0)")
+        c.commit()
+        self.assertEqual(set(self.titles("mira", tag="late night")), {"Opening", "Second Wind", "Duet"})
+        self.assertEqual(self.titles("lanterns", tag="late night"), [])
+        self.assertEqual(self.titles("mira", tag="no such tag"), [])
+        self.assertEqual(self.titles("mira", liked=True), ["Opening"])
+        self.assertEqual(self.titles("mira", tag="late night", liked=True), ["Opening"])
+
+    def test_other_words_rank_as_before(self):
+        self.assertEqual(self.titles("dancing mira"), ["Dancing with Mira"])
+        self.assertEqual(self.titles("mir")[0][:4], "Mira")  # not a whole name yet: titles first
+        self.assertEqual(self.titles(""), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

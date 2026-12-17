@@ -1048,7 +1048,9 @@
         if (path === '/api/tracks') return ok(listTracks(params));
         if (path === '/api/search') {
           const q = params.get('q') || '';
-          return ok({ query: q, tracks: q ? trackRows().filter(r => matches(r, q)).slice(0, 50) : [] });
+          const spoken = name => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/^the\s+/, '');
+          const own = r => spoken(r.artist) === spoken(q);  // the artist's own tracks before those that mention the name
+          return ok({ query: q, tracks: q ? trackRows().filter(r => matches(r, q) && (!params.get('tag') || (s.tags[r.album_id] || []).includes(params.get('tag'))) && (params.get('liked') !== '1' || r.liked)).sort((a, b) => own(b) - own(a)).slice(0, 50) : [] });
         }
         return err(404, 'not found');
       }

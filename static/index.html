@@ -122,7 +122,15 @@
 
     <section id="library-tracks" class="hidden mb-12"></section>
 
+    <!-- a search that names an artist: the albums, then the tracks (library.js _placeAlbums) -->
+    <div id="library-albums-head" class="hidden flex items-baseline gap-3 mb-6">
+      <h3 class="font-headline font-bold text-2xl text-on-surface">Albums</h3>
+      <span class="font-label text-xs text-outline uppercase tracking-widest"></span>
+    </div>
     <div id="library-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-12"></div>
+    <div id="library-albums-more" class="hidden mt-6 mb-12">
+      <button class="text-sm text-primary hover:text-primary-dim" onclick="showAllAlbumsFound()"></button>
+    </div>
   </main>
 </div>
 

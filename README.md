@@ -28,7 +28,8 @@ albums across every genre and two pretend devices (nothing plays out loud).
 ## Features
 
 - **Library**: cover grid or full-screen wall; browse by artist, genre, tag, folder, or a sortable list of every track (by
-  title, artist, year, length, date added, plays, quality); search tracks, albums, artists and folders.
+  title, artist, year, length, date added, plays, quality); search tracks, albums, artists and folders
+  (an artist's name shows their albums first, then their own tracks).
 - **Playback on your network players**: gapless (the next track is queued on the device), no transcoding, cover art on
   the device's screen and app. The queue lives in wax-player, so playback continues with your phone asleep.
 - **History, Album, Up next**: one timeline in a side drawer. Up next is the future (play next, add to queue, reorder);
