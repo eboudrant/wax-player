@@ -316,10 +316,10 @@ def _spoken(name: str) -> str:
 
 
 def _artists_called(text: str, fts: str) -> list[str]:
-    """The artists, as tagged, whose whole name is the search text: "mira" is Mira and "Mira feat. Someone", not "Mirabel"."""
+    """The artists, as shown, whose whole name is the search text: "mira" is Mira and "Mira feat. Someone", not "Mirabel"."""
     name = _spoken(text)
     rows = query(
-        "SELECT DISTINCT t.artist, a.artist AS album_artist FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
+        f"SELECT DISTINCT {ARTIST} AS artist, a.artist AS album_artist FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"  # nosec B608 - a constant
         " WHERE tracks_fts MATCH ?",
         (fts,),
     )
@@ -340,7 +340,7 @@ def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False
         " WHERE tracks_fts MATCH ?"
         " AND (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))"
         " AND (? = 0 OR EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path))"
-        " ORDER BY t.artist IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC,"
+        f" ORDER BY {ARTIST} IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC,"
         " bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
         (q, tag, tag, int(liked), artists, artists, int(limit)),
     )

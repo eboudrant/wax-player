@@ -38,6 +38,7 @@ later.
 - `server/albumedits.py` (new), `GET` and `POST /api/albums/<id>/details`, `POST /api/albums/<id>/cover/upload`.
 - `server/scanner.py` lays the corrections; `server/database.py`: `tracks.edit_*`, `albums.file_values`, the search table
   reads what is shown. Libraries made by earlier versions are brought up to date when they are opened.
+- Searching an artist's name (their own tracks first) goes by the corrected name.
 - `server/metadata.py` keeps MusicBrainz's title and artist, and looks a corrected album up before the others.
 - `static/js/albumedit.js` (new): the form, opened by Edit on an album's page.
 - Demo site, showcase, README, CLAUDE.md.

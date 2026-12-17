@@ -214,6 +214,15 @@ class ShownEverywhereTest(EditsCase):
         albumedits.save(album, {"title": None})
         self.assertEqual(len(database.search_tracks("guests")), 2)
 
+    def test_search_for_the_new_name_of_an_artist(self):
+        """Their own tracks first, as for a name in the files, before a guest's track with that name for a title."""
+        album = self.id("With Guests")
+        c = database.conn()
+        c.execute("UPDATE tracks SET title = 'Lune' WHERE title = 'Duo'")
+        c.commit()
+        albumedits.save(album, {"artist": "Lune"})
+        self.assertEqual([t["title"] for t in database.search_tracks("lune")], ["Solo", "Lune"])
+
     def test_a_library_from_an_earlier_version(self):
         """Its search table read the tags: made again, with the same answers."""
         tracks = database.query("SELECT * FROM tracks ORDER BY id")
