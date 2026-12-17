@@ -1795,3 +1795,122 @@ test.describe('Sets: albums grouped into one', () => {
     }
   });
 });
+
+test.describe('Edit album: its details corrected, the files left alone', () => {
+  const form = page => page.locator('#details-modal');
+  const editButton = page => page.locator('#detail-body button', { hasText: /^\s*Edit\s*$/ });
+  const field = (page, name) => form(page).locator(`.edit-field[data-field="${name}"]`);
+
+  async function open(page, id = 1) {
+    await mockApi(page, { live: true });
+    await page.goto(`/#album/${id}`);
+    await page.waitForLoadState('networkidle');
+    await editButton(page).click();
+    await expect(form(page)).toHaveClass(/active/);
+  }
+
+  test('corrected, shown on the page and the wall, undone field by field', async ({ page }) => {
+    await open(page);
+    await expect(form(page).locator('#edit-title')).toHaveValue('Paper Lanterns');
+    await expect(form(page).locator('.edit-undo:visible')).toHaveCount(0);
+    await form(page).locator('#edit-title').fill('Paper Lanterns, Remastered');
+    await expect(field(page, 'title').locator('.edit-undo')).toBeVisible();
+    await field(page, 'genre').getByText('MusicBrainz').click();
+    await expect(form(page).locator('#edit-genre')).toHaveValue('Ambient, Downtempo, Chamber pop');
+    await expect(form(page).locator('#edit-genre')).toBeFocused();
+    await form(page).locator('#edit-body').evaluate(el => { el.scrollTop = 0; });
+    await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('edit-album.png');
+    await form(page).locator('#edit-artist').fill('Quiet Harbour Trio');
+    await form(page).locator('#edit-artist').press('Enter');  // saves, like the button
+    await expect(form(page)).toBeHidden();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns, Remastered');
+    await expect(page.locator('#detail-body')).toContainText('Quiet Harbour Trio');
+    await expect(page.locator('#np-title')).toBeVisible();
+    expect(await page.evaluate(() => albums.find(a => a.id === 1).title)).toBe('Paper Lanterns, Remastered');
+
+    await editButton(page).click();
+    await expect(form(page).locator('.edit-undo:visible')).toHaveCount(3);
+    await field(page, 'title').locator('.edit-undo').click();
+    await expect(form(page).locator('#edit-title')).toHaveValue('Paper Lanterns');
+    await form(page).locator('#edit-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
+    await expect(page.locator('#detail-body')).toContainText('Quiet Harbour Trio');  // only the title was undone
+  });
+
+  test('a refused value is told in the form, and nothing typed is lost', async ({ page }) => {
+    await open(page);
+    await form(page).locator('#edit-title').fill('Kept');
+    await form(page).locator('#edit-year').fill('19');
+    await form(page).locator('#edit-save').click();
+    await expect(form(page).locator('#edit-error')).toHaveText('the year must have four digits');
+    await expect(form(page).locator('#edit-title')).toHaveValue('Kept');
+    await form(page).locator('#edit-year').fill('');
+    await form(page).locator('#edit-save').click();
+    await expect(form(page)).toBeHidden();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Kept');
+  });
+
+  test('another spelling of an artist of the library is offered', async ({ page }) => {
+    await open(page, 2);
+    await form(page).locator('#edit-artist').fill('quiet harbour');
+    await field(page, 'artist').getByText('The Quiet Harbour').click();
+    await expect(form(page).locator('#edit-artist')).toHaveValue('The Quiet Harbour');
+    await expect(form(page).locator('#edit-twin')).toBeHidden();
+  });
+
+  test('the name of another album: told, and the two can be grouped', async ({ page }) => {
+    await open(page, 2);
+    await form(page).locator('#edit-title').fill('Slow weather');
+    await form(page).locator('#edit-artist').fill('The Quiet Harbour');
+    await expect(form(page).locator('#edit-twin')).toContainText('They stay two albums.');
+    await form(page).locator('#edit-twin').getByText('Group them').click();
+    await expect(page.locator('#set-modal')).toHaveClass(/active/);
+    await expect(page.locator('#set-modal .set-disc')).toHaveCount(2);
+  });
+
+  test('text is text, never markup', async ({ page }) => {
+    await open(page);
+    const bad = '"><img src=x onerror="window.hacked=1"><b>\'x';
+    await form(page).locator('#edit-title').fill(bad);
+    await form(page).locator('#edit-artist').fill(bad);
+    await form(page).locator('#edit-genre').fill(bad);
+    await form(page).locator('#edit-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText(bad);
+    await editButton(page).click();
+    await expect(form(page).locator('#edit-title')).toHaveValue(bad);
+    await page.evaluate(() => { AppModal.hide('details-modal'); location.hash = '#library'; });
+    await expect(page.locator('#library-grid')).toContainText(bad);
+    expect(await page.evaluate(() => window.hacked)).toBeUndefined();
+  });
+
+  test('a picture of one\'s own: sent as it is, the form kept open behind the picker', async ({ page }) => {
+    await open(page);
+    await form(page).locator('#edit-title').fill('Typed before');
+    await form(page).locator('#edit-cover-change').click();
+    await expect(page.locator('#cover-modal')).toHaveClass(/active/);
+    const file = { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') };
+    await page.locator('#cover-file').setInputFiles({ ...file, name: 'cover.gif', mimeType: 'image/gif' });
+    await expect(page.locator('#toast-container')).toContainText('Use a JPEG, PNG or WebP picture');
+    const [sent] = await Promise.all([page.waitForRequest('**/cover/upload'), page.locator('#cover-file').setInputFiles(file)]);
+    expect(sent.headers()['content-type']).toBe('image/png');
+    await expect(page.locator('#cover-modal')).toBeHidden();
+    await expect(form(page).locator('#edit-cover img')).toHaveAttribute('src', /fake000000000011/);
+    await expect(form(page).locator('#edit-title')).toHaveValue('Typed before');
+  });
+
+  test('the form with the largest text, in each theme', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('wax-design-text-size', 'larger'));
+    await open(page);
+    await form(page).locator('#edit-title').fill('Paper Lanterns, Remastered');
+    await page.evaluate(() => document.activeElement.blur());
+    for (const theme of ['blue-glow', 'ember']) {
+      await page.evaluate(id => WaxDesign.apply(id), theme);
+      await page.waitForLoadState('networkidle');
+      const fits = await form(page).locator('.app-modal-content').evaluate(el => [...el.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1));
+      expect(fits).toBe(true);
+      await expect(page).toHaveScreenshot(`edit-album-${theme}-larger.png`);
+    }
+  });
+});

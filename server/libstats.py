@@ -41,7 +41,8 @@ def _pairs(counter: Counter, n: int | None = None) -> list[dict]:
 
 def library_stats() -> dict:
     tracks = database.query(
-        "SELECT t.path, t.title, t.codec, t.sample_rate, t.bits, t.duration, t.size, t.artist, t.album_id FROM tracks t WHERE t.album_id IS NOT NULL"
+        f"SELECT t.path, t.title, t.codec, t.sample_rate, t.bits, t.duration, t.size, {database.ARTIST} AS artist, t.album_id"  # nosec B608 - a constant
+        " FROM tracks t WHERE t.album_id IS NOT NULL"
     )
     albums = database.query(
         "SELECT a.id, a.title, a.artist, a.year, a.genre, a.added_at, a.art_hash, a.track_count, a.duration,"

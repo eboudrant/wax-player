@@ -40,14 +40,18 @@ def find_folder_image(folder: Path) -> Path | None:
     return max(images, key=size)
 
 
-def _ffmpeg_jpeg(src: Path, size: int) -> bytes | None:
-    """First picture of src (image file, or attached picture of an audio file), fitted into size x size, as JPEG."""
+def _ffmpeg_jpeg(src: Path, size: int, fmt: str = "", max_pixels: int = 0) -> bytes | None:
+    """First picture of src (image file, or attached picture of an audio file), fitted into size x size, as JPEG.
+    `fmt`, `max_pixels`: for a file that came from a browser: read as that format only (ffmpeg also opens playlists, which
+    name other files), and not when it is huge once decoded."""
+    only = ["-protocol_whitelist", "file", "-max_pixels", str(max_pixels), "-f", fmt] if fmt else []
     try:
         out = subprocess.run(
             [
                 config.FFMPEG,
                 "-v",
                 "error",
+                *only,
                 "-i",
                 str(src),
                 "-map",
@@ -56,6 +60,8 @@ def _ffmpeg_jpeg(src: Path, size: int) -> bytes | None:
                 "1",
                 "-vf",
                 f"scale={size}:{size}:force_original_aspect_ratio=decrease",
+                "-map_metadata",
+                "-1",
                 "-q:v",
                 "3",
                 "-f",
@@ -73,9 +79,9 @@ def _ffmpeg_jpeg(src: Path, size: int) -> bytes | None:
     return out.stdout
 
 
-def make_thumbnails(src: Path) -> str:
+def make_thumbnails(src: Path, fmt: str = "", max_pixels: int = 0) -> str:
     """Write every size of src's art; return the content hash, or '' if src has no usable picture."""
-    largest = _ffmpeg_jpeg(src, max(config.ART_SIZES))
+    largest = _ffmpeg_jpeg(src, max(config.ART_SIZES), fmt, max_pixels)
     if not largest:
         return ""
     digest = hashlib.sha1(largest, usedforsecurity=False).hexdigest()[:16]  # a file name, not a security hash
@@ -83,7 +89,7 @@ def make_thumbnails(src: Path) -> str:
         dest = config.ART_DIR / f"{digest}-{size}.jpg"
         if dest.exists():
             continue
-        data = largest if size == max(config.ART_SIZES) else _ffmpeg_jpeg(src, size)
+        data = largest if size == max(config.ART_SIZES) else _ffmpeg_jpeg(src, size, fmt, max_pixels)
         if data:
             # unique temp name: two albums can share one image and be processed at the same time
             tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")

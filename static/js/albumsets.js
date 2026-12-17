@@ -46,6 +46,7 @@ const AlbumSets = (() => {
     $('set-title').value = draft.title;
     $('set-artist').value = draft.artist;
     $('set-year').value = draft.year || '';
+    $('set-genre').value = draft.genre || '';
     $('set-search').value = '';
     $('set-found').innerHTML = '';
     $('set-covers').classList.add('hidden');
@@ -229,6 +230,7 @@ const AlbumSets = (() => {
         title: $('set-title').value,
         artist: $('set-artist').value,
         year: $('set-year').value.trim(),
+        genre: $('set-genre').value,
         cover: draft.cover || '',
         discs: draft.discs.map(d => ({ id: d.id, ref: d.ref, name: d.name })),
       });
@@ -390,7 +392,7 @@ const AlbumSets = (() => {
     });
   }
 
-  return { open, init, search, save, ungroup, toggleCovers, hintHtml, refuse, renderSummary, openSuggestion, refuseSuggestion: (i, el) => refuse(suggestions[i].place, el) };
+  return { open, init, reload, search, save, ungroup, toggleCovers, hintHtml, refuse, renderSummary, openSuggestion, refuseSuggestion: (i, el) => refuse(suggestions[i].place, el) };
 })();
 
 // ── selecting covers on the wall, to group them: the Select button, or a long press on a cover ──

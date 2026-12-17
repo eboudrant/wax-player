@@ -26,7 +26,7 @@ function libraryFiles() {
 /** The albums, tags, queue and sets of a page that changes them (opts.live): the demo's fake API with its state. */
 function liveApi() {
   const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
-  const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/tags|sets(\/.*)?|tags|search|like|status|player(\/queue)?(\/add)?)$/;
+  const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/(tags|details)|sets(\/.*)?|tags|search|like|status|player(\/queue)?(\/add)?)$/;
   return (route, url) => {
     if (!mine.test(url.pathname)) return null;
     const req = route.request();
@@ -72,6 +72,7 @@ async function mockApi(page, opts = {}) {
     if (cv) return json(route, { candidates: coverCandidates(url.searchParams.get('source')) });
     if (p === '/api/covers/image') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(url.searchParams.get('u').slice(-16)) });
     const ch = p.match(/^\/api\/albums\/(\d+)\/cover$/);
+    if (/^\/api\/albums\/\d+\/cover\/upload$/.test(p)) return json(route, { ...albumDetail(Number(p.split('/')[3])), art_hash: 'fake000000000011', cover_source: 'upload' });
     if (ch) return json(route, { ...albumDetail(Number(ch[1])), art_hash: 'fake000000000011', cover_source: 'musicbrainz' });
     if (p === '/api/stats') return json(route, STATS);
     if (p === '/api/stats/listening') return json(route, listeningStats(url.search));

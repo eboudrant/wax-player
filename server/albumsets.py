@@ -148,11 +148,11 @@ def _units() -> dict[str, dict]:
 
     units = {
         r["key"]: {**r, "set_key": ""}
-        for r in database.query("SELECT id, key, title, artist, year, folder, track_count, duration, format, art_hash FROM albums")
+        for r in database.query("SELECT id, key, title, artist, year, genre, folder, track_count, duration, format, art_hash FROM albums")
         if not set_id_of(r["key"])
     }
     for r in database.query(
-        "SELECT NULL AS id, disc_key AS key, title, artist, year, folder, track_count, duration, format, art_hash, album_key AS set_key FROM set_discs"
+        "SELECT NULL AS id, disc_key AS key, title, artist, year, genre, folder, track_count, duration, format, art_hash, album_key AS set_key FROM set_discs"
     ):
         units[r["key"]] = r
     for u in units.values():
@@ -264,8 +264,18 @@ def _proposal(place: str, units: list[dict]) -> dict:
         "title": title,
         "artist": artist,
         "year": years.most_common(1)[0][0] if years else 0,
+        "genre": _genre_of(units),
         "discs": [_unit_json(u, propose_name(u["title"], title)) for u in units],
     }
+
+
+def _genre_of(units: list[dict]) -> str:
+    """The genres most of the tracks have: what a set says until the owner writes others."""
+    count: Counter = Counter()
+    for u in units:
+        if u["genre"]:
+            count[u["genre"]] += u["track_count"]
+    return count.most_common(1)[0][0] if count else ""
 
 
 def _unit_json(u: dict, name: str = "") -> dict:
@@ -392,6 +402,11 @@ def _series(units: dict[str, dict], album: dict) -> list[dict]:
     return [u for i, u in enumerate(found) if not any(_copies([u, v]) for v in found[:i])][:12]
 
 
+def _shown_genre(key: str) -> str:
+    rows = database.query("SELECT genre FROM albums WHERE key = ?", (key,))
+    return rows[0]["genre"] if rows else ""
+
+
 def draft(album_ids: list[int]) -> dict:
     """What the grouping step starts from: a set to edit (with the other albums selected added to it), one album with
     its likely set filled in, or the albums selected on the wall, in that order. "more": albums that may belong too,
@@ -426,7 +441,8 @@ def draft(album_ids: list[int]) -> dict:
                               "track_count": 0, "duration": 0, "art_hash": "", "disc_count": 1, "missing": True})  # fmt: skip
         discs += [{**_unit_json(u, propose_name(u["title"], s["title"])), "missing": False} for u in others]
         more = [_unit_json(u, propose_name(u["title"], s["title"])) for _, left, k in open_clusters if k == key for _, u in left if u not in others]
-        return {"set": sid, "title": s["title"], "artist": s["artist"], "year": s["year"], "cover": _ref(s["cover"]) if s["cover"] else "",
+        return {"set": sid, "title": s["title"], "artist": s["artist"], "year": s["year"], "genre": _shown_genre(key),
+                "cover": _ref(s["cover"]) if s["cover"] else "",
                 "discs": discs, "more": more}  # fmt: skip
     album = units.get(key)
     if not album:
@@ -561,8 +577,25 @@ def _cover_key(body: dict, discs: list[dict]) -> str:
     return next((d["key"] for d in discs if picked in (_ref(d["key"]), str(d["id"]))), "") if picked else ""
 
 
+def _new_genre(body: dict, sid: str, keys: list[str]) -> str | None:
+    """The genres the owner wrote for the set, None when they are the ones the form started with."""
+    from server import albumedits
+
+    if not isinstance(body.get("genre"), str):
+        return None
+    try:
+        genre = albumedits.clean_genres(body["genre"])
+    except albumedits.EditError as e:
+        raise SetError(str(e)) from e
+    units, _ = _found()
+    was = _shown_genre(set_key(sid)) if sid else _genre_of([units[k] for k in keys if k in units])
+    return genre if genre != was else None
+
+
 def save(body: dict, sid: str = "") -> int | None:
     """Group albums into a new set, or change the set `sid`; returns its album id."""
+    from server import albumedits
+
     with _edit_lock:
         title, artist, year = _fields(body)
         with database.lock():
@@ -579,6 +612,7 @@ def save(body: dict, sid: str = "") -> int | None:
             cover = _cover_key(body, discs)
             before = [d["disc_key"] for d in known.values()]
             keys = [d["key"] for d in discs]
+            genre = _new_genre(body, sid, keys)
             try:
                 if sid:
                     _give_back(c, sid, [k for k in before if k not in keys], inherited)
@@ -601,7 +635,10 @@ def save(body: dict, sid: str = "") -> int | None:
                 c.rollback()
                 raise
         _regroup()
-        return _album_id(sid)
+        album_id = _album_id(sid)
+        if genre is not None and album_id:
+            albumedits.save(album_id, {"genre": genre})  # a set has no genres of its own: kept as a correction
+        return album_id
 
 
 def ungroup(sid: str) -> list[int]:

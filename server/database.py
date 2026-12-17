@@ -36,14 +36,15 @@ CREATE TABLE IF NOT EXISTS tracks (
     album_id     INTEGER,
     album_disc   INTEGER NOT NULL DEFAULT 0,      -- disc in its album, set when grouping (a box set renumbers its discs)
     home_key     TEXT NOT NULL DEFAULT '',        -- key of its album before the owner's sets (server/albumsets.py)
-    disc_name    TEXT NOT NULL DEFAULT ''         -- name of its disc, in a set or a box set
+    disc_name    TEXT NOT NULL DEFAULT '',        -- name of its disc, in a set or a box set
+    -- what the track shows instead of its tags, from the owner's corrections of its album (server/albumedits.py); NULL: its tags
+    edit_album        TEXT,
+    edit_album_artist TEXT,
+    edit_artist       TEXT,
+    edit_year         INTEGER,
+    edit_genre        TEXT
 );
 CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_id);
-
--- full-text search over tracks (external content: rebuilt after each scan)
-CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
-    title, artist, album, album_artist, content='tracks', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
-);
 
 CREATE TABLE IF NOT EXISTS albums (
     id            INTEGER PRIMARY KEY,
@@ -59,7 +60,8 @@ CREATE TABLE IF NOT EXISTS albums (
     added_at      REAL NOT NULL DEFAULT 0,  -- newest file mtime in the album
     art_hash      TEXT NOT NULL DEFAULT '', -- content hash: art URLs change when the image changes
     art_src       TEXT NOT NULL DEFAULT '', -- file the art came from (image or track)
-    art_src_mtime REAL NOT NULL DEFAULT 0
+    art_src_mtime REAL NOT NULL DEFAULT 0,
+    file_values   TEXT NOT NULL DEFAULT ''  -- JSON: title, artist, year and genre from the tags, when the owner corrected one
 );
 
 -- the albums the owner grouped into sets (server/albumsets.py), as they would be in `albums`
@@ -85,6 +87,47 @@ CREATE TABLE IF NOT EXISTS set_discs (
 CREATE INDEX IF NOT EXISTS set_discs_album ON set_discs(album_key);
 """
 
+# full-text search over the tracks as they are shown (external content: rebuilt after each scan)
+SEARCH_SCHEMA = """
+CREATE VIEW IF NOT EXISTS tracks_shown AS
+    SELECT id, title, COALESCE(edit_artist, artist) AS artist, COALESCE(edit_album, album) AS album,
+           COALESCE(edit_album_artist, album_artist) AS album_artist FROM tracks;
+CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
+    title, artist, album, album_artist, content='tracks_shown', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
+);
+"""
+
+# columns added since the first version: (table, column, type)
+NEW_COLUMNS = (
+    ("tracks", "album_disc", "INTEGER NOT NULL DEFAULT 0"),
+    ("tracks", "home_key", "TEXT NOT NULL DEFAULT ''"),
+    ("tracks", "disc_name", "TEXT NOT NULL DEFAULT ''"),
+    ("tracks", "edit_album", "TEXT"),
+    ("tracks", "edit_album_artist", "TEXT"),
+    ("tracks", "edit_artist", "TEXT"),
+    ("tracks", "edit_year", "INTEGER"),
+    ("tracks", "edit_genre", "TEXT"),
+    ("albums", "file_values", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _setup_library(c) -> None:
+    """The tables of library.db, also for a library made by an earlier version."""
+    c.executescript(SCHEMA)
+    for table, name, kind in NEW_COLUMNS:
+        if name not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    c.execute("CREATE INDEX IF NOT EXISTS tracks_home ON tracks(home_key)")
+    fts = c.execute("SELECT sql FROM sqlite_master WHERE name = 'tracks_fts'").fetchone()
+    old = fts is not None and "tracks_shown" not in fts[0]  # it indexed the tags, not what is shown
+    if old:
+        c.execute("DROP TABLE tracks_fts")
+    c.executescript(SEARCH_SCHEMA)
+    if old:
+        c.execute("INSERT INTO tracks_fts(tracks_fts) VALUES ('rebuild')")
+        c.commit()
+
+
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
 
@@ -102,12 +145,7 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         _conn = sqlite3.connect(str(db_file), check_same_thread=False)
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL")
-        _conn.executescript(SCHEMA)
-        have = {r[1] for r in _conn.execute("PRAGMA table_info(tracks)")}
-        for name, kind in (("album_disc", "INTEGER NOT NULL DEFAULT 0"), ("home_key", "TEXT NOT NULL DEFAULT ''"), ("disc_name", "TEXT NOT NULL DEFAULT ''")):
-            if name not in have:  # libraries made before box sets, or before the owner's sets
-                _conn.execute(f"ALTER TABLE tracks ADD COLUMN {name} {kind}")
-        _conn.execute("CREATE INDEX IF NOT EXISTS tracks_home ON tracks(home_key)")
+        _setup_library(_conn)
         _conn.execute("ATTACH DATABASE ? AS u", (str(user_db_file),))
         _conn.execute("PRAGMA u.journal_mode=WAL")
         _conn.executescript(USER_SCHEMA)
@@ -132,6 +170,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server.albumsets import SET_SCHEMA
 
         _conn.executescript(SET_SCHEMA)
+        from server.albumedits import EDITS_SCHEMA
+
+        _conn.executescript(EDITS_SCHEMA)
         return _conn
 
 
@@ -153,6 +194,11 @@ ALBUM_LIST_COLUMNS = "id, key, title, artist, year, genre, track_count, duration
 # The album a track belongs to apart from the owner's sets (tracks t, albums a): what is written about a track (plays,
 # listens, loudness) goes under this key, so it stays with the disc when the set is taken apart
 HOME_KEY = "COALESCE(NULLIF(t.home_key, ''), a.key)"
+
+# What a track shows (tracks t): the owner's correction of its album (server/albumedits.py), else its tag
+ARTIST = "COALESCE(t.edit_artist, t.artist)"
+YEAR = "COALESCE(t.edit_year, t.year)"
+GENRE = "COALESCE(t.edit_genre, t.genre)"
 
 
 def display_path(folder: str) -> str:
@@ -217,7 +263,8 @@ def get_album(album_id: int) -> dict | None:
     album["cover_source"] = (chosen(key) or {}).get("source", "")  # set when the owner picked the cover
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
-        "SELECT id, title, artist, track_no, album_disc AS disc_no, COALESCE(NULLIF(disc_name, ''), album) AS disc_title,"
+        "SELECT id, title, COALESCE(edit_artist, artist) AS artist, track_no, album_disc AS disc_no,"
+        " COALESCE(NULLIF(disc_name, ''), edit_album, album) AS disc_title,"
         " duration, codec, sample_rate, bits, path,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = tracks.path) AS liked,"
         " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = tracks.path) AS plays,"
@@ -262,7 +309,7 @@ def search_tracks(text: str, limit: int = 50) -> list[dict]:
     if not q:
         return []
     return query(
-        "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.album_disc AS disc_no, t.disc_name, t.album_id, a.title AS album, a.art_hash,"
+        f"SELECT t.id, t.title, {ARTIST} AS artist, t.duration, t.track_no, t.album_disc AS disc_no, t.disc_name, t.album_id, a.title AS album, a.art_hash,"  # nosec B608 - a constant
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
         " WHERE tracks_fts MATCH ? ORDER BY bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
@@ -273,9 +320,9 @@ def search_tracks(text: str, limit: int = 50) -> list[dict]:
 # Sort orders for the track list: column expression, then ties broken by album and track order
 TRACK_SORTS = {
     "title": "NULLIF(t.title, '') COLLATE NOCASE",  # NULLIF: tracks without the tag come last, either way
-    "artist": "NULLIF(t.artist, '') COLLATE NOCASE",
+    "artist": f"NULLIF({ARTIST}, '') COLLATE NOCASE",
     "album": "NULLIF(a.title, '') COLLATE NOCASE",
-    "year": "NULLIF(t.year, 0)",
+    "year": f"NULLIF({YEAR}, 0)",
     "duration": "NULLIF(t.duration, 0)",
     "added": "t.mtime",
     "plays": "plays",
@@ -293,7 +340,7 @@ def list_tracks(sort: str = "artist", desc: bool = False, text: str = "", offset
         where, args = " WHERE t.id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)", [q]
     total = query(f"SELECT COUNT(*) AS n FROM tracks t{where}", tuple(args))[0]["n"]  # nosec B608 - constant SQL, bound values
     rows = query(
-        "SELECT t.id, t.title, t.artist, t.album_id, a.title AS album, a.art_hash, t.year, t.genre, t.duration, t.mtime AS added,"
+        f"SELECT t.id, t.title, {ARTIST} AS artist, t.album_id, a.title AS album, a.art_hash, {YEAR} AS year, {GENRE} AS genre, t.duration, t.mtime AS added,"
         " t.codec, t.sample_rate, t.bits,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked,"
         " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = t.path) AS plays,"
@@ -313,7 +360,7 @@ def get_tracks(track_ids: list[int]) -> dict[int, dict]:
         return {}
     marks = ",".join("?" * len(ids))
     rows = query(
-        "SELECT t.id, t.title, t.artist, t.duration, t.album_id, t.album_disc AS disc_no, t.disc_name, a.title AS album, a.art_hash"  # nosec B608 - placeholders only
+        f"SELECT t.id, t.title, {ARTIST} AS artist, t.duration, t.album_id, t.album_disc AS disc_no, t.disc_name, a.title AS album, a.art_hash"  # nosec B608 - placeholders only
         f" FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id IN ({marks})",
         tuple(ids),
     )
@@ -343,8 +390,13 @@ def track_ids_by_path(paths: list[str]) -> dict[str, int]:
 
 
 def get_track(track_id: int) -> dict | None:
+    """A track with the names it shows (the owner's corrections over its tags)."""
     rows = query("SELECT * FROM tracks WHERE id = ?", (track_id,))
-    return rows[0] if rows else None
+    if not rows:
+        return None
+    t = rows[0]
+    shown = {"artist": "edit_artist", "album": "edit_album", "album_artist": "edit_album_artist", "year": "edit_year", "genre": "edit_genre"}
+    return {**t, **{name: t[edit] for name, edit in shown.items() if t[edit] is not None}}
 
 
 def set_of_disc(album_id: int) -> int | None:

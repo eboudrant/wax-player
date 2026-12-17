@@ -120,6 +120,12 @@ def _credit(rg: dict) -> str:
     return " ".join(a.get("name", "") for a in rg.get("artist-credit", []))
 
 
+def _names(rg: dict) -> dict:
+    """The title and the artist as MusicBrainz writes them, offered where the owner corrects an album."""
+    artist = "".join(a.get("name", "") + a.get("joinphrase", "") for a in rg.get("artist-credit", []))
+    return {"title": rg.get("title", ""), "artist": artist}
+
+
 def _search_release_groups(q: str) -> list[dict]:
     return http_json(f"{MB}/release-group/?{urllib.parse.urlencode({'query': q, 'fmt': 'json', 'limit': 10})}").get("release-groups", [])
 
@@ -238,6 +244,7 @@ def fetch_album_info(title: str, artist: str, folder: str = "", year: int = 0) -
         "status": "found",
         "match": MATCH_VERSION,
         "mbid": rg["id"],
+        **_names(rg),
         "first_release_date": detail.get("first-release-date") or rg.get("first-release-date", ""),
         "primary_type": detail.get("primary-type") or rg.get("primary-type", ""),
         "genres": [g["name"] for g in sorted(detail.get("genres", []), key=lambda g: -g.get("count", 0))][:8],
@@ -298,6 +305,23 @@ def get_info(album_key: str) -> dict | None:
     return {"status": rows[0]["status"], "fetched_at": rows[0]["fetched_at"], **json.loads(rows[0]["data"])}
 
 
+def add_names(album_key: str, info: dict) -> dict:
+    """The title and the artist for an album looked up before they were kept: one request, remembered. Best effort."""
+    try:
+        rg = http_json(f"{MB}/release-group/{info['mbid']}?inc=artist-credits&fmt=json", tries=1)
+    except (OSError, ValueError) as e:
+        print(f"  MusicBrainz names: {e}")
+        return info
+    with database.lock():
+        c = database.conn()
+        c.execute(
+            "UPDATE u.album_info SET data = json_set(data, '$.title', ?, '$.artist', ?) WHERE album_key = ? AND json_extract(data, '$.mbid') = ?",
+            (*_names(rg).values(), album_key, info["mbid"]),
+        )
+        c.commit()
+    return get_info(album_key) or info
+
+
 def enrich(album_id: int) -> dict | None:
     rows = database.query("SELECT id, key, title, artist, folder, year FROM albums WHERE id = ?", (album_id,))
     if not rows:
@@ -336,7 +360,31 @@ def albums_to_fetch() -> list[int]:
     return [r["id"] for r in rows if r["id"] not in arriving]
 
 
+_again: set[int] = set()  # albums the owner gave another title or artist
+_again_lock = threading.Lock()
+
+
+def look_again(album_id: int) -> None:
+    """Look the album up under its new title and artist, in the background, before the others. What was found under the
+    old ones stays until then."""
+    with _again_lock:
+        _again.add(album_id)
+    request_pass()
+
+
+def _look_again_now() -> None:
+    from server import discogs
+
+    with _again_lock:
+        ids = sorted(_again)
+        _again.clear()
+    for album_id in ids:
+        enrich(album_id)
+        discogs.refresh(album_id)
+
+
 def run_pass() -> int:
+    _look_again_now()
     todo = albums_to_fetch()
     _state.update(running=True, done=0, total=len(todo), found=0)
     try:
@@ -345,6 +393,7 @@ def run_pass() -> int:
             if info and info.get("status") == "found":
                 _state["found"] += 1
             _state["done"] = i
+            _look_again_now()  # corrected meanwhile: the owner is looking at it
     finally:
         _state.update(running=False, current="")
     return len(todo)
@@ -367,6 +416,7 @@ def start_background() -> None:
             try:
                 from server import boxsets, libraries, scanner
 
+                _look_again_now()
                 if boxsets.run_pass():  # before the album info: a box set is looked up as one album
                     scanner.rebuild_albums()
                     database.rebuild_search_index()

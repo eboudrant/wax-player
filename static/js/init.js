@@ -93,6 +93,7 @@ async function startScan() {
   NowPlaying.init();
   Calibration.init();
   AlbumSets.init();
+  AlbumEdit.init();
   Selection.init();
   await pollPlayer();  // before opening an album, so it knows the selected device
   await maybeShowSetup();  // first launch: the setup wizard covers the page until it is done

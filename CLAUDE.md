@@ -98,6 +98,12 @@ A layer over `rebuild_albums` (`_lay_sets`): `tracks.home_key` is the album key 
 with their id and cover, and nothing of theirs is rewritten: plays, listens and loudness stay under the disc's key, so read them through
 `set_discs` (or `database.HOME_KEY`) and levelling works by that key, per disc. Suggestions (`_clusters`) come from folders, never from equal
 titles, which are copies. `Selection` is the Select mode of the wall), `tests/test_albumsets.py`,
+`server/albumedits.py` + `static/js/albumedit.js` (the owner's corrections of an album: title, artist, year, genres; `u.album_edits` by album key.
+Files are never written, and the key comes from the tags only, never from a correction, so nothing the owner liked, tagged or played moves.
+`rebuild_albums` groups by the tags, then lays the corrections (`lay`): `albums` and `tracks.edit_*` say what is shown, the tag columns stay as
+read. Show a track's names through `database.ARTIST`, `YEAR`, `GENRE` or `get_track`, group by the plain columns. A track by the album's artist
+follows its new name, a guest does not. A set keeps its names in `u.album_sets`, only its genres here. The streamer's own screen changes with the
+next track it is sent: a next track sent twice may play twice), own cover pictures in `covers.upload` (source `upload`), `tests/test_albumedits.py`,
 `server/duplicates.py` (duplicate albums for Settings > Library: an error in one folder, a warning across folders, the copy to keep;
 `explain` says what an error is: copies (same track titles) or a split album with tags that disagree, and only copies can be fixed; the discs
 of one set (own subfolders or disc tags, other tracks) are not listed: owner decision),

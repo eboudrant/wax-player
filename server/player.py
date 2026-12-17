@@ -1153,6 +1153,16 @@ def _known(udn: str) -> bool:
     return udn in _zones or renderers.get(udn) is not None or _queue_file(udn).exists()
 
 
+def names_changed() -> None:
+    """The owner corrected an album: the pages read their queue again. Nothing is sent to a device: a renderer may add a
+    next track sent twice to the one it has (_queue_next), so it shows the new names from the next track it is given."""
+    with _zones_lock:
+        players = {*_zones.values(), *([player] if player else [])}
+    for pl in players:
+        with pl.lock:
+            pl.version += 1
+
+
 def existing_zone(udn: str) -> Player | None:
     """The player of a device, if it has one (none is made)."""
     with _zones_lock:

@@ -429,3 +429,32 @@ test('sets: refused input, and a folder that is not a set', () => {
   post('/api/sets/allow', { place });
   assert.equal(get('/api/albums/1').set_hint.disc, 1);
 });
+
+test('album details: corrected, shown everywhere, undone', () => {
+  const { get, post } = setup();
+  const before = get('/api/albums/2');
+  const d = get('/api/albums/2/details');
+  assert.deepEqual(d.fields.title, { value: before.title, files: before.title, online: null, edited: false });
+  const r = post('/api/albums/2/details', { title: ' The  Ferry ', artist: 'M. Lindqvist', year: '2020', genre: 'folk,, Folk; dub' });
+  assert.deepEqual([r.status, r.body.title, r.body.artist, r.body.year, r.body.genre], [200, 'The Ferry', 'M. Lindqvist', 2020, 'folk, dub']);
+  assert.ok(r.body.tracks.every(t => t.artist === 'M. Lindqvist'));
+  assert.equal(get('/api/albums').find(a => a.id === 2).title, 'The Ferry');
+  assert.equal(get('/api/search', 'q=ferry lindqvist').tracks[0].album, 'The Ferry');
+  assert.equal(get('/api/albums/2/details').fields.title.edited, true);
+  const undone = post('/api/albums/2/details', { title: null, artist: null, year: null, genre: null }).body;
+  assert.deepEqual([undone.title, undone.artist, undone.year, undone.genre], [before.title, before.artist, before.year, before.genre]);
+});
+
+test('album details: refused input, a compilation, the genres of a set', () => {
+  const { get, post } = setup();
+  assert.equal(post('/api/albums/2/details', { title: ' ' }).status, 400);
+  assert.equal(post('/api/albums/2/details', { year: '20' }).status, 400);
+  assert.equal(post('/api/albums/999/details', { title: 'x' }).status, 404);
+  const guests = get('/api/albums/8').tracks.map(t => t.artist);
+  assert.deepEqual(post('/api/albums/8/details', { artist: 'Nell Arbor' }).body.tracks.map(t => t.artist), guests);
+  const draft = get('/api/sets/draft', 'albums=9');
+  const id = post('/api/sets', { ...draft, genre: 'Ambient, Drone' }).body.album;
+  assert.equal(get(`/api/albums/${id}`).genre, 'Ambient, Drone');
+  assert.equal(post(`/api/albums/${id}/details`, { title: 'No' }).status, 400);
+  assert.equal(get(`/api/albums/${id}/details`).fields.genre.files, 'Ambient');
+});

@@ -63,6 +63,10 @@ albums across every genre and two pretend devices (nothing plays out loud).
   the wall (the Select button, or a long press on a phone), or from the likely sets listed in Settings > Library. Order
   and name the discs, choose the title and cover, play the set or one disc. No music file changes; ungrouping gives every
   album back with its tags, likes, cover and plays.
+- **Edit an album**: correct its title, artist, year and genres, or use a picture of your own as the cover. What you write
+  sits over the files' tags, which are never changed: each field also offers what the files and MusicBrainz say, and goes
+  back to the files with one tap. Likes, tags, plays and history stay with the album, and it is looked up online again
+  under its new name.
 - **Your own data**: likes, tags, play counts and time listened per track and album, a detailed listening history
   (about 5 MB a year of regular listening, with a size limit in Settings) and listening statistics, kept apart from the
   library cache and keyed by file path, so they survive rescans.

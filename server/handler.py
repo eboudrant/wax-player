@@ -18,6 +18,9 @@ GET  /api/tags              tags in use with album counts
 POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
 GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer|discogs&q=  cover candidates; /api/covers/image?u= thumbnail proxy
 POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/reset goes back to the files' art
+POST /api/albums/<id>/cover/upload  a picture of the owner's (the body, Content-Type image/jpeg, image/png or image/webp)
+GET  /api/albums/<id>/details  what the edit form shows: per field the value, the files' and MusicBrainz's (?names=1 asks for its names)
+POST /api/albums/<id>/details  {"title", "artist", "year", "genre"}: corrects the album, null goes back to the files (server/albumedits.py)
 POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
@@ -77,6 +80,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from server import (
+    albumedits,
     albumsets,
     appearance,
     art,
@@ -207,6 +211,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._safely(self._get)
 
     def do_POST(self):
+        m = re.fullmatch(r"/api/albums/(\d+)/cover/upload", self.path_only())
+        if m and self.headers.get("Content-Type", "").lower().startswith("image/"):  # no "simple" cross-site post either
+            return self._safely(lambda: self._cover_upload(int(m.group(1))))
         # Only JSON posts: a page on another site can send a "simple" cross-site POST (text/plain, forms) to this
         # LAN server, but not one with an application/json body without a CORS preflight, which is never allowed here.
         if not self.headers.get("Content-Type", "").lower().startswith("application/json"):
@@ -251,6 +258,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 album["arriving"] = album["id"] in scanner.arriving_album_ids()
                 album["set_hint"] = albumsets.suggestion_for(album["id"])  # it looks like one disc of a set
             return self.send_json(album) if album else self._404()
+        m = re.fullmatch(r"/api/albums/(\d+)/details", p)
+        if m:
+            try:
+                return self.send_json(albumedits.details(int(m.group(1)), names=self._query("names") == "1"))
+            except KeyError:
+                return self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
         if m:
             track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
@@ -420,6 +433,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except covers.CoverError as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json(database.get_album(album_id))
+        m = re.fullmatch(r"/api/albums/(\d+)/details", p)
+        if m:
+            try:
+                looking = albumedits.save(int(m.group(1)), body)
+            except KeyError:
+                return self._404()
+            except albumedits.EditError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json({**database.get_album(int(m.group(1))), "looking_up": looking})
         m = re.fullmatch(r"/api/albums/(\d+)/tags", p)
         if m:
             try:
@@ -732,6 +754,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+
+    def _cover_upload(self, album_id: int):
+        """A picture of the owner's as the album's cover: the image is the body of the request."""
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            n = 0
+        if n > covers.MAX_IMAGE_BYTES:
+            return self.send_json({"error": "the picture is too big: 15 MB at most"}, 413)
+        try:
+            covers.upload(album_id, self.headers.get("Content-Type", ""), self.rfile.read(n) if n > 0 else b"")
+        except KeyError:
+            return self._404()
+        except covers.CoverError as e:
+            return self.send_json({"error": str(e)}, 400)
+        return self.send_json(database.get_album(album_id))
 
     def _cover_image(self):
         """A candidate cover thumbnail, fetched by the server from a known image host (the browser only talks to us)."""
