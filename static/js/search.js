@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────────────────────────
-//  SEARCH: tracks matching the filter box (server-side full-text search), shown above the album wall
+//  SEARCH: tracks matching the filter box (server-side full-text search), shown above the album wall, or under the albums
+//  when the text names an artist (library.js _placeAlbums)
 // ─────────────────────────────────────────────────────────────────
 
 let _searchTimer = null;
@@ -19,7 +20,7 @@ function searchTracks(text) {
   _searchTimer = setTimeout(async () => {
     const seq = ++_searchSeq;
     try {
-      const r = await apiGet(`/api/search?q=${encodeURIComponent(q)}`);
+      const r = await apiGet(`/api/search?q=${encodeURIComponent(q)}${tagFilter ? `&tag=${encodeURIComponent(tagFilter)}` : ''}${likedOnly ? '&liked=1' : ''}`);
       if (seq !== _searchSeq) return;  // a newer search already answered
       _searchResults = r.tracks;
       _searchShowAll = false;
@@ -60,7 +61,7 @@ function _renderTrackResults(q) {
   }
   box.classList.remove('hidden');
   if (!_searchResults.length) {
-    box.innerHTML = `<p class="text-sm text-outline">No track matches “${esc(q)}”.</p>`;
+    box.innerHTML = `<p class="text-sm text-outline">No track matches “${esc(q)}”${chipsOn() ? ` in ${chipsOn()}` : ''}.</p>`;
     return;
   }
   const shown = _searchShowAll ? _searchResults : _searchResults.slice(0, 6);
@@ -74,5 +75,5 @@ function _renderTrackResults(q) {
     </div>
     <div class="space-y-0.5">${shown.map(_trackResultHtml).join('')}</div>
     ${more}
-    <h3 class="font-headline font-bold text-2xl text-on-surface mt-10">Albums</h3>`;
+    <h3 class="albums-below font-headline font-bold text-2xl text-on-surface mt-10">Albums</h3>`;
 }

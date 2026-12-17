@@ -91,15 +91,14 @@ function renderChips() {
 
 function setTagFilter(tag) {
   tagFilter = tagFilter === tag ? '' : tag;
-  renderChips();
-  renderLibrary();
+  _chipsChanged();
 }
 
 async function toggleLikedOnly() {
   likedOnly = !likedOnly;
   renderChips();
   if (likedOnly) await loadLikedTracks();
-  renderLibrary();
+  _chipsChanged();
 }
 
 async function loadLikedTracks() {
@@ -145,20 +144,40 @@ function toggleViewMode() {
 
 const _cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
 
-function sortedFiltered() {
-  const q = (document.getElementById('filter-input')?.value || '').trim().toLowerCase();
+/** Text as it is typed in a search: no accents, no case ("beyonce" finds Beyoncé). */
+const foldText = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/\u2019/g, "'").toLowerCase();
+
+/** The words of a search, as the track search reads them (server/database.py `_fts_query`): "mira," and "ac/dc" are words too. */
+function searchWords(text) {
+  const t = foldText(text).trim();
+  return t.match(/[\p{L}\p{N}_]+/gu) || (t ? [t] : []);  // a name of signs only, like !!!, stays whole
+}
+
+const _spokenName = s => foldText(s).replace(/^[\s,.;:]+|[\s,.;:]+$/g, '').replace(/^the\s+/, '');
+
+/** Whether the search text names this artist: 2 the whole name ("mira", also for "Mira feat. Someone"), 1 its beginning, 0 no. */
+function namesArtist(text, artist) {
+  const q = _spokenName(text);
+  const name = _spokenName(artist);
+  if (q.length < 2 || !name.startsWith(q)) return 0;
+  return name === q || name.replace(/\s[([]?(feat\.?|ft\.?|featuring)\s.*$/, '') === q ? 2 : 1;
+}
+
+/** The albums of the page, sorted; `chips` false: without the Liked and tag buttons. */
+function sortedFiltered(chips = true) {
+  const q = (document.getElementById('filter-input')?.value || '').trim();
   let items = albums;
   const place = typeof browseAlbumFilter === 'function' ? browseAlbumFilter() : null;
   if (place) {
     items = items.filter(place);  // a genre, tag or folder: the Albums tab chips do not apply
-  } else {
+  } else if (chips) {
     if (likedOnly) items = items.filter(a => a.liked);
     if (tagFilter) items = items.filter(a => a.tags.includes(tagFilter));
   }
   if (q && !browseIsList()) {
-    const words = q.split(/\s+/);
+    const words = searchWords(q);
     items = items.filter(a => {
-      const hay = `${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')} ${(a.disc_names || []).map(d => d[1]).join(' ')}`.toLowerCase();
+      const hay = foldText(`${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')} ${(a.disc_names || []).map(d => d[1]).join(' ')}`);
       return words.every(w => hay.includes(w));
     });
   }
@@ -168,7 +187,12 @@ function sortedFiltered() {
     year: (a, b) => (b.year - a.year) || _cmp(a.artist, b.artist),
     added: (a, b) => b.added_at - a.added_at,
   };
-  return [...items].sort(sorters[sortMode] || sorters.artist);
+  items = [...items].sort(sorters[sortMode] || sorters.artist);
+  if (q && !place && !browseIsList()) {  // the albums of the artist named, then those that only mention the name
+    const rank = new Map(items.map(a => [a, namesArtist(q, a.artist)]));
+    items.sort((a, b) => rank.get(b) - rank.get(a));
+  }
+  return items;
 }
 
 function _coverHtml(a, cls) {
@@ -187,11 +211,11 @@ function arrivingBadge(a) {
 
 /** "Disc 2: Low Tide": the disc the search found in a set or a box set, when its title does not say it. */
 function _foundDisc(a) {
-  const words = (document.getElementById('filter-input')?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchWords(document.getElementById('filter-input')?.value);
   if (!a.disc_names || !words.length || browseIsList()) return '';
-  const own = `${a.title} ${a.artist}`.toLowerCase();
+  const own = foldText(`${a.title} ${a.artist}`);
   const missing = words.filter(w => !own.includes(w));
-  const d = missing.length && a.disc_names.find(([, name]) => missing.every(w => name.toLowerCase().includes(w)));
+  const d = missing.length && a.disc_names.find(([, name]) => missing.every(w => foldText(name).includes(w)));
   return d ? `Disc ${d[0]}: ${d[1]}` : '';
 }
 
@@ -233,11 +257,66 @@ function wallCardHtml(a) {
     </div>`;
 }
 
+let _albumsShowAll = false;  // of a search that names an artist; back to one or two rows when the text changes
+
+/** A search that names an artist: the albums come above the tracks found, the first rows of them. Otherwise the tracks are above. */
+function _albumsFirst(items) {
+  const q = document.getElementById('filter-input')?.value || '';
+  return browseMode === 'albums' && !!items.length && namesArtist(q, items[0].artist) > 0;
+}
+
+function _placeAlbums(first, total = 0, shown = 0) {
+  const grid = document.getElementById('library-grid');
+  const more = document.getElementById('library-albums-more');
+  const tracks = document.getElementById('library-tracks');
+  const head = document.getElementById('library-albums-head');
+  if (first !== (more.nextElementSibling === tracks)) (first ? more.after(tracks) : head.before(tracks));
+  tracks.classList.toggle('albums-above', first);  // its own "Albums" heading is for the albums below it
+  grid.classList.toggle('mb-12', first && shown >= total);
+  head.classList.toggle('hidden', !first);
+  head.querySelector('span').textContent = total;
+  more.classList.toggle('hidden', !first || shown >= total);
+  more.querySelector('button').textContent = `Show all ${total} albums`;
+}
+
+function showAllAlbumsFound() {
+  _albumsShowAll = true;
+  renderLibrary();
+}
+
+/** The Liked and tag buttons that are on, as HTML: “Liked” and “late night”; '' without any. */
+function chipsOn() {
+  return [likedOnly ? 'Liked' : '', tagFilter].filter(Boolean).map(n => `“${esc(n)}”`).join(' and ');
+}
+
+/** No album found: says so. With a Liked or tag button on it also says where it looked, what there is elsewhere, and offers that. */
+function _noAlbumHtml() {
+  const on = browseMode === 'albums' && _filterText() ? chipsOn() : '';
+  if (!on) return '<p class="text-sm text-outline">No album matches.</p>';
+  const elsewhere = sortedFiltered(false).length;
+  return `<p id="library-narrowed" class="text-sm text-on-surface-v">No album matches in ${on}${elsewhere ? `, ${elsewhere} in the whole library` : ''}.
+    <button class="ml-2 text-primary hover:text-primary-dim" onclick="clearChips()">Search the whole library</button></p>`;
+}
+
+/** The text is searched within the Liked and tag buttons: the tracks too. */
+function _chipsChanged() {
+  renderChips();
+  renderLibrary();
+  if (_filterText()) searchTracks(document.getElementById('filter-input').value);
+}
+
+function clearChips() {
+  likedOnly = false;
+  tagFilter = '';
+  _chipsChanged();
+}
+
 function renderLibrary() {
   document.getElementById('loading').classList.add('hidden');
   const grid = document.getElementById('library-grid');
   if (!renderBrowseBody()) {  // a list of genres, tags or tracks, or a folder holding only folders
     grid.innerHTML = '';
+    _placeAlbums(false);
     document.getElementById('library-tracks').classList.add('hidden');
     document.getElementById('library-empty').classList.toggle('hidden', !!albums.length || browseMode === 'tracks');
     return;
@@ -254,7 +333,9 @@ function renderLibrary() {
   const toggle = document.getElementById('view-toggle');
   if (toggle) toggle.innerHTML = `<i class="bi ${viewMode === 'wall' ? 'bi-grid' : 'bi-grid-3x3'}"></i>`;
 
-  const items = sortedFiltered();
+  let items = sortedFiltered();
+  const first = _albumsFirst(items);
+  if (!first) _placeAlbums(false);
   if (!albums.length) {
     grid.innerHTML = '';
     empty.classList.remove('hidden');
@@ -264,15 +345,24 @@ function renderLibrary() {
 
   if (!items.length) {
     grid.className = '';
-    grid.innerHTML = '<p class="text-sm text-outline">No album matches.</p>';
+    grid.innerHTML = _noAlbumHtml();
+    if (document.getElementById('library-narrowed')) {  // seen at once, not under the tracks
+      _placeAlbums(true);
+      document.getElementById('library-albums-head').querySelector('span').textContent = '';
+    }
     return;
   }
   if (viewMode === 'wall') {
     grid.className = 'grid grid-cols-4 md:grid-cols-6 lg:grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-1';
-    grid.innerHTML = items.map(wallCardHtml).join('');
   } else {
     grid.className = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-12';
-    grid.innerHTML = items.map(albumCardHtml).join('');
   }
+  if (first) {
+    const total = items.length;
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    if (!_albumsShowAll) items = items.slice(0, columns * (viewMode === 'wall' || columns < 4 ? 2 : 1));  // the tracks stay in reach
+    _placeAlbums(true, total, items.length);
+  }
+  grid.innerHTML = items.map(viewMode === 'wall' ? wallCardHtml : albumCardHtml).join('');
   Selection.mark();
 }

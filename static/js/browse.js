@@ -196,6 +196,7 @@ function onFilterInput() {
     _filterTimer = setTimeout(renderLibrary, 250);
     return;
   }
+  _albumsShowAll = false;
   renderLibrary();
   if (browseMode === 'albums') searchTracks(value);  // the matching tracks above the wall: on the Albums tab only
 }

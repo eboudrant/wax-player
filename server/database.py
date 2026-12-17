@@ -5,9 +5,11 @@ One connection shared by the HTTP threads and the scanner thread, serialized wit
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import threading
+import unicodedata
 from pathlib import Path
 
 from server import config
@@ -257,16 +259,43 @@ def _fts_query(text: str) -> str:
     return " ".join(f'"{w}"*' for w in words[:8])
 
 
-def search_tracks(text: str, limit: int = 50) -> list[dict]:
+_GUEST = re.compile(r"\s[(\[]?(?:feat\.?|ft\.?|featuring)\s.*$")
+
+
+def _spoken(name: str) -> str:
+    """A name as it is typed in a search: no accents, no case, no leading "The" (the page has the same, library.js `foldText`)."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", name) if not unicodedata.combining(c))
+    return re.sub(r"^the\s+", "", plain.lower().replace("\u2019", "'").strip(" ,.;:"))
+
+
+def _artists_called(text: str, fts: str) -> list[str]:
+    """The artists, as tagged, whose whole name is the search text: "mira" is Mira and "Mira feat. Someone", not "Mirabel"."""
+    name = _spoken(text)
+    rows = query(
+        "SELECT DISTINCT t.artist, a.artist AS album_artist FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
+        " WHERE tracks_fts MATCH ?",
+        (fts,),
+    )
+    return [n for n in {n for r in rows for n in r.values()} if name in (_spoken(n), _GUEST.sub("", _spoken(n)))]
+
+
+def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False) -> list[dict]:
+    """Tracks matching every word, best first; when the text is an artist's name, the tracks of that artist before those that mention it.
+    `tag`: only on albums with this tag; `liked`: only the tracks liked."""
     q = _fts_query(text)
     if not q:
         return []
+    artists = json.dumps(_artists_called(text, q))
     return query(
         "SELECT t.id, t.title, t.artist, t.duration, t.track_no, t.album_disc AS disc_no, t.disc_name, t.album_id, a.title AS album, a.art_hash,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
-        " WHERE tracks_fts MATCH ? ORDER BY bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
-        (q, int(limit)),
+        " WHERE tracks_fts MATCH ?"
+        " AND (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))"
+        " AND (? = 0 OR EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path))"
+        " ORDER BY t.artist IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC,"
+        " bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
+        (q, tag, tag, int(liked), artists, artists, int(limit)),
     )
 
 

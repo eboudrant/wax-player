@@ -105,6 +105,8 @@ body { overscroll-behavior: none; }
   .wx-link-line .wx-link:focus-visible { outline: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }  /* a keyboard there: a ring would go round the zone, not the name */
 }
 
+#library-tracks.albums-above .albums-below { display: none; }  /* library.js _placeAlbums */
+
 /* ── CUSTOM MODAL SYSTEM ────────────────────────────────── */
 .app-modal {
   display: none;
