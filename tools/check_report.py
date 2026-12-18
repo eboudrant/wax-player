@@ -7,7 +7,8 @@ wax-player: failed CI checks as a page on the pull request (GitHub's pull reques
   check_report.py remove <name>                                      takes it away once the check passes again
 
 publish and remove read GH_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and HEAD_SHA (set by the workflow). Standard library only.
-The pictures go inside the page (data: URLs): it does not depend on the run's files, which expire.
+The pictures go inside the page (data: URLs): it does not depend on the run's files, which expire. No script: GitHub does
+not run any in an artifact.
 """
 
 from __future__ import annotations
@@ -98,23 +99,11 @@ PAGE = """<!DOCTYPE html>
   figure {{ margin: 0; }}
   figcaption {{ font-size: 12px; color: #9a8f83; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .06em; }}
   img {{ width: 100%; border-radius: 8px; border: 1px solid #4e453c; display: block; }}
-  .flip img {{ cursor: pointer; }}
   ul {{ padding-left: 20px; }}
 </style></head><body>
 <h1>{title}</h1>
 <p class="muted">{summary}</p>
 {body}
-<script>
-  // click the actual picture to see the expected one at the same place, and back (each picture is in the page once)
-  document.querySelectorAll('.flip img').forEach(img => {{
-    const actual = img.src, expected = img.closest('.row').querySelector('img.expected').src;
-    img.addEventListener('click', () => {{
-      const toExpected = img.src === actual;
-      img.src = toExpected ? expected : actual;
-      img.previousElementSibling.textContent = toExpected ? 'Expected (click: actual)' : 'Actual (click: expected)';
-    }});
-  }});
-</script>
 </body></html>
 """
 
@@ -128,10 +117,7 @@ def screenshots_page(report: dict, root: Path, run_url: str = "") -> str:
             urls = {k: _data_url(_local(v, root)) for k, v in pics.items()}
             figs = []
             if urls.get("expected") and urls.get("actual"):
-                figs.append(
-                    f'<figure class="flip"><figcaption>Actual (click: expected)</figcaption>'
-                    f'<img src="{urls["actual"]}" alt="{html.escape(name)}, actual"></figure>'
-                )
+                figs.append(f'<figure><figcaption>Actual</figcaption><img src="{urls["actual"]}" alt="{html.escape(name)}, actual"></figure>')
                 figs.append(
                     f'<figure><figcaption>Expected</figcaption><img class="expected" src="{urls["expected"]}" alt="{html.escape(name)}, expected"></figure>'
                 )

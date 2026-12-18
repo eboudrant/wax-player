@@ -12,9 +12,9 @@ Prompts summary:
   that was tested. When the check passes again, the page is taken away (the API's DELETE), so a page there means a failure now.
 - **Screenshot Tests**: Playwright also writes its JSON report. The page lists the tests that failed in the end (one that
   passed on its retry is not listed). Each comes with its error, cut to what failed and the test's lines, and the actual,
-  expected and difference pictures side by side. Click the actual picture to see the expected one in the same place. The
-  pictures are inside the page (data: URLs), once each, so the page still works after the run's files expire. Pictures for
-  the first 8 failures only (about 150 KB each), the others are named.
+  expected and difference pictures side by side. No script: GitHub does not run any in an artifact. The pictures are
+  inside the page (data: URLs), once each, so the page still works after the run's files expire. Pictures for the first
+  8 failures only (about 150 KB each), the others are named. GitHub took a 2.5 MB page in a test.
 - **Python** (each version): the run's output is kept, and the page lists every FAIL and ERROR with its traceback, as
   Markdown. One page per Python version, so the three runs do not overwrite each other.
 - Standard library only (`tools/check_report.py`), as for the server. Only pull requests from this repository: a fork's run
