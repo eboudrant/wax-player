@@ -165,7 +165,7 @@ def set_like(kind: str, item_id: int, liked: bool) -> bool:
 def liked_tracks() -> list[dict]:
     """Liked tracks still in the library, most recently liked first."""
     return database.query(
-        "SELECT t.id, t.title, t.artist, t.duration, t.album_id, a.title AS album, a.art_hash"
+        f"SELECT t.id, t.title, {database.ARTIST} AS artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - a constant
         " FROM u.likes l JOIN tracks t ON t.path = l.key JOIN albums a ON a.id = t.album_id"
         " WHERE l.kind = 'track' ORDER BY l.created DESC"
     )
@@ -183,7 +183,7 @@ def counts_as_play(listened: float, duration: float) -> bool:
 
 def record_play(track_id: int, renderer: str = "") -> None:
     rows = database.query(
-        f"SELECT t.path, t.title, t.artist, t.duration, {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album"  # nosec B608 - a constant
+        f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.duration, {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album"  # nosec B608 - a constant
         " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
         (track_id,),
     )
@@ -202,34 +202,38 @@ def record_play(track_id: int, renderer: str = "") -> None:
 def stats(days: int | None = None, limit: int = 20) -> dict:
     """Listening statistics, over everything or the last `days` days."""
     since = time.time() - days * 86400 if days else 0
+    # a track still in the library shows the artist and album it has there now: its album may have been corrected since
+    artist = f"CASE WHEN t.id IS NULL THEN p.artist ELSE {database.ARTIST} END"
     one = database.query(
-        "SELECT COUNT(*) AS plays, COALESCE(SUM(p.duration), 0) AS seconds, COUNT(DISTINCT track_path) AS tracks,"
-        " COUNT(DISTINCT COALESCE(d.album_key, p.album_key)) AS albums, COUNT(DISTINCT p.artist) AS artists, MIN(played_at) AS first"
-        " FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key WHERE played_at >= ?",
+        "SELECT COUNT(*) AS plays, COALESCE(SUM(p.duration), 0) AS seconds, COUNT(DISTINCT p.track_path) AS tracks,"
+        f" COUNT(DISTINCT COALESCE(d.album_key, p.album_key)) AS albums, COUNT(DISTINCT {artist}) AS artists, MIN(played_at) AS first"  # nosec B608 - a constant
+        " FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key LEFT JOIN tracks t ON t.path = p.track_path WHERE played_at >= ?",
         (since,),
     )[0]
     top_albums = database.query(
-        "SELECT COALESCE(d.album_key, p.album_key) AS key, CASE WHEN d.album_key IS NULL THEN MAX(p.album) ELSE a.title END AS album,"
+        "SELECT COALESCE(d.album_key, p.album_key) AS key, COALESCE(a.title, MAX(p.album)) AS album,"
         " COUNT(*) AS plays, a.id, a.artist, a.art_hash FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key"
         " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, p.album_key) WHERE p.played_at >= ?"
         " GROUP BY COALESCE(d.album_key, p.album_key) ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
         (since, limit),
     )
     top_tracks = database.query(
-        "SELECT p.track_path, MAX(p.title) AS title, MAX(p.artist) AS artist, MAX(p.album) AS album, COUNT(*) AS plays,"
+        f"SELECT p.track_path, MAX(p.title) AS title, MAX({artist}) AS artist, COALESCE(d.title, a.title, MAX(p.album)) AS album, COUNT(*) AS plays,"  # nosec B608
         " t.id, t.album_id, a.art_hash FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path"
-        " LEFT JOIN albums a ON a.id = t.album_id WHERE p.played_at >= ?"
+        " LEFT JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE p.played_at >= ?"
         " GROUP BY p.track_path ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
         (since, limit),
     )
     top_artists = database.query(
-        "SELECT artist, COUNT(*) AS plays, COUNT(DISTINCT track_path) AS tracks FROM u.plays"
-        " WHERE played_at >= ? AND artist != '' GROUP BY artist ORDER BY plays DESC LIMIT ?",
+        f"SELECT artist, COUNT(*) AS plays, COUNT(DISTINCT track_path) AS tracks FROM (SELECT {artist} AS artist, p.track_path"  # nosec B608 - a constant
+        " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path WHERE p.played_at >= ?)"
+        " WHERE artist != '' GROUP BY artist ORDER BY plays DESC LIMIT ?",
         (since, limit),
     )
     recent = database.query(
-        "SELECT p.title, p.artist, p.album, p.played_at, t.id, t.album_id, a.art_hash FROM u.plays p"
-        " LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
+        f"SELECT p.title, {artist} AS artist, COALESCE(d.title, a.title, p.album) AS album, p.played_at, t.id, t.album_id, a.art_hash"  # nosec B608
+        " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
+        " LEFT JOIN set_discs d ON d.disc_key = t.home_key"
         " ORDER BY p.played_at DESC LIMIT ?",
         (limit,),
     )

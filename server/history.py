@@ -70,7 +70,7 @@ def setup(c) -> None:
 
 def open_listen(track_id: int, position: float, renderer: str) -> int | None:
     rows = database.query(
-        "SELECT t.path, t.title, t.artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
+        f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
         f" {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album, a.genre AS album_genre, a.year AS album_year"  # nosec B608 - a constant
         " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
         (track_id,),
@@ -116,10 +116,13 @@ def discard(listen_id: int) -> None:
 
 
 def _rows(where: str, args: tuple, limit: int) -> list[dict]:
+    """Listens with the artist and album the library shows now, or as they were then for a track no longer in it."""
     return database.query(
-        "SELECT l.id, l.title, l.artist, l.album, l.duration, l.started_at, l.ended_at, l.position, l.listened, l.outcome,"
+        f"SELECT l.id, l.title, CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
+        " COALESCE(d.title, a.title, l.album) AS album, l.duration, l.started_at, l.ended_at, l.position, l.listened, l.outcome,"
         " l.renderer, t.id AS track_id, a.id AS album_id, a.art_hash"
         " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN albums a ON a.id = t.album_id"
+        " LEFT JOIN set_discs d ON d.disc_key = t.home_key"
         f" {where} ORDER BY l.id DESC LIMIT ?",  # nosec B608 - `where` is one of the fixed clauses of this module
         (*args, limit),
     )

@@ -37,11 +37,13 @@ def _ranked(c: Counter, n: int | None = TOP) -> list[dict]:
 def _rows(since: float) -> list[dict]:
     # genre, year and format were not copied for the plays recorded before the history: taken from the library then;
     # without a genre tag, the first MusicBrainz genre of the album (album info)
+    # the artist and album are the library's now (an album may have been corrected since), the genre and year a correction's first
     return database.query(
-        "SELECT l.id, l.track_path, l.album_key, l.title, l.artist, l.album, l.duration, l.started_at, l.ended_at, l.listened,"
-        " l.outcome, l.counted, COALESCE(NULLIF(l.genre, ''), NULLIF(t.genre, ''), NULLIF(a.genre, ''),"
+        f"SELECT l.id, l.track_path, l.album_key, l.title, CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
+        " COALESCE(d.title, a.title, l.album) AS album, l.duration, l.started_at, l.ended_at, l.listened,"
+        " l.outcome, l.counted, COALESCE(t.edit_genre, NULLIF(l.genre, ''), NULLIF(t.genre, ''), NULLIF(a.genre, ''),"
         " json_extract(i.data, '$.genres[0]'), '') AS genre,"
-        " COALESCE(NULLIF(l.year, 0), NULLIF(t.year, 0), a.year, 0) AS year, COALESCE(NULLIF(l.codec, ''), t.codec, '') AS codec,"
+        " COALESCE(t.edit_year, NULLIF(l.year, 0), NULLIF(t.year, 0), a.year, 0) AS year, COALESCE(NULLIF(l.codec, ''), t.codec, '') AS codec,"
         " COALESCE(NULLIF(l.sample_rate, 0), t.sample_rate, 0) AS sample_rate, COALESCE(NULLIF(l.bits, 0), t.bits, 0) AS bits,"
         " t.id AS track_id, a.id AS album_id, a.art_hash, a.artist AS album_artist"
         " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN set_discs d ON d.disc_key = l.album_key"

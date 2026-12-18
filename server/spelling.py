@@ -27,6 +27,7 @@ ALBUM_COLUMNS = (
     ("album_info", "album_key", ""),
     ("album_loudness", "album_key", ""),
     ("album_discogs", "album_key", ""),
+    ("album_edits", "album_key", ""),
 )
 SET_COLUMNS = (("album_set_discs", "disc_key", ""), ("album_sets", "cover", ""))
 

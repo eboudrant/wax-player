@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────
 //  COVER PICKER: every cover we can find for one album, pick one
-//  (the album's files, MusicBrainz / Cover Art Archive, Apple, Deezer, and Discogs once a token is set)
+//  (the album's files, MusicBrainz / Cover Art Archive, Apple, Deezer, and Discogs once a token is set), or send your own
 // ─────────────────────────────────────────────────────────────────
 
 const COVER_SOURCES = [
@@ -30,6 +30,7 @@ function _coverResetButton() {
   btn.classList.toggle('hidden', !src || src === 'files');
   document.getElementById('cover-current').textContent = !src ? ''
     : src === 'files' ? 'Chosen from your files'
+    : src === 'upload' ? 'Your own picture'
     : `From ${COVER_SOURCES.find(s => s.id === src)?.name || src}`;
 }
 
@@ -94,6 +95,36 @@ async function chooseCover(source, index, btn) {
   }
 }
 
+const COVER_MAX_BYTES = 15 * 1024 * 1024;  // as the server (server/covers.py)
+
+/** A picture of the owner's, sent to the server as it is: it makes the covers from it. */
+async function uploadCover(input) {
+  const file = input.files[0];
+  input.value = '';  // the same file can be chosen again
+  if (!file || !_coverAlbum) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    toast('Use a JPEG, PNG or WebP picture', 'error');
+    return;
+  }
+  if (file.size > COVER_MAX_BYTES) {
+    toast('The picture is too big: 15 MB at most', 'error');
+    return;
+  }
+  const btn = document.getElementById('cover-own');
+  btn.disabled = true;
+  try {
+    const r = await fetch(`/api/albums/${_coverAlbum.id}/cover/upload`, { method: 'POST', headers: waxHeaders({ 'Content-Type': file.type }), body: file });
+    const album = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(album.error || 'Could not use this picture');
+    _coverApplied(album);
+    AppModal.hide('cover-modal');
+    toast('Cover updated');
+  } catch (e) {
+    toast(e instanceof TypeError ? failureText(e) : e.message, 'error');
+  }
+  btn.disabled = false;
+}
+
 async function resetCover() {
   if (!_coverAlbum) return;
   try {
@@ -107,6 +138,7 @@ async function resetCover() {
 }
 
 function _coverApplied(album) {
+  AlbumEdit.coverChanged(album);
   const a = albums.find(x => x.id === album.id);
   if (a) {
     a.art_hash = album.art_hash;

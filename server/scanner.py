@@ -394,15 +394,20 @@ def grouping_count() -> int:
 ALBUM_FIELDS = ("title", "artist", "year", "genre", "folder", "track_count", "duration", "format", "added_at")
 
 
+def _shown(t: dict, tag: str, edit: str):
+    """The owner's correction (server/albumedits.py), once laid on the track, else its tag."""
+    return t[tag] if t.get(edit) is None else t[edit]
+
+
 def _album_values(tracks: list[dict]) -> dict:
     """What an album row says, from its tracks in order."""
-    artists = {t["artist"] for t in tracks if t["artist"]}
+    artists = {_shown(t, "artist", "edit_artist") for t in tracks if t["artist"]}
     formats = {_format_label(t) for t in tracks}
     return {
-        "title": tracks[0]["album"],
-        "artist": _most_common([t["album_artist"] for t in tracks]) or (artists.pop() if len(artists) == 1 else "Various Artists"),
-        "year": max(t["year"] for t in tracks),
-        "genre": _most_common([t["genre"] for t in tracks]),
+        "title": _shown(tracks[0], "album", "edit_album"),
+        "artist": _most_common([_shown(t, "album_artist", "edit_album_artist") for t in tracks]) or (artists.pop() if len(artists) == 1 else "Various Artists"),
+        "year": max(_shown(t, "year", "edit_year") for t in tracks),
+        "genre": _most_common([_shown(t, "genre", "edit_genre") for t in tracks]),
         "folder": tracks[0]["album_folder"],
         "track_count": len(tracks),
         "duration": sum(t["duration"] for t in tracks),
@@ -476,8 +481,9 @@ def _store_set_discs(c, rows: list[dict]) -> None:
 def rebuild_albums() -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
     (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
-    side by side, box sets found online), then the sets the owner made by hand over that (server/albumsets.py)."""
-    from server import albumsets, boxsets
+    side by side, box sets found online), then over that the owner's corrections (server/albumedits.py) and the sets the
+    owner made by hand (server/albumsets.py). The grouping reads the tags only, never a correction."""
+    from server import albumedits, albumsets, boxsets
 
     with database.lock():
         c = database.conn()
@@ -526,13 +532,25 @@ def rebuild_albums() -> int:
                     moves.setdefault(old, set()).add(key)
                     track_keys[t["path"]] = key
         alive = set(groups)
+        albumedits.follow(c, moves, alive)
+        edits, files = albumedits.load(c), {}
+        for key, tracks in groups.items():
+            for t in tracks:
+                t.update(dict.fromkeys(albumedits.TRACK_COLUMNS))
+            if key in edits:
+                from_tags = _album_values(tracks)
+                files[key] = albumedits.file_values(from_tags)
+                albumedits.lay(tracks, from_tags, edits[key])
         albumsets.follow(c, moves, alive)
         own, set_rows = _lay_sets(c, groups)
         existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
         was_disc = {r["disc_key"]: dict(r) for r in c.execute(f"SELECT disc_key, album_id AS id, {_KEPT} FROM set_discs")}  # nosec B608 - a constant
         _store_set_discs(c, set_rows)
         for key, tracks in groups.items():
-            values = {**_album_values(tracks), **own.get(key, {})}
+            values = {**_album_values(tracks), **own.get(key, {}), "file_values": files.get(key, "")}
+            if key in own and "genre" in edits.get(key, {}):  # a set: its genres are the only correction kept for it
+                values["file_values"] = albumedits.file_values(values)
+                values["genre"] = edits[key]["genre"]
             if key in existing:
                 # SQL is safe here: column names are the fixed keys of `values` built above, values are bound parameters
                 c.execute(f"UPDATE albums SET {', '.join(f'{k}=?' for k in values)} WHERE id=?", (*values.values(), existing[key]))  # nosec B608
@@ -546,8 +564,9 @@ def rebuild_albums() -> int:
                 cur = c.execute(sql, (key, *values.values()))
                 album_id = cur.lastrowid
             c.executemany(
-                "UPDATE tracks SET album_id=?, album_disc=?, home_key=?, disc_name=? WHERE id=?",
-                [(album_id, t["album_disc"], t["home_key"], t["disc_name"], t["id"]) for t in tracks],
+                # SQL is safe here: the column names are constants
+                f"UPDATE tracks SET album_id=?, album_disc=?, home_key=?, disc_name=?, {', '.join(f'{e}=?' for e in albumedits.TRACK_COLUMNS)} WHERE id=?",  # nosec B608
+                [(album_id, t["album_disc"], t["home_key"], t["disc_name"], *(t[e] for e in albumedits.TRACK_COLUMNS), t["id"]) for t in tracks],
             )
         gone = [(k,) for k in existing if k not in groups]
         c.executemany("DELETE FROM albums WHERE key=?", gone)

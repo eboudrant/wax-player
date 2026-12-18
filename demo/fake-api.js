@@ -9,6 +9,9 @@
     const albumById = new Map(ALBUMS.map(a => [a.id, a]));
     const TRACKS = ALBUMS.flatMap(a => D.tracksFor(a).map(t => ({ ...t, album_id: a.id })));
     const trackById = new Map(TRACKS.map(t => [t.id, t]));
+    const EDITABLE = ['title', 'artist', 'year', 'genre'];
+    const FILES = new Map(ALBUMS.map(a => [a.id, Object.fromEntries(EDITABLE.map(f => [f, a[f]]))]));  // what "the files" say
+    const FILE_ARTIST = new Map(TRACKS.map(t => [t.id, t.artist]));
 
     /** Backups (server/backup.py), pretended: a list of zips that were never written; a restore is refused. */
     const backups = {
@@ -173,6 +176,7 @@
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
       meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume, power_w } }
+      edits: {},  // albums corrected by hand (server/albumedits.py): { album id: { title, artist, year, genre } }
       sets: [],  // albums grouped by hand: { id, sid, title, artist, year, cover, discs: [{ id, name }], inherited, ungrouped }
       notSets: [],  // likely sets the listener refused (their folder)
       regrouped: 0,
@@ -191,6 +195,61 @@
     let dirty = false;
     const changed = () => { dirty = true; };
 
+    // ── an album's details corrected (server/albumedits.py): over what the files say, undone with null ──
+    function layEdits() {
+      for (const a of ALBUMS) Object.assign(a, FILES.get(a.id), s.edits[a.id]);
+      for (const t of TRACKS) {
+        const from = FILES.get(t.album_id), to = s.edits[t.album_id]?.artist;
+        t.artist = to && to !== 'Various Artists' && FILE_ARTIST.get(t.id) === from.artist ? to : FILE_ARTIST.get(t.id);
+      }
+    }
+    layEdits();
+
+    function details(id) {
+      const st = setById(id), a = st ? setAlbum(st) : albumById.get(id);
+      if (!a) return null;
+      const files = st ? { ...a, genre: filesGenre(st) } : FILES.get(id);
+      const info = st ? null : D.albumDetail(id).info;
+      const found = info && info.status === 'found' ? info : {};
+      const online = {
+        title: found.title, artist: found.artist, year: Number((found.first_release_date || '').slice(0, 4)) || 0,
+        genre: (found.genres || []).slice(0, 3).map(g => g[0].toUpperCase() + g.slice(1)).join(', '),
+      };
+      return { id, set: !!st, names_missing: false,
+        fields: Object.fromEntries(EDITABLE.map(f => [f, { value: a[f], files: files[f], online: online[f] || null, edited: a[f] !== files[f] }])) };
+    }
+
+    const cleanGenres = v => {
+      const seen = new Map();
+      for (const g of String(v).split(/[,;]/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean)) if (!seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
+      return [...seen.values()].join(', ');
+    };
+
+    function saveDetails(id, body) {
+      const now = details(id);
+      if (!now) return { status: 404, body: { error: 'not found' } };
+      const bad = error => ({ status: 400, body: { error } });
+      const next = { ...s.edits[id] };
+      for (const f of EDITABLE.filter(x => x in body)) {
+        const files = now.fields[f].files;
+        let v = body[f] === null ? files : String(body[f]).trim().replace(/\s+/g, ' ');
+        if (now.set && f !== 'genre') return bad('the title, the artist and the year of a set are changed with Edit set');
+        if (f === 'year') {
+          if (v && !/^[1-9]\d{3}$/.test(v)) return bad('the year must have four digits');
+          v = Number(v) || 0;
+        }
+        if (f === 'genre') v = cleanGenres(v || '');
+        if ((f === 'title' || f === 'artist') && !v && files) return bad(`give the album ${f === 'title' ? 'a title' : 'an artist'}`);
+        if (v === files) delete next[f];
+        else next[f] = v;
+      }
+      s.edits[id] = next;
+      layEdits();
+      s.regrouped += 1;
+      changed();
+      return { status: 200, body: { ...albumDetail(id), looking_up: false } };
+    }
+
     // ── sets: albums grouped by hand (server/albumsets.py) ──
     // Their id is the first album's with SET_ID added; the albums inside stay in ALBUMS, out of the lists.
     const SET_ID = 1e6;
@@ -198,6 +257,7 @@
     const setById = id => inUse().find(x => x.id === id);
     const setOf = albumId => inUse().find(x => x.discs.some(d => d.id === albumId));
     const refOf = id => `ref${id}`;
+    const filesGenre = st => st.discs.map(d => albumById.get(d.id).genre).find(Boolean) || '';  // the discs' own, before the owner's
 
     /** The album a track's album shows as now: itself, or the set it is in. */
     function albumNow(id) {
@@ -222,7 +282,7 @@
       const cover = list.find(a => refOf(a.id) === st.cover || String(a.id) === st.cover) || list.find(a => a.art_hash);
       const formats = new Set(list.map(a => a.format));
       return {
-        ...list[0], id: st.id, title: st.title, artist: st.artist, year: st.year || Math.max(...list.map(a => a.year || 0)), format: formats.size === 1 ? list[0].format : 'Mixed',
+        ...list[0], id: st.id, title: st.title, artist: st.artist, genre: s.edits[st.id]?.genre ?? filesGenre(st), year: st.year || Math.max(...list.map(a => a.year || 0)), format: formats.size === 1 ? list[0].format : 'Mixed',
         track_count: list.reduce((n, a) => n + a.track_count, 0), duration: list.reduce((n, a) => n + a.duration, 0),
         added_at: Math.max(...list.map(a => a.added_at)), art_hash: cover ? cover.art_hash : '', set: true,
         discs: discs.reduce((n, d) => n + d.count, 0), disc_names: discs.map(d => [d.from, d.name]),
@@ -266,13 +326,13 @@
       const others = ids.filter(id => !setById(id)).map(id => albumById.get(id));
       if (st) {
         const a = setAlbum(st);
-        return { set: st.sid, title: a.title, artist: a.artist, year: a.year, cover: st.cover || '', more: [],
+        return { set: st.sid, title: a.title, artist: a.artist, year: a.year, genre: a.genre, cover: st.cover || '', more: [],
           discs: [...setDiscs(st).map(d => discJson(d.album, d.name)), ...others.map(x => discJson(x, x.title))] };
       }
       const found = suggestions().find(g => (others.length === 1 ? g.discs.some(d => d.id === ids[0]) : g.discs.length === ids.length && g.discs.every(d => ids.includes(d.id))));
-      if (found) return { set: '', cover: '', title: found.title, artist: found.artist, year: found.year, discs: found.discs, more: [] };
+      if (found) return { set: '', cover: '', title: found.title, artist: found.artist, year: found.year, genre: albumById.get(ids[0]).genre, discs: found.discs, more: [] };
       const first = others[0];
-      return { set: '', cover: '', title: first.title, artist: first.artist, year: first.year, discs: others.map(x => discJson(x, x.title)), more: [] };
+      return { set: '', cover: '', title: first.title, artist: first.artist, year: first.year, genre: first.genre, discs: others.map(x => discJson(x, x.title)), more: [] };
     }
 
     /** POST /api/sets...: group, change, ungroup, bring back, refuse a likely set. */
@@ -308,9 +368,11 @@
       if (discs.some(d => !albumById.has(d.id) || (setOf(d.id) && setOf(d.id) !== st))) return err(409, 'an album of this set is no longer in the library: open the page again');
       const values = { title, artist: String(body.artist || '').trim() || 'Various Artists', year: Number(body.year) || 0, cover: String(body.cover || ''), discs };
       const ids = discs.map(d => d.id);
+      const setGenre = setId => { if (typeof body.genre === 'string') saveDetails(setId, { genre: body.genre }); };
       if (st) {
         give(st.discs.map(d => d.id).filter(id => !ids.includes(id)));
         Object.assign(st, values);
+        setGenre(st.id);
         return ok({ album: st.id });
       }
       const inherited = [...new Set(ids.flatMap(id => s.tags[id] || []))];
@@ -319,6 +381,7 @@
       s.sets.push({ id, sid: String(id).padStart(32, '0'), ungrouped: false, inherited, ...values });
       s.tags[id] = [...inherited];
       if (ids.some(x => s.likedAlbums.includes(x)) && !s.likedAlbums.includes(id)) s.likedAlbums.push(id);
+      setGenre(id);
       return ok({ album: id });
     }
 
@@ -716,7 +779,7 @@
       if (!a) return null;
       const d = D.albumDetail(id);
       const heard = listenedByTrack();
-      const tracks = d.tracks.map(t => ({ ...trackJson(t), listened: heard.get(t.id) || 0 }));
+      const tracks = d.tracks.map(t => ({ ...trackJson({ ...t, artist: trackById.get(t.id).artist }), listened: heard.get(t.id) || 0 }));
       return { ...d, ...albumJson(a), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), set_hint: setHint(id) };
     }
 
@@ -935,6 +998,7 @@
       if (method === 'GET') {
         if (path === '/api/albums') return ok(listed().map(albumJson));
         if ((m = path.match(/^\/api\/albums\/(\d+)$/))) return albumDetail(Number(m[1])) ? ok(albumDetail(Number(m[1]))) : err(404, 'not found');
+        if ((m = path.match(/^\/api\/albums\/(\d+)\/details$/))) return details(Number(m[1])) ? ok(details(Number(m[1]))) : err(404, 'not found');
         if ((m = path.match(/^\/api\/albums\/(\d+)\/covers$/))) return ok({ candidates: D.coverCandidates(params.get('source'), Number(m[1])) });
         if ((m = path.match(/^\/api\/tracks\/(\d+)\/waveform$/))) {
           const t = trackById.get(Number(m[1]));
@@ -1003,6 +1067,8 @@
         changed();
         return ok(albumDetail(id));
       }
+      if ((m = path.match(/^\/api\/albums\/(\d+)\/details$/))) return saveDetails(Number(m[1]), body);
+      if (/^\/api\/albums\/\d+\/cover\/upload$/.test(path)) return err(400, 'The demo does not keep pictures');
       if ((m = path.match(/^\/api\/albums\/(\d+)\/(cover|cover\/reset|info\/refresh)$/))) {
         const id = Number(m[1]);
         return albumDetail(id) ? ok(albumDetail(id)) : err(404, 'not found');
@@ -1113,7 +1179,7 @@
       return err(404, 'not found');
     }
 
-    return { handle, state: () => JSON.parse(JSON.stringify(s)), reset: () => { s = initial(); } };
+    return { handle, state: () => JSON.parse(JSON.stringify(s)), reset: () => { s = initial(); layEdits(); } };
   }
 
   const api = { createFakeApi };

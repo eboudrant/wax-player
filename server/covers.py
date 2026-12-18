@@ -4,6 +4,7 @@ Candidates come from the album's own files (folder images, the embedded picture)
   - MusicBrainz / Cover Art Archive: the front of every release of the album's release group (CC0 data, free images);
   - Apple (iTunes Search API) and Deezer (public search API): no key needed;
   - Discogs (server/discogs.py), once the owner gave a token: only in the picker, never for an automatic pick.
+The owner can also send a picture of their own (upload): only the thumbnails made from it are kept.
 The browser never talks to those sites: thumbnails go through /api/covers/image, which only fetches from known image
 hosts. A chosen cover is stored as thumbnails like any other art (data/art/<hash>-<size>.jpg) and remembered in user.db
 (u.album_covers, keyed by album key), so it survives rescans and wins over the art found in the files.
@@ -25,7 +26,7 @@ COVERS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.album_covers (
     album_key TEXT PRIMARY KEY,
     digest    TEXT NOT NULL,              -- art hash of the chosen image; '' = keep the files' art (or none)
-    source    TEXT NOT NULL,              -- files / musicbrainz / apple / deezer / discogs
+    source    TEXT NOT NULL,              -- files / musicbrainz / apple / deezer / discogs / upload
     url       TEXT NOT NULL DEFAULT '',   -- where it was downloaded from
     chosen_at REAL NOT NULL,
     auto      INTEGER NOT NULL DEFAULT 0  -- 1: picked by the automatic pass, not by the owner
@@ -37,6 +38,15 @@ MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_PER_SOURCE = 24
 # image hosts the server may fetch from (https only): the sources above and their CDNs
 IMAGE_HOSTS = ("coverartarchive.org", "archive.org", "mzstatic.com", "dzcdn.net", "i.discogs.com")
+
+
+# a picture of the owner's: its content type, how such a file starts, and the one ffmpeg format it may be read as
+UPLOADS = {
+    "image/jpeg": (lambda d: d.startswith(b"\xff\xd8\xff"), "jpeg_pipe"),
+    "image/png": (lambda d: d.startswith(b"\x89PNG\r\n\x1a\n"), "png_pipe"),
+    "image/webp": (lambda d: d[:4] == b"RIFF" and d[8:12] == b"WEBP", "webp_pipe"),
+}
+MAX_PIXELS = 60_000_000
 
 
 class CoverError(ValueError):
@@ -219,6 +229,49 @@ def forget_auto(album_key: str) -> None:
         c.commit()
 
 
+def _thumbnails_of(data: bytes, fmt: str = "") -> str:
+    """Make the thumbnails of an image held in memory; returns its hash, '' when it cannot be read."""
+    fd, tmp = tempfile.mkstemp(suffix=".img", dir=config.ART_DIR)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        return art.make_thumbnails(Path(tmp), fmt, MAX_PIXELS) if fmt else art.make_thumbnails(Path(tmp))
+    finally:
+        os.unlink(tmp)
+
+
+def _apply(album: dict, digest: str, source: str, url: str = "", auto: bool = False) -> str:
+    _store(album["key"], digest, source, url, auto)
+    with database.lock():
+        c = database.conn()
+        c.execute("UPDATE albums SET art_hash = ? WHERE id = ?", (digest, album["id"]))
+        c.commit()
+    return digest
+
+
+def upload(album_id: int, ctype: str, data: bytes) -> str:
+    """Make a picture of the owner's the album's cover. The picture itself is not kept, only JPEG thumbnails made from
+    it, without what a camera writes in a file (the place, the time)."""
+    album = _album(album_id)
+    starts, fmt = UPLOADS.get(ctype.partition(";")[0].strip().lower(), (None, ""))
+    if len(data) > MAX_IMAGE_BYTES:
+        raise CoverError("the picture is too big: 15 MB at most")
+    if starts is None or not starts(data):
+        raise CoverError("use a JPEG, PNG or WebP picture")
+    digest = _thumbnails_of(data, fmt)
+    if not digest:
+        raise CoverError("this picture could not be read")
+    return _apply(album, digest, "upload")
+
+
+def forget_not_found(album_key: str) -> None:
+    """The album has another name: the automatic pass looks for a cover again if it had found none."""
+    with database.lock():
+        c = database.conn()
+        c.execute("DELETE FROM u.album_covers WHERE album_key = ? AND source = 'none'", (album_key,))
+        c.commit()
+
+
 def choose(album_id: int, url: str = "", digest: str = "", source: str = "", auto: bool = False) -> str:
     """Make an image the album's cover: an online one (url) or one of its files (digest of a thumbnail made earlier)."""
     album = _album(album_id)
@@ -233,24 +286,13 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
             except discogs.DiscogsError as e:
                 raise CoverError(str(e)) from e
         _, data = fetch_image(url)
-        fd, tmp = tempfile.mkstemp(suffix=".img", dir=config.ART_DIR)
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            digest = art.make_thumbnails(Path(tmp))
-        finally:
-            os.unlink(tmp)
+        digest = _thumbnails_of(data)
         if not digest:
             raise CoverError("could not read the image")
         source = source if source in SOURCES else "online"
     else:
         raise CoverError("nothing to choose")
-    _store(album["key"], digest, source, url, auto)
-    with database.lock():
-        c = database.conn()
-        c.execute("UPDATE albums SET art_hash = ? WHERE id = ?", (digest, album_id))
-        c.commit()
-    return digest
+    return _apply(album, digest, source, url, auto)
 
 
 def _store(album_key: str, digest: str, source: str, url: str = "", auto: bool = False) -> None:

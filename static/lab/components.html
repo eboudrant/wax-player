@@ -114,6 +114,16 @@
       <b>Tokens</b> on-surface, outline, surface-high, primary</div>
   </div>
 
+  <h2>Edit a field</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block">
+      <div id="edit-fields" style="max-width:520px"></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>AlbumEdit.fieldHtml()</code> (albumedit.js): the value, its mark and way back when it is not the files', and the
+      values to choose from when there are several · <b>Classes</b> <code>edit-field</code> <code>edit-undo</code> <code>edit-source</code> <code>set-field</code> ·
+      <b>Tokens</b> primary, surface-low, outline, outline-v, on-surface, on-surface-v, radius-lg, radius-full</div>
+  </div>
+
   <h2>Links on names</h2>
   <div class="lab-component">
     <div class="lab-stage">
@@ -209,6 +219,7 @@
 <script src="../js/links.js"></script>
 <script src="../js/album.js"></script>
 <script src="../js/albumsets.js"></script>
+<script src="../js/albumedit.js"></script>
 <script src="lab.js"></script>
 <script>
   // the lab has no pages to go to: a link here stays where it is
@@ -230,6 +241,10 @@
   document.getElementById('set-hint-demo').innerHTML = AlbumSets.hintHtml({ id: 1, set_hint: { place: '', disc: 2, count: 3, album: null } });
   document.getElementById('disc-strip-demo').innerHTML = _discStripHtml(set);
   document.getElementById('disc-heading-demo').innerHTML = _discHeadingHtml(set, discs[1]);
+  // a title corrected by hand, and a year as the files have it
+  const [title, , year] = AlbumEdit.FIELDS;
+  document.getElementById('edit-fields').innerHTML = AlbumEdit.fieldHtml(title, { value: 'Low Tide', files: 'Low Tide [WEB]', online: 'Low Tide' })
+    + AlbumEdit.fieldHtml(year, { value: 2020, files: 2020, online: 2020 });
   document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl');
   document.getElementById('heart-on').innerHTML = heartButton('album', 2, true, 'text-xl');
   document.getElementById('heart-row').innerHTML = heartButton('track', 3, true);

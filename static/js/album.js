@@ -144,7 +144,8 @@ function _renderAlbumBody(album) {
           <button class="btn-primary-new" onclick="playAlbum(${album.id}, 0)"><i class="bi bi-play-fill text-lg"></i> Play</button>
           <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'next')" title="Play after the current track"><i class="bi bi-arrow-return-right"></i> Play next</button>
           <button class="btn-ghost-new" onclick="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue"><i class="bi bi-plus-lg"></i> Add to queue</button>
-          ${album.set ? `<button class="btn-ghost-new" onclick="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup"><i class="bi bi-collection"></i> Edit set</button>` : ''}
+          ${album.set ? `<button class="btn-ghost-new" onclick="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup"><i class="bi bi-collection"></i> Edit set</button>`
+            : '<button class="btn-ghost-new" onclick="AlbumEdit.open()" title="Title, artist, year, genres and cover"><i class="bi bi-pencil"></i> Edit</button>'}
           ${heartButton('album', album.id, album.liked, 'text-xl')}
           <span class="text-xs text-outline truncate">${playerState?.renderer ? `on ${esc(playerState.renderer.name)}` : 'choose a device first'}</span>
         </div>
