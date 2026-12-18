@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, duplicates, libraries, loudness, metadata, renderers, scanner, trash
+from server import config, covers, database, duplicates, libraries, loudness, metadata, renderers, scanner, trash
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -22,6 +22,10 @@ def _tone(path: Path, title: str, album: str, track: int):
          "-metadata", "artist=Artist", "-metadata", f"album={album}", "-metadata", f"track={track}", str(path)],
         check=True,
     )  # fmt: skip
+
+
+def _image(path: Path):
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", str(path)], check=True)
 
 
 def _age(path: Path, seconds: float):
@@ -141,6 +145,52 @@ class NewMusicTest(unittest.TestCase):
         self.assertEqual(self.tracks(), ["Artist - New/01.flac"], "a folder gone: its tracks leave")
         self.assertEqual(database.query("SELECT title FROM albums")[0]["title"], "New")
 
+    def test_a_copy_over_before_the_folder_check_shows_its_cover_and_is_complete(self):
+        """2026-12-18: an album copied with its files' dates kept, the copy over before the folder check found it, so never
+        arriving. The page was told to reload before the cover was made and not again (a blank tile on the wall until the
+        next full scan), and the slow work (album info, the cover search) waited for that scan too."""
+        old = self.music / "Artist - Old" / "01.flac"
+        _tone(old, "Old", "Old", 1)
+        _age(old, 3600)
+        scanner.scan(self.music, settle=True)  # records every folder's date
+        new = self.music / "Artist - New"
+        for n in (1, 2):
+            _tone(new / f"0{n}.flac", f"T{n}", "New", n)
+            _age(new / f"0{n}.flac", 3600)
+        _image(new / "cover.png")
+        at_art = []
+        store = scanner._store_art
+
+        def stored(album, digest, *rest):
+            store(album, digest, *rest)
+            at_art.append(scanner.grouping_count())
+
+        with mock.patch.object(scanner, "_store_art", side_effect=stored):
+            self.look(check=True)
+        (art,) = [r["art_hash"] for r in database.query("SELECT art_hash FROM albums WHERE title = 'New'")]
+        self.assertTrue(art, "the folder image is the cover")
+        self.assertTrue(at_art)
+        self.assertGreater(scanner.grouping_count(), max(at_art), "the page reloads its list once the cover is made")
+        self.assertEqual(scanner.arriving_folders(), set(), "nothing was being copied")
+        self.complete.assert_called_once()  # album info, loudness, then the cover search: now, not at the next full scan
+
+        self.complete.reset_mock()
+        self.look(check=True)
+        self.complete.assert_not_called()  # nothing new
+
+    def test_a_cover_copied_after_the_tracks_reaches_the_page(self):
+        f = self.music / "Artist - Album" / "01.flac"
+        _tone(f, "One", "Album", 1)
+        _age(f, 3600)
+        scanner.scan(self.music, settle=True)
+        self.assertEqual(database.query("SELECT art_hash FROM albums")[0]["art_hash"], "")
+        before = scanner.grouping_count()
+        _image(f.parent / "cover.jpg")
+        self.look(check=True)
+        self.assertTrue(database.query("SELECT art_hash FROM albums")[0]["art_hash"])
+        self.assertGreater(scanner.grouping_count(), before, "no track changed, but the wall must show the cover")
+        self.complete.assert_not_called()  # no music came in
+
     def test_the_next_disc_and_the_next_album_of_a_copy_are_found_without_the_folder_check(self):
         first = self.music / "Artist - Set" / "CD1" / "01.flac"
         first.parent.mkdir(parents=True)
@@ -173,9 +223,11 @@ class NewMusicTest(unittest.TestCase):
         ((aid, key),) = [(r["id"], r["key"]) for r in database.query("SELECT id, key FROM albums")]
         self.assertIn(aid, metadata.albums_to_fetch())
         self.assertIn(key, loudness._todo())
+        self.assertEqual([a["id"] for a in covers.albums_without_cover()], [aid])
         with mock.patch.object(scanner, "arriving_album_ids", return_value={aid}):
             self.assertNotIn(aid, metadata.albums_to_fetch(), "album info: once complete")
             self.assertNotIn(key, loudness._todo(), "loudness: once complete")
+            self.assertEqual(covers.albums_without_cover(), [], "the cover search: once complete (its image may come last)")
             with mock.patch.object(duplicates, "_albums", return_value=[{"id": aid, "title": "Album"}]):
                 self.assertEqual(duplicates.find()["groups"], [], "not a duplicate while it arrives")
             with self.assertRaises(trash.RemoveError) as e:
