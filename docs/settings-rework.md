@@ -37,7 +37,7 @@ current state, so the list itself answers most questions ("which theme?", "when 
 - **Your data**
   - **Listening history**: "18,240 listens · no limit"
   - **Backup**: "every day at 03:30 · last Nov 30", a warning when the last one failed
-  - **Discogs**: "connected as example_listener"
+  - **Services**: "Discogs: connected as example_listener" (online services used with an account of yours; Discogs for now)
 
 The version stays as a line under the list. Each category opens its own page:
 
@@ -49,7 +49,7 @@ The version stays as a line under the list. Each category opens its own page:
 | Tidy up | Discs to group (Review...), Duplicate albums (Review...), then the trash, set apart |
 | Listening history | size, Keep up to |
 | Backup | Back up now and the last backup, Local folder, Google Drive, then Restore, set apart |
-| Discogs | token status, Change token, Remove |
+| Services | Discogs: token status, Change token, Remove (room for other services later) |
 
 ### Rare and risky items, set apart
 
@@ -73,7 +73,7 @@ scrolls to the setting, which glows for a moment. Esc clears the box; "/" puts t
 - **Desktop and iPad landscape**: the list stays on the left (about 260 px, sticky) and the open category fills the right. Opening
   Settings shows Devices.
 - Each page has its own address: `#settings/devices`, `#settings/appearance`, `#settings/folders`, `#settings/tidy`,
-  `#settings/history`, `#settings/backup`, `#settings/discogs`. Plain `#settings` is the list (phone) or Devices (desktop). A link
+  `#settings/history`, `#settings/backup`, `#settings/services`. Plain `#settings` is the list (phone) or Devices (desktop). A link
   can point at a page, and Back from a Review dialog lands on the same page.
 
 ### Look
@@ -98,6 +98,7 @@ search box with results, the Careful box.
 1. Seven categories as above, and on a desktop the list on the left with the page on the right: approved ("OK, build it").
 2. Each device is one line that opens with a tap, because a device holds many settings.
 3. The search box is part of the build.
+4. The Discogs category is called Services (`#settings/services`), with Discogs as a section of it.
 
 The demo (a PR artifact) is plain HTML and CSS: GitHub runs no script in an artifact, so its search shows four examples instead of
 reading what is typed. The app's box searches as you type.

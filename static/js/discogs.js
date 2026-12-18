@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  DISCOGS (Settings > Discogs, server/discogs.py): the owner's personal access token, for covers and missing links
+//  DISCOGS (Settings > Services, server/discogs.py): the owner's personal access token, for covers and missing links
 // ─────────────────────────────────────────────────────────────────
 
 let _discogsPoll = null;
@@ -20,7 +20,7 @@ async function renderDiscogsSettings() {
   const looking = s.running ? `Looking for missing links: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} albums, ${s.found.toLocaleString()} found`
     : s.total ? `Last search: ${s.found.toLocaleString()} link${s.found === 1 ? '' : 's'} found for ${s.done.toLocaleString()} album${s.done === 1 ? '' : 's'}` : '';
   const field = !d.configured || d.error || _discogsChange;
-  SettingsNav.summary('discogs', d.configured ? (d.username ? `connected as ${d.username}` : 'connected') : 'no token',
+  SettingsNav.summary('services', `Discogs: ${d.configured ? (d.username ? `connected as ${d.username}` : 'connected') : 'no token'}`,
     d.error ? '<span class="settings-badge">error</span>' : '');
   box.innerHTML = `
     <div class="bg-surface-low rounded-lg px-4 py-3 space-y-3">

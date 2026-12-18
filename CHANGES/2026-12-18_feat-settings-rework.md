@@ -8,12 +8,13 @@ Prompts summary:
 - "Rework it so each setting is easy to find": survey the page, propose a structure with a plan and an interactive demo as PR
   artifacts, wait for the owner's OK, then build it in the same PR. Only the layout and the navigation change.
 - "OK, build it". "Make devices expandable because it's a lot of settings under a device, also add search in settings."
+- "Rename Discogs category to Services". "Remove examples" (the example searches in the demo).
 - "The demo doesn't seem interactive?": GitHub runs no script in a PR artifact, so the demo was rebuilt in plain HTML and CSS.
 
 ## Design
 See `docs/settings-rework.md`.
 - Settings opens on seven categories in three groups (Listening: Devices, Appearance; Library: Folders and scans, Tidy up; Your
-  data: Listening history, Backup, Discogs), each with a one-line summary of its state; Tidy up, Backup and Discogs show a badge
+  data: Listening history, Backup, Services, with Discogs as its first section), each with a one-line summary of its state; Tidy up, Backup and Services show a badge
   when something needs a look (a duplicate error, a failed backup, a refused token).
 - Each category is a page with its own address, `#settings/<page>`. On a phone: the list, then a page with "‹ Settings" (Back works).
   On a desktop: the list beside the page, sticky, the page shown marked; plain `#settings` shows Devices there.
@@ -35,7 +36,8 @@ See `docs/settings-rework.md`.
 - `static/styles.css`: `.settings-*` (tokens only); `static/lab/components.html`: the list, the search, a device, the Careful box.
 - `tests/screenshots/views.spec.js`: each test opens its page; the list and its summaries, a device opened and kept open,
   the search and the jump, the phone's Back, three backups then all; new and updated PNGs.
-- `docs/settings-rework.md` (the plan and the owner's decisions), `CLAUDE.md` (code map).
+- `docs/settings-rework.md` (the plan and the owner's decisions), `CLAUDE.md` (code map), `README.md` and
+  `skills/install-wax-player/SKILL.md` (Settings > Services).
 
 ## Verification
 - In a browser on the demo site (fake API), desktop and phone: the list, every page, the search and the jump, a device opened.
@@ -45,4 +47,4 @@ See `docs/settings-rework.md`.
 ## Files modified
 - `static/index.html`, `static/js/settings.js`, `static/js/router.js`, `static/js/backup.js`, `static/js/discogs.js`,
   `static/js/albumsets.js`, `static/styles.css`, `static/lab/components.html`, `tests/screenshots/views.spec.js`,
-  `tests/screenshots/{desktop,mobile}/*.png`, `docs/settings-rework.md`, `CLAUDE.md`, `CHANGES/2026-12-18_feat-settings-rework.md`
+  `tests/screenshots/{desktop,mobile}/*.png`, `docs/settings-rework.md`, `CLAUDE.md`, `README.md`, `skills/install-wax-player/SKILL.md`, `CHANGES/2026-12-18_feat-settings-rework.md`

@@ -1425,7 +1425,7 @@ test.describe('Pages', () => {
     await expect(page.locator('[data-settings-sum="appearance"]')).toHaveText('Warm · default text');
     await expect(page.locator('[data-settings-sum="folders"]')).toContainText('2 folders');
     await expect(page.locator('[data-settings-badge="tidy"]')).toHaveText('1 error');
-    await expect(page.locator('[data-settings-sum="discogs"]')).toHaveText('connected as example_listener');
+    await expect(page.locator('[data-settings-sum="services"]')).toHaveText('Discogs: connected as example_listener');
     await expect(page.locator('[data-settings-page="devices"]')).toBeVisible({ visible: isDesktop(page) });  // a desktop shows Devices beside the list
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings.png');
@@ -1642,7 +1642,7 @@ test.describe('Pages', () => {
 
   test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {
     await mockApi(page, { discogs: { configured: false, username: '' } });
-    await page.goto('/#settings/discogs');
+    await page.goto('/#settings/services');
     const box = page.locator('#discogs-settings');
     await expect(box).toContainText('No token yet');
     await expect(page.locator('#discogs-token')).toHaveAttribute('type', 'password');

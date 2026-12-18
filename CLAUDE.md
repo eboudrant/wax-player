@@ -139,7 +139,7 @@ LAN only, the current data backed up first, applied at the next start (`apply_pe
 Before an update: `before_new_version` (first start of another released version, `data/last-version`) zips the data before it is opened.
 Google Drive: `server/gdrive.py` (OAuth device flow with the owner's own API client, `drive.file` scope, a "wax-player backups" folder,
 resumable uploads; secrets in `data/google-drive.json`, 0600, never in a backup or the page), `tests/test_gdrive.py` against a pretend Google.
-Discogs: `server/discogs.py` + `static/js/discogs.js` (Settings > Discogs): the owner's personal access token (`data/discogs.json`, 0600, LAN only,
+Discogs: `server/discogs.py` + `static/js/discogs.js` (Settings > Services): the owner's personal access token (`data/discogs.json`, 0600, LAN only,
 never to the page or a backup; the API answers nothing without one), links for albums MusicBrainz has none for (`u.album_discogs`, a background
 pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers for the picker only (`covers`, a pressing's full image on choosing:
 `discogs:release/<id>`), `tests/test_discogs.py` against a pretend Discogs. `album.discogs_url` and `album.discogs_covers` drive the page.

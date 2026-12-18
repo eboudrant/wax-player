@@ -197,9 +197,9 @@
         <a href="#settings/backup" class="settings-cat" data-settings-cat="backup"><i class="bi bi-cloud-arrow-up"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Backup</span><span class="settings-cat-sum" data-settings-sum="backup"></span></span>
           <span data-settings-badge="backup"></span><i class="bi bi-chevron-right settings-chev"></i></a>
-        <a href="#settings/discogs" class="settings-cat" data-settings-cat="discogs"><i class="bi bi-vinyl"></i>
-          <span class="settings-cat-text"><span class="settings-cat-name">Discogs</span><span class="settings-cat-sum" data-settings-sum="discogs"></span></span>
-          <span data-settings-badge="discogs"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/services" class="settings-cat" data-settings-cat="services"><i class="bi bi-plug"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Services</span><span class="settings-cat-sum" data-settings-sum="services"></span></span>
+          <span data-settings-badge="services"></span><i class="bi bi-chevron-right settings-chev"></i></a>
         <!-- the version that runs: to check an update (docs/install-synology.md) -->
         <p id="settings-version" class="text-xs text-outline text-center mt-6"></p>
       </nav>
@@ -348,11 +348,13 @@
         </div>
       </section>
 
-      <section class="settings-page" data-settings-page="discogs">
+      <section class="settings-page" data-settings-page="services">
         <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Services</h2>
+        <p class="text-sm text-outline mb-5">Online services wax-player uses with an account of yours.</p>
         <!-- the owner's Discogs token (server/discogs.py, static/js/discogs.js) -->
-        <h2 class="settings-title">Discogs</h2>
-        <p class="text-sm text-outline mb-5">With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz
+        <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim mb-2">Discogs</p>
+        <p class="text-sm text-outline mb-3">With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz
           has no Discogs link for are looked up by artist and title.</p>
         <div id="discogs-settings"></div>
       </section>

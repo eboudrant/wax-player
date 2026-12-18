@@ -892,9 +892,9 @@ const _count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const SettingsNav = (() => {
   const PAGES = { devices: 'Devices', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
-    history: 'Listening history', backup: 'Backup', discogs: 'Discogs' };
+    history: 'Listening history', backup: 'Backup', services: 'Services' };
   const ICONS = { devices: 'bi-speaker', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
-    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', discogs: 'bi-vinyl' };
+    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
   const INDEX = [
     ['Queue: one per device or one for all', 'devices', '#settings-queue', 'roon spotify zones shared'],
@@ -918,7 +918,7 @@ const SettingsNav = (() => {
     ['Local backups folder', 'backup', '#backup-local', 'daily time keep folder library cache'],
     ['Google Drive backups', 'backup', '#backup-drive', 'cloud upload api client token'],
     ['Restore a backup', 'backup', '#backup-restore', 'undo zip download'],
-    ['Discogs token', 'discogs', '#discogs-settings', 'covers links secret account'],
+    ['Discogs token', 'services', '#discogs-settings', 'covers links secret account discogs'],
     ['Version', null, '#settings-version', 'update release about'],
   ];
   const $ = id => document.getElementById(id);
