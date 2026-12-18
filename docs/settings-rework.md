@@ -43,7 +43,7 @@ The version stays as a line under the list. Each category opens its own page:
 
 | Page | What it holds, in order |
 |---|---|
-| Devices | Queue mode, then one card per device: name, Max volume, Volume levelling; its meters (Timing, Calibrate..., Follow the volume, full scale, Rated power) folded under "Meters", with a summary line ("40 ms later · follows the volume") |
+| Devices | Queue mode, then one line per device: its name and a summary ("Max volume 50 · levelling on · meters 40 ms later"). A tap opens it: Max volume, Volume levelling, then its meters (Timing, Calibrate..., Follow the volume, full scale, Rated power). Which devices are open is kept in this browser |
 | Appearance | Theme, Text size |
 | Folders and scans | the folders, Add a folder (Browse), then Scans: Rescan now and the last scan, Look for new music, the re-sync progress |
 | Tidy up | Discs to group (Review...), Duplicate albums (Review...), then the trash, set apart |
@@ -56,7 +56,7 @@ The version stays as a line under the list. Each category opens its own page:
 - What cannot be undone sits at the end of its page, in a "Careful" box (a thin danger outline, a danger label, the same two-step
   confirmations as today): **Empty trash...** (Tidy up) and **Restore** with the list of backups (Backup). The backups list shows the
   last three, with "Show all 5" for the rest.
-- Rare settings are folded, not hidden: a device's meters, Google Drive's API client.
+- Rare settings are folded, not hidden: a device's settings under its line, Google Drive's API client.
 - Tokens (Discogs, the Google API client) stay on their own pages, LAN only, never shown back, as today.
 
 ### Find a setting
@@ -93,7 +93,11 @@ search box with results, the Careful box.
 - `demo/fake-api.js` and `tests/screenshots/fixtures.js`: no new endpoint, so only if a summary needs a field that is missing.
 - Screenshot tests: the list and each page, on a phone and a desktop, the search, the badge; the old `settings.png` is replaced.
 
-## Decisions for the owner
+## Decisions (owner, 2026-12-18)
 
-1. **Seven categories as above**, or fewer (Listening history inside Backup as "Your data")?
-2. **Desktop: list on the left and the page on the right** (proposed), or the phone's list then page everywhere?
+1. Seven categories as above, and on a desktop the list on the left with the page on the right: approved ("OK, build it").
+2. Each device is one line that opens with a tap, because a device holds many settings.
+3. The search box is part of the build.
+
+The demo (a PR artifact) is plain HTML and CSS: GitHub runs no script in an artifact, so its search shows four examples instead of
+reading what is typed. The app's box searches as you type.
