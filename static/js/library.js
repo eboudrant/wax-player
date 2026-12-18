@@ -3,7 +3,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 let albums = [];
-let sortMode = localStorage.getItem('wp.sort') || 'artist';
+let sortMode = localStorage.getItem('wp.sort') || 'added';  // nothing chosen yet: the newest albums first
 let viewMode = localStorage.getItem('wp.view') || 'grid';
 let likedOnly = false;
 let tagFilter = '';

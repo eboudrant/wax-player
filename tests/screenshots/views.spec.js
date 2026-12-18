@@ -28,6 +28,37 @@ test.describe('Library', () => {
     await expect(page).toHaveScreenshot('library.png');
   });
 
+  test('sort: newest first when nothing was chosen; a saved choice stays', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#sort-select')).toHaveValue('added');
+    const newest = [...FAKE.ALBUMS].sort((a, b) => b.added_at - a.added_at)[0];
+    await expect(page.locator('#library-grid h3').first()).toHaveText(newest.title);
+    await page.goto('/#library/tracks');
+    await expect(page.locator('#sort-select')).toHaveValue('added');
+    await expect(page.locator('#sort-dir')).toHaveAttribute('title', 'Descending');
+    await page.evaluate(() => { localStorage.setItem('wp.sort', 'title'); localStorage.setItem('wp.trackSort', 'title'); localStorage.setItem('wp.trackDesc', '0'); });
+    await page.reload();
+    await expect(page.locator('#sort-select')).toHaveValue('title');
+    await expect(page.locator('#sort-dir')).toHaveAttribute('title', 'Ascending');
+    await page.goto('/#library');
+    await expect(page.locator('#sort-select')).toHaveValue('title');
+  });
+
+  for (const theme of ['warm', 'blue-glow', 'ember']) {
+    test(`sort menu in ${theme}: the theme's colours, the chosen item and the focus marked`, async ({ page }) => {
+      test.skip(!isDesktop(page), 'the same menu on a phone, drawn by the phone');
+      await openLibrary(page, { status: { theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const select = page.locator('#sort-select');
+      await select.click();
+      await expect(page.locator('#sort-select option:checked')).toHaveText('Recent');
+      await page.keyboard.press('ArrowDown');  // the keys: a ring on the item they are on
+      await expect(page.locator('#sort-select option:focus-visible')).toHaveText('Title');
+      const box = await select.boundingBox();
+      await expect(page).toHaveScreenshot(`sort-menu-${theme}.png`, { clip: { x: box.x - 200, y: box.y - 16, width: 420, height: 230 } });
+    });
+  }
+
   test('a new album pops up a toast: Go to opens it, Play plays it; a batch is one toast', async ({ page }) => {
     let list = FAKE.ALBUMS;
     let played = null;

@@ -88,6 +88,8 @@ test('track list sorts, pages and searches; unknown paths are 404', () => {
   assert.equal(all.total, 72);
   assert.equal(all.tracks.length, 5);
   assert.ok(all.tracks[0].duration >= all.tracks[4].duration);
+  const added = get('/api/tracks', 'limit=72').tracks.map(t => t.added);
+  assert.deepEqual(added, [...added].sort((x, y) => y - x), 'no sort asked for: the newest first, as the server');
   assert.ok(get('/api/search', 'q=paper boats').tracks.every(t => t.title.startsWith('Paper Boats')));
   assert.equal(api.handle('GET', '/api/nope', new URLSearchParams()).status, 404);
   assert.equal(api.handle('POST', '/api/libraries/add', new URLSearchParams(), { path: '/' }).status, 400);

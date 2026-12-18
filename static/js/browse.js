@@ -126,8 +126,9 @@ const TRACK_SORTS = [
 ];
 let groupSort = localStorage.getItem('wp.groupSort') || 'count';
 let artistSort = localStorage.getItem('wp.artistSort') || 'name';  // artists read best A to Z
-let trackSort = localStorage.getItem('wp.trackSort') || 'artist';
-let trackDesc = localStorage.getItem('wp.trackDesc') === '1';
+// nothing chosen yet: the newest tracks first (a choice is saved with its direction, setTrackSort)
+let trackSort = localStorage.getItem('wp.trackSort') || 'added';
+let trackDesc = localStorage.getItem('wp.trackSort') ? localStorage.getItem('wp.trackDesc') === '1' : true;
 
 function _renderBrowseChrome() {
   document.querySelectorAll('#browse-tabs [data-mode]').forEach(b => {

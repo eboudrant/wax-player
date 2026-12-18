@@ -150,6 +150,10 @@ class UserDataTest(unittest.TestCase):
         found = self.api("/api/tracks?q=second%20song%202")
         self.assertEqual((found["total"], found["tracks"][0]["album"]), (1, "Second Album"))
         self.assertEqual(self.api("/api/tracks?sort=nonsense")["total"], 4)  # unknown sort: artist order
+        database.conn().execute("UPDATE tracks SET mtime = 1000 + id")  # added in the order of their ids
+        newest = [t["id"] for t in self.api("/api/tracks")["tracks"]]
+        self.assertEqual(newest, sorted(newest, reverse=True))  # no sort asked for: the newest first
+        self.assertEqual([t["id"] for t in self.api("/api/tracks?sort=added")["tracks"]], sorted(newest))  # a sort is ascending unless desc=1
 
     def test_4_survives_a_rebuilt_library(self):
         """library.db is a cache: deleting it and rescanning must keep tags, likes and plays."""
