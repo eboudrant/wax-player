@@ -37,6 +37,17 @@ function liveApi() {
 
 /** Mock every API wax-player calls. opts.live: albums, sets, tags and queue keep what the page changes. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
  *  first-run wizard with that state. */
+/** Settings > Updates (server/updates.py public()), fake versions: up to date unless a test says otherwise (opts.update). */
+function updateState(over = {}) {
+  return {
+    current: '1.2.3', release: true, docker: true, started: NOW - 2 * 86400, latest: '1.2.3', published: NOW - 9 * 86400,
+    url: 'https://github.com/eboudrant/wax-player/releases/tag/v1.2.3', releases: 'https://github.com/eboudrant/wax-player/releases', newer: false,
+    check: { on: true, locked: false, offline: false, checked: NOW - 2 * 3600, error: '' },
+    task: { present: false, seen: 0, script: 0, outdated: false }, pending: null, working: null, result: null, can_update: false, local: true,
+    ...over,
+  };
+}
+
 async function mockApi(page, opts = {}) {
   await page.clock.setFixedTime(new Date(NOW * 1000));
   const albums = opts.albums || ALBUMS;
@@ -92,6 +103,7 @@ async function mockApi(page, opts = {}) {
         },
       });
     }
+    if (p === '/api/update' || p.startsWith('/api/update/')) return json(route, updateState(opts.update));
     if (p.startsWith('/api/discogs')) return json(route, { configured: true, username: 'example_listener', error: '', online: true, search: { running: false, done: 8, total: 8, found: 6 }, local: true, ...opts.discogs });
     if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
     if (p === '/api/setup') {
@@ -118,4 +130,4 @@ async function mockApi(page, opts = {}) {
   });
 }
 
-module.exports = { mockApi, ALBUMS };
+module.exports = { mockApi, ALBUMS, updateState };

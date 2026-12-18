@@ -82,9 +82,11 @@ const Toasts = (() => {
     box.classList.toggle('expanded', expanded);
   }
 
-  function _close(t, dx = 0) {
+  /** Closes a toast; dx (0 or the swipe's distance) when the owner closed it: its onDismiss is told (not on a timeout, an action, clear()). */
+  function _close(t, dx) {
     const i = items.indexOf(t);
     if (i < 0) return;
+    if (dx !== undefined) t.onDismiss?.();
     items.splice(i, 1);
     clearTimeout(t.timer);
     t.el.classList.add('closing');
@@ -136,9 +138,11 @@ const Toasts = (() => {
 
   /**
    * Show a toast. kind: info, success, error (feedback: a line of text) or notify (a cover, a label, two lines and
-   * buttons: [label, icon, fn]). key: the same key refreshes the toast already up instead of adding one.
+   * buttons: [label, icon, fn]). key: the same key refreshes the toast already up instead of adding one. onDismiss: called
+   * when the owner closes it (its x, a swipe, Esc, Clear all), not when it times out or a button is pressed. stacked: the
+   * buttons on a line of their own, for a title that must be read whole.
    */
-  function show({ text, sub = '', label = '', cover = '', actions = [], kind = 'info', key = '', timeout = 0 }) {
+  function show({ text, sub = '', label = '', cover = '', actions = [], kind = 'info', key = '', timeout = 0, onDismiss = null, stacked = false }) {
     _box();
     key = key || `${kind}:${label}:${text}:${sub}`;
     const same = items.find(t => t.key === key);
@@ -158,21 +162,22 @@ const Toasts = (() => {
     }
     const el = document.createElement('div');
     const rich = kind === 'notify';
-    el.className = `app-toast ${kind} ${rich ? 'action-toast' : ''} fresh`;
+    el.className = `app-toast ${kind} ${rich ? 'action-toast' : ''} ${rich && stacked ? 'action-toast-stacked' : ''} fresh`;
     if (kind === 'error') el.setAttribute('role', 'alert');
     el.innerHTML = rich
       ? `${cover ? `<img src="${esc(cover)}" alt="" class="action-toast-cover">` : '<i class="bi bi-vinyl action-toast-cover action-toast-icon"></i>'}
         <div class="action-toast-text">${label ? `<p class="action-toast-label">${esc(label)}</p>` : ''}<p class="action-toast-title">${esc(text)}</p>${sub ? `<p class="action-toast-sub">${esc(sub)}</p>` : ''}</div>
+        ${stacked ? '<button class="action-toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>' : ''}
         <div class="action-toast-actions">
           ${actions.map(([name, icon], i) => `<button class="action-toast-btn ${i === actions.length - 1 ? 'primary' : ''}" data-i="${i}"><i class="bi ${icon}"></i> ${esc(name)}</button>`).join('')}
-          <button class="action-toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+          ${stacked ? '' : '<button class="action-toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>'}
         </div><span class="toast-life" aria-hidden="true"></span>`
       : `<span class="toast-text"></span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>`;
     if (!rich) el.querySelector('.toast-text').textContent = text;
-    const t = { el, key, kind, remaining: timeout || TIMEOUTS[kind] || TIMEOUTS.info, started: 0, timer: 0, swiping: false };
+    const t = { el, key, kind, remaining: timeout || TIMEOUTS[kind] || TIMEOUTS.info, started: 0, timer: 0, swiping: false, onDismiss };
     el.style.setProperty('--life', `${t.remaining}ms`);
     el.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { actions[Number(b.dataset.i)][2](); _close(t); }; });
-    el.querySelector('.action-toast-close, .toast-close').onclick = () => _close(t);
+    el.querySelector('.action-toast-close, .toast-close').onclick = () => _close(t, 0);
     _swipe(t);
     items.push(t);
     box.querySelector('.toast-list').appendChild(el);
@@ -185,5 +190,11 @@ const Toasts = (() => {
     [...items].forEach(t => _close(t));
   }
 
-  return { show, clear, count: () => items.length };
+  /** Takes the toast with that key away (it no longer applies); its onDismiss is not told. */
+  function close(key) {
+    const t = items.find(x => x.key === key);
+    if (t) _close(t);
+  }
+
+  return { show, clear, close, count: () => items.length };
 })();

@@ -99,4 +99,5 @@ async function startScan() {
   await maybeShowSetup();  // first launch: the setup wizard covers the page until it is done
   routeFromHash(startHash);  // after the list is loaded, so an #album/<id> link can page through it
   pollStatus();
+  Updates.init();  // a new version: its card; an update that just happened: how it went
 })();

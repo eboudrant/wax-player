@@ -131,9 +131,42 @@ written in DSM's editor), then
 
 Do not use **Clean** or **Delete** to update: they remove containers and images, and Delete the project's data.
 
-Settings shows the version that runs, at the bottom.
+Settings > Updates shows the version that runs and the latest one. When a new version is out, wax-player says so: once a
+day it asks GitHub which version is the latest, and nothing else is sent. Settings > Updates turns that off; offline mode never
+asks.
 
 Your data is in the data folder, not in the container: updating never loses it.
+
+### Updating from wax-player's page (optional)
+
+With a small task in DSM, set up once, Settings > Updates gets an **Update** button, and the NAS does the steps above by itself.
+wax-player gets no access to Docker: it can only ask for the latest release. A script that wax-player cannot see or change
+checks that request and does the rest, and goes back to the old version by itself if the new one does not start within 10
+minutes.
+
+1. Download `wax-update.sh` from [the latest release](https://github.com/eboudrant/wax-player/releases/latest) (under
+   **Assets**). In **File Station**, upload it to `docker/wax-player`, next to the project's file. Not into `wax-player-data`:
+   wax-player can write there.
+2. **Control Panel > Task Scheduler > Create > Scheduled Task > User-defined script**:
+   - **General**: Task `wax-player update`, User **root**.
+   - **Schedule**: Run on the following days, **Daily**. First run time `00:00`, Frequency **every 5 minutes**, Last run time
+     `23:55`.
+   - **Task Settings**: in *Run command*, the script's place (the `docker` folder's location, then `/wax-player/wax-update.sh`):
+
+     ```bash
+     bash /volume1/docker/wax-player/wax-update.sh
+     ```
+
+   - **OK**. DSM asks you to confirm a task that runs as root: it runs only this script, which you just put there.
+3. Select the task, **Run**. Within a minute, Settings > Updates says "Update task on the NAS: seen just now".
+
+From then on, a new version's notice and Settings > Updates offer **Update** (from your home network only). After you confirm,
+the NAS takes the request within 5 minutes, downloads the new version while the music goes on, changes the number in the
+project's file, and restarts wax-player: the music stops for about a minute. The page comes back by itself and says how it went.
+The script keeps a log next to itself (`wax-update.log`) and the file as it was (`docker-compose.yml.before-<version>`).
+
+To stop updates from the page, disable or delete the task. When a release changes the script, its notes say so, and Settings >
+Updates too: download it again the same way.
 
 ## 5. Backups
 

@@ -1,6 +1,7 @@
 # New versions: a notice, and an update from the page on a Synology
 
-Status: plan, waiting for the owner's OK. Nothing is built yet.
+Status: OK from the owner on 2026-12-18, built in the same pull request. Changes since the plan: the script writes in a folder of
+its own (`data/update-nas/`, see Security), and the release workflow publishes the GitHub release after the image.
 
 The owner asked: "could we have auto update from the app when deployed on Synology? If not, could we have a popup saying new
 version available (in both cases actually)". Two parts:
@@ -27,7 +28,9 @@ version available (in both cases actually)". Two parts:
 
 - `GET https://api.github.com/repos/eboudrant/wax-player/releases/latest`, at start (after a minute) and then every 24 hours, with
   `User-Agent: wax-player` (no version, no address, nothing else) and `If-None-Match` with the last ETag, so most checks cost
-  GitHub nothing. 10 s timeout. A failure is kept quiet (one line in the log) and tried again the next day.
+  GitHub nothing. 10 s timeout. A failure is kept quiet (one line in the log) and tried again 6 hours later.
+- The release workflow creates the GitHub release last, once its image is on Docker Hub, so a server never learns of a version
+  it cannot pull yet.
 - Only `tag_name` is used, and only when it is `vX.Y.Z` (three numbers). The page's link is built by the server,
   `https://github.com/eboudrant/wax-player/releases/tag/vX.Y.Z`, never taken from the answer. The release notes themselves are not
   shown in the page: the link opens them on GitHub (no Markdown from the network in the page).
@@ -100,7 +103,7 @@ release, new version, nas, docker, container".
  Update to 0.9.5  ----->  checks, writes  ------------->  update/request "0.9.5"  ---> wax-update.sh
  (LAN, confirmed)                                                                       checks 0.9.5, pulls the image,
                                                                                         changes the number, up -d,
- reloads when back  <---  new container starts  <-------  update/result.json  <------- waits for /api/status, else goes back
+ reloads when back  <---  new container starts  <-------  update-nas/result.json <--- waits for /api/status, else goes back
 ```
 
 1. **The page**: the button is shown only when the task was seen (below) and the page is on the local network. A confirmation
@@ -109,14 +112,15 @@ release, new version, nas, docker, container".
 2. **The server** (`POST /api/update`, JSON only): refused through the Cloudflare tunnel (`trash.through_tunnel`, as for Restore
    and the trash); `confirm` must be the version itself; the version must be the latest release the check found and newer than
    the one that runs. It writes `data/update/request` with that number only, atomically.
-3. **The script** (`tools/wax-update.sh`, copied once into the project folder `docker/wax-player`), every 5 minutes:
+3. **The script** (`tools/wax-update.sh`, attached to each release, copied once into the project folder `docker/wax-player`),
+   every 5 minutes:
    - reads at most 32 bytes of `update/request`, only if it is a plain file (not a link, not a pipe); removes it right away, so a
      failed update is never tried again in a loop;
    - accepts it only if it matches `^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$` and is newer than the version in the project's file;
      anything else is refused, and the file's content is never written back, echoed or run;
    - finds the project's file next to itself (`docker-compose.yml` or `compose.yaml`), which must have **exactly one** line
      `image: eboudrant/wax-player:X.Y.Z`. The image name is written in the script, never read from the request;
-   - writes `update/status.json` "pulling 0.9.5", then `docker pull eboudrant/wax-player:0.9.5`. If that fails, nothing changed:
+   - writes `update-nas/status.json` "pulling 0.9.5", then `docker pull eboudrant/wax-player:0.9.5`. If that fails, nothing changed:
      the music never stopped;
    - keeps a copy of the file (`docker-compose.yml.before-0.9.5`), changes the number on that one line, then
      `docker compose -p <the project's name> up -d` (the name read from the running container's Compose label, so Container
@@ -125,7 +129,7 @@ release, new version, nas, docker, container".
      `HTTP_PORT`, 8780 otherwise), up to 10 minutes: the first start of a new version backs the data up before it opens it;
    - **if it does not answer**: puts the old file back, `up -d` again (the old image is still on the NAS, so it takes seconds),
      checks that the old version answers, and writes "back on 0.9.4" with the reason;
-   - writes `update/result.json` (from, to, outcome, time, the last log lines) and keeps a log in the project folder
+   - writes `update-nas/result.json` (from, to, outcome, time, the last log lines) and keeps a log in the project folder
      (`wax-update.log`, the last 500 lines).
 4. **Back in the page**: while it waits, the page says "Waiting for the NAS (it looks every 5 minutes)", then "Updating...", and
    reloads by itself when the server answers again (as after a Restore). After the reload, a card: "Updated to 0.9.5", or the
@@ -135,7 +139,7 @@ If the task has not picked the request up after 15 minutes, the server removes i
 
 ### Is the task there?
 
-The script writes `update/agent.json` (script version, last seen) the first time it runs and then once a day: a file written every
+The script writes `update-nas/agent.json` (script version, last seen) the first time it runs and then once a day: a file written every
 5 minutes could keep the NAS's disks awake. The button shows when the script was seen in the last 36 hours. The script's own
 version lets Settings say "a newer update script exists" when a release changes it; the script never updates itself (root running
 code fetched from the network is what this design avoids).
@@ -149,9 +153,13 @@ code fetched from the network is what this design avoids).
 - **What root trusts in the data folder**: one line, read with a size limit, checked by a strict pattern; nothing from it is run,
   passed to a shell unquoted, or written anywhere. The data folder belongs to wax-player's user, so the script treats it as
   hostile:
-  - it refuses `update/` when it is a link, or when its real path is not inside the data folder;
-  - it writes its files as a temporary file in that folder, then renames it over the name (a rename replaces a link, never writes
-    through it), and gives them to the data folder's owner;
+  - it reads `update/request` from inside `update/` (a subshell that went there and checked where it is), only a plain file, at
+    most 32 bytes (with a 5 s limit, in case it is a pipe), and removes it;
+  - it never writes in a folder wax-player can write in: a file written by root there could be swapped for a link at the wrong
+    moment. Its own files go in `update-nas/`, a folder it makes and owns, not writable by wax-player's user. It goes into that
+    folder (cd) and checks that it is the right one and its own before writing, so a folder renamed or a link put in its place
+    later cannot send a write elsewhere. If wax-player's start gives the whole data folder to its user again (the entrypoint
+    does when the owner changed), the script removes that folder and makes it again;
   - it never follows anything else in the data folder.
 - **Where the script lives**: in the project folder, which is **not** mounted in the container, so wax-player cannot change the
   code root runs. The data folder (`/data`) never holds anything root runs.
@@ -196,6 +204,7 @@ says which version runs, and going back is putting the old number back. A projec
 | Where | What |
 |---|---|
 | `server/updates.py` (new) | the check, its cache and switch, the request, the task's files, `public()` for the page |
+| `.github/workflows/release.yml` | the GitHub release after the image push, with `wax-update.sh` attached |
 | `server/handler.py` | `GET /api/update`, `POST /api/update/settings`, `/check`, `/api/update` (LAN only) |
 | `static/js/updates.js` (new) | the card, the Settings page, the wait and the reload, the result card |
 | `static/index.html`, `settings.js` | the Updates category and page, `INDEX` entries; the version line moves into it |

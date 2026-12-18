@@ -20,7 +20,8 @@ and agrees before anything is created or changed.
 - **Other containers and projects are not yours.** Look at the list once, for a name or a port that clashes, and leave them.
 - **Never press Clean or Delete** on a project, and never delete a folder, a container, an image or a share. Synology says
   that Delete also removes the project's data. If the user wants wax-player gone, tell them the steps and let them do it.
-- **Only these places**: File Station, Package Center (Container Manager only), Container Manager, and Control Panel to read.
+- **Only these places**: File Station, Package Center (Container Manager only), Container Manager, Control Panel to read, and
+  Task Scheduler for the optional update task only (see "The update task").
   Do not change the firewall, users, permissions or SSH: say what is needed and why, and let the user do it.
 - **The music is mounted read-only** (`:ro`). Keep it, whatever else changes.
 - **Do not play music and do not change a volume** on the user's devices. They press Play.
@@ -163,6 +164,26 @@ The way back: stop the project on the NAS, start the old one.
 
 Going back is the same with the old number. If the data looks wrong afterwards, the user restores the backup marked "before a
 new version".
+
+When Settings > Updates says "Update task on the NAS: seen ...", the user can press **Update** there instead of steps 2 and 3:
+the NAS changes the same number and goes back by itself if the new version does not start. They press it, not you.
+
+## The update task (optional)
+
+It gives Settings > Updates an **Update** button (docs/install-synology.md, "Updating from wax-player's page"). Offer it after the
+check, once; it is a task that runs as root, so explain that it runs only `wax-update.sh`, which reads a version number that
+wax-player writes and changes nothing but the number in the project's file. On the user's yes:
+
+1. The user downloads `wax-update.sh` from the latest release's Assets (https://github.com/eboudrant/wax-player/releases/latest)
+   and uploads it in File Station to the project folder (`docker/wax-player`), never to the data folder. You open File Station
+   there; they choose the file.
+2. Control Panel > Task Scheduler > Create > Scheduled Task > User-defined script. Fill it in, then show every setting and wait
+   for a yes before OK: task `wax-player update`, user **root**, daily, first run `00:00`, every **5 minutes**, last run `23:55`,
+   run command `bash <the docker folder's location>/wax-player/wax-update.sh` (File Station > Properties > Location). No e-mail.
+   DSM then asks to confirm a root task: the user confirms it.
+3. Select the task, **Run**. Settings > Updates should say "Update task on the NAS: seen just now" within a minute.
+
+To remove it: the user disables or deletes the task.
 
 ## When something differs
 

@@ -29,8 +29,8 @@ function artUrl(album, size = 300) {
 }
 
 /** A notification toast: a cover, a label, two lines and buttons ([label, icon, fn]); 30 s, swiped away (toasts.js). */
-function actionToast({ cover = '', label = '', text, sub = '', actions = [], key = '' }) {
-  return Toasts.show({ cover, label, text, sub, actions, key, kind: 'notify' });
+function actionToast({ cover = '', label = '', text, sub = '', actions = [], key = '', stacked = false, onDismiss = null }) {
+  return Toasts.show({ cover, label, text, sub, actions, key, stacked, onDismiss, kind: 'notify' });
 }
 
 /** A line of feedback: info and success 4 s, an error 8 s (toasts.js). */

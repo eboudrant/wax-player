@@ -49,6 +49,8 @@ POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on,
      /drive/connect (a code for google.com/device); /drive/disconnect (LAN only)
 GET  /api/discogs           whether a Discogs token is set, the account, the search for links (server/discogs.py);
      POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
+GET  /api/update            the running and the latest version, the NAS's update task, the last update (server/updates.py)
+POST /api/update/settings {"check": bool}; /check (now); /api/update {"version", "confirm": the version} and /cancel (LAN only)
 GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api/library/trash: writable, trash size
 POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
      {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
@@ -108,6 +110,7 @@ from server import (
     seektime,
     setup,
     trash,
+    updates,
     userdata,
     waveform,
 )
@@ -335,6 +338,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({**trash.status(), "local": not trash.through_tunnel(self.headers)})
         if p == "/api/discogs":
             return self.send_json(self._discogs_state())
+        if p == "/api/update":
+            return self.send_json(self._update_state())
         if p == "/api/backup":
             return self.send_json(self._backup_state())
         if p.startswith("/api/backup/download/"):
@@ -410,6 +415,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._backup_post(p, body)
         if p.startswith("/api/discogs/"):
             return self._discogs_post(p, body)
+        if p == "/api/update" or p.startswith("/api/update/"):
+            return self._update_post(p, body)
         if p == "/api/sets" or p.startswith("/api/sets/"):
             return self._sets_post(p, body)
         if p == "/api/scan":
@@ -606,6 +613,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "keep_choices": list(backup.KEEP_CHOICES),
             "local": not trash.through_tunnel(self.headers),
         }
+
+    def _update_state(self) -> dict:
+        return {**updates.public(), "local": not trash.through_tunnel(self.headers)}
+
+    def _update_post(self, p: str, body: dict):
+        """New versions (server/updates.py): the switch, Check now; asking the NAS for an update is LAN only."""
+        try:
+            if p == "/api/update/settings":
+                updates.set_switch(bool(body.get("check")))
+                return self.send_json(self._update_state())
+            if p == "/api/update/check":
+                updates.check_now()
+                return self.send_json(self._update_state())
+            if p in ("/api/update", "/api/update/cancel"):
+                if trash.through_tunnel(self.headers):
+                    return self.send_json({"error": "updates can only be asked for from the local network"}, 403)
+                if p == "/api/update":
+                    updates.request_update(str(body.get("version", "")), str(body.get("confirm", "")))
+                else:
+                    updates.cancel()
+                return self.send_json(self._update_state())
+        except updates.UpdateError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        return self._404()
 
     def _backup_post(self, p: str, body: dict):
         """Backups (server/backup.py): settings, now, restore; from the LAN only (they write folders, read the history)."""

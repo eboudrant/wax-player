@@ -379,6 +379,8 @@ test('Discogs: links on the albums, no token in the demo', () => {
   assert.match(get('/api/albums/1').discogs_url, /^https:\/\/www\.discogs\.com\/master\/\d+$/);
   assert.equal(get('/api/discogs').configured, false);
   assert.equal(post('/api/discogs/token', { token: 'x' }).status, 409);
+  assert.equal(get('/api/update').release, false);  // the demo is no release: no card, no update
+  assert.equal(post('/api/update', { version: '9.9.9', confirm: '9.9.9' }).status, 409);
 });
 
 test('sets: a likely set grouped, played, found by a disc, changed, taken apart and brought back', () => {

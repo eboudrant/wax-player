@@ -53,7 +53,7 @@ def main(argv=None):
 
     import http.server
 
-    from server import backup, config, database, discogs, levelling, libraries, loudness, metadata, player, renderers, scanner, setup
+    from server import backup, config, database, discogs, levelling, libraries, loudness, metadata, player, renderers, scanner, setup, updates
     from server.handler import Handler
 
     if args.version:
@@ -76,6 +76,7 @@ def main(argv=None):
     discogs.start_background()  # links MusicBrainz does not have, once there is a token
     loudness.start_background(levelling.any_enabled)  # album loudness, while volume levelling is on for a device
     scanner.start_background()
+    updates.start_background()  # GitHub's latest release, once a day (never offline, or with the switch off)
     renderers.start()
     player.start()
     try:

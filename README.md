@@ -88,6 +88,8 @@ albums across every genre and two pretend devices (nothing plays out loud).
   leaves full screen, a pull down at the top of the page is held).
 - **Several music folders**, a NAS share included; files are only read, never moved or retagged (except a duplicate
   copy you remove yourself, into a trash folder).
+- **New versions**: a notice when a release is out, with what is new; on a NAS, an Update button once a small task is set up
+  (no Docker access for wax-player, and the old version back by itself if the new one does not start).
 - **Setup wizard** on first launch: music folder, device, and whether album info is looked up online.
 
 ## Requirements
@@ -196,6 +198,7 @@ also be set with environment variables, or in `data/.env`; the environment wins 
 | `METERS_CACHE_MB` | `100` | Room for the VU meter levels of the Now Playing screen, measured with ffmpeg when a track is shown there (`data/meters`, about 30 KB for 5 minutes) |
 | `DLNA_TIME_SEEK` | `1` | Offer seeking by time (DLNA `OP=11`); `0` offers byte seeking only, as before |
 | `DEBUG_MEDIA` | | `1` logs every media request a device makes (byte ranges, time seeks): to see how a device seeks |
+| `UPDATE_CHECK` | `1` | Ask GitHub once a day for the latest release, for the "new version" notice (nothing else is sent; never in offline mode). `0` turns it off for good; Settings > Updates also can |
 | `RENDERER_FILTER` | | Only list devices whose manufacturer, model or name contains this (e.g. `cambridge`); empty lists every UPnP renderer |
 | `RENDERER_HOSTS` | | Extra device IPs to probe, comma separated, if discovery is blocked on your network |
 | `PUBLIC_HOST` | auto | Address the device uses to fetch music and covers from wax-player (default: this machine's LAN IP) |
@@ -235,6 +238,18 @@ the library cache only if you tick it (a scan makes it again).
 Changing backups, downloading and restoring work from your local network only, not through a remote connection.
 - Before an update: the first start of a new version backs your data up by itself before opening it (the last 5 are
   kept), so you can go back to the old version and restore what it had.
+
+### New versions and updates
+
+Settings > Updates shows the version that runs and the latest release. Once a day wax-player asks GitHub which release is the
+latest (a plain request, nothing about you or your music); when it is newer, a notice says so, with a link to what is new. Close
+it and it comes back only for the next version. Turn the check off there, or with `UPDATE_CHECK=0`; offline mode never asks.
+
+On a NAS with Docker Compose, an **Update** button can update from the page, without giving wax-player any access to Docker: the
+button only writes the wanted version into the data folder, and a script you put in the project's folder once,
+[`tools/wax-update.sh`](tools/wax-update.sh), run as root every 5 minutes (Synology: Task Scheduler, see
+[the guide](docs/install-synology.md#updating-from-wax-players-page-optional); elsewhere: cron), changes the pinned number,
+pulls, restarts, and goes back by itself if the new version does not answer. The design: [docs/app-update.md](docs/app-update.md).
 
 ### Backups to Google Drive
 
@@ -390,8 +405,9 @@ publishes it after each merge that changes `static/` or `demo/`.
 
 ### Releases
 
-The **Release** workflow (Actions, Run workflow, with a version such as `1.0.0`) tags `vX.Y.Z`, creates the GitHub
-release and pushes `eboudrant/wax-player:X.Y.Z` and `:latest` to Docker Hub. Each merge to `main` pushes `:main`.
+The **Release** workflow (Actions, Run workflow, with a version such as `1.0.0`) tags `vX.Y.Z`, pushes
+`eboudrant/wax-player:X.Y.Z` and `:latest` to Docker Hub, then creates the GitHub release with `wax-update.sh` attached (last,
+so that the servers that see the release can already pull its image). Each merge to `main` pushes `:main`.
 
 ### Phase 0 tools
 
