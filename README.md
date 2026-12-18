@@ -301,13 +301,11 @@ open when wax-player is reached over https or on localhost (a browser rule).
 **Settings > Devices > Meters**, per device: **Timing** moves the needles later or earlier to match what you hear
 (a device keeps some sound before it plays it). **Calibrate…** measures it: a click plays on the device for about 20
 seconds and you tap along with the beat (tapping in rhythm is precise to a few hundredths of a second, reacting to a
-single sound would add your reaction time); the music playing comes back afterwards, at the same place; **Follow the
-volume** makes the needles go up and down with the volume, like an amp's output meters. The meters read in dB, from
--40 to +3: 0 dB, where the red starts, is a loud passage at the device's max volume (set just above), as on an amp at
-full power, and each dB the volume is lower moves the needles a dB lower. wax-player learns the device's volume in dB
-as you turn it (Cambridge StreamMagic devices tell it; a browser's is its gain); until the device has played at its max
-volume, full scale is estimated (Settings says so). At quiet volumes the meters switch range, as an amp's range switch
-does: 10 to 40 dB more sensitive, shown on the face ("range -30"), so the needles still swing.
+single sound would add your reaction time); the music playing comes back afterwards, at the same place. The meters
+show the music's own level, as a streamer's own meters do: the volume plays no part, so they read the same at any
+volume. They read in dB below digital full scale, from -40 to +3 (the blue face from -60): 0 dB, where the red starts,
+is the most a file can hold (0 dBFS RMS), so mastered music swings in the middle and upper part of the dial and stays
+short of the red, a loud modern master higher than an older or a quieter record.
 
 **Settings > Devices > Levelling** turns volume levelling on per device (off by default). The Now Playing screen shows
 the correction of the album playing ("levelled -3.5 dB"). Your own volume (the knob, the app) still rules: the next

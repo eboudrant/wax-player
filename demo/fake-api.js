@@ -175,7 +175,7 @@
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
-      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, follow_volume, power_w } }
+      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, power_w } }
       edits: {},  // albums corrected by hand (server/albumedits.py): { album id: { title, artist, year, genre } }
       sets: [],  // albums grouped by hand: { id, sid, title, artist, year, cover, discs: [{ id, name }], inherited, ungrouped }
       notSets: [],  // likely sets the listener refused (their folder)
@@ -496,11 +496,7 @@
 
     function meterSettings(udn) {
       const saved = (s.meters || {})[udn] || {};
-      const top = s.maxVolume[udn] ?? 100;  // full scale: the device's dB at its max volume, as on the server
-      return {
-        delay_ms: saved.delay_ms ?? 0, follow_volume: saved.follow_volume ?? true, power_w: saved.power_w || 150,
-        full_volume: top, full_db: volumeDb(top), full_measured: true,
-      };
+      return { delay_ms: saved.delay_ms ?? 0, power_w: saved.power_w || 150 };  // the meters ignore the volume, as on the server
     }
 
     /** The pretend devices tell their volume in dB like the Evo (StreamMagic volume_db): a gain from the level. */
@@ -1150,13 +1146,12 @@
           if (!(v >= -2000 && v <= 2000)) return err(400, 'delay must be between -2000 and 2000 ms');
           m.delay_ms = v;
         }
-        if ('follow_volume' in body) m.follow_volume = !!body.follow_volume;
         if ('power_w' in body) {
           const v = Math.round(Number(body.power_w));
           if (!(v >= 1 && v <= 5000)) return err(400, 'power must be between 1 and 5000 W');
           m.power_w = v;
         }
-        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, follow_volume: m.follow_volume, power_w: m.power_w } };
+        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, power_w: m.power_w } };
         changed();
         return ok(renderers());
       }

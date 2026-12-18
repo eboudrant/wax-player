@@ -81,7 +81,8 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 on a desktop the list beside the page; each render writes its row's summary; "Find a setting" searches `INDEX`, so a new setting gets an entry there;
 what cannot be undone goes in a `.settings-careful` box at the end of its page; devices are one line each, opened with a tap; `docs/settings-rework.md`),
 `static/js/nowplaying.js` (the Now Playing screen `#now`: VU meters from `server/meters.py` levels at the precise position of
-`player.PositionClock` (state.clock, page clock offset `serverOffset`), following `volume_db` per `renderers.meter_settings`; laid out by
+`player.PositionClock` (state.clock, page clock offset `serverOffset`), the music's own level, never the volume (`static/js/meter-scale.js`:
+0 dB on the dial is 0 dBFS RMS, `tests/meter-scale.test.js`); laid out by
 `static/js/np-layout.js`: one spacing everywhere, one column or two, the cover and meter sizes from the measured text, `tests/np-layout.test.js`;
 a tap on the cover shows the album's details in its square (`toggleDetails`, scrolls inside), so the text beside it is one line each),
 the drawer's Album tab (`album.js` loadDrawerAlbum, between History and Up next).

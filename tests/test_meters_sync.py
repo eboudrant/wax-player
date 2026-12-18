@@ -73,14 +73,9 @@ class MeterSettingsTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_defaults_changes_and_limits(self):
-        self.assertEqual(
-            renderers.meter_settings("uuid:evo"),
-            {"delay_ms": 0, "follow_volume": True, "power_w": 150, "full_volume": 100, "full_db": None, "full_measured": False},
-        )
+        self.assertEqual(renderers.meter_settings("uuid:evo"), {"delay_ms": 0, "power_w": 150}, "nothing about the volume")
         renderers.set_meter_settings("uuid:evo", delay_ms=-120)
-        renderers.set_meter_settings("uuid:evo", follow_volume=False)
-        m = renderers.meter_settings("uuid:evo")
-        self.assertEqual((m["delay_ms"], m["follow_volume"]), (-120, False))
+        self.assertEqual(renderers.meter_settings("uuid:evo")["delay_ms"], -120)
         self.assertEqual(renderers.meter_settings("uuid:other")["delay_ms"], 0, "per device")
         renderers.set_meter_settings("uuid:evo", power_w=200)
         m = renderers.meter_settings("uuid:evo")
@@ -90,38 +85,70 @@ class MeterSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 renderers.set_meter_settings("uuid:evo", **bad)
 
-    def test_full_scale_from_the_volumes_seen(self):
-        """The Evo's readings: 10% is -60 dB, 26% is -42 dB; its max volume in wax-player is 50."""
-        renderers.set_max_volume("uuid:evo", 50)
+    def test_old_follow_volume_is_dropped(self):
+        """The needles followed the volume in older versions ("follow_volume"): saved settings lose it at start, the rest
+        is kept, and a page that still sends it changes nothing."""
+        renderers.save_settings(
+            meters={
+                "uuid:evo": {"delay_ms": 40, "follow_volume": True, "power_w": 200, "curve": [[24, -43.0]], "theme": "blue"},
+                "uuid:dac": {"follow_volume": False},
+                "uuid:new": {"delay_ms": 10},
+            }
+        )
+        self.assertEqual(renderers.forget_old_meter_settings(), 2)
+        saved = renderers.load_settings()["meters"]
+        self.assertEqual(saved["uuid:evo"], {"delay_ms": 40, "power_w": 200, "curve": [[24, -43.0]], "theme": "blue"})
+        self.assertEqual(saved["uuid:dac"], {})
+        self.assertEqual(saved["uuid:new"], {"delay_ms": 10})
+        self.assertEqual(renderers.forget_old_meter_settings(), 0, "once is enough")
+        self.assertEqual(renderers.meter_settings("uuid:evo"), {"delay_ms": 40, "power_w": 200})
+        self.assertEqual(renderers._curve("uuid:evo"), {24: -43.0}, "levelling keeps the volume curve")
+        renderers.set_meter_settings("uuid:evo", follow_volume=True)  # the handler no longer passes it on; never saved
+        self.assertNotIn("follow_volume", renderers.load_settings()["meters"]["uuid:evo"])
+
+    def test_nothing_saved_nothing_written(self):
+        self.assertEqual(renderers.forget_old_meter_settings(), 0)
+        self.assertFalse(renderers.SETTINGS_FILE.exists())
+
+
+class VolumeCurveTest(unittest.TestCase):
+    """The volume steps seen and their dB (StreamMagic): volume levelling works out a step for a gain from them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = renderers.SETTINGS_FILE
+        renderers.SETTINGS_FILE = Path(self.tmp.name) / "settings.json"
+
+    def tearDown(self):
+        renderers.SETTINGS_FILE = self.saved
+        self.tmp.cleanup()
+
+    def test_db_from_the_volumes_seen(self):
+        """The Evo's readings: 10% is -60 dB, 26% is -42 dB."""
         renderers.learn_volume("uuid:evo", 10, -60.0)
-        self.assertEqual(renderers.meter_settings("uuid:evo")["full_db"], -32.0, "one reading: 0.7 dB a step above it")
+        self.assertEqual(renderers.db_at_step("uuid:evo", 50), -32.0, "one reading: 0.7 dB a step above it")
         renderers.learn_volume("uuid:evo", 26, -42.0)
-        self.assertEqual(renderers.full_scale_db("uuid:evo"), -25.2, "above the readings: never steeper than 0.7 dB a step")
+        self.assertEqual(renderers.db_at_step("uuid:evo", 50), -25.2, "above the readings: never steeper than 0.7 dB a step")
         renderers.learn_volume("uuid:evo", 60, -5.0)
-        self.assertEqual(renderers.full_scale_db("uuid:evo"), -15.9, "between two readings: a straight line")
-        self.assertFalse(renderers.meter_settings("uuid:evo")["full_measured"])
+        self.assertEqual(renderers.db_at_step("uuid:evo", 50), -15.9, "between two readings: a straight line")
         renderers.learn_volume("uuid:evo", 50, -16.0)
-        self.assertEqual(renderers.full_scale_db("uuid:evo"), -16.0, "seen at the max: as it is")
-        self.assertTrue(renderers.meter_settings("uuid:evo")["full_measured"])
+        self.assertEqual(renderers.db_at_step("uuid:evo", 50), -16.0, "seen: as it is")
         renderers.learn_volume("uuid:evo", 0, -120.0)  # muted: says nothing
         self.assertNotIn(0, renderers._curve("uuid:evo"))
         renderers.set_meter_settings("uuid:evo", delay_ms=30)
-        self.assertEqual(renderers.full_scale_db("uuid:evo"), -16.0, "settings keep the curve")
-        renderers.set_max_volume("browser:b", 50)
-        self.assertEqual(renderers.full_scale_db("browser:b"), -6.0, "a browser: its gain at half volume")
+        self.assertEqual(renderers.db_at_step("uuid:evo", 50), -16.0, "settings keep the curve")
+        self.assertEqual(renderers.db_at_step("browser:b", 50), -6.0, "a browser: its gain at half volume")
 
-    def test_steep_low_readings_do_not_put_full_scale_too_high(self):
+    def test_steep_low_readings_do_not_go_too_high(self):
         """The Evo seen only at 12, 14 and 16% (about 2 dB a step down there) must not give +2 dB at 50%."""
-        renderers.set_max_volume("uuid:low", 50)
         for step, db in ((12, -56.0), (14, -52.0), (16, -49.0)):
             renderers.learn_volume("uuid:low", step, db)
-        self.assertEqual(renderers.full_scale_db("uuid:low"), -25.2)
-        renderers.set_max_volume("uuid:low", 5)
-        self.assertEqual(renderers.full_scale_db("uuid:low"), -56.0 - 2.0 * 7, "below them: the slope of the first two")
+        self.assertEqual(renderers.db_at_step("uuid:low", 50), -25.2)
+        self.assertEqual(renderers.db_at_step("uuid:low", 5), -56.0 - 2.0 * 7, "below them: the slope of the first two")
 
 
 class VolumeLearningTest(unittest.TestCase):
-    """The poll notes the device's volume step and its dB (StreamMagic), from which the meters' full scale comes."""
+    """The poll notes the device's volume step and its dB (StreamMagic), for volume levelling; the meters ignore it."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -149,9 +176,9 @@ class VolumeLearningTest(unittest.TestCase):
         finally:
             streammagic.zone = orig
         self.assertEqual(renderers._curve(dev.udn), {24: -43.0, 30: -36.0})
-        renderers.set_max_volume(dev.udn, 50)
-        self.assertEqual(pl.state()["meters"]["full_db"], -22.0, "30% is -36 dB, then 0.7 dB a step at most: 50% about -22 dB")
+        self.assertEqual(renderers.db_at_step(dev.udn, 50), -22.0, "30% is -36 dB, then 0.7 dB a step at most: 50% about -22 dB")
         self.assertEqual(pl.state()["volume_db"], -36.0)
+        self.assertEqual(pl.state()["meters"], {"delay_ms": 0, "power_w": 150}, "the meters know nothing of the volume")
 
 
 if __name__ == "__main__":

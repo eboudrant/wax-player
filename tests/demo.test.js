@@ -255,7 +255,7 @@ test('VU meter levels in the server format: 4 bytes a frame, 20 a second, every 
   assert.equal(api.handle('GET', '/api/tracks/999999/meters', new URLSearchParams()).status, 404);
 });
 
-test('VU meters: precise position, the volume in dB, settings per device', () => {
+test('VU meters: precise position, the volume in dB, settings per device, never the volume', () => {
   const { clock, get, post } = setup();
   post('/api/player/play', { album_id: 2, index: 0 });
   clock.advance(12.25);
@@ -263,13 +263,12 @@ test('VU meters: precise position, the volume in dB, settings per device', () =>
   assert.equal(s.clock.position, 12.25, 'the demo is its own clock: exact');
   assert.equal(s.server_time, s.clock.at);
   assert.equal(s.volume_db, Math.round(20 * Math.log10(s.volume / 100) * 10) / 10);
-  assert.equal(s.meters.full_volume, s.max_volume);
-  assert.equal(s.meters.full_db, Math.round(20 * Math.log10(s.max_volume / 100) * 10) / 10, 'full scale: the dB at the max volume');
+  assert.deepEqual(s.meters, { delay_ms: 0, power_w: 150 }, 'nothing about the volume: the needles show the music\'s own level');
   post('/api/player/volume', { volume: 10 });
-  assert.ok(get('/api/player').volume_db < s.meters.full_db, 'below the max volume: the needles read lower');
-  const r = post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 120 }).body;
+  assert.deepEqual(get('/api/player').meters, s.meters, 'a quieter volume changes nothing for the meters');
+  const r = post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 120, follow_volume: false }).body;
   const m = r.renderers.find(d => d.udn === s.renderer.udn).meters;
-  assert.deepEqual(m, { delay_ms: 120, follow_volume: true, power_w: 150, full_volume: s.max_volume, full_db: s.meters.full_db, full_measured: true });
+  assert.deepEqual(m, { delay_ms: 120, power_w: 150 }, 'follow_volume, of older pages, is ignored');
   assert.equal(post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 9999 }).status, 400);
   post('/api/player/pause');
   assert.equal(get('/api/player').clock, null, 'paused: no clock');

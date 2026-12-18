@@ -778,7 +778,7 @@ class Player:
         if volume_db is None and dev.udn.startswith("browser:") and vol is not None:
             volume_db = 20 * math.log10(vol / 100) if vol > 0 else -120.0  # the page's gain: what the ear gets
         if volume_db is not None and zone.get("volume_percent") is not None:
-            renderers.learn_volume(dev.udn, zone["volume_percent"], volume_db)  # the meters' full scale (renderers.py)
+            renderers.learn_volume(dev.udn, zone["volume_percent"], volume_db)  # the device's volume curve, for levelling
         with self.lock:
             if started != self._started:
                 return  # a track was started while we asked: this answer describes the previous one
@@ -1072,7 +1072,7 @@ class Player:
                 # no volume control while the device does not answer or sleeps: a change would not be heard
                 "can_volume": bool(dev and dev.has(RC)) and self.connected and not self.standby,
                 "max_volume": renderers.max_volume(dev.udn) if dev else 100,
-                "volume_db": self.volume_db,  # the device's own volume in dB, when it says: the meters follow it
+                "volume_db": self.volume_db,  # the device's own volume in dB, when it says (shown; the meters ignore it)
                 "meters": renderers.meter_settings(dev.udn) if dev else dict(renderers.METER_DEFAULTS),
                 "clock": self._clock_json(playing),  # the precise position at server time `at` (VU meters)
                 "server_time": time.time(),

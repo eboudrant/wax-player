@@ -182,10 +182,8 @@ function _delayLabel(ms) {
 }
 
 function _meterSettingsHtml(d) {
-  const m = d.meters || { delay_ms: 0, follow_volume: true, full_db: null, full_volume: d.max_volume };
+  const m = d.meters || { delay_ms: 0 };
   const udn = esc(d.udn);
-  const full = typeof m.full_db !== 'number' ? 'learned when the volume changes'
-    : m.full_measured ? `${Math.round(m.full_db)} dB` : `about ${Math.round(m.full_db)} dB (estimated until played at ${m.full_volume})`;
   return `
       <div data-part="meters" class="w-full flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
         <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">Meters</span>
@@ -197,19 +195,13 @@ function _meterSettingsHtml(d) {
         </label>
         <button class="text-primary hover:underline" data-udn="${udn}" data-name="${esc(d.name)}" onclick="Calibration.open(this.dataset.udn, this.dataset.name)"
           title="Play a click on this device and tap along: the timing is measured"><i class="bi bi-hand-index"></i> Calibrate…</button>
-        <label class="flex items-center gap-2" title="Like an amp's meters: turn the volume up, the needles go up">
-          <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${m.follow_volume ? 'checked' : ''}
-            onchange="saveMeterSettings('${udn}', { follow_volume: this.checked })">
-          <span>Follow the volume</span>
-        </label>
-        <span class="${m.follow_volume ? '' : 'opacity-50'}" title="0 dB on the meters is a loud passage at the max volume set above, as on an amp at full power; lower volumes read lower">
-          Full scale at volume ${m.full_volume >= 100 ? 100 : m.full_volume}: <span class="text-on-surface tabular-nums">${full}</span></span>
-        <label class="flex items-center gap-2 ${WaxDesign.token(null, 'meter-face') === 'blue' ? '' : 'hidden'}" title="The amplifier's rated power per channel: the blue meters' watts scale (full power at the max volume)">
+        <label class="flex items-center gap-2 ${WaxDesign.token(null, 'meter-face') === 'blue' ? '' : 'hidden'}" title="The amplifier's rated power per channel: the blue meters' watts scale (this power at 0 dB)">
           <span>Rated power</span>
           <input type="number" min="1" max="5000" step="1" value="${m.power_w || 150}" class="w-20 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 px-2"
             onchange="saveMeterSettings('${udn}', { power_w: Math.max(1, Math.min(5000, Math.round(Number(this.value) || 150))) })" aria-label="Rated power for ${esc(d.name)}">
           <span>W</span>
         </label>
+        <span class="w-full" title="0 dB on the dial is digital full scale: mastered music swings in the middle, short of the red">The needles show the music's own level: the volume plays no part.</span>
       </div>`;
 }
 
@@ -902,8 +894,8 @@ const SettingsNav = (() => {
     ['Volume levelling between albums', 'devices', 'device:levelling', 'leveling loudness replaygain gain normalize'],
     ['Meter timing', 'devices', 'device:meters', 'meters vu needles delay late early sync'],
     ['Calibrate the meters', 'devices', 'device:meters', 'calibration tap click needles timing'],
-    ['Meters follow the volume', 'devices', 'device:meters', 'full scale amp needles'],
     ['Rated power of the amplifier', 'devices', 'device:meters', 'watts blue meters'],
+    ['Meters and the volume', 'devices', 'device:meters', 'follow volume full scale level needles'],
     ['Theme', 'appearance', '#settings-theme', 'colours colors look dark warm blue glow ember fonts'],
     ['Text size', 'appearance', '#settings-text-size', 'font bigger smaller zoom large'],
     ['Music folders', 'folders', '#settings-folders', 'library path share nas remove'],
