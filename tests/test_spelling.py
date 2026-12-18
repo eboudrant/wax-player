@@ -86,9 +86,9 @@ class FollowTest(unittest.TestCase):
         return [r[column] for r in database.query(f"SELECT {column} FROM u.{table} ORDER BY rowid")]
 
     def mac_data(self, path, key):
-        self.run_sql("INSERT INTO u.likes VALUES ('track', ?, 1)", path)
-        self.run_sql("INSERT INTO u.likes VALUES ('album', ?, 1)", key)
-        self.run_sql("INSERT INTO u.album_tags VALUES (?, 'calm', 1)", key)
+        self.run_sql("INSERT INTO u.likes (kind, key, created) VALUES ('track', ?, 1)", path)
+        self.run_sql("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 1)", key)
+        self.run_sql("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'calm', 1)", key)
         self.run_sql("INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at) VALUES (?, ?, 't', 'a', 'b', 9, 1)", path, key)
         self.run_sql("INSERT INTO u.listens (track_path, album_key, title, artist, album, started_at, ended_at) VALUES (?, ?, 't', 'a', 'b', 1, 2)", path, key)
         self.run_sql("INSERT INTO u.album_covers VALUES (?, 'abc', 'apple', '', 1, 0)", key)

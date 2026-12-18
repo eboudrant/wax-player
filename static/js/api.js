@@ -18,8 +18,14 @@ const WaxZone = {
   set: udn => { if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone'); },
 };
 
+// The profile this browser listens as (server/profiles.py): its likes, history and plays. None chosen: the first one.
+const WaxProfile = {
+  get: () => localStorage.getItem('wp.profile') || '',
+};
+
 function waxHeaders(extra = {}) {
-  return { 'X-Wax-Client': WAX_CLIENT, 'X-Wax-Zone': WaxZone.get(), ...extra };
+  const profile = WaxProfile.get();
+  return { 'X-Wax-Client': WAX_CLIENT, 'X-Wax-Zone': WaxZone.get(), ...(profile ? { 'X-Wax-Profile': profile } : {}), ...extra };
 }
 
 async function apiGet(path) {

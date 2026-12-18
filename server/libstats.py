@@ -46,10 +46,10 @@ def library_stats() -> dict:
     )
     albums = database.query(
         "SELECT a.id, a.title, a.artist, a.year, a.genre, a.added_at, a.art_hash, a.track_count, a.duration,"
-        " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'album' AND l.key = a.key) AS liked,"
+        " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'album' AND l.key = a.key) AS liked,"
         " EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key) AS tagged,"
-        " EXISTS(SELECT 1 FROM u.plays p WHERE p.album_key = a.key)"
-        " OR EXISTS(SELECT 1 FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE d.album_key = a.key) AS played,"
+        " EXISTS(SELECT 1 FROM u.plays p WHERE p.profile = wax_profile() AND p.album_key = a.key)"
+        " OR EXISTS(SELECT 1 FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE p.profile = wax_profile() AND d.album_key = a.key) AS played,"
         " (SELECT status FROM u.album_info i WHERE i.album_key = a.key) AS info"
         " FROM albums a"
     )
@@ -119,7 +119,9 @@ def library_stats() -> dict:
         "folders": [{"display": f["display"], "tracks": f["tracks"], "size": sizes.get(f["name"], 0), "available": f["available"]} for f in folders],
         "yours": {
             "liked_albums": sum(a["liked"] for a in albums),
-            "liked_tracks": database.query("SELECT COUNT(*) AS n FROM u.likes l JOIN tracks t ON t.path = l.key WHERE l.kind = 'track'")[0]["n"],
+            "liked_tracks": database.query(
+                "SELECT COUNT(*) AS n FROM u.likes l JOIN tracks t ON t.path = l.key WHERE l.profile = wax_profile() AND l.kind = 'track'"
+            )[0]["n"],
             "tagged_albums": sum(a["tagged"] for a in albums),
             "never_played": sum(not a["played"] for a in albums),
             "no_cover": sum(not a["art_hash"] for a in albums),

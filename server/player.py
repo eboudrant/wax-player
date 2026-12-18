@@ -22,7 +22,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from server import browser, config, database, history, levelling, libraries, loudness, renderers, seektime, streammagic, userdata, waveform
+from server import browser, config, database, history, levelling, libraries, loudness, profiles, renderers, seektime, streammagic, userdata, waveform
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -52,10 +52,12 @@ class SeekHold:
 class Entry:
     entry: int  # stable id, carried in the media URL
     track: int  # library track id
+    by: str = profiles.MAIN  # the profile that put it in the queue: its listen and play are theirs (server/profiles.py)
 
 
 def _entries(track_ids: list[int]) -> list[Entry]:
-    return [Entry(next(_entry_ids), int(t)) for t in track_ids]
+    """New queue entries, put there by the request's profile."""
+    return [Entry(next(_entry_ids), int(t), profiles.current()) for t in track_ids]
 
 
 def _reserve_entry_ids(used: list[int]) -> None:
@@ -183,25 +185,29 @@ class Player:
         saved_entries = saved.get("entries")
         if not (isinstance(saved_entries, list) and len(saved_entries) == len(paths) and all(isinstance(e, int) for e in saved_entries)):
             saved_entries = None  # queue files from before entry ids were kept
+        saved_by = saved.get("by")
+        if not (isinstance(saved_by, list) and len(saved_by) == len(paths) and all(isinstance(b, str) for b in saved_by)):
+            saved_by = [profiles.MAIN] * len(paths)  # queue files from before profiles: the first profile's
         ids = database.track_ids_by_path(paths)
         try:
             index = int(saved.get("index", -1))
         except (TypeError, ValueError):
             index = -1
-        queue, kept_entries, new_index = [], [], -1
+        queue, kept_entries, kept_by, new_index = [], [], [], -1
         for i, p in enumerate(paths):
             if p in ids:
                 if i == index:
                     new_index = len(queue)
                 queue.append(ids[p])
+                kept_by.append(profiles.chosen(saved_by[i]))  # a profile deleted since: the first one
                 if saved_entries:
                     kept_entries.append(saved_entries[i])
         if saved_entries:
             # same entry ids as before the restart: the renderer may still be playing one of our URLs (?e=<entry>)
             _reserve_entry_ids(kept_entries)
-            self.queue = [Entry(e, t) for e, t in zip(kept_entries, queue, strict=True)]
+            self.queue = [Entry(e, t, b) for e, t, b in zip(kept_entries, queue, kept_by, strict=True)]
         else:
-            self.queue = _entries(queue)
+            self.queue = [Entry(next(_entry_ids), t, b) for t, b in zip(queue, kept_by, strict=True)]
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
         self.ended = saved.get("ended") is True
         self.repeat = saved.get("repeat") if saved.get("repeat") in REPEAT_MODES else "off"
@@ -220,7 +226,14 @@ class Player:
             modes = {"repeat": self.repeat, "shuffle": self.shuffle, "original": self._original, "ended": self.ended}
         paths = database.track_paths([e.track for e in entries])
         kept = [e for e in entries if e.track in paths]
-        data = {"udn": self.udn or "", "index": index, "paths": [paths[e.track] for e in kept], "entries": [e.entry for e in kept], **modes}
+        data = {
+            "udn": self.udn or "",
+            "index": index,
+            "paths": [paths[e.track] for e in kept],
+            "entries": [e.entry for e in kept],
+            "by": [e.by for e in kept],
+            **modes,
+        }
         tmp = self.queue_file.with_suffix(".tmp")
         try:
             tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -586,7 +599,7 @@ class Player:
                     return self._play_at(self._next_pos() or 0)
                 pos = min(max(self.index, 0), len(self.queue) - 1)
                 state = self._play_at(pos)
-                at = history.resume_point(self.queue[pos].track)  # where this track last stopped, if part way
+                at = history.resume_point(self.queue[pos].track, self.queue[pos].by)  # where this track last stopped, if part way
                 if at:
                     self._seek_once_playing(at)
                 return state
@@ -651,7 +664,7 @@ class Player:
             r = history.previous_playable(before, skip_track=current)
             if not r:
                 return self.seek(0) if current else self.state()
-            self.queue.insert(0, Entry(next(_entry_ids), r["track_id"]))
+            self.queue.insert(0, Entry(next(_entry_ids), r["track_id"], profiles.current()))
             self.index += 1 if self.index >= 0 else 0
             self.version += 1
             self.history_cursor = r["id"]
@@ -664,7 +677,7 @@ class Player:
             raise UpnpError("this track is no longer in the library")
         with self.lock:
             at = self.index + 1 if 0 <= self.index < len(self.queue) else 0
-            self.queue.insert(at, Entry(next(_entry_ids), r["track_id"]))
+            self.queue.insert(at, Entry(next(_entry_ids), r["track_id"], profiles.current()))
             self.version += 1
             state = self._play_at(at)
             if resume and r["outcome"] == "stopped" and 10 <= r["position"] < (r["duration"] or 0) - 10:
@@ -914,7 +927,7 @@ class Player:
         t = None
         if self.listen_id is None and self.listen_entry != getattr(self, "_listen_missing", None):
             t = database.get_track(entry.track)
-            self.listen_id = history.open_listen(entry.track, self.position, self.device.name if self.device else "")
+            self.listen_id = history.open_listen(entry.track, self.position, self.device.name if self.device else "", entry.by)
             if self.listen_id is None:
                 self._listen_missing = self.listen_entry  # no longer in the library: do not look it up every second
             self.listen_dur = self.duration or (t["duration"] if t else 0)
@@ -927,7 +940,7 @@ class Player:
             t = t or database.get_track(entry.track)
             if t and userdata.counts_as_play(self.listened, t["duration"]):
                 self.counted = True
-                userdata.record_play(entry.track, self.device.name if self.device else "")
+                userdata.record_play(entry.track, self.device.name if self.device else "", entry.by, self.listen_id)
                 self._listen_saved = 0.0  # save the row now, with counted set
         if self.listen_id is not None and now - self._listen_saved >= history.SAVE_EVERY:
             history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted)
@@ -994,9 +1007,11 @@ class Player:
     # ── state for the UI ──────────────────────────────────
 
     def _has_history(self) -> bool:
-        if not getattr(self, "_history_seen", False):
-            self._history_seen = _history_exists()  # once true, stays true (rows are only removed by the size limit)
-        return self._history_seen
+        """Whether the request's profile has a history to go back into."""
+        seen = self.__dict__.setdefault("_history_seen", set())
+        if profiles.current() not in seen and _history_exists():
+            seen.add(profiles.current())  # once true, stays true (rows are only removed by the size limit)
+        return profiles.current() in seen
 
     def zone_udn(self) -> str:
         return self.udn if self.udn is not None else (self.device.udn if self.device else "")
@@ -1037,7 +1052,7 @@ class Player:
                         "disc_name": t["disc_name"],
                         "art_hash": album.get("art_hash", ""),
                         "duration": self.duration or t["duration"],
-                        "liked": bool(database.query("SELECT 1 FROM u.likes WHERE kind = 'track' AND key = ?", (t["path"],))),
+                        "liked": bool(database.query("SELECT 1 FROM u.likes WHERE profile = wax_profile() AND kind = 'track' AND key = ?", (t["path"],))),
                     }
             dev = self.device
             now = None
@@ -1085,7 +1100,7 @@ class Player:
 
 
 def _history_exists() -> bool:
-    return bool(database.query("SELECT 1 FROM u.listens LIMIT 1"))
+    return bool(database.query("SELECT 1 FROM u.listens WHERE profile = wax_profile() LIMIT 1"))
 
 
 def now_art_url(pl: Player) -> str:

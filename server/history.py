@@ -4,6 +4,7 @@ Every time a track starts playing from our queue a row is opened; while it plays
 position) at most every 30 s, and it is closed when the track ends, is skipped, or playback stops. Title, artist,
 album, genre and format are copied, so the history and its statistics survive files being renamed or removed.
 The "plays" table (Last.fm rule: half the track or 4 minutes) stays as it is; `counted` marks the listens that are plays.
+Each listen is a profile's (server/profiles.py): the one who put the track in the queue. Reading is the request's profile's.
 
 Outcomes: finished (reached the end), skipped (another track was started before the end), stopped (Stop, a long
 pause, another source on the device, the device gone). "playing" is the open row of the current listen.
@@ -13,8 +14,9 @@ from __future__ import annotations
 
 import time
 
-from server import database, renderers
+from server import database, profiles, renderers
 
+# As it was before profiles: server/profiles.py adds the profile column once (u.user_version 2)
 LISTENS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.listens (
     id          INTEGER PRIMARY KEY,
@@ -60,15 +62,17 @@ def setup(c) -> None:
             # a play was recorded when it counted: half the track or 4 minutes in (Last.fm rule), so it started that
             # much earlier; what came after is not known, it is taken as heard to the end
             " SELECT track_path, album_key, title, artist, album, duration, played_at - MIN(duration / 2, 240),"
-            " played_at - MIN(duration / 2, 240) + duration, duration, duration, 'finished', 1, renderer FROM u.plays ORDER BY played_at"
+            " played_at - MIN(duration / 2, 240) + duration, duration, duration, 'finished', 1, renderer"
+            " FROM u.plays /* before profiles: every profile */ ORDER BY played_at"
         )
         c.execute("PRAGMA u.user_version = 1")
     # rows left open by a crash or a restart: the listen stopped where it was last saved
-    c.execute("UPDATE u.listens SET outcome = 'stopped' WHERE outcome = 'playing'")
+    c.execute("UPDATE u.listens /* every profile */ SET outcome = 'stopped' WHERE outcome = 'playing'")
     c.commit()
 
 
-def open_listen(track_id: int, position: float, renderer: str) -> int | None:
+def open_listen(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> int | None:
+    """A listen starts, in `profile`'s history (who put the track in the queue)."""
     rows = database.query(
         f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
         f" {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album, a.genre AS album_genre, a.year AS album_year"  # nosec B608 - a constant
@@ -83,10 +87,10 @@ def open_listen(track_id: int, position: float, renderer: str) -> int | None:
         c = database.conn()
         cur = c.execute(
             "INSERT INTO u.listens (track_path, album_key, title, artist, album, genre, year, codec, sample_rate, bits, duration,"
-            " started_at, ended_at, position, renderer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " started_at, ended_at, position, renderer, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 r["path"], r["key"], r["title"], r["artist"], r["album"], r["genre"] or r["album_genre"] or "", r["year"] or r["album_year"] or 0,
-                r["codec"] or "", r["sample_rate"] or 0, r["bits"] or 0, r["duration"] or 0, now - position, now, position, renderer,
+                r["codec"] or "", r["sample_rate"] or 0, r["bits"] or 0, r["duration"] or 0, now - position, now, position, renderer, profile,
             ),
         )  # fmt: skip
         c.commit()
@@ -97,7 +101,7 @@ def update_listen(listen_id: int, position: float, listened: float, counted: boo
     with database.lock():
         c = database.conn()
         c.execute(
-            "UPDATE u.listens SET ended_at = ?, position = ?, listened = ?, counted = ?, outcome = ? WHERE id = ?",
+            "UPDATE u.listens /* every profile: by id */ SET ended_at = ?, position = ?, listened = ?, counted = ?, outcome = ? WHERE id = ?",
             (time.time(), position, listened, int(counted), outcome, listen_id),
         )
         c.commit()
@@ -108,7 +112,7 @@ def update_listen(listen_id: int, position: float, listened: float, counted: boo
 def discard(listen_id: int) -> None:
     with database.lock():
         c = database.conn()
-        c.execute("DELETE FROM u.listens WHERE id = ?", (listen_id,))
+        c.execute("DELETE FROM u.listens /* every profile: by id */ WHERE id = ?", (listen_id,))
         c.commit()
 
 
@@ -116,14 +120,15 @@ def discard(listen_id: int) -> None:
 
 
 def _rows(where: str, args: tuple, limit: int) -> list[dict]:
-    """Listens with the artist and album the library shows now, or as they were then for a track no longer in it."""
+    """The request's profile's listens, with the artist and album the library shows now, or as they were then for a track
+    no longer in it."""
     return database.query(
         f"SELECT l.id, l.title, CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
         " COALESCE(d.title, a.title, l.album) AS album, l.duration, l.started_at, l.ended_at, l.position, l.listened, l.outcome,"
         " l.renderer, t.id AS track_id, a.id AS album_id, a.art_hash"
         " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN albums a ON a.id = t.album_id"
         " LEFT JOIN set_discs d ON d.disc_key = t.home_key"
-        f" {where} ORDER BY l.id DESC LIMIT ?",  # nosec B608 - `where` is one of the fixed clauses of this module
+        f" WHERE l.profile = wax_profile(){where} ORDER BY l.id DESC LIMIT ?",  # nosec B608 - `where` is one of the fixed clauses of this module
         (*args, limit),
     )
 
@@ -131,30 +136,31 @@ def _rows(where: str, args: tuple, limit: int) -> list[dict]:
 def page(before: int | None = None, limit: int = 50) -> dict:
     """Newest first; `before` is the id of the last row already shown."""
     limit = max(1, min(int(limit), 200))
-    items = _rows("WHERE l.id < ?", (before,), limit) if before else _rows("", (), limit)
+    items = _rows(" AND l.id < ?", (before,), limit) if before else _rows("", (), limit)
     return {"items": items, "next_before": items[-1]["id"] if len(items) == limit else None}
 
 
 def get(listen_id: int) -> dict | None:
-    rows = _rows("WHERE l.id = ?", (listen_id,), 1)
+    rows = _rows(" AND l.id = ?", (listen_id,), 1)
     return rows[0] if rows else None
 
 
 def previous_playable(before_id: int | None, skip_track: int | None = None) -> dict | None:
     """The latest listen before `before_id` whose track is still in the library (Back past the start of the queue).
     Several listens of the same track in a row count as one step."""
-    rows = _rows("WHERE t.id IS NOT NULL" + (" AND l.id < ?" if before_id else ""), (before_id,) if before_id else (), 50)
+    rows = _rows(" AND t.id IS NOT NULL" + (" AND l.id < ?" if before_id else ""), (before_id,) if before_id else (), 50)
     for r in rows:
         if r["track_id"] != skip_track:
             return r
     return None
 
 
-def resume_point(track_id: int) -> float:
-    """Where the last listen of this track stopped, if it stopped part way (0 when it finished or never played)."""
+def resume_point(track_id: int, profile: str = profiles.MAIN) -> float:
+    """Where `profile`'s last listen of this track stopped, if it stopped part way (0 when it finished or never played)."""
     rows = database.query(
-        "SELECT l.position, l.duration, l.outcome FROM u.listens l JOIN tracks t ON t.path = l.track_path WHERE t.id = ? ORDER BY l.id DESC LIMIT 1",
-        (track_id,),
+        "SELECT l.position, l.duration, l.outcome FROM u.listens l JOIN tracks t ON t.path = l.track_path"
+        " WHERE l.profile = ? AND t.id = ? ORDER BY l.id DESC LIMIT 1",
+        (profile, track_id),
     )
     if not rows or rows[0]["outcome"] not in ("stopped", "playing"):
         return 0.0
@@ -179,21 +185,26 @@ def set_limit_mb(mb: int) -> dict:
 
 
 def usage() -> dict:
-    r = database.query("SELECT COUNT(*) AS n, MIN(started_at) AS first FROM u.listens")[0]
+    r = database.query("SELECT COUNT(*) AS n, MIN(started_at) AS first FROM u.listens /* every profile: the disk used */")[0]
     return {"listens": r["n"], "bytes": r["n"] * ROW_BYTES, "first": r["first"], "limit_mb": limit_mb(), "limits_mb": list(LIMITS_MB)}
 
 
 def prune() -> int:
-    """Remove the oldest listens beyond the size limit (the plays counted per track stay in u.plays)."""
+    """Remove the oldest listens beyond the size limit (the plays counted per track stay in u.plays). The limit is for
+    each profile, so one who listens a lot never pushes out another's history."""
     mb = limit_mb()
     if not mb:
         return 0
     keep = int(mb * 1_000_000 / ROW_BYTES)
+    removed = 0
     with database.lock():
         c = database.conn()
-        n = c.execute("SELECT COUNT(*) FROM u.listens").fetchone()[0]
-        if n <= keep:
-            return 0
-        c.execute("DELETE FROM u.listens WHERE id IN (SELECT id FROM u.listens ORDER BY id LIMIT ?)", (n - keep,))
+        for profile, n in c.execute("SELECT profile, COUNT(*) FROM u.listens GROUP BY profile").fetchall():
+            if n > keep:
+                c.execute(
+                    "DELETE FROM u.listens WHERE id IN (SELECT id FROM u.listens WHERE profile = ? ORDER BY id LIMIT ?)",
+                    (profile, n - keep),
+                )
+                removed += n - keep
         c.commit()
-        return n - keep
+    return removed

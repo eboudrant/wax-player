@@ -154,6 +154,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server import history
 
         history.setup(_conn)
+        from server import profiles
+
+        profiles.setup(_conn)  # the one migration of profiles, and wax_profile() for the queries below
         from server.metadata import INFO_SCHEMA
 
         _conn.executescript(INFO_SCHEMA)
@@ -210,12 +213,12 @@ def display_path(folder: str) -> str:
     return libraries.display(folder)
 
 
-# The owner's data per album: tags (joined with the unit separator), liked, play count
+# The owner's data per album: tags (joined with the unit separator, shared), liked and play count (the request's profile)
 _ALBUM_USER_COLUMNS = (
     "(SELECT group_concat(tag, char(31)) FROM u.album_tags t WHERE t.album_key = albums.key) AS tags,"
-    " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'album' AND l.key = albums.key) AS liked,"
-    " (SELECT COUNT(*) FROM u.plays p WHERE p.album_key = albums.key)"
-    " + (SELECT COUNT(*) FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE d.album_key = albums.key) AS plays,"
+    " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'album' AND l.key = albums.key) AS liked,"
+    " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.album_key = albums.key)"
+    " + (SELECT COUNT(*) FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE p.profile = wax_profile() AND d.album_key = albums.key) AS plays,"
     " (SELECT COUNT(DISTINCT album_disc) FROM tracks t WHERE t.album_id = albums.id) AS discs"
 )
 
@@ -268,9 +271,9 @@ def get_album(album_id: int) -> dict | None:
         "SELECT id, title, COALESCE(edit_artist, artist) AS artist, track_no, album_disc AS disc_no,"
         " COALESCE(NULLIF(disc_name, ''), edit_album, album) AS disc_title,"
         " duration, codec, sample_rate, bits, path,"
-        " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = tracks.path) AS liked,"
-        " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = tracks.path) AS plays,"
-        " (SELECT COALESCE(SUM(l.listened), 0) FROM u.listens l WHERE l.track_path = tracks.path) AS listened"
+        " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = tracks.path) AS liked,"
+        " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = tracks.path) AS plays,"
+        " (SELECT COALESCE(SUM(l.listened), 0) FROM u.listens l WHERE l.profile = wax_profile() AND l.track_path = tracks.path) AS listened"
         " FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no, path",
         (album_id,),
     )
@@ -335,11 +338,11 @@ def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False
     artists = json.dumps(_artists_called(text, q))
     return query(
         f"SELECT t.id, t.title, {ARTIST} AS artist, t.duration, t.track_no, t.album_disc AS disc_no, t.disc_name, t.album_id, a.title AS album, a.art_hash,"  # nosec B608 - a constant
-        " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked"
+        " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
         " WHERE tracks_fts MATCH ?"
         " AND (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))"
-        " AND (? = 0 OR EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path))"
+        " AND (? = 0 OR EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path))"
         f" ORDER BY {ARTIST} IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC,"
         " bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
         (q, tag, tag, int(liked), artists, artists, int(limit)),
@@ -371,9 +374,9 @@ def list_tracks(sort: str = "artist", desc: bool = False, text: str = "", offset
     rows = query(
         f"SELECT t.id, t.title, {ARTIST} AS artist, t.album_id, a.title AS album, a.art_hash, {YEAR} AS year, {GENRE} AS genre, t.duration, t.mtime AS added,"
         " t.codec, t.sample_rate, t.bits,"
-        " EXISTS(SELECT 1 FROM u.likes l WHERE l.kind = 'track' AND l.key = t.path) AS liked,"
-        " (SELECT COUNT(*) FROM u.plays p WHERE p.track_path = t.path) AS plays,"
-        " (SELECT MAX(played_at) FROM u.plays p WHERE p.track_path = t.path) AS last_played"
+        " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked,"
+        " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = t.path) AS plays,"
+        " (SELECT MAX(played_at) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = t.path) AS last_played"
         f" FROM tracks t JOIN albums a ON a.id = t.album_id{where}"  # nosec B608 - order is from TRACK_SORTS, values are bound
         f" ORDER BY {order} IS NULL, {order} {'DESC' if desc else 'ASC'}, a.title COLLATE NOCASE, t.album_disc, t.track_no, t.path"
         " LIMIT ? OFFSET ?",
