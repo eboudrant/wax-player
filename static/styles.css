@@ -336,6 +336,11 @@ body { overscroll-behavior: none; }
 .action-toast-btn.primary:hover { filter: brightness(1.08); }
 .action-toast-close { width: 26px; height: 26px; border-radius: var(--wx-radius-full); color: rgb(var(--wx-outline)); font-size: calc(0.7rem * var(--wx-text-scale)); }
 .action-toast-close:hover { color: rgb(var(--wx-on-surface)); background: rgb(var(--wx-surface-top)); }
+/* the buttons on a line of their own (a new version: its title read whole), the x at the top right */
+.action-toast-stacked { flex-wrap: wrap; row-gap: 4px; }
+.action-toast-stacked > .action-toast-close { align-self: flex-start; flex-shrink: 0; }
+.action-toast-stacked > .action-toast-actions { width: 100%; justify-content: flex-end; }
+.action-toast-stacked .action-toast-title, .action-toast-stacked .action-toast-sub { white-space: normal; }
 /* a notification's time left: a thin line along the bottom, stopped while the pointer is on the stack */
 .toast-life { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: rgb(var(--wx-primary) / 0.55); transform-origin: left; animation: toast-life var(--life, 30s) linear forwards; }
 #toast-container.paused .toast-life, .app-toast.dragging .toast-life { animation-play-state: paused; }
@@ -1376,6 +1381,19 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .settings-chev { color: rgb(var(--wx-outline-v)); }
 .settings-badge { display: inline-block; padding: 0 0.5rem; border-radius: var(--wx-radius-full); font-size: var(--wx-text-2xs); font-weight: 700;
   background: rgb(var(--wx-danger) / 0.15); color: rgb(var(--wx-danger)); white-space: nowrap; }
+.settings-badge.settings-badge-new { background: rgb(var(--wx-primary) / 0.16); color: rgb(var(--wx-primary)); }  /* a new version: news, not a problem */
+/* Settings > Updates (updates.js) */
+.update-link { color: rgb(var(--wx-primary)); font-weight: 600; }
+.update-link:hover { text-decoration: underline; }
+.update-progress { height: 4px; margin-top: 0.6rem; border-radius: 2px; background: rgb(var(--wx-surface-top)); overflow: hidden; }
+.update-progress > i { display: block; width: 35%; height: 100%; border-radius: 2px; background: rgb(var(--wx-primary)); animation: update-progress 1.6s ease-in-out infinite; }
+@keyframes update-progress { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .update-progress > i { animation: none; width: 100%; opacity: 0.5; } }
+.update-result { padding: 0.75rem 1rem; border-radius: var(--wx-radius-lg); border: 1px solid; }
+.update-result-ok { border-color: rgb(var(--wx-success) / 0.4); background: rgb(var(--wx-success) / 0.05); }
+.update-result-bad { border-color: rgb(var(--wx-danger) / 0.4); background: rgb(var(--wx-danger) / 0.05); }
+.update-log { margin-top: 0.4rem; padding: 0.5rem 0.7rem; border-radius: var(--wx-radius-md); background: rgb(var(--wx-bg)); font-family: var(--wx-font-mono);
+  font-size: var(--wx-text-2xs); color: rgb(var(--wx-on-surface-v)); white-space: pre-wrap; word-break: break-word; }
 .settings-hit mark { background: none; color: rgb(var(--wx-primary)); font-weight: 700; }
 .settings-back { display: inline-flex; align-items: center; gap: 0.25rem; margin-bottom: 0.6rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-primary)); }
 .settings-title { font-family: var(--wx-font-headline); font-weight: 700; font-size: var(--wx-text-3xl); color: rgb(var(--wx-on-surface)); margin-bottom: 0.4rem; }

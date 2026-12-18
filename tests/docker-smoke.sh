@@ -35,6 +35,9 @@ tz=$(docker exec "$NAME" date +%Z)
 [ "$tz" = "JST" ] || { echo "FAIL: TZ not applied ($tz)"; exit 1; }
 echo "ok: TZ applied"
 
+curl -fs "http://127.0.0.1:$PORT/api/update" | grep -q '"offline": true' || { echo "FAIL: /api/update, or it went online"; exit 1; }
+echo "ok: new versions are not asked for offline"
+
 curl -fs -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$PORT/api/backup/now" | grep -q 'wax-player-backup-' \
   || { echo "FAIL: no backup"; exit 1; }
 docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-backup-.*\.zip$' || { echo "FAIL: backup not written"; exit 1; }

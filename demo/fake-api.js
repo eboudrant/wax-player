@@ -22,6 +22,15 @@
         return { name: `wax-player-backup-${stamp}.zip`, size: 2.4e6 - d * 3e4, created: t.getTime() / 1000, where: 'local', safety: false };
       }),
     };
+    /** Settings > Updates (server/updates.py public()): the demo runs no release, so no card and no update. */
+    function updateState() {
+      return {
+        current: 'demo', release: false, docker: false, started: clock() / 1000 - 3600, latest: '', published: 0,
+        url: 'https://github.com/eboudrant/wax-player/releases', releases: 'https://github.com/eboudrant/wax-player/releases', newer: false,
+        check: { on: false, locked: true, offline: false, checked: 0, error: '' },
+        task: { present: false, seen: 0, script: 0, outdated: false }, pending: null, working: null, result: null, can_update: false, local: true,
+      };
+    }
     function backupState() {
       const last = backups.list[0];
       return {
@@ -1037,6 +1046,8 @@
           return !d ? err(404, 'not found') : d.error ? err(400, d.error) : ok(d);
         }
         if (path === '/api/library/trash') return ok(trashStatus());
+        // server/updates.py: the demo is no release, and asks GitHub nothing
+        if (path === '/api/update') return ok(updateState());
         if (path === '/api/discogs') return ok({ configured: false, username: '', error: '', online: true, search: { running: false, done: 0, total: 0, found: 0 }, local: true });
         if (path === '/api/backup') return ok(backupState());
         if (path === '/api/libraries') return ok({ ...D.LIBRARIES, scan: scanState() });
@@ -1098,6 +1109,7 @@
       if (path === '/api/scan') return { status: 202, body: { ok: true, scan: D.LIBRARIES.scan } };
       if (path.startsWith('/api/library/')) return removalPost(path, body || {});
       if (path.startsWith('/api/discogs/')) return err(409, 'The demo does not use a Discogs token');
+      if (path === '/api/update' || path.startsWith('/api/update/')) return err(409, 'The demo is not installed anywhere: it does not update');
       if (path.startsWith('/api/backup/')) return backupPost(path, body || {});
       if (path === '/api/setup/finish') return ok({ needed: false });
       if (path === '/api/libraries/add' || path === '/api/libraries/remove') return err(400, 'The demo has no music folders to change');

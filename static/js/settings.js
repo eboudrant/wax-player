@@ -34,9 +34,7 @@ async function renderSettings() {
   renderBackupSettings();
   renderDuplicates();
   AlbumSets.renderSummary();
-  apiGet('/api/status').then(st => {
-    document.getElementById('settings-version').textContent = `wax-player ${st.version || ''}`;
-  }).catch(() => {});
+  Updates.render();
 }
 
 // ── listening history: size and limit ────────────────────
@@ -884,9 +882,9 @@ const _count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const SettingsNav = (() => {
   const PAGES = { devices: 'Devices', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
-    history: 'Listening history', backup: 'Backup', services: 'Services' };
+    history: 'Listening history', backup: 'Backup', services: 'Services', updates: 'Updates' };
   const ICONS = { devices: 'bi-speaker', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
-    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug' };
+    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', updates: 'bi-arrow-repeat' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
   const INDEX = [
     ['Queue: one per device or one for all', 'devices', '#settings-queue', 'roon spotify zones shared'],
@@ -911,7 +909,10 @@ const SettingsNav = (() => {
     ['Google Drive backups', 'backup', '#backup-drive', 'cloud upload api client token'],
     ['Restore a backup', 'backup', '#backup-restore', 'undo zip download'],
     ['Discogs token', 'services', '#discogs-settings', 'covers links secret account discogs'],
-    ['Version', null, '#settings-version', 'update release about'],
+    ['Version', 'updates', '#updates-version', 'update release about running number'],
+    ['Latest release', 'updates', '#updates-latest', 'new version release notes whats new github'],
+    ['Tell me about new versions', 'updates', '#updates-check', 'update notice popup card check github offline online'],
+    ['Update now', 'updates', '#updates-update', 'upgrade install new version nas synology docker container manager'],
   ];
   const $ = id => document.getElementById(id);
   const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

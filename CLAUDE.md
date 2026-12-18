@@ -114,6 +114,12 @@ of one set (own subfolders or disc tags, other tracks) are not listed: owner dec
 `server/trash.py` (the only code that changes music folders: fixing duplicate copies from the Review list, one or several,
 into `.wax-trash/`; no switch (owner decision): LAN only, a writable mount, two confirmations in the page, the typed title or
 `REMOVE <n>` checked again on the server, every item checked before anything moves, one removal at a time (`_lock`); emptying the trash is separate),
+`server/updates.py` + `static/js/updates.js` (new versions, Settings > Updates, `docs/app-update.md`: GitHub's latest release once a
+day, `User-Agent: wax-player` only, never offline, `UPDATE_CHECK=0`; the card once a day per browser, closed per version; the Update
+button writes only `data/update/request`, LAN only, confirmed; `tools/wax-update.sh`, run as root by the NAS's task scheduler from
+the project folder, which the container cannot see, validates it, changes the pinned number, pulls, `compose up -d`, goes back
+if `/api/status` does not answer; it writes only in its own `data/update-nas/`, from inside it. No Docker socket, ever:
+owner decision. `tests/test_updates.py`, `tests/test_wax_update_script.py` with a pretend docker and curl),
 `server/calibrate.py` + `static/js/calibrate.js`: timing calibration of the meters (click track, taps on the server's clock,
 the player's poll pauses via `Player.calibrating`, the music comes back after).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across

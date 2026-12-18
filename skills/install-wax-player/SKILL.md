@@ -243,6 +243,13 @@ git pull && <restart the server or the service>
 
 Image tags: `latest` is the last release, `X.Y.Z` a fixed release, `main` follows every merge (for testers).
 
+Settings > Updates shows the running and the latest version, and a notice comes when a release is newer (wax-player asks GitHub
+once a day; `UPDATE_CHECK=0` or offline mode turns it off). With Docker Compose, an **Update** button can do the update from the
+page: `tools/wax-update.sh` (also attached to each release), put in the project's folder (never the data folder) and run as root
+every 5 minutes (Synology: Task Scheduler, see docs/install-synology.md; other NAS: cron), takes the request, changes the
+pinned number, pulls, restarts and goes back if the new version does not answer. Explain that it runs as root and only does that,
+and let the user create the task.
+
 ## Uninstall
 
 Stop and remove the container (`docker compose down`, or `docker rm -f wax-player`) or the service. The music is never
