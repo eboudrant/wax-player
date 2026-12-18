@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────────────────────────
-//  SETTINGS: music folders to scan (several allowed), rescan, the theme, queue per device or shared, volume limit per device
+//  SETTINGS: music folders to scan (several allowed), rescan, the theme, queue per device or shared, volume limit per device.
+//  The page is a list of categories and a page each (SettingsNav, at the end): every render here also writes its row's summary.
 // ─────────────────────────────────────────────────────────────────
 
 let _browsePath = '';
@@ -23,6 +24,8 @@ async function renderSettings() {
       <button class="btn-ghost-new" ${only ? 'disabled title="The library needs at least one folder"' : ''} data-name="${esc(f.name)}" onclick="removeFolder(this.dataset.name, this)">
         <i class="bi bi-x-lg"></i> Remove</button>
     </div>`).join('');
+  const tracks = s.folders.reduce((n, f) => n + (f.tracks || 0), 0);
+  SettingsNav.summary('folders', `${_count(s.folders.length, 'folder')} · ${tracks.toLocaleString()} tracks`);
   _renderScanSummary(s.scan);
   renderThemeSetting();
   renderDeviceSettings();
@@ -50,6 +53,7 @@ async function renderHistorySettings() {
   }
   const since = u.first ? `, since ${new Date(u.first * 1000).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}` : '';
   document.getElementById('history-usage').textContent = `${u.listens.toLocaleString()} listens${since} · ${fmtSize(u.bytes)}`;
+  SettingsNav.summary('history', `${u.listens.toLocaleString()} listens · ${u.limit_mb ? `up to ${u.limit_mb} MB` : 'no limit'}`);
   const listens = mb => Math.floor(mb * 1e6 / _ROW_BYTES / 1000) * 1000;
   const select = document.getElementById('history-limit');
   select.innerHTML = u.limits_mb.map(mb => `<option value="${mb}">${mb ? `${mb} MB (about ${listens(mb).toLocaleString()} listens)` : 'No limit'}</option>`).join('');
@@ -75,7 +79,32 @@ async function setHistoryLimit(select) {
   renderHistorySettings();
 }
 
-// ── devices: highest volume wax-player sets ──────────────
+// ── devices: one line each (a summary), opened with a tap: max volume, levelling, meters ──
+
+const _OPEN_DEVICES = 'wp.settingsOpenDevices';  // the devices opened in this browser
+let _deviceCount = 0;
+
+function _openDevices() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(_OPEN_DEVICES) || '[]'));
+  } catch (e) {
+    return new Set();
+  }
+}
+
+/** A device opened or closed: kept, so the list looks the same after a save (it is drawn again) or another visit. */
+function deviceToggled(el) {
+  const open = _openDevices();
+  if (el.open) open.add(el.dataset.udn);
+  else open.delete(el.dataset.udn);
+  try { localStorage.setItem(_OPEN_DEVICES, JSON.stringify([...open])); } catch (e) { /* private mode */ }
+}
+
+function _deviceSummary(d) {
+  const m = d.meters || { delay_ms: 0 };
+  return [d.max_volume >= 100 ? 'No volume limit' : `Max volume ${d.max_volume}`, `levelling ${d.levelling ? 'on' : 'off'}`,
+    `meters ${_delayLabel(m.delay_ms)}`].join(' · ');
+}
 
 async function renderDeviceSettings() {
   const box = document.getElementById('settings-devices');
@@ -86,27 +115,36 @@ async function renderDeviceSettings() {
     box.innerHTML = '<p class="text-danger">Could not load the devices.</p>';
     return;
   }
+  _deviceCount = r.renderers.length;
   _showQueueMode(r.queue_mode);
   if (!r.renderers.length) {
     box.innerHTML = '<p class="text-sm text-outline">No device found yet.</p>';
     return;
   }
+  const open = _openDevices();
   box.innerHTML = r.renderers.map(d => `
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
-      <i class="bi bi-speaker text-xl text-primary"></i>
-      <div class="flex-1 min-w-[10rem]">
-        <p class="text-sm text-on-surface">${esc(d.name)}</p>
-        <p class="text-xs text-outline">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}</p>
+    <details class="settings-device bg-surface-low rounded-lg" data-udn="${esc(d.udn)}" ${open.has(d.udn) ? 'open' : ''} ontoggle="deviceToggled(this)">
+      <summary class="flex items-center gap-4 px-4 py-3">
+        <i class="bi bi-speaker text-xl text-primary"></i>
+        <span class="flex-1 min-w-0">
+          <span class="block text-sm text-on-surface">${esc(d.name)} <span class="text-xs text-outline">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}</span></span>
+          <span class="block text-xs text-outline" data-device-summary>${esc(_deviceSummary(d))}</span>
+        </span>
+        <i class="bi bi-chevron-down settings-device-chev"></i>
+      </summary>
+      <div class="px-4 pb-3">
+        <div data-part="max" class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-outline-v/20 text-xs text-outline">
+          <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Max volume</span> · the device's own knob and app can still go higher</span>
+          <label class="flex items-center gap-3">
+            <input type="range" min="5" max="100" step="5" value="${d.max_volume}" class="np-volume w-32" style="--fill:${d.max_volume}%"
+              data-udn="${esc(d.udn)}" oninput="_showMaxVolume(this)" onchange="saveMaxVolume(this)" aria-label="Max volume for ${esc(d.name)}">
+            <span class="w-14 text-on-surface tabular-nums" data-max-label>${d.max_volume >= 100 ? 'No limit' : d.max_volume}</span>
+          </label>
+        </div>
+        ${_levellingHtml(d)}
+        ${_meterSettingsHtml(d)}
       </div>
-      <label class="flex items-center gap-3 text-xs text-outline">
-        <span>Max volume</span>
-        <input type="range" min="5" max="100" step="5" value="${d.max_volume}" class="np-volume w-32" style="--fill:${d.max_volume}%"
-          data-udn="${esc(d.udn)}" oninput="_showMaxVolume(this)" onchange="saveMaxVolume(this)" aria-label="Max volume for ${esc(d.name)}">
-        <span class="w-14 text-on-surface tabular-nums" data-max-label>${d.max_volume >= 100 ? 'No limit' : d.max_volume}</span>
-      </label>
-      ${_meterSettingsHtml(d)}
-      ${_levellingHtml(d)}
-    </div>`).join('');
+    </details>`).join('');
 }
 
 // ── volume levelling between albums, per device (server/levelling.py) ──
@@ -114,7 +152,7 @@ async function renderDeviceSettings() {
 function _levellingHtml(d) {
   const udn = esc(d.udn);
   return `
-      <div class="w-full flex flex-wrap items-center gap-x-6 gap-y-1 pt-2 mt-1 border-t border-outline-v/20 text-xs text-outline">
+      <div data-part="levelling" class="w-full flex flex-wrap items-center gap-x-6 gap-y-1 pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
         <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">Levelling</span>
         <label class="flex items-center gap-2" title="Each album plays at about the same loudness: the device's volume is turned up or down between albums (the files are not changed)">
           <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${d.levelling ? 'checked' : ''}
@@ -149,7 +187,7 @@ function _meterSettingsHtml(d) {
   const full = typeof m.full_db !== 'number' ? 'learned when the volume changes'
     : m.full_measured ? `${Math.round(m.full_db)} dB` : `about ${Math.round(m.full_db)} dB (estimated until played at ${m.full_volume})`;
   return `
-      <div class="w-full flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 mt-1 border-t border-outline-v/20 text-xs text-outline">
+      <div data-part="meters" class="w-full flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
         <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">Meters</span>
         <label class="flex items-center gap-3" title="Move the needles later or earlier to match what you hear (the device keeps some sound before playing it)">
           <span>Timing</span>
@@ -205,7 +243,12 @@ function renderThemeSetting() {
     size.innerHTML = WaxDesign.textSizes.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
     size.value = WaxDesign.textSize();
   }
+  const theme = WaxDesign.themes.find(t => t.id === WaxDesign.theme());
+  const text = WaxDesign.textSizes.find(t => t.id === WaxDesign.textSize());
+  SettingsNav.summary('appearance', `${theme ? theme.name : ''} · ${text ? text.name.toLowerCase() : ''} text`);
 }
+
+document.addEventListener('wx-textsizechange', () => renderThemeSetting());
 
 /** The text size of this browser only (static/wax-design/theme.js): nothing is sent to the server. */
 function setTextSizeSetting(select) {
@@ -240,6 +283,7 @@ function _showQueueMode(mode) {
   if (!select || !mode) return;
   select.value = mode;
   document.getElementById('queue-mode-help').textContent = _QUEUE_MODE_HELP[mode] || '';
+  SettingsNav.summary('devices', `${_deviceCount ? _count(_deviceCount, 'device') : 'No device found yet'} · ${mode === 'shared' ? 'one queue for every device' : 'a queue per device'}`);
 }
 
 async function setQueueMode(select) {
@@ -442,6 +486,7 @@ async function renderDuplicates() {
   if (errors) parts.push(`<span class="text-danger">${errors} error${errors > 1 ? 's' : ''}</span>`);
   if (warnings) parts.push(`<span class="text-amber">${warnings} warning${warnings > 1 ? 's' : ''}</span>`);
   summary.innerHTML = parts.length ? `Duplicate albums: ${parts.join(', ')}` : 'No duplicate albums.';
+  SettingsNav.tidy({ errors, warnings });
   button.classList.toggle('hidden', !parts.length);
   renderTrash();
 }
@@ -460,7 +505,8 @@ async function renderTrash() {
   if (!help) return;
   const t = _trash || { writable: false, local: true, trash_files: 0, trash_size: 0 };
   help.textContent = _removalHelp(t);
-  document.getElementById('trash-row').classList.toggle('hidden', !t.trash_files);
+  document.getElementById('settings-removal').classList.toggle('hidden', !t.trash_files);  // the Careful box: only with something to empty
+  SettingsNav.tidy({ trash: t.trash_files });
   document.getElementById('trash-usage').textContent = `Trash: ${t.trash_files} file${t.trash_files === 1 ? '' : 's'}, ${fmtSize(t.trash_size)}. Restore them by hand, or empty it.`;
   document.getElementById('trash-empty').disabled = !t.local || !t.writable;
 }
@@ -836,3 +882,180 @@ async function _refreshAfterRescan() {
   await renderDuplicates();
   if (document.getElementById('duplicates-modal').classList.contains('active')) _renderDuplicateList();
 }
+
+// ─────────────────────────────────────────────────────────────────
+//  SETTINGS NAVIGATION: the list of categories, a page each (#settings/<page>), the summaries, "Find a setting"
+//  (docs/settings-rework.md). On a phone the list, then a page (#view-settings.settings-open); on a desktop the list beside the page.
+// ─────────────────────────────────────────────────────────────────
+
+const _count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const SettingsNav = (() => {
+  const PAGES = { devices: 'Devices', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
+    history: 'Listening history', backup: 'Backup', services: 'Services' };
+  const ICONS = { devices: 'bi-speaker', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
+    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug' };
+  // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
+  const INDEX = [
+    ['Queue: one per device or one for all', 'devices', '#settings-queue', 'roon spotify zones shared'],
+    ['Max volume', 'devices', 'device:max', 'volume loud louder limit'],
+    ['Volume levelling between albums', 'devices', 'device:levelling', 'leveling loudness replaygain gain normalize'],
+    ['Meter timing', 'devices', 'device:meters', 'meters vu needles delay late early sync'],
+    ['Calibrate the meters', 'devices', 'device:meters', 'calibration tap click needles timing'],
+    ['Meters follow the volume', 'devices', 'device:meters', 'full scale amp needles'],
+    ['Rated power of the amplifier', 'devices', 'device:meters', 'watts blue meters'],
+    ['Theme', 'appearance', '#settings-theme', 'colours colors look dark warm blue glow ember fonts'],
+    ['Text size', 'appearance', '#settings-text-size', 'font bigger smaller zoom large'],
+    ['Music folders', 'folders', '#settings-folders', 'library path share nas remove'],
+    ['Add a folder', 'folders', '#settings-add-folder', 'browse mount docker volume path'],
+    ['Rescan now', 'folders', '#settings-rescan-row', 'scan sync refresh update last'],
+    ['Look for new music', 'folders', '#settings-scan-check', 'watch arriving minutes nas disks sleep'],
+    ['Discs to group', 'tidy', '#settings-sets', 'sets multi-disc cd box group'],
+    ['Duplicate albums', 'tidy', '#settings-duplicates', 'copies errors warnings fix remove'],
+    ['Empty the trash', 'tidy', '#settings-removal', 'trash delete files wax-trash'],
+    ['History size limit', 'history', '#settings-history', 'listens keep size mb remove oldest'],
+    ['Back up now', 'backup', '#backup-now-row', 'zip save export'],
+    ['Local backups folder', 'backup', '#backup-local', 'daily time keep folder library cache'],
+    ['Google Drive backups', 'backup', '#backup-drive', 'cloud upload api client token'],
+    ['Restore a backup', 'backup', '#backup-restore', 'undo zip download'],
+    ['Discogs token', 'services', '#discogs-settings', 'covers links secret account discogs'],
+    ['Version', null, '#settings-version', 'update release about'],
+  ];
+  const $ = id => document.getElementById(id);
+  const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const tidyState = { sets: 0, errors: 0, warnings: 0, trash: 0 };
+  let current = 'devices';  // the page shown; on a desktop, Devices when the address names none
+  let hits = [];
+  let active = 0;
+
+  /** Shows a page: the one the address names; with none, the list (phone) or Devices beside it (desktop). */
+  function show(page) {
+    const named = Object.hasOwn(PAGES, page);
+    const next = named ? page : 'devices';
+    const changed = next !== current;
+    current = next;
+    $('view-settings').classList.toggle('settings-open', named);
+    document.querySelectorAll('[data-settings-page]').forEach(s => s.classList.toggle('hidden', s.dataset.settingsPage !== current));
+    document.querySelectorAll('[data-settings-cat]').forEach(a => {
+      const on = a.dataset.settingsCat === current;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    if (changed || (named && window.innerWidth < 768)) window.scrollTo(0, 0);
+  }
+
+  function summary(page, text, badge = '') {
+    const el = document.querySelector(`[data-settings-sum="${page}"]`);
+    if (el) el.textContent = text;
+    const b = document.querySelector(`[data-settings-badge="${page}"]`);
+    if (b) b.innerHTML = badge;
+  }
+
+  /** What Tidy up holds, from three places (sets, duplicates, the trash): its summary and its badge. */
+  function tidy(changes) {
+    Object.assign(tidyState, changes);
+    const t = tidyState;
+    const parts = [];
+    if (t.sets) parts.push(`${_count(t.sets, 'set')} to group`);
+    if (t.warnings) parts.push(_count(t.warnings, 'warning'));
+    if (t.trash) parts.push(`${_count(t.trash, 'file')} in the trash`);
+    summary('tidy', parts.join(' · ') || (t.errors ? 'duplicate albums' : 'nothing to fix'),
+      t.errors ? `<span class="settings-badge">${_count(t.errors, 'error')}</span>` : '');
+  }
+
+  function _match(query) {
+    const words = norm(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    return INDEX.map(([name, page, target, other]) => {
+      const title = norm(name), all = `${title} ${norm(page ? PAGES[page] : '')} ${other}`;
+      if (!words.every(w => all.includes(w))) return null;
+      if (target.startsWith('#') && document.querySelector(target)?.classList.contains('hidden')) return null;  // not there now (an empty trash)
+      return { name, page, target, score: words.filter(w => title.includes(w)).length };
+    }).filter(Boolean).sort((a, b) => b.score - a.score);
+  }
+
+  function _marked(name, query) {
+    const words = norm(query).split(/\s+/).filter(Boolean);
+    return [...name].map((c, i) => {
+      const inWord = words.some(w => { const at = norm(name).indexOf(w); return at >= 0 && i >= at && i < at + w.length; });
+      return inWord ? `<mark>${esc(c)}</mark>` : esc(c);
+    }).join('').replace(/<\/mark><mark>/g, '');
+  }
+
+  /** "Find a setting": the list becomes the settings found, each with its page. */
+  function find(query) {
+    hits = _match(query);
+    active = 0;
+    const box = $('settings-results');
+    const searching = !!query.trim();
+    $('settings-find-clear').classList.toggle('hidden', !query);
+    $('settings-find-key').classList.toggle('md:inline', !query);
+    box.classList.toggle('hidden', !searching);
+    $('settings-nav').classList.toggle('hidden', searching);
+    box.innerHTML = !searching ? '' : hits.length ? hits.map((h, i) => `
+      <button type="button" class="settings-hit ${i === 0 ? 'active' : ''}" role="option" data-hit="${i}" onclick="SettingsNav.open(${i})">
+        <i class="bi ${h.page ? ICONS[h.page] : 'bi-info-circle'}"></i>
+        <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">${_marked(h.name, query)}</span>
+          <span class="block text-xs text-outline">${h.page ? PAGES[h.page] : 'Settings'}</span></span>
+        <i class="bi bi-arrow-return-left text-outline-v"></i></button>`).join('')
+      : `<p class="px-1 text-sm text-outline">No setting matches "${esc(query.trim())}".</p>`;
+  }
+
+  function clear() {
+    const input = $('settings-find');
+    input.value = '';
+    find('');
+    input.focus();
+  }
+
+  function findKey(e) {
+    if (e.key === 'Escape') {
+      clear();
+    } else if (e.key === 'Enter' && hits.length) {
+      e.preventDefault();
+      open(active);
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length) {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length;
+      document.querySelectorAll('.settings-hit').forEach((b, i) => b.classList.toggle('active', i === active));
+    }
+  }
+
+  /** A setting found: its page, then the setting itself, which glows for a moment. */
+  function open(i) {
+    const h = hits[i];
+    if (!h) return;
+    if (h.page) {
+      const hash = `#settings/${h.page}`;
+      if (location.hash !== hash) history.pushState(null, '', hash);
+      show(h.page);
+    }
+    let el;
+    if (h.target.startsWith('device:')) {
+      const device = document.querySelector('#settings-devices details');
+      if (device && !device.open) device.open = true;
+      el = device?.querySelector(`[data-part="${h.target.slice(7)}"]`) || device;
+    } else {
+      el = document.querySelector(h.target);
+    }
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.remove('settings-glow');
+      void el.offsetWidth;  // the glow again, when the same setting is found twice
+      el.classList.add('settings-glow');
+      setTimeout(() => el.classList.remove('settings-glow'), 1800);
+    });
+  }
+
+  // "/" puts the cursor in the box (desktop), as on many sites
+  document.addEventListener('keydown', e => {
+    if (e.key !== '/' || currentView !== 'settings' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('.app-modal.active')) return;
+    e.preventDefault();
+    $('settings-find').focus();
+  });
+
+  return { show, summary, tidy, find, findKey, clear, open };
+})();

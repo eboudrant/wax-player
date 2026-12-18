@@ -212,7 +212,7 @@ Discogs account (free), wax-player also:
   automatically.
 
 Make a **personal access token** on [discogs.com/settings/developers](https://www.discogs.com/settings/developers)
-and paste it in Settings > Discogs (from your local network only). It is kept in `data/discogs.json`, readable by
+and paste it in Settings > Services (from your local network only). It is kept in `data/discogs.json`, readable by
 wax-player's user only, sent to Discogs only, never shown again and never in a backup. Discogs' images are for
 personal, non-commercial use: see its [API terms](https://support.discogs.com/hc/en-us/articles/360009334593).
 

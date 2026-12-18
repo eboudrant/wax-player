@@ -20,7 +20,7 @@ function navigateTo(view) {
     if (a.dataset.view) a.classList.toggle('active', a.dataset.view === navView);
   });
   if (view === 'stats') renderStats();
-  if (view === 'settings') renderSettings();
+  if (view === 'settings' && leaving !== 'settings') renderSettings();  // a move between its pages (#settings/<page>) loads nothing again
   if (leaving !== view && view !== 'album') window.scrollTo(0, _viewScroll[_scrollKey(view)] || 0);
 }
 
@@ -39,6 +39,10 @@ function routeFromHash(hash = location.hash) {
   const [view, mode, ...rest] = hash.replace('#', '').split('/');
   if (view === 'library') setBrowse(mode || 'albums', rest.length ? decodeURIComponent(rest.join('/')) : '');
   navigateTo(view || 'library');
+  if (view === 'settings') {
+    if (mode && location.hash !== hash) history.replaceState(null, '', hash);  // navigateTo() kept only #settings: the page stays in the address
+    SettingsNav.show(mode);
+  }
 }
 
 window.addEventListener('hashchange', () => routeFromHash());

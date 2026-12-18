@@ -1307,3 +1307,63 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .edit-link, .cover-own { min-height: 32px; color: rgb(var(--wx-primary)); }
 .edit-link:hover, .cover-own:hover { text-decoration: underline; }
 .cover-own:disabled { opacity: 0.5; }
+
+/* ── Settings: a list of categories and a page each (settings.js SettingsNav, docs/settings-rework.md) ──
+   Phone: the list, then a page (#view-settings.settings-open). Desktop: the list beside the page, the one shown marked. */
+.settings-find { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.75rem; border-radius: var(--wx-radius-lg);
+  background: rgb(var(--wx-surface-low)); border: 1px solid rgb(var(--wx-outline-v) / 0.4); color: rgb(var(--wx-outline)); cursor: text; }
+.settings-find:focus-within { border-color: rgb(var(--wx-primary)); }
+.settings-find input { flex: 1; min-width: 0; background: transparent; border: 0; padding: 0; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface)); }
+.settings-find input:focus { outline: none; box-shadow: none; }
+.settings-find input::placeholder { color: rgb(var(--wx-outline)); }
+.settings-find input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }  /* our own clear button, in the palette */
+.settings-find button { color: rgb(var(--wx-outline)); font-size: var(--wx-text-xs); }
+.settings-find button:hover { color: rgb(var(--wx-on-surface)); }
+.settings-find kbd { font-family: var(--wx-font-mono); font-size: var(--wx-text-2xs); border: 1px solid rgb(var(--wx-outline-v)); border-radius: var(--wx-radius); padding: 0 0.3rem; }
+.settings-group { margin: 1.1rem 0.25rem 0.4rem; font-family: var(--wx-font-label); font-size: var(--wx-text-2xs); font-weight: 700; letter-spacing: 0.12em;
+  text-transform: uppercase; color: rgb(var(--wx-primary-dim)); }
+.settings-group:first-child { margin-top: 0; }
+.settings-cat, .settings-hit { position: relative; display: flex; align-items: center; gap: 0.75rem; width: 100%; margin-bottom: 0.25rem; padding: 0.7rem 0.75rem;
+  text-align: left; border-radius: var(--wx-radius-lg); background: rgb(var(--wx-surface-low)); color: rgb(var(--wx-on-surface)); transition: background 0.15s; }
+.settings-cat:hover, .settings-hit:hover, .settings-hit.active { background: rgb(var(--wx-surface)); }
+.settings-cat > .bi:first-child, .settings-hit > .bi:first-child { width: 1.4rem; text-align: center; font-size: var(--wx-text-lg); color: rgb(var(--wx-primary)); }
+.settings-cat-text { flex: 1; min-width: 0; }
+.settings-cat-name { display: block; font-size: var(--wx-text-sm); font-weight: 600; }
+.settings-cat-sum { display: block; font-size: var(--wx-text-xs); color: rgb(var(--wx-outline)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-cat-sum:empty::before { content: "\2026"; }
+.settings-chev { color: rgb(var(--wx-outline-v)); }
+.settings-badge { display: inline-block; padding: 0 0.5rem; border-radius: var(--wx-radius-full); font-size: var(--wx-text-2xs); font-weight: 700;
+  background: rgb(var(--wx-danger) / 0.15); color: rgb(var(--wx-danger)); white-space: nowrap; }
+.settings-hit mark { background: none; color: rgb(var(--wx-primary)); font-weight: 700; }
+.settings-back { display: inline-flex; align-items: center; gap: 0.25rem; margin-bottom: 0.6rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-primary)); }
+.settings-title { font-family: var(--wx-font-headline); font-weight: 700; font-size: var(--wx-text-3xl); color: rgb(var(--wx-on-surface)); margin-bottom: 0.4rem; }
+.settings-sub { margin: 1.75rem 0 0.6rem; font-family: var(--wx-font-label); font-size: var(--wx-text-2xs); font-weight: 700; letter-spacing: 0.12em;
+  text-transform: uppercase; color: rgb(var(--wx-primary-dim)); }
+/* what cannot be undone, set apart at the end of its page */
+.settings-careful { margin-top: 2rem; padding: 0.9rem 1rem; border-radius: var(--wx-radius-lg); border: 1px solid rgb(var(--wx-danger) / 0.35);
+  background: rgb(var(--wx-danger) / 0.04); }
+.settings-careful-label { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.6rem; font-family: var(--wx-font-label); font-size: var(--wx-text-2xs);
+  font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(var(--wx-danger)); }
+/* a device: one line with its summary, opened with a tap */
+.settings-device > summary { list-style: none; cursor: pointer; border-radius: var(--wx-radius-lg); }
+.settings-device > summary::-webkit-details-marker { display: none; }
+.settings-device > summary:hover { background: rgb(var(--wx-surface)); }
+.settings-device-chev { color: rgb(var(--wx-outline)); transition: transform 0.2s; }
+.settings-device[open] .settings-device-chev { transform: rotate(180deg); }
+.settings-device[open] [data-device-summary] { display: none; }
+/* a setting found with the box: it glows for a moment */
+.settings-glow { border-radius: var(--wx-radius-lg); animation: settings-glow 1.8s ease-out; }
+@keyframes settings-glow {
+  0%, 40% { box-shadow: 0 0 0 2px rgb(var(--wx-primary)), 0 0 24px rgb(var(--wx-primary) / 0.35); }
+  100% { box-shadow: 0 0 0 2px rgb(var(--wx-primary) / 0), 0 0 24px rgb(var(--wx-primary) / 0); }
+}
+@media (max-width: 767px) {
+  #view-settings.settings-open .settings-side, #view-settings:not(.settings-open) .settings-pages { display: none; }
+}
+@media (min-width: 768px) {
+  .settings-side { position: sticky; top: 5rem; padding-bottom: 1rem; }
+  .settings-cat { padding-top: 0.55rem; padding-bottom: 0.55rem; }
+  .settings-back, .settings-chev { display: none; }
+  .settings-cat.active { background: rgb(var(--wx-surface-high)); }
+  .settings-cat.active::before { content: ""; position: absolute; left: 0; top: 0.6rem; bottom: 0.6rem; width: 3px; border-radius: 2px; background: rgb(var(--wx-primary)); }
+}

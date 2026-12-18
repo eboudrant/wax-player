@@ -77,6 +77,9 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 `static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are never converted),
 `static/js/links.js` (names that lead to their page: `artistLink`, plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
+`static/js/settings.js` `SettingsNav` (Settings is a list of seven categories and a page each, `#settings/<page>`: on a phone the list then a page,
+on a desktop the list beside the page; each render writes its row's summary; "Find a setting" searches `INDEX`, so a new setting gets an entry there;
+what cannot be undone goes in a `.settings-careful` box at the end of its page; devices are one line each, opened with a tap; `docs/settings-rework.md`),
 `static/js/nowplaying.js` (the Now Playing screen `#now`: VU meters from `server/meters.py` levels at the precise position of
 `player.PositionClock` (state.clock, page clock offset `serverOffset`), following `volume_db` per `renderers.meter_settings`; laid out by
 `static/js/np-layout.js`: one spacing everywhere, one column or two, the cover and meter sizes from the measured text, `tests/np-layout.test.js`;
@@ -136,7 +139,7 @@ LAN only, the current data backed up first, applied at the next start (`apply_pe
 Before an update: `before_new_version` (first start of another released version, `data/last-version`) zips the data before it is opened.
 Google Drive: `server/gdrive.py` (OAuth device flow with the owner's own API client, `drive.file` scope, a "wax-player backups" folder,
 resumable uploads; secrets in `data/google-drive.json`, 0600, never in a backup or the page), `tests/test_gdrive.py` against a pretend Google.
-Discogs: `server/discogs.py` + `static/js/discogs.js` (Settings > Discogs): the owner's personal access token (`data/discogs.json`, 0600, LAN only,
+Discogs: `server/discogs.py` + `static/js/discogs.js` (Settings > Services): the owner's personal access token (`data/discogs.json`, 0600, LAN only,
 never to the page or a backup; the API answers nothing without one), links for albums MusicBrainz has none for (`u.album_discogs`, a background
 pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers for the picker only (`covers`, a pressing's full image on choosing:
 `discogs:release/<id>`), `tests/test_discogs.py` against a pretend Discogs. `album.discogs_url` and `album.discogs_covers` drive the page.
