@@ -76,8 +76,12 @@ def set_max_volume(udn: str, value: int) -> int:
     return value
 
 
-METER_DEFAULTS = {"delay_ms": 0, "follow_volume": True, "power_w": 150}  # the faces' look follows the app's theme (appearance.py)
-# the amplifier's rated power per channel, for the blue meters' watts scale (full power at the max volume)
+# The meters show the music's own level, never the device's volume (static/js/meter-scale.js): what is kept per device
+# is when the sound leaves it (delay_ms) and the amplifier's rated power per channel, the blue face's watts scale.
+# The faces' look follows the app's theme (appearance.py).
+METER_DEFAULTS = {"delay_ms": 0, "power_w": 150}
+METER_KEYS = ("delay_ms", "theme", "power_w", "curve")  # saved per device; "follow_volume", of older versions, is dropped
+# The volume curve (StreamMagic tells the step and its dB) serves volume levelling (levelling.py, step_for_db).
 # Above the volumes seen, a volume curve flattens (the Evo: about 2 dB a step near 12%, 0.7 above 16%): beyond them the
 # dB per step is never taken steeper than this, so a few low readings cannot put full scale far too high.
 UPPER_DB_PER_STEP = 0.7
@@ -94,8 +98,8 @@ def _curve(udn: str) -> dict[int, float]:
 
 
 def learn_volume(udn: str, step: int, db: float) -> None:
-    """Note a volume step and its dB as the device reports it (saved only when new): the meters work out from these the
-    dB at the device's max volume, their full scale."""
+    """Note a volume step and its dB as the device reports it (saved only when new): volume levelling works out from
+    these the step for a gain."""
     if not 1 <= step <= 100 or not -100 < db <= 20:
         return  # muted or at its lowest: says nothing about the curve
     with _lock:
@@ -150,28 +154,15 @@ def step_for_db(udn: str, db: float, top: int = 100) -> int | None:
     return best[1] if best else None
 
 
-def full_scale_db(udn: str) -> float | None:
-    """The device's volume in dB at its max volume (Settings), where the meters show the recording at full scale: loud
-    passages reach 0 dB, as on an amp at full power."""
-    return db_at_step(udn, max_volume(udn))
-
-
 def meter_settings(udn: str) -> dict:
     """VU meters of the Now Playing screen, per device: when the sound leaves the device (delay_ms, set by ear or by the
-    calibration), whether the needles follow its volume like an amp's meters, and their full scale (full_db: the
-    device's dB at its max volume)."""
+    calibration) and the amplifier's rated power (power_w, the blue face's watts)."""
     saved = load_settings().get("meters", {}).get(udn, {})
     out = dict(METER_DEFAULTS)
     if isinstance(saved.get("delay_ms"), int) and -2000 <= saved["delay_ms"] <= 2000:
         out["delay_ms"] = saved["delay_ms"]
-    if isinstance(saved.get("follow_volume"), bool):
-        out["follow_volume"] = saved["follow_volume"]
     if isinstance(saved.get("power_w"), int) and 1 <= saved["power_w"] <= 5000:
         out["power_w"] = saved["power_w"]
-    out["full_volume"] = max_volume(udn)
-    out["full_db"] = full_scale_db(udn)
-    # measured: seen at that very volume (or a browser, whose gain is known); otherwise worked out from other volumes
-    out["full_measured"] = udn.startswith("browser:") or max_volume(udn) in _curve(udn)
     return out
 
 
@@ -182,8 +173,6 @@ def set_meter_settings(udn: str, **changes) -> dict:
         if not -2000 <= v <= 2000:
             raise ValueError("delay must be between -2000 and 2000 ms")
         clean["delay_ms"] = v
-    if "follow_volume" in changes:
-        clean["follow_volume"] = bool(changes["follow_volume"])
     if "power_w" in changes:
         v = int(changes["power_w"])
         if not 1 <= v <= 5000:
@@ -192,10 +181,23 @@ def set_meter_settings(udn: str, **changes) -> dict:
     with _lock:
         all_meters = dict(load_settings().get("meters", {}))
         # "theme": the look these meters had before themes were global, kept for appearance.theme()
-        kept = {k: v for k, v in all_meters.get(udn, {}).items() if k in ("delay_ms", "follow_volume", "theme", "power_w", "curve")}
+        kept = {k: v for k, v in all_meters.get(udn, {}).items() if k in METER_KEYS}
         all_meters[udn] = {**kept, **clean}
         save_settings(meters=all_meters)
     return meter_settings(udn)
+
+
+def forget_old_meter_settings() -> int:
+    """Take "follow_volume" (the needles following the volume, in older versions) out of the saved meter settings: the meters
+    no longer read the volume. Run at start; returns how many devices had it."""
+    with _lock:
+        all_meters = load_settings().get("meters", {})
+        if not isinstance(all_meters, dict):
+            return 0
+        old = [udn for udn, m in all_meters.items() if isinstance(m, dict) and "follow_volume" in m]
+        if old:
+            save_settings(meters={udn: {k: v for k, v in m.items() if k != "follow_volume"} if udn in old else m for udn, m in all_meters.items()})
+        return len(old)
 
 
 # ── registry ──────────────────────────────────────────────
@@ -363,6 +365,7 @@ def keep_looking(sleep=time.sleep) -> None:
 
 def start() -> None:
     """Start the NOTIFY listener, then in the background a first search, and more until the saved device is found."""
+    forget_old_meter_settings()
     listener = ssdp.NotifyListener(_on_notify)
     listener.start()
 

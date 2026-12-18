@@ -4,18 +4,17 @@
 //  beside it (the same drawer as elsewhere).
 //  The needles follow the levels the server measured in the file (server/meters.py), per channel, at the position the
 //  sound is at: the server's precise position (state.clock, player.PositionClock) on this page's time (serverOffset),
-//  less the device's delay set in Settings. Like an amp's output meters they follow the volume and read in dB from -40
-//  to +3, a wide scale as on an amp's power meters: full scale (0 dB) is a loud passage at the device's max volume
-//  (meters.full_db, server/renderers.py), so turning down moves the needles down by as many dB (state.volume_db). They
+//  less the device's delay set in Settings. They show the music's own level, as a streamer's own meters do: the volume
+//  plays no part. The dial reads dB below digital full scale (meter-scale.js: 0 dB is 0 dBFS RMS), from -40 to +3 (the
+//  blue face from -60), so mastered music swings in the middle and upper part of the dial, short of the red. They
 //  swing like a VU meter (IEC 60268-17: 99% of a level in 300 ms, about 1% overshoot), and a lamp lights on peaks near
 //  full scale in the recording.
 // ─────────────────────────────────────────────────────────────────
 
 const NowPlaying = (() => {
-  const REF_DB = -14;          // dBFS RMS shown at 0 dB at full volume (real tracks then swing around -7..+1 there)
-  const SCALE_MIN = -40;       // the scale, in dB: -40 at rest, 0 where the red starts, +3 at the end
-  const SCALE_MAX = 3;
-  const BLUE_MIN = -60;        // the blue power meters: -60 dB to +3 dB, a watts scale above
+  const SCALE_MIN = MeterScale.SCALE_MIN.warm;  // the scale, in dB: -40 at rest, 0 where the red starts, +3 at the end
+  const SCALE_MAX = MeterScale.SCALE_MAX;
+  const BLUE_MIN = MeterScale.SCALE_MIN.blue;   // the blue power meters: -60 dB to +3 dB, a watts scale above
   const SWING_DEG = 47;        // the needle travels from -47 to +47 degrees
   const OMEGA = 2 * Math.PI * 2.1;  // needle spring: 99% of a level in 300 ms ...
   const DAMPING = 0.8;              // ... with a 1.1% overshoot, as the VU standard asks (simulated: see CHANGES)
@@ -28,13 +27,6 @@ const NowPlaying = (() => {
   let loadingId = null;
   let needles = [{ x: 0, v: 0, lamp: 0 }, { x: 0, v: 0, lamp: 0 }];
   let light = 0;               // the meters' lamps: on while playing, dim when paused
-  // Range switch, as on an amp's meters: at quiet volumes the needles would barely leave the start, so the meters
-  // become 10, 20, 30 or 40 dB more sensitive (shown on the face) to put the track's loud passages near 0 again.
-  let range = 0;               // dB added to the reading
-  let rangeWanted = 0;
-  let rangeSince = 0;          // when rangeWanted was first asked for: a change waits RANGE_WAIT ms (no flicker)
-  let rangeTrack = null;       // a new track takes its range at once
-  const RANGE_WAIT = 2500;
   let lastFrame = 0;
   let raf = 0;
   let wakeLock = null;
@@ -61,12 +53,7 @@ const NowPlaying = (() => {
     const bin = atob(data.levels);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    // how loud the track's loud passages are (90th percentile of its RMS levels, both channels): the range follows it
-    const rms = [];
-    for (let i = 0; i < bytes.length; i += 4) { if (bytes[i]) rms.push(bytes[i]); if (bytes[i + 1]) rms.push(bytes[i + 1]); }
-    rms.sort((x, y) => x - y);
-    const loud = rms.length ? rms[Math.floor(rms.length * 0.9)] / 4 - 60 : null;
-    levels = { trackId, rate: data.rate || 20, bytes, loud };
+    levels = { trackId, rate: data.rate || 20, bytes };
   }
 
   /** dBFS of channel `ch` at `pos` seconds (RMS, between two measures), and whether a peak is near full scale. */
@@ -82,10 +69,8 @@ const NowPlaying = (() => {
     return { db: v ? v / 4 - 60 : -Infinity, peak: levels.bytes[i * 4 + 2 + ch] >= PEAK_BYTE };
   }
 
-  /** dB -> needle travel 0..1, even steps of dB (as an amp's power meter): -40 at the start, +3 at the end. */
-  // the scale's low end depends on the face: the blue power meters read down to -60 dB
-  const _scaleMin = () => (_face() === 'blue' ? BLUE_MIN : SCALE_MIN);
-  const _travel = db => (db === -Infinity ? -0.02 : Math.max(-0.02, Math.min(1.06, (db - _scaleMin()) / (SCALE_MAX - _scaleMin()))));
+  /** dB on the dial -> needle travel 0..1, even steps of dB (meter-scale.js): the start depends on the face. */
+  const _travel = db => MeterScale.travel(db, _face());
 
   // ── drawing ─────────────────────────────────────────────
 
@@ -201,11 +186,6 @@ const NowPlaying = (() => {
     ctx.font = `600 ${Math.max(8, h * 0.07)}px ${roles.font}`;  // the unit, small
     ctx.fillStyle = ink;
     ctx.fillText('dB', px, h * 0.62);
-    if (range) {  // the range switch: what to take off the reading
-      ctx.font = `600 ${Math.max(7, h * 0.055)}px ${roles.font}`;
-      ctx.fillText(`range \u2212${range}`, px, h * 0.71);
-    }
-    c.dataset.range = String(range);  // the screenshot tests read it
 
     // the peak lamp
     const n = needles[ch];
@@ -348,11 +328,6 @@ const NowPlaying = (() => {
     ctx.fillText('WATTS', w / 2, wy + wh * 0.13);
     ctx.fillText('DECIBELS', w / 2, wy + wh * 0.86);
     ctx.letterSpacing = '0px';
-    if (range) {
-      ctx.font = font(h * 0.05);
-      ctx.fillText(`range −${range}`, w / 2, wy + wh * 0.72);
-    }
-    c.dataset.range = String(range);
 
     // the needle: from a pivot well below the window, through the point of the scale it reads, fine and black
     const px = w / 2;
@@ -421,13 +396,12 @@ const NowPlaying = (() => {
     const s = playerState;
     const playing = !!(s?.playing && s.track && !s.external);
     const pos = _soundPosition(s);
-    const gain = _volumeGain(s) + _range(s, playing);
     light += ((s?.track && s.connected !== false ? (playing ? 1 : 0.45) : 0) - light) * Math.min(1, dt * 4);
     let moving = Math.abs(light - (playing ? 1 : 0.45)) > 0.01;
     for (const ch of [0, 1]) {
       const n = needles[ch];
       const lv = playing ? _level(ch, pos) : { db: -Infinity, peak: false };
-      const target = _travel(lv.db - REF_DB + gain);
+      const target = _travel(MeterScale.reading(lv.db));  // the music's own level: the volume plays no part
       // a spring: the needle's swing (semi-implicit Euler, small steps)
       for (let t = dt; t > 0; t -= 1 / 240) {
         const h = Math.min(t, 1 / 240);
@@ -439,7 +413,10 @@ const NowPlaying = (() => {
       n.lamp = lv.peak ? 1 : Math.max(0, n.lamp - dt * 2.5);
       if (Math.abs(n.v) > 0.001 || Math.abs(target - n.x) > 0.002 || n.lamp > 0) moving = true;
     }
-    document.querySelectorAll('#np-full .npf-meter').forEach(c => _drawMeter(c, Number(c.dataset.ch)));
+    document.querySelectorAll('#np-full .npf-meter').forEach(c => {
+      _drawMeter(c, Number(c.dataset.ch));
+      c.dataset.travel = needles[Number(c.dataset.ch)].x.toFixed(2);  // the screenshot tests read it
+    });
     _showPosition(_barPosition());
     if (playing || moving) raf = requestAnimationFrame(_frame);  // at rest: nothing to redraw until the next update
     else lastFrame = 0;
@@ -449,7 +426,7 @@ const NowPlaying = (() => {
     if (open && !raf) raf = requestAnimationFrame(_frame);
   }
 
-  // ── where the sound is, and how loud the device plays it ──
+  // ── where the sound is ──
 
   /** The position the speakers are at: the server's precise position on this page's time, less the device's delay. */
   function _soundPosition(s) {
@@ -468,32 +445,6 @@ const NowPlaying = (() => {
 
   function _barPosition() {
     return typeof _expected === 'function' ? _expected() : playerState?.position || 0;
-  }
-
-  /** The meters' range (dB added to the reading): the 10 dB step that puts the track's loud passages between -13 and
-   *  -3 dB on the scale, changed only after RANGE_WAIT (a volume being turned, a new track settling). */
-  function _range(s, playing) {
-    const loud = levels?.loud;
-    if (!playing || typeof loud !== 'number') return range;
-    const reading = loud - REF_DB + _volumeGain(s);  // where the loud passages are at range 0
-    const want = Math.min(40, Math.max(0, 10 * Math.floor((-3 - reading) / 10)));
-    const now = Date.now();
-    if (levels.trackId !== rangeTrack) {
-      rangeTrack = levels.trackId;
-      range = rangeWanted = want;
-      return range;
-    }
-    if (want !== rangeWanted) { rangeWanted = want; rangeSince = now; }
-    if (want !== range && (now - rangeSince >= RANGE_WAIT || reading + range > 3)) range = want;  // pinned: at once
-    return range;
-  }
-
-  /** dB to add to the recording's level: how far the device's volume is below its max volume (0 there; above it,
-   *  turned up on the device itself, the needles go further into the red), when the needles follow the volume. */
-  function _volumeGain(s) {
-    const m = s?.meters;
-    if (!m?.follow_volume || typeof s.volume_db !== 'number' || typeof m.full_db !== 'number') return 0;
-    return s.volume_db - m.full_db;
   }
 
   // ── position and seeking ────────────────────────────────

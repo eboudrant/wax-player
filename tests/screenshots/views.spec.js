@@ -972,7 +972,7 @@ test.describe('Now Playing screen', () => {
   });
 
   test('blue glow meters: a watts scale over the dB, in black glass', async ({ page }) => {
-    const meters = { delay_ms: 0, follow_volume: true, full_volume: 50, full_db: -6, full_measured: true, power_w: 150 };
+    const meters = { delay_ms: 0, power_w: 150 };
     await openScreen(page, { player: { meters }, status: { theme: 'blue-glow' } });  // the app's theme gives the meters their face
     await page.locator('#npf-stage-btn').click();
     await expect(page.locator('#npf-meters')).toHaveClass(/face-blue/);
@@ -1232,14 +1232,17 @@ test.describe('Now Playing screen', () => {
     expect(requests, 'a pretend device: nothing reaches the server').toEqual([]);
   });
 
-  test('quiet listening: the meters switch to a more sensitive range, shown on the face', async ({ page }) => {
-    await mockApi(page, { player: { volume: 12, volume_db: -40 } });  // 34 dB below full scale (-6 dB)
+  test('quiet listening: the meters show the music\'s own level, the volume plays no part', async ({ page }) => {
+    await mockApi(page, { player: { volume: 12, volume_db: -40 } });  // turned well down
     await page.goto('/#now');
     await expect(page.locator('#np-full')).toBeVisible();
     if (!isDesktop(page)) await page.locator('#npf-stage-btn').click();  // a phone shows the meters in big mode
     const meter = page.locator('#np-full .npf-meter:visible').first();
-    await expect.poll(() => meter.getAttribute('data-range')).toBe('30');
-    await expect(meter).toHaveScreenshot('meter-range.png');
+    // the pretend track is about -21 dBFS RMS with beats: the needle swings around the middle of the dial (meter-scale.js)
+    await expect.poll(async () => Number(await meter.getAttribute('data-travel'))).toBeGreaterThan(0.35);
+    expect(Number(await meter.getAttribute('data-travel'))).toBeLessThan(0.93);  // short of the red (0 dB)
+    expect(await meter.getAttribute('data-range')).toBeNull();  // no range switch any more
+    await expect(meter).toHaveScreenshot('meter-quiet-volume.png', { maxDiffPixels: 3000 });
   });
 
   test('a phone on its side: the cover, the waveform under it and the controls fit', async ({ page }) => {
