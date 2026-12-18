@@ -13,10 +13,21 @@ on:
 permissions:
   contents: read
 
+# A failed Python or screenshot run also leaves a page on the pull request (its Artifacts tab, tools/check_report.py),
+# taken away when the check passes again. Only for pull requests from this repository: those from a fork get no write token.
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+
 jobs:
   python-checks:
     name: Python
     runs-on: ubuntu-24.04  # ubuntu-latest (26.04) lists no Ubuntu archive: apt finds no ffmpeg there
+    permissions:
+      contents: read
+      pull-requests: write  # the failure report on the pull request
     strategy:
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
@@ -56,7 +67,26 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee unittest.log
+
+      - name: Report the failed tests on the pull request
+        if: failure() && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f unittest.log ] || echo "The tests did not run: see the steps before." > unittest.log
+          python tools/check_report.py python unittest.log report.md "Python ${{ matrix.python-version }} tests failed"
+          python tools/check_report.py publish "Python ${{ matrix.python-version }} failures" report.md
+
+      - name: Take the failure report away
+        if: success() && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/check_report.py remove "Python ${{ matrix.python-version }} failures"
 
   python-lint:
     name: Python Lint
@@ -179,6 +209,9 @@ jobs:
   screenshot-tests:
     name: Screenshot Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write  # the failure report on the pull request
 
     steps:
       - uses: actions/checkout@v6
@@ -198,9 +231,25 @@ jobs:
 
       - name: Run screenshot tests
         run: |
-          docker run --rm -e CI=true \
+          docker run --rm -e CI=true -e PLAYWRIGHT_JSON_OUTPUT_NAME=/app/test-results/report.json \
             -v ${{ github.workspace }}/test-results:/app/test-results \
-            waxplayer-test npx playwright test --reporter=list
+            waxplayer-test npx playwright test --reporter=list,json
+
+      - name: Report the failed screenshots on the pull request
+        if: failure() && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/check_report.py screenshots test-results/report.json report.html
+          python3 tools/check_report.py publish "Screenshot diffs" report.html
+
+      - name: Take the failure report away
+        if: success() && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check_report.py remove "Screenshot diffs"
 
       - name: Upload diffs on failure
         if: failure()

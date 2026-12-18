@@ -168,6 +168,8 @@ UI at http://localhost:8780. Library data in `data/` (gitignored).
   **Screenshot Tests** (Playwright in Docker, `Dockerfile.test`; fake data only in `tests/screenshots/fixtures.js`, the
   whole API is mocked). After a UI change: `npm run test:screenshots:build && npm run test:screenshots:update`, look at
   the new PNGs, commit them.
+  A failed Python or screenshot run leaves a page in the PR's Artifacts tab ("Python 3.x failures", "Screenshot diffs": expected,
+  actual and diff pictures), made by `tools/check_report.py` and taken away when the check passes again (same-repo PRs only).
   The "PR checks" ruleset on `main` requires all of them. `docker.yml` publishes the Docker Hub image after a merge.
   Before pushing: `ruff format . && ruff check . && python -m unittest discover -s tests`.
 - Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `python -m unittest discover -s tests` (pytest also runs them).
