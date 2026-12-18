@@ -1349,7 +1349,8 @@ test.describe('Timing calibration', () => {
       saved = route.request().headers()['x-wax-zone'];
       return json(route, { ...running(taps.length), state: 'done', renderers: FAKE.RENDERERS });
     });
-    await page.goto('/#settings');
+    await page.goto('/#settings/devices');
+    await page.locator('#settings-devices summary').first().click();  // a device opens with a tap
     await page.locator('#settings-devices button', { hasText: 'Calibrate' }).first().click();
     await expect(page.locator('#calibrate-title')).toHaveText('Timing of Living Room');
     await expect(page.locator('#calibrate-body')).toContainText('comes back afterwards');
@@ -1419,23 +1420,86 @@ test.describe('Pages', () => {
     await expect(page.locator('#scan-check')).toHaveValue('5');  // new music looked for every 5 minutes
     await expect(page.locator('#scan-arriving')).toHaveText('');
     await expect(page.locator('#settings-version')).toHaveText('wax-player 1.2.3');  // to check an update
+    // the list: each category with a summary of what it holds
+    await expect(page.locator('[data-settings-sum="devices"]')).toHaveText('2 devices · a queue per device');
+    await expect(page.locator('[data-settings-sum="appearance"]')).toHaveText('Warm · default text');
+    await expect(page.locator('[data-settings-sum="folders"]')).toContainText('2 folders');
+    await expect(page.locator('[data-settings-badge="tidy"]')).toHaveText('1 error');
+    await expect(page.locator('[data-settings-sum="discogs"]')).toHaveText('connected as example_listener');
+    await expect(page.locator('[data-settings-page="devices"]')).toBeVisible({ visible: isDesktop(page) });  // a desktop shows Devices beside the list
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings.png');
+    // a device is one line; a tap opens it
+    await page.locator('[data-settings-cat="devices"]').click();
+    await expect(page).toHaveURL(/#settings\/devices$/);
+    const device = page.locator('#settings-devices details').first();
+    await expect(device).toContainText('Max volume 50 · levelling on');
+    await expect(device.locator('[data-max-label]')).toBeHidden();
+    await device.locator('summary').click();
+    await expect(device.locator('[data-max-label]')).toBeVisible();
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section
     await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-devices.png');
+    await page.reload();
+    await expect(page.locator('#settings-devices details').first()).toHaveAttribute('open', '');  // kept in this browser
+  });
+
+  test('settings: find a setting by another word, its page opens on it', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await expect(page.locator('[data-settings-sum="devices"]')).toHaveText('2 devices · a queue per device');
+    await page.locator('#settings-find').fill('nothing like this');
+    await expect(page.locator('#settings-results')).toContainText('No setting matches');
+    await page.locator('#settings-find').fill('');
+    await expect(page.locator('#settings-results')).toBeHidden();
+    await expect(page.locator('#settings-nav')).toBeVisible();
+    await page.locator('#settings-find').fill('needles');
+    await expect(page.locator('#settings-nav')).toBeHidden();
+    await expect(page.locator('.settings-hit')).toHaveCount(3);
+    await expect(page.locator('.settings-hit').first()).toContainText('Meter timing');
+    await expect(page.locator('.settings-hit').first()).toContainText('Devices');
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await expect(page.locator('#settings-side')).toHaveScreenshot('settings-search.png');
+    await page.locator('#settings-find').press('Enter');
+    await expect(page).toHaveURL(/#settings\/devices$/);
+    const device = page.locator('#settings-devices details').first();
+    await expect(device).toHaveAttribute('open', '');  // a device's setting: the device opens
+    await expect(device.locator('[data-part="meters"]')).toHaveClass(/settings-glow/);
+    await expect(device.locator('[data-part="meters"]')).toBeInViewport();
+  });
+
+  test('settings: a phone shows the list, then a page, and Back returns to the list', async ({ page }) => {
+    test.skip(isDesktop(page), 'the list stays beside the page on a desktop');
+    await mockApi(page);
+    await page.goto('/#settings');
+    await expect(page.locator('#settings-side')).toBeVisible();
+    await expect(page.locator('#settings-pages')).toBeHidden();
+    await page.locator('[data-settings-cat="backup"]').click();
+    await expect(page.locator('#settings-side')).toBeHidden();
+    await expect(page.locator('[data-settings-page="backup"] .settings-back')).toBeVisible();
+    await page.locator('[data-settings-page="backup"] .settings-back').click();
+    await expect(page).toHaveURL(/#settings$/);
+    await expect(page.locator('#settings-side')).toBeVisible();
+    await page.locator('[data-settings-cat="tidy"]').click();
+    await page.goBack();  // the browser's Back too
+    await expect(page.locator('#settings-side')).toBeVisible();
   });
 
   test('settings: the theme, for the whole app at once', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/#settings');
-    await expect(page.locator('#theme-select')).toHaveValue('warm');
-    await expect(page.locator('#theme-select option')).toHaveText(['Warm', 'Blue glow', 'Ember']);
+    await page.goto('/#settings/devices');
+    await expect(page).toHaveURL(/#settings\/devices$/);  // the page stays in the address after loading
+    await page.locator('#settings-devices summary').first().click();
     const power = page.locator('#settings-devices label', { hasText: 'Rated power' }).first();
     await expect(power).toBeHidden();  // for the blue meters only
+    await page.evaluate(() => { location.hash = '#settings/appearance'; });  // on a phone the list is behind the page
+    await expect(page.locator('#theme-select')).toHaveValue('warm');
+    await expect(page.locator('#theme-select option')).toHaveText(['Warm', 'Blue glow', 'Ember']);
     const saved = page.waitForRequest(r => r.url().endsWith('/api/settings/theme'));
     await page.locator('#theme-select').selectOption('blue-glow');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
     expect((await saved).postDataJSON()).toEqual({ theme: 'blue-glow' });
+    await expect(page.locator('[data-settings-sum="appearance"]')).toHaveText('Blue glow · default text');
+    await page.goBack();  // to Devices: the device is still open
     await expect(power).toBeVisible();
     await expect.poll(() => page.locator('meta[name="theme-color"]').getAttribute('content')).toBe('rgba(5, 5, 6, 1)');  // the browser's bar too
     expect(await page.evaluate(() => localStorage.getItem('wax-design-theme'))).toBe('blue-glow');  // the next visit starts in it
@@ -1479,7 +1543,7 @@ test.describe('Pages', () => {
     const sent = [];
     await mockApi(page);
     page.on('request', r => { if (r.method() === 'POST') sent.push(r.url()); });
-    await page.goto('/#settings');
+    await page.goto('/#settings/appearance');
     await expect(page.locator('#text-size-select option')).toHaveText(['Small', 'Default', 'Large', 'Larger']);
     await expect(page.locator('#text-size-select')).toHaveValue('default');
     await page.locator('#text-size-select').selectOption('larger');
@@ -1503,7 +1567,7 @@ test.describe('Pages', () => {
 
   test('fonts per theme: the theme shown asks for its own, once', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/#settings');
+    await page.goto('/#settings/appearance');
     const links = page.locator('link[data-wx-fonts]');
     await expect(links).toHaveCount(1);  // Warm's
     await expect(links.first()).toHaveAttribute('href', /family=Noto\+Serif.*family=Manrope/);
@@ -1527,7 +1591,7 @@ test.describe('Pages', () => {
       sent = route.request().postDataJSON();
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ scan: { ...arriving, check_min: sent.minutes } }) });
     });
-    await page.goto('/#settings');
+    await page.goto('/#settings/folders');
     await expect(page.locator('#scan-arriving')).toHaveText('New music arriving in 2 folders: each track is added once its copy is done.');
     await page.locator('#scan-check').selectOption('15');
     await expect.poll(() => sent).toEqual({ minutes: 15 });
@@ -1537,7 +1601,7 @@ test.describe('Pages', () => {
 
   test('settings: duplicate albums, reviewed in a dialog, cleaned up by hand', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/#settings');
+    await page.goto('/#settings/tidy');
     await expect(page.locator('#duplicates-summary')).toHaveText('Duplicate albums: 1 error, 2 warnings');
     await page.locator('#duplicates-review').click();
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');
@@ -1553,7 +1617,7 @@ test.describe('Pages', () => {
 
   test('settings: fixing several duplicates selected, confirmed with REMOVE n', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/#settings');
+    await page.goto('/#settings/tidy');
     await page.addStyleTag({ content: '#toast-container { display: none !important; }' });
     await page.locator('#duplicates-review').click();
     await expect(page.locator('#fix-selected')).toBeDisabled();
@@ -1578,7 +1642,7 @@ test.describe('Pages', () => {
 
   test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {
     await mockApi(page, { discogs: { configured: false, username: '' } });
-    await page.goto('/#settings');
+    await page.goto('/#settings/discogs');
     const box = page.locator('#discogs-settings');
     await expect(box).toContainText('No token yet');
     await expect(page.locator('#discogs-token')).toHaveAttribute('type', 'password');
@@ -1599,15 +1663,22 @@ test.describe('Pages', () => {
     await mockApi(page);
     const sent = [];
     page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/backup/')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
-    await page.goto('/#settings');
+    await page.goto('/#settings/backup');
     await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
     const box = page.locator('#backup-settings');
     await expect(box).toContainText('/data/backups');
     await expect(page.locator('#backup-list li')).toHaveCount(5);  // with the Drive's
+    await expect(page.locator('#backup-list li:visible')).toHaveCount(3);  // the last three, the rest on demand
+    await expect(page.locator('#backup-restore')).toContainText('Careful: cannot be undone');
+    await expect(page.locator('[data-settings-sum="backup"]')).toHaveText(/^every day at 03:30 · last /);
     await expect(page.locator('#backup-keep')).toHaveValue('30');
     await expect(page.locator('#backup-time')).toHaveValue('03:30');
     await page.waitForLoadState('networkidle');  // fonts and icons in
     await expect(box).toHaveScreenshot('settings-backup.png');
+    await page.locator('#backup-more').click();
+    await expect(page.locator('#backup-list li:visible')).toHaveCount(5);
+    await expect(page.locator('#backup-more')).toBeHidden();
+    await expect(page.locator('#backup-restore')).toHaveScreenshot('settings-backup-restore.png');
     await page.locator('#backup-keep').selectOption('10');
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toEqual(['/api/backup/settings', { keep: 10 }]);
@@ -1623,7 +1694,7 @@ test.describe('Pages', () => {
 
   test('settings: Google Drive backups, connected with a code entered at google.com/device', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/#settings');
+    await page.goto('/#settings/backup');
     await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
     const drive = page.locator('#backup-drive');
     await expect(drive).toContainText('listener@example.com');
@@ -1643,7 +1714,7 @@ test.describe('Pages', () => {
       configured: true, client_id: '1-fake.apps.googleusercontent.com', connected: false, account: '', error: '', backups: [],
       pending: { user_code: 'WXYZ-ABCD', verification_url: 'https://www.google.com/device', expires: 4102444800 },
     } });
-    await page.goto('/#settings');
+    await page.goto('/#settings/backup');
     await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
     await expect(page.locator('#drive-code')).toHaveText('WXYZ-ABCD');
     await expect(page.locator('#backup-drive')).toContainText('google.com/device');
@@ -1658,7 +1729,7 @@ test.describe('Pages', () => {
 
   test('settings: fixing one duplicate, confirmed twice', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/#settings');
+    await page.goto('/#settings/tidy');
     await page.addStyleTag({ content: '#toast-container { display: none !important; }' });  // toasts fade at their own pace
     await expect(page.locator('#removal-help')).toContainText('.wax-trash');
     await page.locator('#duplicates-review').click();
@@ -1697,7 +1768,7 @@ test.describe('Pages', () => {
       album_info: { running: false, done: 12, total: 12, found: 9 },
       covers: { running: true, done: 25, total: 69, found: 7 },
     } });
-    await page.goto('/#settings');
+    await page.goto('/#settings/folders');
     const box = page.locator('#settings-sync');
     await expect(box).toContainText('Re-sync in progress');
     await expect(box).toContainText('25 / 69 · 7 found');
@@ -1860,7 +1931,7 @@ test.describe('Sets: albums grouped into one', () => {
   });
 
   test('Settings lists the likely sets; one refused is not suggested again', async ({ page }) => {
-    await open(page, '#settings');
+    await open(page, '#settings/tidy');
     await expect(page.locator('#sets-summary')).toHaveText('1 likely set of discs shown as separate albums');
     await page.locator('#sets-review').click();
     await expect(page.locator('#sets-modal .set-suggestion')).toContainText('Tides');

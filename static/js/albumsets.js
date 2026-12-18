@@ -331,6 +331,7 @@ const AlbumSets = (() => {
       line.textContent = 'Discs to group: could not check.';
       return;
     }
+    SettingsNav.tidy({ sets: suggestions.length });
     line.textContent = suggestions.length ? `${plural(suggestions.length, 'likely set')} of discs shown as separate albums` : 'No discs to group.';
     $('sets-review').classList.toggle('hidden', !suggestions.length);
     $('sets-body').innerHTML = suggestions.length ? suggestions.map((s, i) => `

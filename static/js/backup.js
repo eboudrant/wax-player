@@ -5,6 +5,8 @@
 
 let _backup = null;
 let _drivePoll = null;
+let _backupAll = false;  // the whole list of backups shown, not only the last three
+const _BACKUPS_SHOWN = 3;
 
 function _backupWhen(t) {
   return new Date(t * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -28,9 +30,13 @@ async function renderBackupSettings() {
   const error = st.error ? `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(st.error)}</p>` : '';
   const drive = b.drive || { backups: [] };
   const all = [...b.backups, ...(drive.backups || [])].sort((x, y) => y.created - x.created);
+  const where = s.local_on && s.drive_on ? 'the folder and Google Drive' : s.drive_on ? 'Google Drive' : s.local_on ? 'the folder' : '';
+  const day = st.last_ok ? new Date(st.last_ok * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+  SettingsNav.summary('backup', st.error ? 'the last backup failed' : where ? `every day at ${s.time} · ${day ? `last ${day}` : 'none yet'}` : 'off',
+    st.error ? '<span class="settings-badge">failed</span>' : '');
   const list = all.length
-    ? all.map(x => `
-      <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-outline-v/20 first:border-t-0">
+    ? all.map((x, i) => `
+      <li class="${i >= _BACKUPS_SHOWN && !_backupAll ? 'hidden ' : ''}flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-outline-v/20 first:border-t-0">
         <span class="flex-1 min-w-[10rem] text-sm text-on-surface">
           <i class="bi ${x.where === 'drive' ? 'bi-cloud' : 'bi-hdd'} text-outline mr-1" title="${x.where === 'drive' ? 'Google Drive' : 'Local folder'}"></i>
           ${_backupWhen(x.created)}${x.safety ? ` <span class="text-xs text-outline">· before ${x.name.includes('-before-update-') ? 'a new version' : 'a restore'}</span>` : ''}</span>
@@ -40,7 +46,14 @@ async function renderBackupSettings() {
       </li>`).join('')
     : '<li class="py-2 text-sm text-outline">None yet.</li>';
   box.innerHTML = `
-    <div class="bg-surface-low rounded-lg px-4 py-3 space-y-3">
+    <div id="backup-now-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+      <i class="bi bi-cloud-arrow-up text-xl text-primary"></i>
+      <span class="flex-1 min-w-[12rem] text-sm text-on-surface">${last}<span class="block text-xs text-outline">${where ? `to ${where}` : 'turn a destination on first'}</span></span>
+      <button id="backup-now" class="btn-primary-new" ${off || (st.running || (!s.local_on && !s.drive_on) ? 'disabled' : '')} onclick="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
+    </div>
+    ${error}
+    ${lan ? '' : '<p class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}
+    <div id="backup-local" class="bg-surface-low rounded-lg px-4 py-3 space-y-3">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <i class="bi bi-hdd text-xl text-primary"></i>
         <div class="flex-1 min-w-[12rem]">
@@ -68,17 +81,20 @@ async function renderBackupSettings() {
                spellcheck="false" class="flex-1 min-w-[14rem] bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1.5 px-3 font-mono">
         <button class="btn-ghost-new" ${off} onclick="saveBackupSettings({ dir: document.getElementById('backup-dir').value })">Use this folder</button>
       </div>
-      <p class="text-xs text-outline">${last}</p>
-      ${error}
     </div>
-    ${_driveCard(drive, s, st, off)}
-    <div class="flex flex-wrap items-center gap-3">
-      <button id="backup-now" class="btn-ghost-new" ${off || (st.running || (!s.local_on && !s.drive_on) ? 'disabled' : '')} onclick="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
-      <span class="text-xs text-outline">${s.local_on && s.drive_on ? 'to the folder and Google Drive' : s.drive_on ? 'to Google Drive' : s.local_on ? 'to the folder' : 'turn a destination on first'}</span>
-    </div>
-    ${lan ? '' : '<p class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}
-    <ul id="backup-list" class="bg-surface-low rounded-lg px-4 py-1">${list}</ul>`;
+    ${_driveCard(drive, s, st, off)}`;
+  // the backups, to restore: in the page's Careful box (index.html #backup-restore), the last three, then all on demand
+  document.getElementById('backup-list').innerHTML = list;
+  const more = document.getElementById('backup-more');
+  more.textContent = `Show all ${all.length}`;
+  more.classList.toggle('hidden', all.length <= _BACKUPS_SHOWN || _backupAll);
   _watchDriveCode(drive);
+}
+
+function showAllBackups() {
+  _backupAll = true;
+  document.querySelectorAll('#backup-list li.hidden').forEach(li => li.classList.remove('hidden'));
+  document.getElementById('backup-more').classList.add('hidden');
 }
 
 function _driveCard(d, s, st, off) {

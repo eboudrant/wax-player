@@ -167,6 +167,43 @@
       <code>.active</code> · <b>Tokens</b> on-surface-v, on-surface, outline, primary, surface, font-headline (drawer)</div>
   </div>
 
+  <h2>Settings list, search and Careful box</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block; max-width:420px">
+      <h3>Find a setting</h3>
+      <label class="settings-find"><i class="bi bi-search"></i><input type="search" placeholder="Find a setting" aria-label="Find a setting"><kbd>/</kbd></label>
+      <h3>A setting found</h3>
+      <button type="button" class="settings-hit active"><i class="bi bi-speaker"></i>
+        <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface"><mark>Meter</mark> timing</span><span class="block text-xs text-outline">Devices</span></span>
+        <i class="bi bi-arrow-return-left text-outline-v"></i></button>
+      <h3>Categories (the one shown is marked on a desktop)</h3>
+      <p class="settings-group">Library</p>
+      <a class="settings-cat active"><i class="bi bi-folder2-open"></i><span class="settings-cat-text"><span class="settings-cat-name">Folders and scans</span>
+        <span class="settings-cat-sum">2 folders · 14,044 tracks</span></span><i class="bi bi-chevron-right settings-chev"></i></a>
+      <a class="settings-cat"><i class="bi bi-stars"></i><span class="settings-cat-text"><span class="settings-cat-name">Tidy up</span>
+        <span class="settings-cat-sum">1 set to group · 2 warnings</span></span><span class="settings-badge">1 error</span><i class="bi bi-chevron-right settings-chev"></i></a>
+      <h3>A device, opened with a tap</h3>
+      <details class="settings-device bg-surface-low rounded-lg">
+        <summary class="flex items-center gap-4 px-4 py-3"><i class="bi bi-speaker text-xl text-primary"></i>
+          <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">Living Room</span>
+            <span class="block text-xs text-outline" data-device-summary>Max volume 50 · levelling on · meters 40 ms later</span></span>
+          <i class="bi bi-chevron-down settings-device-chev"></i></summary>
+        <div class="px-4 pb-3 pt-2 border-t border-outline-v/20 text-xs text-outline">Max volume, levelling and the meters (settings.js renderDeviceSettings).</div>
+      </details>
+      <div class="settings-careful">
+        <p class="settings-careful-label"><i class="bi bi-exclamation-octagon"></i> Careful: cannot be undone</p>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+          <p class="flex-1 min-w-[10rem] text-xs text-outline">Trash: 3 files, 112 MB.</p>
+          <button class="btn-ghost-new btn-danger"><i class="bi bi-trash3"></i> Empty trash…</button></div>
+      </div>
+      <h3>Found: the glow</h3>
+      <div class="bg-surface-low rounded-lg px-4 py-3 text-sm settings-glow" style="animation-iteration-count:infinite">A setting just found with the box</div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>SettingsNav</code> (settings.js) · <b>Classes</b> <code>settings-find</code> <code>settings-hit</code> <code>settings-group</code>
+      <code>settings-cat</code> (<code>.active</code>) <code>settings-badge</code> <code>settings-device</code> <code>settings-careful</code> <code>settings-glow</code>
+      · <b>Tokens</b> surface-low, surface, surface-high, outline-v, outline, primary, primary-dim, danger</div>
+  </div>
+
   <h2>Toasts</h2>
   <div class="lab-component">
     <div class="lab-stage lab-inline" style="flex-direction:column; align-items:stretch; max-width:420px">

@@ -161,129 +161,202 @@
 </div>
 
 <!-- ── VIEW: SETTINGS ──────────────────────────────────────── -->
+<!-- A list of categories (with "Find a setting") and a page per category (settings.js SettingsNav, #settings/<page>):
+     on a phone the list, then a page; on a desktop the list beside the page. What cannot be undone sits in a .settings-careful box. -->
 <div id="view-settings" class="view hidden">
-  <main class="px-6 pt-8 pb-32 max-w-3xl mx-auto w-full space-y-12">
-    <section>
-      <h2 class="font-headline font-bold text-3xl text-on-surface mb-2">Music folders</h2>
-      <p class="text-sm text-outline mb-6">wax-player scans these folders for FLAC, MP3, WAV and AIFF files. Removing a folder keeps your tags,
-        likes and plays: they come back if you add it again.</p>
-      <div id="settings-folders" class="space-y-2"></div>
-    </section>
-    <section>
-      <h3 class="font-headline font-bold text-2xl text-on-surface mb-3">Add a folder</h3>
-      <div class="flex gap-2">
-        <div class="relative group flex-1 min-w-0">
-          <span class="absolute left-0 bottom-0 w-full h-px bg-outline-v/40 group-focus-within:bg-primary transition-colors"></span>
-          <input id="folder-input" type="text" autocomplete="off" spellcheck="false" placeholder="/Volumes/music2"
-                 class="w-full bg-transparent border-none focus:ring-0 font-mono text-sm py-2 px-0 placeholder:text-outline text-on-surface"
-                 onkeydown="if(event.key==='Enter')addFolder()">
+  <main class="px-4 md:px-10 pt-6 md:pt-8 pb-32 max-w-6xl mx-auto w-full md:flex md:items-start md:gap-10">
+    <aside id="settings-side" class="settings-side md:w-72 md:shrink-0">
+      <h2 class="font-headline font-bold text-3xl md:text-2xl text-on-surface mb-4 px-1">Settings</h2>
+      <label class="settings-find">
+        <i class="bi bi-search"></i>
+        <input id="settings-find" type="search" placeholder="Find a setting" autocomplete="off" spellcheck="false" aria-label="Find a setting"
+               oninput="SettingsNav.find(this.value)" onkeydown="SettingsNav.findKey(event)">
+        <button id="settings-find-clear" type="button" class="hidden" aria-label="Clear" onclick="SettingsNav.clear()"><i class="bi bi-x-lg"></i></button>
+        <kbd id="settings-find-key" class="hidden md:inline">/</kbd>
+      </label>
+      <div id="settings-results" class="hidden mt-4 space-y-1" role="listbox" aria-label="Settings found"></div>
+      <nav id="settings-nav" class="mt-5" aria-label="Settings">
+        <p class="settings-group">Listening</p>
+        <a href="#settings/devices" class="settings-cat" data-settings-cat="devices"><i class="bi bi-speaker"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Devices</span><span class="settings-cat-sum" data-settings-sum="devices"></span></span>
+          <span data-settings-badge="devices"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/appearance" class="settings-cat" data-settings-cat="appearance"><i class="bi bi-palette"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Appearance</span><span class="settings-cat-sum" data-settings-sum="appearance"></span></span>
+          <span data-settings-badge="appearance"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <p class="settings-group">Library</p>
+        <a href="#settings/folders" class="settings-cat" data-settings-cat="folders"><i class="bi bi-folder2-open"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Folders and scans</span><span class="settings-cat-sum" data-settings-sum="folders"></span></span>
+          <span data-settings-badge="folders"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/tidy" class="settings-cat" data-settings-cat="tidy"><i class="bi bi-stars"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Tidy up</span><span class="settings-cat-sum" data-settings-sum="tidy"></span></span>
+          <span data-settings-badge="tidy"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <p class="settings-group">Your data</p>
+        <a href="#settings/history" class="settings-cat" data-settings-cat="history"><i class="bi bi-clock-history"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Listening history</span><span class="settings-cat-sum" data-settings-sum="history"></span></span>
+          <span data-settings-badge="history"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/backup" class="settings-cat" data-settings-cat="backup"><i class="bi bi-cloud-arrow-up"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Backup</span><span class="settings-cat-sum" data-settings-sum="backup"></span></span>
+          <span data-settings-badge="backup"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/discogs" class="settings-cat" data-settings-cat="discogs"><i class="bi bi-vinyl"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Discogs</span><span class="settings-cat-sum" data-settings-sum="discogs"></span></span>
+          <span data-settings-badge="discogs"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <!-- the version that runs: to check an update (docs/install-synology.md) -->
+        <p id="settings-version" class="text-xs text-outline text-center mt-6"></p>
+      </nav>
+    </aside>
+
+    <div id="settings-pages" class="settings-pages flex-1 min-w-0 max-w-3xl">
+      <section class="settings-page" data-settings-page="devices">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Devices</h2>
+        <p class="text-sm text-outline mb-5">The volume wax-player may set on each device, levelling between albums, and the meters of the Now Playing screen:
+          their timing, to match what you hear, and whether they follow the volume like an amp's.</p>
+        <div id="settings-queue" class="bg-surface-low rounded-lg px-4 py-3">
+          <label class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <i class="bi bi-collection-play text-xl text-primary"></i>
+            <span class="flex-1 min-w-[10rem] text-sm text-on-surface">Queue</span>
+            <select id="queue-mode" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setQueueMode(this)">
+              <option value="device">A queue per device</option>
+              <option value="shared">One queue for every device</option>
+            </select>
+          </label>
+          <p id="queue-mode-help" class="text-xs text-outline mt-2"></p>
         </div>
-        <button class="btn-ghost-new" onclick="browseFolders()"><i class="bi bi-folder2"></i> Browse</button>
-        <button class="btn-primary-new" onclick="addFolder()"><i class="bi bi-plus-lg"></i> Add</button>
-      </div>
-      <div id="folder-browser" class="hidden mt-3 bg-surface-low rounded-lg p-2"></div>
-      <p class="text-xs text-outline mt-3">In Docker, a folder must be mounted into the container first (a <code>volumes:</code> line in the
-        compose file); then add its path inside the container, e.g. <code>/music2</code>.</p>
-    </section>
-    <section>
-      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Appearance</h3>
-      <p class="text-sm text-outline mb-4">One theme for the whole app, on every browser: its colours, its fonts, and the meters of the Now Playing screen.
-        The text size is this browser's own: an iPad in the hand and a screen across the room need different sizes.</p>
-      <div class="space-y-2">
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
-          <i class="bi bi-palette text-xl text-primary"></i>
-          <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
-          <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+        <p class="settings-sub">Your devices <span class="normal-case tracking-normal font-normal text-outline">· tap one to open it</span></p>
+        <div id="settings-devices" class="space-y-2"></div>
+      </section>
+
+      <section class="settings-page" data-settings-page="appearance">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Appearance</h2>
+        <p class="text-sm text-outline mb-5">One theme for the whole app, on every browser: its colours, its fonts, and the meters of the Now Playing screen.
+          The text size is this browser's own: an iPad in the hand and a screen across the room need different sizes.</p>
+        <div class="space-y-2">
+          <div id="settings-theme" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-palette text-xl text-primary"></i>
+            <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
+            <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+          </div>
+          <div id="settings-text-size" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-fonts text-xl text-primary"></i>
+            <label for="text-size-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Text size <span class="text-xs text-outline">· this browser</span></label>
+            <select id="text-size-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTextSizeSetting(this)"></select>
+          </div>
         </div>
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
-          <i class="bi bi-fonts text-xl text-primary"></i>
-          <label for="text-size-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Text size <span class="text-xs text-outline">· this browser</span></label>
-          <select id="text-size-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTextSizeSetting(this)"></select>
+      </section>
+
+      <section class="settings-page" data-settings-page="folders">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Folders and scans</h2>
+        <p class="text-sm text-outline mb-5">wax-player scans these folders for FLAC, MP3, WAV and AIFF files. Removing a folder keeps your tags,
+          likes and plays: they come back if you add it again.</p>
+        <div id="settings-folders" class="space-y-2"></div>
+        <div id="settings-add-folder" class="bg-surface-low rounded-lg px-4 py-3 mt-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <i class="bi bi-plus-circle text-xl text-primary mr-2"></i>
+            <div class="relative group flex-1 min-w-[10rem]">
+              <span class="absolute left-0 bottom-0 w-full h-px bg-outline-v/40 group-focus-within:bg-primary transition-colors"></span>
+              <input id="folder-input" type="text" autocomplete="off" spellcheck="false" placeholder="/Volumes/music2" aria-label="Add a folder"
+                     class="w-full bg-transparent border-none focus:ring-0 font-mono text-sm py-2 px-0 placeholder:text-outline text-on-surface"
+                     onkeydown="if(event.key==='Enter')addFolder()">
+            </div>
+            <button class="btn-ghost-new" onclick="browseFolders()"><i class="bi bi-folder2"></i> Browse</button>
+            <button class="btn-primary-new" onclick="addFolder()"><i class="bi bi-plus-lg"></i> Add</button>
+          </div>
+          <div id="folder-browser" class="hidden mt-3 bg-surface rounded-lg p-2"></div>
+          <p class="text-xs text-outline mt-3">In Docker, a folder must be mounted into the container first (a <code>volumes:</code> line in the
+            compose file); then add its path inside the container, e.g. <code>/music2</code>.</p>
         </div>
-      </div>
-    </section>
-    <section>
-      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Devices</h3>
-      <div class="bg-surface-low rounded-lg px-4 py-3 mb-6">
-        <label class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span class="flex-1 min-w-[10rem] text-sm text-on-surface">Queue</span>
-          <select id="queue-mode" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setQueueMode(this)">
-            <option value="device">A queue per device</option>
-            <option value="shared">One queue for every device</option>
-          </select>
-        </label>
-        <p id="queue-mode-help" class="text-xs text-outline mt-2"></p>
-      </div>
-      <p class="text-sm text-outline mb-4">The highest volume wax-player sets on each device. The device's own knob and app can still go higher.
-        The meters of the Now Playing screen: their timing, to match what you hear, and whether they follow the volume like an amp's (full scale at the max volume).</p>
-      <div id="settings-devices" class="space-y-2"></div>
-    </section>
-    <section>
-      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Listening history</h3>
-      <p class="text-sm text-outline mb-4">Every listen is kept (when, how long, where it stopped) for the History tab and the statistics.
-        Above the limit, the oldest listens are removed; play counts are kept.</p>
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
-        <i class="bi bi-clock-history text-xl text-primary"></i>
-        <p id="history-usage" class="flex-1 min-w-[12rem] text-sm text-on-surface"></p>
-        <label class="flex items-center gap-2 text-xs text-outline">Keep up to
-          <select id="history-limit" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setHistoryLimit(this)"></select>
-        </label>
-      </div>
-    </section>
-    <section>
-      <!-- the owner's Discogs token (server/discogs.py, static/js/discogs.js) -->
-      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Discogs</h3>
-      <p class="text-sm text-outline mb-4">With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz
-        has no Discogs link for are looked up by artist and title.</p>
-      <div id="discogs-settings"></div>
-    </section>
-    <section>
-      <!-- backups of your own data (server/backup.py, static/js/backup.js) -->
-      <h3 class="font-headline font-bold text-2xl text-on-surface mb-2">Backup</h3>
-      <p class="text-sm text-outline mb-4">Your likes, tags, plays, listening history, chosen covers, settings and queues, in one zip.
-        The music files are never in it.</p>
-      <div id="backup-settings" class="space-y-3"></div>
-    </section>
-    <section>
-      <h3 class="font-headline font-bold text-2xl text-on-surface mb-3">Library</h3>
-      <div class="flex flex-wrap items-center gap-3">
-        <button id="settings-rescan" class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
-        <span id="settings-scan" class="text-xs text-outline"></span>
-      </div>
-      <!-- new music between scans: the folders' dates are looked at, a copy in progress is added track by track (server/scanner.py) -->
-      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-outline">
-        <label class="flex items-center gap-2">Look for new music
-          <select id="scan-check" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setScanCheck(this)"
-            title="Only the folders' dates are read, then the files of a folder that changed; set it off if your NAS should let its disks sleep"></select>
-        </label>
-        <span id="scan-arriving" class="text-primary-dim"></span>
-      </div>
-      <!-- re-sync progress: files, album info, covers (filled by renderSyncProgress while one of them runs) -->
-      <div id="settings-sync" class="hidden mt-5 space-y-4 bg-surface-low rounded-lg px-4 py-4"></div>
-      <!-- likely sets: discs shown as separate albums (albumsets.js renderSummary) -->
-      <div id="settings-sets" class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
-        <i class="bi bi-collection text-xl text-primary"></i>
-        <p id="sets-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Discs to group: checking…</p>
-        <button id="sets-review" class="btn-ghost-new hidden" onclick="AppModal.show('sets-modal')"><i class="bi bi-list-check"></i> Review…</button>
-      </div>
-      <!-- duplicate albums: an error in one folder, a warning across folders; the cleanup is manual (filled by renderDuplicates) -->
-      <div id="settings-duplicates" class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
-        <i class="bi bi-copy text-xl text-primary"></i>
-        <p id="duplicates-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Duplicate albums: checking…</p>
-        <button id="duplicates-review" class="btn-ghost-new hidden" onclick="openDuplicates()"><i class="bi bi-list-check"></i> Review…</button>
-      </div>
-      <!-- fixing duplicate copies from the Review list: LAN only, into a trash folder (server/trash.py; filled by renderTrash) -->
-      <div id="settings-removal" class="mt-2 bg-surface-low rounded-lg px-4 py-3 space-y-2">
-        <p id="removal-help" class="text-xs text-outline"></p>
-        <div id="trash-row" class="hidden flex flex-wrap items-center gap-x-4 gap-y-2">
-          <i class="bi bi-trash3 text-lg text-outline"></i>
-          <p id="trash-usage" class="flex-1 min-w-[12rem] text-xs text-outline"></p>
-          <button id="trash-empty" class="btn-ghost-new btn-danger" onclick="openEmptyTrash()"><i class="bi bi-trash3"></i> Empty trash…</button>
+        <p class="settings-sub">Scans</p>
+        <div class="space-y-2">
+          <div id="settings-rescan-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-arrow-repeat text-xl text-primary"></i>
+            <span id="settings-scan" class="flex-1 min-w-[12rem] text-xs text-outline"></span>
+            <button id="settings-rescan" class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
+          </div>
+          <!-- new music between scans: the folders' dates are looked at, a copy in progress is added track by track (server/scanner.py) -->
+          <div id="settings-scan-check" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-binoculars text-xl text-primary"></i>
+            <label for="scan-check" class="flex-1 min-w-[10rem] text-sm text-on-surface">Look for new music</label>
+            <select id="scan-check" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setScanCheck(this)"
+              title="Only the folders' dates are read, then the files of a folder that changed; set it off if your NAS should let its disks sleep"></select>
+            <p class="w-full text-xs text-outline">Only the folders' dates are read. Set it off if your NAS should let its disks sleep.
+              <span id="scan-arriving" class="text-primary-dim"></span></p>
+          </div>
+          <!-- re-sync progress: files, album info, covers (filled by renderSyncProgress while one of them runs) -->
+          <div id="settings-sync" class="hidden space-y-4 bg-surface-low rounded-lg px-4 py-4"></div>
         </div>
-      </div>
-    </section>
-    <!-- the version that runs: to check an update (docs/install-synology.md) -->
-    <p id="settings-version" class="text-xs text-outline text-center"></p>
+      </section>
+
+      <section class="settings-page" data-settings-page="tidy">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Tidy up</h2>
+        <p class="text-sm text-outline mb-5">What the scans found that you may want to fix. Your music files are only changed by fixing a duplicate copy.</p>
+        <div class="space-y-2">
+          <!-- likely sets: discs shown as separate albums (albumsets.js renderSummary) -->
+          <div id="settings-sets" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-collection text-xl text-primary"></i>
+            <p id="sets-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Discs to group: checking…</p>
+            <button id="sets-review" class="btn-ghost-new hidden" onclick="AppModal.show('sets-modal')"><i class="bi bi-list-check"></i> Review…</button>
+          </div>
+          <!-- duplicate albums: an error in one folder, a warning across folders; the cleanup is manual (filled by renderDuplicates) -->
+          <div id="settings-duplicates" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-copy text-xl text-primary"></i>
+            <p id="duplicates-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Duplicate albums: checking…</p>
+            <button id="duplicates-review" class="btn-ghost-new hidden" onclick="openDuplicates()"><i class="bi bi-list-check"></i> Review…</button>
+            <!-- fixing duplicate copies from the Review list: LAN only, into a trash folder (server/trash.py; filled by renderTrash) -->
+            <p id="removal-help" class="w-full text-xs text-outline"></p>
+          </div>
+        </div>
+        <div id="settings-removal" class="settings-careful hidden">
+          <p class="settings-careful-label"><i class="bi bi-exclamation-octagon"></i> Careful: cannot be undone</p>
+          <div id="trash-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-trash3 text-lg text-outline"></i>
+            <p id="trash-usage" class="flex-1 min-w-[12rem] text-xs text-outline"></p>
+            <button id="trash-empty" class="btn-ghost-new btn-danger" onclick="openEmptyTrash()"><i class="bi bi-trash3"></i> Empty trash…</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="history">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Listening history</h2>
+        <p class="text-sm text-outline mb-5">Every listen is kept (when, how long, where it stopped) for the History tab and the statistics.
+          Above the limit, the oldest listens are removed; play counts are kept.</p>
+        <div id="settings-history" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+          <i class="bi bi-clock-history text-xl text-primary"></i>
+          <p id="history-usage" class="flex-1 min-w-[12rem] text-sm text-on-surface"></p>
+          <label class="flex items-center gap-2 text-xs text-outline">Keep up to
+            <select id="history-limit" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setHistoryLimit(this)"></select>
+          </label>
+          <p class="w-full text-xs text-outline">A lower limit asks first when it would remove listens.</p>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="backup">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Backup</h2>
+        <!-- backups of your own data (server/backup.py, static/js/backup.js) -->
+        <p class="text-sm text-outline mb-5">Your likes, tags, plays, listening history, chosen covers, settings and queues, in one zip.
+          The music files are never in it.</p>
+        <div id="backup-settings" class="space-y-2"></div>
+        <div id="backup-restore" class="settings-careful">
+          <p class="settings-careful-label"><i class="bi bi-exclamation-octagon"></i> Careful: cannot be undone</p>
+          <p class="text-sm text-on-surface-v mb-2">Restore a backup: your data goes back to how it was that day. Your current data is backed up first.</p>
+          <ul id="backup-list"></ul>
+          <button id="backup-more" class="hidden mt-1 text-sm text-primary hover:underline" onclick="showAllBackups()"></button>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="discogs">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <!-- the owner's Discogs token (server/discogs.py, static/js/discogs.js) -->
+        <h2 class="settings-title">Discogs</h2>
+        <p class="text-sm text-outline mb-5">With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz
+          has no Discogs link for are looked up by artist and title.</p>
+        <div id="discogs-settings"></div>
+      </section>
+    </div>
   </main>
 </div>
 
