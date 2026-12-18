@@ -31,6 +31,11 @@
   --wx-npf-bg-fade-end: 0.85;
   --wx-npf-bg-fade-stop: 100%;
   --wx-npf-thumb-ring: 0;                     /* a ring of the primary colour around the seek thumb */
+  --wx-menu-bg: var(--wx-surface-high);       /* the sort menu's list (#sort-select) */
+  --wx-menu-ink: var(--wx-on-surface);        /* its items */
+  --wx-menu-hover: var(--wx-surface-top);     /* an item under the pointer or the keys */
+  --wx-menu-selected: var(--wx-primary);      /* the chosen item, its check mark, the focus rings */
+  --wx-menu-border: var(--wx-outline-v);
 }
 
 /* the app's touches per theme (the roles come from static/wax-design/themes/) */
@@ -731,6 +736,43 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
 .tl-sort:hover { color: rgb(var(--wx-on-surface)); }
 .tl-sort.active { color: rgb(var(--wx-primary)); }
 .tl-md, .tl-xl { display: none; }
+
+/* the sort menu (#sort-select): a native select, its list drawn by the browser. Without a colour scheme the list was light,
+   with the select's light text on it (about 1.7:1). The theme's scheme and the menu tokens give it the page's colours;
+   where the browser lets the page draw the list (appearance: base-select), it is a menu of the theme's own.
+   Ratios (WCAG AA) are worked out from the tokens in CHANGES/2026-12-18_feat-sort-recent.md. */
+#sort-select { color-scheme: var(--wx-color-scheme); }
+#sort-select option { background-color: rgb(var(--wx-menu-bg)); color: rgb(var(--wx-menu-ink)); }
+#sort-select:focus-visible { outline: 2px solid rgb(var(--wx-menu-selected)); outline-offset: 2px; border-radius: var(--wx-radius); }
+@supports (appearance: base-select) {
+  #sort-select, #sort-select::picker(select) { appearance: base-select; }
+  #sort-select { background-color: transparent; border: none; color: rgb(var(--wx-on-surface-v)); }
+  #sort-select::picker-icon { display: none; }  /* the chevron of Tailwind's forms plugin stays, as everywhere else */
+  #sort-select::picker(select) {
+    margin-top: 6px;
+    padding: 4px;
+    min-width: 10rem;
+    background: rgb(var(--wx-menu-bg));
+    color: rgb(var(--wx-menu-ink));
+    border: 1px solid rgb(var(--wx-menu-border));
+    border-radius: var(--wx-radius-lg);
+    box-shadow: var(--wx-elevation-4);
+  }
+  #sort-select option {
+    gap: 10px;
+    padding: 7px 12px 7px 8px;
+    border-radius: var(--wx-radius);
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+  #sort-select option::checkmark { color: rgb(var(--wx-menu-selected)); }
+  #sort-select option:hover, #sort-select option:focus { background: rgb(var(--wx-menu-hover)); outline: none; }
+  #sort-select option:focus-visible { outline: 2px solid rgb(var(--wx-menu-selected)); outline-offset: -2px; }
+  #sort-select option:checked { color: rgb(var(--wx-menu-selected)); }
+}
 .tl .track-actions { display: none; gap: 2px; }
 .tl-track:hover .track-actions { display: inline-flex; }
 @media (hover: none) and (min-width: 768px) { .tl .track-actions { display: inline-flex; } }  /* phones: the row is too narrow, a tap plays */

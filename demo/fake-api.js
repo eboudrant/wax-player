@@ -804,8 +804,8 @@
     }
 
     function listTracks(p) {
-      const key = SORTS[p.get('sort')] ? p.get('sort') : 'artist';
-      const desc = p.get('desc') === '1';
+      const key = SORTS[p.get('sort')] ? p.get('sort') : p.has('sort') ? 'artist' : 'added';  // as server/handler.py: no sort, the newest first
+      const desc = (p.get('desc') ?? (p.has('sort') ? '0' : '1')) === '1';
       const q = p.get('q') || '';
       let rows = trackRows().filter(r => !q || matches(r, q));
       const f = SORTS[key];

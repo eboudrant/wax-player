@@ -99,8 +99,9 @@ async function mockApi(page, opts = {}) {
     }
     if (p === '/api/fs') return json(route, { path: '/music', parent: '/', folders: ['Fake Music', 'Live Sets', 'Vinyl Rips'] });
     if (p === '/api/tracks') {
-      const key = { title: 'title', artist: 'artist', album: 'album', duration: 'duration', plays: 'plays' }[url.searchParams.get('sort')] || 'artist';
-      const desc = url.searchParams.get('desc') === '1';
+      const sort = url.searchParams.get('sort');  // as server/handler.py: no sort asked for, the newest first
+      const key = { title: 'title', artist: 'artist', album: 'album', year: 'year', duration: 'duration', added: 'added', plays: 'plays' }[sort] || (sort ? 'artist' : 'added');
+      const desc = (url.searchParams.get('desc') ?? (sort ? '0' : '1')) === '1';
       const all = albums.flatMap(a => tracksFor(a).map(t => ({
         ...t, album_id: a.id, album: a.title, art_hash: a.art_hash, year: a.year, genre: a.genre, added: a.added_at, last_played: t.plays ? NOW - 3600 : null,
       })));

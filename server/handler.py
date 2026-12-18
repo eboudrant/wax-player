@@ -371,7 +371,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             arg = lambda k, d="": qs.get(k, [d])[0]  # noqa: E731
             num = lambda k, d: int(arg(k)) if arg(k).isdigit() else d  # noqa: E731
-            return self.send_json(database.list_tracks(arg("sort", "artist"), arg("desc") == "1", arg("q"), num("offset", 0), num("limit", 200)))
+            # no sort asked for: the newest first; with a sort, ascending unless desc=1 (as the page sends it)
+            desc = arg("desc", "0" if "sort" in qs else "1") == "1"
+            return self.send_json(database.list_tracks(arg("sort", "added"), desc, arg("q"), num("offset", 0), num("limit", 200)))
         if p == "/api/status":
             return self.send_json(
                 {
