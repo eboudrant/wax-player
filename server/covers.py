@@ -390,19 +390,26 @@ def request_retry() -> None:
 
 def albums_without_cover(retry: bool = False) -> list[dict]:
     """No art in the files, never picked (or nothing found a while ago, or at all with `retry`); newest first.
-    A cover the owner removed ("Use my files" with none there) is never looked for again."""
+    A cover the owner removed ("Use my files" with none there) is never looked for again. An album still being copied
+    waits: its folder image may come after its tracks (the scanner asks for a pass once it is complete)."""
+    from server import scanner
+
     since = time.time() if retry else time.time() - RETRY_NOT_FOUND_DAYS * 86400
-    return database.query(
+    arriving = scanner.arriving_album_ids()
+    rows = database.query(
         "SELECT a.id, a.key, a.title, a.artist, a.folder, a.art_hash FROM albums a LEFT JOIN u.album_covers c ON c.album_key = a.key"
         " WHERE a.art_hash = '' AND (c.album_key IS NULL OR (c.source = 'none' AND c.chosen_at <= ?)) ORDER BY a.added_at DESC",
         (since,),
     )
+    return [r for r in rows if r["id"] not in arriving]
 
 
 def run_auto_pass() -> int:
     """Give a cover to every album that has none, when one surely matches. Runs after the album info pass."""
     if not config.METADATA_ONLINE:
         return 0
+    from server import scanner
+
     retry = _retry.is_set()
     _retry.clear()
     todo = albums_without_cover(retry)
@@ -412,6 +419,7 @@ def run_auto_pass() -> int:
             try:
                 if auto_pick(album):
                     _auto_state["found"] += 1
+                    scanner.albums_changed()  # open pages show it on the wall
                 else:
                     _store(album["key"], "", "none", auto=True)
             except Exception as e:  # noqa: BLE001 - a source down: try this album again next pass

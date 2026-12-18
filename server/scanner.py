@@ -7,7 +7,9 @@ New music while it is being copied (the background loop, start_background): a li
 few minutes (Settings, SCAN_CHECK_MIN) finds a folder that changed; each file is read as soon as its own copy is done
 (written FILE_QUIET ago and unchanged since the last look), so an album fills in while it is copied; the folder is
 "arriving", looked at every RECHECK_SECONDS, until nothing changed in it for FOLDER_QUIET: then its album is complete and
-the slow work (album info, loudness, duplicates) may look at it. A file still being written is never read.
+the slow work (album info, loudness, duplicates, the cover search) may look at it; a folder whose copy was over before the
+look found it (the files kept the original's dates) is complete at once. A file still being written is never read.
+Open pages reload the album list (grouping_count) only once the covers of what was read are made.
 """
 
 from __future__ import annotations
@@ -222,10 +224,14 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
 
         if quiet:  # the folder check: only what changed, nothing shown
             if changed or removed:
-                rebuild_albums()
+                rebuild_albums(announce=False)
                 database.rebuild_search_index()
             arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
-            return {"files": len(found), "probed": len(changed), "removed": len(removed), "art_updated": arts}
+            if changed or removed or arts:
+                albums_changed()  # once the covers are made: a page that reloads now shows a new album with its cover
+            # read, and nothing more coming into their folders: a copy over before this look (the files kept their dates)
+            complete = {Path(p).parent.as_posix() for p in changed} - arriving_folders() if settle else set()
+            return {"files": len(found), "probed": len(changed), "removed": len(removed), "art_updated": arts, "complete": len(complete)}
         _set(phase="grouping albums")
         boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
         if changed or removed or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
@@ -384,11 +390,17 @@ def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
     return out
 
 
-_grouped = 0  # albums regrouped since the server started: the browser reloads its album list when this changes
+_grouped = 0  # albums regrouped (or their covers changed) since the server started: the browser reloads its album list when this changes
 
 
 def grouping_count() -> int:
     return _grouped
+
+
+def albums_changed() -> None:
+    """The album list changed (a regroup, a cover made or found in the background): open pages reload it."""
+    global _grouped
+    _grouped += 1
 
 
 ALBUM_FIELDS = ("title", "artist", "year", "genre", "folder", "track_count", "duration", "format", "added_at")
@@ -478,11 +490,12 @@ def _store_set_discs(c, rows: list[dict]) -> None:
     )
 
 
-def rebuild_albums() -> int:
+def rebuild_albums(announce: bool = True) -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
     (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
     side by side, box sets found online), then over that the owner's corrections (server/albumedits.py) and the sets the
-    owner made by hand (server/albumsets.py). The grouping reads the tags only, never a correction."""
+    owner made by hand (server/albumsets.py). The grouping reads the tags only, never a correction.
+    announce: open pages reload the list now; False when the caller does once the covers are made too (the folder check)."""
     from server import albumedits, albumsets, boxsets
 
     with database.lock():
@@ -573,9 +586,9 @@ def rebuild_albums() -> int:
         userdata.move_album_keys(c, moves, track_keys, alive=alive)
         c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
         c.commit()
-        global _grouped
-        _grouped += 1
-        return len(groups)
+    if announce:
+        albums_changed()
+    return len(groups)
 
 
 def _art_source(libs: list, album: dict) -> Path | None:
@@ -955,11 +968,11 @@ def set_check_minutes(minutes: int) -> int:
 
 def _arrivals_changed() -> None:
     """Albums that started or finished arriving: the browser reloads its album list (the mark), as after a regroup."""
-    global _last_arriving, _grouped
+    global _last_arriving
     now = frozenset(arriving_album_ids())
     if now != _last_arriving:
         _last_arriving = now
-        _grouped += 1
+        albums_changed()
 
 
 def _albums_complete() -> None:
@@ -977,11 +990,13 @@ def watch_step(libs: list, check: bool) -> float:
     folders = _around_arrivals(libs)
     if check:
         folders |= _changed_folders(libs)
+    complete = 0
     if folders:
         changes = scan(settle=True, folders=folders)
         if changes.get("probed") or changes.get("removed"):
             print(f"  new music: {changes}")
-    if _finished(time.time()):
+        complete = changes.get("complete", 0)
+    if _finished(time.time()) or complete:  # a copy over, seen arriving or found already done
         _albums_complete()
     _arrivals_changed()
     return time.time() - began
