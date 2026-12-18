@@ -2127,7 +2127,7 @@ test.describe('new versions (updates.js)', () => {
     await page.waitForLoadState('networkidle');
     await expect(card).toHaveScreenshot('update-card.png');
     await page.reload();
-    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · 1.3.0 available');  // Updates.init has run
     await expect(card).toHaveCount(0);  // shown today already
     await page.evaluate(() => localStorage.removeItem('wp.updateShown'));
     await page.reload();
