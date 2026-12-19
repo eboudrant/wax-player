@@ -7,11 +7,13 @@ Prompts summary:
 - "For auto update we need: zero click, like hot fix or minor features; user manually click to update; a way to flag a build to be
   updated manually because large change. Anything else?"
 - "Yes, in that order" (0.10.0, 0.10.1 with the Update button, then this).
+- "Maybe we could version using some terminology easy to read for both image and code", then "Yes, with the names".
 
 ## Design
 - The kinds of release, signed with it; a large change carried along by later releases, so that none slips past.
 - When it installs: an hour at night, nothing playing, after a day as the latest release (none when urgent).
 - Nothing new is needed from the launcher, so no new image.
+- Two names: App (the version that runs) and Base (the image around it, a plain count).
 
 ## Changes
 - `docs/auto-update.md`: the plan.

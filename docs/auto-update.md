@@ -1,6 +1,6 @@
 # Automatic updates: the plan
 
-Status: **waiting for the owner's OK**. No code is written. It builds on [self-update.md](self-update.md): 0.10.0 can update itself, and did
+Status: **OK from the owner on 2026-12-19**, with the three picks below and the names App and Base. It builds on [self-update.md](self-update.md): 0.10.0 can update itself, and did
 so for the first time on 2026-12-19 (0.10.0 to 0.10.1 on the NAS, with the Update button, in 7 seconds).
 
 The owner asked for three kinds of updates: "auto update, zero click, like hot fix or minor features", "user manually click to update", and
@@ -20,6 +20,19 @@ The owner asked for three kinds of updates: "auto update, zero click, like hot f
 | **Urgent**: a fix that should not wait | the card | installs by itself, the next quiet night |
 | **Large change**: new data format, a page that works in another way | the card | the card: "0.12.0 is a large change. Read what is new, then update." |
 | **Needs a new image** | the steps in Container Manager | the same, never by itself |
+
+## Two names: App and Base
+
+The owner: "maybe we could version using some terminology easy to read for both image and code". Both numbers looked like versions of
+wax-player, so one always seemed out of date.
+
+| | Before | Now |
+|---|---|---|
+| What you use, updated with the button | Running 0.10.1 | **App 0.10.1** |
+| What it runs in: Python, ffmpeg, the launcher | Docker image 0.10.0 | **Base 1** |
+
+Base is a plain count, the `runtime` of `launcher/runtime.json` that each release already names. "0.14.0 needs Base 2" replaces "needs a new
+image". The project's file keeps a full number (`eboudrant/wax-player:0.10.0`), as Docker finds the image by it: the page shows it in small print.
 
 ## How a release says its kind
 
@@ -72,7 +85,7 @@ latest that is installed, never one that a later release has already corrected.
 
 ## Building it
 
-1. **Pull request 1**: the kinds of release (`release.yml`, `tools/make_release.py`), read and checked by `server/updates.py`; the card for a large
+1. **Pull request 1**: the names App and Base; the kinds of release (`release.yml`, `tools/make_release.py`), read and checked by `server/updates.py`; the card for a large
    change.
 2. **Pull request 2**: the switch, the hour, the quiet check, the installing; the demo, the guide, the skills and the pictures.
 3. A release with both, installed with the button. The next small release is the first to install by itself.
@@ -81,9 +94,9 @@ latest that is installed, never one that a later release has already corrected.
 changed `release.json`; a clock that jumps (daylight saving); a restart in the middle of the night. A whole night in the real image, with the
 clock moved.
 
-## Your three choices
+## The three choices, as picked
 
-| | Question | My pick |
+| | Question | Picked |
 |---|---|---|
 | 1 | Off until you turn it on? | Yes |
 | 2 | Wait a day for normal releases, none for urgent ones? | Yes |
