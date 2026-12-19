@@ -1,0 +1,100 @@
+#!/bin/sh
+# wax-player updates itself in the real image (docs/self-update.md): signed releases made from this commit, a pretend GitHub inside
+# the container, a key made for the test. Used by docker.yml and release.yml; locally: sh tests/docker-update-smoke.sh <image>
+set -eu
+IMAGE="${1:-wax-player:smoke}"
+PORT="${PORT:-8798}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="$(mktemp -d)"
+NAME="wax-update-smoke-$$"
+trap 'docker logs "$NAME" 2>&1 | tail -40; docker rm -fv "$NAME" >/dev/null 2>&1; docker volume rm "$NAME-data" "$NAME-code" >/dev/null 2>&1; rm -rf "$WORK"' EXIT
+fail() { echo "FAIL: $*"; exit 1; }
+
+openssl genrsa -out "$WORK/key.pem" 3072 2>/dev/null
+openssl rsa -in "$WORK/key.pem" -pubout -out "$WORK/release-key.pub" 2>/dev/null
+chmod 644 "$WORK/release-key.pub"
+# 9.0.1 is this commit; 9.0.2 loads, then does not start
+(cd "$ROOT" && python3 - "$WORK" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, ".")
+from tools import make_release as m
+work, files, runtime = Path(sys.argv[1]), m.app_files(), json.loads(m.RUNTIME.read_text())["runtime"]
+broken = {**files, "server.py": files["server.py"].replace(b"    backup.apply_pending()", b"    sys.exit('broken on purpose')\n    backup.apply_pending()")}
+assert broken != files
+for version, f in (("9.0.1", files), ("9.0.2", broken)):
+    out = work / "releases" / f"v{version}"
+    m.make(f, version, out, runtime)
+    m.sign(out, work / "key.pem")
+PY
+)
+
+run() {  # run <the image's version>
+  docker run -d --name "$NAME" -p "$PORT:$PORT" -e HTTP_PORT="$PORT" -e PUID=1234 -e PGID=4321 -e RENDERER_FILTER=none -e METADATA_ONLINE=0 \
+    -e WAX_VERSION="$1" -e WAX_RELEASES_URL=http://127.0.0.1:8999 -e WAX_TRIAL_SECONDS=2 -v "$WORK/release-key.pub:/opt/wax-launcher/release-key.pub:ro" \
+    -v "$NAME-data:/data" -v "$NAME-code:/code" "$IMAGE" >/dev/null
+}
+runs() {  # runs <version>: /api/status says it, within 40 s
+  for _ in $(seq 1 80); do
+    curl -fs "http://127.0.0.1:$PORT/api/status" 2>/dev/null | grep -q "\"version\": \"$1\"" && return 0
+    sleep 0.5
+  done
+  fail "$1 does not run"
+}
+outcome() {
+  for _ in $(seq 1 80); do
+    docker exec "$NAME" grep -q "\"outcome\": \"$1\"" /code/state.json && return 0
+    sleep 0.5
+  done
+  docker exec "$NAME" cat /code/state.json
+  fail "the outcome is not $1"
+}
+# as the app's user: what the server can do, anyone who takes it over can do
+app() { docker exec -u 1234:4321 "$NAME" sh -c "$1"; }
+FIND='for p in /proc/[0-9]*; do case "$(tr "\0" " " < "$p/cmdline" 2>/dev/null)" in /usr/local/bin/python3*/server.py*) break ;; esac; done'
+# the pipe cannot be opened from outside, even by the app's user: only the server itself holds it
+ask() { docker exec --privileged "$NAME" sh -c "$FIND; fd=\$(tr '\0' '\n' < \$p/environ | sed -n 's/^WAX_LAUNCHER_FD=//p'); echo '$1' > \$p/fd/\$fd"; }
+
+run 9.0.0
+runs 9.0.0
+docker cp -q "$WORK/releases" "$NAME:/tmp/releases"
+docker exec "$NAME" chmod -R a+rX /tmp/releases
+docker exec -d "$NAME" python3 -m http.server 8999 --bind 127.0.0.1 -d /tmp/releases
+sleep 1
+
+ask "update 9.0.1"
+runs 9.0.1
+outcome updated
+[ "$(app "$FIND; readlink \$p/cwd; stat -c %u:%g \$p" | tr '\n' ' ')" = "/code/versions/9.0.1 1234:4321 " ] || fail "9.0.1 does not run from /code as the NAS user"
+docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-before-update-.*\.zip$' || fail "no backup before the new version"
+echo "ok: updated, as the NAS user, the data backed up first"
+
+for what in "touch /code/x" "touch /code/versions/9.0.1/server.py" "mv /code/versions /code/v" "rm -f /code/state.json" "touch /app/server.py" "touch /app/server/x.py" \
+  "mv /app/server /app/s" "touch /opt/wax-launcher/launcher.py" "echo x > /proc/1/mem" "kill 1"; do
+  app "$what" 2>/dev/null && fail "the app's user may: $what"
+done
+echo "ok: the app's user cannot change the code, the state or the launcher"
+
+for _ in $(seq 1 40); do docker exec "$NAME" grep -q '"trial": null' /code/state.json && break; sleep 0.5; done
+ask "update 9.0.2"
+outcome rolled_back
+runs 9.0.1
+docker exec "$NAME" grep -q "broken on purpose" /code/state.json || fail "the reason is not kept"
+echo "ok: a version that does not start is left again"
+
+began=$(date +%s)
+docker stop -t 10 "$NAME" >/dev/null
+[ $(($(date +%s) - began)) -lt 8 ] || fail "the stop took too long"
+docker start "$NAME" >/dev/null
+runs 9.0.1
+echo "ok: the downloaded version starts again with the container"
+
+docker rm -f "$NAME" >/dev/null
+run 9.0.0
+runs 9.0.1
+echo "ok: and in a new container, with the same volume"
+docker rm -f "$NAME" >/dev/null
+run 8.9.9
+runs 8.9.9
+echo "ok: another number in the project's file is the last word"
+echo "update smoke test passed"

@@ -9,6 +9,12 @@ NAME="wax-smoke-$$"
 VOL="$NAME-data"  # a named volume: on Docker Desktop a shared host folder gives new files to root
 trap 'docker logs "$NAME" 2>&1 | tail -40; docker rm -f "$NAME" >/dev/null 2>&1; docker volume rm "$VOL" >/dev/null 2>&1; rm -rf "$WORK" 2>/dev/null || sudo rm -rf "$WORK"' EXIT
 
+# the server's user: the container's first process is the launcher, root (launcher/launcher.py)
+server_ids() {
+  docker exec "$NAME" sh -c 'for p in /proc/[0-9]*; do
+    case "$(tr "\0" " " < "$p/cmdline" 2>/dev/null)" in /usr/local/bin/python3*/server.py*) stat -c %u:%g "$p"; exit ;; esac; done'
+}
+
 mkdir -p "$WORK/music/Artist - Album"
 docker run --rm --entrypoint ffmpeg -v "$WORK/music/Artist - Album:/out" "$IMAGE" -v error -f lavfi -i "sine=frequency=440:duration=2" \
   -metadata title=Tone -metadata artist=Artist -metadata album=Album -metadata track=1 /out/01.flac
@@ -23,9 +29,9 @@ for i in $(seq 1 60); do
 done
 echo "ok: started and scanned"
 
-uid=$(docker exec "$NAME" stat -c %u /proc/1)
-[ "$uid" = "1234" ] || { echo "FAIL: the server runs as uid $uid, not PUID"; exit 1; }
-echo "ok: runs as PUID 1234"
+ids=$(server_ids)
+[ "$ids" = "1234:4321" ] || { echo "FAIL: the server runs as $ids, not PUID:PGID"; exit 1; }
+echo "ok: runs as PUID:PGID 1234:4321"
 
 owner=$(docker exec "$NAME" stat -c %u:%g /data/library.db)
 [ "$owner" = "1234:4321" ] || { echo "FAIL: library.db owned by $owner"; exit 1; }
@@ -61,11 +67,25 @@ done
 docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-before-update-.*\.zip$' || { echo "FAIL: no backup before the new version"; exit 1; }
 echo "ok: a new version backs the data up first, and keeps it"
 
+# going back: the last release opens the data this version has opened (PREVIOUS_IMAGE, set by release.yml)
+if [ -n "${PREVIOUS_IMAGE:-}" ]; then
+  docker rm -f "$NAME" >/dev/null
+  docker run -d --name "$NAME" -p "$PORT:$PORT" -e HTTP_PORT="$PORT" -e PUID=1234 -e PGID=4321 -e RENDERER_FILTER=none -e METADATA_ONLINE=0 \
+    -v "$WORK/music:/music:ro" -v "$VOL:/data" "$PREVIOUS_IMAGE" >/dev/null
+  for i in $(seq 1 30); do
+    if curl -fs "http://127.0.0.1:$PORT/api/status" 2>/dev/null | grep -q '"tracks": 1'; then break; fi
+    [ "$i" = 30 ] && { echo "FAIL: $PREVIOUS_IMAGE does not start on this version's data"; exit 1; }
+    sleep 1
+  done
+  curl -fs "http://127.0.0.1:$PORT/api/albums" | grep -q '"Album"' || { echo "FAIL: $PREVIOUS_IMAGE does not show the album"; exit 1; }
+  echo "ok: $PREVIOUS_IMAGE opens the same data"
+fi
+
 # no PUID: the data folder's owner, as a folder made in File Station
 docker rm -f "$NAME" >/dev/null
 docker run -d --name "$NAME" -e RENDERER_FILTER=none -e METADATA_ONLINE=0 -v "$WORK/music:/music:ro" -v "$VOL:/data" "$IMAGE" >/dev/null
 for i in $(seq 1 20); do docker logs "$NAME" 2>&1 | grep -q "is running" && break; sleep 1; done
-ids=$(docker exec "$NAME" stat -c %u:%g /proc/1)
+ids=$(server_ids)
 [ "$ids" = "1234:4321" ] || { echo "FAIL: without PUID the server runs as $ids, not the data folder's owner"; exit 1; }
 docker logs "$NAME" 2>&1 | grep -q "cannot read the music" && { echo "FAIL: the music is readable, and it says it is not"; exit 1; }
 echo "ok: without PUID, runs as the data folder's owner"
@@ -74,6 +94,10 @@ echo "ok: without PUID, runs as the data folder's owner"
 said=$(docker run --rm -v "$VOL:/data" --tmpfs /music:mode=0700 "$IMAGE" true 2>&1)
 echo "$said" | grep -q "cannot read the music folder" || { echo "FAIL: an unreadable music folder is not reported: $said"; exit 1; }
 echo "ok: an unreadable music folder is reported"
+
+# started with --user: no launcher, the image's code as that user
+docker run --rm --user 1234:4321 --tmpfs /data:uid=1234 "$IMAGE" python3 server.py --version | grep -q "^wax-player" || { echo "FAIL: --user"; exit 1; }
+echo "ok: starts with --user"
 
 docker exec "$NAME" sh -c 'touch /music/x 2>/dev/null' && { echo "FAIL: the music is writable"; exit 1; }
 echo "ok: the music is read-only"

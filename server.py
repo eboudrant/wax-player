@@ -53,7 +53,7 @@ def main(argv=None):
 
     import http.server
 
-    from server import backup, config, database, discogs, levelling, libraries, loudness, metadata, player, renderers, scanner, setup, updates
+    from server import backup, config, database, discogs, launch, levelling, libraries, loudness, metadata, player, renderers, scanner, setup, updates
     from server.handler import Handler
 
     if args.version:
@@ -93,6 +93,7 @@ def main(argv=None):
     print(f"    web UI:  http://localhost:{config.HTTP_PORT}" + (f"  (on your network: http://{ip}:{config.HTTP_PORT})" if ip else ""))
     print()
     signal.signal(signal.SIGTERM, _stop)  # Docker's and launchd's stop: at once, not killed after 10 s
+    launch.ready()  # in the image: the launcher may have this version on trial
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -140,6 +140,14 @@ Showcase (the component lab): `static/lab/` (served at /static/lab/, and on GitH
 side, components, volume swipe; relative paths only, the app's own code on pretend data, nothing sent to a device; a new
 component goes in `components.html`, a new theme shows up by itself.
 Home Screen app: `static/manifest.webmanifest`, `static/icon.svg` and `static/icons/` (PNGs made from it with `sips`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
+Self-update (`docs/self-update.md`, being built: the page still uses `wax-update.sh`): `launcher/launcher.py` is the image's first process, root.
+It starts the server as the NAS user, and when asked through a pipe (`server/launch.py`: `ready <port>`, `update X.Y.Z`, `back X.Y.Z`) fetches that
+GitHub release, checks `release.json`'s signature with `openssl` and `launcher/release-key*.pub`, rehearses it (`server.py --version`),
+switches, and goes back if it does not answer. Code lives in `/code` (root's, never in `/data`, whose owner could swap it), the answers
+in `/code/state.json`; the launcher never reads `/data`. The image's version changed: the image's code runs. `tools/make_release.py` makes and signs
+the files in `release.yml` (secret `RELEASE_SIGNING_KEY`, environment `release`). After a change to `Dockerfile`, `docker-entrypoint.sh` or `launcher.py`: does
+the app's code need the new image? Then raise `runtime` in `launcher/runtime.json`; always `python3 tools/make_release.py --runtime-files`.
+`tests/test_launcher.py` (a pretend GitHub, pretend apps), `tests/docker-update-smoke.sh` (the real image).
 Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues
 (library.db if asked), into a local folder (`BACKUP_DIR`, or Settings) daily and on demand, the last N kept; restore typed RESTORE,
 LAN only, the current data backed up first, applied at the next start (`apply_pending`, before the database opens) after `_restart` (os.execv).

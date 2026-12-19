@@ -1,5 +1,6 @@
 #!/bin/sh
-# wax-player's container start: run the server as the NAS user who owns the folders (PUID / PGID), not as root.
+# wax-player's container start: run the server as the NAS user who owns the folders (PUID / PGID), not as root. The server is
+# started by the launcher (launcher/launcher.py), which stays root to bring and check new versions: docs/self-update.md.
 # Without PUID / PGID: the user who owns the data folder (on a NAS, whoever made it in File Station), or the image's own
 # user, wax (999:999), when that is root. Started with --user: that user, nothing changed.
 set -e
@@ -41,4 +42,8 @@ fi
 echo "wax-player: runs as user $PUID:$PGID"
 
 export HOME=/app
+if [ "${1:-}" = python3 ] && [ "${2:-}" = server.py ]; then
+  shift 2
+  exec python3 -I /opt/wax-launcher/launcher.py "$PUID" "$PGID" "$@"
+fi
 exec setpriv --reuid "$PUID" --regid "$PGID" --clear-groups "$@"

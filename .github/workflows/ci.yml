@@ -58,7 +58,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Check syntax (compile all .py files)
-        run: python -m compileall -q tests/ tools/ $( [ -d server ] && echo server/ server.py )
+        run: python -m compileall -q tests/ tools/ launcher/ $( [ -d server ] && echo server/ server.py )
 
       - name: Verify all imports resolve
         run: |
@@ -128,7 +128,7 @@ jobs:
         # B104 = binding to 0.0.0.0 (intentional: renderers and phones on the LAN reach the server)
         run: |
           if [ -d server ]; then
-            bandit -r server/ server.py -ll --skip B104
+            bandit -r server/ server.py launcher/ -ll --skip B104
           else
             echo "No server code yet"
           fi

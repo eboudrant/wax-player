@@ -406,8 +406,9 @@ publishes it after each merge that changes `static/` or `demo/`.
 ### Releases
 
 The **Release** workflow (Actions, Run workflow, with a version such as `1.0.0`) tags `vX.Y.Z`, pushes
-`eboudrant/wax-player:X.Y.Z` and `:latest` to Docker Hub, then creates the GitHub release with `wax-update.sh` attached (last,
-so that the servers that see the release can already pull its image). Each merge to `main` pushes `:main`.
+`eboudrant/wax-player:X.Y.Z` and `:latest` to Docker Hub, then creates the GitHub release (last,
+so that the servers that see the release can already pull its image) with `wax-update.sh` and the app's signed code attached. Signing
+needs a key, made once: [docs/self-update.md](docs/self-update.md#making-the-key). Each merge to `main` pushes `:main`.
 
 ### Phase 0 tools
 

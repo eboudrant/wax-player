@@ -12,7 +12,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    paths: [Dockerfile, .dockerignore, docker-entrypoint.sh, tests/docker-smoke.sh, server.py, "server/**", "static/**", .github/workflows/docker.yml]
+    paths: [Dockerfile, .dockerignore, docker-entrypoint.sh, tests/docker-smoke.sh, tests/docker-update-smoke.sh, "launcher/**", tools/make_release.py, server.py, "server/**", "static/**", .github/workflows/docker.yml]
   workflow_dispatch:
 
 permissions:
@@ -69,6 +69,9 @@ jobs:
 
       - name: Smoke test (as on a NAS)
         run: sh tests/docker-smoke.sh wax-player:smoke
+
+      - name: Smoke test (updates itself, goes back)
+        run: sh tests/docker-update-smoke.sh wax-player:smoke
 
       - name: Extract metadata (tags, labels)
         id: meta
