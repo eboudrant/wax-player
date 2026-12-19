@@ -2158,6 +2158,8 @@ test.describe('new versions (updates.js)', () => {
   const NOW = FAKE.NOW;
   const NEWER = { latest: '1.3.0', newer: true, published: NOW - 86400, url: 'https://github.com/eboudrant/wax-player/releases/tag/v1.3.0' };
   const SELF = { self_update: true, image: '1.2.0', image_built: NOW - 60 * 86400, previous: '1.2.2', can_go_back: true, can_update: true };
+  // Now and then a fresh Chrome sets "What's new" one pixel wider, and what follows moves by that pixel (125 and 188 pixels seen)
+  const WHATS_NEW = { maxDiffPixels: 250 };
   const bare = page => page.addStyleTag({ content: '#now-playing, #bottom-nav, #toast-container, #top-nav, header { display: none !important; }' });  // fixed bars over the page
 
   test('the card: once a day, closed for this version only', async ({ page }) => {
@@ -2169,8 +2171,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(card.locator('.action-toast-btn')).toHaveText([/What's new/, /Update/]);
     await expect(page.locator('[data-settings-badge="updates"]')).toHaveText('1.3.0');
     await page.waitForLoadState('networkidle');
-    // now and then a fresh Chrome sets "What's new" one pixel wider, and the words move by that pixel (188 pixels differ)
-    await expect(card).toHaveScreenshot('update-card.png', { maxDiffPixels: 250 });
+    await expect(card).toHaveScreenshot('update-card.png', WHATS_NEW);
     await page.reload();
     await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · 1.3.0 available');  // Updates.init has run
     await expect(card).toHaveCount(0);  // shown today already
@@ -2191,7 +2192,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('#updates-update')).toContainText('change 1.2.3 to 1.3.0');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav, #toast-container { display: none !important; }' });
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-by-hand.png');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-by-hand.png', WHATS_NEW);
   });
 
   test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {
@@ -2205,14 +2206,14 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('#updates-back')).toContainText('Go back to 1.2.2');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('settings-updates.png');
+    await expect(page).toHaveScreenshot('settings-updates.png', WHATS_NEW);
     await page.locator('#updates-update button', { hasText: 'Update' }).click();
     await expect(page.locator('#update-modal')).toHaveClass(/active/);
     await expect(page.locator('#update-title')).toHaveText('Update to 1.3.0?');
     await expect(page.locator('#update-body')).toContainText('1.2.3 comes back by itself');
     await page.mouse.move(0, 0);  // no button under the pointer: no hover in the picture
     await page.evaluate(() => document.activeElement?.blur());
-    await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-confirm.png');
+    await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-confirm.png', WHATS_NEW);
     let now = null;  // what the server says from the request on
     const under = state => ({ ...NEWER, ...SELF, can_update: false, can_go_back: false, step: { state, to: '1.3.0', at: NOW } });
     await page.route('**/api/update', r => {
@@ -2240,7 +2241,7 @@ test.describe('new versions (updates.js)', () => {
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-back.png');
+    await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-back.png', WHATS_NEW);
     const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/update/back'), page.locator('#update-go').click()]);
     expect(sent.postDataJSON()).toEqual({ version: '1.2.2', confirm: '1.2.2' });
   });
@@ -2258,7 +2259,7 @@ test.describe('new versions (updates.js)', () => {
     await page.locator('.update-result summary').click();
     await expect(page.locator('.update-log')).toContainText('no such column');
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-failed.png');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-failed.png', WHATS_NEW);
     await page.reload();
     await expect(page.locator('#updates-update button')).toHaveText(/Try again/);
     await expect(card).toHaveCount(0);  // told once, and the version that failed is not offered again by itself
@@ -2273,7 +2274,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('.update-note')).toHaveText([/last used with 1.2.9/, /no longer needed/]);
     await bare(page);
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-image.png');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-image.png', WHATS_NEW);
   });
 
   test('offline: no check, the switch off', async ({ page }) => {
