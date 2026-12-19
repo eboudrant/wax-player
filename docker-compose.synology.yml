@@ -8,7 +8,8 @@
 # Host networking is required: device discovery (SSDP) and device events do not cross Docker's bridge network.
 services:
   wax-player:
-    # Public image on Docker Hub (amd64 and arm64). A version by its number: an update happens when you change it.
+    # Public image on Docker Hub (amd64 and arm64). A version by its number: the one to start with. Updates come from
+    # Settings > Updates, and stay when this number does; another number here is the last word.
     # ("latest" is the last release, "main" follows every merge: for trying things out.)
     image: eboudrant/wax-player:0.9.5
     container_name: wax-player
@@ -24,5 +25,8 @@ services:
     volumes:
       - /volume1/music:/music:ro                 # <-- your music share; drop ":ro" only to fix duplicate copies from Settings
       - /volume1/docker/wax-player-data:/data    # <-- library cache, your likes, tags, plays, cover art, backups
+      - wax-player-code:/code                    # new versions, from Settings > Updates; nothing of yours is in it
       # - /volume1/backup/wax-player:/backups    # with BACKUP_DIR above
     # Web UI: http://<nas-ip>:8780
+volumes:
+  wax-player-code:

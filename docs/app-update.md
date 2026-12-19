@@ -1,5 +1,8 @@
 # New versions: a notice, and an update from the page on a Synology
 
+> **Part B is retired.** Since 0.10.0 wax-player updates itself, without a task on the NAS: [self-update.md](self-update.md). Part A, the
+> check and the notice, is as described here. `tools/wax-update.sh` is still attached to the 0.9.4 and 0.9.5 releases.
+
 Status: OK from the owner on 2026-12-18, built in the same pull request. Changes since the plan: the script writes in a folder of
 its own (`data/update-nas/`, see Security), and the release workflow publishes the GitHub release after the image.
 

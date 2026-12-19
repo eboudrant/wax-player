@@ -28,7 +28,8 @@
         current: 'demo', release: false, docker: false, started: clock() / 1000 - 3600, latest: '', published: 0,
         url: 'https://github.com/eboudrant/wax-player/releases', releases: 'https://github.com/eboudrant/wax-player/releases', newer: false,
         check: { on: false, locked: true, offline: false, checked: 0, error: '' },
-        task: { present: false, seen: 0, script: 0, outdated: false }, pending: null, working: null, result: null, can_update: false, local: true,
+        self_update: false, image: '', image_built: 0, needs_image: false, skipped: '', previous: '', data_from: '', trial: false, step: null,
+        result: null, old_task: false, can_update: false, can_go_back: false, local: true,
       };
     }
     function backupState() {

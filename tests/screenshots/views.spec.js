@@ -2141,10 +2141,11 @@ test.describe('Edit album: its details corrected, the files left alone', () => {
 test.describe('new versions (updates.js)', () => {
   const NOW = FAKE.NOW;
   const NEWER = { latest: '1.3.0', newer: true, published: NOW - 86400, url: 'https://github.com/eboudrant/wax-player/releases/tag/v1.3.0' };
-  const TASK = { task: { present: true, seen: NOW - 3 * 3600, script: 1, outdated: false }, can_update: true };
+  const SELF = { self_update: true, image: '1.2.0', image_built: NOW - 60 * 86400, previous: '1.2.2', can_go_back: true, can_update: true };
+  const bare = page => page.addStyleTag({ content: '#now-playing, #bottom-nav, #toast-container, #top-nav, header { display: none !important; }' });  // fixed bars over the page
 
   test('the card: once a day, closed for this version only', async ({ page }) => {
-    await mockApi(page, { update: { ...NEWER, ...TASK } });
+    await mockApi(page, { update: { ...NEWER, ...SELF } });
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
     await expect(card).toContainText('wax-player 1.3.0 is available');
@@ -2162,7 +2163,7 @@ test.describe('new versions (updates.js)', () => {
     expect(await page.evaluate(() => localStorage.getItem('wp.updateDismissed'))).toBe('1.3.0');
   });
 
-  test('the card without the NAS task says how to update', async ({ page }) => {
+  test('the card of a server that cannot update itself says how to', async ({ page }) => {
     await mockApi(page, { update: NEWER });
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
@@ -2176,45 +2177,86 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-by-hand.png');
   });
 
-  test('Settings > Updates: update from the page, confirmed, then waiting for the NAS', async ({ page }) => {
+  test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('wp.updateDismissed', '1.3.0'));
-    await mockApi(page, { update: { ...NEWER, ...TASK } });
+    await mockApi(page, { update: { ...NEWER, ...SELF } });
     await page.goto('/#settings/updates');
     await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · 1.3.0 available');
     await expect(page.locator('#updates-update')).toContainText('Update to 1.3.0');
-    await expect(page.locator('#updates-settings')).toContainText('Update task on the NAS: seen 3 hours ago');
+    await expect(page.locator('#updates-image')).toContainText('1.2.0');
+    await expect(page.locator('#updates-image')).not.toContainText('More than a year old');
+    await expect(page.locator('#updates-back')).toContainText('Go back to 1.2.2');
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('settings-updates.png');
     await page.locator('#updates-update button', { hasText: 'Update' }).click();
     await expect(page.locator('#update-modal')).toHaveClass(/active/);
     await expect(page.locator('#update-title')).toHaveText('Update to 1.3.0?');
-    await expect(page.locator('#update-body')).toContainText('goes back to 1.2.3 by itself');
+    await expect(page.locator('#update-body')).toContainText('1.2.3 comes back by itself');
     await page.mouse.move(0, 0);  // no button under the pointer: no hover in the picture
     await page.evaluate(() => document.activeElement?.blur());
     await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-confirm.png');
-    let asked = false;  // as the server: once asked, the request is there for every read
+    let now = null;  // what the server says from the request on
+    const under = state => ({ ...NEWER, ...SELF, can_update: false, can_go_back: false, step: { state, to: '1.3.0', at: NOW } });
     await page.route('**/api/update', r => {
-      if (r.request().method() === 'POST') asked = true;
-      return asked ? r.fulfill({ json: updateState({ ...NEWER, ...TASK, can_update: false, pending: { version: '1.3.0', at: NOW } }) }) : r.fallback();
+      if (r.request().method() === 'POST') now = under('downloading');
+      return now ? r.fulfill({ json: updateState(now) }) : r.fallback();
     });
     const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/update'), page.locator('#update-go').click()]);
     expect(sent.postDataJSON()).toEqual({ version: '1.3.0', confirm: '1.3.0' });
-    await expect(page.locator('#updates-update')).toContainText('Waiting for the NAS');
+    await expect(page.locator('#updates-update')).toContainText('Downloading 1.3.0');
+    await expect(page.locator('#updates-update')).toContainText('The music keeps playing');
+    await expect(page.locator('#updates-back')).toHaveCount(0);
+    now = under('starting');
+    await expect(page.locator('#updates-update')).toContainText('Starting 1.3.0');
+    now = { ...NEWER, ...SELF, current: '1.3.0', newer: false, can_update: false, can_go_back: false, trial: true, previous: '1.2.3',
+      result: { from: '1.2.3', to: '1.3.0', outcome: 'updated', message: 'Updated from 1.2.3 to 1.3.0.', at: NOW, log: [] } };
+    await expect(page.locator('#toast-container .action-toast')).toContainText('wax-player 1.3.0 is running');  // the page came back by itself
+    await expect(page.locator('#updates-version')).toContainText('1.3.0');
   });
 
-  test('how the last update went', async ({ page }) => {
-    const log = ['21:02:10 pulling eboudrant/wax-player:1.3.0', '21:12:41 1.3.0 did not answer within 600 seconds, going back to 1.2.3', '21:12:55 1.2.3 answers'];
-    await mockApi(page, { update: { ...NEWER, ...TASK, result: { from: '1.2.3', to: '1.3.0', outcome: 'rolled_back', at: NOW - 600, log,
-      message: '1.3.0 did not start within 10 minutes, so the NAS went back to 1.2.3. Nothing was lost.' } } });
+  test('go back to the version before', async ({ page }) => {
+    await mockApi(page, { update: { ...SELF, can_update: false } });
+    await page.goto('/#settings/updates');
+    await page.locator('#updates-back button').click();
+    await expect(page.locator('#update-title')).toHaveText('Go back to 1.2.2?');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-back.png');
+    const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/update/back'), page.locator('#update-go').click()]);
+    expect(sent.postDataJSON()).toEqual({ version: '1.2.2', confirm: '1.2.2' });
+  });
+
+  test('a version that did not start: what happened, no card for it, Try again', async ({ page }) => {
+    const log = ['wax-player 1.3.0', 'sqlite3.OperationalError: no such column: albums.mood'];
+    await mockApi(page, { update: { ...NEWER, ...SELF, skipped: 'failed', result: { from: '1.2.3', to: '1.3.0', outcome: 'rolled_back', at: NOW - 600, log,
+      message: '1.3.0 did not start: it ended by itself. Back on 1.2.3, nothing was lost.' } } });
     await page.goto('/#settings/updates');
     const card = page.locator('#toast-container .action-toast');
-    await expect(card).toContainText('Back on 1.2.3: 1.3.0 did not start');  // once, instead of the new version's card
+    await expect(card).toContainText('1.3.0 did not start');  // once, instead of the new version's card
     await expect(card).toHaveCount(1);
-    await expect(page.locator('.update-result')).toContainText('The update to 1.3.0 did not work');
-    await page.addStyleTag({ content: '#now-playing, #bottom-nav, #toast-container { display: none !important; }' });  // fixed bars over the page
+    await expect(page.locator('#updates-update button')).toHaveText(/Try again/);
+    await bare(page);
     await page.locator('.update-result summary').click();
-    await expect(page.locator('.update-log')).toContainText('1.2.3 answers');
+    await expect(page.locator('.update-log')).toContainText('no such column');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-failed.png');
+    await page.reload();
+    await expect(page.locator('#updates-update button')).toHaveText(/Try again/);
+    await expect(card).toHaveCount(0);  // told once, and the version that failed is not offered again by itself
+  });
+
+  test('a release that needs a new image, an old image, the old task', async ({ page }) => {
+    await mockApi(page, { update: { ...NEWER, ...SELF, can_update: false, needs_image: true, image_built: NOW - 400 * 86400, old_task: true, data_from: '1.2.9' } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#updates-update')).toContainText('1.3.0 needs a new image');
+    await expect(page.locator('#updates-update')).toContainText('change 1.2.0 to 1.3.0');  // the number in the project's file, not the running one
+    await expect(page.locator('#updates-image')).toContainText('More than a year old');
+    await expect(page.locator('.update-note')).toHaveText([/last used with 1.2.9/, /no longer needed/]);
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-image.png');
   });
 
   test('offline: no check, the switch off', async ({ page }) => {

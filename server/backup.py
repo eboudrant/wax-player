@@ -448,10 +448,19 @@ def _regroup_next_scan() -> None:
 # ── before a new version ──────────────────────────────────
 
 
+data_from = ""  # a newer version than this one that opened the data last (before this start), for Settings > Updates
+
+
+def _newer(a: str, b: str) -> bool:
+    va, vb = (tuple(int(x) for x in v.split(".")) if re.fullmatch(r"\d{1,3}(\.\d{1,3}){2}", v) else None for v in (a, b))
+    return bool(va and vb and va > vb)
+
+
 def before_new_version() -> Path | None:
     """At start, before anything is opened: when another released version opened this data last (or it is not known which),
     a backup of the data as it is. Not from a checkout ("dev"). A failure is reported and does not stop the server; it is
     tried again at the next start."""
+    global data_from
     if config.VERSION == "dev":
         return None
     mark = config.DATA_DIR / LAST_VERSION
@@ -460,6 +469,7 @@ def before_new_version() -> Path | None:
         last = mark.read_text().strip() if mark.is_file() else ""
         if last == config.VERSION:
             return None
+        data_from = last if _newer(last, config.VERSION) else ""
         user_db = config.DATA_DIR / "user.db"
         if user_db.is_file():
             made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=(config.DATA_DIR / "library.db", user_db))

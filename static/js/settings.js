@@ -912,6 +912,8 @@ const SettingsNav = (() => {
     ['Version', 'updates', '#updates-version', 'update release about running number'],
     ['Latest release', 'updates', '#updates-latest', 'new version release notes whats new github'],
     ['Tell me about new versions', 'updates', '#updates-check', 'update notice popup card check github offline online'],
+    ['Docker image', 'updates', '#updates-image', 'python ffmpeg container project version'],
+    ['Go back to the version before', 'updates', '#updates-back', 'undo update downgrade previous older roll back'],
     ['Update now', 'updates', '#updates-update', 'upgrade install new version nas synology docker container manager'],
   ];
   const $ = id => document.getElementById(id);

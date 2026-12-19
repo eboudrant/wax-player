@@ -7,10 +7,11 @@ LABEL org.opencontainers.image.title="wax-player" \
 
 # ffprobe/ffmpeg read tags, durations and cover art (the server itself is standard library only);
 # tzdata: TZ=Europe/Paris and the like, for the daily backup's time and the History's times;
-# openssl: the launcher checks a release's signature with it
+# openssl: the launcher checks a release's signature with it. The date: how old these packages are, for Settings > Updates
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg tzdata openssl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && date +%s > /etc/wax-image-built
 
 RUN groupadd -r wax && useradd -r -g wax -d /app wax
 

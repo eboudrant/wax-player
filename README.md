@@ -153,6 +153,7 @@ docker run -d --name wax-player \
   -e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Europe/Paris \
   -v /path/to/music:/music:ro \
   -v /path/to/wax-player-data:/data \
+  -v wax-player-code:/code \
   --restart unless-stopped \
   eboudrant/wax-player:latest
 ```
@@ -245,11 +246,11 @@ Settings > Updates shows the version that runs and the latest release. Once a da
 latest (a plain request, nothing about you or your music); when it is newer, a notice says so, with a link to what is new. Close
 it and it comes back only for the next version. Turn the check off there, or with `UPDATE_CHECK=0`; offline mode never asks.
 
-On a NAS with Docker Compose, an **Update** button can update from the page, without giving wax-player any access to Docker: the
-button only writes the wanted version into the data folder, and a script you put in the project's folder once,
-[`tools/wax-update.sh`](tools/wax-update.sh), run as root every 5 minutes (Synology: Task Scheduler, see
-[the guide](docs/install-synology.md#updating-from-wax-players-page-optional); elsewhere: cron), changes the pinned number,
-pulls, restarts, and goes back by itself if the new version does not answer. The design: [docs/app-update.md](docs/app-update.md).
+In Docker, **Update** there (or in the notice) brings the new version, from your local network: wax-player's code is downloaded from the
+GitHub release, checked against a signature, and started, while the image stays the same. If it does not start, the version before comes
+back by itself; **Go back** does the same by hand. No access to Docker and nothing to set up on the NAS. Keep `/code` in a volume: the
+downloaded versions are there. About once a year a version needs a new image, and the page says so. Off with `--user` or `PUID=0`. The
+design: [docs/self-update.md](docs/self-update.md).
 
 ### Backups to Google Drive
 
@@ -407,7 +408,7 @@ publishes it after each merge that changes `static/` or `demo/`.
 
 The **Release** workflow (Actions, Run workflow, with a version such as `1.0.0`) tags `vX.Y.Z`, pushes
 `eboudrant/wax-player:X.Y.Z` and `:latest` to Docker Hub, then creates the GitHub release (last,
-so that the servers that see the release can already pull its image) with `wax-update.sh` and the app's signed code attached. Signing
+so that the servers that see the release can already pull its image) with the app's signed code attached. Signing
 needs a key, made once: [docs/self-update.md](docs/self-update.md#making-the-key). Each merge to `main` pushes `:main`.
 
 ### Phase 0 tools

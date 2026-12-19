@@ -19,7 +19,9 @@ test('each setting goes where it belongs, and nothing else changes', () => {
   assert.deepEqual(out.split('\n').filter(l => l.startsWith('      - ')), [
     '      - TZ=Europe/Paris', '      - MUSIC_DIR_DISPLAY=/volume2/sound', '      - HTTP_PORT=8780',
     '      - /volume2/sound:/music:ro', '      - /volume3/docker/wax:/data',
+    '      - wax-player-code:/code',
   ]);
+  assert.ok(out.endsWith('\nvolumes:\n  wax-player-code:\n'), 'the volume is declared');
   assert.match(out, /image: eboudrant\/wax-player:\d+\.\d+\.\d+\n/);
 });
 

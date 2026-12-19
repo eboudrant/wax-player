@@ -50,7 +50,7 @@ First the project's file, `docker-compose.yml`. Change the lines marked `<--` to
 ```yaml
 services:
   wax-player:
-    image: eboudrant/wax-player:0.9.5    # the version: an update changes this number
+    image: eboudrant/wax-player:0.9.5    # the version to start with
     container_name: wax-player
     network_mode: host
     restart: unless-stopped
@@ -61,6 +61,9 @@ services:
     volumes:
       - /volume1/music:/music:ro                 # <-- your music folder's location, then :/music:ro
       - /volume1/docker/wax-player-data:/data    # <-- the data folder's location, then :/data
+      - wax-player-code:/code                    # new versions of wax-player; Docker keeps it
+volumes:
+  wax-player-code:
 ```
 
 A folder's location: in File Station, right-click it, **Properties**, **Location**. Close that window with Cancel. `:ro` means
@@ -109,13 +112,28 @@ On a phone or tablet, **Add to Home Screen** makes wax-player an app of its own,
 
 ## 4. Updating
 
-Your data is backed up by itself before a new version opens it for the first time (Settings > Backup, "before a new
-version"; the last 5 are kept). To undo an update, go back to the old version and restore that backup.
+When a new version is out, wax-player says so. Press **Update** in that notice, or in **Settings > Updates**, from your home network.
 
-The file names the version, so nothing changes until you change that number. The versions and what is new in each:
-[the releases](https://github.com/eboudrant/wax-player/releases).
+The new version is downloaded and checked while the music plays. Then wax-player restarts, and the music stops for a moment. The
+page comes back by itself and says how it went. If the new version does not start, the one before comes back by itself.
 
-In **Container Manager > Project**, open `wax-player`:
+- Your data is backed up before a new version opens it for the first time (Settings > Backup, "before a new version"; the last 5
+  are kept).
+- **Go back**, in the same place, returns to the version before. Your data stays as it is.
+- What is new in each version: [the releases](https://github.com/eboudrant/wax-player/releases).
+
+wax-player has no access to Docker, and nothing has to be set up on the NAS for this. Only releases signed by this project are
+installed ([how it works](self-update.md)).
+
+Once a day wax-player asks GitHub which version is the latest, and nothing else is sent. Settings > Updates turns that off;
+offline mode never asks.
+
+This needs wax-player 0.10.0 or later. An older one gets there with the steps below.
+
+### A new image
+
+wax-player runs in a Docker image, with Python and ffmpeg. About once a year a version needs a newer image, and Settings >
+Updates says so instead of showing the button. In **Container Manager > Project**, open `wax-player`:
 
 1. **Stop**. The file can only be changed while the project is stopped.
 2. **YAML Configurations**: change the number after `eboudrant/wax-player:`.
@@ -125,48 +143,21 @@ In **Container Manager > Project**, open `wax-player`:
 
 If it says `manifest ... not found`, look at the number again: correct it, add a space at the end of the text, and save once more.
 
+That number is the image's. After updates from the page, Settings > Updates shows a later version than the file: that is normal, and
+restarting keeps the later one. When you change the number, the version you write there runs, newer or older.
+
 Over SSH: change the number in the file in `/volume1/docker/wax-player` (`docker-compose.yml`, or `compose.yaml` when it was
 written in DSM's editor), then
 `cd /volume1/docker/wax-player && sudo docker compose up -d`.
 
 Do not use **Clean** or **Delete** to update: they remove containers and images, and Delete the project's data.
 
-Settings > Updates shows the version that runs and the latest one. When a new version is out, wax-player says so: once a
-day it asks GitHub which version is the latest, and nothing else is sent. Settings > Updates turns that off; offline mode never
-asks.
-
 Your data is in the data folder, not in the container: updating never loses it.
 
-### Updating from wax-player's page (optional)
+### If you had set up the update task
 
-With a small task in DSM, set up once, Settings > Updates gets an **Update** button, and the NAS does the steps above by itself.
-wax-player gets no access to Docker: it can only ask for the latest release. A script that wax-player cannot see or change
-checks that request and does the rest, and goes back to the old version by itself if the new one does not start within 10
-minutes.
-
-1. Download `wax-update.sh` from [the latest release](https://github.com/eboudrant/wax-player/releases/latest) (under
-   **Assets**). In **File Station**, upload it to `docker/wax-player`, next to the project's file. Not into `wax-player-data`:
-   wax-player can write there.
-2. **Control Panel > Task Scheduler > Create > Scheduled Task > User-defined script**:
-   - **General**: Task `wax-player update`, User **root**.
-   - **Schedule**: Run on the following days, **Daily**. First run time `00:00`, Frequency **every 5 minutes**, Last run time
-     `23:55`.
-   - **Task Settings**: in *Run command*, the script's place (the `docker` folder's location, then `/wax-player/wax-update.sh`):
-
-     ```bash
-     bash /volume1/docker/wax-player/wax-update.sh
-     ```
-
-   - **OK**. DSM asks you to confirm a task that runs as root: it runs only this script, which you just put there.
-3. Select the task, **Run**. Within a minute, Settings > Updates says "Update task on the NAS: seen just now".
-
-From then on, a new version's notice and Settings > Updates offer **Update** (from your home network only). After you confirm,
-the NAS takes the request within 5 minutes, downloads the new version while the music goes on, changes the number in the
-project's file, and restarts wax-player: the music stops for about a minute. The page comes back by itself and says how it went.
-The script keeps a log next to itself (`wax-update.log`) and the file as it was (`docker-compose.yml.before-<version>`).
-
-To stop updates from the page, disable or delete the task. When a release changes the script, its notes say so, and Settings >
-Updates too: download it again the same way.
+Versions 0.9.4 and 0.9.5 were updated by a task in DSM. Once 0.10.0 or later runs, it has nothing to do any more: in **Control Panel >
+Task Scheduler** delete `wax-player update`, and in File Station delete `wax-update.sh` from `docker/wax-player`.
 
 ## 5. Backups
 

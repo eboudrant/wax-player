@@ -1,5 +1,5 @@
 """New versions (server/updates.py) against a pretend GitHub on localhost: the check, offline, the switch, the cache and the ETag,
-bad tags; the request to the NAS's task (LAN only, confirmed, only the latest, newer, with the task there)."""
+bad tags; what is asked of the launcher (LAN only, confirmed, only the latest, newer, or the version before) and what it answers."""
 
 import http.server
 import json
@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import config, renderers, updates
+from server import backup, config, launch, renderers, updates
 from server.handler import Handler
 
 
@@ -27,6 +27,9 @@ class FakeGitHub(http.server.BaseHTTPRequestHandler):
         d = self.d
         d["asked"].append({"path": self.path, "agent": self.headers.get("User-Agent"), "etag": self.headers.get("If-None-Match"),
                            "headers": sorted(self.headers.keys())})  # fmt: skip
+        if self.path.startswith("/dl/"):
+            f = d["files"].get(self.path)
+            return self._send(200 if f is not None else 404, f or {})
         if d.get("status"):
             return self._send(d["status"], {"message": "no"})
         if self.headers.get("If-None-Match") == '"e1"' and d["release"].get("tag_name") == "v0.9.5":
@@ -74,7 +77,9 @@ class UpdatesTest(unittest.TestCase):
             (config, "VERSION", "0.9.4"),
             (renderers, "SETTINGS_FILE", self.root / "settings.json"),
             (updates, "API", f"http://127.0.0.1:{self.fake.server_address[1]}"),
+            (updates, "DOWNLOADS", f"http://127.0.0.1:{self.fake.server_address[1]}/dl"),
             (updates, "_last_force", 0.0),
+            (updates, "_asked", None),
         ):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -82,8 +87,9 @@ class UpdatesTest(unittest.TestCase):
         env = mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("UPDATE_CHECK", None)
-        self.d = FakeGitHub.d = {"asked": [], "release": dict(RELEASE)}
+        for k in [k for k in os.environ if k == "UPDATE_CHECK" or k.startswith("WAX_LAUNCHER_")]:
+            del os.environ[k]
+        self.d = FakeGitHub.d = {"asked": [], "release": dict(RELEASE), "files": {"/dl/v0.9.5/release.json": {"runtime": 1}}}
 
     def api(self, path, body=None, headers=None):
         data = None if body is None else json.dumps(body).encode()
@@ -94,10 +100,23 @@ class UpdatesTest(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
 
-    def seen(self, ago=60, script=updates.SCRIPT_VERSION):
-        d = self.root / "update-nas"
-        d.mkdir(exist_ok=True)
-        (d / "agent.json").write_text(json.dumps({"script": script, "seen": time.time() - ago}))
+    def launcher(self, off="", **state):
+        """A pretend launcher: its pipe, and its answers."""
+        if not hasattr(self, "pipe"):
+            self.pipe, w = os.pipe()
+            os.set_blocking(self.pipe, False)
+            self.addCleanup(os.close, self.pipe)
+            self.addCleanup(os.close, w)
+            os.environ.update(WAX_LAUNCHER_FD=str(w), WAX_LAUNCHER_STATE=str(self.root / "state.json"), WAX_LAUNCHER_RUNTIME="1")
+        os.environ["WAX_LAUNCHER_OFF"] = off
+        self.state = {"image": "0.9.4", "current": "0.9.4", "previous": "", "trial": None, "step": None, "skipped": {}, "result": None, **state}
+        (self.root / "state.json").write_text(json.dumps(self.state))
+
+    def told(self) -> bytes:
+        try:
+            return os.read(self.pipe, 1000)
+        except BlockingIOError:
+            return b""
 
     # ── versions ──
 
@@ -189,83 +208,145 @@ class UpdatesTest(unittest.TestCase):
         status, s = self.api("/api/update")
         self.assertEqual(status, 200)
 
-    # ── the request to the NAS's task ──
+    # ── what is asked of the launcher ──
 
-    def test_the_button_needs_the_task(self):
+    def test_the_button_needs_the_launcher(self):
         updates.check()
         self.assertFalse(updates.public()["can_update"])
-        with self.assertRaisesRegex(updates.UpdateError, "not set up"):
+        with self.assertRaisesRegex(updates.UpdateError, "cannot update itself"):
             updates.request_update("0.9.5", "0.9.5")
-        self.seen(ago=(updates.TASK_SEEN_HOURS + 1) * 3600)
-        self.assertFalse(updates.public()["task"]["present"])
-        self.seen(script=0)
-        t = updates.public()["task"]
-        self.assertEqual((t["present"], t["outdated"]), (True, True))
-        self.seen()
-        self.assertTrue(updates.public()["can_update"])
+        for off in ("root", "no_key", "code_folder"):
+            self.launcher(off=off)
+            s = updates.public()
+            self.assertEqual((s["can_update"], s["self_update"], s["can_go_back"]), (False, False, False), off)
+            with self.assertRaisesRegex(updates.UpdateError, "cannot update itself"):
+                updates.request_update("0.9.5", "0.9.5")
+        self.launcher()
+        s = updates.public()
+        self.assertEqual((s["can_update"], s["self_update"], s["image"]), (True, True, "0.9.4"))
+        self.assertEqual(self.told(), b"")
 
     def test_only_the_latest_newer_release_confirmed_with_its_number(self):
+        self.launcher()
         updates.check()
-        self.seen()
         for version, confirm in (("0.9.5", ""), ("0.9.5", "yes"), ("0.9.3", "0.9.3"), ("0.9.6", "0.9.6"), ("latest", "latest"),
                                  ("0.9.5\nrm -rf /", "0.9.5\nrm -rf /"), ("v0.9.5", "v0.9.5")):  # fmt: skip
             with self.assertRaises(updates.UpdateError, msg=version):
                 updates.request_update(version, confirm)
-        self.assertFalse((self.root / "update" / "request").exists())
-        with mock.patch.object(config, "VERSION", "dev"), self.assertRaises(updates.UpdateError):
-            updates.request_update("0.9.5", "0.9.5")
+        for target, name, value in ((config, "VERSION", "main-3a818a6"), (config, "METADATA_ONLINE", False)):
+            with mock.patch.object(target, name, value), self.assertRaises(updates.UpdateError):
+                updates.request_update("0.9.5", "0.9.5")
+        self.assertEqual(self.told(), b"")
         s = updates.request_update("0.9.5", "0.9.5")
-        self.assertEqual((self.root / "update" / "request").read_text(), "0.9.5\n")  # the number, nothing else
-        self.assertEqual(s["pending"]["version"], "0.9.5")
-        self.assertFalse(s["can_update"])
+        self.assertEqual(self.told(), b"update 0.9.5\n")  # the number, nothing else
+        self.assertEqual((s["step"]["state"], s["step"]["to"], s["can_update"]), ("asked", "0.9.5", False))
         with self.assertRaisesRegex(updates.UpdateError, "already"):
             updates.request_update("0.9.5", "0.9.5")
-        self.assertIsNone(updates.cancel()["pending"])
+        self.launcher(step={"state": "downloading", "to": "0.9.5", "at": time.time()})
+        self.assertEqual(updates.public()["step"]["state"], "downloading")
+        self.launcher(result={"outcome": "failed", "from": "0.9.4", "to": "0.9.5", "message": "cut short", "at": time.time(), "log": []})
+        s = updates.public()
+        self.assertEqual((s["step"], s["result"]["message"], s["can_update"]), (None, "cut short", True))
+
+    def test_a_launcher_that_does_not_answer(self):
+        self.launcher()
+        updates.check()
+        updates.request_update("0.9.5", "0.9.5")
+        updates._asked["at"] -= updates.ASKED_SECONDS + 1
+        self.assertIsNone(updates.public()["step"])
+        with mock.patch.object(launch, "tell", return_value=False), self.assertRaisesRegex(updates.UpdateError, "does not answer"):
+            updates.request_update("0.9.5", "0.9.5")
+        self.assertIsNone(updates.public()["step"])
+
+    def test_going_back(self):
+        self.launcher()
+        self.assertFalse(updates.public()["can_go_back"])
+        self.launcher(previous="0.9.3")
+        s = updates.public()
+        self.assertEqual((s["can_go_back"], s["previous"]), (True, "0.9.3"))
+        for version, confirm in (("0.9.2", "0.9.2"), ("0.9.3", ""), ("0.9.3; x", "0.9.3; x")):
+            with self.assertRaises(updates.UpdateError):
+                updates.request_back(version, confirm)
+        self.launcher(previous="0.9.3", trial={"version": "0.9.4"})
+        with self.assertRaisesRegex(updates.UpdateError, "already"):
+            updates.request_back("0.9.3", "0.9.3")
+        self.assertEqual(self.told(), b"")
+        self.launcher(previous="0.9.3")
+        updates.request_back("0.9.3", "0.9.3")
+        self.assertEqual(self.told(), b"back 0.9.3\n")
+
+    def test_a_release_that_needs_a_new_image(self):
+        self.launcher()
+        for answer, needs in (({"runtime": 1}, False), ({"runtime": 2}, True), (None, True), ({"runtime": "2"}, False)):
+            (self.root / "update-check.json").unlink(missing_ok=True)
+            self.d["files"]["/dl/v0.9.5/release.json"] = answer
+            updates.check(force=True)
+            s = updates.public()
+            self.assertEqual((s["needs_image"], s["can_update"]), (needs, not needs), answer)
+            if needs:
+                with self.assertRaisesRegex(updates.UpdateError, "new image"):
+                    updates.request_update("0.9.5", "0.9.5")
+        self.assertEqual({a["agent"] for a in self.d["asked"]}, {"wax-player"})
+
+    def test_the_release_file_is_asked_for_once_and_only_when_it_matters(self):
+        updates.check(force=True)  # no launcher: nothing to decide
+        self.launcher()
+        with mock.patch.object(config, "VERSION", "0.9.5"):
+            updates.check(force=True)  # up to date
+        self.assertFalse([a for a in self.d["asked"] if a["path"].startswith("/dl/")])
+        for _ in range(3):
+            updates.check(force=True)
+        self.assertEqual(len([a for a in self.d["asked"] if a["path"].startswith("/dl/")]), 1)
 
     def test_lan_only(self):
+        self.launcher(previous="0.9.3")
         updates.check()
-        self.seen()
-        status, s = self.api("/api/update", {"version": "0.9.5", "confirm": "0.9.5"}, {"Cf-Connecting-Ip": "203.0.113.9"})
-        self.assertEqual(status, 403)
-        self.assertFalse((self.root / "update" / "request").exists())
+        outside = {"Cf-Connecting-Ip": "203.0.113.9"}
+        for path, v in (("/api/update", "0.9.5"), ("/api/update/back", "0.9.3")):
+            self.assertEqual(self.api(path, {"version": v, "confirm": v}, outside)[0], 403)
+        self.assertEqual(self.told(), b"")
+        self.assertFalse(self.api("/api/update", headers=outside)[1]["local"])
         status, s = self.api("/api/update", {"version": "0.9.5", "confirm": "0.9.5"})
-        self.assertEqual((status, s["pending"]["version"]), (200, "0.9.5"))
-        status, _ = self.api("/api/update/cancel", {}, {"Cf-Connecting-Ip": "203.0.113.9"})
-        self.assertEqual(status, 403)
+        self.assertEqual((status, s["step"]["to"], self.told()), (200, "0.9.5", b"update 0.9.5\n"))
 
-    def test_a_request_not_taken_is_dropped_and_said(self):
+    def test_a_version_that_failed_or_was_left(self):
         updates.check()
-        self.seen()
-        updates.request_update("0.9.5", "0.9.5")
-        f = self.root / "update" / "request"
-        old = time.time() - updates.PICKUP_MINUTES * 60 - 5
-        os.utime(f, (old, old))
-        s = updates.public()
-        self.assertIsNone(s["pending"])
-        self.assertFalse(f.exists())
-        self.assertEqual((s["result"]["outcome"], s["result"]["to"]), ("not_picked", "0.9.5"))
+        for why in ("failed", "left"):
+            self.launcher(skipped={"0.9.5": why, "0.9.1": "failed"})
+            s = updates.public()
+            self.assertEqual((s["skipped"], s["newer"], s["can_update"]), (why, True, True))
 
-    def test_what_the_script_writes_is_read_carefully(self):
-        d = self.root / "update-nas"
-        d.mkdir()
-        (d / "result.json").write_text(json.dumps({"from": "0.9.4", "to": "0.9.5; x", "outcome": "rolled_back", "message": "m" * 2000,
-                                                   "at": "soon", "log": ["a"] * 50 + [{"x": 1}]}))  # fmt: skip
-        r = updates.public()["result"]
+    def test_answers_are_read_carefully(self):
+        self.launcher()
+        self.launcher(result={"from": "0.9.4", "to": "0.9.5; x", "outcome": "rolled_back", "message": "m" * 2000, "at": "soon", "log": ["a"] * 50 + [{"x": 1}]},
+                      skipped=[], step="x", previous=5)  # fmt: skip
+        s = updates.public()
+        r = s["result"]
         self.assertEqual((r["from"], r["to"], r["outcome"], r["at"]), ("0.9.4", "", "rolled_back", 0.0))
         self.assertLessEqual(len(r["message"]), 400)
-        self.assertEqual(len(r["log"]), 12)
-        (d / "status.json").write_text(json.dumps({"state": "pulling", "to": "0.9.5", "at": time.time()}))
-        self.assertEqual(updates.public()["working"]["state"], "pulling")
-        self.assertFalse(updates.public()["can_update"])
-        (d / "agent.json").write_text("not json")
-        self.assertFalse(updates.public()["task"]["present"])
-        (d / "agent.json").unlink()
-        (d / "agent.json").symlink_to(d / "status.json")
-        self.assertFalse(updates.public()["task"]["present"])
+        self.assertEqual((len(r["log"]), s["step"], s["previous"]), (12, None, ""))
+        for text in ("not json", "[]"):
+            (self.root / "state.json").write_text(text)
+            self.assertIsNone(updates.public()["result"])
 
-    def test_the_script_and_the_server_speak_the_same_version(self):
-        script = (Path(__file__).resolve().parent.parent / "tools" / "wax-update.sh").read_text()
-        self.assertIn(f"WAX_UPDATE_SCRIPT={updates.SCRIPT_VERSION}\n", script)
+    def test_the_old_task_can_be_deleted(self):
+        d = self.root / "update-nas"
+        d.mkdir()
+        for ago, there in ((3600, True), (updates.OLD_TASK_HOURS * 3600 + 60, False)):
+            (d / "agent.json").write_text(json.dumps({"script": 1, "seen": time.time() - ago}))
+            self.assertEqual(updates.public()["old_task"], there)
+        (d / "agent.json").write_text("[]")
+        self.assertFalse(updates.public()["old_task"])
+
+    def test_the_data_comes_from_a_newer_version(self):
+        for mod, name, value in ((backup, "data_from", ""), (config, "BACKUP_DIR", self.root / "backups")):
+            p = mock.patch.object(mod, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        for last, said in (("0.9.3", ""), ("main-abc", ""), ("0.10.0", "0.10.0")):
+            (self.root / backup.LAST_VERSION).write_text(last + "\n")
+            backup.before_new_version()
+            self.assertEqual(updates.public()["data_from"], said)
 
 
 if __name__ == "__main__":
