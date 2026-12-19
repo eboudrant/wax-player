@@ -8,3 +8,4 @@ playwright-report/
 .claude/
 *.bak
 spike-report*.json
+**/__pycache__/

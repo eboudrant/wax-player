@@ -1,6 +1,7 @@
 # wax-player updates itself, without a task on the NAS
 
-Status: **plan, waiting for the owner's OK** (2026-12-18). No code is written yet.
+Status: OK from the owner on 2026-12-18, with the three picks below. The launcher, the image and the signed releases are built (pull
+request 1 of [Getting there](#getting-there)); the page still uses the NAS's task until pull request 2.
 
 The owner, about the update task of 0.9.4 ([app-update.md](app-update.md)): "is there not an easier way than running a script every
 5min? seems hacky" and "roon was different and auto update".
@@ -131,6 +132,30 @@ openssl dgst -sha256 -verify release-key.pub -signature release.json.sig release
   replaced.
 
 A checksum alone would be simpler, but whoever can replace the zip on the release page can replace the checksum next to it.
+
+### Making the key
+
+Once, on your computer, in a clone of the repository. The private half goes into GitHub and your password manager, and nowhere else:
+
+```bash
+openssl genrsa -out ~/release-key.pem 3072
+openssl rsa -in ~/release-key.pem -pubout -out launcher/release-key.pub
+```
+
+Then the `release` environment, which only `main` can use, with the key in it, and releases that cannot be changed once published:
+
+```bash
+gh api -X PUT repos/eboudrant/wax-player/environments/release --input - <<< '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+gh api -X POST repos/eboudrant/wax-player/environments/release/deployment-branch-policies -f name=main
+gh secret set RELEASE_SIGNING_KEY --env release --repo eboudrant/wax-player < ~/release-key.pem
+gh api -X PUT repos/eboudrant/wax-player/immutable-releases
+```
+
+Copy `~/release-key.pem` into the password manager and delete the file. `launcher/release-key.pub` is public: it goes in a pull request.
+
+Until that file is in the image, updates from the page are off, and the release workflow stops with a message. **To replace the key**: add
+the new public half as `launcher/release-key-2.pub`, release an image, and once the NAS has it, put the new private half in the secret
+and remove the old public one.
 
 ### The steps, and why a bad download never runs
 

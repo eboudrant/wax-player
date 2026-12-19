@@ -6,9 +6,10 @@ LABEL org.opencontainers.image.title="wax-player" \
       org.opencontainers.image.licenses="MIT"
 
 # ffprobe/ffmpeg read tags, durations and cover art (the server itself is standard library only);
-# tzdata: TZ=Europe/Paris and the like, for the daily backup's time and the History's times
+# tzdata: TZ=Europe/Paris and the like, for the daily backup's time and the History's times;
+# openssl: the launcher checks a release's signature with it
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg tzdata \
+    && apt-get install -y --no-install-recommends ffmpeg tzdata openssl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd -r wax && useradd -r -g wax -d /app wax
@@ -18,8 +19,10 @@ COPY server/ server/
 COPY static/ static/
 COPY server.py .
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY launcher/ /opt/wax-launcher/
 
-RUN mkdir -p /data && chown -R wax:wax /app /data
+# /app and /code stay root's: the server cannot change the code it runs
+RUN mkdir -p /data /code && chown wax:wax /data
 
 ARG BUILD_VERSION=dev
 ENV WAX_VERSION=${BUILD_VERSION}
@@ -30,9 +33,10 @@ ENV PYTHONUNBUFFERED=1 \
     HTTP_PORT=8780 \
     TZ=UTC
 
-# Started as root only to give /data to PUID:PGID (default: wax, 999:999); the server itself never runs as root.
+# Started as root to give /data to PUID:PGID (default: wax, 999:999) and for the launcher; the server itself never runs as root.
 EXPOSE 8780
-VOLUME /data
+# /code: the versions brought by an update from the page (launcher/launcher.py)
+VOLUME /data /code
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://localhost:{os.environ.get(\"HTTP_PORT\", 8780)}/api/status')" || exit 1
