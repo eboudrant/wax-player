@@ -117,7 +117,7 @@ function browseIsList() {
 
 // ── the header: tabs, sort options per place ─────────────
 
-const ALBUM_SORTS = [['artist', 'Artist'], ['added', 'Recent'], ['title', 'Title'], ['year', 'Year']];
+const ALBUM_SORTS = [['artist', 'Artist'], ['added', 'Recent'], ['title', 'Title'], ['year', 'Year'], ['random', 'Random']];
 const GROUP_SORTS = [['count', 'Most albums'], ['name', 'Name']];
 const TRACK_SORTS = [
   ['artist', 'Artist', false], ['title', 'Title', false], ['album', 'Album', false], ['year', 'Year', true],
@@ -146,6 +146,10 @@ function _renderBrowseChrome() {
   dir.classList.toggle('hidden', browseMode !== 'tracks');
   dir.innerHTML = `<i class="bi ${trackDesc ? 'bi-sort-down-alt' : 'bi-sort-up-alt'}"></i>`;
   dir.title = trackDesc ? 'Descending' : 'Ascending';
+  const shuffle = document.getElementById('shuffle-albums');  // albums only: a list or the tracks have no random order
+  shuffle.classList.toggle('hidden', browseIsList());
+  shuffle.classList.toggle('text-primary', !browseIsList() && sortMode === 'random');
+  shuffle.setAttribute('aria-pressed', String(!browseIsList() && sortMode === 'random'));
   document.getElementById('view-toggle').style.visibility = browseIsList() ? 'hidden' : '';
   const pick = document.getElementById('select-toggle');  // no covers to select in a list
   pick.style.visibility = browseIsList() ? 'hidden' : '';

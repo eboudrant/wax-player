@@ -130,7 +130,27 @@ function _renderLikedTracks() {
     : '<p class="text-sm text-outline mb-6">No liked track yet: use the heart on a track.</p><h3 class="font-headline font-bold text-2xl text-on-surface">Liked albums</h3>';
 }
 
+/** The order of the Random sort: a new one at each shuffle, kept between redraws (a rescan, a like) until the next. */
+let _shuffleSeed = Math.floor(Math.random() * 2 ** 32);
+
+/** A number from the seed and the album, the same for both until the next shuffle (a 32-bit integer hash). */
+function _shuffleRank(a) {
+  let h = (_shuffleSeed ^ Math.imul(a.id | 0, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** The shuffle button: the albums in a new random order. */
+function shuffleAlbums() {
+  _shuffleSeed = Math.floor(Math.random() * 2 ** 32);
+  const sel = document.getElementById('sort-select');
+  if (sel) sel.value = 'random';
+  setSort('random');
+}
+
 function setSort(mode) {
+  if (mode === 'random' && sortMode !== 'random') _shuffleSeed = Math.floor(Math.random() * 2 ** 32);
   sortMode = mode;
   localStorage.setItem('wp.sort', mode);
   renderLibrary();
@@ -186,6 +206,7 @@ function sortedFiltered(chips = true) {
     title: (a, b) => _cmp(a.title, b.title),
     year: (a, b) => (b.year - a.year) || _cmp(a.artist, b.artist),
     added: (a, b) => b.added_at - a.added_at,
+    random: (a, b) => _shuffleRank(a) - _shuffleRank(b) || a.id - b.id,
   };
   items = [...items].sort(sorters[sortMode] || sorters.artist);
   if (q && !place && !browseIsList()) {  // the albums of the artist named, then those that only mention the name
