@@ -298,6 +298,8 @@ class LauncherTest(unittest.TestCase):
             self.ask(f"update {v}\n")
             self.until(lambda v=v: self.running() == v, f"{v} runs")
             self.settled()
+        # the trial's end is noted first, then the older versions are deleted
+        self.until(lambda: "0.10.1" not in self.versions(), "the older version is deleted")
         self.assertEqual(self.versions(), {"0.10.2", "0.11.0"}, "this one and the one before are kept")
         self.assertEqual(list((self.code / "incoming").iterdir()), [])
         # the container starts again: the same version

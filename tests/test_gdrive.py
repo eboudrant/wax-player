@@ -157,8 +157,12 @@ class DriveTest(unittest.TestCase):
     def connect(self):
         gdrive.set_client(CLIENT, "secret")
         gdrive.start_connect()
+        self.until_connected()
+
+    def until_connected(self):
+        """The sign-in is saved, then the code is forgotten: done when both are."""
         for _ in range(50):
-            if gdrive.connected():
+            if gdrive.connected() and not gdrive.state()["pending"]:
                 return
             time.sleep(0.1)
         self.fail(f"not connected: {gdrive.state()}")
@@ -173,10 +177,7 @@ class DriveTest(unittest.TestCase):
         self.assertEqual(gdrive.state()["pending"]["user_code"], "WXYZ-ABCD")
         self.assertIn("drive.file", self.g["scope"])
         self.assertNotIn("auth/drive ", self.g["scope"] + " ", "never the whole Drive")
-        for _ in range(50):
-            if gdrive.connected():
-                break
-            time.sleep(0.1)
+        self.until_connected()
         s = gdrive.state()
         self.assertEqual((s["connected"], s["account"], s["pending"]), (True, "owner@example.com", None))
         self.assertNotIn("secret", json.dumps(s))
