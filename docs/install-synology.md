@@ -50,7 +50,7 @@ First the project's file, `docker-compose.yml`. Change the lines marked `<--` to
 ```yaml
 services:
   wax-player:
-    image: eboudrant/wax-player:0.9.5    # the version to start with
+    image: eboudrant/wax-player:0.10.0    # the version to start with
     container_name: wax-player
     network_mode: host
     restart: unless-stopped

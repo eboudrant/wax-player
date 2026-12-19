@@ -1,7 +1,7 @@
 # wax-player updates itself, without a task on the NAS
 
 Status: OK from the owner on 2026-12-18, with the three picks below. Pull requests 1 and 2 of [Getting there](#getting-there) are
-built: for 0.10.0, once the signing key is made.
+built, the signing key is made (2026-12-19), and both are in 0.10.0.
 
 The owner, about the update task of 0.9.4 ([app-update.md](app-update.md)): "is there not an easier way than running a script every
 5min? seems hacky" and "roon was different and auto update".
