@@ -8,8 +8,8 @@ file's own bytes from the frame that holds it: nothing is converted, the stream 
 
     byte_at(path, seconds) -> (byte offset of a frame at or just before that time, the time of that frame)
 
-- FLAC: a binary search on frame headers (sync code, frame or sample number, header CRC-8 checked), with or without a
-  seek table; the result is exact to the frame (a few hundredths of a second).
+- FLAC: a binary search on frame headers (sync code, frame or sample number, header CRC-8 checked, and the next frame
+  where it should be), with or without a seek table; the result is exact to the frame (a few hundredths of a second).
 - MP3: the Xing/Info table of contents when there is one (VBR), else proportional (CBR), then the next frame sync.
 - WAV, AIFF: the data chunk and the block size: exact.
 Files are only read.
@@ -107,9 +107,19 @@ def _flac_frame_at(buf: bytes, i: int, blocksize: int) -> int | None:
     return value * blocksize
 
 
-def _flac_first_frame_after(fh, pos: int, end: int, blocksize: int, total: int = 0) -> tuple[int, int] | None:
-    """(offset, first sample) of the first valid frame header at or after `pos`. A header past the stream's last sample
-    is a false sync in the audio data (the CRC-8 of a header lets one in 256 through): skipped."""
+def _flac_block_samples(buf: bytes, i: int) -> int:
+    """How many samples the frame of the valid header at buf[i] holds."""
+    code = buf[i + 2] >> 4
+    if code in (6, 7):  # the size, less one, is after the number, in one or two bytes
+        _, n = _utf8_number(buf, i + 4) or (0, 1)
+        return int.from_bytes(buf[i + 4 + n : i + 4 + n + code - 5], "big") + 1
+    if code == 1:
+        return 192
+    return 576 << (code - 2) if code < 6 else 256 << (code - 8)
+
+
+def _flac_headers(fh, pos: int, end: int, blocksize: int):
+    """(offset, first sample, samples) of everything that looks like a frame header from `pos`, in file order."""
     window = 64 * 1024
     while pos < end:
         fh.seek(pos)
@@ -118,12 +128,29 @@ def _flac_first_frame_after(fh, pos: int, end: int, blocksize: int, total: int =
         i = buf.find(b"\xff", 0, stop)
         while i >= 0:
             sample = _flac_frame_at(buf, i, blocksize)
-            if sample is not None and (not total or sample < total):
-                return pos + i, sample
+            if sample is not None:
+                yield pos + i, sample, _flac_block_samples(buf, i)
             i = buf.find(b"\xff", i + 1, stop)
         if len(buf) < window:
-            return None
+            return
         pos += window
+
+
+def _flac_next_follows(fh, offset: int, after: int, blocksize: int, total: int) -> bool:
+    """Whether the frame at `offset` is followed by the one that starts at sample `after`, or ends the stream there."""
+    reach = offset + 32 * blocksize + 64  # no frame is longer: 8 channels of 32 bits, not compressed
+    if any(sample == after for _, sample, _ in _flac_headers(fh, offset + 1, reach, blocksize)):
+        return True
+    return after == total and reach >= fh.seek(0, 2)
+
+
+def _flac_first_frame_after(fh, pos: int, end: int, blocksize: int, total: int = 0) -> tuple[int, int] | None:
+    """(offset, first sample) of the first frame at or after `pos`. Audio data can look like a frame header (the CRC-8
+    lets one in 256 through), and its made-up number would send the search the wrong way: a frame counts only before the
+    stream's last sample and with the next frame after it."""
+    for offset, sample, count in _flac_headers(fh, pos, end, blocksize):
+        if (not total or sample < total) and _flac_next_follows(fh, offset, sample + count, blocksize, total):
+            return offset, sample
     return None
 
 
