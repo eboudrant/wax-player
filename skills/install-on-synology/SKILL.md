@@ -94,7 +94,7 @@ Ask, or read on the screen:
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:0.9.5
+       image: eboudrant/wax-player:0.10.0
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
