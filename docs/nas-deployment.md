@@ -44,7 +44,7 @@ The current server stays as it is and keeps playing. The steps in detail are in
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:0.9.4     # the version: the only line an update changes
+       image: eboudrant/wax-player:0.9.5     # the version: the only line an update changes
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
