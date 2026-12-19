@@ -80,6 +80,7 @@ async function startScan() {
 (async function init() {
   const startHash = location.hash;  // navigateTo() rewrites the hash; keep an #album/<id> link for after loading
   navigateTo('library');
+  const shownHash = location.hash;
   try {
     await loadAlbums();
   } catch (e) {
@@ -97,7 +98,8 @@ async function startScan() {
   Selection.init();
   await pollPlayer();  // before opening an album, so it knows the selected device
   await maybeShowSetup();  // first launch: the setup wizard covers the page until it is done
-  routeFromHash(startHash);  // after the list is loaded, so an #album/<id> link can page through it
+  // after the list is loaded, so an #album/<id> link can page through it; a place opened while it loaded is kept
+  routeFromHash(location.hash === shownHash ? startHash : location.hash);
   pollStatus();
   Updates.init();  // a new version: its card; an update that just happened: how it went
 })();
