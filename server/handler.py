@@ -56,6 +56,8 @@ POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/
      {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
 POST /api/renderers/levelling  {"udn": ..., "on": bool}: volume levelling between albums (server/levelling.py)
 POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "power_w"?}: VU meters per device
+Every request is about the profile its page chose (header X-Wax-Profile, or ?profile=): its likes, history, plays and
+stats; without one, or with one that does not exist, the first profile (server/profiles.py).
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
@@ -105,6 +107,7 @@ from server import (
     metadata,
     meters,
     player,
+    profiles,
     renderers,
     scanner,
     seektime,
@@ -224,9 +227,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._safely(self._post)
 
     def _safely(self, route):
-        """Answer 500 with a message instead of dropping the connection when a route raises."""
+        """Answer 500 with a message instead of dropping the connection when a route raises. The route answers as the
+        profile the page chose."""
         try:
-            route()
+            with profiles.use(self._profile()):
+                route()
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
@@ -698,6 +703,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             return self.send_json({"error": "album_id and keep_id are numbers"}, 400)
         return None
+
+    def _profile(self) -> str:
+        return profiles.chosen((self.headers.get("X-Wax-Profile") or self._query("profile"))[:64])
 
     def _client(self) -> str:
         client = self.headers.get("X-Wax-Client") or self._query("client")

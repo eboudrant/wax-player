@@ -49,7 +49,7 @@ def _rows(since: float) -> list[dict]:
         " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN set_discs d ON d.disc_key = l.album_key"
         " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, l.album_key)"
         " LEFT JOIN u.album_info i ON i.album_key = l.album_key"
-        " WHERE l.started_at >= ? ORDER BY l.started_at, l.id",
+        " WHERE l.profile = wax_profile() AND l.started_at >= ? ORDER BY l.started_at, l.id",
         (since,),
     )
 

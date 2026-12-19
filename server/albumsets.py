@@ -27,7 +27,7 @@ import time
 import uuid
 from collections import Counter
 
-from server import database
+from server import database, profiles
 
 SET_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.album_sets (
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS u.album_sets (
     artist    TEXT NOT NULL,
     year      INTEGER NOT NULL DEFAULT 0,
     cover     TEXT NOT NULL DEFAULT '',    -- key of the disc whose cover is the set's ('': the first one with a cover)
-    inherited TEXT NOT NULL DEFAULT '{}',  -- JSON: the tags and the like that came from the discs
+    inherited TEXT NOT NULL DEFAULT '{}',  -- JSON: the tags and who liked a disc (profiles; true before them)
     created   REAL NOT NULL,
     ungrouped REAL NOT NULL DEFAULT 0      -- when the owner took it apart (0: in use)
 );
@@ -473,41 +473,55 @@ def refuse(place: str, undo: bool = False) -> None:
 # ── grouping and ungrouping ───────────────────────────────
 
 
-def _tags(c, key: str) -> list[str]:
-    return [r[0] for r in c.execute("SELECT tag FROM u.album_tags WHERE album_key = ? ORDER BY created, tag", (key,))]
+def _tags(c, key: str) -> list[tuple[str, str]]:
+    """The album's tags, each with who added it."""
+    return c.execute("SELECT tag, added_by FROM u.album_tags WHERE album_key = ? ORDER BY created, tag", (key,)).fetchall()
 
 
-def _liked(c, key: str) -> bool:
-    return c.execute("SELECT 1 FROM u.likes WHERE kind = 'album' AND key = ?", (key,)).fetchone() is not None
+def _likers(c, key: str) -> set[str]:
+    """The profiles that like this album."""
+    return {r[0] for r in c.execute("SELECT profile FROM u.likes WHERE kind = 'album' AND key = ?", (key,))}
+
+
+def _liked_by(inherited: dict) -> set[str]:
+    """Who the set's like came from. Before profiles it was true or false: true was the first profile's."""
+    liked = inherited.get("liked")
+    if liked is True:
+        return {profiles.MAIN}
+    return {p for p in liked if isinstance(p, str)} if isinstance(liked, list) else set()
 
 
 def _take_in(c, sid: str, disc_keys: list[str], inherited: dict) -> dict:
-    """Discs joining a set: their tags and likes show on it, remembered as theirs."""
+    """Discs joining a set: their tags and likes show on it, remembered as theirs. The set is liked by each person who
+    liked one of its discs."""
     key, now = set_key(sid), time.time()
     tags = {t.casefold(): t for t in inherited.get("tags", [])}
-    have = {t.casefold() for t in _tags(c, key)}
+    have = {t.casefold() for t, _ in _tags(c, key)}
     for d in disc_keys:
-        for t in _tags(c, d):
+        for t, by in _tags(c, d):
             tags.setdefault(t.casefold(), t)
             if t.casefold() not in have:
                 have.add(t.casefold())
-                c.execute("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created) VALUES (?, ?, ?)", (key, t, now))
-    liked = any(_liked(c, d) for d in disc_keys)
-    if liked:
-        c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) VALUES ('album', ?, ?)", (key, now))
-    return {"tags": list(tags.values()), "liked": bool(inherited.get("liked")) or liked}
+                c.execute("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)", (key, t, now, by))
+    likers = set().union(*(_likers(c, d) for d in disc_keys)) if disc_keys else set()
+    c.executemany("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, 'album', ?, ?)", [(p, key, now) for p in sorted(likers)])
+    return {"tags": list(tags.values()), "liked": sorted(_liked_by(inherited) | likers)}
 
 
 def _give_back(c, sid: str, disc_keys: list[str], inherited: dict) -> None:
-    """Discs leaving a set: what the owner added to the set goes with them (their own data never left them)."""
+    """Discs leaving a set: what the owner added to the set goes with them (their own data never left them). A person
+    who liked the set without it coming from a disc gives that like to the discs."""
     key, now = set_key(sid), time.time()
     theirs = {t.casefold() for t in inherited.get("tags", [])}
-    added = [t for t in _tags(c, key) if t.casefold() not in theirs]
+    added = [(t, by) for t, by in _tags(c, key) if t.casefold() not in theirs]
+    givers = sorted(_likers(c, key) - _liked_by(inherited))
     for d in disc_keys:
-        have = {t.casefold() for t in _tags(c, d)}
-        c.executemany("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created) VALUES (?, ?, ?)", [(d, t, now) for t in added if t.casefold() not in have])
-        if _liked(c, key) and not inherited.get("liked"):
-            c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) VALUES ('album', ?, ?)", (d, now))
+        have = {t.casefold() for t, _ in _tags(c, d)}
+        c.executemany(
+            "INSERT OR IGNORE INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)",
+            [(d, t, now, by) for t, by in added if t.casefold() not in have],
+        )
+        c.executemany("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, 'album', ?, ?)", [(p, d, now) for p in givers])
 
 
 def _regroup() -> None:

@@ -1,5 +1,6 @@
 """
 wax-player: the owner's own data (tags, likes, plays)
+Likes and plays are each profile's own, tags are shared and remember who added them (server/profiles.py).
 Kept in data/user.db, apart from library.db, which is only a cache of the music files and can be deleted to rescan.
 Rows are keyed by album key (folder + album title) and track path, never by internal ids, so they survive rescans.
 The file is attached to the library connection as schema "u", so queries can join both.
@@ -9,8 +10,9 @@ from __future__ import annotations
 
 import time
 
-from server import database
+from server import database, profiles
 
+# The tables as they were before profiles: server/profiles.py adds the profile columns once (u.user_version 2)
 USER_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.album_tags (
     album_key TEXT NOT NULL,
@@ -66,20 +68,26 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
     for old, news in moves.items():
         news = sorted(news)
         c.executemany(
-            "UPDATE u.plays SET album_key = ? WHERE album_key = ? AND track_path = ?",
+            "UPDATE u.plays /* every profile */ SET album_key = ? WHERE album_key = ? AND track_path = ?",
             [(new, old, path) for path, new in track_keys.items() if new in news],
         )
         c.executemany(
-            "UPDATE u.listens SET album_key = ? WHERE album_key = ? AND track_path = ?",
+            "UPDATE u.listens /* every profile */ SET album_key = ? WHERE album_key = ? AND track_path = ?",
             [(new, old, path) for path, new in track_keys.items() if new in news],
         )
         if old in alive:
             continue
-        c.execute("UPDATE u.plays SET album_key = ? WHERE album_key = ?", (news[0], old))
-        c.execute("UPDATE u.listens SET album_key = ? WHERE album_key = ?", (news[0], old))
+        c.execute("UPDATE u.plays /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
+        c.execute("UPDATE u.listens /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
         for new in news:
-            c.execute("INSERT OR IGNORE INTO u.album_tags (album_key, tag, created) SELECT ?, tag, created FROM u.album_tags WHERE album_key = ?", (new, old))
-            c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) SELECT kind, ?, created FROM u.likes WHERE kind = 'album' AND key = ?", (new, old))
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_tags (album_key, tag, created, added_by) SELECT ?, tag, created, added_by FROM u.album_tags WHERE album_key = ?",
+                (new, old),
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO u.likes (profile, kind, key, created) SELECT profile, kind, ?, created FROM u.likes WHERE kind = 'album' AND key = ?",
+                (new, old),
+            )
         if len(news) == 1:
             c.execute(
                 "INSERT OR IGNORE INTO u.album_covers (album_key, digest, source, url, chosen_at, auto)"
@@ -98,7 +106,7 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
                 (news[0], old),
             )
         c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (old,))
-        c.execute("DELETE FROM u.likes WHERE kind = 'album' AND key = ?", (old,))
+        c.execute("DELETE FROM u.likes /* every profile */ WHERE kind = 'album' AND key = ?", (old,))
         c.execute("DELETE FROM u.album_covers WHERE album_key = ?", (old,))
         c.execute("DELETE FROM u.album_info WHERE album_key = ?", (old,))
         c.execute("DELETE FROM u.album_discogs WHERE album_key = ?", (old,))
@@ -116,6 +124,7 @@ def album_key(album_id: int) -> str:
 
 
 def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
+    """The album's tags become `tags`: the ones already there keep who added them, new ones are the request's profile's."""
     key = album_key(album_id)
     clean: list[str] = []
     for t in tags:
@@ -126,8 +135,10 @@ def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
     now = time.time()
     with database.lock():
         c = database.conn()
+        have = {r[0]: r for r in c.execute("SELECT tag, created, added_by FROM u.album_tags WHERE album_key = ?", (key,))}
         c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (key,))
-        c.executemany("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, ?, ?)", [(key, t, now) for t in clean])
+        rows = [(key, t, have[t][1], have[t][2]) if t in have else (key, t, now, profiles.current()) for t in clean]
+        c.executemany("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)", rows)
         c.commit()
     return clean
 
@@ -155,9 +166,9 @@ def set_like(kind: str, item_id: int, liked: bool) -> bool:
     with database.lock():
         c = database.conn()
         if liked:
-            c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) VALUES (?, ?, ?)", (kind, key, time.time()))
+            c.execute("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, ?, ?, ?)", (profiles.current(), kind, key, time.time()))
         else:
-            c.execute("DELETE FROM u.likes WHERE kind = ? AND key = ?", (kind, key))
+            c.execute("DELETE FROM u.likes WHERE profile = ? AND kind = ? AND key = ?", (profiles.current(), kind, key))
         c.commit()
     return liked
 
@@ -167,7 +178,7 @@ def liked_tracks() -> list[dict]:
     return database.query(
         f"SELECT t.id, t.title, {database.ARTIST} AS artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - a constant
         " FROM u.likes l JOIN tracks t ON t.path = l.key JOIN albums a ON a.id = t.album_id"
-        " WHERE l.kind = 'track' ORDER BY l.created DESC"
+        " WHERE l.profile = wax_profile() AND l.kind = 'track' ORDER BY l.created DESC"
     )
 
 
@@ -181,7 +192,8 @@ def counts_as_play(listened: float, duration: float) -> bool:
     return listened >= min(duration / 2 if duration else 240, 240)
 
 
-def record_play(track_id: int, renderer: str = "") -> None:
+def record_play(track_id: int, renderer: str = "", profile: str = profiles.MAIN, listen_id: int | None = None) -> None:
+    """A play that counted, for `profile` (who put the track in the queue); `listen_id`: the listen it is part of."""
     rows = database.query(
         f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.duration, {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album"  # nosec B608 - a constant
         " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
@@ -193,40 +205,42 @@ def record_play(track_id: int, renderer: str = "") -> None:
     with database.lock():
         c = database.conn()
         c.execute(
-            "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at, renderer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (r["path"], r["key"], r["title"], r["artist"], r["album"], r["duration"], time.time(), renderer),
+            "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at, renderer, profile, listen_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (r["path"], r["key"], r["title"], r["artist"], r["album"], r["duration"], time.time(), renderer, profile, listen_id),
         )
         c.commit()
 
 
 def stats(days: int | None = None, limit: int = 20) -> dict:
-    """Listening statistics, over everything or the last `days` days."""
+    """The request's profile's listening statistics, over everything or the last `days` days."""
     since = time.time() - days * 86400 if days else 0
     # a track still in the library shows the artist and album it has there now: its album may have been corrected since
     artist = f"CASE WHEN t.id IS NULL THEN p.artist ELSE {database.ARTIST} END"
     one = database.query(
         "SELECT COUNT(*) AS plays, COALESCE(SUM(p.duration), 0) AS seconds, COUNT(DISTINCT p.track_path) AS tracks,"
         f" COUNT(DISTINCT COALESCE(d.album_key, p.album_key)) AS albums, COUNT(DISTINCT {artist}) AS artists, MIN(played_at) AS first"  # nosec B608 - a constant
-        " FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key LEFT JOIN tracks t ON t.path = p.track_path WHERE played_at >= ?",
+        " FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key LEFT JOIN tracks t ON t.path = p.track_path"
+        " WHERE p.profile = wax_profile() AND played_at >= ?",
         (since,),
     )[0]
     top_albums = database.query(
         "SELECT COALESCE(d.album_key, p.album_key) AS key, COALESCE(a.title, MAX(p.album)) AS album,"
         " COUNT(*) AS plays, a.id, a.artist, a.art_hash FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key"
-        " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, p.album_key) WHERE p.played_at >= ?"
+        " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, p.album_key) WHERE p.profile = wax_profile() AND p.played_at >= ?"
         " GROUP BY COALESCE(d.album_key, p.album_key) ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
         (since, limit),
     )
     top_tracks = database.query(
         f"SELECT p.track_path, MAX(p.title) AS title, MAX({artist}) AS artist, COALESCE(d.title, a.title, MAX(p.album)) AS album, COUNT(*) AS plays,"  # nosec B608
         " t.id, t.album_id, a.art_hash FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path"
-        " LEFT JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE p.played_at >= ?"
+        " LEFT JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE p.profile = wax_profile() AND p.played_at >= ?"
         " GROUP BY p.track_path ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
         (since, limit),
     )
     top_artists = database.query(
         f"SELECT artist, COUNT(*) AS plays, COUNT(DISTINCT track_path) AS tracks FROM (SELECT {artist} AS artist, p.track_path"  # nosec B608 - a constant
-        " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path WHERE p.played_at >= ?)"
+        " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path WHERE p.profile = wax_profile() AND p.played_at >= ?)"
         " WHERE artist != '' GROUP BY artist ORDER BY plays DESC LIMIT ?",
         (since, limit),
     )
@@ -234,7 +248,7 @@ def stats(days: int | None = None, limit: int = 20) -> dict:
         f"SELECT p.title, {artist} AS artist, COALESCE(d.title, a.title, p.album) AS album, p.played_at, t.id, t.album_id, a.art_hash"  # nosec B608
         " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
         " LEFT JOIN set_discs d ON d.disc_key = t.home_key"
-        " ORDER BY p.played_at DESC LIMIT ?",
+        " WHERE p.profile = wax_profile() ORDER BY p.played_at DESC LIMIT ?",
         (limit,),
     )
     for row in top_albums + top_tracks:
