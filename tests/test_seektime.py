@@ -2,6 +2,7 @@
 
 import io
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -127,16 +128,63 @@ class HintAndFrameTest(unittest.TestCase):
         self.assertIsNone(seektime.take_hint(5), "dropped: the seek was refused")
 
     @staticmethod
-    def _frame_header(number: int) -> bytes:
-        """A fixed-blocksize FLAC frame header: 4096 samples, 44.1 kHz, stereo, 16 bit, frame `number` (< 128)."""
-        head = bytes([0xFF, 0xF8, 0xC9, 0x18, number])
+    def _frame_header(number: int, variable: bool = False) -> bytes:
+        """A FLAC frame header: 4096 samples, 44.1 kHz, stereo, 16 bit, frame `number` (< 128), or sample `number` with
+        the variable block size bit."""
+        head = bytes([0xFF, 0xF9 if variable else 0xF8, 0xC9, 0x18, number])
         return head + bytes([seektime._crc8(head)])
+
+    def _flac_with(self, inside: bytes, where: range, variable: bool = False) -> tuple[bytes, list[int]]:
+        """A FLAC of 100 frames, with `inside` in the audio bytes of the frames in `where`, and where each frame starts.
+        Frames are numbered from 0, or, with a variable block size, by their first sample (blocks of one sample, so the
+        numbers stay under 128)."""
+        frames = 100
+        count = 1 if variable else 4096
+        info = struct.pack(">HH", 16 if variable else count, 4096) + bytes(6)
+        info += ((44100 << 44) | (1 << 41) | (15 << 36) | frames * count).to_bytes(8, "big") + bytes(16)
+        data, starts = b"fLaC" + bytes([0x80, 0, 0, len(info)]) + info, []
+        for n in range(frames):
+            starts.append(len(data))
+            if variable:
+                head = bytes([0xFF, 0xF9, 0x69, 0x18, n, 0])  # the block size, less one, in a byte of its own
+                data += head + bytes([seektime._crc8(head)])
+            else:
+                data += self._frame_header(n)
+            data += bytes(4000) + (inside if n in where else b"") + bytes(4000)
+        return data, starts
+
+    def _assert_every_seek_lands(self, data: bytes, starts: list[int], count: int = 4096):
+        for n, start in enumerate(starts):
+            found = seektime._flac_byte_at(io.BytesIO(data), len(data), (n + 0.5) * count / 44100)
+            self.assertEqual(found, (start, n * count / 44100), f"frame {n}")
+
+    def test_audio_bytes_that_look_like_a_frame_of_the_other_kind(self):
+        """Noise can spell a frame header, its CRC-8 too. One with the variable block size bit names a sample: 4 here, so
+        it looked like a frame before any time asked for, and a seek to 3 s played from there, as if it were 0 s."""
+        self._assert_every_seek_lands(*self._flac_with(self._frame_header(4, variable=True), range(100)))
+
+    def test_audio_bytes_that_look_like_a_frame_of_the_same_kind(self):
+        for number, where in ((0, range(40, 100)), (4, range(40, 100)), (50, range(60, 100)), (98, range(60)), (99, range(60))):
+            with self.subTest(number=number):
+                self._assert_every_seek_lands(*self._flac_with(self._frame_header(number), where))
+
+    def test_a_variable_block_size_stream(self):
+        for inside in (b"", self._frame_header(0), self._frame_header(4, variable=True)):
+            with self.subTest(inside=inside):
+                self._assert_every_seek_lands(*self._flac_with(inside, range(100), variable=True), count=1)
+
+    def test_the_block_size_in_a_header(self):
+        for code, more, samples in ((1, b"", 192), (2, b"", 576), (5, b"", 4608), (6, b"\x0f", 16), (7, b"\x0f\xff", 4096), (8, b"", 256), (15, b"", 32768)):
+            head = bytes([0xFF, 0xF9, code << 4 | 9, 0x18, 0xC2, 0x80]) + more  # sample 128, in two bytes
+            buf = head + bytes([seektime._crc8(head)]) + bytes(8)
+            self.assertEqual(seektime._flac_frame_at(buf, 0, 4096), 128, f"code {code}")
+            self.assertEqual(seektime._flac_block_samples(buf, 0), samples, f"code {code}")
 
     def test_fixed_blocksize_frames_count_in_whole_blocks(self):
         self.assertEqual(seektime._flac_frame_at(self._frame_header(100) + bytes(8), 0, 4096), 409600)
 
     def test_a_header_past_the_last_sample_is_a_false_sync(self):
-        buf = bytes(10) + self._frame_header(100) + bytes(100)
+        buf = bytes(10) + self._frame_header(100) + bytes(100) + self._frame_header(101) + bytes(100)
         self.assertEqual(seektime._flac_first_frame_after(io.BytesIO(buf), 0, len(buf), 4096), (10, 409600))
         self.assertIsNone(seektime._flac_first_frame_after(io.BytesIO(buf), 0, len(buf), 4096, total=1000))
 
