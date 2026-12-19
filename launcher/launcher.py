@@ -430,7 +430,8 @@ class Launcher:
         return back
 
     def _env(self, version: str) -> dict:
-        return {**os.environ, "WAX_VERSION": version, "WAX_LAUNCHER_STATE": str(self.s.code / "state.json"), "WAX_LAUNCHER_OFF": self.off}
+        ours = {"STATE": str(self.s.code / "state.json"), "OFF": self.off, "RUNTIME": str(self.s.runtime)}
+        return {**os.environ, "WAX_VERSION": version, **{f"WAX_LAUNCHER_{k}": v for k, v in ours.items()}}
 
     def start(self, version: str) -> None:
         self._answered = False

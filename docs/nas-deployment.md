@@ -6,7 +6,7 @@ with the `install-on-synology` skill, to try it. Nothing is installed on the NAS
 
 ## In short
 
-- The NAS runs a **released version, pinned by number** (`0.9.2`). It changes only when you change that number.
+- The NAS runs a **released version, pinned by number** (`0.9.2`). It changes only when you press Update, or change that number.
 - The development computer keeps following `main`, with its own data, on another port.
 - The music is mounted **read-only**, and the current server is **stopped, not removed**, until you trust the NAS.
 - Going back takes a minute at every step.
@@ -44,7 +44,7 @@ The current server stays as it is and keeps playing. The steps in detail are in
    ```yaml
    services:
      wax-player:
-       image: eboudrant/wax-player:0.9.5     # the version: the only line an update changes
+       image: eboudrant/wax-player:0.9.5     # the version to start with
        container_name: wax-player
        network_mode: host
        restart: unless-stopped
@@ -55,6 +55,9 @@ The current server stays as it is and keeps playing. The steps in detail are in
        volumes:
          - /volume1/music:/music:ro          # <-- read-only: wax-player cannot change a music file
          - /volume1/docker/wax-player-data:/data  # <--
+         - wax-player-code:/code             # new versions, from Settings > Updates
+   volumes:
+     wax-player-code:
    ```
 
 4. Open `http://<nas-ip>:8780`, finish the short wizard, and let the first scan end.
@@ -123,16 +126,14 @@ Give it one or two weeks before calling it final.
 1. **Develop** as today: branch, pull request, checks, merge. Nothing reaches the NAS.
 2. **Use `main`** on the computer for a few days.
 3. **Release** when it is good: GitHub > Actions > Release, with the next number.
-4. **Read the release notes** (wax-player's notice links to them), then on the NAS: Container Manager > Project > wax-player,
-   **Stop**, then YAML Configurations: change the number (`0.9.2` to `0.10.0`), Save, "Build and start the project". The music
-   stops for a moment. With the update task set up once ([install-synology.md](install-synology.md#updating-from-wax-players-page-optional)),
-   this step is **Update** in Settings > Updates instead: the NAS changes the same number, and goes back by itself if the new
-   version does not start.
+4. **Read the release notes** (wax-player's notice links to them), then press **Update** in Settings > Updates on the NAS. It goes back by
+   itself if the new version does not start ([self-update.md](self-update.md)). When the page says that the version needs a new image:
+   Container Manager > Project > wax-player, **Stop**, YAML Configurations, change the number, Save, "Build and start the project".
 5. **Check** the version in Settings > Updates, and play a track.
 
 You do not have to back up by hand: the first start of a new version backs your data up before it opens it.
 
-**To undo an update:** put the old number back and deploy again. If the data itself looks wrong, also restore the backup marked
+**To undo an update:** **Go back** in Settings > Updates, or the old number in the project's file. If the data itself looks wrong, also restore the backup marked
 "before a new version" (Settings > Backup).
 
 Numbers: `0.9.1` for fixes only, `0.10.0` for new features. There is no hurry to take every release.
@@ -140,8 +141,8 @@ Numbers: `0.9.1` for fixes only, `0.10.0` for new features. There is no hurry to
 ### What is left out on purpose
 
 - **Automatic updates** (Watchtower, or the `latest` or `main` tags on the NAS): an update could arrive in the middle of an
-  album, or bring a bug nobody has tried. The update from the page is asked for by you, one release at a time, and keeps the
-  number pinned ([app-update.md](app-update.md)). wax-player never gets the Docker socket.
+  album, or bring a bug nobody has tried. The update from the page is asked for by you, one release at a time
+  ([self-update.md](self-update.md)). wax-player never gets the Docker socket.
 - **Access from outside the house**: wax-player has no login. It deserves a step of its own, later.
 - **Fixing duplicate copies from Settings**: it needs a writable music folder. It can be allowed for an afternoon by
   removing `:ro`.

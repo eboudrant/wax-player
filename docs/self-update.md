@@ -1,7 +1,7 @@
 # wax-player updates itself, without a task on the NAS
 
-Status: OK from the owner on 2026-12-18, with the three picks below. The launcher, the image and the signed releases are built (pull
-request 1 of [Getting there](#getting-there)); the page still uses the NAS's task until pull request 2.
+Status: OK from the owner on 2026-12-18, with the three picks below. Pull requests 1 and 2 of [Getting there](#getting-there) are
+built: for 0.10.0, once the signing key is made.
 
 The owner, about the update task of 0.9.4 ([app-update.md](app-update.md)): "is there not an easier way than running a script every
 5min? seems hacky" and "roon was different and auto update".
@@ -85,7 +85,7 @@ volumes:
 ```
 
 If it is lost, nothing of yours is: wax-player runs the image's version, and the page offers the update again. Because that version is
-then older than the one your data was last used with, Settings > Updates says so instead of leaving you to notice.
+then older than the one your data was last used with, Settings > Updates says so, until the next restart, beside the new version.
 
 ### Which version starts
 
@@ -213,7 +213,7 @@ The launcher starts only what `state.json` names. A download cut short at any po
 | Done | "Updated from 0.10.0 to 0.10.1 on Dec 20 at 21:04." and **Go back to 0.10.0** |
 | Did not start | "0.10.1 did not start. Back on 0.10.0, nothing was lost." with the last lines of its log |
 | Bad download | "0.10.1 could not be checked: the signature is not wax-player's. Nothing was changed." (or: cut short, no internet, no space) |
-| Needs an image | "0.12.0 needs a new image (Python 3.15)." and the three steps in Container Manager |
+| Needs an image | "0.12.0 needs a new image" and the three steps in Container Manager |
 | Old task still there | "The update task in DSM is no longer needed: you can delete it." |
 
 **Go back** is new, for a version that starts but that you do not like: confirmed like an update, only to the version just before. It leaves
@@ -231,7 +231,7 @@ have: another Python, another ffmpeg, a Debian package, a change in how the laun
 - Then you change the number in Container Manager, as in the guide. The image brings its own app code, so one step does both.
 
 **The honest cost**: today each release can bring Debian's and Python's security fixes along. With self-update an image can stay for
-years, with an old ffmpeg reading your files. So Settings > Updates shows the image's age, and suggests a new one after 12 months.
+years, with an old ffmpeg reading your files. So Settings > Updates shows when the image's packages were installed, and suggests a new one after 12 months.
 
 ### `wax-update.sh`: retired
 

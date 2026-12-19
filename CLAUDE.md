@@ -115,11 +115,9 @@ of one set (own subfolders or disc tags, other tracks) are not listed: owner dec
 into `.wax-trash/`; no switch (owner decision): LAN only, a writable mount, two confirmations in the page, the typed title or
 `REMOVE <n>` checked again on the server, every item checked before anything moves, one removal at a time (`_lock`); emptying the trash is separate),
 `server/updates.py` + `static/js/updates.js` (new versions, Settings > Updates, `docs/app-update.md`: GitHub's latest release once a
-day, `User-Agent: wax-player` only, never offline, `UPDATE_CHECK=0`; the card once a day per browser, closed per version; the Update
-button writes only `data/update/request`, LAN only, confirmed; `tools/wax-update.sh`, run as root by the NAS's task scheduler from
-the project folder, which the container cannot see, validates it, changes the pinned number, pulls, `compose up -d`, goes back
-if `/api/status` does not answer; it writes only in its own `data/update-nas/`, from inside it. No Docker socket, ever:
-owner decision. `tests/test_updates.py`, `tests/test_wax_update_script.py` with a pretend docker and curl),
+day, `User-Agent: wax-player` only, never offline, `UPDATE_CHECK=0`; the card once a day per browser, closed per version, not for one that
+failed or was left; Update and Go back, LAN only, confirmed, ask the launcher (Self-update, below). No Docker socket, ever: owner decision.
+`tests/test_updates.py`),
 `server/calibrate.py` + `static/js/calibrate.js`: timing calibration of the meters (click track, taps on the server's clock,
 the player's poll pauses via `Player.calibrating`, the music comes back after).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across
@@ -140,11 +138,11 @@ Showcase (the component lab): `static/lab/` (served at /static/lab/, and on GitH
 side, components, volume swipe; relative paths only, the app's own code on pretend data, nothing sent to a device; a new
 component goes in `components.html`, a new theme shows up by itself.
 Home Screen app: `static/manifest.webmanifest`, `static/icon.svg` and `static/icons/` (PNGs made from it with `sips`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
-Self-update (`docs/self-update.md`, being built: the page still uses `wax-update.sh`): `launcher/launcher.py` is the image's first process, root.
+Self-update (`docs/self-update.md`): `launcher/launcher.py` is the image's first process, root.
 It starts the server as the NAS user, and when asked through a pipe (`server/launch.py`: `ready <port>`, `update X.Y.Z`, `back X.Y.Z`) fetches that
 GitHub release, checks `release.json`'s signature with `openssl` and `launcher/release-key*.pub`, rehearses it (`server.py --version`),
 switches, and goes back if it does not answer. Code lives in `/code` (root's, never in `/data`, whose owner could swap it), the answers
-in `/code/state.json`; the launcher never reads `/data`. The image's version changed: the image's code runs. `tools/make_release.py` makes and signs
+in `/code/state.json`, read by `server/updates.py`; the launcher never reads `/data`. The image's version changed: the image's code runs. `tools/make_release.py` makes and signs
 the files in `release.yml` (secret `RELEASE_SIGNING_KEY`, environment `release`). After a change to `Dockerfile`, `docker-entrypoint.sh` or `launcher.py`: does
 the app's code need the new image? Then raise `runtime` in `launcher/runtime.json`; always `python3 tools/make_release.py --runtime-files`.
 `tests/test_launcher.py` (a pretend GitHub, pretend apps), `tests/docker-update-smoke.sh` (the real image).
@@ -161,7 +159,7 @@ pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers f
 Agent install guide: `skills/install-wax-player/SKILL.md`, and `skills/install-on-synology/SKILL.md` (in DSM's pages, in a browser;
 `tests/test_install_docs.py` keeps the compose file, the guide and the skills the same), also a Claude Code plugin and marketplace (`.claude-plugin/`):
 keep it in step with the README's install and configuration sections. At each release, bump the version in `plugin.json`, both `SKILL.md`,
-`docs/install-synology.md` and `docker-compose.synology.yml` (the NAS pins a version by number: `docs/nas-deployment.md`).
+`docs/install-synology.md` and `docker-compose.synology.yml` (the image to install; updates come from the page: `docs/nas-deployment.md`).
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).
 

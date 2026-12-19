@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────────────────────────
-//  UPDATES: new versions (server/updates.py, docs/app-update.md). The card when a release is newer than this one (once a day
-//  per browser at most; its x means "not this version"), Settings > Updates, and the update from the page on a NAS: the
-//  request, the wait while the NAS's task pulls and restarts, the reload when wax-player answers again, how it went.
+//  UPDATES: new versions (server/updates.py, docs/app-update.md, docs/self-update.md). The card when a release is newer than this
+//  one (once a day per browser at most; its x means "not this version"), Settings > Updates, and the update from the page in the
+//  Docker image: the request, the wait while the launcher downloads it and starts it, the reload when wax-player answers again,
+//  how it went, and going back to the version before.
 // ─────────────────────────────────────────────────────────────────
 
 const Updates = (() => {
@@ -9,7 +10,7 @@ const Updates = (() => {
   const SHOWN = 'wp.updateShown';          // when the card was last shown (once a day)
   const RESULT_SEEN = 'wp.updateResultSeen';  // the last update's result, shown once
   const GUIDE = 'https://github.com/eboudrant/wax-player/blob/main/docs/install-synology.md#4-updating';
-  const TASK_GUIDE = 'https://github.com/eboudrant/wax-player/blob/main/docs/install-synology.md#updating-from-wax-players-page-optional';
+  const OLD_IMAGE = 365 * 86400;  // seconds: then a new image is suggested
   let state = null;
   let timer = 0;
   let down = false;
@@ -40,7 +41,7 @@ const Updates = (() => {
     try { await load(); } catch (e) { return; }
     _summary();
     if (!_resultCard()) _card();
-    if (state.pending || state.working) {
+    if (state.step) {
       asked = Date.now() / 1000;
       _wait();
     }
@@ -48,7 +49,7 @@ const Updates = (() => {
 
   function _card() {
     const s = state;
-    if (!s.newer || localStorage.getItem(DISMISSED) === s.latest) return;
+    if (!s.newer || s.skipped || s.step || localStorage.getItem(DISMISSED) === s.latest) return;
     if (Date.now() - Number(localStorage.getItem(SHOWN) || 0) < 20 * 3600 * 1000) return;
     localStorage.setItem(SHOWN, String(Date.now()));
     const actions = [["What's new", 'bi-box-arrow-up-right', () => window.open(s.url, '_blank', 'noopener')]];
@@ -64,15 +65,26 @@ const Updates = (() => {
     const r = state.result;
     if (!r || !r.at || Number(localStorage.getItem(RESULT_SEEN) || 0) >= r.at || Date.now() / 1000 - r.at > 7 * 86400) return false;
     localStorage.setItem(RESULT_SEEN, String(r.at));
-    if (r.outcome === 'updated' && r.to === state.current) {
-      actionToast({ cover: '/static/icon.svg', label: 'Updated', text: `wax-player ${r.to} is running`, sub: 'Your data was backed up first', key: 'update-done', stacked: true,
-        actions: [["What's new", 'bi-box-arrow-up-right', () => window.open(state.url && state.latest === r.to ? state.url : `${state.releases}/tag/v${r.to}`, '_blank', 'noopener')]] });
-    } else if (r.outcome !== 'updated') {
-      const what = r.outcome === 'rolled_back' ? `Back on ${state.current}: ${r.to} did not start` : r.to ? `The update to ${r.to} did not work` : 'An update was refused';
-      actionToast({ cover: '/static/icon.svg', label: 'Update', text: what, sub: `Still on ${state.current}. Nothing was lost.`,
-        key: 'update-done', stacked: true, actions: [['Details', 'bi-info-circle', () => { location.hash = '#settings/updates'; }]] });
-    } else return false;
+    const ok = OK.includes(r.outcome);
+    if (ok && r.to !== state.current) return false;
+    const notes = () => window.open(`${state.releases}/tag/v${r.to}`, '_blank', 'noopener');
+    const details = ['Details', 'bi-info-circle', () => { location.hash = '#settings/updates'; }];
+    const [label, text, sub] = r.outcome === 'updated' ? ['Updated', `wax-player ${r.to} is running`, 'Your data was backed up first']
+      : r.outcome === 'went_back' ? ['Back', `wax-player ${r.to} is running again`, 'Your data stays as it was']
+      : ['Update', _resultTitle(r), `${state.current} is running. Nothing was lost.`];
+    actionToast({ cover: '/static/icon.svg', label, text, sub, key: 'update-done', stacked: true,
+      actions: [r.outcome === 'updated' ? ["What's new", 'bi-box-arrow-up-right', notes] : details] });
     return true;
+  }
+
+  const OK = ['updated', 'went_back'];
+
+  function _resultTitle(r) {
+    if (r.outcome === 'updated') return `From ${r.from} to ${r.to}`;
+    if (r.outcome === 'went_back') return `Back from ${r.from} to ${r.to}`;
+    if (r.outcome === 'rolled_back') return `${r.to} did not start`;
+    if (r.outcome === 'repaired') return `Files of ${r.from} were damaged`;
+    return `${r.to} was not installed`;
   }
 
   // ── Settings > Updates ──
@@ -111,6 +123,7 @@ const Updates = (() => {
           <span class="font-mono text-base text-on-surface">${esc(s.current)}</span>
           ${s.release && s.latest && !s.newer ? '<i class="bi bi-check2 text-success" title="The latest release"></i>' : ''}
         </div>
+        ${_imageRow()}
         <div id="updates-latest" class="flex items-center gap-4 bg-surface-low rounded-lg px-4 py-3">
           <i class="bi bi-stars text-xl text-primary"></i>
           <div class="flex-1 min-w-0"><p class="text-sm text-on-surface">Latest release</p><p class="text-xs text-outline">${latestSub}</p></div>
@@ -129,60 +142,91 @@ const Updates = (() => {
       ${_resultPart()}`;
   }
 
-  function _taskLine() {
-    const t = state.task;
-    if (!t.present) return '';
-    return `<p class="text-xs text-outline mt-2 px-1"><i class="bi bi-circle-fill text-success text-3xs align-middle"></i> Update task on the NAS: seen ${esc(ago(t.seen))}</p>
-      ${t.outdated ? '<p class="text-xs text-amber mt-1 px-1">A newer update script exists: put the new wax-update.sh in the project folder (the guide, Updating).</p>' : ''}`;
+  /** The Docker image around the code: its number is the one in the project's file. */
+  function _imageRow() {
+    const s = state;
+    if (!s.self_update) return '';
+    const age = s.image_built ? Date.now() / 1000 - s.image_built : 0;
+    const built = s.image_built ? ` · from ${new Date(s.image_built * 1000).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : '';
+    return `<div id="updates-image" class="flex items-center gap-4 bg-surface-low rounded-lg px-4 py-3">
+        <i class="bi bi-hdd-stack text-xl text-primary"></i>
+        <div class="flex-1 min-w-0"><p class="text-sm text-on-surface">Docker image</p>
+          <p class="text-xs text-outline">Python and ffmpeg${esc(built)} · the number in the project's file</p>
+          ${age > OLD_IMAGE ? `<p class="text-xs text-amber mt-1">More than a year old. A new one brings their fixes: change that number to ${esc(s.latest || s.current)}. <a class="update-link" href="${GUIDE}" target="_blank" rel="noopener">How</a></p>` : ''}</div>
+        <span class="font-mono text-base text-on-surface-v">${esc(s.image)}</span>
+      </div>`;
+  }
+
+  const STEPS = {
+    asked: ['Getting ready', 'The music keeps playing.'],
+    downloading: ['Downloading', 'The music keeps playing.'],
+    checking: ['Checking', 'The music keeps playing.'],
+    starting: ['Starting', 'The music stops for a moment. This page comes back by itself.'],
+  };
+
+  /** The three steps in Container Manager: a new image, or a server that cannot update itself. */
+  function _byHand() {
+    const s = state, number = s.image || s.current;
+    return `<div id="updates-update" class="bg-surface-low rounded-lg px-4 py-3">
+        ${s.needs_image ? `<p class="text-sm text-on-surface">${esc(s.latest)} needs a new image</p>
+          <p class="text-xs text-outline">It cannot be done from this page. In Container Manager:</p>`
+          : `<p class="text-sm text-on-surface">To update to ${esc(s.latest)}, in Container Manager</p>`}
+        <ol class="list-decimal pl-5 mt-1 text-sm text-on-surface-v space-y-0.5">
+          <li><b>Project</b>, open wax-player, <b>Stop</b>.</li>
+          <li><b>YAML Configurations</b>: change <span class="font-mono">${esc(number)}</span> to <span class="font-mono">${esc(s.latest)}</span>.</li>
+          <li><b>Save</b>, Build and start the project.</li></ol>
+        <p class="text-xs text-outline mt-2">Your data is backed up by itself at the first start. <a class="update-link" href="${GUIDE}" target="_blank" rel="noopener">The guide</a></p></div>`;
   }
 
   function _updatePart() {
     const s = state;
     if (!s.release) return '';
     let body;
-    if (s.pending) {
-      body = `<div id="updates-update" class="bg-surface-low rounded-lg px-4 py-3">
-        <div class="flex items-center gap-4"><div class="flex-1 min-w-0"><p class="text-sm text-on-surface">Waiting for the NAS</p>
-          <p class="text-xs text-outline">Its update task looks every 5 minutes. You can close this page.</p></div>
-          <button class="btn-ghost-new" onclick="Updates.cancel()">Cancel</button></div>
-        <div class="update-progress"><i></i></div></div>`;
-    } else if (s.working) {
-      const what = { pulling: `Downloading ${s.working.to}`, starting: `Starting ${s.working.to}`, rolling_back: `Going back to ${s.working.to}` }[s.working.state] || 'Updating';
-      body = `<div id="updates-update" class="bg-surface-low rounded-lg px-4 py-3"><p class="text-sm text-on-surface">${esc(what)}</p>
-        <p class="text-xs text-outline">The music stops for about a minute. This page comes back by itself.</p><div class="update-progress"><i></i></div></div>`;
+    if (s.step) {
+      const [what, sub] = STEPS[s.step.state] || STEPS.asked;
+      body = `<div id="updates-update" class="bg-surface-low rounded-lg px-4 py-3"><p class="text-sm text-on-surface">${esc(`${what} ${s.step.to}`)}</p>
+        <p class="text-xs text-outline">${sub}</p><div class="update-progress"><i></i></div></div>`;
     } else if (!s.newer) {
       body = `<p id="updates-update" class="text-sm text-outline px-1">${s.latest ? 'This is the latest release.' : 'Nothing to update for now.'}</p>`;
     } else if (s.can_update && s.local) {
+      const sub = s.skipped === 'failed' ? `It did not start last time. If it fails again, ${s.current} comes back by itself.`
+        : s.skipped === 'left' ? 'You went back from it.' : 'The music stops for a moment at the end. Your data is backed up first.';
       body = `<div id="updates-update" class="flex flex-wrap items-center gap-4 bg-surface-low rounded-lg px-4 py-3">
         <div class="flex-1 min-w-[12rem]"><p class="text-sm text-on-surface">Update to ${esc(s.latest)}</p>
-          <p class="text-xs text-outline">The music stops for about a minute. Your data is backed up first.</p></div>
-        <button class="btn-primary-new" onclick="Updates.confirmUpdate()"><i class="bi bi-download"></i> Update</button></div>`;
+          <p class="text-xs text-outline">${esc(sub)}</p></div>
+        <button class="btn-primary-new" onclick="Updates.confirmUpdate()"><i class="bi bi-download"></i> ${s.skipped === 'failed' ? 'Try again' : 'Update'}</button></div>`;
     } else if (s.can_update) {
       body = `<p id="updates-update" class="text-sm text-outline px-1">An update can only be asked for from the local network.</p>`;
+    } else if (s.trial) {
+      body = `<p id="updates-update" class="text-sm text-outline px-1">${esc(s.latest)} can be installed in two minutes, once ${esc(s.current)} has proved that it runs.</p>`;
     } else if (s.docker) {
-      body = `<div id="updates-update" class="bg-surface-low rounded-lg px-4 py-3">
-        <p class="text-sm text-on-surface">To update to ${esc(s.latest)}, in Container Manager</p>
-        <ol class="list-decimal pl-5 mt-1 text-sm text-on-surface-v space-y-0.5">
-          <li><b>Project</b>, open wax-player, <b>Stop</b>.</li>
-          <li><b>YAML Configurations</b>: change <span class="font-mono">${esc(s.current)}</span> to <span class="font-mono">${esc(s.latest)}</span>.</li>
-          <li><b>Save</b>, Build and start the project.</li></ol>
-        <p class="text-xs text-outline mt-2">Your data is backed up by itself at the first start. <a class="update-link" href="${GUIDE}" target="_blank" rel="noopener">The guide</a></p></div>
-        <p class="text-xs text-outline mt-2 px-1">To update from this page instead, set up the update task on the NAS once:
-          <a class="update-link" href="${TASK_GUIDE}" target="_blank" rel="noopener">how</a>.</p>`;
+      body = _byHand();
     } else {
       body = `<p id="updates-update" class="text-sm text-outline px-1">Update to ${esc(s.latest)} the way wax-player was installed.</p>`;
     }
-    return `<p class="settings-sub">Update</p>${body}${_taskLine()}`;
+    const notes = [
+      s.data_from && s.newer ? `Your data was last used with ${s.data_from}, a newer version than this one.` : '',
+      s.old_task ? 'The update task in the NAS\'s Task Scheduler is no longer needed: you can delete it, and <span class="font-mono">wax-update.sh</span>.' : '',
+    ].filter(Boolean);
+    return `<p class="settings-sub">Update</p>${body}${_backRow()}${notes.map(n => `<p class="update-note text-xs text-outline mt-2 px-1">${n}</p>`).join('')}`;
+  }
+
+  function _backRow() {
+    const s = state;
+    if (!s.can_go_back || !s.local) return '';
+    return `<div id="updates-back" class="flex flex-wrap items-center gap-4 bg-surface-low rounded-lg px-4 py-3 mt-2">
+        <div class="flex-1 min-w-[12rem]"><p class="text-sm text-on-surface">Go back to ${esc(s.previous)}</p>
+          <p class="text-xs text-outline">The version before this one is kept.</p></div>
+        <button class="btn-ghost-new" onclick="Updates.confirmBack()"><i class="bi bi-arrow-counterclockwise"></i> Go back</button></div>`;
   }
 
   function _resultPart() {
     const r = state.result;
     if (!r || !r.at) return '';
-    const ok = r.outcome === 'updated';
-    const title = ok ? `From ${r.from} to ${r.to}` : r.to ? `The update to ${r.to} did not work` : 'An update was refused';
+    const ok = OK.includes(r.outcome);
     return `<p class="settings-sub">Last update</p>
       <div class="update-result ${ok ? 'update-result-ok' : 'update-result-bad'}">
-        <p class="text-sm text-on-surface font-semibold">${esc(title)}</p>
+        <p class="text-sm text-on-surface font-semibold">${esc(_resultTitle(r))}</p>
         <p class="text-xs text-outline">${esc(when(r.at))}${ok ? ' · it worked' : ''}</p>
         ${ok ? '' : `<p class="text-sm text-on-surface-v mt-1">${esc(r.message)}</p>`}
         ${r.log && r.log.length ? `<details class="mt-2"><summary class="text-xs text-primary cursor-pointer">Show details</summary>
@@ -217,27 +261,42 @@ const Updates = (() => {
   function confirmUpdate() {
     const s = state;
     if (!s?.can_update) return;
-    $('update-title').textContent = `Update to ${s.latest}?`;
+    _confirm(`Update to ${s.latest}?`, [
+      `${s.latest} is downloaded and checked while the music plays.`,
+      'Then wax-player restarts: the music stops for a moment. Your data is backed up first.',
+      `If ${s.latest} does not start, ${s.current} comes back by itself.`,
+    ], `<a class="update-link" href="${esc(s.url)}" target="_blank" rel="noopener">What's new in ${esc(s.latest)}</a>`,
+    '<i class="bi bi-download"></i> Update', '/api/update', s.latest);
+  }
+
+  function confirmBack() {
+    const s = state;
+    if (!s?.can_go_back) return;
+    _confirm(`Go back to ${s.previous}?`, [
+      'wax-player restarts: the music stops for a moment.',
+      `Your data stays as ${s.current} left it. What you played and liked since is kept.`,
+      `You can update to ${s.current} again later.`,
+    ], '<a class="update-link" href="#settings/backup" data-dismiss="modal">The backup made before the update</a> is in Settings > Backup, if the data itself looks wrong.',
+    '<i class="bi bi-arrow-counterclockwise"></i> Go back', '/api/update/back', s.previous);
+  }
+
+  function _confirm(title, points, foot, button, path, version) {
+    $('update-title').textContent = title;
     $('update-body').innerHTML = `
-      <p class="text-on-surface-v">The NAS downloads ${esc(s.latest)} and restarts wax-player.</p>
-      <ul class="list-disc pl-5 space-y-1 text-on-surface-v">
-        <li>The music stops for about a minute.</li>
-        <li>Your data is backed up first.</li>
-        <li>If ${esc(s.latest)} does not start, the NAS goes back to ${esc(s.current)} by itself.</li>
-      </ul>
-      <p class="text-xs text-outline"><a class="update-link" href="${esc(s.url)}" target="_blank" rel="noopener">What's new in ${esc(s.latest)}</a></p>
+      <ul class="list-disc pl-5 space-y-1 text-on-surface-v">${points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+      <p class="text-xs text-outline">${foot}</p>
       <div class="flex justify-end gap-2 pt-1">
         <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
-        <button id="update-go" class="btn-primary-new"><i class="bi bi-download"></i> Update</button>
+        <button id="update-go" class="btn-primary-new">${button}</button>
       </div>`;
     AppModal.show('update-modal');
     $('update-go').addEventListener('click', async () => {
       try {
-        state = await _filesPost('/api/update', { version: s.latest, confirm: s.latest });
+        state = await _filesPost(path, { version, confirm: version });
         asked = Date.now() / 1000;
         AppModal.hide('update-modal');
         Toasts.close('update');  // its Update button is done with
-        toast(`Update to ${s.latest} asked for: the NAS takes it within 5 minutes`, 'success');
+        if (location.hash !== '#settings/updates') toast(`${version} is on its way: the music plays until it is ready`, 'success');
         render();
         _wait();
       } catch (e) {
@@ -247,40 +306,32 @@ const Updates = (() => {
     }, { once: true });
   }
 
-  async function cancel() {
-    try {
-      state = await _filesPost('/api/update/cancel', {});
-      toast('Update cancelled');
-    } catch (e) {
-      toast(String(e.message), 'error');
-    }
-    render();
-  }
-
   /** While an update is on its way: the page follows it, and reloads once wax-player answers again after a restart. */
   function _wait() {
     clearTimeout(timer);
     const before = state.current, resultAt = state.result?.at || 0;
+    let shown = state.step?.state;
     const step = async () => {
       try {
         const s = await load();
         const done = s.current !== before || (s.result?.at || 0) > resultAt;
         if (down || (done && s.current !== before)) return location.reload();  // a new server: the page that goes with it
         _summary();
-        if (document.querySelector('[data-settings-page="updates"]:not(.hidden)')) render();
-        if (done && !s.pending && !s.working) {  // over without a restart: refused, a failed pull, never taken
+        if (s.step?.state !== shown && document.querySelector('[data-settings-page="updates"]:not(.hidden)')) render();
+        shown = s.step?.state;
+        if (done && !s.step) {  // over without a restart: nothing was changed
           if (!_resultCard()) render();
           return;
         }
-        if (!s.pending && !s.working && (!asked || Date.now() / 1000 - asked > 40 * 60)) return;  // nothing on its way (any more)
+        if (!s.step && (!asked || Date.now() / 1000 - asked > 60)) return;  // nothing on its way (any more)
       } catch (e) {
         if (!down) toast('Updating: wax-player is restarting', 'info');
         down = true;
       }
-      timer = setTimeout(step, down ? 3000 : 5000);
+      timer = setTimeout(step, 2000);
     };
-    timer = setTimeout(step, 3000);
+    timer = setTimeout(step, 1000);
   }
 
-  return { init, render, setCheck, checkNow, confirmUpdate, cancel };
+  return { init, render, setCheck, checkNow, confirmUpdate, confirmBack };
 })();

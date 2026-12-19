@@ -106,6 +106,9 @@ services:
     volumes:
       - /volume1/music:/music:ro
       - /volume1/docker/wax-player-data:/data
+      - wax-player-code:/code
+volumes:
+  wax-player-code:
 ```
 
 The repo's `docker-compose.synology.yml` is the same file. Start it:
@@ -125,6 +128,7 @@ docker run -d --name wax-player \
   -e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Europe/Paris \
   -v /path/to/music:/music:ro \
   -v /path/to/wax-player-data:/data \
+  -v wax-player-code:/code \
   --restart unless-stopped \
   eboudrant/wax-player:latest
 ```
@@ -233,6 +237,12 @@ A released image (0.9.0 and later) backs the data up by itself at the first star
 first: Settings > Backup > **Back up now** (or a plain copy of the data folder with the server stopped; while it runs, `sqlite3 user.db ".backup user-backup.db"`). `user.db` holds the likes, tags, plays and history;
 `library.db` is a cache that a scan rebuilds.
 
+**In Docker, 0.10.0 and later**: the user presses **Update** in Settings > Updates (from the local network). It downloads the signed
+release, restarts, and goes back by itself when the new version does not start; **Go back** returns to the version before. The image and
+its number in the file stay as they are. Keep the `wax-player-code` volume: the new versions are in it.
+
+**A new image**, when Settings > Updates says a version needs one, or before 0.10.0; and a native install:
+
 ```bash
 # Docker Compose: first change the version in the file (image: eboudrant/wax-player:X.Y.Z), then
 sudo docker compose pull && sudo docker compose up -d
@@ -243,12 +253,8 @@ git pull && <restart the server or the service>
 
 Image tags: `latest` is the last release, `X.Y.Z` a fixed release, `main` follows every merge (for testers).
 
-Settings > Updates shows the running and the latest version, and a notice comes when a release is newer (wax-player asks GitHub
-once a day; `UPDATE_CHECK=0` or offline mode turns it off). With Docker Compose, an **Update** button can do the update from the
-page: `tools/wax-update.sh` (also attached to each release), put in the project's folder (never the data folder) and run as root
-every 5 minutes (Synology: Task Scheduler, see docs/install-synology.md; other NAS: cron), takes the request, changes the
-pinned number, pulls, restarts and goes back if the new version does not answer. Explain that it runs as root and only does that,
-and let the user create the task.
+A notice comes when a release is newer (wax-player asks GitHub once a day; `UPDATE_CHECK=0` or offline mode turns it off). Updates from the
+page are off with `--user` or `PUID=0`: the server could then change the code it runs.
 
 ## Uninstall
 

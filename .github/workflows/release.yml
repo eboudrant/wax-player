@@ -172,6 +172,4 @@ jobs:
           tag_name: v${{ inputs.version }}
           name: v${{ inputs.version }}
           generate_release_notes: true
-          files: |
-            tools/wax-update.sh
-            ${{ runner.temp }}/release/*
+          files: ${{ runner.temp }}/release/*

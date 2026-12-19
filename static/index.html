@@ -204,7 +204,7 @@
           <span class="settings-cat-text"><span class="settings-cat-name">Services</span><span class="settings-cat-sum" data-settings-sum="services"></span></span>
           <span data-settings-badge="services"></span><i class="bi bi-chevron-right settings-chev"></i></a>
         <p class="settings-group">wax-player</p>
-        <!-- the version that runs, the latest release, the update from the page on a NAS (updates.js, docs/app-update.md) -->
+        <!-- the version that runs, the latest release, the update from the page (updates.js, docs/self-update.md) -->
         <a href="#settings/updates" class="settings-cat" data-settings-cat="updates"><i class="bi bi-arrow-repeat"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Updates</span><span class="settings-cat-sum" data-settings-sum="updates"></span></span>
           <span data-settings-badge="updates"></span><i class="bi bi-chevron-right settings-chev"></i></a>
@@ -368,7 +368,7 @@
       <section class="settings-page" data-settings-page="updates">
         <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
         <h2 class="settings-title">Updates</h2>
-        <p class="text-sm text-outline mb-1">The version that runs and the latest one. On a NAS with the update task set up, the update is a button here.</p>
+        <p class="text-sm text-outline mb-1">The version that runs and the latest one. In Docker, the update is a button here.</p>
         <div id="updates-settings"></div>
       </section>
     </div>
@@ -561,7 +561,7 @@
   </div>
 </div>
 
-<!-- ── UPDATE: confirm the update from the page (updates.js) ── -->
+<!-- ── UPDATE: confirm an update, or going back, from the page (updates.js) ── -->
 <div class="app-modal" id="update-modal">
   <div class="app-modal-dialog">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
