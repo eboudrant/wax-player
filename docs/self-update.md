@@ -292,7 +292,7 @@ computer would, but every release would then wait for you at that computer. Two-
 3. **Release 0.10.0**, tried first in Docker on the development computer. The NAS gets it the present way: the Update button with the DSM
    task, or the number in Container Manager. Then delete the task and `wax-update.sh`.
 4. **Release 0.10.1**, a small one: the first update wax-player makes by itself.
-5. **Pull request 3**, if you want it: "Install new versions by itself". Off by default. At a time you choose, only when nothing has
+5. **Pull request 3**, if you want it (its own plan now: [auto-update.md](auto-update.md)): "Install new versions by itself". Off by default. At a time you choose, only when nothing has
    played for an hour, and only a release at least three days old, so that a bad one can be noticed first. Not for a version that needs a new image.
 
 To leave this model at any time: put a version number in the project's file, and that image's code runs.
