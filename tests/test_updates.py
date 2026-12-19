@@ -156,6 +156,18 @@ class UpdatesTest(unittest.TestCase):
         self.assertEqual(self.d["asked"][1]["etag"], '"e1"')
         self.assertEqual(d["latest"], "0.9.5")  # 304: what was known stays
 
+    def test_a_start_on_a_later_version_asks_once_more(self):
+        updates.check()
+        with mock.patch.object(config, "VERSION", "0.10.0"), mock.patch.object(updates, "STARTED", time.time() + 0.1):  # a new image
+            time.sleep(0.2)
+            self.d["release"]["tag_name"] = "v0.10.0"
+            updates.check()
+            self.assertEqual((len(self.d["asked"]), updates.public()["latest"]), (2, "0.10.0"))
+            self.d["release"]["tag_name"] = "v0.9.9"  # later than the latest one, still: not at every hour
+            updates.check(force=True)
+            updates.check()
+            self.assertEqual(len(self.d["asked"]), 3)
+
     def test_offline_or_switched_off_never_asks(self):
         with mock.patch.object(config, "METADATA_ONLINE", False):
             updates.check(force=True)

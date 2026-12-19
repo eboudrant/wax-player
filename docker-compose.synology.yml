@@ -11,7 +11,7 @@ services:
     # Public image on Docker Hub (amd64 and arm64). A version by its number: the one to start with. Updates come from
     # Settings > Updates, and stay when this number does; another number here is the last word.
     # ("latest" is the last release, "main" follows every merge: for trying things out.)
-    image: eboudrant/wax-player:0.10.0
+    image: eboudrant/wax-player:0.10.1
     container_name: wax-player
     network_mode: host
     restart: unless-stopped

@@ -160,14 +160,16 @@ def _published(value) -> float:
 
 
 def check(force: bool = False) -> dict:
-    """Ask GitHub when the last check is a day old (6 hours after a failure), or now when forced. Returns the cache."""
+    """Ask GitHub when the last check is a day old (6 hours after a failure), now when forced, or once after a start on a version
+    later than the latest one known (a new image): that check is out of date. Returns the cache."""
     with _lock:
         d = _cache()
         if not enabled():
             return d
         now = time.time()
         due = d.get("checked", 0) + (RETRY_ERROR if d.get("error") else CHECK_EVERY)
-        if not force and now < due:
+        outdated = newer(config.VERSION, d.get("latest", "")) and d.get("checked", 0) < STARTED
+        if not force and not outdated and now < due:
             return d
         try:
             status, body, etag = _ask(d.get("etag", "") if d.get("latest") else "")
