@@ -71,6 +71,22 @@ test.describe('Library', () => {
     await expect(shuffle).toBeHidden();
   });
 
+  for (const [start, tab] of [['#library', 'genres'], ['#library/tags', 'tracks'], ['#album/1', 'genres']]) {
+    test(`a place opened while the library loads is kept: ${start}, then ${tab}`, async ({ page }) => {
+      await mockApi(page);
+      let answer;
+      const held = new Promise(r => { answer = r; });
+      await page.route('**/api/albums', async route => { await held; await route.fallback(); });
+      await page.goto(`/${start}`);
+      await page.locator(`#browse-tabs [data-mode="${tab}"]`).click();
+      answer();
+      await expect(page.locator('[data-settings-sum="updates"]')).not.toBeEmpty();  // Updates.init has run: the page has started
+      await expect(page).toHaveURL(new RegExp(`#library/${tab}$`));
+      await expect(page.locator(`#browse-tabs [data-mode="${tab}"]`)).toHaveClass(/active/);
+      await expect(page.locator('#shuffle-albums')).toBeHidden();
+    });
+  }
+
   for (const theme of ['warm', 'blue-glow', 'ember']) {
     test(`sort menu in ${theme}: the theme's colours, the chosen item and the focus marked`, async ({ page }) => {
       test.skip(!isDesktop(page), 'the same menu on a phone, drawn by the phone');
@@ -2153,7 +2169,8 @@ test.describe('new versions (updates.js)', () => {
     await expect(card.locator('.action-toast-btn')).toHaveText([/What's new/, /Update/]);
     await expect(page.locator('[data-settings-badge="updates"]')).toHaveText('1.3.0');
     await page.waitForLoadState('networkidle');
-    await expect(card).toHaveScreenshot('update-card.png');
+    // now and then a fresh Chrome sets "What's new" one pixel wider, and the words move by that pixel (188 pixels differ)
+    await expect(card).toHaveScreenshot('update-card.png', { maxDiffPixels: 250 });
     await page.reload();
     await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · 1.3.0 available');  // Updates.init has run
     await expect(card).toHaveCount(0);  // shown today already
