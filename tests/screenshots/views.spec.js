@@ -44,6 +44,33 @@ test.describe('Library', () => {
     await expect(page.locator('#sort-select')).toHaveValue('title');
   });
 
+  test('shuffle: a random order, kept until the next shuffle; not on a list', async ({ page }) => {
+    await openLibrary(page);
+    const titles = () => page.locator('#library-grid h3').allTextContents();
+    const shuffle = page.locator('#shuffle-albums');
+    await expect(shuffle).toHaveAttribute('aria-pressed', 'false');
+    await shuffle.click();
+    await expect(page.locator('#sort-select')).toHaveValue('random');
+    await expect(shuffle).toHaveAttribute('aria-pressed', 'true');
+    const first = await titles();
+    expect([...first].sort()).toEqual(FAKE.ALBUMS.map(a => a.title).sort());  // every album, once
+    await page.locator('#filter-input').fill('x');  // a redraw keeps the order
+    await page.locator('#filter-input').fill('');
+    await expect.poll(titles).toEqual(first);
+    const orders = new Set([first.join('|')]);
+    for (let i = 0; i < 5 && orders.size < 2; i++) {  // a new order at a press (12 albums: the same twice is unlikely)
+      await shuffle.click();
+      orders.add((await titles()).join('|'));
+    }
+    expect(orders.size).toBeGreaterThan(1);
+    await page.reload();
+    await expect(page.locator('#sort-select')).toHaveValue('random');  // the choice is saved, like the other sorts
+    await page.goto('/#library/genres');
+    await expect(shuffle).toBeHidden();
+    await page.goto('/#library/tracks');
+    await expect(shuffle).toBeHidden();
+  });
+
   for (const theme of ['warm', 'blue-glow', 'ember']) {
     test(`sort menu in ${theme}: the theme's colours, the chosen item and the focus marked`, async ({ page }) => {
       test.skip(!isDesktop(page), 'the same menu on a phone, drawn by the phone');

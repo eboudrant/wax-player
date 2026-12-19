@@ -91,6 +91,9 @@
             <option value="artist">Artist</option>
           </select>
           <button id="sort-dir" class="hidden w-7 h-7 inline-flex items-center justify-center text-on-surface-v hover:text-primary transition-colors" onclick="toggleTrackDir()"></button>
+          <button id="shuffle-albums" class="w-7 h-7 inline-flex items-center justify-center text-on-surface-v hover:text-primary transition-colors" onclick="shuffleAlbums()" title="Shuffle the albums" aria-label="Shuffle the albums" aria-pressed="false">
+            <i class="bi bi-shuffle"></i>
+          </button>
         </div>
         <button id="select-toggle" class="inline-flex items-center justify-center w-8 h-8 text-on-surface-v hover:text-primary transition-colors shrink-0" onclick="Selection.toggleMode()" title="Select albums to group into one" aria-label="Select albums to group" aria-pressed="false">
           <i class="bi bi-check2-square"></i>
