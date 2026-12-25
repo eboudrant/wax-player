@@ -102,7 +102,7 @@ class FilesTest(unittest.TestCase):
 
     def test_show_me_leads_somewhere(self):
         js = (ROOT / "static" / "js" / "settings.js").read_text()
-        settings = set(re.findall(r"^    \['([^']+)', '[a-z]+', '", js, re.M))
+        settings = {a or b for a, b in re.findall(r"""^    \[(?:'([^']+)'|"([^"]+)"), '[a-z]+', '""", js, re.M)}
         self.assertGreater(len(settings), 20)
         places = {"#library", "#stats", "#settings", "#now"}
         for r in releasenotes.with_the_code():
