@@ -1,6 +1,7 @@
 """One colour for each cover (server/covercolors.py)."""
 
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -52,7 +53,7 @@ class KeptTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
-        for patch in (mock.patch.object(config, "ART_DIR", root), mock.patch.object(covercolors, "_tried", set())):
+        for patch in (mock.patch.object(config, "ART_DIR", root), mock.patch.object(covercolors, "_tried", {})):
             patch.start()
             self.addCleanup(patch.stop)
         database.connect(root / "library.db", root / "user.db")
@@ -62,7 +63,7 @@ class KeptTest(unittest.TestCase):
 
     def test_found_once_and_said_with_the_album(self):
         self.assertIsNone(database.album_head(1)["cover_color"], "not looked for yet")
-        self.assertEqual(database.list_albums()[0]["cover_color"], "")
+        self.assertIsNone(database.list_albums()[0]["cover_color"])
         with mock.patch.object(covercolors, "_pixels", return_value=pixels(((30, 60, 160), 100))):
             color = covercolors.find("abc")
         self.assertRegex(color, "^#[0-9a-f]{6}$")
@@ -74,15 +75,36 @@ class KeptTest(unittest.TestCase):
         with mock.patch.object(covercolors, "_pixels", return_value=pixels(((90, 90, 90), 100))):
             self.assertEqual(covercolors.find("abc"), "")
         self.assertEqual(database.album_head(1)["cover_color"], "")
+        self.assertEqual(database.get_album(1)["cover_color"], "", "known: it has none")
 
-    def test_a_picture_that_cannot_be_read_keeps_nothing_and_is_asked_once(self):
-        with mock.patch.object(covercolors, "_pixels", return_value=b"") as read, mock.patch.object(covercolors.threading, "Thread") as thread:
-            thread.side_effect = lambda target, args, **_: mock.Mock(start=lambda: target(*args))
+    def at_once(self):
+        """The work is done where it is asked for, not in a thread."""
+        thread = mock.patch.object(covercolors.threading, "Thread", side_effect=lambda target, **_: mock.Mock(start=target))
+        thread.start()
+        self.addCleanup(thread.stop)
+
+    def test_a_picture_that_cannot_be_read_keeps_nothing_and_is_tried_again_later(self):
+        self.at_once()
+        with mock.patch.object(covercolors, "_pixels", return_value=b"") as read:
             for _ in range(3):
                 covercolors.soon("abc")
             covercolors.soon("")
-        self.assertEqual(read.call_count, 1)
-        self.assertIsNone(database.album_head(1)["cover_color"])
+            self.assertEqual(read.call_count, 1)
+            self.assertIsNone(database.album_head(1)["cover_color"])
+            covercolors._tried["abc"] -= covercolors.AGAIN
+            covercolors.soon("abc")
+            self.assertEqual(read.call_count, 2)
+
+    def test_one_after_the_other_and_a_failure_does_not_stop_the_next(self):
+        started = []
+        with mock.patch.object(covercolors.threading, "Thread", side_effect=lambda target, **_: mock.Mock(start=lambda: started.append(target))):
+            for digest in ("a", "b", "c"):
+                covercolors.soon(digest)
+        self.assertEqual(len(started), 1, "one thread")
+        with mock.patch.object(covercolors, "find", side_effect=[sqlite3.OperationalError("full"), "", ""]) as find, self.assertLogs("wax.covercolors"):
+            started[0]()
+        self.assertEqual([c.args[0] for c in find.call_args_list], ["a", "b", "c"])
+        self.assertFalse(covercolors._working)
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_a_real_picture(self):

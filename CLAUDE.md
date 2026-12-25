@@ -72,7 +72,7 @@ the group's volume; the queue follows a new leader, `player._music_moved`; `test
 `server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),
 `server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; resume points, Back into
 history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids),
-`server/profiles.py` + `static/js/profiles.js` (profiles: likes, plays, listens, incognito, theme and meters' look are each profile's (`setting`, `keep`: main's stay where they were
+`server/profiles.py` + `static/js/profiles.js` (profiles: likes, plays, listens, incognito, theme, meters' look and the cover's colours are each profile's (`setting`, `keep`: main's stay where they were
 in settings.json), tags shared with `added_by`; the one migration, `u.user_version` 2;
 the request's profile from `X-Wax-Profile`, read in SQL as `wax_profile()`: every query on those tables names it, `/* every profile */` when meant for all,
 `tests/test_profiles.py` checks; `player.Entry.by`: a track counts for whoever queued it, until another person presses Play once the music is over, or picks a track in a queue that one person made (`Player._theirs`);

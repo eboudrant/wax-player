@@ -1,5 +1,5 @@
 """One colour for each cover, for a client that gives what plays a hint of it: "#rrggbb", or "" for a cover without one
-(black and white, nearly black).
+(black and white, nearly black). The API says null while it is not known.
 
 It is the hue that most of the coloured part of the picture has, paler when the cover has many hues. It is found once for a cover, the
 first time its album plays or is opened, and kept in library.db under the picture's hash: a new cover has a new hash. What a client
@@ -7,11 +7,16 @@ makes of it, with its theme's own colours, is in static/js/cover-colors.js and s
 
 from __future__ import annotations
 
+import logging
 import math
+import sqlite3
 import subprocess
 import threading
+import time
 
 from server import config, database
+
+log = logging.getLogger("wax.covercolors")
 
 SIDE = 32  # pixels: a cover this small has all its colours, and costs nothing to read
 GRAY = 0.03  # chroma (OKLCH) under which a pixel has no colour to speak of
@@ -21,7 +26,11 @@ VIVID = 0.16  # a pixel more colourful than this counts no more for it
 
 _LINEAR = [c / 255 / 12.92 if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in range(256)]
 
-_tried: set[str] = set()  # asked for since the start: a picture that cannot be read is not tried at every poll
+AGAIN = 600  # seconds before a picture that could not be read is tried again: what plays is asked for every second
+
+_tried: dict[str, float] = {}  # when each was last asked for
+_waiting: list[str] = []  # one after the other: a client may open every album in a row
+_working = False
 _lock = threading.Lock()
 
 
@@ -95,7 +104,7 @@ def _pixels(digest: str) -> bytes:
 
 
 def find(digest: str) -> str:
-    """Finds a cover's colour and keeps it. A picture that cannot be read keeps nothing: it is tried again after a restart."""
+    """Finds a cover's colour and keeps it. A picture that cannot be read keeps nothing: it is tried again later."""
     pixels = _pixels(digest)
     if not pixels:
         return ""
@@ -108,9 +117,29 @@ def find(digest: str) -> str:
 
 
 def soon(digest: str) -> None:
-    """Finds it in the background, once: who asks what plays does not wait, the colour is in one of the next answers."""
+    """Finds it in the background: who asks what plays does not wait, the colour is in one of the next answers."""
+    global _working
+    now = time.monotonic()
     with _lock:
-        if not digest or digest in _tried:
+        if not digest or now - _tried.get(digest, -math.inf) < AGAIN:
             return
-        _tried.add(digest)
-    threading.Thread(target=find, args=(digest,), name="cover-color", daemon=True).start()
+        _tried[digest] = now
+        _waiting.append(digest)
+        if _working:
+            return
+        _working = True
+    threading.Thread(target=_work, name="cover-color", daemon=True).start()
+
+
+def _work() -> None:
+    global _working
+    while True:
+        with _lock:
+            if not _waiting:
+                _working = False
+                return
+            digest = _waiting.pop(0)
+        try:
+            find(digest)
+        except sqlite3.Error as e:  # the disk is full, say: the next ones are still tried
+            log.warning("A cover's colour could not be kept: %s", e)

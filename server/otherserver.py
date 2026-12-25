@@ -181,9 +181,10 @@ def _hash(d: dict) -> str:
     return v if re.fullmatch(r"[0-9a-f]{16}", v) else ""
 
 
-def _color(d: dict) -> str:
-    v = _text(d, "cover_color")
-    return v if re.fullmatch(r"#[0-9a-f]{6}", v) else ""  # an older one says none
+def _color(d: dict) -> str | None:
+    """None: that server does not know, or is an older one that never says."""
+    v = d.get("cover_color")
+    return v if isinstance(v, str) and re.fullmatch(r"(#[0-9a-f]{6})?", v) else None
 
 
 def _track(d: dict) -> dict:

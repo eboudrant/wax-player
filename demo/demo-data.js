@@ -51,7 +51,7 @@
       const album = {
         id, title: c.title, artist: c.artist, year, genre: c.genre, format: label,
         track_count: tracks.length, duration: tracks.reduce((s, t) => s + t.duration, 0), added_at: added,
-        art_hash: `mb${String(id).padStart(4, '0')}`, cover_color: COVER_COLORS[c.release.slice(0, 8)] || '',
+        art_hash: `mb${String(id).padStart(4, '0')}`, cover_color: COVER_COLORS[c.release.slice(0, 8)] ?? null,
         folder: `${c.genre}/${c.artist.replace(/\//g, '-')} - ${c.title.replace(/\//g, '-')}${year ? ` (${year})` : ''}`,
         tags, liked: rand() < 0.1, plays: 0,
       };

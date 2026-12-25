@@ -12,6 +12,7 @@ of Now Playing, and the text of the album's details (the square turned over); th
   Text keeps at least 4.5:1 against what is behind it, checked on every theme.
 - The buttons, the progress, the volume, the meters and the heart keep the theme's colours. The tint takes the place of the blurred cover; a radio, whose picture has no colour from us, keeps it.
 - **Off, Slight or More** for each profile, Slight at first. Off is as it was.
+- While a colour is not known (not found yet, a radio, another server of an older version) the API says null and the blurred cover stays, as before.
 - The colour moves in 0.9 s when the album changes, at once with reduced motion.
 - The API only gets additions: `cover_color` with an album and with what plays, `cover_colors` in the status and in `POST /api/settings/theme`.
 
@@ -21,7 +22,7 @@ of Now Playing, and the text of the album's details (the square turned over); th
 - Demo: the same setting, and the colours of some covers.
 
 ## Verification
-- `test_covercolors.py`: one colour, none, many hues, a real picture, looked for once; `test_appearance.py`: the choice, each profile's own.
+- `test_covercolors.py`: one colour, none, many hues, a real picture, found once, one after the other, tried again later when it cannot be read; `test_appearance.py`: the choice, each profile's own.
 - `shared.test.js`: 4.5:1 or more for every text, on five themes, two parts, four covers.
 - `views.spec.js`: the details in colour (picture), the theme's own again for a black and white cover, the choice kept.
 - The real server on a small invented library: a blue, a grey and an orange cover.

@@ -10,12 +10,12 @@
     "Arriving": { "albums": ["number"] },
     "Album": {
       "id": "number", "title": "string", "artist": "string", "year": "number?", "genre": "string", "format": "string",
-      "track_count": "number", "duration": "number", "added_at": "number", "art_hash": "string", "cover_color": "string", "folder": "string",
+      "track_count": "number", "duration": "number", "added_at": "number", "art_hash": "string", "cover_color": "string?", "folder": "string",
       "tags": ["string"], "liked": "boolean", "plays": "number", "discs": "number", "set": "boolean", "arriving": "boolean"
     },
     "AlbumPage": {
       "id": "number", "title": "string", "artist": "string", "year": "number?", "genre": "string", "format": "string",
-      "track_count": "number", "duration": "number", "art_hash": "string", "cover_color": "string", "tags": ["string"], "liked": "boolean", "tracks": ["AlbumTrack"],
+      "track_count": "number", "duration": "number", "art_hash": "string", "cover_color": "string?", "tags": ["string"], "liked": "boolean", "tracks": ["AlbumTrack"],
       "info": "AlbumInfo?", "discogs_url": "string", "discogs_covers": "boolean"
     },
     "AlbumDetails": { "id": "number", "set": "boolean", "fields": "DetailFields", "names_missing": "boolean" },
@@ -172,7 +172,7 @@
     "SleepTimer": { "after": "string", "left": "number?" },
     "PlayingTrack": {
       "id": "number", "title": "string", "artist": "string", "album": "string", "album_id": "number", "art_hash": "string",
-      "cover_color": "string", "duration": "number", "liked": "boolean"
+      "cover_color": "string?", "duration": "number", "liked": "boolean"
     },
     "Source": { "title": "string", "artist": "string", "source": "string", "duration": "number", "art": "string" },
     "Queue": { "index": "number", "version": "number", "items": ["QueueItem"] },

@@ -1568,7 +1568,7 @@ class Player:
                         "disc_no": t["album_disc"],
                         "disc_name": t["disc_name"],
                         "art_hash": album.get("art_hash", ""),
-                        "cover_color": album.get("cover_color") or "",
+                        "cover_color": album.get("cover_color"),
                         "duration": (elsewhere.track["duration"] if elsewhere else self.duration) or t["duration"],
                         "liked": bool(database.query("SELECT 1 FROM u.likes WHERE profile = wax_profile() AND kind = 'track' AND key = ?", (t["path"],))),
                     }

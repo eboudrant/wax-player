@@ -3203,6 +3203,9 @@ test.describe('Pages', () => {
     expect(await token(details, 'primary')).toBe(theirs[0]);
     expect(await token(full, 'surface')).toBe(await page.evaluate(() => { const el = document.createElement('div'); el.dataset.wxPart = 'now'; document.body.append(el); const v = WaxDesign.token(el, 'surface'); el.remove(); return v; }));
     await expect(page.locator('.npf-bg')).toHaveCSS('opacity', '0');  // and no blurred picture instead
+    color = null;  // one whose colour nobody knows: its picture, blurred
+    await expect(full).not.toHaveClass(/cover-tint/, { timeout: 10000 });
+    await expect(page.locator('.npf-bg')).not.toHaveCSS('opacity', '0');
   });
 
   test("the cover's colour is a choice of the profile: Off, Slight, More", async ({ page }) => {

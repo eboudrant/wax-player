@@ -421,8 +421,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 album = database.get_album(in_set)  # grouped since: its set
             if album:
                 album["arriving"] = album["id"] in scanner.arriving_album_ids()
-                if not album["cover_color"]:
-                    covercolors.soon(album["art_hash"])  # not found yet, or it has none
+                if album["cover_color"] is None:
+                    covercolors.soon(album["art_hash"])
                 album["set_hint"] = albumsets.suggestion_for(album["id"])  # it looks like one disc of a set
             return self.send_json(album) if album else self._404()
         m = re.fullmatch(r"/api/albums/(\d+)/details", p)

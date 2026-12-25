@@ -100,8 +100,8 @@ const CoverColors = (() => {
   function _show(force = false) {
     const full = document.getElementById('np-full'), details = document.getElementById('npf-details');
     if (!full) return;
-    // the tint takes the place of the cover itself, blurred; for another source (a radio) nobody says a colour: its picture stays
-    full.classList.toggle('cover-tint', level !== 'off' && track?.cover_color !== undefined);
+    // the tint takes the place of the cover itself, blurred; while nobody knows the colour (not found yet, a radio) the picture stays
+    full.classList.toggle('cover-tint', level !== 'off' && track?.cover_color != null);
     const key = [level, track?.cover_color || '', WaxDesign.theme()].join();
     if (key === shown && !force) return;
     shown = key;

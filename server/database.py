@@ -276,7 +276,7 @@ _ALBUM_USER_COLUMNS = (
     " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.album_key = albums.key)"
     " + (SELECT COUNT(*) FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE p.profile = wax_profile() AND d.album_key = albums.key) AS plays,"
     " (SELECT COUNT(DISTINCT album_disc) FROM tracks t WHERE t.album_id = albums.id) AS discs,"
-    " COALESCE((SELECT color FROM cover_colors c WHERE c.art_hash = albums.art_hash), '') AS cover_color"
+    " (SELECT color FROM cover_colors c WHERE c.art_hash = albums.art_hash) AS cover_color"
 )
 
 
