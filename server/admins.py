@@ -236,6 +236,7 @@ def set_pin(pin, current=None) -> str:
         if locked():
             _check(current)
         salt = secrets.token_bytes(16)
+        _links.clear()
         d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "devices": {}}
         token = _new_token(d)
         _save(d)
@@ -247,6 +248,7 @@ def remove_pin(current) -> None:
     with _lock:
         _check(current)
         _file().unlink(missing_ok=True)
+        _links.clear()
 
 
 def forget(headers) -> None:

@@ -204,9 +204,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not hasattr(self, "path"):  # a connection that never sent a request
             print(f"  {fmt % args}")
             return
-        safe_path = re.sub(r"([?&]key=)[^&]*", r"\1...", self.path.replace("\n", "").replace("\r", ""))
         ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
-        print(f"  {ts}  {self.command:6s} {safe_path}  ->  {status}")
+        print(f"  {ts}  {self.command:6s} {self._said_path()}  ->  {status}")
+
+    def _said_path(self) -> str:
+        """The path for the log: on one line, and without the key of a link (server/admins.py)."""
+        return re.sub(r"([?&]key=)[^&]*", r"\1...", self.path.replace("\n", "").replace("\r", ""))
 
     # ── responses ─────────────────────────────────────────────
 
@@ -381,7 +384,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
-            print(f"  error on {self.command} {self.path}: {e!r}")
+            print(f"  error on {self.command} {self._said_path()}: {e!r}")
             if self._began:  # part of the answer is out (a share that went away while a track was sent): a message now would be
                 return  # played as music. Cut short, as a lost connection
             try:

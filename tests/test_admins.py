@@ -1,7 +1,9 @@
 """Admins and their PIN (server/admins.py): nothing is closed without one; with one, a change needs an admin's profile on a device that knows
 the PIN, whatever the client; what everybody may do is a list; the file, the wait after wrong ones, and the way back from a forgotten PIN."""
 
+import contextlib
 import http.server
+import io
 import json
 import re
 import stat
@@ -126,6 +128,15 @@ class AdminsTest(unittest.TestCase):
         far.exception.close()
         with mock.patch.object(admins.time, "monotonic", return_value=admins.time.monotonic() + admins.LINK_SECONDS + 1):
             self.assertEqual(self.ask(link)[0], 403, "nor later")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), mock.patch.object(Path, "read_bytes", side_effect=PermissionError("no")):
+            self.assertEqual(self.ask(link)[0], 500)
+        self.assertIn("key=...", said.getvalue())
+        self.assertNotIn(link.split("key=")[1], said.getvalue())
+        line = mock.Mock(path=link, command="GET", spec=["path", "command"])
+        self.assertNotIn(link.split("key=")[1], Handler._said_path(line))
+        self.pin("1357", current="4821")
+        self.assertEqual(self.ask(link)[0], 403, "nor with another PIN")
 
     def test_the_page_has_its_token_in_a_cookie_it_cannot_read(self):
         self.pin()
