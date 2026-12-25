@@ -1,7 +1,7 @@
 # Release 26.16.0
 
 ## Intent
-The first release from this repository. **Prompts summary:** go on with the release once the repository is public and the signing key is in it.
+The first release from this repository. **Prompts summary:** go on with the release once the signing key is in place.
 
 ## Design
 - 26.16.0 and not 26.15.1: there is something new (likes on every screen at once, Now Playing on a phone turned sideways).
