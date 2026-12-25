@@ -112,7 +112,8 @@ class AdminsTest(unittest.TestCase):
         for part in ("HttpOnly", "SameSite=Strict", "Path=/"):
             self.assertIn(part, cookie)
         kept = cookie.split(";")[0]
-        self.assertEqual(self.ask("/api/backup", cookie=f"other=1; {kept}")[0], 200)
+        for other in ("other=1", 'prefs={"a":1}', "a=hello world", "a[b]=1", "flag", 'a=x"y', "version=2"):  # another program's, on this machine
+            self.assertEqual(self.ask("/api/backup", cookie=f"{other}; {kept}")[0], 200, other)
         _, answer, headers = self.ask("/api/admin/lock", {}, cookie=kept)
         self.assertEqual(answer, {"admin": {"pin": True, "device": False, "may": False}})
         self.assertIn("Max-Age=0", headers["Set-Cookie"])
@@ -186,6 +187,12 @@ class AdminsTest(unittest.TestCase):
             for _ in range(5):
                 admins.unlock("4821")
             self.assertEqual(len(admins._load()["devices"]), 3)
+
+    def test_the_first_launch_is_not_for_who_cannot_finish_it(self):
+        self.assertTrue(self.ask("/api/setup")[1]["needed"])
+        token = self.pin()
+        self.assertFalse(self.ask("/api/setup")[1]["needed"])
+        self.assertTrue(self.ask("/api/setup", token=token)[1]["needed"])
 
     def test_a_client_reads_why_a_setting_cannot_be_changed(self):
         self.pin()

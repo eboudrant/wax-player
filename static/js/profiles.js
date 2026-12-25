@@ -49,7 +49,9 @@ const Profiles = (() => {
       b.setAttribute('aria-label', `${p.name} is listening here. Change who listens`);
     }
     if (queueIsOpen()) loadDrawerTab();
-    if (currentView === 'settings') renderSettingsPage();
+    if (currentView !== 'settings') return;
+    if (Admins.ok()) renderSettingsPage();
+    else Admins.renderNote(list, me());
   }
 
   /** With every status: who there is. Somebody new, another name, or the one chosen here is gone. */

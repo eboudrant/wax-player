@@ -19,10 +19,11 @@ Only an admin has all the settings; everybody else keeps those of the ... menu.
 - `server/admins.py`, `POST /api/admin/unlock`, `/lock`, `/pin`; `admin` in the answers of `/api/status` and `/api/profiles`, and for each profile.
 - Settings show who is no admin their Appearance page and how to get in. The "Check for updates" and "Profiles" menu items and the update cards are an admin's.
 - The pretend server of the demo and the page tests does the same.
+- The first launch's wizard is not for who may not finish it: they have the page.
 
 ## Verification
-- `tests/test_admins.py`: each change the server knows is in one of the two lists, and refused or not; the cookie, the wait, another PIN, a broken file.
-- Page tests: the PIN set and asked for, the settings of who is no admin, the question that comes back.
+- `tests/test_admins.py`: each change the server knows is in one of the two lists, and refused or not; the cookie, the wait, another PIN, a broken file, cookies of other programs on the same machine.
+- Page tests: the PIN set and asked for, the settings of who is no admin, a closed page opened by its address, the question that comes back.
 
 ## Files modified
 - `server/admins.py`, `server/handler.py`, `server/profiles.py`, `server/settingslist.py`, `server/hello.py`

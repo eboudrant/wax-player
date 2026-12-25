@@ -457,7 +457,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/player/queue":
             return self.send_json(self._zone().queue_view(own=bool(self.headers.get(otherserver.FROM))))
         if p == "/api/setup":
-            return self.send_json(setup.state())
+            s = setup.state()
+            return self.send_json({**s, "needed": s["needed"] and admins.may(self.headers)})  # who may not finish it has the page
         if p == "/api/history":
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             before = qs.get("before", [""])[0]

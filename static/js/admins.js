@@ -33,10 +33,9 @@ const Admins = (() => {
     const before = shown;
     shown = now;
     $('view-settings').classList.toggle('settings-own', !ok());
-    if (before && currentView === 'settings') {
-      SettingsNav.again();
-      renderSettings();
-    }
+    if (currentView !== 'settings') return;
+    SettingsNav.again();  // with the first status too: the page was opened before it was known what is closed
+    if (before) renderSettings();
   }
 
   // ── the dialog ───────────────────────────────────────────

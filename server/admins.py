@@ -16,7 +16,6 @@ It keeps settings from other people of the house. Likes and history are not behi
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import hmac
 import json
@@ -25,7 +24,6 @@ import re
 import secrets
 import threading
 import time
-from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
 from server import config, profiles
@@ -139,10 +137,11 @@ def cookie_name() -> str:
 def token_of(headers) -> str:
     if headers.get(HEADER):
         return headers[HEADER]
-    with contextlib.suppress(CookieError):
-        kept = SimpleCookie(headers.get("Cookie", "")).get(cookie_name())
-        if kept:
-            return kept.value
+    # by hand: SimpleCookie gives up on all of them for one it cannot read, and other programs of this machine have theirs here too
+    for part in headers.get("Cookie", "").split(";"):
+        name, _, value = part.partition("=")
+        if name.strip() == cookie_name():
+            return value.strip()
     return ""
 
 

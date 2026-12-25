@@ -1063,6 +1063,25 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('#profile-ask')).toBeHidden();
   });
 
+  test('who is no admin and opens a closed page of the settings has what is theirs', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.evaluate(async () => {
+      const { made } = await apiPost('/api/profiles', { name: 'Sam' });
+      await apiPost('/api/admin/pin', { pin: '4821' });
+      await apiPost('/api/admin/lock');
+      WaxProfile.set(made);
+      location.hash = '#settings/devices';
+    });
+    await page.reload();
+    await expect(page.locator('#settings-admin')).toContainText('Listen as Me');
+    await expect(page.locator('[data-settings-page="devices"]')).toBeHidden();
+    // an admin elsewhere makes Sam one: what the note offers is another thing now
+    await page.evaluate(() => Profiles.seen({ profiles: Profiles.list().map(p => ({ ...p, admin: true })), admin: { pin: true, device: false, may: false } }));
+    await expect(page.locator('#settings-admin')).toContainText('Enter the PIN');
+  });
+
   test('another colour for the first one, who has no name yet', async ({ page }) => {
     await mockApi(page, { live: 'people' });
     await page.goto('/#settings/profiles');
