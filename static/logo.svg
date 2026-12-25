@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <!-- Record label, same style as More'Wax -->
+  <circle cx="100" cy="100" r="98" fill="#fddcb1"/>
+  <circle cx="100" cy="100" r="98" fill="none" stroke="#e0c097" stroke-width="1.5"/>
+  <circle cx="100" cy="100" r="82" fill="none" stroke="#402d0f" stroke-width="0.6" opacity="0.35"/>
+  <g fill="#131313">
+    <text font-family="'Helvetica Neue', Arial, sans-serif" font-weight="900" font-size="38" letter-spacing="4" text-anchor="middle" x="100" y="76">WAX</text>
+    <text font-family="'Helvetica Neue', Arial, sans-serif" font-weight="800" font-size="20" letter-spacing="3" text-anchor="middle" x="100" y="150">PLAYER</text>
+  </g>
+  <line x1="55" y1="88" x2="145" y2="88" stroke="#402d0f" stroke-width="0.6" opacity="0.4"/>
+  <line x1="55" y1="126" x2="145" y2="126" stroke="#402d0f" stroke-width="0.6" opacity="0.4"/>
+  <!-- Spindle hole -->
+  <circle cx="100" cy="107" r="5" fill="#131313"/>
+</svg>

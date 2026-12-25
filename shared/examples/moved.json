@@ -1,0 +1,12 @@
+{
+ "albums": [
+  {
+   "album_id": 1,
+   "title": "Paper Lanterns",
+   "artist": "The Quiet Harbour",
+   "from_folder": "New/Paper Lanterns",
+   "to_folder": "The Quiet Harbour/Paper Lanterns",
+   "moved_at": 1796040000
+  }
+ ]
+}

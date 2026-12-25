@@ -1,0 +1,28 @@
+{
+ "devices": [
+  {
+   "key": "cambridge-audio/cxn100",
+   "maker": "Cambridge Audio",
+   "model": "CXN100",
+   "status": "certified",
+   "people": 1,
+   "firmware": [
+    "v142-b-017"
+   ],
+   "not_ok": {
+    "volume": "off"
+   }
+  },
+  {
+   "key": "cambridge-audio/evo-150-se",
+   "maker": "Cambridge Audio",
+   "model": "Evo 150 SE",
+   "status": "certified",
+   "people": 1,
+   "firmware": [
+    "v142-b-017"
+   ],
+   "not_ok": {}
+  }
+ ]
+}

@@ -1,0 +1,264 @@
+// ─────────────────────────────────────────────────────────────────
+//  PROFILES: who listens in this browser (server/profiles.py). Each person has their own likes, history, statistics, incognito and
+//  theme; the music, the tags and the queue are everyone's. With one profile nothing of this shows, but for its page in Settings.
+//  This browser remembers who it is (WaxProfile, api.js) and is asked once, when there is a second person. Not a lock: anyone can choose anyone.
+// ─────────────────────────────────────────────────────────────────
+const Profiles = (() => {
+  const $ = id => document.getElementById(id);
+  let list = [];      // [{ id, name, color }], from /api/status: the first one is who everything of before belongs to
+  let asked = '';     // the choices last written in "Who is listening?"
+  let shown = '';     // what the marks on the page were drawn from
+  let answering = ''; // who the server's last status was about
+  let choices = null; // GET /api/profiles: the colours, and who can be removed
+  let naming = false; // the first person gets a name before there is a second, who comes next
+  let opened = 0;  // dialogs so far: an answer that is late is not for the next one
+  let editing = '';   // the profile being changed in the dialog, '' for a new one
+  let lookedAt = 0;
+
+  const several = () => list.length > 1;
+  const find = id => list.find(p => p.id === id);
+  /** Who listens here: the one chosen, else the one the server answers for. */
+  const me = () => find(WaxProfile.get()) || find(answering) || list[0] || null;
+
+  /** A person as a round letter in their colour. `cls`: small, large. */
+  function mark(p, cls = '') {
+    const letter = [...String(p?.name || '?')][0].toUpperCase();
+    return `<span class="person ${cls}" data-person="${esc(p?.color || 'sand')}" aria-hidden="true">${esc(letter)}</span>`;
+  }
+
+  /** The letter of who put a track in the queue, when it is somebody else. */
+  function byMark(by) {
+    const p = several() && by && by !== me()?.id ? find(by) : null;
+    return p ? `<span class="person-by" title="Added by ${esc(p.name)}">${mark(p, 'small')}<span class="sr-only">Added by ${esc(p.name)}</span></span>` : '';
+  }
+
+  /** The history's first line: whose it is. */
+  function historyHead() {
+    const p = me();
+    return several() && p ? `<div class="history-person">${mark(p, 'small')}<span>What ${esc(p.name)} listened to</span></div>` : '';
+  }
+
+  function _draw() {
+    const b = $('profile-btn');
+    const p = me();
+    b.classList.toggle('hidden', !several());
+    if (p) {
+      b.innerHTML = mark(p);
+      b.title = `${p.name} is listening here`;
+      b.setAttribute('aria-label', `${p.name} is listening here. Change who listens`);
+    }
+    if (queueIsOpen()) loadDrawerTab();
+    if (currentView === 'settings') renderSettingsPage();
+  }
+
+  /** With every status: who there is. Somebody new, another name, or the one chosen here is gone. */
+  function seen(s) {
+    if (!Array.isArray(s.profiles)) return;
+    list = s.profiles;
+    answering = s.profile || '';
+    const mine = WaxProfile.get();
+    const gone = mine && !find(mine);
+    if (gone) {
+      WaxProfile.set('');
+      _everythingAgain();
+    }
+    const now = JSON.stringify([list, WaxProfile.get()]);
+    if (now !== shown) {
+      shown = now;
+      _draw();
+    }
+    if (several() && !WaxProfile.get()) ask();
+    else if (!several()) AppModal.hide('profile-ask');
+  }
+
+  /** The player's state says who it is about: when that is not who was chosen here, the list is out of date. */
+  function heard(s) {
+    const mine = WaxProfile.get();
+    if (!mine || !s.profile || s.profile === mine || Date.now() - lookedAt < 5000) return;
+    lookedAt = Date.now();
+    pollStatus();
+  }
+
+  // ── who is listening? ────────────────────────────────────
+
+  function ask() {
+    // a tablet on a stand only shows what plays; the first launch comes first
+    if (NowPlaying.isStand() || !$('setup-wizard').classList.contains('hidden') || (AppModal.top() && AppModal.top() !== 'profile-ask')) return;
+    const html = list.map(p => `<button type="button" class="person-choice" data-profile="${esc(p.id)}" onclick="Profiles.choose(this.dataset.profile)">${mark(p, 'large')}<span>${esc(p.name)}</span></button>`).join('');
+    if (html !== asked) $('profile-ask-list').innerHTML = asked = html;  // only when it changed: each poll comes here, and the focus stays
+    AppModal.show('profile-ask', { staticBackdrop: true, answer: true });
+  }
+
+  function choose(id) {
+    const p = find(id);
+    if (!p) return;
+    AppModal.hide('profile-ask');
+    const before = me()?.id;
+    WaxProfile.set(id);
+    if (id === before && answering === id) {  // who it was already, only never said
+      shown = JSON.stringify([list, id]);
+      _draw();
+      return;
+    }
+    toast(`${p.name} is listening here`, 'success');
+    _everythingAgain();
+  }
+
+  /** Everything on the page is about somebody: read again for the one chosen now. The music goes on. */
+  function _everythingAgain() {
+    shown = '';
+    appearanceChoices++;
+    _playingAlbums.clear();
+    _albumsJson = '';  // a like changed the albums in place: the same answer as before must be drawn too
+    _drawerAlbumId = null;
+    _queueVersion = -1;
+    _hist.items = [];
+    _hist.next = null;
+    _hist.key = '';
+    _tl.key = '';
+    pollStatus();
+    pollPlayer();
+    if (likedOnly) loadLikedTracks().then(renderLibrary);
+    loadAlbums().then(renderLibrary).catch(() => {});
+    if ($('filter-input').value.trim()) searchTracks($('filter-input').value);
+    if (queueIsOpen()) loadDrawerTab();
+    if (currentView === 'stats') renderStats();
+    if (currentView === 'settings') renderSettings();
+    if (currentView === 'album') reloadAlbumPage();
+  }
+
+  window.addEventListener('storage', e => { if (e.key === 'wp.profile') { AppModal.hide('profile-ask'); _everythingAgain(); } });  // chosen in another tab
+
+  /** The letter in the top bar: who listens, two taps to change. */
+  function menu(el) {
+    PopMenu.toggle(el, 'profiles', () => [
+      ...list.map(p => ({ name: p.name, mark: mark(p, 'small'), on: p.id === me()?.id, run: () => { PopMenu.close(true); choose(p.id); } })),
+      { line: true },
+      { name: 'Profiles…', icon: 'bi-people', run: () => { location.hash = '#settings/profiles'; } },
+    ]);
+  }
+
+  // ── Settings > Profiles ──────────────────────────────────
+
+  async function renderSettingsPage() {
+    try {
+      _take(await apiGet('/api/profiles'));
+    } catch (e) {
+      $('settings-profiles').innerHTML = '<p class="text-danger">Could not load the profiles.</p>';
+    }
+  }
+
+  function _take(r) {
+    choices = r;
+    list = r.profiles.map(({ id, name, color }) => ({ id, name, color }));
+    answering = r.profile;
+    SettingsNav.summary('profiles', several() ? list.map(p => p.name).join(', ') : 'Only you');
+    const here = me()?.id;
+    $('settings-profiles').innerHTML = list.map(p => `
+      <div class="flex items-center gap-4 bg-surface-low rounded-lg px-4 py-3" data-profile="${esc(p.id)}">
+        ${mark(p)}
+        <span class="flex-1 min-w-0">
+          <span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
+          ${several() && p.id === here ? '<span class="block text-xs text-outline">Listening here</span>' : ''}
+        </span>
+        ${several() && p.id !== here ? `<button class="btn-ghost-new" onclick="Profiles.choose(this.closest('[data-profile]').dataset.profile)">Listen as</button>` : ''}
+        <button class="track-action" onclick="Profiles.edit(this.closest('[data-profile]').dataset.profile)" title="Edit" aria-label="Edit ${esc(p.name)}"><i class="bi bi-pencil"></i></button>
+      </div>`).join('');
+    $('profile-hint').classList.toggle('hidden', !(several() && list[0].name === 'Me'));
+    $('profile-add').disabled = list.length >= r.most;
+  }
+
+  // ── a new one, or another name or colour ─────────────────
+
+  function _field(id, label, value, placeholder = '') {
+    return `<label class="block text-xs text-outline"><span class="block mb-1.5">${label}</span>
+      <input id="${id}" class="set-field text-on-surface" type="text" maxlength="30" value="${esc(value)}" placeholder="${placeholder}" autocomplete="off" autocapitalize="words"></label>`;
+  }
+
+  async function edit(id = '') {
+    if (!choices) await renderSettingsPage();
+    if (!choices) return;
+    // before the second person: "Me" would say nothing to them
+    opened++;
+    naming = !id && !several() && list[0]?.name === 'Me';
+    _fill(naming ? list[0].id : id);
+    AppModal.show('profile-modal');
+    $('profile-name').focus();
+  }
+
+  /** The dialog, for one person or for a new one. */
+  function _fill(id) {
+    editing = id;
+    const p = find(id);
+    const free = choices.colors.find(c => !list.some(x => x.color === c)) || choices.colors[0];
+    $('profile-title').textContent = naming ? 'First, your own name' : p ? 'Edit profile' : 'New profile';
+    $('profile-save').textContent = naming ? 'Next' : 'Save';
+    $('profile-fields').innerHTML = `
+      ${naming ? '<p class="text-sm text-on-surface-v">With two profiles, “Me” does not say who that is. The new one comes next.</p>' : ''}
+      ${_field('profile-name', 'Name', p?.name === 'Me' ? '' : p?.name || '', p?.name === 'Me' && !naming ? 'Me' : '')}
+      <div class="text-xs text-outline"><span id="profile-color-label" class="block mb-1.5">Colour</span>
+        <div class="person-colors" role="radiogroup" aria-labelledby="profile-color-label">
+          ${choices.colors.map(c => `<label class="person-color" data-person="${esc(c)}"><input type="radio" name="profile-color" value="${esc(c)}" aria-label="${esc(c)}" ${c === (p?.color || free) ? 'checked' : ''}></label>`).join('')}
+        </div></div>`;
+    $('profile-remove').classList.toggle('hidden', !choices.profiles.find(x => x.id === id)?.empty);
+    $('profile-error').textContent = '';
+  }
+
+  async function _post(path, body) {
+    const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+    const answer = await r.json();
+    if (!r.ok) throw new Error(answer.error || 'Could not save');
+    return answer;
+  }
+
+  /** `path` asked, and what came of it shown; what the server says is wrong is said in the dialog. */
+  async function _save(what) {
+    const save = $('profile-save');
+    const mine = opened;
+    save.disabled = true;
+    try {
+      _take(await what());
+      if (mine !== opened) return false;
+      if (!naming) AppModal.hide('profile-modal');
+      pollStatus();
+      return true;
+    } catch (e) {
+      if (mine !== opened) return false;
+      const said = String(e.message || 'Could not save');
+      $('profile-error').textContent = said[0].toUpperCase() + said.slice(1);
+      return false;
+    } finally {
+      save.disabled = false;
+    }
+  }
+
+  async function save() {
+    const name = $('profile-name').value.trim();
+    const color = document.querySelector('[name="profile-color"]:checked')?.value;
+    if (naming) {
+      if (!name) {
+        $('profile-error').textContent = 'Your profile needs a name';
+        return;
+      }
+      if (!await _save(() => _post(`/api/profiles/${editing}`, { name, color }))) return;
+      naming = false;
+      _fill('');
+      $('profile-name').focus();
+      return;
+    }
+    if (editing) {
+      await _save(() => _post(`/api/profiles/${editing}`, { ...(name || find(editing)?.name !== 'Me' ? { name } : {}), color }));  // still "Me": only the colour
+      return;
+    }
+    // whoever makes the first other person is the one who was here: this browser is not asked
+    if (!WaxProfile.get()) WaxProfile.set(list[0].id);
+    const done = await _save(() => _post('/api/profiles', { name, color }));
+    if (done) toast(`${name} can now be chosen with the letter at the top`, 'success');
+  }
+
+  async function remove() {
+    await _save(() => _post(`/api/profiles/${editing}/remove`, {}));
+  }
+
+  return { seen, heard, choose, menu, mark, byMark, historyHead, renderSettings: renderSettingsPage, edit, save, remove, several, me };
+})();

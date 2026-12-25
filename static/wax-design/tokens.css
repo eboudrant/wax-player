@@ -1,0 +1,253 @@
+/* wax-design: the design tokens shared by wax-player and More'Wax (see README.md).
+   Three layers, all CSS custom properties with the --wx- prefix:
+     1. palette   raw colours, never used by a component directly
+     2. roles     what components and Tailwind's colour names use; a theme sets these
+     3. component tokens, only where a component must differ from the roles (defaults to a role)
+   Colours are RGB channels ("253 220 177"), so Tailwind's opacity modifiers keep working (bg-bg/80):
+   in CSS write rgb(var(--wx-primary)) or rgb(var(--wx-primary) / 0.55).
+   The values every theme starts from are on :root; themes/<id>.css sets its own under [data-theme="<id>"]. */
+
+:root {
+  /* ── 1. palette ─────────────────────────────────────────── */
+  --wx-ink-950: 19 19 19;       /* #131313 */
+  --wx-ink-900: 28 27 27;       /* #1c1b1b */
+  --wx-ink-850: 32 31 31;       /* #201f1f */
+  --wx-ink-800: 42 42 42;       /* #2a2a2a */
+  --wx-ink-700: 53 53 52;       /* #353534 */
+  --wx-ink-100: 229 226 225;    /* #e5e2e1 */
+  --wx-taupe-700: 78 69 60;     /* #4e453c */
+  --wx-taupe-400: 154 143 131;  /* #9a8f83 */
+  --wx-taupe-200: 209 196 184;  /* #d1c4b8 */
+  --wx-sand-200: 253 220 177;   /* #fddcb1 */
+  --wx-sand-300: 225 193 152;   /* #e1c198 */
+  --wx-sand-350: 224 192 151;   /* #e0c097 */
+  --wx-sand-500: 201 167 125;   /* #c9a77d */
+  --wx-brown-900: 64 45 15;     /* #402d0f */
+  --wx-red-400: 248 113 113;    /* #f87171 */
+  --wx-green-400: 74 222 128;   /* #4ade80 */
+  --wx-amber-500: 245 158 11;   /* #f59e0b */
+  --wx-ink-990: 10 10 10;       /* #0a0a0a */
+  --wx-ink-980: 14 14 14;       /* #0e0e0e */
+  --wx-sand-50: 255 241 220;    /* #fff1dc */
+  --wx-red-200: 254 202 202;    /* #fecaca */
+  --wx-red-700: 185 28 28;      /* #b91c1c */
+  --wx-orange-600: 210 142 5;   /* #d28e05 */
+  --wx-blue-500: 51 140 237;    /* #338ced */
+  --wx-pink-500: 226 77 139;    /* #e24d8b */
+  /* night and sky: the Blue glow theme */
+  --wx-night-950: 5 5 6;        /* #050506 */
+  --wx-night-900: 8 9 12;       /* #08090c */
+  --wx-night-850: 12 14 18;     /* #0c0e12 */
+  --wx-night-800: 20 24 32;     /* #141820 */
+  --wx-night-700: 38 42 51;     /* #262a33 */
+  --wx-night-600: 58 68 88;     /* #3a4458 */
+  --wx-sky-100: 220 233 255;    /* #dce9ff */
+  --wx-sky-150: 212 230 255;    /* #d4e6ff */
+  --wx-sky-200: 156 200 255;    /* #9cc8ff */
+  --wx-sky-300: 169 195 232;    /* #a9c3e8 */
+  --wx-sky-350: 133 176 232;    /* #85b0e8 */
+  --wx-sky-400: 111 151 204;    /* #6f97cc */
+  --wx-sky-500: 111 135 169;    /* #6f87a9 */
+  --wx-sky-950: 6 22 52;        /* #061634 */
+  /* black glass and its electric blue light (the blue meter face) */
+  --wx-glass-100: 13 15 18;     /* #0d0f12 */
+  --wx-glass-200: 5 6 7;        /* #050607 */
+  --wx-glass-300: 2 2 3;        /* #020203 */
+  --wx-electric-500: 52 84 238; /* #3454ee */
+  /* aluminium, walnut and a lit dial: the Silver hifi theme (a 1970s receiver) */
+  --wx-alu-50: 243 241 236;     /* #f3f1ec */
+  --wx-alu-100: 233 231 225;    /* #e9e7e1 */
+  --wx-alu-200: 222 219 211;    /* #dedbd3 */
+  --wx-alu-300: 208 203 193;    /* #d0cbc1 */
+  --wx-alu-400: 192 186 173;    /* #c0baad */
+  --wx-alu-500: 176 169 156;    /* #b0a99c */
+  --wx-alu-600: 150 137 116;    /* #968974 */
+  --wx-engraved-600: 91 79 63;  /* #5b4f3f */
+  --wx-engraved-700: 70 59 46;  /* #463b2e */
+  --wx-engraved-900: 33 27 20;  /* #211b14 */
+  --wx-walnut-500: 133 76 42;   /* #854c2a */
+  --wx-walnut-600: 115 64 34;   /* #734022 */
+  --wx-walnut-700: 107 56 28;   /* #6b381c */
+  --wx-walnut-800: 96 52 27;    /* #60341b */
+  --wx-cream-50: 255 246 230;   /* #fff6e6 */
+  --wx-brick-600: 158 28 22;    /* #9e1c16 */
+  --wx-brick-800: 122 18 14;    /* #7a120e */
+  --wx-leaf-700: 38 98 38;      /* #266226 */
+  --wx-ochre-600: 150 88 0;     /* #965800 */
+  --wx-ochre-700: 120 66 0;     /* #784200 */
+  --wx-cobalt-600: 30 100 190;  /* #1e64be */
+  --wx-cerise-600: 180 40 100;  /* #b42864 */
+  --wx-dial-950: 26 18 11;      /* #1a120b: smoked glass over walnut */
+  --wx-dial-900: 33 23 14;      /* #21170e */
+  --wx-dial-850: 36 25 15;      /* #24190f */
+  --wx-dial-800: 58 41 25;      /* #3a2919 */
+  --wx-dial-700: 76 55 34;      /* #4c3722 */
+  --wx-dial-600: 104 82 54;     /* #685236 */
+  --wx-dial-400: 186 164 124;   /* #baa47c */
+  --wx-dial-200: 226 208 172;   /* #e2d0ac */
+  --wx-dial-100: 252 240 214;   /* #fcf0d6 */
+  --wx-lamp-300: 255 218 130;   /* #ffda82: the dial's yellow light */
+  --wx-lamp-400: 255 204 92;    /* #ffcc5c */
+  --wx-lamp-600: 196 140 40;    /* #c48c28 */
+  --wx-lamp-950: 46 30 0;       /* #2e1e00 */
+  /* the same receiver with a black front: the Black hifi theme */
+  --wx-gold-50: 255 240 200;    /* #fff0c8: turned brass, its play button */
+  --wx-gold-300: 236 200 122;   /* #ecc87a */
+  --wx-gold-400: 217 174 88;    /* #d9ae58 */
+  --wx-gold-600: 168 122 44;    /* #a87a2c */
+  --wx-gold-800: 92 62 16;      /* #5c3e10 */
+  --wx-blackhifi-950: 22 21 20; /* #161514 */
+  --wx-blackhifi-900: 30 29 28; /* #1e1d1c */
+  --wx-blackhifi-850: 36 35 33; /* #242321 */
+  --wx-blackhifi-800: 50 48 46; /* #32302e */
+  --wx-blackhifi-700: 66 64 61; /* #42403d */
+  --wx-blackhifi-600: 92 88 82; /* #5c5852 */
+  --wx-blackhifi-400: 168 162 152; /* #a8a298 */
+  --wx-blackhifi-200: 210 205 196; /* #d2cdc4 */
+  --wx-blackhifi-100: 238 235 228; /* #eeebe4 */
+  --wx-pointer-400: 255 160 78;    /* #ffa04e */
+  --wx-pointer-500: 255 152 66;    /* #ff9842 */
+  --wx-coral-400: 255 122 92;      /* #ff7a5c */
+  /* a black screen in a grey metal case: the Graphite theme */
+  --wx-screen-950: 2 2 3;       /* #020203 */
+  --wx-screen-900: 13 13 14;    /* #0d0d0e */
+  --wx-screen-850: 22 22 24;    /* #161618 */
+  --wx-screen-800: 36 36 39;    /* #242427 */
+  --wx-screen-700: 52 53 56;    /* #343538 */
+  --wx-screen-600: 72 74 78;    /* #484a4e */
+  --wx-case-800: 64 66 69;      /* #404245 */
+  --wx-case-750: 66 68 71;      /* #424447 */
+  --wx-case-700: 72 74 77;      /* #484a4d */
+  --wx-case-600: 80 82 85;      /* #505255 */
+  --wx-case-500: 94 96 100;     /* #5e6064 */
+  --wx-case-400: 98 100 104;    /* #626468 */
+  --wx-case-300: 150 153 157;   /* #96999d */
+  --wx-silver-50: 246 247 248;  /* #f6f7f8 */
+  --wx-silver-100: 236 238 240; /* #eceef0 */
+  --wx-silver-200: 226 228 231; /* #e2e4e7 */
+  --wx-silver-250: 214 217 220; /* #d6d9dc */
+  --wx-silver-300: 206 209 213; /* #ced1d5 */
+  --wx-silver-350: 198 201 205; /* #c6c9cd */
+  --wx-silver-500: 148 152 158; /* #94989e */
+  --wx-silver-950: 17 18 19;    /* #111213 */
+  --wx-frost-200: 190 224 243;  /* #bee0f3 */
+  --wx-frost-400: 140 190 218;  /* #8cbeda */
+  --wx-frost-600: 96 136 160;   /* #6088a0 */
+  --wx-blush-200: 255 200 194;  /* #ffc8c2 */
+  --wx-mint-200: 158 244 186;   /* #9ef4ba */
+  --wx-straw-200: 255 214 130;  /* #ffd682 */
+  /* flat greys: the Pixel theme */
+  --wx-coal-900: 27 27 27;      /* #1b1b1b */
+  --wx-coal-850: 36 36 36;      /* #242424 */
+  --wx-coal-800: 52 52 52;      /* #343434 */
+  --wx-coal-700: 72 72 72;      /* #484848 */
+  --wx-coal-500: 140 140 140;   /* #8c8c8c */
+  --wx-coal-400: 172 172 172;   /* #acacac */
+  --wx-coal-200: 214 214 214;   /* #d6d6d6 */
+  --wx-coal-150: 225 225 225;   /* #e1e1e1 */
+  --wx-rose-300: 255 150 150;   /* #ff9696 */
+  /* the people who listen, a round letter each: the same in every theme, dark ink on them all (server/profiles.py COLORS) */
+  --wx-person-sand: 232 198 150;   /* #e8c696 */
+  --wx-person-sky: 142 190 240;    /* #8ebef0 */
+  --wx-person-leaf: 146 200 132;   /* #92c884 */
+  --wx-person-rose: 240 160 184;   /* #f0a0b8 */
+  --wx-person-lilac: 190 170 238;  /* #beaaee */
+  --wx-person-coral: 246 156 126;  /* #f69c7e */
+  --wx-person-mint: 128 208 192;   /* #80d0c0 */
+  --wx-person-straw: 232 214 106;  /* #e8d66a */
+  --wx-on-person: var(--wx-ink-950);
+  --wx-black: 0 0 0;
+  --wx-white: 255 255 255;
+
+  --wx-text-scale: 1;  /* the text size of this browser (theme.js): 0.9, 1, 1.15, 1.3 */
+}
+
+/* ── 2. roles: the values every theme starts from; also under [data-theme="warm"], once a theme ── */
+:root, [data-theme="warm"] {
+  --wx-color-scheme: dark;
+  /* surfaces, darkest first */
+  --wx-bg: var(--wx-ink-950);
+  --wx-surface-low: var(--wx-ink-900);
+  --wx-surface: var(--wx-ink-850);
+  --wx-surface-high: var(--wx-ink-800);
+  --wx-surface-top: var(--wx-ink-700);
+  --wx-scrim: var(--wx-black);           /* modal backdrops, cover overlays, shadows */
+  --wx-on-scrim: var(--wx-white);        /* text and icons over a cover or a scrim */
+  --wx-browser-bar: var(--wx-bg);        /* the browser's own bar (theme.js): the colour of what is at the top of the page */
+  /* content */
+  --wx-on-surface: var(--wx-ink-100);    /* text */
+  --wx-on-surface-v: var(--wx-taupe-200); /* secondary text */
+  --wx-outline: var(--wx-taupe-400);     /* muted text, icons */
+  --wx-outline-v: var(--wx-taupe-700);   /* borders, dividers */
+  /* brand */
+  --wx-primary: var(--wx-sand-200);
+  --wx-primary-dim: var(--wx-sand-300);
+  --wx-primary-ctr: var(--wx-sand-350);
+  --wx-on-primary: var(--wx-brown-900);  /* text and icons on primary */
+  /* status */
+  --wx-danger: var(--wx-red-400);
+  --wx-danger-soft: var(--wx-red-200);   /* a danger text on hover */
+  --wx-danger-strong: var(--wx-red-700); /* a solid danger button */
+  --wx-on-danger: var(--wx-white);
+  --wx-success: var(--wx-green-400);
+  --wx-warning: var(--wx-amber-500);
+
+  /* ── shape: radii (Tailwind's rounded-* read them too) ──── */
+  --wx-radius-sm: 2px;
+  --wx-radius: 4px;
+  --wx-radius-md: 6px;
+  --wx-radius-lg: 8px;     /* cards, rows, chips' boxes */
+  --wx-radius-panel: 10px; /* toasts, the Now Playing cover and meters */
+  --wx-radius-xl: 12px;    /* album covers */
+  --wx-radius-2xl: 16px;
+  --wx-radius-3xl: 24px;
+  --wx-radius-full: 9999px; /* pills, round buttons */
+
+  /* ── elevation: shadows, darkest on what floats highest ─── */
+  --wx-elevation-1: 0 2px 8px rgb(var(--wx-scrim) / 0.4);
+  --wx-elevation-2: 0 4px 12px rgb(var(--wx-scrim) / 0.4);
+  --wx-elevation-3: 0 4px 16px rgb(var(--wx-scrim) / 0.5);
+  --wx-elevation-4: 0 8px 32px rgb(var(--wx-scrim) / 0.5);
+  --wx-elevation-5: 0 25px 50px -12px rgb(var(--wx-scrim) / 0.6);
+
+  /* ── particles (particles.js) ───────────────────────────── */
+  --wx-particle-shape: round;  /* pixel: drawn in big pixels */
+
+  /* ── type ───────────────────────────────────────────────── */
+  --wx-font-headline: "Noto Serif", Georgia, serif;
+  --wx-font-body: Manrope, system-ui, sans-serif;
+  --wx-font-label: Manrope, system-ui, sans-serif;
+  --wx-font-source: "family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700;800";
+  --wx-font-synthesis: weight style;  /* none: a display font with one weight is never smeared into a bold or slanted */
+  --wx-font-headline-adjust: none;    /* font-size-adjust of the headlines: a wide face set smaller, to the width of the others */
+  --wx-theme-scale: 1;                /* every text of the theme times this: a very wide font needs less */
+  --wx-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* ── the type scale: every size of the app, times --wx-scale (--wx-text-scale, the text size of this browser, theme.js, times the
+   theme's --wx-theme-scale), so the text grows or shrinks without the spacing. Tailwind's text-* read these, with their line heights. On [data-theme] too, so a
+   part of a page can show another text size. ── */
+:root, [data-theme] {
+  --wx-scale: calc(var(--wx-text-scale) * var(--wx-theme-scale));  /* this browser's size times the theme's own */
+  --wx-text-4xs: calc(0.5625rem * var(--wx-scale));  /* 9px */
+  --wx-text-3xs: calc(0.625rem * var(--wx-scale));   /* 10px: labels in capitals */
+  --wx-text-2xs: calc(0.6875rem * var(--wx-scale));  /* 11px */
+  --wx-text-xs: calc(0.75rem * var(--wx-scale));     /* 12px */
+  --wx-text-sm: calc(0.875rem * var(--wx-scale));    /* 14px */
+  --wx-text-base: calc(1rem * var(--wx-scale));      /* 16px */
+  --wx-text-lg: calc(1.125rem * var(--wx-scale));    /* 18px */
+  --wx-text-xl: calc(1.25rem * var(--wx-scale));     /* 20px */
+  --wx-text-2xl: calc(1.5rem * var(--wx-scale));     /* 24px */
+  --wx-text-3xl: calc(1.875rem * var(--wx-scale));   /* 30px */
+  --wx-text-4xl: calc(2.25rem * var(--wx-scale));    /* 36px */
+  --wx-text-5xl: calc(3rem * var(--wx-scale));       /* 48px */
+  --wx-text-6xl: calc(3.75rem * var(--wx-scale));    /* 60px */
+  --wx-leading-xs: calc(1rem * var(--wx-scale));
+  --wx-leading-sm: calc(1.25rem * var(--wx-scale));
+  --wx-leading-base: calc(1.5rem * var(--wx-scale));
+  --wx-leading-lg: calc(1.75rem * var(--wx-scale));
+  --wx-leading-xl: calc(1.75rem * var(--wx-scale));
+  --wx-leading-2xl: calc(2rem * var(--wx-scale));
+  --wx-leading-3xl: calc(2.25rem * var(--wx-scale));
+  --wx-leading-4xl: calc(2.5rem * var(--wx-scale));
+}

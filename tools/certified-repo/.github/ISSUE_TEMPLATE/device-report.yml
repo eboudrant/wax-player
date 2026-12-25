@@ -1,0 +1,25 @@
+name: Device report
+description: What the device test found. wax-player fills this in, in Settings > Devices.
+title: "Device report: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. The report comes from the device test in wax-player (Settings > Devices > Test this device > Send the report).
+        Everything here is public, with your GitHub name. Leave the report as it is: a program reads it, then a person. Once accepted, it goes
+        in this repository's list, with your GitHub name.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Filled in by wax-player.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: note
+    attributes:
+      label: Anything to add?
+      description: What did not work, or how the device is set up. Not needed.
+    validations:
+      required: false

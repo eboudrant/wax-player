@@ -1,0 +1,42 @@
+/* wax-design theme: Pixel. An old home computer: flat charcoal, white, one pixel font, hard lines and square corners.
+   The font is as wide as it is tall, hence the smaller scale: its capitals end up as tall as the other themes'.
+   A theme sets roles only (tokens.css), under its own name; theme.js puts the name on <html>. */
+[data-theme="pixel"] {
+  --wx-color-scheme: dark;
+  --wx-bg: var(--wx-coal-900);
+  --wx-surface-low: var(--wx-coal-900);
+  --wx-surface: var(--wx-coal-850);
+  --wx-surface-high: var(--wx-coal-800);
+  --wx-surface-top: var(--wx-coal-700);
+  --wx-on-surface: var(--wx-white);
+  --wx-on-surface-v: var(--wx-coal-200);
+  --wx-outline: var(--wx-coal-400);
+  --wx-outline-v: var(--wx-coal-500);
+  --wx-primary: var(--wx-white);
+  --wx-primary-dim: var(--wx-coal-150);
+  --wx-primary-ctr: var(--wx-white);
+  --wx-on-primary: var(--wx-black);
+  --wx-danger: var(--wx-rose-300);
+  --wx-radius-sm: 0px;
+  --wx-radius: 0px;
+  --wx-radius-md: 0px;
+  --wx-radius-lg: 0px;
+  --wx-radius-panel: 0px;
+  --wx-radius-xl: 0px;
+  --wx-radius-2xl: 0px;
+  --wx-radius-3xl: 0px;
+  --wx-radius-full: 3px;
+  --wx-elevation-1: none;
+  --wx-elevation-2: none;
+  --wx-elevation-3: 0 0 0 2px rgb(var(--wx-white));
+  --wx-elevation-4: 0 0 0 2px rgb(var(--wx-white));
+  --wx-elevation-5: 0 0 0 2px rgb(var(--wx-white));
+  --wx-particle-shape: pixel;
+  --wx-theme-scale: 0.75;
+  --wx-font-headline: "Press Start 2P", monospace;
+  --wx-font-body: "Press Start 2P", monospace;
+  --wx-font-label: "Press Start 2P", monospace;
+  --wx-font-mono: "Press Start 2P", monospace;
+  --wx-font-synthesis: none;
+  --wx-font-source: "family=Press+Start+2P";
+}

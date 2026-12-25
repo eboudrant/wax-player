@@ -1,0 +1,247 @@
+// The files the page and other clients share (shared/README.md): run with `node --test tests/shared.test.js` (CI: JavaScript job).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { made, fakeApi, SHARED } = require('../tools/shared_files.js');
+const { withDeviceTest } = require('../tools/fake_devicetest.js');
+const { withCare } = require('../tools/fake_care.js');
+const { withUpdates } = require('../tools/fake_updates.js');
+const { createFakeApi } = require('../demo/fake-api.js');
+
+const json = f => JSON.parse(fs.readFileSync(path.join(SHARED, f), 'utf8'));
+const API = json('api.json');
+
+/** What is wrong with a value, against a shape of api.json: [] when nothing is. */
+function wrong(value, shape, at) {
+  if (Array.isArray(shape)) return Array.isArray(value) ? value.flatMap((v, i) => wrong(v, shape[0], `${at}[${i}]`)) : [`${at} is not a list`];
+  if (shape.endsWith('?')) return value === null ? [] : wrong(value, shape.slice(0, -1), at);
+  if (shape === 'any') return [];
+  if (/^[a-z]/.test(shape)) return typeof value === shape ? [] : [`${at} is ${value === null ? 'null' : typeof value}, not ${shape}`];
+  if (typeof value !== 'object' || value === null) return [`${at} is not a ${shape}`];
+  return Object.entries(API.types[shape]).flatMap(([k, s]) => (k in value ? wrong(value[k], s, `${at}.${k}`) : [`${at}.${k} is missing`]));
+}
+
+test('the made files are up to date (node tools/shared_files.js makes them)', () => {
+  const now = made();
+  for (const [file, text] of Object.entries(now)) assert.equal(fs.readFileSync(path.join(SHARED, file), 'utf8'), text, `shared/${file}`);
+  assert.deepEqual(fs.readdirSync(path.join(SHARED, 'examples')).sort(), Object.keys(now).filter(f => f.startsWith('examples/')).map(f => f.slice(9)).sort());
+});
+
+test('the fake API answers in the shapes of api.json', () => {
+  const api = fakeApi();
+  for (const [route, { answer }] of Object.entries(API.routes)) {
+    const [path, query] = route.split('?');
+    assert.deepEqual(wrong(api.handle('GET', path, new URLSearchParams(query), {}).body, answer, route), []);
+  }
+  const demo = createFakeApi(require('../demo/fake-data.js'), null).handle('GET', '/api/update', new URLSearchParams(), {}).body;  // no release, on the demo site
+  assert.deepEqual(wrong(demo, 'ServerUpdate', 'the demo'), []);
+});
+
+test('the pretend device test and calibration answer in the shapes of the server', () => {
+  let time = 1e12;
+  const api = withDeviceTest(fakeApi(), () => time);
+  const none = new URLSearchParams();
+  const post = (path, body, shape) => {
+    const r = api.handle('POST', path, none, body);
+    assert.equal(r.status, 200, path);
+    assert.deepEqual(wrong(r.body, shape, path), []);
+    return r.body;
+  };
+  const news = run => api.handle('GET', '/api/devicetest', new URLSearchParams({ udn: 'uuid:fake-2', token: run.token }), {}).body;
+  let run = post('/api/devicetest/start', { udn: 'uuid:fake-2' }, 'TestRun');
+  for (let i = 0; i < 20 && run.state === 'running'; i++) {
+    time += 4000;
+    run = news(run);
+    if (run.ask) run = post('/api/devicetest/answer', { udn: 'uuid:fake-2', token: run.token, ask: run.ask.id, value: 'yes' }, 'TestRun');
+  }
+  assert.equal(run.state, 'done');
+  assert.equal(api.handle('GET', '/api/renderers', none, {}).body.renderers[1].tested.verdict, 'limits');
+  post('/api/devicetest/report', { udn: 'uuid:fake-2' }, 'TestReport');
+  const clicks = post('/api/calibration/start', {}, 'ClickRun');
+  for (let i = 0; i < 6; i++) post('/api/calibration/tap', { token: clicks.token, at: 1 }, 'ClickRun');
+  assert.equal(post('/api/calibration/finish', { token: clicks.token }, 'ClickRun').ok, true);
+});
+
+test('the pretend backups and services answer in the shapes of the server', () => {
+  let time = 1e12;
+  const api = withCare(fakeApi(), () => time);
+  const none = new URLSearchParams();
+  const ask = (path, shape) => {
+    const { body } = api.handle('GET', path, none, {});
+    assert.deepEqual(wrong(body, shape, path), []);
+    return body;
+  };
+  const post = (path, body) => api.handle('POST', path, none, body);
+  assert.equal(post('/api/backup/drive/connect', {}).status, 409);
+  post('/api/backup/drive/client', { client_id: 'a', client_secret: 'b' });
+  assert.ok(post('/api/backup/drive/connect', {}).body.drive.pending.user_code);
+  time += 7000;
+  assert.equal(ask('/api/backup', 'Backups').drive.connected, true);
+  const { backups: before } = post('/api/backup/settings', { drive_on: true }).body;
+  assert.equal(ask('/api/backup', 'Backups').drive.backups.length, 1);
+  assert.equal(post('/api/backup/restore', { ...before[0], confirm: 'yes' }).status, 400);
+  assert.equal(post('/api/backup/restore', { ...before[0], confirm: 'RESTORE' }).body.restarting, true);
+  assert.equal(api.handle('GET', '/api/status', none, {}).status, 503, 'it starts again');
+  time += 6000;
+  assert.equal(ask('/api/backup', 'Backups').backups[0].safety, true);
+  assert.equal(post('/api/discogs/token', { token: 'wrong' }).status, 401);
+  post('/api/discogs/token', { token: 'x' });
+  assert.equal(ask('/api/discogs', 'Discogs').username, 'listener');
+});
+
+test('the pretend server updates itself, restarts, and goes back', () => {
+  let time = 1e12;
+  const api = withUpdates(createFakeApi(require('../demo/fake-data.js'), null), () => time);
+  const none = new URLSearchParams();
+  const get = () => api.handle('GET', '/api/update', none, {});
+  const good = () => { assert.deepEqual(wrong(get().body, 'ServerUpdate', 'update'), []); return get().body; };
+  assert.equal(good().can_update, false);
+  api.handle('POST', '/api/update/check', none, {});
+  assert.equal(good().can_update, true);
+  const update = v => api.handle('POST', '/api/update', none, { version: v, confirm: v });
+  assert.equal(update('26.11.0').status, 409);
+  assert.equal(update('26.10.0').body.step.state, 'asked');
+  time += 3000;
+  assert.equal(good().step.state, 'downloading');
+  time += 3000;
+  assert.equal(get().status, 503, 'it starts again');
+  time += 4000;
+  assert.equal(good().current, '26.10.0');
+  assert.equal(good().result.outcome, 'updated');
+  assert.equal(api.handle('GET', '/api/hello', none, {}).body.version, '26.10.0');
+  api.handle('POST', '/api/update/back', none, { version: '26.9.0', confirm: '26.9.0' });
+  time += 20000;
+  assert.deepEqual([good().current, good().skipped, good().result.outcome], ['26.9.0', 'left', 'went_back']);
+});
+
+test('the check of a shape finds what is wrong', () => {
+  assert.deepEqual(wrong([{ tag: 'a', count: 1, more: true }], ['Tag'], 'x'), []);
+  assert.deepEqual(wrong([{ tag: null }], ['Tag'], 'x'), ['x[0].tag is null, not string', 'x[0].count is missing']);
+});
+
+test('every theme has its colours, and the parts that have their own', () => {
+  const { default: first, themes } = json('themes.json');
+  assert.ok(themes.some(t => t.id === first));
+  assert.deepEqual(themes.map(t => t.id).sort(), fs.readdirSync(path.join(SHARED, '../static/wax-design/themes')).map(f => f.replace('.css', '')).sort());
+  const theme = id => themes.find(t => t.id === id);
+  assert.equal(theme('black-hifi').colors.bg, '#161514');
+  assert.equal(theme('black-hifi').parts.now.primary, '#ffcc5c');
+  assert.equal(theme('blue-glow').colors['browser-bar'], theme('blue-glow').colors.bg, 'a role that follows another follows the theme');
+  assert.equal(theme('pixel').radii.lg, 0);
+  assert.equal(theme('silver-hifi').light, true);
+});
+
+test('the figures of Stats: the cases, on the page\'s own code', () => {
+  const c = json('cases/stats.json');
+  const page = vm.createContext({ localStorage: { getItem: () => null, setItem() {} } });
+  vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/stats.js'), 'utf8'), page);
+  const same = (a, b, what) => assert.equal(JSON.stringify(a), JSON.stringify(b), what);  // made in the page's own world: other Arrays
+  for (const [n, text] of c.times) assert.equal(page._hours(n), text);
+  for (const [n, text] of c.play_times) assert.equal(page._playTime(n), text);
+  for (const [n, text] of c.sizes) assert.equal(page.fmtSize(n), text);
+  for (const { max, top, ticks } of c.axes) {
+    const a = page._ticks(max);
+    same([a.top, a.ticks.map(vm.runInContext('_axisLabel', page))], [top, ticks], `up to ${max}`);
+  }
+  for (const [days, grain] of c.grains) assert.equal(page._autoGrain(days), grain, `${days} days`);
+  for (const { days, grain, today, per_day, is } of c.series) {
+    const [y, m, d] = today.split('-').map(Number);
+    same(page._series({ days, per_day }, grain, new Date(y, m - 1, d, 15)).map(b => [vm.runInContext('_iso', page)(b.date), b.seconds, b.listens]), is, `by ${grain}`);
+  }
+  for (const [v, step] of c.steps.is) assert.equal(vm.runInContext('_heatStep', page)(v, c.steps.max), step);
+  const week = Array.from({ length: 7 }, () => Array(24).fill(0));
+  for (const [d, h, v] of c.peak.heard) week[d][h] = v;
+  same(page._heatPeak(week), { hour: c.peak.hour, best: c.peak.best });
+});
+
+test('the album wall: the cases, on the page\'s own code', () => {
+  const { albums, cases } = json('cases/wall.json');
+  const input = { value: '' };
+  const page = vm.createContext({
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { getElementById: id => (id === 'filter-input' ? input : null) },
+    browseIsList: () => false,
+  });
+  vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/library.js'), 'utf8'), page);
+  for (const c of cases) {
+    input.value = c.search || '';
+    page.given = { albums, liked: !!c.liked, tag: c.tag || '', sort: c.sort, seed: c.seed || 0 };
+    const ids = vm.runInContext(`albums = given.albums; likedOnly = given.liked; tagFilter = given.tag; sortMode = given.sort; _shuffleSeed = given.seed;
+      sortedFiltered().map(a => a.id).join()`, page);
+    assert.equal(ids, c.ids.join(), c.name);
+  }
+});
+
+test('artists, genres, tags and folders: the cases, on the page\'s own code', () => {
+  const { albums, cases, folders, qualities } = json('cases/browse.json');
+  const page = vm.createContext({ localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null } });
+  for (const f of ['library.js', 'browse.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
+  page.given = albums;
+  vm.runInContext('albums = given', page);
+  const seen = groups => JSON.stringify(groups.map(g => [g.path ?? g.key, g.albums.length]));
+  for (const c of cases) assert.equal(seen(page._groupList(c.place, c.search || '', c.sort)), JSON.stringify(c.groups), `${c.place} by ${c.sort} ${c.search || ''}`);
+  for (const c of folders) {
+    const level = page._folderLevel(c.path);
+    assert.equal(seen(level.folders), JSON.stringify(c.folders), `in "${c.path}"`);
+    assert.equal(level.here.map(a => a.id).join(), c.here.join(), `in "${c.path}"`);
+  }
+  for (const c of qualities) assert.equal(page._quality(c), c.is);
+});
+
+test('an album\'s page: the cases, on the page\'s own code', () => {
+  const { discs, lengths } = json('cases/album.json');
+  const page = vm.createContext({ window: { addEventListener() {} }, document: { addEventListener() {}, querySelectorAll: () => [] }, localStorage: { getItem: () => null }, addEventListener() {} });
+  for (const f of ['helpers.js', 'album.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
+  for (const c of discs) assert.equal(page._discTitle(c.disc_title, c.album), c.name, `${c.disc_title} in ${c.album}`);
+  for (const c of lengths) assert.deepEqual([page.fmtDuration(c.seconds), page.fmtLength(c.seconds)], [c.track, c.album], `${c.seconds} s`);
+});
+
+test('where the track is: the cases, on the page\'s own code', () => {
+  for (const c of json('cases/position.json').cases) {
+    const clock = { now: 0 };
+    const page = vm.createContext({
+      Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, BrowserPlayer: { udn: 'browser:x', position: () => null },
+    });
+    vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/player.js'), 'utf8'), page);
+    page._showPosition = () => {};  // draws; what it remembers is kept below
+    for (const s of c.steps) {
+      clock.now = s.at;
+      if (s.answer) page._anchorTo({ now: { title: s.answer.key }, position: s.answer.position, playing: s.answer.playing }, s.answer.duration);
+      if ('seek' in s) page._optimistic({ pos: s.seek });
+      if ('tap' in s) page._optimistic({ playing: s.tap });
+      assert.equal(vm.runInContext('_shownPos = _expected()', page), s.shown, `${c.name}, at ${s.at} ms`);
+    }
+  }
+});
+
+test('Now Playing\'s sizes: the cases, on the page\'s own code', () => {
+  const NpLayout = require('../static/js/np-layout.js');
+  const { measures, cases } = json('cases/now-playing.json');
+  for (const c of cases) {
+    const { oneLine, twoLines, breakAt, ...m } = { ...measures, ...c.measures };
+    const r = NpLayout.solve({ W: c.W, H: c.H, stage: c.stage, measure: () => ({ ...m, infoAt: w => (w >= breakAt ? oneLine : twoLines) }) });
+    for (const k of ['wide', 'across', 'gap', 'art', 'panel', 'meters', 'big', 'split', 'halves', 'pad']) assert.equal(r[k] || 0, c.is[k] || 0, `${c.name}: ${k}`);
+  }
+});
+
+test('new albums: the cases, on the page\'s own code', () => {
+  const said = [];
+  const page = vm.createContext({ localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null }, artUrl: () => '', actionToast: t => said.push(t.key) });
+  vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/library.js'), 'utf8'), page);
+  for (const c of json('cases/new-albums.json').cases) {
+    said.length = 0;
+    page._announceNewAlbums(c.before, c.after);
+    assert.deepEqual(said, c.fresh.map(id => `album:${id}`), c.name);
+  }
+});
+
+test('the spellings of an artist: the cases, on the page\'s own code', () => {
+  const page = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/albumedit.js'), 'utf8'), page);
+  const loose = vm.runInContext('AlbumEdit.loose', page);
+  const c = json('cases/album-edit.json');
+  for (const [a, b] of c.same) assert.equal(loose(a), loose(b), `${a}, ${b}`);
+  for (const [a, b] of c.other) assert.notEqual(loose(a), loose(b), `${a}, ${b}`);
+});

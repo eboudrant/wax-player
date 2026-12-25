@@ -1,0 +1,21 @@
+[
+ {
+  "id": 103,
+  "title": "Paper Boats",
+  "artist": "The Quiet Harbour",
+  "track_no": 3,
+  "disc_no": 0,
+  "disc_title": "Paper Lanterns",
+  "duration": 262,
+  "codec": "flac",
+  "sample_rate": 44100,
+  "bits": 16,
+  "path": "Fake Music/The Quiet Harbour - Paper Lanterns/03.flac",
+  "liked": true,
+  "plays": 4,
+  "listened": 1048,
+  "album_id": 1,
+  "album": "Paper Lanterns",
+  "art_hash": "fake000000000000"
+ }
+]

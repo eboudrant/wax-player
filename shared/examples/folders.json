@@ -1,0 +1,38 @@
+{
+ "folders": [
+  {
+   "name": "",
+   "path": "/music",
+   "display": "/volume1/music",
+   "primary": true,
+   "available": true,
+   "tracks": 12840
+  },
+  {
+   "name": "bandcamp",
+   "path": "/music2",
+   "display": "/music2",
+   "primary": false,
+   "available": true,
+   "tracks": 1204
+  }
+ ],
+ "scan": {
+  "running": false,
+  "phase": "idle",
+  "total": 0,
+  "done": 0,
+  "started_at": 1796126000,
+  "finished_at": 1796126100,
+  "error": "",
+  "changes": {
+   "files": 14044,
+   "albums": 1162
+  },
+  "check_min": 5,
+  "arriving": {
+   "folders": 0,
+   "albums": []
+  }
+ }
+}

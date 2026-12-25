@@ -1,0 +1,1312 @@
+"""
+wax-player: HTTP handler (http.server, like More'Wax)
+
+GET  /                      web UI
+GET  /static/...            UI files
+GET  /art/<hash>-<size>.jpg cover art, content-addressed, cached forever
+GET  /api/albums            album list for the cover wall
+GET  /api/albums/<id>       album with its tracks
+GET  /api/hello             what a client asks first: is this wax-player, its version, and what it can do (server/hello.py)
+GET  /api/status            library counts and scan progress
+GET  /api/search?q=...&tag=&liked=1  tracks matching every word (title, artist, album), best first (an artist's own when q is their name)
+GET  /api/tracks?sort=&desc=1&q=&offset=&limit=  all tracks, sorted (title, artist, album, year, duration, added, plays, played, quality)
+GET  /api/libraries         music folders with track counts
+POST /api/libraries/add     {"path": "/Volumes/other"}, then rescans; /remove {"name": ...} stops scanning a folder
+GET  /api/fs?path=...       sub-folders of a folder, for the folder picker
+GET  /api/setup             first-run wizard state (needed while the library is empty and setup was never finished)
+POST /api/setup/finish      {"metadata_online": bool}: ends the wizard and starts the scan
+GET  /api/catalog           the tracks of every album at once, for a client to keep; not sent again to who has it (If-None-Match)
+GET  /api/tags              tags in use with album counts
+POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
+GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer|discogs&q=  cover candidates; /api/covers/image?u= thumbnail proxy
+POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/reset goes back to the files' art
+POST /api/albums/<id>/cover/upload  a picture of the owner's (the body, Content-Type image/jpeg, image/png or image/webp)
+GET  /api/albums/<id>/details  what the edit form shows: per field the value, the files' and MusicBrainz's (?names=1 asks for its names)
+POST /api/albums/<id>/details  {"title", "artist", "year", "genre"}: corrects the album, null goes back to the files (server/albumedits.py)
+POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
+POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
+GET  /api/liked/tracks      liked tracks, most recent first
+GET  /api/stats?days=n      listening statistics (all time without days)
+GET  /api/stats/listening?days=n&zone=name&tz=minutes  history statistics: over time, when, what, skips
+GET  /api/stats/library     library statistics: size, formats, quality, decades, genres, folders
+POST /api/scan              start a rescan
+GET  /api/tracks/<id>/waveform  outline of a track for the waveform seek bar (see server/waveform.py)
+GET  /api/tracks/<id>/meters    sound levels per channel for the VU meters of the Now Playing screen (server/meters.py)
+GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
+GET  /api/files/<id>.<ext>  the same file for a client that plays or keeps it: its version (ETag), If-Match, If-Range (also HEAD; server/files.py);
+     ?small=1 a smaller copy for a client to keep (server/smaller.py), 503 while it is being made
+GET  /api/renderers         renderers found on the LAN, and the one this page plays on
+POST /api/renderers/search  search again (SSDP + StreamMagic probe)
+POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
+POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
+POST /api/settings/queue_mode  {"mode": "device"|"shared"}: a queue per device or one for all (like Spotify)
+POST /api/settings/theme  {"theme"?: "black-hifi"|"blue-glow"|..., "meters"?: "dark"|"light"}: the app's theme, for every page, and the
+                          look of its meters when it has two (server/appearance.py)
+POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
+POST /api/browser/sync      {"client", "tab", "name", "kind", "report": {...}}: what the page plays -> what it should play
+POST /api/browser/bye       {"client", "tab"}: the playing page is closing
+POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
+GET  /devicetest/<file>        a sound of the device test (server/testsounds.py)
+GET  /api/devicetest?udn=&token=   a device test's progress; POST /api/devicetest/start {udn, step?: one check again}, /answer {udn, token, ask, value},
+     /stop {udn, token}: LAN only (server/devicetest.py)
+POST /api/devicetest/report {udn, firmware?}: what a report would say, and GitHub's form filled in with it (server/devicereport.py);
+     nothing is sent from here. /reported {udn}: the page opened that form.
+     /later {udn}: no more offer of the test in the device picker
+GET  /calibration/clicks.wav   the click track of the timing calibration (server/calibrate.py)
+GET  /api/calibration?token=   a calibration's progress; POST /api/calibration/start, /tap {token, at}, /finish, /save
+GET  /api/backup             backup settings, status and the local backups; GET /api/backup/download/<name> (LAN only)
+POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on, drive_keep}; /now;
+     /restore {name, confirm: "RESTORE", where: local|drive, id}; /drive/client {client_id, client_secret};
+     /drive/connect (a code for google.com/device); /drive/disconnect (LAN only)
+GET  /api/discogs           whether a Discogs token is set, the account, the search for links (server/discogs.py);
+     POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
+GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
+GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
+POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
+     /api/update and /api/update/back {"version", "confirm": the version} (LAN only)
+POST /api/update/auto {"on"?, "time"?} and /api/update/auto/not {"version"}: new versions installed by themselves (server/autoupdate.py, LAN only)
+GET  /api/library/duplicates   duplicate albums (server/duplicates.py); GET /api/library/trash: writable, trash size
+GET  /api/library/moved        albums recognised in another folder, the latest first (server/moved.py)
+POST /api/library/remove/plan and /remove {album_id, keep_id, confirm}; /remove/batch/plan and /remove/batch
+     {items: [{album_id, keep_id}], confirm: "REMOVE <n>"}; /trash/empty {confirm: "DELETE"} (server/trash.py)
+POST /api/renderers/volume_again {"udn": ...}: a device that refused a volume change is tried again (server/capabilities.py)
+POST /api/renderers/power      {"udn": ..., "on": bool}: wake a device, or put it to sleep (StreamMagic devices; its music pauses)
+POST /api/renderers/idle_sleep {"udn": ..., "minutes": 0|10|20|30|60|120}: a device with a standby goes to it when idle
+POST /api/renderers/levelling  {"udn": ..., "on": bool}: volume levelling between albums (server/levelling.py)
+POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "power_w"?, "sensitivity"?}: VU meters per device
+Every request is about the profile its page chose (header X-Wax-Profile, or ?profile=): its likes, history, plays and
+stats; without one, or with one that does not exist, the first profile (server/profiles.py).
+GET  /api/profiles          who there is and who this request is about; POST {"name", "color"?} makes one, POST /api/profiles/<id>
+     {"name"?, "color"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like and no listen (LAN only)
+Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
+device), or ?client=&zone= (images). Without them: the last network device chosen.
+GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
+GET  /api/events            the same state, sent each time it changes over a connection that stays open (server/events.py), ?every= seconds at most
+GET  /api/player/art        cover of that other source, fetched by the server
+POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
+POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v};
+                            sleep {"minutes": n} or {"after": "track"|"album"}, {} for off (server/sleeptimer.py)
+GET  /api/player/queue      queue entries with track and album info
+GET  /api/history?before=<id>&limit=n  listening history, newest first (each listen: times, position, outcome)
+POST /api/history/<id>/play {"resume": bool} plays that track now, then the queue goes on
+GET  /api/history/usage     size of the history; POST /api/history/limit {"mb": 0|10|25|50|100|250} caps it (0: none)
+POST /api/player/queue/<op> add {"album_id"|"track_ids", "where": "next"|"end"}, remove {"pos"}, move {"pos", "to"},
+                            jump {"pos"}, clear (drops what comes after the current track)
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import http.server
+import json
+import mimetypes
+import os
+import re
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+from server import (
+    access,
+    albumedits,
+    albumsets,
+    appearance,
+    art,
+    autoupdate,
+    backup,
+    boxsets,
+    browser,
+    calibrate,
+    capabilities,
+    certified,
+    config,
+    covers,
+    database,
+    devicereport,
+    devicetest,
+    discogs,
+    duplicates,
+    events,
+    files,
+    gdrive,
+    hello,
+    history,
+    levelling,
+    libraries,
+    libstats,
+    listenstats,
+    loudness,
+    metadata,
+    meters,
+    moved,
+    otherserver,
+    player,
+    profiles,
+    renderers,
+    scanner,
+    seektime,
+    settingslist,
+    setup,
+    smaller,
+    testsounds,
+    trash,
+    updates,
+    userdata,
+    waveform,
+)
+from server.upnp import didl
+from server.upnp.device import UpnpError
+
+mimetypes.add_type("font/woff2", ".woff2")  # the page's fonts and icons (static/vendor/): not every system knows it
+mimetypes.add_type("application/manifest+json", ".webmanifest")  # the Home Screen app's manifest (static/)
+
+AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
+_NPT = re.compile(r"npt\s*=\s*([\d:.]+)\s*-\s*([\d:.]*)", re.IGNORECASE)
+
+
+def _npt_seconds(text: str) -> float:
+    """DLNA normal play time: '926.5' or '0:15:26.500' -> seconds."""
+    seconds = 0.0
+    for part in text.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
+CHUNK = 256 * 1024
+MAX_BODY_BYTES = 64 * 1024
+MAX_QUEUE_BYTES = 1024 * 1024  # tracks to play, each by its number: some 150,000
+MAX_ART_BYTES = 5 * 1024 * 1024
+_art_cache: dict[str, tuple[str, bytes]] = {}
+GZIP_FROM = 1400  # bytes: below, the answer is one packet anyway
+_TEXT = ("text/", "application/javascript", "application/json", "application/manifest+json", "image/svg+xml")
+_packed: dict[str, tuple[str, bytes]] = {}  # a static file -> its ETag and itself, compressed
+
+
+class BadBody(ValueError):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "wax-player"
+    timeout = 60  # seconds for each part of a request to arrive; none for the answer (send_response): a paused player reads on later
+
+    def log_message(self, fmt, *args):
+        status = args[1] if len(args) > 1 else "?"
+        if not hasattr(self, "path"):  # a connection that never sent a request
+            print(f"  {fmt % args}")
+            return
+        safe_path = self.path.replace("\n", "").replace("\r", "")
+        ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        print(f"  {ts}  {self.command:6s} {safe_path}  ->  {status}")
+
+    # ── responses ─────────────────────────────────────────────
+
+    _began = False  # an answer's first line is out
+
+    def send_response(self, code, message=None):
+        self._began = True
+        self.connection.settimeout(None)
+        super().send_response(code, message)
+        self.send_header("X-Content-Type-Options", "nosniff")
+
+    def _takes_gzip(self) -> bool:
+        return "gzip" in self.headers.get("Accept-Encoding", "").lower()
+
+    def send_json(self, data, status: int = 200, tagged: bool = False):
+        """`tagged`: a large answer that seldom changes. Who has it already (If-None-Match) is told so, and not sent it again."""
+        body = json.dumps(data, ensure_ascii=False).encode()
+        etag = f'W/"{hashlib.sha256(body).hexdigest()[:32]}"' if tagged else ""
+        if etag and etag in self.headers.get("If-None-Match", ""):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        packed = len(body) >= GZIP_FROM and self._takes_gzip()
+        if packed:  # the album list: 500 KB, 85 compressed
+            body = gzip.compress(body, 5, mtime=0)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        if etag:
+            self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_file(self, path: Path, cache: str = "no-cache"):
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return self._404()
+        mime, _ = mimetypes.guess_type(str(path))
+        self.send_response(200)
+        self.send_header("Content-Type", mime or "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _send_static(self, path: Path):
+        """A file of the page: compressed, and not sent again while it is the one the browser has. `no-cache`: the browser asks
+        every time, so a new version is seen at once. Not for static/vendor/, whose names say their version: kept for a year."""
+        cache = "public, max-age=31536000, immutable" if (config.STATIC_DIR / "vendor").resolve() in path.resolve().parents else "no-cache"
+        try:
+            st = path.stat()
+        except OSError:
+            return self._404()
+        etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        if etag in self.headers.get("If-None-Match", ""):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            return None
+        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        packed = st.st_size >= GZIP_FROM and mime.startswith(_TEXT) and self._takes_gzip()
+        try:
+            if packed:
+                kept = _packed.get(str(path))
+                if not kept or kept[0] != etag:
+                    kept = _packed[str(path)] = (etag, gzip.compress(path.read_bytes(), 6, mtime=0))
+                data = kept[1]
+            else:
+                data = path.read_bytes()
+        except OSError:
+            return self._404()
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+        return None
+
+    def read_json(self) -> dict:
+        """The request's body, {} without one. One that cannot be read is refused: taken as empty, a body cut short emptied an
+        album's tags."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise BadBody("a bad Content-Length") from None
+        if n <= 0:
+            return {}
+        limit = MAX_QUEUE_BYTES if self.path.split("?")[0] in ("/api/player/play", "/api/player/queue/add") else MAX_BODY_BYTES
+        if n > limit:
+            raise BadBody("the request is too big", 413)
+        try:
+            data = json.loads(self.rfile.read(n))
+        except ValueError:
+            raise BadBody("the request is not JSON") from None
+        if not isinstance(data, dict):
+            raise BadBody("the request is not a JSON object")
+        return data
+
+    def _only_at_home(self):
+        self.send_json({"error": "the music folders can only be changed from the local network"}, 403)
+
+    def _404(self):
+        self.send_json({"error": "not found"}, 404)
+
+    @staticmethod
+    def _inside(base: Path, untrusted: str) -> Path | None:
+        """Resolve untrusted (a URL path tail) inside base, or None if it escapes or does not exist."""
+        try:
+            p = (base / urllib.parse.unquote(untrusted)).resolve()
+        except (OSError, ValueError):
+            return None
+        return p if p.is_file() and p.is_relative_to(base.resolve()) else None
+
+    def path_only(self) -> str:
+        return urllib.parse.urlparse(self.path).path.rstrip("/") or "/"
+
+    # ── routing ───────────────────────────────────────────────
+
+    def do_HEAD(self):
+        p = self.path_only()
+        if p.startswith("/media/"):
+            return self._safely(lambda: self._media(p))
+        if p == "/calibration/clicks.wav":
+            return self._safely(lambda: self._send_audio(calibrate.click_file()))
+        if p.startswith("/devicetest/"):
+            return self._safely(lambda: self._test_sound(p))
+        return self.do_GET()
+
+    def do_GET(self):
+        self._safely(self._get)
+
+    def do_POST(self):
+        m = re.fullmatch(r"/api/albums/(\d+)/cover/upload", self.path_only())
+        if m and self.headers.get("Content-Type", "").lower().startswith("image/"):  # no "simple" cross-site post either
+            return self._safely(lambda: self._cover_upload(int(m.group(1))))
+        # Only JSON posts: a page on another site can send a "simple" cross-site POST (text/plain, forms) to this
+        # LAN server, but not one with an application/json body without a CORS preflight, which is never allowed here.
+        if not self.headers.get("Content-Type", "").lower().startswith("application/json"):
+            return self.send_json({"error": "send JSON (Content-Type: application/json)"}, 415)
+        self._safely(self._post)
+
+    def _safely(self, route):
+        """Answer 500 with a message instead of dropping the connection when a route raises. The route answers as the
+        profile the page chose."""
+        if not access.known_host(self.headers):
+            return self.send_json({"error": "wax-player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
+        try:
+            with profiles.use(self._profile()):
+                route()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
+            print(f"  error on {self.command} {self.path}: {e!r}")
+            if self._began:  # part of the answer is out (a share that went away while a track was sent): a message now would be
+                return  # played as music. Cut short, as a lost connection
+            try:
+                self.send_json({"error": f"server error: {e}"}, 500)
+            except OSError:
+                pass
+
+    def _get(self):
+        p = self.path_only()
+        if p in ("/", "/index.html"):
+            return self._send_static(config.STATIC_DIR / "index.html")
+        if p.startswith("/static/"):
+            rel = p[len("/static/") :]
+            if rel.endswith("/") or rel == "lab":  # a folder (the component lab): its index page
+                rel = rel.rstrip("/") + "/index.html"
+            f = self._inside(config.STATIC_DIR, rel)
+            return self._send_static(f) if f else self._404()
+        if p.startswith("/art/"):
+            f = art.art_path(p[len("/art/") :])
+            if not f and (data := otherserver.cover(p[len("/art/") :])):
+                return self._send_picture("image/jpeg", data, "public, max-age=31536000, immutable")
+            return self.send_file(f, cache="public, max-age=31536000, immutable") if f else self._404()
+        if p == "/api/albums":
+            arriving = scanner.arriving_album_ids()  # still being copied: marked in the library
+            return self.send_json([{**a, "arriving": a["id"] in arriving} for a in database.list_albums()])
+        m = re.fullmatch(r"/api/albums/(\d+)", p)
+        if m:
+            album = database.get_album(int(m.group(1)))
+            if not album and (in_set := database.set_of_disc(int(m.group(1)))):
+                album = database.get_album(in_set)  # grouped since: its set
+            if album:
+                album["arriving"] = album["id"] in scanner.arriving_album_ids()
+                album["set_hint"] = albumsets.suggestion_for(album["id"])  # it looks like one disc of a set
+            return self.send_json(album) if album else self._404()
+        m = re.fullmatch(r"/api/albums/(\d+)/details", p)
+        if m:
+            try:
+                return self.send_json(albumedits.details(int(m.group(1)), names=self._query("names") == "1"))
+            except KeyError:
+                return self._404()
+        m = re.fullmatch(r"/api/tracks/(\d{13,18})/(waveform|meters)", p)
+        if m:  # a track that only another server has
+            data = (otherserver.levels if m.group(2) == "meters" else otherserver.waveform)(int(m.group(1)))
+            return self.send_json(data) if data else self._404()
+        m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
+        if m:
+            track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
+            f = libraries.resolve(track["path"]) if track else None
+            data = waveform.get(f, track["duration"]) if f else None
+            return self.send_json(data) if data else self._404()
+        m = re.fullmatch(r"/api/tracks/(\d+)/meters", p)
+        if m:
+            track = database.get_track(int(m.group(1)))
+            f = libraries.resolve(track["path"]) if track else None
+            data = meters.get(f, track["duration"]) if f else None
+            return self.send_json(data) if data else self._404()
+        if p == "/api/renderers":
+            return self.send_json(self._renderers())
+        if p == "/api/settings":
+            r = self._renderers()
+            return self.send_json(settingslist.answer(r["renderers"], r["queue_mode"], not access.from_outside(self.headers)))
+        if p == "/api/player":
+            pl = self._zone()
+            state = pl.glance()
+            if self.headers.get(otherserver.FROM) and pl.other:  # another server asks what is ours: not what a third one plays
+                state = {**state, "external": pl.external}
+            return self.send_json(state)
+        if p == "/api/events":
+            return self._events()
+        if p == "/api/player/art":
+            return self._device_art()
+        if p == "/api/player/queue":
+            return self.send_json(self._zone().queue_view(own=bool(self.headers.get(otherserver.FROM))))
+        if p == "/api/setup":
+            return self.send_json(setup.state())
+        if p == "/api/history":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            before = qs.get("before", [""])[0]
+            limit = qs.get("limit", ["50"])[0]
+            return self.send_json(history.page(int(before) if before.isdigit() else None, int(limit) if limit.isdigit() else 50))
+        if p == "/api/history/usage":
+            return self.send_json(history.usage())
+        if p == "/api/libraries":
+            return self.send_json({"folders": libraries.status(), "scan": scanner.state()})
+        if p == "/api/fs":
+            if access.from_outside(self.headers):
+                return self._only_at_home()
+            path = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("path", [""])[0]
+            try:
+                return self.send_json(libraries.browse(path or str(libraries.roots()[0].path)))
+            except libraries.FolderError as e:
+                return self.send_json({"error": str(e)}, 400)
+        if p == "/api/tags":
+            return self.send_json(userdata.all_tags())
+        m = re.fullmatch(r"/api/albums/(\d+)/covers", p)
+        if m:
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                found = covers.candidates(int(m.group(1)), qs.get("source", ["files"])[0], qs.get("q", [""])[0])
+            except KeyError:
+                return self._404()
+            except covers.CoverError as e:
+                return self.send_json({"error": str(e)}, 400)
+            except Exception as e:  # noqa: BLE001 - a source being down is not a server error
+                return self.send_json({"candidates": [], "error": str(e) or e.__class__.__name__})
+            return self.send_json({"candidates": found})
+        if p == "/api/covers/image":
+            return self._cover_image()
+        if p == "/api/liked/tracks":
+            return self.send_json(userdata.liked_tracks())
+        if p == "/api/library/duplicates":
+            return self.send_json(duplicates.find())
+        if p == "/api/library/moved":
+            return self.send_json(moved.listing())
+        if p == "/api/sets/suggestions":
+            return self.send_json(albumsets.suggestions())
+        if p == "/api/sets/draft":
+            ids = [int(x) for x in self._query("albums").split(",") if x.isdigit()]
+            try:
+                return self.send_json(albumsets.draft(ids[: albumsets.MAX_DISCS]))
+            except KeyError:
+                return self._404()
+            except albumsets.SetError as e:
+                return self.send_json({"error": str(e)}, e.status)
+        if p == "/api/library/trash":
+            return self.send_json({**trash.status(), "local": not trash.through_tunnel(self.headers)})
+        if p == "/api/discogs":
+            return self.send_json(self._discogs_state())
+        if p == "/api/update":
+            return self.send_json(self._update_state())
+        if p == "/api/update/notes":
+            return self.send_json(updates.notes())
+        if p == "/api/backup":
+            return self.send_json(self._backup_state())
+        if p.startswith("/api/backup/download/"):
+            if trash.through_tunnel(self.headers):  # your listening history: only on the local network
+                return self.send_json({"error": "backups can only be downloaded from the local network"}, 403)
+            try:
+                f = backup.local_file(urllib.parse.unquote(p[len("/api/backup/download/") :]))
+            except backup.BackupError as e:
+                return self.send_json({"error": str(e)}, e.status)
+            data = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{f.name}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+            return None
+        if p == "/api/stats/library":
+            return self.send_json(libstats.library_stats())
+        if p == "/api/stats/listening":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            days, tz = q.get("days", [""])[0], q.get("tz", ["0"])[0]
+            tz_minutes = int(tz) if re.fullmatch(r"-?\d{1,4}", tz) and abs(int(tz)) <= 14 * 60 else 0
+            return self.send_json(
+                listenstats.listening_stats(int(days) if days.isdigit() and int(days) > 0 else None, listenstats.zone_of(q.get("zone", [""])[0], tz_minutes))
+            )
+        if p == "/api/stats":
+            days = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("days", [""])[0]
+            return self.send_json(userdata.stats(int(days) if days.isdigit() and int(days) > 0 else None))
+        if p == "/api/search":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            q = qs.get("q", [""])[0]
+            return self.send_json({"query": q, "tracks": database.search_tracks(q, tag=qs.get("tag", [""])[0], liked=qs.get("liked") == ["1"])})
+        if p == "/api/tracks":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            arg = lambda k, d="": qs.get(k, [d])[0]  # noqa: E731
+            num = lambda k, d: int(arg(k)) if arg(k).isdigit() else d  # noqa: E731
+            # no sort asked for: the newest first; with a sort, ascending unless desc=1 (as the page sends it)
+            desc = arg("desc", "0" if "sort" in qs else "1") == "1"
+            return self.send_json(database.list_tracks(arg("sort", "added"), desc, arg("q"), num("offset", 0), num("limit", 200)))
+        if p == "/api/profiles":
+            return self.send_json(profiles.answer())
+        if p == "/api/catalog":
+            return self.send_json(database.catalog(), tagged=True)
+        if p == "/api/hello":
+            return self.send_json(hello.answer())
+        if p == "/api/status":
+            return self.send_json(
+                {
+                    **database.counts(),
+                    "scan": scanner.state(),
+                    "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
+                    "album_info": metadata.state(),
+                    "covers": covers.auto_state(),
+                    "box_sets": boxsets.state(),
+                    "music_dir": str(config.MUSIC_DIR),
+                    "version": config.VERSION,
+                    "library": database.library_id(),  # a client sees here that the library is another one (server/hello.py)
+                    "profiles": profiles.public(),  # open pages hear of a new one, or a new name, here
+                    "profile": profiles.chosen(profiles.current()),  # who this answer is about
+                    "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
+                    "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
+                }
+            )
+        if p.startswith("/media/"):
+            return self._media(p)
+        if p.startswith("/api/files/"):
+            return self._file(p, "small=1" in urllib.parse.urlparse(self.path).query.split("&"))
+        if p == "/calibration/clicks.wav":
+            return self._send_audio(calibrate.click_file())
+        if p.startswith("/devicetest/"):
+            return self._test_sound(p)
+        if p == "/api/devicetest":
+            try:
+                return self.send_json(devicetest.status(self._query("udn"), self._query("token")))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 404)
+        if p == "/api/calibration":
+            try:
+                return self.send_json(calibrate.status(self._zone(), self._query("token")))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 404)
+        return self._404()
+
+    def _post(self):
+        p = self.path_only()
+        try:
+            body = self.read_json()
+        except BadBody as e:
+            return self.send_json({"error": str(e)}, e.status)
+        if p.startswith("/api/library/"):
+            done = self._library_files(p, body)
+            if done is not None:
+                return done
+        if p.startswith("/api/backup/"):
+            return self._backup_post(p, body)
+        if p.startswith("/api/discogs/"):
+            return self._discogs_post(p, body)
+        if p == "/api/update" or p.startswith("/api/update/"):
+            return self._update_post(p, body)
+        if p == "/api/sets" or p.startswith("/api/sets/"):
+            return self._sets_post(p, body)
+        if p == "/api/profiles" or p.startswith("/api/profiles/"):
+            return self._profiles_post(p, body)
+        if p == "/api/scan":
+            covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
+            boxsets.request_retry()  # and for box sets
+            scanner.request_scan()
+            return self.send_json({"ok": True, "scan": scanner.state()}, 202)
+        m = re.fullmatch(r"/api/albums/(\d+)/info/refresh", p)
+        if m:
+            if not metadata.enrich(int(m.group(1))):
+                return self._404()
+            discogs.refresh(int(m.group(1)))
+            return self.send_json(database.get_album(int(m.group(1))))
+        m = re.fullmatch(r"/api/albums/(\d+)/cover(/reset)?", p)
+        if m:
+            album_id = int(m.group(1))
+            try:
+                if m.group(2):
+                    covers.reset(album_id)
+                else:
+                    covers.choose(album_id, url=str(body.get("url", "")), digest=str(body.get("digest", "")), source=str(body.get("source", "")))
+            except KeyError:
+                return self._404()
+            except covers.CoverError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(database.get_album(album_id))
+        m = re.fullmatch(r"/api/albums/(\d+)/details", p)
+        if m:
+            try:
+                looking = albumedits.save(int(m.group(1)), body)
+            except KeyError:
+                return self._404()
+            except albumedits.EditError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json({**database.get_album(int(m.group(1))), "looking_up": looking})
+        m = re.fullmatch(r"/api/albums/(\d+)/tags", p)
+        if m:
+            try:
+                tags = body.get("tags")
+                if not isinstance(tags, list):
+                    raise ValueError("tags must be a list")
+                userdata.set_album_tags(int(m.group(1)), [str(t) for t in tags])
+            except KeyError:
+                return self._404()
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(database.get_album(int(m.group(1))))
+        if p == "/api/like":
+            try:
+                liked = userdata.set_like(str(body.get("kind")), int(body.get("id", 0)), bool(body.get("liked")))
+            except KeyError:
+                return self._404()
+            except (TypeError, ValueError) as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
+        if p == "/api/history/limit":
+            try:
+                return self.send_json(history.set_limit_mb(int(body.get("mb", 0))))
+            except (TypeError, ValueError) as e:
+                return self.send_json({"error": str(e)}, 400)
+        if p == "/api/setup/finish":
+            online = body.get("metadata_online")
+            return self.send_json(setup.finish(online if isinstance(online, bool) else None))
+        if p in ("/api/libraries/add", "/api/libraries/remove"):
+            if access.from_outside(self.headers):
+                return self._only_at_home()
+            try:
+                if p.endswith("/add"):
+                    libraries.add(str(body.get("path", "")))
+                else:
+                    libraries.remove(str(body.get("name", "")))
+            except libraries.FolderError as e:
+                return self.send_json({"error": str(e)}, 400)
+            scanner.request_scan()
+            return self.send_json({"folders": libraries.status(), "scan": scanner.state()})
+        if p == "/api/renderers/search":
+            renderers.request_search()
+            return self.send_json(self._renderers(), 202)
+        if p == "/api/settings/scan_check":
+            try:
+                scanner.set_check_minutes(int(body.get("minutes", -1)))
+            except (TypeError, ValueError) as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json({"scan": scanner.state()})
+        if p == "/api/settings/theme":
+            try:
+                return self.send_json(appearance.choose(body))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+        if p == "/api/settings/queue_mode":
+            try:
+                return self.send_json({"queue_mode": player.set_queue_mode(str(body.get("mode", "")), self._zone().zone_udn())})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+        try:
+            if p == "/api/renderers/select":
+                return self.send_json(player.choose(self._client(), self._zone(), str(body.get("udn", ""))))
+            if p == "/api/browser/bye":
+                dev = renderers.get(browser.udn_of(str(body.get("client", ""))))
+                if isinstance(dev, browser.BrowserDevice):
+                    dev.bye(str(body.get("tab", "")))
+                return self.send_json({"ok": True})
+            if p in ("/api/browser/sync", "/api/browser/select"):
+                return self.send_json(self._browser(p.endswith("/select"), body))
+            if p == "/api/renderers/max_volume":
+                renderers.set_max_volume(str(body["udn"]), body["max_volume"])
+                return self.send_json(self._renderers())
+            if p == "/api/renderers/volume_again":
+                capabilities.try_volume_again(str(body["udn"]))
+                return self.send_json(self._renderers())
+            if p == "/api/renderers/power":
+                player.set_power(str(body["udn"]), bool(body["on"]))
+                return self.send_json(self._renderers())
+            m = re.fullmatch(r"/api/devicetest/(start|answer|stop|report|reported|later)", p)
+            if m:
+                return self._device_test(m.group(1), body)
+            if p == "/api/calibration/start":
+                return self.send_json(calibrate.start(self._zone()))
+            m = re.fullmatch(r"/api/calibration/(tap|finish|save)", p)
+            if m:
+                pl, token = self._zone(), str(body.get("token", ""))
+                if m.group(1) == "tap":
+                    return self.send_json(calibrate.tap(pl, token, float(body["at"])))
+                if m.group(1) == "finish":
+                    return self.send_json(calibrate.finish(pl, token))
+                return self.send_json({**calibrate.save(pl, token), "renderers": self._renderers()})
+            if p == "/api/renderers/idle_sleep":
+                renderers.set_idle_sleep(str(body["udn"]), body["minutes"])
+                return self.send_json(self._renderers())
+            if p == "/api/renderers/levelling":
+                udn, on = str(body["udn"]), bool(body.get("on"))
+                if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
+                    return self.send_json({"error": "a browser's settings are its own"}, 403)
+                levelling.set_enabled(udn, on)
+                pl = player.existing_zone(udn)
+                if pl and not on:
+                    pl.lev.turned_off()  # the listener's own volume back
+                if on:
+                    loudness.wake()  # measure the library in the background
+                return self.send_json(self._renderers())
+            if p == "/api/renderers/meters":
+                udn = str(body["udn"])
+                if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
+                    return self.send_json({"error": "a browser's settings are its own"}, 403)
+                changes = {k: body[k] for k in ("delay_ms", "power_w", "sensitivity") if k in body}
+                renderers.set_meter_settings(udn, **changes)
+                return self.send_json(self._renderers())
+            m = re.fullmatch(r"/api/history/(\d+)/play", p)
+            if m:
+                return self.send_json(self._zone().play_history(int(m.group(1)), bool(body.get("resume"))))
+            if p.startswith("/api/player/"):
+                pl, command = self._zone(), p[len("/api/player/") :]
+                # asked by another server for its pages: about our own music only, never passed on
+                told = None if pl.testing or self.headers.get(otherserver.FROM) else pl.tell_other(command, body)
+                return self.send_json(self._player_command(pl, command, body) if told is None else told)
+        except UpnpError as e:
+            return self.send_json({**self._zone().state(), "error": str(e)}, 409)  # after the state, which has an "error" of its own
+        except (TypeError, ValueError, KeyError) as e:
+            return self.send_json({"error": f"bad request: {e}"}, 400)
+        return self._404()
+
+    # ── the device a request is about (server/player.py zones) ──
+
+    def _query(self, key: str) -> str:
+        return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
+
+    def _discogs_state(self) -> dict:
+        return {**discogs.state(), "local": not trash.through_tunnel(self.headers)}
+
+    def _discogs_post(self, p: str, body: dict):
+        """The Discogs token (server/discogs.py), from the LAN only."""
+        if trash.through_tunnel(self.headers):
+            return self.send_json({"error": "the Discogs token can only be changed from the local network"}, 403)
+        try:
+            if p == "/api/discogs/token":
+                discogs.set_token(str(body.get("token", "")))
+                return self.send_json(self._discogs_state())
+            if p == "/api/discogs/forget":
+                discogs.forget_token()
+                return self.send_json(self._discogs_state())
+        except discogs.DiscogsError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        except ValueError as e:
+            return self.send_json({"error": str(e)}, 400)
+        return self._404()
+
+    def _sets_post(self, p: str, body: dict):
+        """Albums the owner groups into one (server/albumsets.py). Nothing on disk changes: the owner's data only."""
+        try:
+            if p in ("/api/sets/refuse", "/api/sets/allow"):
+                albumsets.refuse(str(body.get("place", "")), undo=p.endswith("/allow"))
+                return self.send_json({"ok": True})
+            m = re.fullmatch(r"/api/sets(?:/([0-9a-f]{32})(/ungroup|/restore)?)?", p)
+            if not m:
+                return self._404()
+            if m.group(2) == "/ungroup":
+                return self.send_json({"albums": albumsets.ungroup(m.group(1)), "set": m.group(1)})
+            album_id = albumsets.restore(m.group(1)) if m.group(2) else albumsets.save(body, m.group(1) or "")
+        except albumsets.SetError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        return self.send_json({"album": album_id})
+
+    def _profiles_post(self, p: str, body: dict):
+        """The people who listen (server/profiles.py): one more, another name or colour, one made by mistake taken away."""
+        made = None
+        try:
+            m = re.fullmatch(r"/api/profiles(?:/([a-z0-9]{1,64})(/remove)?)?", p)
+            if not m:
+                return self._404()
+            if not m.group(1):
+                made = profiles.add(body.get("name"), body.get("color"))
+            elif not m.group(2):
+                profiles.change(m.group(1), body)
+            elif access.from_outside(self.headers):
+                return self._only_at_home()
+            else:
+                profiles.remove(m.group(1))
+        except profiles.ProfileError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        return self.send_json({**profiles.answer(), **({"made": made} if made else {})})
+
+    def _backup_state(self) -> dict:
+        drive, drive_error = backup.list_drive()
+        return {
+            "settings": backup.settings(),
+            "folder": str(backup.local_dir()),
+            "status": backup.status(),
+            "backups": backup.list_local(),
+            "drive": {**gdrive.state(), "backups": drive, "error": drive_error},
+            "keep_choices": list(backup.KEEP_CHOICES),
+            "local": not trash.through_tunnel(self.headers),
+        }
+
+    def _update_state(self) -> dict:
+        s = updates.public()
+        return {**s, "auto": autoupdate.public(s, updates.latest_about()), "local": not trash.through_tunnel(self.headers)}
+
+    def _update_post(self, p: str, body: dict):
+        """New versions (server/updates.py): the switch, Check now; an update and going back are LAN only."""
+        try:
+            if p == "/api/update/settings":
+                updates.set_switch(bool(body.get("check")))
+                return self.send_json(self._update_state())
+            if p == "/api/update/check":
+                if body.get("opened"):
+                    updates.settings_opened()
+                else:
+                    updates.check_now()
+                return self.send_json(self._update_state())
+            if p in ("/api/update", "/api/update/back", "/api/update/auto", "/api/update/auto/not"):
+                if trash.through_tunnel(self.headers):
+                    return self.send_json({"error": "updates can only be asked for from the local network"}, 403)
+                if p == "/api/update/auto":
+                    autoupdate.save(on=body.get("on"), at=body.get("time"))
+                    return self.send_json(self._update_state())
+                if p == "/api/update/auto/not":
+                    autoupdate.leave(str(body.get("version", "")))
+                    return self.send_json(self._update_state())
+                ask = updates.request_update if p == "/api/update" else updates.request_back
+                ask(str(body.get("version", "")), str(body.get("confirm", "")))
+                return self.send_json(self._update_state())
+        except updates.UpdateError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        return self._404()
+
+    def _backup_post(self, p: str, body: dict):
+        """Backups (server/backup.py): settings, now, restore; from the LAN only (they write folders, read the history)."""
+        if trash.through_tunnel(self.headers):
+            return self.send_json({"error": "backups can only be changed from the local network"}, 403)
+        try:
+            if p == "/api/backup/settings":
+                keys = ("local_on", "dir", "keep", "time", "include_library", "drive_on", "drive_keep")
+                backup.save_settings(**{k: body[k] for k in keys if k in body})
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/now":
+                backup.run("now")
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/restore":
+                if str(body.get("confirm", "")).strip() != backup.RESTORE_WORD:
+                    return self.send_json({"error": f"type {backup.RESTORE_WORD} to restore"}, 400)
+                if body.get("where") == "drive":
+                    return self.send_json(backup.restore_drive(str(body.get("id", ""))))
+                return self.send_json(backup.restore(backup.local_file(str(body.get("name", "")))))
+            if p == "/api/backup/drive/client":
+                gdrive.set_client(str(body.get("client_id", "")), str(body.get("client_secret", "")))
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/drive/connect":
+                gdrive.start_connect()
+                return self.send_json(self._backup_state())
+            if p == "/api/backup/drive/disconnect":
+                gdrive.disconnect()
+                backup.save_settings(drive_on=False)
+                return self.send_json(self._backup_state())
+        except backup.BackupError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        except gdrive.DriveError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        except (TypeError, ValueError) as e:
+            return self.send_json({"error": str(e)}, 400)
+        return self._404()
+
+    def _library_files(self, p: str, body: dict):
+        """Removing duplicate copies (server/trash.py): moved to a trash folder, emptied on its own; LAN only."""
+        try:
+            if p in ("/api/library/remove/plan", "/api/library/remove"):
+                album_id, keep_id = int(body.get("album_id", 0)), int(body.get("keep_id", 0))
+                if p.endswith("/plan"):
+                    if trash.through_tunnel(self.headers):
+                        raise trash.RemoveError("files can only be removed from the local network", 403)
+                    return self.send_json(trash.public(trash.plan(album_id, keep_id)))
+                return self.send_json(trash.remove(album_id, keep_id, str(body.get("confirm", "")), self.headers))
+            if p in ("/api/library/remove/batch/plan", "/api/library/remove/batch"):
+                items = body.get("items")
+                if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                    raise trash.RemoveError("items: a list of {album_id, keep_id}", 400)
+                if p.endswith("/plan"):
+                    if trash.through_tunnel(self.headers):
+                        raise trash.RemoveError("files can only be removed from the local network", 403)
+                    return self.send_json(trash.summary(trash.plan_many(items)))
+                return self.send_json(trash.remove_many(items, str(body.get("confirm", "")), self.headers))
+            if p == "/api/library/trash/empty":
+                return self.send_json(trash.empty(str(body.get("confirm", "")), self.headers))
+        except trash.RemoveError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        except (TypeError, ValueError):
+            return self.send_json({"error": "album_id and keep_id are numbers"}, 400)
+        return None
+
+    def _profile(self) -> str:
+        return profiles.chosen((self.headers.get("X-Wax-Profile") or self._query("profile"))[:64])
+
+    def _client(self) -> str:
+        client = self.headers.get("X-Wax-Client") or self._query("client")
+        return client if browser.CLIENT_RE.fullmatch(client or "") else ""
+
+    def _zone(self) -> player.Player:
+        return player.zone_for(self._client(), (self.headers.get("X-Wax-Zone") or self._query("zone"))[:200])
+
+    def _events(self):
+        """What plays, sent until the client hangs up (server/events.py)."""
+        if not events.enter():
+            return self.send_json({"error": "too many clients listen already"}, 503)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")  # a proxy in front must not keep them
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            self.close_connection = True
+            self.connection.settimeout(20)  # a client that left without a word: its thread does not wait for it
+            # the device is looked up each time: another may be chosen meanwhile
+            events.stream(lambda: self._zone().glance(), self.wfile.write, events.seconds(self._query("every")))
+        except OSError:
+            pass  # gone
+        finally:
+            events.leave()
+
+    def _renderers(self) -> dict:
+        client = self._client()
+        own = browser.udn_of(client) if client else ""
+        out = renderers.status(self._zone().zone_udn(), own, player.queue_mode())
+        devices = {d.udn: d for d in (renderers.get(r["udn"]) for r in out["renderers"]) if d}
+        powers = player.powers(list(devices.values()))
+        capabilities.look_soon(list(devices.values()))
+        at_home = not access.from_outside(self.headers)  # a device is tested from there only
+        for r in out["renderers"]:
+            r["capabilities"] = capabilities.of(devices[r["udn"]]) if r["udn"] in devices else {}
+            r["tested"] = devicetest.last(r["udn"])  # what a test here found
+            r["certified"] = certified.of(devices[r["udn"]]) if r["udn"] in devices else None  # its model (server/certified.py)
+            r["ask_test"] = r["udn"] in devices and not r.get("rooms") and at_home and certified.ask(devices[r["udn"]])
+            r["power"] = powers.get(r["udn"], "")
+            pl = player.existing_zone(r["udn"])
+            r["playing"] = bool(pl and pl._busy())  # something would stop: the page asks before it puts the device to sleep
+        return out
+
+    def _browser(self, select: bool, body: dict) -> dict:
+        """Playing in this browser: the page's sync (what it plays, what it should play), or choosing it as the device."""
+        report = body.get("report") if isinstance(body.get("report"), dict) else {}
+        client = str(body.get("client", ""))
+        if not browser.CLIENT_RE.fullmatch(client):
+            raise ValueError("bad browser id")
+        if player.browser_zone(browser.udn_of(client)) is None:  # its player follows it (and gets back its queue after a restart)
+            raise UpnpError("too many browsers are playing: close wax-player in one of them, or choose another device")
+        dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")))
+        desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
+        if select:
+            return player.choose(client, self._zone(), dev.udn)
+        return desired
+
+    def _test_sound(self, p: str):
+        f = testsounds.served(p[len("/devicetest/") :])
+        return self._send_audio(f) if f else self._404()
+
+    def _device_test(self, cmd: str, body: dict):
+        if access.from_outside(self.headers):
+            return self.send_json({"error": "a device can only be tested from the local network"}, 403)
+        udn, token = str(body["udn"]), str(body.get("token", ""))
+        try:
+            if cmd == "start":
+                return self.send_json(devicetest.start(udn, str(body.get("step", ""))))
+            if cmd == "answer":
+                return self.send_json(devicetest.answer(udn, token, str(body["ask"]), str(body["value"])))
+            if cmd == "report":
+                return self.send_json(devicereport.for_page(udn, str(body.get("firmware", ""))))
+            if cmd == "later":  # the picker's offer, closed for good for this device
+                certified.close_ask(udn)
+                return self.send_json(self._renderers())
+            if cmd == "reported":
+                devicetest.reported(udn)
+                return self.send_json(self._renderers())
+            return self.send_json(devicetest.stop(udn, token))
+        except UpnpError as e:
+            return self.send_json({"error": str(e)}, 409)
+
+    @staticmethod
+    def _player_command(pl: player.Player, cmd: str, body: dict) -> dict:
+        if pl.testing:
+            raise UpnpError("a device test is running: finish or stop it first")
+        if cmd == "play":
+            index = int(body.get("index", 0))
+            if "album_id" in body:
+                track_id = int(body["track_id"]) if "track_id" in body else None
+                return pl.play_album(int(body["album_id"]), index, track_id)
+            return pl.play_tracks([int(t) for t in body.get("track_ids", [])], index)
+        simple = {"pause": pl.pause, "resume": pl.resume, "stop": pl.stop, "next": pl.next, "previous": pl.previous}
+        if cmd == "next" and body.get("skipped"):
+            return pl.next(skipped=True)
+        if cmd in simple:
+            return simple[cmd]()
+        if cmd == "repeat":
+            return pl.set_repeat(str(body.get("mode", "")))
+        if cmd == "shuffle":
+            return pl.set_shuffle(bool(body.get("on")))
+        if cmd == "incognito":
+            return pl.set_incognito(bool(body.get("on")))
+        if cmd == "sleep":
+            return pl.set_sleep(float(body["minutes"]) if body.get("minutes") else None, str(body.get("after") or ""))
+        if cmd == "seek":
+            return pl.seek(float(body.get("position", 0)))
+        if cmd == "volume":
+            return pl.set_volume(int(body.get("volume", 0)))
+        if cmd == "queue/add":
+            where = "next" if body.get("where") == "next" else "end"
+            if "album_id" in body:
+                return pl.add_album(int(body["album_id"]), where)
+            return pl.add([int(t) for t in body.get("track_ids", [])], where)
+        if cmd == "queue/remove":
+            return pl.remove(int(body["pos"]))
+        if cmd == "queue/move":
+            return pl.move(int(body["pos"]), int(body["to"]))
+        if cmd == "queue/jump":
+            return pl.jump(int(body["pos"]))
+        if cmd == "queue/clear":
+            return pl.clear_upcoming()
+        raise ValueError(f"unknown command {cmd}")
+
+    def _device_art(self):
+        """Cover of what the device plays from another source: fetched by the server, so the browser only ever talks
+        to wax-player (the URL comes from the device: a radio logo, a Spotify cover, or our own art)."""
+        url = player.now_art_url(self._zone())
+        if not url.startswith(("http://", "https://")):
+            return self._404()
+        cached = _art_cache.get(url)
+        if cached is None:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "wax-player"})
+                with urllib.request.urlopen(req, timeout=5) as r:  # nosec B310 - http(s) only, checked above
+                    ctype = r.headers.get("Content-Type", "")
+                    data = r.read(MAX_ART_BYTES + 1)
+            except (OSError, ValueError):
+                return self._404()
+            kind = covers.picture_type(data)[0]
+            if not ctype.startswith("image/") or not kind or len(data) > MAX_ART_BYTES:
+                return self._404()
+            cached = (kind, data)
+            _art_cache.clear()  # only the current cover is kept
+            _art_cache[url] = cached
+        return self._send_picture(*cached, "private, max-age=3600")
+
+    def _send_picture(self, ctype: str, data: bytes, cache: str):
+        """A picture that came from elsewhere."""
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _cover_upload(self, album_id: int):
+        """A picture of the owner's as the album's cover: the image is the body of the request."""
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            n = 0
+        if n > covers.MAX_IMAGE_BYTES:
+            return self.send_json({"error": "the picture is too big: 15 MB at most"}, 413)
+        try:
+            covers.upload(album_id, self.headers.get("Content-Type", ""), self.rfile.read(n) if n > 0 else b"")
+        except KeyError:
+            return self._404()
+        except covers.CoverError as e:
+            return self.send_json({"error": str(e)}, 400)
+        return self.send_json(database.get_album(album_id))
+
+    def _cover_image(self):
+        """A candidate cover thumbnail, fetched by the server from a known image host (the browser only talks to us)."""
+        url = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("u", [""])[0]
+        try:
+            ctype, data = covers.fetch_image(url)
+        except covers.CoverError:
+            return self._404()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    # ── media ─────────────────────────────────────────────────
+
+    def _media(self, p: str):
+        m = re.fullmatch(r"/media/([0-9]{1,18})(\.\w+)?", p)
+        track = database.get_track(int(m.group(1))) if m else None
+        f = libraries.resolve(track["path"]) if track else None
+        if not f:
+            return self._404()
+        return self._send_audio(f, float(track.get("duration") or 0), track_id=int(track["id"]))
+
+    def _empty(self, status: int):
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        if status == 503:
+            self.send_header("Retry-After", "5")
+        self.end_headers()
+
+    def _file(self, p: str, small: bool = False):
+        """A music file for a client, never two versions of it in one answer (server/files.py), or the smaller copy of it."""
+        m = re.fullmatch(r"/api/files/([0-9]{1,18})(\.\w+)?", p)
+        track = database.get_track(int(m.group(1))) if m else None
+        f = libraries.resolve(track["path"]) if track else None
+        if not f:
+            return self._404()
+        wanted = self.headers.get("If-Match")
+        try:
+            of = ""  # the file's own version, when a copy of it is sent
+            if small:
+                now = f.stat()
+                of = files.version(now.st_size, now.st_mtime)
+                if not smaller.size(track["codec"], track["duration"], now.st_size):
+                    return self._empty(410)  # there is no copy: the client then asks for the file as it is. 404: the file is not there now
+                if wanted is not None and not files.names(wanted, f'"{of}"'):
+                    return self._empty(412)  # before anything is made
+                f = smaller.get(f, of, track["sample_rate"])
+                if not f:
+                    return self._empty(410)
+                wanted = None
+            fh = f.open("rb")
+        except FileNotFoundError:  # it went just now
+            return self._404()
+        except TimeoutError:
+            return self._empty(503)
+        except OSError:  # no room for a copy, or a disk that does not answer
+            return self._empty(500)
+        with fh:
+            now = os.fstat(fh.fileno())  # of the file that is sent, also when another one takes its place meanwhile
+            size, version = now.st_size, files.version(now.st_size, now.st_mtime)
+            tag = f'"{smaller.tag(of, size) if of else version}"'
+            status, start, end = 200, 0, size - 1
+            if wanted is not None and not files.names(wanted, tag):
+                status = 412
+            elif files.has(self.headers.get("If-None-Match", ""), tag):
+                status = 304
+            elif self.headers.get("If-Range", tag).strip() == tag:
+                try:
+                    found = files.part(self.headers.get("Range", ""), size)
+                except ValueError:
+                    status = 416
+                else:
+                    if found:
+                        status, (start, end) = 206, found
+            sent = status in (200, 206)
+            length = end - start + 1 if sent else 0
+            self.send_response(status)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "private, no-cache")
+            self.send_header("Accept-Ranges", "bytes")
+            if status != 304:
+                self.send_header("Content-Length", str(length))
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            elif status == 416:
+                self.send_header("Content-Range", f"bytes */{size}")
+            if sent:
+                self.send_header("Content-Type", "audio/mp4" if of else AUDIO_MIME.get(f.suffix.lower(), "application/octet-stream"))
+            self.end_headers()
+            if self.command == "HEAD" or not length:
+                return
+            fh.seek(start)
+            while length > 0:
+                chunk = fh.read(min(CHUNK, length))
+                then = os.fstat(fh.fileno())  # written over while it is sent: what comes now is of another file
+                if not chunk or not of and files.version(then.st_size, then.st_mtime) != version:  # a copy is never written over
+                    self.close_connection = True  # cut short, as a lost connection
+                    return
+                self.wfile.write(chunk)
+                length -= len(chunk)
+
+    def _corrected_start(self, f: Path, track_id: int, start: int, duration: float) -> int:
+        """A renderer's byte request just after a seek wax-player sent: from the frame of the time asked for when the
+        renderer's own pick lands elsewhere (server/seektime.py). Else the request as it is. Only for an open-ended GET
+        (bytes=N-): what a renderer sends to play from a seek; a HEAD, a bounded or a tail range is something else."""
+        target = seektime.take_hint(track_id) if track_id and start > 0 else None
+        if target is None:
+            return start
+        try:
+            landing = seektime.time_of_byte(f, start)
+            if landing is None or abs(landing - target) <= seektime.TOLERANCE_SECONDS:
+                return start
+            exact, at = seektime.byte_at(f, target, duration)
+        except (seektime.SeekError, OSError, ValueError):
+            return start
+        if config.DEBUG_MEDIA:
+            print(f"  media seek corrected: bytes {start} ({landing:.1f}s) -> {exact} ({at:.1f}s) for {target:.1f}s", flush=True)
+        return exact
+
+    def _send_audio(self, f: Path, duration: float = 0.0, track_id: int = 0):
+        """An audio file for a renderer or a page: Range, DLNA headers (a time seek too), HEAD."""
+        size = f.stat().st_size
+        start, end = 0, size - 1
+        partial = False
+        time_seek = ""
+        if config.DEBUG_MEDIA:
+            print(
+                f"  media {self.command} {self.path} Range={self.headers.get('Range', '-')}"
+                f" TimeSeekRange={self.headers.get('TimeSeekRange.dlna.org', '-')}"
+                f" features={self.headers.get('getcontentFeatures.dlna.org', '-')} agent={self.headers.get('User-Agent', '-')[:60]}",
+                flush=True,
+            )
+        tm = _NPT.search(self.headers.get("TimeSeekRange.dlna.org", "")) if config.DLNA_TIME_SEEK else None
+        if tm:  # a seek by time: the file's own bytes from the frame that holds that time (server/seektime.py)
+            try:
+                start, at = seektime.byte_at(f, _npt_seconds(tm.group(1)), duration)
+            except (seektime.SeekError, ValueError, OSError) as e:
+                print(f"  time seek failed on {f.name}: {e}")
+                self.send_response(416)
+                self.end_headers()
+                return
+            if start >= size:
+                self.send_response(416)
+                self.end_headers()
+                return
+            total = f"{duration:.3f}" if duration else "*"
+            time_seek = f"npt={at:.3f}-{total}/{total} bytes={start}-{end}/{size}"
+            if config.DEBUG_MEDIA:
+                print(f"  media time seek -> {time_seek}", flush=True)
+        rng = "" if tm else self.headers.get("Range", "")
+        rm = re.fullmatch(r"bytes=(\d*)-(\d*)", rng.strip())
+        if rm and (rm.group(1) or rm.group(2)):
+            if rm.group(1):
+                start = int(rm.group(1))
+                end = min(int(rm.group(2)), size - 1) if rm.group(2) else size - 1
+            else:  # suffix range: last N bytes
+                start = max(0, size - int(rm.group(2)))
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            partial = True
+            if self.command == "GET" and rm.group(1) and not rm.group(2):
+                start = self._corrected_start(f, track_id, start, duration)
+        length = end - start + 1
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", AUDIO_MIME.get(f.suffix.lower(), "application/octet-stream"))
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if time_seek:
+            self.send_header("TimeSeekRange.dlna.org", time_seek)
+        self.send_header("contentFeatures.dlna.org", didl.dlna_features())
+        self.send_header("transferMode.dlna.org", "Streaming")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        try:
+            with f.open("rb") as fh:
+                fh.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = fh.read(min(CHUNK, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # renderers drop connections when they seek or skip

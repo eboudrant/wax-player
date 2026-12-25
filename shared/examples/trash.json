@@ -1,0 +1,14 @@
+{
+ "writable": true,
+ "local": true,
+ "trash_files": 0,
+ "trash_size": 0,
+ "folders": [
+  {
+   "display": "/volume1/music",
+   "writable": true,
+   "trash_files": 0,
+   "trash_size": 0
+  }
+ ]
+}

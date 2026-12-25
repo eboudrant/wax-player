@@ -1,0 +1,40 @@
+/* wax-design theme: Graphite. A modern streamer: a black screen with white lettering, silver controls, and around it
+   (data-wx-part: the top bar, the tabs of a phone, the player bar) the case in grey metal. One colour, for the time played.
+   A theme sets roles only (tokens.css), under its own name; theme.js puts the name on <html>. */
+[data-theme="graphite"] {
+  --wx-color-scheme: dark;
+  --wx-bg: var(--wx-screen-950);
+  --wx-surface-low: var(--wx-screen-900);
+  --wx-surface: var(--wx-screen-850);
+  --wx-surface-high: var(--wx-screen-800);
+  --wx-surface-top: var(--wx-screen-700);
+  --wx-on-surface: var(--wx-silver-50);
+  --wx-on-surface-v: var(--wx-silver-350);
+  --wx-outline: var(--wx-silver-500);
+  --wx-outline-v: var(--wx-screen-600);
+  --wx-primary: var(--wx-silver-100);
+  --wx-primary-dim: var(--wx-silver-300);
+  --wx-primary-ctr: var(--wx-silver-350);
+  --wx-on-primary: var(--wx-silver-950);
+  --wx-browser-bar: var(--wx-case-500);
+  --wx-font-headline: Montserrat, system-ui, sans-serif;
+  --wx-font-body: Montserrat, system-ui, sans-serif;
+  --wx-font-label: Montserrat, system-ui, sans-serif;
+  --wx-font-source: "family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,700";
+}
+/* the case */
+[data-theme="graphite"] :is([data-wx-part="chrome"], [data-wx-part="bar"]) {
+  --wx-bg: var(--wx-case-600);
+  --wx-surface-low: var(--wx-case-750);
+  --wx-surface: var(--wx-case-600);
+  --wx-surface-high: var(--wx-case-800);
+  --wx-surface-top: var(--wx-case-400);
+  --wx-on-surface: var(--wx-white);
+  --wx-on-surface-v: var(--wx-silver-200);
+  --wx-outline: var(--wx-silver-250);
+  --wx-outline-v: var(--wx-case-300);
+  --wx-primary: var(--wx-white);
+  --wx-danger: var(--wx-blush-200);
+  --wx-success: var(--wx-mint-200);
+  --wx-warning: var(--wx-straw-200);
+}

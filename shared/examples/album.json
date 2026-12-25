@@ -1,0 +1,168 @@
+{
+ "id": 1,
+ "title": "Paper Lanterns",
+ "artist": "The Quiet Harbour",
+ "year": 2019,
+ "genre": "Ambient",
+ "format": "FLAC 16/44.1",
+ "track_count": 6,
+ "duration": 2400,
+ "added_at": 1796126400,
+ "art_hash": "fake000000000000",
+ "folder": "Fake Music/The Quiet Harbour - Paper Lanterns",
+ "tags": [
+  "late night",
+  "own on vinyl"
+ ],
+ "liked": true,
+ "plays": 14,
+ "path": "/volume1/music/Fake Music/The Quiet Harbour - Paper Lanterns",
+ "tracks": [
+  {
+   "id": 101,
+   "title": "Harbour Lights Out",
+   "artist": "The Quiet Harbour",
+   "track_no": 1,
+   "disc_no": 0,
+   "disc_title": "Paper Lanterns",
+   "duration": 180,
+   "codec": "flac",
+   "sample_rate": 44100,
+   "bits": 16,
+   "path": "Fake Music/The Quiet Harbour - Paper Lanterns/01.flac",
+   "liked": false,
+   "plays": 5,
+   "listened": 0
+  },
+  {
+   "id": 102,
+   "title": "The Long Way Round",
+   "artist": "The Quiet Harbour",
+   "track_no": 2,
+   "disc_no": 0,
+   "disc_title": "Paper Lanterns",
+   "duration": 221,
+   "codec": "flac",
+   "sample_rate": 44100,
+   "bits": 16,
+   "path": "Fake Music/The Quiet Harbour - Paper Lanterns/02.flac",
+   "liked": false,
+   "plays": 3,
+   "listened": 0
+  },
+  {
+   "id": 103,
+   "title": "Paper Boats",
+   "artist": "The Quiet Harbour",
+   "track_no": 3,
+   "disc_no": 0,
+   "disc_title": "Paper Lanterns",
+   "duration": 262,
+   "codec": "flac",
+   "sample_rate": 44100,
+   "bits": 16,
+   "path": "Fake Music/The Quiet Harbour - Paper Lanterns/03.flac",
+   "liked": true,
+   "plays": 4,
+   "listened": 0
+  },
+  {
+   "id": 104,
+   "title": "Kettle Song",
+   "artist": "The Quiet Harbour",
+   "track_no": 4,
+   "disc_no": 0,
+   "disc_title": "Paper Lanterns",
+   "duration": 303,
+   "codec": "flac",
+   "sample_rate": 44100,
+   "bits": 16,
+   "path": "Fake Music/The Quiet Harbour - Paper Lanterns/04.flac",
+   "liked": false,
+   "plays": 1,
+   "listened": 0
+  },
+  {
+   "id": 105,
+   "title": "Northern Window",
+   "artist": "The Quiet Harbour",
+   "track_no": 5,
+   "disc_no": 0,
+   "disc_title": "Paper Lanterns",
+   "duration": 344,
+   "codec": "flac",
+   "sample_rate": 44100,
+   "bits": 16,
+   "path": "Fake Music/The Quiet Harbour - Paper Lanterns/05.flac",
+   "liked": false,
+   "plays": 1,
+   "listened": 0
+  },
+  {
+   "id": 106,
+   "title": "Last Tram Home",
+   "artist": "The Quiet Harbour",
+   "track_no": 6,
+   "disc_no": 0,
+   "disc_title": "Paper Lanterns",
+   "duration": 385,
+   "codec": "flac",
+   "sample_rate": 44100,
+   "bits": 16,
+   "path": "Fake Music/The Quiet Harbour - Paper Lanterns/06.flac",
+   "liked": false,
+   "plays": 0,
+   "listened": 0
+  }
+ ],
+ "listened": 0,
+ "info": {
+  "status": "found",
+  "first_release_date": "2019-03-08",
+  "primary_type": "Album",
+  "genres": [
+   "ambient",
+   "downtempo",
+   "chamber pop"
+  ],
+  "lead": "Paper Lanterns is the second studio album by the fictional trio The Quiet Harbour. It was recorded over one winter in a converted boathouse.\n\nIt is used here only as sample text for the screenshot tests.",
+  "sections": [
+   {
+    "title": "Background",
+    "text": "The trio wrote most of the songs on a borrowed harmonium."
+   },
+   {
+    "title": "Critical reception",
+    "text": "Imaginary critics praised its warmth and restraint."
+   }
+  ],
+  "links": [
+   {
+    "type": "MusicBrainz",
+    "url": "https://musicbrainz.org/"
+   },
+   {
+    "type": "Discogs",
+    "url": "https://www.discogs.com/master/1"
+   },
+   {
+    "type": "Review",
+    "url": "https://example.org/review"
+   }
+  ],
+  "wikipedia_lang": "en",
+  "wikipedia_url": "https://en.wikipedia.org/wiki/Example"
+ },
+ "discogs_url": "https://www.discogs.com/master/1",
+ "discogs_covers": true,
+ "discs": 1,
+ "set": false,
+ "arriving": false,
+ "set_hint": {
+  "place": "Fake Music/The Quiet Harbour - Tides",
+  "disc": 1,
+  "count": 2,
+  "album": null,
+  "title": ""
+ }
+}

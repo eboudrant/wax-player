@@ -1,0 +1,82 @@
+/* wax-design showcase: the lab's own chrome, on the tokens like everything else (static/lab/, also on GitHub Pages) */
+
+body { margin: 0; min-height: 100vh; }
+/* the app's buttons come plain from Tailwind's base styles: the lab loads Tailwind too, so they look the same here */
+
+.lab-header {
+  position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
+  padding: 12px clamp(16px, 4vw, 48px); background: rgb(var(--wx-bg) / 0.85); backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3);
+}
+.lab-brand { display: flex; align-items: baseline; gap: 10px; color: rgb(var(--wx-on-surface)); text-decoration: none; }
+.lab-brand b { font-family: var(--wx-font-headline); font-style: italic; font-size: 1.25rem; letter-spacing: -0.03em; }
+.lab-brand span { font-size: 11px; color: rgb(var(--wx-outline)); font-variant-numeric: tabular-nums; }
+.lab-nav { display: flex; flex-wrap: wrap; gap: 4px 18px; flex: 1; font-size: 0.875rem; }
+.lab-nav a { color: rgb(var(--wx-on-surface-v)); text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; }
+.lab-nav a:hover { color: rgb(var(--wx-on-surface)); }
+.lab-nav a.active { color: rgb(var(--wx-primary)); border-bottom-color: rgb(var(--wx-primary)); }
+.lab-theme-pick { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: rgb(var(--wx-outline)); }
+.lab-theme-pick select {
+  background: rgb(var(--wx-surface)); color: rgb(var(--wx-on-surface)); border: 1px solid rgb(var(--wx-outline-v) / 0.5);
+  border-radius: var(--wx-radius-md); font-size: 0.8rem; padding: 4px 28px 4px 8px;
+}
+
+.lab-main { padding: 32px clamp(16px, 4vw, 48px) 96px; max-width: 1280px; margin: 0 auto; }
+.lab-main h1 { font-family: var(--wx-font-headline); font-weight: 700; font-size: clamp(2rem, 4vw, 2.8rem); line-height: 1.1; margin: 0 0 8px; }
+.lab-main h2 { font-family: var(--wx-font-headline); font-weight: 700; font-size: 1.6rem; margin: 48px 0 6px; }
+:is(.lab-main > h3, .lab-card > h3, .lab-stage > h3, .lab-table h3) { font-family: var(--wx-font-label); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+  color: rgb(var(--wx-primary-dim)); margin: 24px 0 10px; }
+.lab-lead { color: rgb(var(--wx-on-surface-v)); max-width: 46rem; line-height: 1.6; margin: 0 0 8px; }
+.lab-note { color: rgb(var(--wx-outline)); font-size: 0.85rem; max-width: 46rem; line-height: 1.55; margin: 0 0 16px; }
+.lab-note code, .lab-lead code, .lab-meta code { font-family: ui-monospace, monospace; font-size: 0.8em; color: rgb(var(--wx-on-surface-v));
+  background: rgb(var(--wx-surface-high)); padding: 1px 5px; border-radius: var(--wx-radius); }
+
+.lab-card { background: rgb(var(--wx-surface)); border-radius: var(--wx-radius-xl); padding: 20px; }
+.lab-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+a.lab-item { display: flex; gap: 14px; align-items: center; background: rgb(var(--wx-surface)); border-radius: var(--wx-radius-xl); padding: 18px 20px;
+  color: rgb(var(--wx-on-surface)); text-decoration: none; transition: background 0.15s; }
+a.lab-item:hover { background: rgb(var(--wx-surface-high)); }
+a.lab-item i { font-size: 1.6rem; color: rgb(var(--wx-primary)); }
+a.lab-item b { display: block; }
+a.lab-item span { font-size: 0.8rem; color: rgb(var(--wx-outline)); }
+
+/* a component: its examples, then what it is made of */
+.lab-component { background: rgb(var(--wx-surface-low)); border-radius: var(--wx-radius-xl); overflow: hidden; margin-bottom: 18px; }
+.lab-stage { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 24px; background: rgb(var(--wx-bg)); }
+.lab-meta { padding: 14px 20px; font-size: 0.8rem; color: rgb(var(--wx-outline)); line-height: 1.7; border-top: 1px solid rgb(var(--wx-outline-v) / 0.25); }
+.lab-meta b { color: rgb(var(--wx-on-surface-v)); font-weight: 600; }
+.lab-state { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.lab-state > small { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(var(--wx-outline)); }
+
+/* tokens */
+.lab-swatches { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.lab-swatch { border-radius: var(--wx-radius-lg); overflow: hidden; background: rgb(var(--wx-surface)); font-size: 11px; }
+.lab-swatch i { display: block; height: 56px; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3); }
+.lab-swatch div { padding: 8px 10px; line-height: 1.5; }
+.lab-swatch b { display: block; font-family: ui-monospace, monospace; font-weight: 600; color: rgb(var(--wx-on-surface)); font-size: 11px; }
+.lab-swatch span { color: rgb(var(--wx-outline)); font-family: ui-monospace, monospace; }
+.lab-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.lab-table th { text-align: left; font-weight: 600; color: rgb(var(--wx-outline)); padding: 8px 10px; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.4); }
+.lab-table td { padding: 8px 10px; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.2); vertical-align: middle; }
+.lab-table td.mono { font-family: ui-monospace, monospace; color: rgb(var(--wx-on-surface-v)); }
+.lab-chip { display: inline-flex; align-items: center; gap: 8px; }
+.lab-chip i { width: 28px; height: 28px; border-radius: var(--wx-radius-md); border: 1px solid rgb(var(--wx-outline-v) / 0.5); }
+.lab-ok { color: rgb(var(--wx-success)); } .lab-low { color: rgb(var(--wx-warning)); } .lab-bad { color: rgb(var(--wx-danger)); }
+
+/* themes side by side: each panel carries its own data-theme */
+.lab-themes { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
+.lab-theme { font-family: var(--wx-font-body); background: rgb(var(--wx-bg)); color: rgb(var(--wx-on-surface)); border-radius: var(--wx-radius-xl); overflow: hidden;
+  border: 1px solid rgb(var(--wx-outline-v) / 0.4); container-type: inline-size; }
+.lab-theme-name { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 18px; background: rgb(var(--wx-surface-low)); }
+.lab-theme-name b { font-family: var(--wx-font-headline); font-size: 1.2rem; }
+.lab-theme-name code { font-size: 11px; color: rgb(var(--wx-outline)); }
+.lab-theme-body { padding: 18px; display: flex; flex-direction: column; gap: 18px; }
+/* a fixed bar of the app, shown in place */
+.lab-inline .app-toast, .lab-inline #toast-container { position: relative; inset: auto; transform: none; }
+
+/* phones: a compact header that scrolls away, its pages on one line */
+@media (max-width: 639px) {
+  .lab-header { position: static; gap: 8px 16px; }
+  .lab-nav { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  .lab-nav::-webkit-scrollbar { display: none; }
+}

@@ -1,0 +1,59 @@
+// ─────────────────────────────────────────────────────────────────
+//  API: the browser only talks to wax-player (fat server, thin client)
+// ─────────────────────────────────────────────────────────────────
+
+// Each browser has an id (kept in localStorage) and plays on the device it chose (server/player.py zones). Player
+// requests name both, so the server answers about that device: X-Wax-Client and X-Wax-Zone.
+const WAX_CLIENT = (() => {
+  let v = localStorage.getItem('wp.browserId');
+  if (!v || !/^[A-Za-z0-9_-]{8,64}$/.test(v)) {
+    v = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem('wp.browserId', v);
+  }
+  return v;
+})();
+
+const WaxZone = {
+  get: () => localStorage.getItem('wp.zone') || '',
+  set: udn => { if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone'); },
+};
+
+// The profile this browser listens as (server/profiles.py): its likes, history and plays. None chosen: the first one.
+const WaxProfile = {
+  get: () => localStorage.getItem('wp.profile') || '',
+  set: id => { if (id) localStorage.setItem('wp.profile', id); else localStorage.removeItem('wp.profile'); },
+};
+
+function waxHeaders(extra = {}) {
+  const profile = WaxProfile.get();
+  return { 'X-Wax-Client': WAX_CLIENT, 'X-Wax-Zone': WaxZone.get(), ...(profile ? { 'X-Wax-Profile': profile } : {}), ...extra };
+}
+
+async function apiGet(path) {
+  const who = WaxProfile.get();
+  const r = await fetch(path, { cache: 'no-store', headers: waxHeaders() });
+  if (!r.ok) {
+    const e = new Error(`${path}: ${r.status}`);
+    e.status = r.status;  // the server answered: 404 is "not there", the rest a server error
+    throw e;
+  }
+  const answer = await r.json();
+  return who === WaxProfile.get() ? answer : apiGet(path);  // another person chosen meanwhile: this was about the one before
+}
+
+/** What to tell when a request failed: the server is not reachable (no answer at all), or it answered with an error. */
+function failureText(e, notFound = 'Not found') {
+  if (e?.status === 404) return notFound;
+  if (e?.status) return `wax-player had a problem (${e.status}): try again`;
+  return 'wax-player cannot be reached: is the server running?';
+}
+
+async function apiPost(path, body = {}) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: waxHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}

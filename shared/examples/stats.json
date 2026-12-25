@@ -1,0 +1,531 @@
+{
+ "days": 365,
+ "totals": {
+  "plays": 202,
+  "seconds": 56081,
+  "tracks": 59,
+  "albums": 11,
+  "artists": 15,
+  "first": 1791039780
+ },
+ "top_albums": [
+  {
+   "album": "Paper Lanterns",
+   "plays": 62,
+   "id": 1,
+   "artist": "The Quiet Harbour",
+   "art_hash": "fake000000000000"
+  },
+  {
+   "album": "Night Ferry",
+   "plays": 38,
+   "id": 2,
+   "artist": "Mara Lindqvist",
+   "art_hash": "fake000000000001"
+  },
+  {
+   "album": "Glass Orchard",
+   "plays": 36,
+   "id": 3,
+   "artist": "Velvet Static",
+   "art_hash": "fake000000000002"
+  },
+  {
+   "album": "Small Hours",
+   "plays": 16,
+   "id": 6,
+   "artist": "June Okafor",
+   "art_hash": "fake000000000005"
+  },
+  {
+   "album": "Low Tide Radio",
+   "plays": 13,
+   "id": 5,
+   "artist": "Sunday Circuits",
+   "art_hash": "fake000000000004"
+  },
+  {
+   "album": "Neon Atlas",
+   "plays": 9,
+   "id": 7,
+   "artist": "Kite Theory",
+   "art_hash": "fake000000000006"
+  },
+  {
+   "album": "Copper Skies",
+   "plays": 8,
+   "id": 4,
+   "artist": "Otto Brandt Trio",
+   "art_hash": "fake000000000003"
+  },
+  {
+   "album": "Field Recordings Vol. 2",
+   "plays": 5,
+   "id": 8,
+   "artist": "Various Artists",
+   "art_hash": "fake000000000007"
+  },
+  {
+   "album": "Midnight Bakery",
+   "plays": 5,
+   "id": 10,
+   "artist": "Lumen & Rye",
+   "art_hash": "fake000000000009"
+  },
+  {
+   "album": "Harbour Lights",
+   "plays": 5,
+   "id": 12,
+   "artist": "Pell Mell Brass",
+   "art_hash": "fake000000000011"
+  },
+  {
+   "album": "Orbit Songs",
+   "plays": 5,
+   "id": 11,
+   "artist": "Astrid Vale",
+   "art_hash": "fake000000000010"
+  }
+ ],
+ "top_tracks": [
+  {
+   "title": "Paper Boats",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "plays": 12,
+   "id": 103,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Northern Window",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "plays": 11,
+   "id": 105,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "plays": 11,
+   "id": 104,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "plays": 11,
+   "id": 101,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "The Long Way Round",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "plays": 9,
+   "id": 202,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "plays": 9,
+   "id": 201,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "The Long Way Round",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "plays": 9,
+   "id": 102,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "plays": 8,
+   "id": 106,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Northern Window",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "plays": 7,
+   "id": 305,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "plays": 7,
+   "id": 301,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Northern Window",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "plays": 6,
+   "id": 205,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "plays": 6,
+   "id": 204,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "plays": 6,
+   "id": 306,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "plays": 6,
+   "id": 304,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "plays": 5,
+   "id": 303,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "The Long Way Round",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "plays": 5,
+   "id": 302,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "plays": 4,
+   "id": 206,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "plays": 4,
+   "id": 203,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "Sunday Circuits",
+   "album": "Low Tide Radio",
+   "plays": 3,
+   "id": 503,
+   "album_id": 5,
+   "art_hash": "fake000000000004"
+  },
+  {
+   "title": "The Long Way Round",
+   "artist": "Sunday Circuits",
+   "album": "Low Tide Radio",
+   "plays": 3,
+   "id": 502,
+   "album_id": 5,
+   "art_hash": "fake000000000004"
+  }
+ ],
+ "top_artists": [
+  {
+   "artist": "The Quiet Harbour",
+   "plays": 62,
+   "tracks": 6
+  },
+  {
+   "artist": "Mara Lindqvist",
+   "plays": 38,
+   "tracks": 6
+  },
+  {
+   "artist": "Velvet Static",
+   "plays": 36,
+   "tracks": 6
+  },
+  {
+   "artist": "June Okafor",
+   "plays": 16,
+   "tracks": 6
+  },
+  {
+   "artist": "Sunday Circuits",
+   "plays": 13,
+   "tracks": 6
+  },
+  {
+   "artist": "Kite Theory",
+   "plays": 9,
+   "tracks": 6
+  },
+  {
+   "artist": "Otto Brandt Trio",
+   "plays": 8,
+   "tracks": 5
+  },
+  {
+   "artist": "Lumen & Rye",
+   "plays": 5,
+   "tracks": 3
+  },
+  {
+   "artist": "Pell Mell Brass",
+   "plays": 5,
+   "tracks": 5
+  },
+  {
+   "artist": "Astrid Vale",
+   "plays": 5,
+   "tracks": 5
+  },
+  {
+   "artist": "Birch",
+   "plays": 1,
+   "tracks": 1
+  },
+  {
+   "artist": "Ima Sato",
+   "plays": 1,
+   "tracks": 1
+  },
+  {
+   "artist": "The Lowlands",
+   "plays": 1,
+   "tracks": 1
+  },
+  {
+   "artist": "Tomas Reyes",
+   "plays": 1,
+   "tracks": 1
+  },
+  {
+   "artist": "Nell Arbor",
+   "plays": 1,
+   "tracks": 1
+  }
+ ],
+ "recent": [
+  {
+   "title": "Last Tram Home",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "played_at": 1796077705,
+   "id": 206,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Northern Window",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "played_at": 1796077318,
+   "id": 205,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "played_at": 1796076972,
+   "id": 204,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "played_at": 1796076667,
+   "id": 203,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "The Long Way Round",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "played_at": 1796076403,
+   "id": 202,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "played_at": 1796076180,
+   "id": 201,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795947928,
+   "id": 106,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Northern Window",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795947541,
+   "id": 105,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795947195,
+   "id": 104,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795946890,
+   "id": 103,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795946580,
+   "id": 101,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795901305,
+   "id": 106,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Northern Window",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795900918,
+   "id": 105,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795900572,
+   "id": 104,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795900267,
+   "id": 103,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "The Long Way Round",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795900003,
+   "id": 102,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "played_at": 1795899780,
+   "id": 101,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "played_at": 1795767718,
+   "id": 306,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Northern Window",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "played_at": 1795767331,
+   "id": 305,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "played_at": 1795766985,
+   "id": 304,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  }
+ ]
+}

@@ -1,0 +1,293 @@
+"""
+wax-player: the owner's own data (tags, likes, plays)
+Likes and plays are each profile's own, tags are shared and remember who added them (server/profiles.py).
+Kept in data/user.db, apart from library.db, which is only a cache of the music files and can be deleted to rescan.
+Rows are keyed by album key (folder + album title) and track path, never by internal ids, so they survive rescans.
+The file is attached to the library connection as schema "u", so queries can join both.
+"""
+
+from __future__ import annotations
+
+import time
+
+from server import database, profiles
+
+# The tables as they were before profiles: server/profiles.py adds the profile columns once (u.user_version 2)
+USER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS u.this_server (id TEXT NOT NULL);
+INSERT INTO u.this_server SELECT lower(hex(randomblob(16))) WHERE NOT EXISTS (SELECT 1 FROM u.this_server);
+CREATE TABLE IF NOT EXISTS u.album_tags (
+    album_key TEXT NOT NULL,
+    tag       TEXT NOT NULL,
+    created   REAL NOT NULL,
+    PRIMARY KEY (album_key, tag)
+);
+CREATE INDEX IF NOT EXISTS u.album_tags_tag ON album_tags(tag);
+
+CREATE TABLE IF NOT EXISTS u.likes (
+    kind    TEXT NOT NULL CHECK (kind IN ('album', 'track')),
+    key     TEXT NOT NULL,             -- album key or track path
+    created REAL NOT NULL,
+    PRIMARY KEY (kind, key)
+);
+
+-- One row per listen that counted (half the track or 4 minutes). Title, artist and album are copied so the history
+-- and the statistics survive files being renamed or removed.
+CREATE TABLE IF NOT EXISTS u.plays (
+    id         INTEGER PRIMARY KEY,
+    track_path TEXT NOT NULL,
+    album_key  TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    artist     TEXT NOT NULL,
+    album      TEXT NOT NULL,
+    duration   REAL NOT NULL,
+    played_at  REAL NOT NULL,
+    renderer   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS u.plays_track ON plays(track_path);
+CREATE INDEX IF NOT EXISTS u.plays_album ON plays(album_key);
+CREATE INDEX IF NOT EXISTS u.plays_time ON plays(played_at);
+"""
+
+MAX_TAG_LENGTH = 40
+MAX_TAGS_PER_ALBUM = 30
+
+
+def clean_tag(tag: str) -> str:
+    return " ".join(str(tag).split())[:MAX_TAG_LENGTH]
+
+
+def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | None = None, alive: set[str] = frozenset()) -> None:
+    """Albums whose tracks changed album (discs merged into one album, or a box split back into its albums): the
+    owner's data follows. `moves`: old album key -> the keys its tracks have now; `track_keys`: track path -> its new
+    key; `alive`: keys that still exist. `c` is the library connection, inside the caller's lock.
+    - Plays follow their track. Plays of tracks no longer in the library go with the album's first new key.
+    - Tags and the like go to every album the old one became, when the old one is gone (a split box keeps them on
+      each disc). An album that still exists keeps them: a stray track leaving it takes nothing.
+    - The cover the owner picked and album info found online follow only a plain merge or rename (one new album):
+      the parts of a split album have other titles and are looked up again; misses and automatic picks are dropped."""
+    track_keys = track_keys or {}
+    for old, news in moves.items():
+        news = sorted(news)
+        c.executemany(
+            "UPDATE u.plays /* every profile */ SET album_key = ? WHERE album_key = ? AND track_path = ?",
+            [(new, old, path) for path, new in track_keys.items() if new in news],
+        )
+        c.executemany(
+            "UPDATE u.listens /* every profile */ SET album_key = ? WHERE album_key = ? AND track_path = ?",
+            [(new, old, path) for path, new in track_keys.items() if new in news],
+        )
+        if old in alive:
+            continue
+        c.execute("UPDATE u.plays /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
+        c.execute("UPDATE u.listens /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
+        for new in news:
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_tags (album_key, tag, created, added_by) SELECT ?, tag, created, added_by FROM u.album_tags WHERE album_key = ?",
+                (new, old),
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO u.likes (profile, kind, key, created) SELECT profile, kind, ?, created FROM u.likes WHERE kind = 'album' AND key = ?",
+                (new, old),
+            )
+        if len(news) == 1:
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_covers (album_key, digest, source, url, chosen_at, auto)"
+                " SELECT ?, digest, source, url, chosen_at, auto FROM u.album_covers"
+                " WHERE album_key = ? AND auto = 0 AND digest != ''",
+                (news[0], old),
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_info (album_key, status, data, fetched_at, error)"
+                " SELECT ?, status, data, fetched_at, error FROM u.album_info WHERE album_key = ? AND status = 'found'",
+                (news[0], old),
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_discogs (album_key, kind, discogs_id, checked_at)"
+                " SELECT ?, kind, discogs_id, checked_at FROM u.album_discogs WHERE album_key = ? AND kind != ''",
+                (news[0], old),
+            )
+        c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (old,))
+        c.execute("DELETE FROM u.likes /* every profile */ WHERE kind = 'album' AND key = ?", (old,))
+        c.execute("DELETE FROM u.album_covers WHERE album_key = ?", (old,))
+        c.execute("DELETE FROM u.album_info WHERE album_key = ?", (old,))
+        c.execute("DELETE FROM u.album_discogs WHERE album_key = ?", (old,))
+        c.execute("DELETE FROM u.album_loudness WHERE album_key = ?", (old,))  # other tracks now: measured again
+
+
+def move_tracks(c, moves: dict[str, str]) -> None:
+    """A copy of an album goes away: what its tracks have (likes, plays, listens) goes to the same tracks of the copy kept.
+    `moves`: track path -> the kept one's. `c` is the library connection, inside the caller's lock."""
+    for old, new in moves.items():
+        c.execute(
+            "INSERT OR IGNORE INTO u.likes (profile, kind, key, created) SELECT profile, kind, ?, created FROM u.likes WHERE kind = 'track' AND key = ?",
+            (new, old),
+        )
+        c.execute("DELETE FROM u.likes /* every profile */ WHERE kind = 'track' AND key = ?", (old,))
+        c.execute("UPDATE u.plays /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
+        c.execute("UPDATE u.listens /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
+
+
+# ── tags ──────────────────────────────────────────────────
+
+
+def album_key(album_id: int) -> str:
+    rows = database.query("SELECT key FROM albums WHERE id = ?", (album_id,))
+    if not rows:
+        raise KeyError("album not found")
+    return rows[0]["key"]
+
+
+def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
+    """The album's tags become `tags`: the ones already there keep who added them, new ones are the request's profile's."""
+    key = album_key(album_id)
+    clean: list[str] = []
+    for t in tags:
+        t = clean_tag(t)
+        if t and t.casefold() not in {c.casefold() for c in clean}:
+            clean.append(t)
+    clean = clean[:MAX_TAGS_PER_ALBUM]
+    now = time.time()
+    with database.lock():
+        c = database.conn()
+        have = {r[0]: r for r in c.execute("SELECT tag, created, added_by FROM u.album_tags WHERE album_key = ?", (key,))}
+        c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (key,))
+        rows = [(key, t, have[t][1], have[t][2]) if t in have else (key, t, now, profiles.current()) for t in clean]
+        c.executemany("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)", rows)
+        c.commit()
+    return clean
+
+
+def all_tags() -> list[dict]:
+    """Tags in use, with how many albums of the current library carry them (most used first)."""
+    return database.query(
+        "SELECT t.tag, COUNT(a.id) AS count FROM u.album_tags t JOIN albums a ON a.key = t.album_key GROUP BY t.tag ORDER BY count DESC, t.tag COLLATE NOCASE"
+    )
+
+
+# ── likes ─────────────────────────────────────────────────
+
+
+LIKES_SAID = 30  # of each profile, for what is on screen elsewhere: a device away for longer reads them with its next page
+_said: dict[str, list[dict]] = {}
+_said_last = 0
+
+
+def _say(who: str, kind: str, item_id: int, liked: bool) -> None:
+    """With the database's lock held. The numbers go up, also over a restart of the server."""
+    global _said_last
+    _said_last = max(_said_last + 1, int(time.time() * 1000))
+    before = [s for s in _said.get(who, []) if (s["kind"], s["id"]) != (kind, item_id)]
+    _said[who] = [*before, {"n": _said_last, "kind": kind, "id": item_id, "liked": liked}][-LIKES_SAID:]
+
+
+def likes_said(who: str) -> list[dict]:
+    """The last likes of this person, the newest last: /api/player carries them, so that each screen shows a like made on another."""
+    return _said.get(who, [])
+
+
+def set_like(kind: str, item_id: int, liked: bool) -> bool:
+    if kind == "album":
+        key = album_key(item_id)
+    elif kind == "track":
+        rows = database.query("SELECT path FROM tracks WHERE id = ?", (item_id,))
+        if not rows:
+            raise KeyError("track not found")
+        key = rows[0]["path"]
+    else:
+        raise ValueError("kind must be album or track")
+    with database.lock():
+        c = database.conn()
+        who = profiles.chosen(profiles.current())  # with the lock held: a profile removed meanwhile gets nothing any more
+        if liked:
+            c.execute("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, ?, ?, ?)", (who, kind, key, time.time()))
+        else:
+            c.execute("DELETE FROM u.likes WHERE profile = ? AND kind = ? AND key = ?", (who, kind, key))
+        c.commit()
+        _say(who, kind, item_id, liked)
+    return liked
+
+
+def liked_tracks() -> list[dict]:
+    """Liked tracks still in the library, most recently liked first."""
+    return database.query(
+        f"SELECT t.id, t.title, {database.ARTIST} AS artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - a constant
+        " FROM u.likes l JOIN tracks t ON t.path = l.key JOIN albums a ON a.id = t.album_id"
+        " WHERE l.profile = wax_profile() AND l.kind = 'track' ORDER BY l.created DESC"
+    )
+
+
+# ── plays ─────────────────────────────────────────────────
+
+
+def counts_as_play(listened: float, duration: float) -> bool:
+    """Last.fm rule: half the track or 4 minutes, whichever comes first; tracks under 30 s never count."""
+    if duration and duration < 30:
+        return False
+    return listened >= min(duration / 2 if duration else 240, 240)
+
+
+def record_play(track_id: int, renderer: str = "", profile: str = profiles.MAIN, listen_id: int | None = None) -> None:
+    """A play that counted, for `profile` (who put the track in the queue); `listen_id`: the listen it is part of."""
+    rows = database.query(
+        f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.duration, {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album"  # nosec B608 - a constant
+        " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
+        (track_id,),
+    )
+    if not rows:
+        return
+    r = rows[0]
+    with database.lock():
+        c = database.conn()
+        profile = profiles.chosen(profile)  # with the lock held: it may have been removed meanwhile
+        c.execute(
+            "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at, renderer, profile, listen_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (r["path"], r["key"], r["title"], r["artist"], r["album"], r["duration"], time.time(), renderer, profile, listen_id),
+        )
+        c.commit()
+
+
+def stats(days: int | None = None, limit: int = 20) -> dict:
+    """The request's profile's listening statistics, over everything or the last `days` days."""
+    since = time.time() - days * 86400 if days else 0
+    # a track still in the library shows the artist and album it has there now: its album may have been corrected since
+    artist = f"CASE WHEN t.id IS NULL THEN p.artist ELSE {database.ARTIST} END"
+    one = database.query(
+        "SELECT COUNT(*) AS plays, COALESCE(SUM(p.duration), 0) AS seconds, COUNT(DISTINCT p.track_path) AS tracks,"
+        f" COUNT(DISTINCT COALESCE(d.album_key, p.album_key)) AS albums, COUNT(DISTINCT {artist}) AS artists, MIN(played_at) AS first"  # nosec B608 - a constant
+        " FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key LEFT JOIN tracks t ON t.path = p.track_path"
+        " WHERE p.profile = wax_profile() AND played_at >= ?",
+        (since,),
+    )[0]
+    top_albums = database.query(
+        "SELECT COALESCE(d.album_key, p.album_key) AS key, COALESCE(a.title, MAX(p.album)) AS album,"
+        " COUNT(*) AS plays, a.id, a.artist, a.art_hash FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key"
+        " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, p.album_key) WHERE p.profile = wax_profile() AND p.played_at >= ?"
+        " GROUP BY COALESCE(d.album_key, p.album_key) ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
+        (since, limit),
+    )
+    top_tracks = database.query(
+        f"SELECT p.track_path, MAX(p.title) AS title, MAX({artist}) AS artist, COALESCE(d.title, a.title, MAX(p.album)) AS album, COUNT(*) AS plays,"  # nosec B608
+        " t.id, t.album_id, a.art_hash FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path"
+        " LEFT JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE p.profile = wax_profile() AND p.played_at >= ?"
+        " GROUP BY p.track_path ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
+        (since, limit),
+    )
+    top_artists = database.query(
+        f"SELECT artist, COUNT(*) AS plays, COUNT(DISTINCT track_path) AS tracks FROM (SELECT {artist} AS artist, p.track_path"  # nosec B608 - a constant
+        " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path WHERE p.profile = wax_profile() AND p.played_at >= ?)"
+        " WHERE artist != '' GROUP BY artist ORDER BY plays DESC LIMIT ?",
+        (since, limit),
+    )
+    recent = database.query(
+        f"SELECT p.title, {artist} AS artist, COALESCE(d.title, a.title, p.album) AS album, p.played_at, t.id, t.album_id, a.art_hash"  # nosec B608
+        " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
+        " LEFT JOIN set_discs d ON d.disc_key = t.home_key"
+        " WHERE p.profile = wax_profile() ORDER BY p.played_at DESC LIMIT ?",
+        (limit,),
+    )
+    for row in top_albums + top_tracks:
+        row.pop("key", None)
+        row.pop("track_path", None)
+    return {"days": days, "totals": one, "top_albums": top_albums, "top_tracks": top_tracks, "top_artists": top_artists, "recent": recent}

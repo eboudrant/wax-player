@@ -1,0 +1,371 @@
+name: CI
+
+# Same checks as More'Wax. The "PR checks" ruleset on main requires:
+# Python (3.12), Python (3.13), Python (3.14), Python Lint, Python Security, JavaScript, HTML, Screenshot Tests.
+#
+# Made to be quick: the unit tests run several files at a time, the page tests on eight machines, and
+# a check that has nothing to do says so at once (.github/actions/needed): main after a merge, when its files are the ones the pull request was
+# checked with, and the page tests when no file of the page has changed.
+#
+# A pull request's checks end in under 15 minutes (tests/test_workflows.py): each job has a time limit, 12 minutes at most, and the last one,
+# which waits for the others, has 2.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+  actions: read  # main asks whether its files were checked already
+
+# a new push to a pull request ends the checks of the one before
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+# A failed Python or screenshot run also leaves a page on the pull request (its Artifacts tab, tools/check_report.py),
+# taken away when the check passes again. Only for pull requests from this repository: those from a fork get no write token.
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+
+jobs:
+  python-checks:
+    name: Python
+    runs-on: ubuntu-24.04  # ubuntu-latest (26.04) lists no Ubuntu archive: apt finds no ffmpeg there
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write  # the failure report on the pull request
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+
+      - name: Set up Python ${{ matrix.python-version }}
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install ffmpeg (tags, art, test tracks)
+        if: steps.needed.outputs.run == 'true'
+        timeout-minutes: 8
+        uses: ./.github/actions/ffmpeg
+
+      - name: Install tool dependencies (Phase 0 spike e2e tests only)
+        if: steps.needed.outputs.run == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Check syntax (compile all .py files)
+        if: steps.needed.outputs.run == 'true'
+        run: python -m compileall -q tests/ tools/ launcher/ $( [ -d server ] && echo server/ server.py )
+
+      - name: Verify all imports resolve
+        if: steps.needed.outputs.run == 'true'
+        run: |
+          if [ -d server ]; then
+            for m in server/*.py; do python -c "import server.$(basename "$m" .py)"; done
+          fi
+
+      - name: Run unit tests
+        if: steps.needed.outputs.run == 'true'
+        run: |
+          set -o pipefail
+          python tools/run_tests.py 2>&1 | tee unittest.log
+
+      - name: Report the failed tests on the pull request
+        if: failure() && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f unittest.log ] || echo "The tests did not run: see the steps before." > unittest.log
+          python tools/check_report.py python unittest.log report.md "Python ${{ matrix.python-version }} tests failed"
+          python tools/check_report.py publish "Python ${{ matrix.python-version }} failures" report.md
+
+      - name: Take the failure report away
+        if: success() && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/check_report.py remove "Python ${{ matrix.python-version }} failures"
+
+  python-lint:
+    name: Python Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install ruff
+        run: pip install ruff==0.17.7  # a new one can ask for other code: changed here, not under a pull request
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Check formatting
+        run: ruff format --check .
+
+  python-security:
+    name: Python Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install bandit
+        run: pip install bandit==1.9.4
+
+      - name: Security scan
+        # B104 = binding to 0.0.0.0 (intentional: renderers and phones on the LAN reach the server)
+        run: |
+          if [ -d server ]; then
+            bandit -r server/ server.py launcher/ -ll --skip B104
+          else
+            echo "No server code yet"
+          fi
+
+  js-checks:
+    name: JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Check JS syntax (parse all files)
+        run: |
+          shopt -s nullglob
+          exit_code=0
+          for f in static/js/*.js static/wax-design/*.js demo/*.js tools/*.js; do
+            if ! node --check "$f" 2>&1; then
+              echo "Syntax error in $f"
+              exit_code=1
+            fi
+          done
+          exit $exit_code
+
+      - name: Demo site fake API, install page, Now Playing layout, meters, particles, playing in the page, the shared files (node --test)
+        run: node --test tests/demo.test.js tests/np-layout.test.js tests/meter-scale.test.js tests/install-page.test.js tests/particles.test.js tests/shared.test.js tests/play-here.test.js tests/browser-player.test.js tests/played-edge.test.js
+
+      - name: Check for common JS issues
+        run: |
+          [ -d static/js ] || { echo "No JS yet"; exit 0; }
+          exit_code=0
+          # console.log left in production code (console.warn/error allowed)
+          if grep -rn "console\.log" static/js/ --include="*.js" | grep -v "// debug"; then
+            echo "console.log found in JS files (consider removing)"
+          fi
+          if grep -rn "TODO\|FIXME\|HACK\|XXX" static/js/ --include="*.js"; then
+            echo "Found TODO/FIXME markers in JS files"
+          fi
+          # eval() is a security risk
+          if grep -rn "\beval(" static/js/ --include="*.js"; then
+            echo "eval() found in JS files: security risk"
+            exit_code=1
+          fi
+          exit $exit_code
+
+  html-validation:
+    name: HTML
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Check index.html script references
+        run: |
+          [ -f static/index.html ] || { echo "No UI yet"; exit 0; }
+          # Every JS file should be referenced in index.html
+          for js in static/js/*.js; do
+            basename=$(basename "$js")
+            if ! grep -q "$basename" static/index.html; then
+              echo "$basename not referenced in index.html"
+            fi
+          done
+          # Every local <script src> must exist
+          grep -oP 'src="[^"]*\.js"' static/index.html | sed 's/src="//;s/"//' | while read -r ref; do
+            case "$ref" in http://*|https://*) continue ;; esac
+            path="${ref#/}"
+            if [ ! -f "$path" ]; then
+              echo "Missing file: $path (referenced in index.html)"
+              exit 1
+            fi
+          done
+          echo "All script references valid"
+
+  page-tests:
+    name: Page tests (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false  # the report shows every picture that differs, not only the first part's
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+        with:
+          paths: static server server.py demo tests/screenshots playwright.config.js package.json Dockerfile.test .github/workflows/ci.yml .github/actions
+
+      # The browser's image holds no code (Dockerfile.test): made once, kept until one of these two files changes
+      - name: The test image, kept from another run
+        id: image
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /tmp/test-image.tar.zst
+          key: test-image-${{ runner.arch }}-${{ hashFiles('Dockerfile.test', 'package.json') }}
+
+      - name: Load or build the test image
+        if: steps.needed.outputs.run == 'true'
+        env:
+          KEPT: ${{ steps.image.outputs.cache-hit }}
+        run: |
+          if [ "$KEPT" = true ]; then
+            docker load -q -i /tmp/test-image.tar.zst
+          else
+            docker build -f Dockerfile.test -t waxplayer-test .
+            docker save waxplayer-test | zstd -T0 -3 -q -o /tmp/test-image.tar.zst
+          fi
+
+      - name: Run the page tests
+        if: steps.needed.outputs.run == 'true'
+        run: |
+          mkdir -p test-results
+          PART=${{ matrix.part }}/8 sh tests/screenshots/run.sh --workers=4 --reporter=list,json
+
+      - name: Name the tests that needed a second try
+        if: ${{ !cancelled() && steps.needed.outputs.run == 'true' }}
+        run: python3 tools/check_report.py retried test-results | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the pictures that differ
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: screenshot-diffs-${{ matrix.part }}
+          path: test-results/
+          retention-days: 14
+
+  # A pull request can read what main keeps, not what another pull request keeps: main has both ready, also when it has nothing to check
+  keep-ready:
+    name: Keep the test image and ffmpeg
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: ./.github/actions/ffmpeg
+
+      - name: Is the test image there
+        id: image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /tmp/test-image.tar.zst
+          key: test-image-${{ runner.arch }}-${{ hashFiles('Dockerfile.test', 'package.json') }}
+          lookup-only: true
+
+      - name: Build it
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          docker build -f Dockerfile.test -t waxplayer-test .
+          docker save waxplayer-test | zstd -T0 -3 -q -o /tmp/test-image.tar.zst
+
+  # The one the ruleset asks for. It waits for every check: when all passed, it leaves a file named after the files checked, before the pull
+  # request can merge, so that main does not check the same files again.
+  screenshot-tests:
+    name: Screenshot Tests
+    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write  # the failure report on the pull request
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Fetch the pictures that differ
+        if: needs.page-tests.result == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: screenshot-diffs-*
+          path: test-results
+          merge-multiple: true
+
+      - name: Report the failed screenshots on the pull request
+        if: needs.page-tests.result == 'failure' && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/check_report.py screenshots test-results report.html
+          python3 tools/check_report.py publish "Screenshot diffs" report.html
+
+      - name: Take the failure report away
+        if: needs.page-tests.result == 'success' && env.SAME_REPO == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check_report.py remove "Screenshot diffs"
+
+      - name: The page tests passed
+        run: |
+          echo "page tests: ${{ needs.page-tests.result }}"
+          [ "${{ needs.page-tests.result }}" = success ]
+
+      - name: Name the files that passed every check
+        id: tree
+        if: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+        run: |
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          date -u > checked.txt
+
+      - name: Leave their name for main
+        if: steps.tree.outputs.tree
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: checked-${{ steps.tree.outputs.tree }}
+          path: checked.txt
+          retention-days: 14

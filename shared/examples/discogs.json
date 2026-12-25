@@ -1,0 +1,13 @@
+{
+ "configured": false,
+ "username": "",
+ "error": "",
+ "online": true,
+ "search": {
+  "running": false,
+  "done": 0,
+  "total": 0,
+  "found": 0
+ },
+ "local": true
+}

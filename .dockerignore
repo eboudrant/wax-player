@@ -1,0 +1,11 @@
+# Never copy local data (the owner's library, user.db) or tooling into an image
+data/
+.venv/
+node_modules/
+test-results/
+playwright-report/
+.git/
+.claude/
+*.bak
+spike-report*.json
+**/__pycache__/

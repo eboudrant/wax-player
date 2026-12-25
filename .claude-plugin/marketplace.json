@@ -1,0 +1,16 @@
+{
+  "name": "wax-player",
+  "owner": {
+    "name": "eboudrant"
+  },
+  "metadata": {
+    "description": "wax-player's agent skills: install and look after a wax-player server."
+  },
+  "plugins": [
+    {
+      "name": "wax-player",
+      "source": "./",
+      "description": "Install, upgrade and troubleshoot wax-player, a self-hosted music library that plays on UPnP / DLNA network players."
+    }
+  ]
+}

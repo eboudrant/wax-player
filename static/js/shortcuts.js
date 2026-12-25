@@ -1,0 +1,63 @@
+// ─────────────────────────────────────────────────────────────────
+//  SHORTCUTS: the ... menu of the top bar and of the Now Playing screen: what the page shows can do first, then what is
+//  wanted from anywhere. Each item is another way to something that has its own place.
+// ─────────────────────────────────────────────────────────────────
+const Shortcuts = (() => {
+  const FULL_SCREEN_BUTTON = 480;  // px: as in styles.css, [data-fullscreen]
+  const nameOf = (list, id) => list.find(x => x.id === id)?.name || '';
+  const themes = () => WaxDesign.themes.map(t => ({ name: t.name, on: t.id === WaxDesign.theme(), run: () => setTheme({ value: t.id }) }));
+  const sizes = () => WaxDesign.textSizes.map(t => ({ name: t.name, on: t.id === WaxDesign.textSize(), run: () => WaxDesign.setTextSize(t.id) }));
+
+  /** Full screen has no button of its own on a phone: it is here. */
+  function _fullScreen() {
+    if (!FullScreen.enabled() || window.innerWidth >= FULL_SCREEN_BUTTON) return [];
+    const on = FullScreen.active();
+    return [{ name: on ? 'Exit full screen' : 'Full screen', icon: on ? 'bi-fullscreen-exit' : 'bi-fullscreen', run: () => FullScreen.toggle() }];
+  }
+  function _look() {
+    return [
+      { name: 'Theme', icon: 'bi-palette', says: nameOf(WaxDesign.themes, WaxDesign.theme()), list: themes },
+      { name: 'Text size', icon: 'bi-fonts', says: nameOf(WaxDesign.textSizes, WaxDesign.textSize()), list: sizes },
+      ...(Sleep.choices().length ? [{ name: 'Sleep timer', icon: 'bi-moon-stars', says: Sleep.says(), list: Sleep.choices }] : []),
+      ..._fullScreen(),
+    ];
+  }
+
+  /** What the page shown can do. */
+  function _here() {
+    if (currentView === 'library' && document.querySelector('#library-grid [data-album-id]')) {
+      return [{ name: Selection.active() ? 'Stop selecting' : 'Select albums', icon: 'bi-check2-square', run: () => Selection.toggleMode() }];
+    }
+    const a = currentView === 'album' ? _currentAlbum : null;
+    if (!a) return [];
+    return [
+      { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueAlbum(a.id, 'next') },
+      { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueAlbum(a.id, 'end') },
+      a.set ? { name: 'Edit set', icon: 'bi-collection', run: () => AlbumSets.open([a.id]) } : { name: 'Edit details', icon: 'bi-pencil', run: () => AlbumEdit.open() },
+      ...(a.set ? [] : [{ name: 'Change cover', icon: 'bi-image', run: () => openCoverPicker() }]),
+      // the button of the top bar is not on this page
+      { name: 'Choose a device', icon: 'bi-speaker', says: playerState?.renderer?.name || '', run: () => openRendererPicker() },
+    ];
+  }
+
+  function page() {
+    const here = _here();
+    return [
+      ...here, ...(here.length ? [{ line: true }] : []),
+      ..._look(),
+      { line: true },
+      { name: 'Rescan the library', icon: 'bi-arrow-repeat', run: () => startScan() },
+      { name: 'Check for updates', icon: 'bi-cloud-arrow-down', run: () => Updates.checkFromMenu() },
+    ];
+  }
+
+  function player() {
+    const id = playerState?.track?.album_id;
+    return [...(id ? [{ name: 'Go to the album', icon: 'bi-vinyl', run: () => showAlbum(id) }, { line: true }] : []), ..._look()];
+  }
+
+  return {
+    page: el => PopMenu.toggle(el, 'page', page),
+    player: el => PopMenu.toggle(el, 'player', player),
+  };
+})();

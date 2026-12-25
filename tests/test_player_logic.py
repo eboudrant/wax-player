@@ -1,0 +1,943 @@
+"""Player decisions against a scripted renderer (no network, no audio files): stop on the device, end of track,
+duration reset, a renderer found again at a new address, a damaged queue file."""
+
+import http.server
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from server import config, database, player, renderers, streammagic
+from server.handler import Handler
+from server.upnp.device import AVT, RC, Device, Service, UpnpError
+
+
+class ScriptedRenderer(Device):
+    """Answers GetTransportInfo / GetPositionInfo from its fields and records every action."""
+
+    def __init__(self, udn="uuid:scripted", host="10.0.0.20"):
+        svc = {t: Service(t, f"http://{host}/ctl", f"http://{host}/evt") for t in (AVT, RC)}
+        super().__init__(f"http://{host}:8050/desc.xml", udn, "Scripted", "Test", "Renderer", "", svc)
+        self.transport, self.uri, self.rel, self.dur = "STOPPED", "", 0, 0
+        self.calls: list[str] = []
+
+    def call(self, service_type, action, **args):
+        self.calls.append(action)
+        if action == "SetAVTransportURI":
+            self.uri, self.rel, self.dur = args["CurrentURI"], 0, 0  # a new track: its length is not known yet
+        elif action == "Play":
+            self.transport = "PLAYING"
+        elif action == "Stop":
+            self.transport = "STOPPED"
+        if action == "GetTransportInfo":
+            return {"CurrentTransportState": self.transport}
+        if action == "GetPositionInfo":
+            return {
+                "TrackURI": self.uri,
+                "RelTime": f"0:{self.rel // 60:02d}:{self.rel % 60:02d}",
+                "TrackDuration": f"0:{self.dur // 60:02d}:{self.dur % 60:02d}",
+            }
+        if action == "GetVolume":
+            return {"CurrentVolume": "30"}
+        return {}
+
+
+class QueueingRenderer(ScriptedRenderer):
+    """Like the Evo: every SetNextAVTransportURI adds to its own queue (it does not replace the next one), it goes on
+    by itself through that queue, and GetMediaInfo tells the last next it was given."""
+
+    def __init__(self, udn="uuid:queueing"):
+        super().__init__(udn=udn)
+        self.own: list[str] = []
+        self.next_uri = ""
+
+    def call(self, service_type, action, **args):
+        if action == "SetAVTransportURI":
+            self.own, self.next_uri = [args["CurrentURI"]], ""
+        elif action == "SetNextAVTransportURI":
+            self.own.insert(self.own.index(self.uri) + 1 if self.uri in self.own else len(self.own), args["NextURI"])
+            self.next_uri = args["NextURI"]
+        elif action == "GetMediaInfo":
+            return {"NextURI": self.next_uri}
+        return super().call(service_type, action, **args)
+
+    def track_ends(self):
+        """The current track ends: on to the next of its own queue, or stopped."""
+        i = self.own.index(self.uri)
+        if i + 1 < len(self.own):
+            self.uri, self.rel = self.own[i + 1], 1
+        else:
+            self.transport = "STOPPED"
+
+
+class PlayerLogicTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.saved = (config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS)
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE = "127.0.0.1", root / "settings.json"
+        player.POLL_SECONDS = 3600  # the tests drive the polls
+        database.connect(root / "library.db", root / "user.db")
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'A\x1fa', 'Album', 'Artist', 'A')")
+        for n in (1, 2, 3):
+            c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+                      " VALUES (?, ?, 'A', 0, 0, ?, 'Artist', 'Album', ?, 200, 1)", (n, f"A/0{n}.flac", f"Song {n}", n))  # fmt: skip
+        c.commit()
+
+    @classmethod
+    def tearDownClass(cls):
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS = cls.saved
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.dev = ScriptedRenderer()
+        streammagic._known[self.dev.udn] = False  # the scripted renderer has no StreamMagic API
+        with renderers._lock:
+            renderers._devices[self.dev.udn] = self.dev
+        player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play"}  # no SetNext: the server advances
+        self.pl = player.Player(poll=False)
+        self.pl.select(self.dev.udn)
+        self.pl.play_tracks([1, 2, 3], 0)
+
+    def tearDown(self):
+        with renderers._lock:
+            renderers._devices.pop(self.dev.udn, None)
+
+    def poll(self, transport, rel, dur=200):
+        self.dev.transport, self.dev.rel, self.dev.dur = transport, rel, dur
+        self.pl._poll()
+        return self.pl.state()
+
+    def test_end_of_track_moves_on(self):
+        self.poll("PLAYING", 197)
+        s = self.poll("STOPPED", 0)
+        self.assertEqual(s["index"], 1)  # the renderer finished Song 1: Song 2 started
+        self.assertEqual(self.dev.transport, "PLAYING")
+
+    def refuse(self, *actions):
+        """The device refuses these actions from now on. Returns its real `call`."""
+        real = self.dev.call
+
+        def call(service_type, action, **args):
+            if action in actions:
+                raise UpnpError(f"{action} refused")
+            return real(service_type, action, **args)
+
+        self.dev.call = call
+        return real
+
+    def queue_now(self):
+        return [e.entry for e in self.pl.queue], self.pl.index, self.pl._original, self.pl.history_cursor
+
+    def test_a_refused_command_leaves_the_queue_as_it_was(self):
+        self.poll("PLAYING", 100)
+        listen = {"id": 7, "track_id": 3, "outcome": "stopped", "position": 50, "duration": 200}
+        commands = {
+            "another album": lambda: self.pl.play_tracks([3, 2]),
+            "back into the history": self.pl.previous,
+            "play from the history": lambda: self.pl.play_history(7),
+        }
+        for shuffled in (False, True):
+            self.pl.set_shuffle(shuffled)
+            self.poll("PLAYING", 2)  # at the start of the first track: Back goes into the history
+            before, playing = self.queue_now(), self.dev.uri
+            for name, command in commands.items():
+                for action in ("SetAVTransportURI", "Play"):
+                    with self.subTest(name, action=action, shuffled=shuffled), mock.patch.object(player.history, "get", return_value=listen):
+                        version, real = self.pl.version, self.refuse(action)
+                        with mock.patch.object(player.history, "previous_playable", return_value=listen), self.assertRaises(UpnpError):
+                            command()
+                        self.dev.call = real
+                        self.dev.uri = playing  # what the pretend device has, also when only Play was refused
+                        self.assertEqual(self.queue_now(), before)
+                        self.assertNotEqual(self.pl.version, version, "the pages read their queue again")
+
+    def test_a_track_gone_from_the_library_does_not_move_the_place_in_the_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "q.json"
+            for playing in (0, 1, 2):  # Song 1 has gone, the one that plays or one before it
+                self.pl.queue_file = f
+                self.pl.play_tracks([1, 2, 3], playing)
+                with mock.patch.object(database, "track_paths", side_effect=lambda ids: {n: f"A/0{n}.flac" for n in ids if n != 1}):
+                    self.pl._save_queue()
+                again = player.Player(queue_file=f, poll=False)
+                self.assertEqual([e.track for e in again.queue], [2, 3])
+                self.assertEqual(again.index, max(0, playing - 1), playing)
+            self.pl.queue_file = None
+
+    def stuck(self, seconds=player.NOT_PLAYED_SECONDS + 1):
+        """The device stays stopped on the track it was given, that long."""
+        self.dev.transport = "STOPPED"
+        self.pl._poll()
+        with mock.patch.object(player.time, "time", return_value=time.time() + seconds):
+            self.dev.transport = "STOPPED"
+            self.pl._poll()
+            return self.pl.state()
+
+    def test_a_track_the_device_does_not_play_is_passed_over_and_said(self):
+        s = self.stuck(2)
+        self.assertEqual((s["index"], s["error"]), (0, ""), "it may still start")
+        s = self.stuck()
+        self.assertEqual(s["index"], 1)
+        self.assertIn("Scripted could not play Song 1", s["error"])
+        s = self.poll("PLAYING", 1)
+        self.assertIn("Song 1", s["error"], "still said while the next one plays")
+        with mock.patch.object(player.time, "time", return_value=time.time() + 60):
+            self.assertEqual(self.pl.state()["error"], "")
+        self.poll("PLAYING", 197)
+        self.assertEqual(self.poll("STOPPED", 0)["index"], 2)
+        s = self.stuck()  # the last of the queue
+        self.assertEqual((s["index"], s["playing"]), (2, False))
+        self.assertIn("could not play Song 3", s["error"])
+
+    def test_a_few_in_a_row_and_it_stays_there(self):
+        self.pl.add([1, 2, 3])
+        for index in (1, 2):
+            self.assertEqual(self.stuck()["index"], index)
+        s = self.stuck()
+        self.assertEqual(s["index"], 2)
+        self.assertIn("3 tracks in a row", s["error"])
+        plays = self.dev.calls.count("Play")
+        self.stuck()
+        self.assertEqual(self.dev.calls.count("Play"), plays, "nothing more is tried")
+
+    def test_a_track_shorter_than_a_look_at_the_device_was_played(self):
+        real = database.get_track
+        with mock.patch.object(database, "get_track", side_effect=lambda n: {**real(n), "duration": 0.6 if n < 3 else 200}):
+            for index in (1, 2):
+                s = self.stuck(1)
+                self.assertEqual((s["index"], s["error"]), (index, ""))
+
+    def test_a_stop_is_no_track_that_cannot_be_played(self):
+        self.pl.stop()  # before it was seen playing
+        self.assertEqual((self.stuck()["index"], self.pl.error), (0, ""))
+        self.pl.jump(0)
+        self.poll("PLAYING", 50)
+        self.assertEqual((self.stuck()["index"], self.pl.error), (0, ""), "stopped on the device in the middle")
+
+    def test_a_fault_in_one_poll_is_over_with_the_next_good_one(self):
+        with mock.patch.object(self.pl, "_poll", side_effect=ValueError("odd")):
+            self.pl.poll_once()
+        self.assertIn("odd", self.pl.state()["error"])
+        self.pl.poll_once()
+        self.assertEqual(self.pl.state()["error"], "")
+
+    def test_a_page_does_not_wait_for_a_slow_device(self):
+        self.poll("PLAYING", 100)
+        before = self.pl.glance()
+        there, go = threading.Event(), threading.Event()
+        real = self.dev.call
+
+        def slow(service_type, action, **args):
+            if action == "SetAVTransportURI":
+                there.set()
+                go.wait(10)
+                raise UpnpError("no answer")
+            return real(service_type, action, **args)
+
+        self.dev.call = slow
+
+        def play():
+            with self.assertRaises(UpnpError):
+                self.pl.play_tracks([3, 2])
+
+        t = threading.Thread(target=play)
+        t.start()
+        there.wait(5)
+        try:
+            began = time.monotonic()
+            s = self.pl.glance()
+            self.assertLess(time.monotonic() - began, 2)
+            self.assertEqual({**s, "server_time": 0}, {**before, "server_time": 0}, "what was known just before")
+            self.assertGreaterEqual(s["server_time"], before["server_time"])
+        finally:
+            go.set()
+            t.join()
+            self.dev.call = real
+        self.assertEqual(self.pl.glance()["track"]["title"], "Song 1")
+
+    def test_a_poll_from_before_a_track_change_is_dropped(self):
+        self.poll("PLAYING", 197)
+        real_call = self.dev.call
+
+        def slow_answer(service_type, action, **args):
+            out = real_call(service_type, action, **args)
+            if action == "GetPositionInfo":
+                self.pl.next()  # the user skips while this poll waits for the renderer
+                return {**out, "TrackURI": self.first_uri, "RelTime": "0:03:17"}  # describes Song 1
+            return out
+
+        self.first_uri = self.dev.uri
+        self.dev.call = slow_answer
+        self.pl._poll()
+        self.dev.call = real_call
+        self.assertEqual(self.pl.state()["index"], 1)  # still Song 2: the stale answer was ignored
+
+    def test_a_seek_shows_its_target_until_the_device_gets_there(self):
+        self.poll("PLAYING", 20)
+        real_call = self.dev.call
+        self.dev.call = lambda st, action, **a: {} if action == "Seek" else real_call(st, action, **a)  # slow to move
+        s = self.pl.seek(150)
+        self.assertAlmostEqual(s["position"], 150, delta=1, msg="the target, not the old place")
+        self.assertIsNone(s["clock"], "the precise clock waits for real readings")
+        s = self.poll("PLAYING", 21)
+        self.assertAlmostEqual(s["position"], 150, delta=1, msg="the device still reports its old place")
+        s = self.poll("PLAYING", 151)
+        self.assertEqual(s["position"], 151, "the device is there: its own word again")
+        self.assertIsNone(self.pl._seek_hold)
+        self.dev.call = real_call
+
+    def test_a_seek_the_device_never_makes_gives_way(self):
+        self.poll("PLAYING", 20)
+        self.pl.seek(150)
+        self.pl._seek_hold.at -= player.Player.SEEK_HOLD + 1  # the hold has run out
+        s = self.poll("PLAYING", 25)
+        self.assertEqual(s["position"], 25)
+
+    def slow_seek(self):
+        """The device takes the Seek but keeps reporting its old place for a while."""
+        real_call = self.dev.call
+        self.dev.call = lambda st, action, **a: {} if action == "Seek" else real_call(st, action, **a)
+        self.addCleanup(setattr, self.dev, "call", real_call)
+
+    def test_a_seek_near_the_end_then_the_device_moves_on(self):
+        """The device starts the next track before it reports the seek: that track's own position at once, and the
+        precise clock reads it (a seek's target belongs to the track it was made in)."""
+        self.poll("PLAYING", 20)
+        self.slow_seek()
+        self.pl.seek(197)
+        self.dev.uri = self.pl._item(1)[0]  # gapless: the device plays Song 2
+        s = self.poll("PLAYING", 1)
+        self.assertEqual((s["index"], s["position"]), (1, 1), "Song 2's own position, not Song 1's seek target")
+        self.assertIsNone(self.pl._seek_hold)
+        self.assertIsNotNone(s["clock"], "the precise clock reads the device again")
+
+    def test_a_seek_while_paused_holds_its_target_still(self):
+        self.poll("PAUSED_PLAYBACK", 20)
+        self.slow_seek()
+        self.pl.seek(150)
+        self.pl._seek_hold.seen -= 2  # two seconds pass, paused
+        s = self.poll("PAUSED_PLAYBACK", 20)
+        self.assertEqual(s["position"], 150, "paused: the target does not move on")
+        s = self.poll("PAUSED_PLAYBACK", 150)
+        self.assertEqual(s["position"], 150)
+        self.assertIsNone(self.pl._seek_hold, "the device is there")
+
+    def test_buffering_after_a_seek_does_not_move_the_target_on(self):
+        self.poll("PLAYING", 20)
+        self.slow_seek()
+        self.pl.seek(150)
+        hold = self.pl._seek_hold
+        hold.at -= 5
+        hold.seen -= 5  # sent 5 s ago, the device buffering since
+        s = self.poll("TRANSITIONING", 20)
+        self.assertAlmostEqual(s["position"], 150, delta=0.1, msg="buffering: still the target")
+        hold.seen -= 1  # then a second of play from the target
+        s = self.poll("PLAYING", 151)
+        self.assertEqual(s["position"], 151, "the device's own word: no jump back when the hold would have run out")
+        self.assertIsNone(self.pl._seek_hold)
+
+    def test_a_seek_hints_the_media_server_for_a_network_device_only(self):
+        from server import seektime
+
+        self.addCleanup(seektime._hints.clear)
+        self.pl.seek(100)
+        self.assertEqual(seektime.take_hint(1), 100.0, "Song 1: the media server corrects a lost byte request")
+        self.dev.udn = "browser:page"  # a page plays its own files: no byte requests to correct
+        self.addCleanup(setattr, self.dev, "udn", "uuid:scripted")
+        self.pl.seek(50)
+        self.assertIsNone(seektime.take_hint(1))
+
+    def test_a_refused_seek_leaves_no_hint_and_no_hold(self):
+        from server import seektime
+
+        self.addCleanup(seektime._hints.clear)
+        real_call = self.dev.call
+
+        def refuse(st, action, **a):
+            if action == "Seek":
+                raise UpnpError("device busy")
+            return real_call(st, action, **a)
+
+        self.dev.call = refuse
+        self.addCleanup(setattr, self.dev, "call", real_call)
+        with self.assertRaises(UpnpError):
+            self.pl.seek(100)
+        self.assertIsNone(seektime.take_hint(1), "the device's next byte request is its own")
+        self.assertIsNone(self.pl._seek_hold)
+
+    def test_another_input_over_a_paused_track(self):
+        """The Evo switched to Aux keeps our paused track loaded (its UPnP side says paused): StreamMagic says Aux plays."""
+        self.poll("PLAYING", 60)
+        aux = {"state": "play", "title": "", "artist": "", "album": "", "art_url": "", "source": "Aux", "position": 0.0, "duration": 0.0, "encoding": ""}
+        paused_ours = {**aux, "state": "pause", "source": "Media Player"}
+        with mock.patch.object(streammagic, "now_playing", return_value=aux) as asked:
+            s = self.poll("PAUSED_PLAYBACK", 60)
+        self.assertTrue(asked.called, "a paused track: the device is asked what it plays")
+        self.assertTrue(s["external"])
+        self.assertEqual((s["now"]["source"], s["playing"]), ("Aux", True))
+        with mock.patch.object(streammagic, "now_playing", return_value=paused_ours):
+            s = self.poll("PAUSED_PLAYBACK", 60)
+        self.assertFalse(s["external"], "our own pause is not another source")
+        self.assertEqual(s["track"]["title"], "Song 1")
+        with mock.patch.object(streammagic, "now_playing", return_value=aux):
+            self.poll("STOPPED", 0)
+        with mock.patch.object(streammagic, "now_playing", return_value=None):
+            s = self.poll("STOPPED", 0)
+        self.assertFalse(s["external"], "the other source gone: ours again, even stopped")
+        with mock.patch.object(streammagic, "now_playing", return_value=aux) as asked:
+            s = self.poll("PLAYING", 61)
+        self.assertFalse(asked.called, "our track playing: not asked (one request less per poll)")
+        self.assertFalse(s["external"])
+
+    def use_queueing_renderer(self):
+        self.dev = QueueingRenderer()
+        streammagic._known[self.dev.udn] = False
+        with renderers._lock:
+            renderers._devices[self.dev.udn] = self.dev
+        player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play", "SetNextAVTransportURI"}
+        self.addCleanup(lambda: renderers._devices.pop(self.dev.udn, None))
+        self.pl = player.Player(poll=False)
+        self.pl.select(self.dev.udn)
+
+    def nexts(self):
+        return self.dev.calls.count("SetNextAVTransportURI")
+
+    def test_the_end_of_the_album_stops_whatever_the_renderer_kept(self):
+        """The Evo kept a leftover next (a second Play, a restart): after the last track it played it, and wax-player
+        followed, so the album started over. Now the end of our queue stops the music."""
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2, 3], 0)
+        self.poll("PLAYING", 10)
+        self.assertEqual(self.nexts(), 1, "Song 2 queued next")
+        self.pl.next_queued = None  # a restart: wax-player does not know it sent it
+        self.poll("PLAYING", 11)
+        self.assertEqual(self.nexts(), 1, "the renderer already has it next: not sent twice")
+        self.dev.own.append(self.pl._item(1)[0])  # a leftover from before (as on the Evo today)
+        for i in (1, 2):
+            self.poll("PLAYING", 198)
+            self.dev.track_ends()
+            s = self.poll("PLAYING", 1)
+            self.assertEqual(s["index"], i)
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()  # Song 3 ends; the renderer goes on with its leftover Song 2
+        s = self.poll("PLAYING", 1)
+        self.assertEqual(self.dev.calls[-1], "Stop", "the end of the queue: stopped")
+        self.assertEqual((s["index"], s["playing"]), (2, False), "Song 3 stays the last one played")
+
+    def play_to_the_end(self):
+        """Songs 1 to 3 play through on the queueing renderer, which then stops and points at its first track again (the
+        Evo does)."""
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2, 3], 0)
+        for _ in (1, 2):
+            self.poll("PLAYING", 10)
+            self.poll("PLAYING", 198)
+            self.dev.track_ends()
+            self.poll("PLAYING", 1)
+        self.poll("PLAYING", 198)
+        self.dev.uri = self.dev.own[0]
+        self.dev.calls.clear()
+        return self.poll("STOPPED", 0)
+
+    def test_the_end_of_the_album_stays_the_end_when_the_renderer_rewinds(self):
+        """The Evo stops after the last track and points at the first one: wax-player followed it on the second poll, so
+        Up next listed the whole album again."""
+        s = self.play_to_the_end()
+        for _ in range(3):
+            self.assertEqual((s["index"], s["playing"], s["has_next"]), (2, False, False), "Song 3 stays the last one: nothing next")
+            self.assertEqual((s["track"]["title"], s["error"]), ("Song 3", ""))
+            s = self.poll("STOPPED", 0)
+        self.assertNotIn("Stop", self.dev.calls, "already stopped: nothing to send")
+        self.assertNotIn("Play", self.dev.calls)
+        self.assertEqual(database.query("SELECT outcome FROM u.listens ORDER BY id DESC LIMIT 1")[0]["outcome"], "finished")
+        # Play on the device itself: it plays Song 1, and the queue follows
+        self.assertEqual(self.poll("PLAYING", 3)["index"], 0)
+        self.assertFalse(self.pl.ended)
+
+    def test_play_after_the_end_starts_the_queue_over(self):
+        self.play_to_the_end()
+        self.poll("STOPPED", 0)
+        s = self.pl.resume()
+        self.assertEqual((s["index"], s["playing"]), (0, True))
+
+    def test_play_after_the_end_goes_on_with_what_was_added(self):
+        self.play_to_the_end()
+        self.pl.add([1], "end")
+        self.assertTrue(self.poll("STOPPED", 0)["has_next"])
+        self.assertEqual(self.pl.resume()["index"], 3, "the track added, not the album again")
+
+    def test_the_end_of_the_queue_is_kept_across_a_restart(self):
+        self.play_to_the_end()
+        with tempfile.TemporaryDirectory() as d:
+            self.pl.queue_file = Path(d) / "queue.json"
+            self.pl._save_queue()
+            pl = player.Player(queue_file=self.pl.queue_file, poll=False)
+        pl.select(self.dev.udn)
+        pl._poll()
+        self.assertEqual(pl.state()["index"], 2, "the renderer still points at Song 1: not followed")
+        self.assertEqual(pl.resume()["index"], 0)
+
+    def test_a_stop_on_the_device_in_the_middle_keeps_the_track(self):
+        """Stopped part way, the device points at its first track: the queue stays where it was, and Play goes on there."""
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2, 3], 1)
+        self.poll("PLAYING", 60)
+        self.dev.uri = self.pl._item(0)[0]
+        self.poll("STOPPED", 0)
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["index"], s["track"]["title"]), (1, "Song 2"))
+        self.assertEqual(self.pl.resume()["index"], 1)
+
+    def test_repeat_all_starts_the_queue_over_gaplessly(self):
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2], 0)
+        self.pl.set_repeat("all")
+        self.poll("PLAYING", 10)
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()
+        self.poll("PLAYING", 1)  # Song 2: the next one queued is Song 1 again
+        self.assertEqual(self.dev.next_uri, self.pl._item(0)[0])
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()
+        s = self.poll("PLAYING", 1)
+        self.assertEqual((s["index"], s["repeat"], s["has_next"]), (0, "all", True))
+        self.assertEqual(self.pl.next()["index"], 1)
+        self.assertEqual(self.pl.next()["index"], 0, "Next at the end: the start again")
+
+    def test_repeat_one_plays_the_track_again(self):
+        self.use_queueing_renderer()
+        self.pl.play_tracks([1, 2], 0)
+        self.pl.set_repeat("one")
+        self.poll("PLAYING", 10)
+        self.assertEqual(self.nexts(), 0, "the same track again is not chained: no next sent")
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()  # nothing next on the renderer: it stops
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["index"], self.dev.calls.count("SetAVTransportURI")), (0, 2), "Song 1 again")
+
+    def test_shuffle_keeps_the_track_playing_and_puts_the_order_back(self):
+        self.pl.play_tracks([1, 2, 3], 1)  # Song 2 plays
+        order = [e.entry for e in self.pl.queue]
+        player.random.seed(3)
+        s = self.pl.set_shuffle(True)
+        self.assertTrue(s["shuffle"])
+        self.assertEqual(self.pl.queue[s["index"]].track, 2, "the track playing goes on")
+        self.assertEqual(sorted(e.entry for e in self.pl.queue), sorted(order))
+        self.pl.add([1], "next")  # added while shuffled: right after the current one
+        s = self.pl.set_shuffle(False)
+        self.assertEqual([e.track for e in self.pl.queue], [1, 2, 1, 3], "the order back, the track added after the current one")
+        self.assertEqual(self.pl.queue[s["index"]].track, 2)
+        with self.assertRaises(ValueError):
+            self.pl.set_repeat("twice")
+
+    def test_shuffle_on_when_an_album_starts(self):
+        self.pl.set_shuffle(True)
+        s = self.pl.play_tracks([1, 2, 3], 2)
+        self.assertEqual((s["index"], self.pl.queue[0].track), (0, 3), "the track asked for first, the rest after it")
+        self.assertEqual(sorted(e.track for e in self.pl.queue), [1, 2, 3])
+
+    def test_repeat_and_shuffle_are_kept_across_a_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "queue.json"
+            pl = player.Player(queue_file=f, poll=False)
+            pl.select(self.dev.udn)
+            pl.play_tracks([1, 2, 3], 0)
+            pl.set_repeat("one")
+            pl.set_shuffle(True)
+            pl._save_queue()
+            again = player.Player(queue_file=f, poll=False)
+            self.assertEqual((again.repeat, again.shuffle), ("one", True))
+            again.set_shuffle(False)
+            self.assertEqual([e.track for e in again.queue], [1, 2, 3])
+
+    def test_stop_on_the_device_stays_stopped(self):
+        self.poll("PLAYING", 60)
+        s = self.poll("STOPPED", 60)
+        self.assertEqual(s["index"], 0)  # stopped from the remote mid-track: no next track
+        self.assertEqual(self.dev.calls.count("SetAVTransportURI"), 1)
+        s = self.poll("STOPPED", 0)
+        self.assertEqual(s["index"], 0)  # and still nothing on the next polls
+
+    def test_duration_resets_on_a_new_track(self):
+        self.poll("PLAYING", 10, dur=321)
+        self.assertEqual(self.pl.state()["track"]["duration"], 321)
+        self.pl.next()
+        self.assertEqual(self.pl.state()["track"]["duration"], 200)  # Song 2's own length until the renderer reports
+
+    def test_follows_a_renderer_at_a_new_address(self):
+        self.pl = player.Player()  # this one needs the poll thread
+        self.pl.select(self.dev.udn)
+        moved = ScriptedRenderer(host="10.0.0.99")
+        with renderers._lock:
+            renderers._devices[moved.udn] = moved
+        self.pl._wake.set()
+        end = time.time() + 5
+        while self.pl.device is not moved and time.time() < end:
+            self.pl._wake.set()
+            time.sleep(0.05)
+        self.assertIs(self.pl.device, moved)
+
+    def test_damaged_queue_file(self):
+        qfile = Path(self.tmp.name) / "queue.json"
+        for content in ('{"index": "x", "paths": ["A/01.flac"]}', '{"index": null}', "not json"):
+            qfile.write_text(content)
+            pl = player.Player(queue_file=qfile, poll=False)  # must not raise
+            self.assertIn(pl.index, (-1, 0))
+        qfile.write_text(json.dumps({"index": 1, "paths": ["A/01.flac", "gone.flac", "A/03.flac"]}))
+        pl = player.Player(queue_file=qfile, poll=False)
+        self.assertEqual([e.track for e in pl.queue], [1, 3])
+        self.assertEqual(pl.index, 1)  # the missing current track: the next one that is still there
+
+    def test_restart_while_the_renderer_plays(self):
+        """After a server restart the renderer still plays our URL: the track must stay ours, not "another source"."""
+        qfile = Path(self.tmp.name) / "queue-restart.json"
+        first = player.Player(queue_file=qfile, poll=False)
+        first.select(self.dev.udn)
+        first.play_tracks([1, 2, 3], 1)  # the renderer now plays Song 2 with ?e=<entry>
+        first._save_queue()
+        entries = [e.entry for e in first.queue]
+
+        again = player.Player(queue_file=qfile, poll=False)  # the restart
+        self.assertEqual([e.entry for e in again.queue], entries)  # same entry ids as before
+        again.add([1], "end")
+        self.assertGreater(again.queue[-1].entry, max(entries))  # new entries never reuse an id
+        again.select(self.dev.udn)
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 30, 200
+        again._poll()
+        s = again.state()
+        self.assertFalse(s["external"])
+        self.assertEqual((s["index"], s["track"]["title"]), (1, "Song 2"))
+
+    def test_restart_from_an_older_queue_file(self):
+        """Queue files without entry ids: the playing track is still recognized by its track id."""
+        qfile = Path(self.tmp.name) / "queue-old.json"
+        qfile.write_text(json.dumps({"index": 1, "paths": ["A/01.flac", "A/02.flac", "A/03.flac"]}))
+        pl = player.Player(queue_file=qfile, poll=False)
+        pl.device = self.dev
+        self.dev.uri = f"http://127.0.0.1:{config.HTTP_PORT}/media/2.flac?e=987654"  # an id from before the restart
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 30, 200
+        pl._poll()
+        s = pl.state()
+        self.assertFalse(s["external"])
+        self.assertEqual(s["track"]["title"], "Song 2")
+        self.dev.uri = f"http://127.0.0.1:{config.HTTP_PORT}/media/3.flac?e=987655"  # another of our tracks, not the current one
+        pl._poll()
+        self.assertTrue(pl.state()["external"])
+
+    def test_next_is_kept_across_a_restart(self):
+        """Next changed the track but not the saved queue: after a restart the track before it was back."""
+        with tempfile.TemporaryDirectory() as d:
+            self.pl.queue_file = Path(d) / "queue.json"
+            self.pl._save_queue()
+            before = self.pl.state()["queue_version"]
+            self.pl.next()
+            self.assertGreater(self.pl.state()["queue_version"], before, "an open queue is read again")
+            self.pl._save_queue()
+            self.assertEqual(player.Player(queue_file=self.pl.queue_file, poll=False).index, 1)
+
+    def test_entry_ids_are_never_given_twice(self):
+        """Each device's queue is restored on its own: one with low ids must not bring the count back down."""
+        with tempfile.TemporaryDirectory() as d:
+            high, low = Path(d) / "high.json", Path(d) / "low.json"
+            top = self.pl.queue[-1].entry + 1000
+            high.write_text(json.dumps({"index": 0, "paths": ["A/01.flac", "A/02.flac"], "entries": [top, top + 1]}))
+            low.write_text(json.dumps({"index": 0, "paths": ["A/01.flac"], "entries": [top - 1]}))
+            first = player.Player(queue_file=high, poll=False)
+            player.Player(queue_file=low, poll=False)  # restored after it
+            first.select(self.dev.udn)
+            first.add([3, 3])
+        ids = [e.entry for e in first.queue]
+        self.assertEqual(len(set(ids)), len(ids), ids)
+
+    def test_a_device_that_went_away_no_longer_plays(self):
+        """A page closed or a streamer switched off while it played: it played for ever, so no new version was ever installed."""
+        self.poll("PLAYING", 60)
+        listen = self.pl.listen_id
+        with mock.patch.dict(player._zones, {"gone": self.pl}, clear=True), mock.patch.object(self.dev, "call", side_effect=UpnpError("gone")):
+            self.pl.poll_once()
+            self.assertTrue(player.anything_plays(), "one poll without an answer: the network, perhaps")
+            self.pl._silent_since -= player.GONE_SECONDS
+            self.pl.poll_once()
+            self.assertFalse(player.anything_plays())
+        row = database.query("SELECT outcome FROM u.listens WHERE id = ?", (listen,))[0]
+        self.assertEqual(row["outcome"], "stopped", "its listen is over")
+        self.poll("PLAYING", 61)  # back: its own word again
+        self.assertTrue(self.pl.state()["playing"])
+
+    def test_the_state_does_not_read_the_whole_album(self):
+        """It is asked for every second by every page."""
+        with mock.patch.object(database, "get_album", side_effect=AssertionError("the whole album")):
+            self.assertEqual(self.pl.state()["track"]["album"], "Album")
+
+    def test_the_poll_thread_survives_an_error(self):
+        pl = player.Player(poll=False)
+        steps = []
+
+        def step():
+            steps.append(1)
+            if len(steps) == 1:
+                raise RuntimeError("the database was busy")
+            raise SystemExit  # ends the loop for the test
+
+        with mock.patch.object(pl, "_step", step), mock.patch.object(pl, "_next_poll", lambda: 0), self.assertRaises(SystemExit):
+            pl._loop()
+        self.assertEqual(len(steps), 2)
+
+    def test_another_wax_player_on_the_same_device_is_another_source(self):
+        """Two servers of the house, the second one restored from the first one's backup: the same port, the same queue."""
+        ours = self.dev.uri
+        self.assertIn(f"127.0.0.1:{config.HTTP_PORT}/media/1.", ours)
+        self.dev.uri = ours.replace("127.0.0.1", "10.0.0.99")  # the same track of the same queue, from the other server
+        self.dev.calls.clear()
+        self.assertTrue(self.poll("PLAYING", 100)["external"])
+        self.assertTrue(self.poll("PLAYING", 198)["external"])
+        self.poll("STOPPED", 0)  # its track ends: the other server goes on with its queue, this one keeps quiet
+        self.assertEqual([c for c in self.dev.calls if not c.startswith("Get")], [])
+        self.dev.uri = ours
+        self.assertFalse(self.poll("PLAYING", 10)["external"])
+
+    def _second(self):
+        other = ScriptedRenderer(udn="uuid:other", host="10.0.0.21")
+        streammagic._known[other.udn] = False
+        player._action_cache[other.udn] = {"SetAVTransportURI", "Play"}
+        with renderers._lock:
+            renderers._devices[other.udn] = other
+        self.addCleanup(lambda: renderers._devices.pop(other.udn, None))
+        return other
+
+    def test_the_queue_moves_with_the_device_while_playing(self):
+        self.pl.next()
+        self.poll("PLAYING", 90)
+        other = self._second()
+        with mock.patch.object(self.pl, "_seek_once_playing") as seek:
+            s = self.pl.select(other.udn)
+        self.assertEqual(self.dev.transport, "STOPPED", "the previous device stops")
+        self.assertEqual(other.calls[:2], ["SetAVTransportURI", "Play"])
+        self.assertIn("/media/2.flac", other.uri)
+        seek.assert_called_once_with(90)
+        self.assertEqual((s["queue_length"], s["index"], s["track"]["title"]), (3, 1, "Song 2"))
+
+    def test_a_paused_track_waits_on_the_new_device(self):
+        self.poll("PAUSED_PLAYBACK", 40)
+        other = self._second()
+        s = self.pl.select(other.udn)
+        self.assertEqual(self.dev.transport, "STOPPED")
+        self.assertEqual(other.calls, ["SetAVTransportURI"], "loaded, not played")
+        self.assertEqual((s["queue_length"], s["playing"], s["track"]["title"]), (3, False, "Song 1"))
+        other.call(AVT, "GetTransportInfo")
+        self.pl._poll()
+        self.assertFalse(self.pl.state()["external"], "the new device holds our track")
+
+    def test_another_source_is_left_alone_when_moving(self):
+        self.dev.transport, self.dev.uri = "PLAYING", "http://radio.example/stream"
+        self.pl._poll()
+        self.assertTrue(self.pl.state()["external"])
+        other = self._second()
+        calls = len(self.dev.calls)
+        s = self.pl.select(other.udn)
+        self.assertNotIn("Stop", self.dev.calls[calls:], "the radio on the previous device goes on")
+        self.assertEqual(other.calls, [])
+        self.assertEqual(s["queue_length"], 3, "the queue is kept")
+
+
+class FakeStreamMagic(http.server.BaseHTTPRequestHandler):
+    """/smoip/system/info, /smoip/zone/play_state (from .play_state), /smoip/zone/play_control and volume (recorded), a cover."""
+
+    play_state: dict = {}
+    controls: list[str] = []
+    volumes: list[int] = []
+    power = True
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        if url.path == "/cover.jpg":
+            body, ctype = b"\xff\xd8\xfffake-jpeg", "image/jpeg"
+        else:
+            if url.path == "/smoip/system/info":
+                data = {"udn": "uuid:sm", "name": "Evo"}
+            elif url.path == "/smoip/zone/play_state":
+                data = FakeStreamMagic.play_state
+            elif url.path == "/smoip/zone/state":
+                FakeStreamMagic.volumes += [int(v) for v in urllib.parse.parse_qs(url.query).get("volume_percent", [])]
+                data = {"power": FakeStreamMagic.power, "volume_percent": FakeStreamMagic.volumes[-1] if FakeStreamMagic.volumes else 0}
+            elif url.path == "/smoip/zone/play_control":
+                FakeStreamMagic.controls.append(urllib.parse.parse_qs(url.query)["action"][0])
+                data = {}
+            else:
+                self.send_error(404)
+                return
+            body, ctype = json.dumps({"zone": "ZONE1", "data": data}).encode(), "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class OtherSourceTest(unittest.TestCase):
+    """The device plays something wax-player did not send (radio, Spotify...): the bar shows it, controls go to it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.saved = (config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS, streammagic.PORT, player.player)
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE = "127.0.0.1", root / "settings.json"
+        player.POLL_SECONDS = 3600
+        database.connect(root / "library.db", root / "user.db")
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'A\x1fa', 'Album', 'Artist', 'A')")
+        c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+                  " VALUES (1, 'A/01.flac', 'A', 0, 0, 'Song 1', 'Artist', 'Album', 1, 200, 1)")  # fmt: skip
+        c.commit()
+        cls.fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeStreamMagic)
+        streammagic.PORT = cls.fake.server_address[1]
+        threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fake.shutdown()
+        cls.httpd.shutdown()
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS, streammagic.PORT, player.player = cls.saved
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.dev = ScriptedRenderer(udn="uuid:sm", host="127.0.0.1")
+        streammagic._known.pop(self.dev.udn, None)
+        self.pl = player.Player(poll=False)
+        self.pl.device = self.dev
+        player.player = self.pl
+        FakeStreamMagic.controls = []
+        FakeStreamMagic.volumes = []
+        FakeStreamMagic.power = True
+        FakeStreamMagic.play_state = {
+            "state": "play",
+            "position": 42,
+            "metadata": {"source": "IR", "name": "Internet Radio", "title": "Morning Show", "artist": "FIP",
+                         "art_url": f"http://127.0.0.1:{streammagic.PORT}/cover.jpg", "duration": 0},
+        }  # fmt: skip
+
+    def test_volume_goes_through_streammagic(self):
+        # the Evo halves UPnP SetVolume; its own API sets the level the device shows
+        self.pl.set_volume(42)
+        self.assertEqual(FakeStreamMagic.volumes, [42])
+        self.assertNotIn("SetVolume", self.dev.calls)
+        self.pl.set_volume(150)
+        self.assertEqual(FakeStreamMagic.volumes[-1], 100)
+
+    def test_volume_limit_per_device(self):
+        renderers.set_max_volume(self.dev.udn, 50)
+        try:
+            self.pl.set_volume(80)
+            self.assertEqual(FakeStreamMagic.volumes[-1], 50)
+            self.pl.set_volume(30)
+            self.assertEqual(FakeStreamMagic.volumes[-1], 30)
+            self.assertEqual(self.pl.state()["max_volume"], 50)
+            self.assertEqual(renderers.max_volume("uuid:another"), 100)  # per device
+            with self.assertRaises(ValueError):
+                renderers.set_max_volume(self.dev.udn, 0)
+        finally:
+            renderers.set_max_volume(self.dev.udn, 100)  # 100 removes the limit
+        self.assertNotIn(self.dev.udn, renderers.load_settings().get("max_volume", {}))
+        self.pl.set_volume(80)
+        self.assertEqual(FakeStreamMagic.volumes[-1], 80)
+
+    def test_connected_only_while_the_device_answers(self):
+        self.assertFalse(self.pl.state()["connected"])  # not polled yet
+        self.assertFalse(self.pl.state()["can_volume"])
+        self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
+        self.assertTrue(self.pl.state()["can_volume"])
+        with mock.patch.object(self.dev, "call", side_effect=UpnpError("Scripted unreachable")):
+            self.pl.poll_once()
+        self.assertFalse(self.pl.state()["connected"])
+        self.assertFalse(self.pl.state()["can_volume"])  # no volume control without the device
+        self.assertIn("Scripted unreachable", self.pl.state()["error"])
+        self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
+        self.assertEqual(self.pl.state()["error"], "")  # answering again clears the poll's own error
+        self.pl.error = "Could not play this track"  # an action's error is not the poll's: it stays
+        self.pl.poll_once()
+        self.assertEqual(self.pl.state()["error"], "Could not play this track")
+        self.pl.error = ""
+        FakeStreamMagic.power = False  # standby: still on the network, but nothing would be heard
+        self.pl.poll_once()
+        self.assertFalse(self.pl.state()["connected"])
+        self.assertTrue(self.pl.state()["standby"])
+        self.assertFalse(self.pl.state()["can_volume"])
+        FakeStreamMagic.power = True
+        self.pl.poll_once()
+        self.assertTrue(self.pl.state()["connected"])
+        self.assertFalse(self.pl.state()["standby"])
+
+    def test_volume_on_other_renderers_uses_upnp(self):
+        dev = ScriptedRenderer(udn="uuid:other", host="127.0.0.2")  # nothing answers StreamMagic there
+        streammagic._known[dev.udn] = False
+        self.pl.device = dev
+        self.pl.set_volume(42)
+        self.assertIn("SetVolume", dev.calls)
+        self.assertEqual(FakeStreamMagic.volumes, [])
+
+    def test_radio_is_shown(self):
+        self.dev.transport, self.dev.uri = "STOPPED", ""  # UPnP knows nothing about the radio
+        self.pl._poll()
+        s = self.pl.state()
+        self.assertTrue(s["external"])
+        self.assertTrue(s["playing"])  # the device plays: the button shows pause
+        self.assertEqual((s["now"]["title"], s["now"]["artist"], s["now"]["source"]), ("Morning Show", "FIP", "Internet Radio"))
+        self.assertEqual(s["position"], 42)
+        self.assertIsNone(s["track"])
+        self.assertTrue(s["has_next"] and s["has_previous"])
+        with urllib.request.urlopen(f"{self.base}/api/player/art?v={s['now']['art']}") as r:  # the cover, via the server
+            self.assertEqual((r.headers["Content-Type"], r.read()), ("image/jpeg", b"\xff\xd8\xfffake-jpeg"))
+
+    def test_controls_go_to_the_device(self):
+        self.pl._poll()
+        self.pl.pause()
+        FakeStreamMagic.play_state["state"] = "pause"
+        self.pl._poll()
+        self.assertFalse(self.pl.state()["playing"])
+        self.pl.resume()
+        self.pl.next()
+        self.pl.previous()
+        self.assertEqual(FakeStreamMagic.controls, ["pause", "play", "next", "previous"])
+        self.assertNotIn("Pause", self.dev.calls)  # not through UPnP
+
+    def test_idle_device_is_not_another_source(self):
+        FakeStreamMagic.play_state = {"state": "stop", "metadata": {}}
+        self.pl._poll()
+        s = self.pl.state()
+        self.assertFalse(s["external"])
+        self.assertIsNone(s["now"])
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(f"{self.base}/api/player/art")
+
+    def test_back_to_our_queue(self):
+        self.pl._poll()
+        self.assertTrue(self.pl.state()["external"])
+        self.pl.play_tracks([1], 0)  # wax-player takes over
+        self.dev.transport, self.dev.rel, self.dev.dur = "PLAYING", 5, 200
+        self.pl._poll()
+        s = self.pl.state()
+        self.assertFalse(s["external"])
+        self.assertIsNone(s["now"])
+        self.assertEqual(s["track"]["title"], "Song 1")
+
+
+if __name__ == "__main__":
+    unittest.main()

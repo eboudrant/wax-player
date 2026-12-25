@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#131313">
+  <!-- wax-design, as the app loads it (relative paths: the lab also runs on GitHub Pages, under the demo) -->
+  <link rel="stylesheet" href="../wax-design/tokens.css">
+  <link rel="stylesheet" href="../wax-design/fonts.css">
+  <link rel="stylesheet" href="../wax-design/themes/blue-glow.css">
+  <link rel="stylesheet" href="../wax-design/themes/silver-hifi.css">
+  <link rel="stylesheet" href="../wax-design/themes/black-hifi.css">
+  <link rel="stylesheet" href="../wax-design/themes/graphite.css">
+  <link rel="stylesheet" href="../wax-design/themes/pixel.css">
+  <script src="../vendor/tailwind-3.4.17.js"></script>
+  <script src="../wax-design/tailwind-preset.js"></script>
+  <script src="../wax-design/theme.js"></script>
+  <script src="../wax-design/particles.js"></script>
+  <script>tailwind.config = { darkMode: 'class', presets: [window.waxTailwindPreset] };</script>
+  <link rel="stylesheet" href="../vendor/bootstrap-icons-1.13.2/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="lab.css">
+  <title>wax-design: components</title>
+</head>
+<body class="bg-bg text-on-surface font-body">
+<main class="lab-main">
+  <h1>Components</h1>
+  <p class="lab-lead">The app's components with their states. Each one says its classes and the tokens it reads. Shared ones
+    (buttons, chips, cards, navigation, toasts, dialogs) are meant for More'Wax too.</p>
+  <p class="lab-note">Cards, the heart and the toasts come from the app's own code (<code>library.js</code>, <code>album.js</code>,
+    <code>toasts.js</code>) on pretend albums; the rest is the app's markup with the app's CSS.</p>
+
+  <h2>Buttons</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state"><small>primary</small><button class="btn-primary-new"><i class="bi bi-plus-lg"></i> Add</button></div>
+      <div class="lab-state"><small>primary, disabled</small><button class="btn-primary-new" disabled><i class="bi bi-plus-lg"></i> Add</button></div>
+      <div class="lab-state"><small>ghost</small><button class="btn-ghost-new"><i class="bi bi-folder2"></i> Browse</button></div>
+      <div class="lab-state"><small>ghost, disabled</small><button class="btn-ghost-new" disabled><i class="bi bi-x-lg"></i> Remove</button></div>
+      <div class="lab-state"><small>danger</small><button class="btn-ghost-new btn-danger"><i class="bi bi-trash3"></i> Move to trash</button></div>
+      <div class="lab-state"><small>danger, solid</small><button class="btn-danger-solid">Remove 2 albums</button></div>
+      <div class="lab-state"><small>over a cover</small><button class="detail-overlay-btn"><i class="bi bi-x-lg text-sm"></i></button></div>
+      <div class="lab-state"><small>top bar icon</small><button class="top-icon-btn"><i class="bi bi-fullscreen"></i></button></div>
+    </div>
+    <div class="lab-meta"><b>Classes</b> <code>btn-primary-new</code> <code>btn-ghost-new</code> <code>btn-danger</code> <code>btn-danger-solid</code>
+      <code>detail-overlay-btn</code> <code>top-icon-btn</code> · <b>Tokens</b> primary, primary-ctr, on-primary, outline-v, on-surface-v, danger,
+      danger-soft, danger-strong, on-danger, scrim, on-scrim, radius-full</div>
+  </div>
+
+  <h2>Chips and tags</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state"><small>filter</small><button class="filter-chip"><i class="bi bi-heart mr-1"></i>Liked</button></div>
+      <div class="lab-state"><small>filter, on</small><button class="filter-chip active">late night <span class="opacity-60 ml-1">2</span></button></div>
+      <div class="lab-state"><small>tag</small><span class="tag-chip">own on vinyl<button title="Remove tag"><i class="bi bi-x"></i></button></span></div>
+      <div class="lab-state"><small>arriving</small><span class="arriving-chip"><i class="bi bi-arrow-down-circle"></i> 4 tracks so far</span></div>
+    </div>
+    <div class="lab-meta"><b>Classes</b> <code>filter-chip</code> <code>.active</code> <code>tag-chip</code> <code>arriving-chip</code> · <b>Tokens</b>
+      primary, primary-dim, primary-ctr, on-primary, outline-v, on-surface-v, radius-full</div>
+  </div>
+
+  <h2>People</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state"><small>the colours, in every theme</small><span class="flex gap-2">
+        <span class="person" data-person="sand">R</span><span class="person" data-person="sky">S</span>
+        <span class="person" data-person="leaf">A</span><span class="person" data-person="rose">K</span>
+        <span class="person" data-person="lilac">J</span><span class="person" data-person="coral">N</span>
+        <span class="person" data-person="mint">T</span><span class="person" data-person="straw">É</span></span></div>
+      <div class="lab-state"><small>small: in a list</small><span class="person small" data-person="sky">S</span></div>
+      <div class="lab-state"><small>who is listening?</small><button class="person-choice"><span class="person large" data-person="sky">S</span><span>Sam</span></button></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>Profiles.mark()</code> (profiles.js) · <b>Classes</b> <code>person</code> <code>.small</code> <code>.large</code>
+      <code>person-choice</code> <code>person-color</code> · <b>Tokens</b> person-sand, person-sky, person-leaf, person-rose, person-lilac, person-coral,
+      person-mint, person-straw, on-person, surface-high, radius-full, radius-lg</div>
+  </div>
+
+  <h2>Album cards</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="align-items:flex-start">
+      <div class="lab-state" style="width:180px"><small>card</small><div id="card-1" style="width:100%"></div></div>
+      <div class="lab-state" style="width:180px"><small>card, arriving</small><div id="card-2" style="width:100%"></div></div>
+      <div class="lab-state" style="width:180px"><small>card, selected, a disc found</small><div id="card-3" style="width:100%"></div></div>
+      <div class="lab-state" style="width:150px"><small>wall: hover flips it</small><div id="wall-1" style="width:100%"></div></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>albumCardHtml()</code> <code>wallCardHtml()</code> (library.js) · <b>Classes</b> <code>wall-card</code>
+      <code>arriving-badge</code> <code>album-play</code> <code>pop-menu</code> · <b>Tokens</b> primary, on-primary, surface-high, surface-low, on-surface, on-surface-v, outline, font-headline, radius-lg</div>
+  </div>
+
+  <h2>Sets of discs</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block">
+      <div class="lab-state" style="max-width:640px; display:block"><small>hint on an album's page</small><div id="set-hint-demo"></div></div>
+      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>numbers to jump to a disc, disc heading</small><div id="disc-strip-demo"></div><div id="disc-heading-demo"></div></div>
+      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>disc in the grouping step: one, moved, not in the library</small>
+        <ol>
+          <li class="set-disc"><button class="set-grip" aria-label="Move"><i class="bi bi-grip-vertical"></i></button><span class="set-number">1</span>
+            <span class="w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>
+            <span class="min-w-0"><input class="set-name" type="text" value="First Light" aria-label="Name"><span class="block text-xs text-outline truncate">11 tracks · ORBITS: First Light</span></span>
+            <button class="track-action" aria-label="Take out"><i class="bi bi-x-lg"></i></button></li>
+          <li class="set-disc dragging"><button class="set-grip" aria-label="Move"><i class="bi bi-grip-vertical"></i></button><span class="set-number">2</span>
+            <span class="w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>
+            <span class="min-w-0"><input class="set-name" type="text" value="Low Tide" aria-label="Name"><span class="block text-xs text-outline truncate">9 tracks · ORBITS: Low Tide</span></span>
+            <button class="track-action" aria-label="Take out"><i class="bi bi-x-lg"></i></button></li>
+          <li class="set-disc missing"><button class="set-grip" aria-label="Move"><i class="bi bi-grip-vertical"></i></button><span class="set-number">3</span>
+            <span class="w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>
+            <span class="min-w-0"><input class="set-name" type="text" value="Remixes" aria-label="Name"><span class="block text-xs text-outline truncate">Not in the library right now</span></span>
+            <button class="track-action" aria-label="Take out"><i class="bi bi-x-lg"></i></button></li>
+        </ol></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>AlbumSets.hintHtml()</code> (albumsets.js) <code>_discStripHtml()</code> <code>_discHeadingHtml()</code> (album.js) · <b>Classes</b>
+      <code>set-hint</code> <code>disc-strip</code> <code>disc-heading</code> <code>set-disc</code> <code>.dragging</code> <code>.missing</code> <code>set-field</code> <code>set-name</code>
+      <code>select-mark</code> · <b>Tokens</b> primary, surface-low, surface-high, outline, outline-v, on-surface, radius, radius-lg</div>
+  </div>
+
+  <h2>Track row</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block">
+      <div class="track-row track-playable" style="max-width:640px">
+        <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">3</span><i class="bi bi-play-fill track-play"></i></span>
+        <div class="min-w-0"><p class="text-sm text-on-surface truncate">Harbour Lights</p></div>
+        <span class="flex items-center gap-2">
+          <span class="track-actions"><button class="track-action" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
+            <button class="track-action" title="Add to queue"><i class="bi bi-plus-lg"></i></button></span>
+          <span class="font-label text-xs text-outline tabular-nums">12<span class="hidden md:inline"> plays</span></span>
+          <span id="heart-row"></span>
+          <span class="font-label text-xs text-outline tabular-nums">4:05</span>
+        </span>
+      </div>
+    </div>
+    <div class="lab-stage" style="display:block; border-top:1px solid rgb(var(--wx-outline-v) / 0.2)">
+      <div id="lab-long-titles" style="max-width:640px"></div>
+    </div>
+    <div class="lab-meta"><b>Long titles</b> (longtitles.js): two lines, then "Show all"; nothing moves in a list of tracks. Where there is one line only, a
+      cut title slides under the mouse (the album cards above) <code>data-slide</code></div>
+    <div class="lab-meta"><b>Classes</b> <code>track-row</code> <code>track-playable</code> <code>track-actions</code> <code>track-action</code> ·
+      <b>Tokens</b> on-surface, outline, surface-high, primary</div>
+  </div>
+
+  <h2>Edit a field</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block">
+      <div id="edit-fields" style="max-width:520px"></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>AlbumEdit.fieldHtml()</code> (albumedit.js): the value, its mark and way back when it is not the files', and the
+      values to choose from when there are several · <b>Classes</b> <code>edit-field</code> <code>edit-undo</code> <code>edit-source</code> <code>set-field</code> ·
+      <b>Tokens</b> primary, surface-low, outline, outline-v, on-surface, on-surface-v, radius-lg, radius-full</div>
+  </div>
+
+  <h2>Links on names</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state" style="width:260px"><small>an artist with a page: point at it, or Tab to it</small>
+        <p id="link-artist" class="wx-link-line text-sm text-on-surface-v truncate" style="width:100%"></p></div>
+      <div class="lab-state" style="width:260px"><small>an artist without one: plain text</small>
+        <p id="link-none" class="wx-link-line text-sm text-on-surface-v truncate" style="width:100%"></p></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>artistLink()</code> (links.js) · <b>Classes</b> <code>wx-link</code>, in a line cut with an ellipsis
+      <code>wx-link-line</code> (room for the ring and for a finger) · at rest the text around it; under the pointer or with the keyboard, the colour
+      and a line or a ring · <b>Tokens</b> primary, radius-sm</div>
+  </div>
+
+  <h2>Heart</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state"><small>not liked: press it</small><span id="heart-off"></span></div>
+      <div class="lab-state"><small>liked: press it</small><span id="heart-on"></span></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>heartButton()</code> (album.js), <code>WaxParticles.hearts()</code> and
+      <code>broken()</code> (wax-design/particles.js): a few hearts rise when something is liked, one cracks and falls when it no longer is, nothing
+      with reduced motion · <b>Tokens</b> outline, primary (hover, one heart in four),
+      danger (liked), particle-shape</div>
+  </div>
+
+  <h2>Navigation</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block">
+      <h3>Top bar</h3>
+      <nav class="flex items-center gap-6 font-body text-sm font-medium">
+        <a href="#" class="nav-link-top active" onclick="return false">Library</a><a href="#" class="nav-link-top" onclick="return false">Stats</a>
+        <a href="#" class="nav-link-top" onclick="return false">Settings</a></nav>
+      <h3>Browse tabs</h3>
+      <nav class="flex gap-5"><a class="browse-tab active">Albums</a><a class="browse-tab">Artists</a><a class="browse-tab">Genres</a><a class="browse-tab">Tags</a></nav>
+      <h3>Drawer tabs</h3>
+      <div class="flex gap-5"><button class="drawer-tab">History</button><button class="drawer-tab">Album</button><button class="drawer-tab active">Up next</button></div>
+      <h3>Bottom bar (phones)</h3>
+      <nav class="flex justify-around items-center py-3 bg-surface/80 rounded-xl" style="max-width:420px">
+        <a class="bottom-nav-item active"><i class="bi bi-collection-fill text-xl"></i><span class="font-label text-[10px] uppercase tracking-widest mt-1">Library</span></a>
+        <a class="bottom-nav-item"><i class="bi bi-bar-chart-fill text-xl"></i><span class="font-label text-[10px] uppercase tracking-widest mt-1">Stats</span></a>
+        <a class="bottom-nav-item"><i class="bi bi-gear-fill text-xl"></i><span class="font-label text-[10px] uppercase tracking-widest mt-1">Settings</span></a></nav>
+    </div>
+    <div class="lab-meta"><b>Classes</b> <code>nav-link-top</code> <code>browse-tab</code> <code>drawer-tab</code> <code>bottom-nav-item</code>, each with
+      <code>.active</code> · <b>Tokens</b> on-surface-v, on-surface, outline, primary, surface, font-headline (drawer)</div>
+  </div>
+
+  <h2>Meter faces</h2>
+  <div class="lab-component">
+    <div class="lab-stage" id="faces" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); align-items:start"></div>
+    <div class="lab-meta"><b>From</b> <code>MeterFaces.draw()</code> (meter-faces.js), the needle at -10 dB, a peak on the right · the theme names its face
+      (<code>--wx-meter-face</code>), and two when it offers a choice (<code>--wx-meter-choice</code>) · warm and blue are drawn by nowplaying.js ·
+      same scale, needle and frame for all</div>
+  </div>
+
+  <h2>Settings list, search and Careful box</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block; max-width:420px">
+      <h3>Find a setting</h3>
+      <label class="settings-find"><i class="bi bi-search"></i><input type="search" placeholder="Find a setting" aria-label="Find a setting"><kbd>/</kbd></label>
+      <h3>A setting found</h3>
+      <button type="button" class="settings-hit active"><i class="bi bi-speaker"></i>
+        <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface"><mark>Meter</mark> timing</span><span class="block text-xs text-outline">Devices</span></span>
+        <i class="bi bi-arrow-return-left text-outline-v"></i></button>
+      <h3>Categories (the one shown is marked on a desktop)</h3>
+      <p class="settings-group">Library</p>
+      <a class="settings-cat active"><i class="bi bi-folder2-open"></i><span class="settings-cat-text"><span class="settings-cat-name">Folders and scans</span>
+        <span class="settings-cat-sum">2 folders · 14,044 tracks</span></span><i class="bi bi-chevron-right settings-chev"></i></a>
+      <a class="settings-cat"><i class="bi bi-stars"></i><span class="settings-cat-text"><span class="settings-cat-name">Tidy up</span>
+        <span class="settings-cat-sum">1 set to group · 2 warnings</span></span><span class="settings-badge">1 error</span><i class="bi bi-chevron-right settings-chev"></i></a>
+      <h3>A device, opened with a tap</h3>
+      <details class="settings-device bg-surface-low rounded-lg">
+        <summary class="flex items-center gap-4 px-4 py-3"><i class="bi bi-speaker text-xl text-primary"></i>
+          <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">Living Room</span>
+            <span class="block text-xs text-outline" data-device-summary>Max volume 50 · levelling on · meters 40 ms later</span></span>
+          <i class="bi bi-chevron-down settings-device-chev"></i></summary>
+        <div class="px-4 pb-3 pt-2 border-t border-outline-v/20 text-xs text-outline">Max volume, levelling and the meters (settings.js renderDeviceSettings).</div>
+      </details>
+      <div class="settings-careful">
+        <p class="settings-careful-label"><i class="bi bi-exclamation-octagon"></i> Careful: cannot be undone</p>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+          <p class="flex-1 min-w-[10rem] text-xs text-outline">Trash: 3 files, 112 MB.</p>
+          <button class="btn-ghost-new btn-danger"><i class="bi bi-trash3"></i> Empty trash…</button></div>
+      </div>
+      <h3>Found: the glow</h3>
+      <div class="bg-surface-low rounded-lg px-4 py-3 text-sm settings-glow" style="animation-iteration-count:infinite">A setting just found with the box</div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>SettingsNav</code> (settings.js) · <b>Classes</b> <code>settings-find</code> <code>settings-hit</code> <code>settings-group</code>
+      <code>settings-cat</code> (<code>.active</code>) <code>settings-badge</code> <code>settings-device</code> <code>settings-careful</code> <code>settings-glow</code>
+      · <b>Tokens</b> surface-low, surface, surface-high, outline-v, outline, primary, primary-dim, danger</div>
+  </div>
+
+  <h2>Toasts</h2>
+  <div class="lab-component">
+    <div class="lab-stage lab-inline" style="flex-direction:column; align-items:stretch; max-width:420px">
+      <div class="app-toast"><span class="toast-text">Volume limited to 50</span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+      <div class="app-toast success"><span class="toast-text">Backup saved</span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+      <div class="app-toast error"><span class="toast-text">Could not change the theme</span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+    </div>
+    <div class="lab-stage" style="border-top:1px solid rgb(var(--wx-outline-v) / 0.2)">
+      <button class="btn-ghost-new" onclick="toast('A toast from toasts.js: swipe it away')">Show a real one</button>
+      <button class="btn-ghost-new" onclick="toast('Saved', 'success')">Success</button>
+      <button class="btn-ghost-new" onclick="toast('Something failed', 'error')">Error</button>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>toast()</code> (helpers.js, toasts.js) · <b>Classes</b> <code>app-toast</code> <code>.success</code> <code>.error</code>
+      <code>action-toast</code> · <b>Tokens</b> surface, outline-v, on-surface, success, danger, elevation-3, radius-panel</div>
+  </div>
+
+  <h2>Dialog</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="display:block">
+      <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col" style="opacity:1; transform:none; max-width:520px">
+        <div class="p-5 pb-3 flex items-start justify-between gap-3">
+          <h3 class="font-headline font-bold text-2xl text-on-surface" style="margin:0; letter-spacing:0; text-transform:none; font-size:1.5rem">Change cover</h3>
+          <button class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        </div>
+        <div class="px-5 pb-5 text-sm text-on-surface-v space-y-3">
+          <p>Choose a cover from the album's folder or from the Cover Art Archive. The one you choose is kept in your data.</p>
+          <div class="flex gap-3 justify-end"><button class="btn-ghost-new">Cancel</button><button class="btn-primary-new">Use this cover</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="lab-meta"><b>Classes</b> <code>app-modal</code> <code>app-modal-dialog</code> <code>app-modal-content</code> (modal.js opens and stacks them;
+      full screen on phones) · <b>Tokens</b> surface, scrim (backdrop), outline-v, radius-xl</div>
+  </div>
+
+  <h2>Sliders</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state"><small>volume</small><input type="range" class="np-volume w-48" min="0" max="100" value="32" style="--fill:32%"
+        oninput="this.style.setProperty('--fill', this.value + '%')"></div>
+      <div class="lab-state" style="width:280px"><small>scan progress</small><div class="sync-bar" style="width:100%"><div style="width:64%"></div></div></div>
+    </div>
+    <div class="lab-meta"><b>Classes</b> <code>np-volume</code> (its fill: <code>--fill</code>) <code>sync-bar</code> · <b>Tokens</b> primary, outline-v</div>
+  </div>
+</main>
+<div id="toast-container"></div>
+<script src="../js/helpers.js"></script>
+<script src="../js/toasts.js"></script>
+<script src="../js/popmenu.js"></script>
+<script src="../js/keys.js"></script>
+<script src="../js/library.js"></script>
+<script src="../js/browse.js"></script>
+<script src="../js/links.js"></script>
+<script src="../js/longtitles.js"></script>
+<script src="../js/album.js"></script>
+<script src="../js/albumsets.js"></script>
+<script src="../js/albumedit.js"></script>
+<script src="../js/meter-scale.js"></script>
+<script src="../js/meter-faces.js"></script>
+<script src="lab.js"></script>
+<script>
+  // the lab has no pages to go to: a link here stays where it is
+  window.addEventListener('click', e => { if (e.target.closest('.wx-link')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  const [a1, a2, a3] = Lab.ALBUMS;
+  albums = Lab.ALBUMS;
+  document.getElementById('link-artist').innerHTML = `${artistLink(a1.artist)} · ${esc(a1.title)}`;
+  document.getElementById('link-none').innerHTML = `${artistLink('A Guest feat. Nobody')} · ${esc(a1.title)}`;
+  document.getElementById('card-1').innerHTML = albumCardHtml(a1);
+  document.getElementById('card-2').innerHTML = albumCardHtml({ ...a2, arriving: true });
+  document.getElementById('wall-1').innerHTML = wallCardHtml(a3);
+  document.getElementById('card-3').innerHTML = albumCardHtml({ ...a3, discs: 3 });
+  const picked = document.getElementById('card-3').firstElementChild;
+  picked.classList.add('selected');
+  picked.querySelector('.select-on').insertAdjacentHTML('beforeend', '<span class="select-mark">1</span>');
+  // a set of discs: the hint, the numbers and one heading, drawn by the app's own code
+  const discs = ['First Light', 'Low Tide', 'Remixes', 'Demos'].map((name, i) => ({ id: i + 1, disc_no: i + 1, disc_title: name }));
+  const set = { id: 1, title: 'Orbits', tracks: discs };
+  document.getElementById('set-hint-demo').innerHTML = AlbumSets.hintHtml({ id: 1, set_hint: { place: '', disc: 2, count: 3, album: null } });
+  document.getElementById('disc-strip-demo').innerHTML = _discStripHtml(set);
+  document.getElementById('disc-heading-demo').innerHTML = _discHeadingHtml(set, discs[1]);
+  // a title corrected by hand, and a year as the files have it
+  const [title, , year] = AlbumEdit.FIELDS;
+  document.getElementById('edit-fields').innerHTML = AlbumEdit.fieldHtml(title, { value: 'Low Tide', files: 'Low Tide [WEB]', online: 'Low Tide' })
+    + AlbumEdit.fieldHtml(year, { value: 2020, files: 2020, online: 2020 });
+  document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl');
+  document.getElementById('heart-on').innerHTML = heartButton('album', 2, true, 'text-xl');
+  document.getElementById('heart-row').innerHTML = heartButton('track', 3, true);
+  const mix = document.getElementById('lab-long-titles');
+  mix.innerHTML = `<div class="tracklist">${_tracklistHtml({ id: 1, title: 'Harbour Mix', artist: 'Nell Arbor', tracks: [
+    { id: 1, track_no: 1, duration: 653, title: '01 Nell Arbor. Lantern Street / 02 The Lowlands with Tomas Reyes. Not Another Winter - Night Ferry Mix / 03 Quill. Copper Wire - The Long Dub / 04 Birch. It Only Just Started' },
+    { id: 2, track_no: 2, duration: 412, title: 'Last Tram Home' }] })}</div>`;
+  TrackTitles.watch(mix);
+  // the meter faces of meter-faces.js, still: the needle at -10 dB, a peak lit on the right
+  const faces = document.getElementById('faces');
+  faces.innerHTML = MeterFaces.names.map(f => `<div class="lab-state"><small>${f}</small>${[0, 1].map(ch =>
+    `<canvas data-face="${f}" data-ch="${ch}" style="width:100%; aspect-ratio:1.55; display:block; border-radius: var(--wx-radius-panel)"></canvas>`).join('')}</div>`).join('');
+  const drawFaces = () => faces.querySelectorAll('canvas').forEach(c => {
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const ch = Number(c.dataset.ch);
+    MeterFaces.draw(c.dataset.face, ctx, w, h, { ch, x: MeterScale.travel(-10), lamp: ch, light: 1, travel: db => MeterScale.travel(db), power: 150 });
+  });
+  // the faces' own lettering: the first drawing asks for the fonts, the second has them
+  Promise.all(['500 8px "Barlow Semi Condensed"', '600 8px "Barlow Semi Condensed"', '700 8px "Barlow Semi Condensed"', '500 8px Montserrat', '600 8px Montserrat',
+    '8px "Press Start 2P"'].map(f => document.fonts.load(f))).then(drawFaces);
+  drawFaces();
+  // the lab plays nothing: a click on a card does nothing, a heart only shows it
+  window.toggleLike = (kind, id, btn) => {
+    const liked = btn.classList.toggle('liked');
+    btn.querySelector('i').classList.replace(liked ? 'bi-heart' : 'bi-heart-fill', liked ? 'bi-heart-fill' : 'bi-heart');
+    WaxParticles[liked ? 'hearts' : 'broken'](btn);
+  };
+  window.showAlbum = window.playAlbum = window.queueAlbum = window.queueTracks = window.playerCommand = AlbumSets.open = AlbumSets.refuse = () => {};
+</script>
+</body>
+</html>

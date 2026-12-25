@@ -1,0 +1,15 @@
+{
+ "about": "How a version is said (server/versions.py name), and which of a client's and its server's is older (null: not known, one is no release)",
+ "names": {"26.1.0": "app-2026.1", "26.10.0": "app-2026.10", "26.1.1": "app-2026.1.1", "27.2.0": "app-2027.2", "0.11.0": "0.11.0", "dev": "dev", "demo": "demo", "": ""},
+ "cases": [
+  {"app": "26.10.0", "server": "26.10.0", "older": "none"},
+  {"app": "26.9.0", "server": "26.10.0", "older": "app"},
+  {"app": "26.10.0", "server": "26.9.4", "older": "server"},
+  {"app": "26.10.0", "server": "26.10.1", "older": "none"},
+  {"app": "26.10.2", "server": "26.10.0", "older": "none"},
+  {"app": "27.1.0", "server": "26.12.0", "older": "server"},
+  {"app": "26.10.0", "server": "0.11.0", "older": "server"},
+  {"app": "dev", "server": "26.10.0", "older": null},
+  {"app": "26.10.0", "server": "dev", "older": null}
+ ]
+}

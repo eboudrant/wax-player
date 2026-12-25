@@ -1,0 +1,51 @@
+/* wax-design theme: Black hifi. Silver hifi's receiver in its black finish: a brushed black front, light lettering in a wide
+   square face, silver controls, a play button in gold, and the same smoked glass dial, lit yellow, for the parts of the page that play.
+   A theme sets roles only (tokens.css), under its own name; theme.js puts the name on <html>. */
+[data-theme="black-hifi"] {
+  --wx-color-scheme: dark;
+  --wx-bg: var(--wx-blackhifi-950);
+  --wx-surface-low: var(--wx-blackhifi-900);
+  --wx-surface: var(--wx-blackhifi-850);
+  --wx-surface-high: var(--wx-blackhifi-800);
+  --wx-surface-top: var(--wx-blackhifi-700);
+  --wx-on-surface: var(--wx-blackhifi-100);
+  --wx-on-surface-v: var(--wx-blackhifi-200);
+  --wx-outline: var(--wx-blackhifi-400);
+  --wx-outline-v: var(--wx-blackhifi-600);
+  --wx-primary: var(--wx-alu-200);
+  --wx-primary-dim: var(--wx-alu-400);
+  --wx-primary-ctr: var(--wx-alu-50);
+  --wx-on-primary: var(--wx-engraved-900);
+  --wx-browser-bar: var(--wx-walnut-800);
+  --wx-radius: 2px;
+  --wx-radius-md: 3px;
+  --wx-radius-lg: 4px;
+  --wx-radius-panel: 4px;
+  --wx-radius-xl: 4px;
+  --wx-radius-2xl: 6px;
+  --wx-font-headline: Michroma, system-ui, sans-serif;
+  --wx-font-body: Barlow, system-ui, sans-serif;
+  --wx-font-label: Barlow, system-ui, sans-serif;
+  --wx-font-synthesis: none;
+  --wx-font-headline-adjust: 0.46;
+  --wx-font-source: "family=Michroma&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,700&family=Barlow+Semi+Condensed:wght@500;600;700";
+}
+/* the dial: the player bar and the Now Playing screen */
+[data-theme="black-hifi"] :is([data-wx-part="bar"], [data-wx-part="now"]) {
+  --wx-color-scheme: dark;
+  --wx-bg: var(--wx-dial-950);
+  --wx-surface-low: var(--wx-dial-900);
+  --wx-surface: var(--wx-dial-850);
+  --wx-surface-high: var(--wx-dial-800);
+  --wx-surface-top: var(--wx-dial-700);
+  --wx-on-surface: var(--wx-dial-100);
+  --wx-on-surface-v: var(--wx-dial-200);
+  --wx-outline: var(--wx-dial-400);
+  --wx-outline-v: var(--wx-dial-600);
+  --wx-primary: var(--wx-lamp-400);
+  --wx-primary-dim: var(--wx-pointer-400);
+  --wx-primary-ctr: var(--wx-lamp-300);
+  --wx-on-primary: var(--wx-lamp-950);
+  --wx-danger: var(--wx-coral-400);
+  --wx-warning: var(--wx-pointer-400);
+}

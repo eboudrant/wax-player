@@ -1,0 +1,374 @@
+"""Backups of the owner's data: what a zip holds, keeping the last ones, every day, restoring (safely), the API."""
+
+import http.server
+import json
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from server import backup, config, database, renderers
+from server.handler import Handler
+
+
+class BackupTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.data = root / "data"
+        self.data.mkdir()
+        self.saved = (config.DATA_DIR, config.BACKUP_DIR, config.ART_DIR, renderers.SETTINGS_FILE)
+        config.DATA_DIR, config.BACKUP_DIR, config.ART_DIR = self.data, self.data / "backups", self.data / "art"
+        renderers.SETTINGS_FILE = self.data / "settings.json"
+        config.ART_DIR.mkdir()
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        from server import covers
+
+        self.c.executescript(covers.COVERS_SCHEMA)
+        self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', 'A\x1fa', 1)")
+        self.c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at) VALUES ('A\x1fa', 'abc123', 'musicbrainz', 'u', 1)")
+        self.c.commit()
+        (config.ART_DIR / "abc123-300.jpg").write_bytes(b"jpeg")
+        (config.ART_DIR / "fff000-300.jpg").write_bytes(b"files' own art: made again by a scan")
+        (self.data / "queues").mkdir()
+        (self.data / "queues" / "evo.json").write_text('{"index": 3}')
+        renderers.save_settings(incognito=False, music_dirs=[])
+
+    def tearDown(self):
+        self.c.close()
+        database._conn = None
+        config.DATA_DIR, config.BACKUP_DIR, config.ART_DIR, renderers.SETTINGS_FILE = self.saved
+        self.tmp.cleanup()
+
+    def likes(self, path=None):
+        c = sqlite3.connect(str(path or self.data / "user.db"))
+        try:
+            return c.execute("SELECT key FROM likes").fetchall()
+        finally:
+            c.close()
+
+    def test_a_backup_holds_the_owners_data(self):
+        p = backup.make_zip(config.BACKUP_DIR)
+        self.assertTrue(backup.NAME.match(p.name))
+        with zipfile.ZipFile(p) as z:
+            names = set(z.namelist())
+            z.extract("user.db", self.tmp.name)
+            manifest = json.loads(z.read("manifest.json"))
+        self.assertEqual(names, {"user.db", "settings.json", "queues/evo.json", "covers/abc123-300.jpg", "manifest.json"})
+        self.assertEqual(self.likes(Path(self.tmp.name) / "user.db"), [("A\x1fa",)], "a consistent copy, written while open")
+        self.assertEqual(manifest["app"], "wax-player")
+        with zipfile.ZipFile(backup.make_zip(config.BACKUP_DIR, include_library=True)) as z:
+            self.assertIn("library.db", z.namelist(), "the library cache when asked")
+        self.assertEqual([p.name for p in config.BACKUP_DIR.glob(".*")], [], "no half-written file left")
+
+    def test_the_last_ones_are_kept(self):
+        for i in range(4):
+            (config.BACKUP_DIR).mkdir(exist_ok=True)
+            (config.BACKUP_DIR / f"wax-player-backup-2026010{i + 1}-030000.zip").write_bytes(b"x")
+        (config.BACKUP_DIR / "my-notes.zip").write_bytes(b"not ours")
+        self.assertEqual(backup.prune(config.BACKUP_DIR, 2), 2)
+        left = sorted(p.name for p in config.BACKUP_DIR.iterdir())
+        self.assertEqual(left, ["my-notes.zip", "wax-player-backup-20260103-030000.zip", "wax-player-backup-20260104-030000.zip"])
+
+    def test_run_and_settings(self):
+        backup.save_settings(keep=5, time="04:15")
+        r = backup.run()
+        self.assertEqual(len(r["done"]), 1)
+        self.assertEqual((backup.status()["last_name"], backup.settings()["time"]), (r["done"][0]["name"], "04:15"))
+        self.assertEqual(len(backup.list_local()), 1)
+        for bad in ({"keep": 7}, {"time": "25:00"}, {"dir": "relative/path"}):
+            with self.assertRaises(ValueError):
+                backup.save_settings(**bad)
+        other = Path(self.tmp.name) / "nas-share" / "wax-player"
+        backup.save_settings(dir=str(other))
+        self.assertTrue(other.is_dir(), "a folder chosen in Settings is made")
+        backup.run()
+        self.assertEqual(len(list(other.glob("wax-player-backup-*.zip"))), 1)
+        backup.save_settings(local_on=False)
+        self.assertEqual(backup.run()["done"], [], "off: nothing written")
+
+    def test_every_day_once_at_its_time(self):
+        t = time.mktime((2026, 12, 12, 10, 0, 0, 0, 0, -1))
+        self.assertFalse(backup._due(t, "11:00", None), "not yet")
+        self.assertTrue(backup._due(t, "03:30", None))
+        self.assertFalse(backup._due(t, "03:30", t - 3600), "tried today after its time")
+        self.assertTrue(backup._due(t, "03:30", t - 86400), "tried yesterday")
+
+    def test_restore_backs_up_first_and_applies_at_the_next_start(self):
+        saved = backup.make_zip(config.BACKUP_DIR)
+        self.c.execute("DELETE FROM u.likes")
+        self.c.commit()
+        (self.data / "queues" / "evo.json").write_text('{"index": 9}')
+        (config.ART_DIR / "abc123-300.jpg").unlink()
+        r = backup.restore(saved, exit_after=None)
+        self.assertTrue(r["safety"].startswith(backup.SAFETY_PREFIX), "the current data saved first")
+        self.assertTrue((self.data / backup.PENDING / "user.db").is_file())
+        self.c.close()
+        database._conn = None
+        self.assertTrue(backup.apply_pending(), "the next start")
+        self.assertEqual(self.likes(), [("A\x1fa",)])
+        self.assertEqual(json.loads((self.data / "queues" / "evo.json").read_text()), {"index": 3})
+        self.assertTrue((config.ART_DIR / "abc123-300.jpg").is_file(), "a chosen cover back")
+        self.assertFalse((self.data / backup.PENDING).exists())
+        self.assertFalse(backup.apply_pending(), "once")
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        self.assertEqual(len(self.c.execute("SELECT * FROM u.likes").fetchall()), 1)
+
+    def _asked_for_a_restore(self):
+        """A backup with the queue at 3, then other data (the queue at 9, no like, no cover, another setting), and the restore asked for."""
+        saved = backup.make_zip(config.BACKUP_DIR)
+        self.c.execute("DELETE FROM u.likes")
+        self.c.commit()
+        (self.data / "queues" / "evo.json").write_text('{"index": 9}')
+        (config.ART_DIR / "abc123-300.jpg").unlink()
+        renderers.save_settings(incognito=True)
+        backup.restore(saved, exit_after=None)
+        self.c.close()
+        database._conn = None
+
+    def test_the_server_keeps_its_name(self):
+        """A backup has the server's name (then it is that server again), or is older than the name (then the present one stays)."""
+        for older in (False, True):
+            saved = backup.make_zip(config.BACKUP_DIR)
+            was = database.server_id()
+            if older:
+                with zipfile.ZipFile(saved) as z:
+                    files = {n: z.read(n) for n in z.namelist()}
+                old = self.data / "old.db"
+                old.write_bytes(files["user.db"])
+                c = sqlite3.connect(str(old))
+                c.execute("DROP TABLE this_server")
+                c.commit()
+                c.close()
+                files["user.db"] = old.read_bytes()
+                with zipfile.ZipFile(saved, "w") as z:
+                    for name, data in files.items():
+                        z.writestr(name, data)
+            self.c.execute("UPDATE u.this_server SET id = 'now'")
+            self.c.commit()
+            backup.restore(saved, exit_after=None)
+            self.c.close()
+            database._conn = None
+            self.assertTrue(backup.apply_pending())
+            self.c = database.connect(self.data / "library.db", self.data / "user.db")
+            self.assertEqual(database.server_id(), "now" if older else was)
+
+    def test_a_restore_cut_anywhere_is_finished_by_the_next_start(self):
+        class PowerCut(BaseException):
+            pass
+
+        moves, real, cut_at = [], Path.replace, None
+
+        def replace(path, target):
+            if backup.PENDING in path.parts:
+                moves.append(path.name)
+                if len(moves) == cut_at:
+                    raise PowerCut
+            return real(path, target)
+
+        for cut_at in range(1, 10):
+            moves.clear()
+            self._asked_for_a_restore()
+            with mock.patch.object(Path, "replace", replace):
+                try:
+                    backup.apply_pending()
+                    cut = False
+                except PowerCut:
+                    cut = True
+                    self.assertTrue(backup.apply_pending(), f"the start after a cut at move {cut_at}")
+            with self.subTest(cut_at=cut_at, cut=cut):
+                self.assertEqual(self.likes(), [("A\x1fa",)])
+                self.assertEqual(json.loads((self.data / "queues" / "evo.json").read_text()), {"index": 3})
+                self.assertTrue((config.ART_DIR / "abc123-300.jpg").is_file())
+                self.assertFalse(renderers.load_settings()["incognito"])
+                self.assertFalse((self.data / backup.PENDING).exists())
+                self.assertFalse(backup.apply_pending(), "once")
+            self.c = database.connect(self.data / "library.db", self.data / "user.db")
+            if not cut:
+                break
+        self.assertFalse(cut, "every move was cut once")
+        self.assertEqual(cut_at, 5, "user.db, settings.json, queues, one cover, then none left")
+
+    def test_a_restore_that_cannot_be_written(self):
+        for stuck, restored in (("user.db", False), ("queues", True)):
+            real = Path.replace
+
+            def replace(path, target, stuck=stuck, real=real):
+                if backup.PENDING in path.parts and path.name == stuck:
+                    raise PermissionError("read only")
+                return real(path, target)
+
+            self._asked_for_a_restore()
+            with mock.patch.object(Path, "replace", replace):
+                self.assertEqual(backup.apply_pending(), restored, stuck)
+            self.assertIn("restore", backup.status()["error"], "Settings says so")
+            self.assertEqual(bool(self.likes()), restored)
+            self.assertEqual(backup.apply_pending(), restored, "given up as a whole, or finished at the next start: never half")
+            self.assertEqual(json.loads((self.data / "queues" / "evo.json").read_text()), {"index": 3 if restored else 9})
+            self.c = database.connect(self.data / "library.db", self.data / "user.db")
+            self.c.execute("INSERT OR IGNORE INTO u.likes (kind, key, created) VALUES ('album', 'A\x1fa', 1)")
+            self.c.commit()
+            (self.data / "queues" / "evo.json").write_text('{"index": 3}')
+            (config.ART_DIR / "abc123-300.jpg").write_bytes(b"jpeg")
+
+    def test_a_backup_half_unpacked_is_never_applied(self):
+        saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(backup, "_check", side_effect=backup.BackupError("damaged")) as check, self.assertRaises(backup.BackupError):
+            backup.restore(saved, exit_after=None)
+        into = check.call_args.args[1]
+        self.assertEqual(into, self.data / backup.UNPACKING)
+        self.assertFalse(into.exists())
+        into.mkdir()  # the power went while it was unpacked
+        (into / "manifest.json").write_text('{"app": "wax-player"}')
+        self.assertFalse(backup.apply_pending())
+        self.assertTrue(backup.restore(saved, exit_after=None)["restored"], "what was left there is in nobody's way")
+        self.assertFalse(into.exists())
+
+    def test_a_backup_of_a_newer_version_is_refused(self):
+        with mock.patch.object(config, "VERSION", "26.12.0"):
+            saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(config, "VERSION", "26.11.0"), self.assertRaisesRegex(backup.BackupError, r"app-2026\.12.*update first"):
+            backup.restore(saved, exit_after=None)
+        self.assertFalse((self.data / backup.PENDING).exists())
+        for version in ("26.12.0", "26.12.1", "dev"):
+            with mock.patch.object(config, "VERSION", version):
+                self.assertTrue(backup.restore(saved, exit_after=None)["restored"], version)
+
+    def _zips(self):
+        return sorted(config.BACKUP_DIR.glob(f"{backup.UPDATE_PREFIX}*.zip"))
+
+    def test_a_new_version_backs_the_data_up_before_opening_it(self):
+        self.c.close()  # as at a start: nothing has opened the data yet
+        database._conn = None
+        with mock.patch.object(database, "connect", side_effect=AssertionError("the data was opened")):
+            with mock.patch.object(config, "VERSION", "dev"):
+                self.assertIsNone(backup.before_new_version(), "not from a checkout")
+            with mock.patch.object(config, "VERSION", "1.0.0"):
+                first = backup.before_new_version()
+                self.assertIsNotNone(first, "which version it was is not known: backed up")
+                self.assertIsNone(backup.before_new_version(), "the same version again")
+            with mock.patch.object(config, "VERSION", "1.1.0"):
+                self.assertIsNotNone(backup.before_new_version(), "an update")
+            with mock.patch.object(config, "VERSION", "1.0.0"):
+                self.assertIsNotNone(backup.before_new_version(), "going back is another version too")
+        self.assertEqual(len(self._zips()), 3)
+        with zipfile.ZipFile(first) as z:
+            self.assertEqual(set(z.namelist()), {"user.db", "settings.json", "queues/evo.json", "covers/abc123-300.jpg", "manifest.json"})
+        self.assertTrue(all(b["safety"] for b in backup.list_local()))
+        pending = self.data / "check"
+        pending.mkdir()
+        backup._check(first, pending)  # a backup like the others: it can be restored
+        self.assertEqual(self.likes(pending / "user.db"), [("A\x1fa",)])
+
+    def test_a_new_install_has_nothing_to_back_up(self):
+        self.c.close()
+        database._conn = None
+        (self.data / "user.db").unlink()
+        with mock.patch.object(config, "VERSION", "1.0.0"):
+            self.assertIsNone(backup.before_new_version())
+        self.assertEqual((self.data / backup.LAST_VERSION).read_text(), "1.0.0\n")
+
+    def test_a_full_disk_does_not_stop_the_server(self):
+        full = OSError(28, "No space left on device")
+        with mock.patch.object(config, "VERSION", "1.1.0"), mock.patch.object(backup, "_write_zip", side_effect=full):
+            with mock.patch.object(renderers, "save_settings", side_effect=full):
+                self.assertIsNone(backup.before_new_version())  # no exception: the server goes on and starts
+
+    def test_a_half_written_zip_is_not_left_there(self):
+        def part(tmp, *_):
+            tmp.write_bytes(b"half")
+            raise OSError(28, "No space left on device")
+
+        with mock.patch.object(backup, "_write_zip", part), self.assertRaises(OSError):
+            backup.make_zip(config.BACKUP_DIR)
+        self.assertEqual(list(config.BACKUP_DIR.iterdir()), [])
+
+    def test_the_daily_backup_goes_on_after_any_error(self):
+        tries = []
+
+        def run(reason):
+            tries.append(reason)
+            raise [OSError("disk"), KeyError("id"), backup.BackupError("no")][len(tries) % 3]
+
+        class Stop(BaseException):
+            pass
+
+        wake = mock.Mock(wait=mock.Mock(side_effect=[None, None, None, None, Stop]))
+        with mock.patch.object(backup, "run", run), mock.patch.object(backup, "_due", return_value=True), mock.patch.object(backup, "_wake", wake):
+            with mock.patch.object(backup.threading, "Thread") as thread:
+                backup.start_background()
+            with self.assertRaises(Stop):
+                thread.call_args.kwargs["target"]()
+        self.assertEqual(len(tries), 4)
+
+    def test_a_failed_backup_is_reported_and_tried_again(self):
+        with mock.patch.object(config, "VERSION", "1.1.0"):
+            with mock.patch.object(backup, "make_zip", side_effect=OSError("disk full")):
+                self.assertIsNone(backup.before_new_version())
+            self.assertIn("disk full", backup.status()["error"])
+            self.assertIsNotNone(backup.before_new_version(), "tried again at the next start")
+
+    def test_a_damaged_or_strange_backup_is_refused(self):
+        bad = config.BACKUP_DIR / "wax-player-backup-20260101-030000.zip"
+        config.BACKUP_DIR.mkdir(exist_ok=True)
+        bad.write_bytes(b"not a zip")
+        with self.assertRaises(backup.BackupError):
+            backup.restore(bad, exit_after=None)
+        with zipfile.ZipFile(bad, "w") as z:
+            z.writestr("manifest.json", '{"app": "wax-player"}')
+            z.writestr("user.db", "garbage")
+        with self.assertRaises(backup.BackupError):
+            backup.restore(bad, exit_after=None)
+        with zipfile.ZipFile(bad, "w") as z:
+            z.writestr("manifest.json", '{"app": "wax-player"}')
+            z.writestr("../../escape.db", "x")
+            z.writestr("user.db", "x")
+        with self.assertRaises(backup.BackupError):
+            backup.restore(bad, exit_after=None)
+        good = backup.make_zip(config.BACKUP_DIR)
+        for manifest in ("{not json", '["wax-player"]'):  # a good database, but a manifest that cannot be read
+            with zipfile.ZipFile(bad, "w") as z, zipfile.ZipFile(good) as g:
+                z.writestr("user.db", g.read("user.db"))
+                z.writestr("manifest.json", manifest)
+            with self.assertRaises(backup.BackupError):
+                backup.restore(bad, exit_after=None)
+        self.assertFalse((self.data / backup.PENDING).exists(), "nothing pending: it would be applied at the next start")
+        with self.assertRaises(backup.BackupError):
+            backup.local_file("../settings.json")
+
+    def test_the_api(self):
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.shutdown)
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+        def call(path, body=None, headers=None):
+            data = json.dumps(body).encode() if body is not None else None
+            req = urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json", **(headers or {})})
+            try:
+                with urllib.request.urlopen(req) as r:
+                    return r.status, r.read(), r.headers
+            except urllib.error.HTTPError as e:
+                return e.code, e.read(), e.headers
+
+        status, body, _ = call("/api/backup/now", {})
+        self.assertEqual(status, 200)
+        name = json.loads(body)["backups"][0]["name"]
+        status, body, headers = call(f"/api/backup/download/{name}")
+        self.assertEqual((status, headers["Content-Type"], body[:2]), (200, "application/zip", b"PK"))
+        self.assertEqual(call("/api/backup/now", {}, {"Cf-Connecting-Ip": "1.2.3.4"})[0], 403, "never through the tunnel")
+        self.assertEqual(call(f"/api/backup/download/{name}", headers={"Cf-Ray": "x"})[0], 403)
+        self.assertEqual(call("/api/backup/restore", {"name": name, "confirm": "yes"})[0], 400, "the word must be typed")
+        self.assertEqual(call("/api/backup/settings", {"keep": 7})[0], 400)
+        status, body, _ = call("/api/backup")
+        self.assertEqual((status, json.loads(body)["settings"]["keep"]), (200, 30))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,4342 @@
+// @ts-check
+const { test, expect } = require('@playwright/test');
+const { mockApi, updateState } = require('./fixtures');
+const FAKE = require('../../demo/fake-data.js');
+
+const isDesktop = page => page.viewportSize().width >= 768;
+
+/** The Now Playing screen is there, and has finished rising. */
+async function landed(page) {
+  await expect(page.locator('#np-full')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.getElementById('np-full').getAnimations().length)).toBe(0);
+}
+
+async function openLibrary(page, opts) {
+  await mockApi(page, opts);
+  await page.goto('/#library');
+  await expect(page.locator('#library-grid > *').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+}
+
+async function openAlbum(page, id = 1) {
+  await mockApi(page);
+  await page.goto(`/#album/${id}`);
+  await expect(page.locator('#view-album')).toBeVisible();
+  await expect(page.locator('#detail-body h3').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+}
+
+/** Titles as long as the longest in a real library: files of a mix that have their whole tracklist as a title. */
+const PIECES = ['Nell Arbor. Lantern Street', 'The Lowlands with Tomas Reyes. Not Another Winter - Night Ferry Mix', 'Quill. Copper Wire - The Long Dub',
+  'Ima Sato and the Harbour Orchestra. This Is No Holiday', 'Birch. It Only Just Started'];
+const mixTitle = from => PIECES.map((p, i) => `${String(from + i).padStart(2, '0')} ${p}`).join(' / ');
+const LONG_TITLES = [mixTitle(1), mixTitle(6), mixTitle(11),
+  'Concerto for Small Boats in D Minor, Op. 14: III. Allegro ma non troppo, Quasi una Fantasia (Live at the Old Customs House)',
+  'The Long Way Round the Harbour (Late Night Version)', 'Last Tram Home'];
+
+/** Album 1 with these titles, the first of them playing, and in the queue. */
+async function openLongTitles(page) {
+  await mockApi(page, { slides: true });
+  const album = FAKE.albumDetail(1);
+  album.tracks = album.tracks.map((t, i) => ({ ...t, title: LONG_TITLES[i] }));
+  const state = FAKE.player();
+  state.track = { ...state.track, id: album.tracks[0].id, title: LONG_TITLES[0] };
+  const queue = FAKE.queue();
+  queue.items = queue.items.map((it, i) => ({ ...it, title: LONG_TITLES[i % 3] }));
+  await page.route('**/api/albums/1', r => r.fulfill({ json: album }));
+  await page.route('**/api/player', r => r.fulfill({ json: state }));
+  await page.route('**/api/player/queue', r => r.fulfill({ json: queue }));
+  await page.goto('/#album/1');
+  await expect(page.locator('#detail-body .track-row').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+}
+
+/** A finger on the page (the browser's own touch events) that carries its own times: how fast it goes does not depend on the computer.
+ *  `down(x, y)`, `move(x, y, ms)`: there, that long after the last one; `up()`. */
+async function finger(page) {
+  const cdp = await page.context().newCDPSession(page);
+  let at = Date.now() / 1000 - 60;  // in the past: the browser takes no event from the future
+  const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints, timestamp: at });
+  return {
+    down: (x, y) => { at += 1; return send('touchStart', [{ x, y }]); },
+    move: (x, y, ms) => { at += ms / 1000; return send('touchMove', [{ x, y }]); },
+    up: () => { at += 0.005; return send('touchEnd', []); },
+  };
+}
+
+test.describe('Devices', () => {
+  const ODD = "uuid:x'),window.ran=1,('";  // an id is what the device says it is
+
+  test('a quote in a device\'s id is never run as code', async ({ page }) => {
+    const sent = [];
+    const device = { udn: ODD, name: "Kim's streamer", manufacturer: 'Test', model: 'One', host: '10.0.0.9', selected: false, last_seen: 0, max_volume: 100,
+      meters: { delay_ms: 0, power_w: 150, sensitivity: 100 }, levelling: false };
+    await openLibrary(page);
+    await page.route('**/api/renderers', r => r.fulfill({ json: { renderers: [device], selected: '', queue_mode: 'device', searching: false, last_search: 0, filter: '', listener_error: '' } }));
+    await page.route('**/api/renderers/*', r => {
+      sent.push(r.request().postDataJSON().udn);
+      return r.fulfill({ status: 409, json: { error: 'renderer not found, search again' } });
+    });
+    await page.evaluate(() => openRendererPicker());
+    await page.locator('#renderer-list button', { hasText: "Kim's streamer" }).click();
+    await page.evaluate(() => AppModal.hide('renderer-modal'));
+    await page.goto('/#settings/devices');
+    const open = page.locator('.settings-device');
+    await open.locator('summary').click();
+    const drawn = await open.elementHandle();
+    await open.locator('[data-part="levelling"] input').click();
+    await page.waitForFunction(el => !el.isConnected, drawn);  // the refused setting draws the devices again: not the slider of before
+    await open.locator('[aria-label^="Meter timing"]').press('ArrowRight');
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent).toEqual([ODD, ODD, ODD]);
+    expect(await page.evaluate(() => window.ran)).toBeUndefined();
+  });
+
+  test('a volume turned off in the device: said in Settings, no limit and no levelling to set', async ({ page }) => {
+    const [first, second] = FAKE.RENDERERS.renderers;
+    const off = (d, volume) => ({ ...d, capabilities: { ...d.capabilities, volume, levelling: 'volume' } });
+    await mockApi(page);
+    await page.route('**/api/renderers', r => r.fulfill({ json: { ...FAKE.RENDERERS, renderers: [off(first, 'off'), off(second, 'refused')] } }));
+    const again = [];
+    await page.route('**/api/renderers/volume_again', r => { again.push(r.request().postDataJSON().udn); return r.fulfill({ json: FAKE.RENDERERS }); });
+    await page.goto('/#settings/devices');
+    const devices = page.locator('.settings-device');
+    await expect(devices.first().locator('summary')).toContainText('Volume off in the device');
+    for (const d of await devices.all()) await d.locator('summary').click();
+    await expect(devices.first()).toContainText("turned off in this device's own settings");
+    await expect(devices.first().locator('[aria-label^="Max volume"]')).toHaveCount(0);
+    await expect(devices.first().locator('[data-part="levelling"] input')).toHaveCount(0);
+    await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-volume-off.png');
+    await devices.nth(1).locator('button', { hasText: 'Try again' }).click();
+    await expect.poll(() => again).toEqual([second.udn]);
+  });
+
+  test('a dialog opened again while it closes is there, and the page keeps its place', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => { document.body.style.minHeight = '3000px'; window.scrollTo(0, 400); });
+    const dialog = page.locator('#renderer-modal');
+    await page.evaluate(() => { openRendererPicker(); AppModal.hide('renderer-modal'); openRendererPicker(); });
+    await page.waitForTimeout(400);  // past the end of the first closing
+    await expect(dialog).toHaveClass(/active/);
+    await expect(dialog.locator('button', { hasText: 'Living Room' }).first()).toBeVisible();
+    await expect(page.locator('.app-modal-backdrop')).toHaveCount(1);
+    await page.evaluate(() => { AppModal.hide('renderer-modal'); AppModal.show('sets-modal'); });  // another one while it closes
+    await expect(dialog).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#sets-modal')).toBeHidden();
+    await expect(page.locator('.app-modal-backdrop')).toHaveCount(0);
+    expect(await page.evaluate(() => [document.body.style.position, AppModal.top(), window.scrollY])).toEqual(['', null, 400]);
+  });
+
+  test('the list of players comes back by itself after a failed request', async ({ page }) => {
+    await openLibrary(page);
+    await page.clock.install();
+    let down = false;
+    await page.route('**/api/renderers', r => (down ? r.abort() : r.fallback()));
+    await page.evaluate(() => openRendererPicker());
+    const list = page.locator('#renderer-list');
+    await expect(list).toContainText('Living Room');
+    down = true;
+    await page.clock.runFor(4500);
+    await expect(list).toContainText('Could not load devices');
+    down = false;
+    await page.clock.runFor(4500);  // the same answer as before the error
+    await expect(list).toContainText('Living Room');
+    await expect(list).not.toContainText('Could not load');
+  });
+
+  test('settings when the server does not answer: it is said, and each control shows what is kept', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/devices');
+    const device = page.locator('.settings-device').first();
+    await device.locator('summary').click();
+    const limit = device.locator('[aria-label^="Max volume"]');
+    const kept = await limit.inputValue();
+    let up = false;
+    for (const path of ['renderers/max_volume', 'settings/scan_check', 'libraries/remove']) await page.route(`**/api/${path}`, r => (up ? r.fulfill({ json: {} }) : r.abort()));
+    const move = to => limit.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); }, to);
+    await move('35');
+    await expect(page.locator('.app-toast.error')).toContainText('Could not save the limit');
+    await expect(limit).toHaveValue(kept);
+    up = true;
+    await move('40');
+    await expect.poll(() => limit.evaluate(el => el.defaultValue)).toBe('40');
+    up = false;
+    await move('55');
+    await expect(limit).toHaveValue('40');  // the last one saved, not the first one drawn
+    await page.evaluate(() => SettingsNav.show('folders'));
+    const check = page.locator('#scan-check');
+    await expect(check.locator('option')).not.toHaveCount(0);
+    const every = await check.inputValue();
+    await check.selectOption(every === '60' ? '15' : '60');
+    await expect(check).toHaveValue(every);
+    const off = await page.evaluate(async () => {
+      window.confirm = () => true;
+      const btn = document.createElement('button');
+      await removeFolder('extra', btn);
+      return btn.disabled;
+    });
+    expect(off).toBe(false);
+    await expect(page.locator('.app-toast.error').last()).toContainText('cannot be reached');
+  });
+
+  test('the queue when the server does not answer: it is said', async ({ page }) => {
+    await openLibrary(page);
+    await page.route('**/api/player/queue/**', r => r.abort());
+    await page.evaluate(() => queueAlbum(1, 'next'));
+    await expect(page.locator('.app-toast.error')).toContainText('cannot be reached');
+  });
+});
+
+test.describe('Library', () => {
+  test('cover grid', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#nav-badge')).toContainText('12 albums');
+    await expect(page.locator('#now-playing')).toBeVisible();
+    await expect(page).toHaveScreenshot('library.png');
+  });
+
+  test('sort: newest first when nothing was chosen; a saved choice stays', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#sort-select')).toHaveValue('added');
+    const newest = [...FAKE.ALBUMS].sort((a, b) => b.added_at - a.added_at)[0];
+    await expect(page.locator('#library-grid h3').first()).toHaveText(newest.title);
+    await page.goto('/#library/tracks');
+    await expect(page.locator('#sort-select')).toHaveValue('added');
+    await expect(page.locator('#sort-dir')).toHaveAttribute('title', 'Descending');
+    await page.evaluate(() => { localStorage.setItem('wp.sort', 'title'); localStorage.setItem('wp.trackSort', 'title'); localStorage.setItem('wp.trackDesc', '0'); });
+    await page.reload();
+    await expect(page.locator('#sort-select')).toHaveValue('title');
+    await expect(page.locator('#sort-dir')).toHaveAttribute('title', 'Ascending');
+    await page.goto('/#library');
+    await expect(page.locator('#sort-select')).toHaveValue('title');
+  });
+
+  test('shuffle: a random order, kept until the next shuffle; not on a list', async ({ page }) => {
+    await openLibrary(page);
+    const titles = () => page.locator('#library-grid h3').allTextContents();
+    const shuffle = page.locator('#shuffle-albums');
+    await expect(shuffle).toHaveAttribute('aria-pressed', 'false');
+    await shuffle.click();
+    await expect(page.locator('#sort-select')).toHaveValue('random');
+    await expect(shuffle).toHaveAttribute('aria-pressed', 'true');
+    const first = await titles();
+    expect([...first].sort()).toEqual(FAKE.ALBUMS.map(a => a.title).sort());  // every album, once
+    await page.locator('#filter-input').fill('x');  // a redraw keeps the order
+    await page.locator('#filter-input').fill('');
+    await expect.poll(titles).toEqual(first);
+    const orders = new Set([first.join('|')]);
+    for (let i = 0; i < 5 && orders.size < 2; i++) {  // a new order at a press (12 albums: the same twice is unlikely)
+      await shuffle.click();
+      orders.add((await titles()).join('|'));
+    }
+    expect(orders.size).toBeGreaterThan(1);
+    await page.reload();
+    await expect(page.locator('#sort-select')).toHaveValue('random');  // the choice is saved, like the other sorts
+    await page.goto('/#library/genres');
+    await expect(shuffle).toBeHidden();
+    await page.goto('/#library/tracks');
+    await expect(shuffle).toBeHidden();
+  });
+
+  for (const [start, tab] of [['#library', 'genres'], ['#library/tags', 'tracks'], ['#album/1', 'genres']]) {
+    test(`a place opened while the library loads is kept: ${start}, then ${tab}`, async ({ page }) => {
+      await mockApi(page);
+      let answer;
+      const held = new Promise(r => { answer = r; });
+      await page.route('**/api/albums', async route => { await held; await route.fallback(); });
+      await page.goto(`/${start}`);
+      await page.locator(`#browse-tabs [data-mode="${tab}"]`).click();
+      answer();
+      await expect(page.locator('[data-settings-sum="updates"]')).not.toBeEmpty();  // Updates.init has run: the page has started
+      await expect(page).toHaveURL(new RegExp(`#library/${tab}$`));
+      await expect(page.locator(`#browse-tabs [data-mode="${tab}"]`)).toHaveClass(/active/);
+      await expect(page.locator('#shuffle-albums')).toBeHidden();
+    });
+  }
+
+  for (const theme of ['blue-glow', 'silver-hifi', 'black-hifi', 'graphite', 'pixel']) {
+    test(`sort menu in ${theme}: the theme's colours, the chosen item and the focus marked`, async ({ page }) => {
+      test.skip(!isDesktop(page), 'the same menu on a phone, drawn by the phone');
+      await openLibrary(page, { status: { theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const select = page.locator('#sort-select');
+      await select.click();
+      await expect(page.locator('#sort-select option:checked')).toHaveText('Recent');
+      await page.keyboard.press('ArrowDown');  // the keys: a ring on the item they are on
+      await expect(page.locator('#sort-select option:focus-visible')).toHaveText('Title');
+      const box = await select.boundingBox();
+      await expect(page).toHaveScreenshot(`sort-menu-${theme}.png`, { clip: { x: box.x - 200, y: box.y - 16, width: 420, height: 230 } });
+    });
+  }
+
+  test('a new album pops up a toast: Go to opens it, Play plays it; a batch is one toast', async ({ page }) => {
+    let list = FAKE.ALBUMS;
+    let played = null;
+    await openLibrary(page);
+    await page.route('**/api/albums', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list) }));
+    await page.route('**/api/player/play', route => {
+      played = route.request().postDataJSON();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player()) });
+    });
+    const reload = () => page.evaluate(() => { loadAlbums(); });  // as the status poll does; the toasts are awaited below
+    const toasts = page.locator('#toast-container .action-toast:not(.closing)');
+    const fresh = (id, extra = {}) => ({ ...FAKE.ALBUMS[1], id, folder: `Fake Music/New ${id}`, title: `New Album ${id}`, ...extra });
+
+    list = [...FAKE.ALBUMS, { ...FAKE.ALBUMS[2], id: 900, title: 'Regrouped' }];  // another id, the same folder: not new
+    await reload();
+    await expect(page.locator('#library-grid')).toContainText('Regrouped');
+    await expect(toasts).toHaveCount(0);
+
+    list = [...list, fresh(901, { arriving: true })];
+    await reload();
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toContainText('New Album 901');
+    await expect(toasts.locator('.action-toast-label')).toHaveText('New album, arriving');
+    await expect(toasts.locator('.action-toast-sub')).toHaveText(FAKE.ALBUMS[1].artist);
+    await page.mouse.move(0, 0);
+    await expect(toasts).toHaveScreenshot('toast-new-album.png');
+    await toasts.locator('button', { hasText: 'Play' }).click();
+    await expect.poll(() => played).toEqual({ album_id: 901, index: 0 });
+    await expect(toasts).toHaveCount(0);
+
+    list = [...list, fresh(902)];
+    await reload();
+    await toasts.locator('button', { hasText: 'Go to' }).click();
+    await expect(page).toHaveURL(/#album\/902$/);
+
+    list = [...list, ...[903, 904, 905, 906].map(id => fresh(id))];
+    await reload();
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toContainText('4 new albums');
+    await toasts.locator('button', { hasText: 'Show' }).click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#sort-select')).toHaveValue('added');
+  });
+
+  test('toasts pile up: three shown, the rest folded, spread open, cleared', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => { for (let i = 1; i <= 5; i++) actionToast({ text: `Album ${i}`, label: 'New album', sub: 'Artist', actions: [['Play', 'bi-play-fill', () => {}]] }); });
+    const shown = page.locator('#toast-container .app-toast:not(.closing):visible');
+    await expect(shown).toHaveCount(3);
+    await expect(shown.last()).toContainText('Album 5');  // the newest at the bottom
+    await expect(page.locator('.toast-more-btn')).toHaveText('+2 more');
+    await page.locator('.toast-more-btn').click();
+    await expect(shown).toHaveCount(5);
+    await page.locator('.toast-clear').click();
+    await expect(page.locator('#toast-container .app-toast:not(.closing)')).toHaveCount(0);
+  });
+
+  test('a toast is swiped away; a short drag springs back; the same toast twice is one', async ({ page }) => {
+    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });  // no toast leaves on its own meanwhile
+    await openLibrary(page);
+    await page.evaluate(() => { toast('Saved'); toast('Saved'); actionToast({ text: 'Swipe me', key: 'k' }); });
+    const live = page.locator('#toast-container .app-toast:not(.closing)');
+    await expect(live).toHaveCount(2);
+    const drag = async (part, px = 0) => {
+      const box = await live.last().boundingBox();  // measured each time: the stack may have moved
+      const dx = px || box.width * part;
+      await page.mouse.move(box.x + 20, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 20 + dx / 2, box.y + box.height / 2, { steps: 4 });
+      await page.mouse.move(box.x + 20 + dx, box.y + box.height / 2, { steps: 4 });
+      await page.mouse.up();
+    };
+    await drag(0, 40);
+    await expect(live).toHaveCount(2);  // not far enough: back in place
+    await expect(live.last()).toHaveCSS('transform', 'none');
+    await drag(0.6);
+    await expect(live).toHaveCount(1);
+    await expect(live).toContainText('Saved');
+  });
+
+  test('a notification stays 30 s, feedback 4 s; the clock stops under the pointer', async ({ page }) => {
+    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });
+    await openLibrary(page);
+    const live = page.locator('#toast-container .app-toast:not(.closing)');
+    await page.evaluate(() => { toast('Re-syncing the library'); actionToast({ text: 'New Album', key: 'n' }); });
+    await expect(live).toHaveCount(2);
+    await page.clock.fastForward(5000);
+    await expect(live).toHaveCount(1);
+    await expect(live).toContainText('New Album');
+    await page.locator('#toast-container .action-toast').hover();
+    await page.clock.fastForward(60000);
+    await expect(live).toHaveCount(1);  // paused while the pointer is on it
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(24000);
+    await expect(live).toHaveCount(1);
+    await page.clock.fastForward(2000);
+    await expect(live).toHaveCount(0);  // 30 s in all
+  });
+
+  test('an album still being copied is marked arriving, on its tile and its page', async ({ page }) => {
+    const albums = FAKE.ALBUMS.map(a => ({ ...a, arriving: a.id === 1 }));
+    await mockApi(page, { albums, status: { scan: { ...FAKE.LIBRARIES.scan, arriving: { folders: 1, albums: [1] } } } });
+    await page.route('**/api/albums/1', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...FAKE.albumDetail(1), arriving: true }) }));
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid .arriving-badge')).toHaveCount(1);
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the tile
+    await expect(page.locator('#library-grid > *', { has: page.locator('.arriving-badge') })).toHaveScreenshot('library-arriving.png');
+    await page.goto('/#album/1');
+    await expect(page.locator('#detail-body .arriving-chip')).toContainText('Arriving · 6 tracks so far');
+  });
+
+  test('shortcuts: what the page can do, then what is wanted anywhere; the keyboard, Escape', async ({ page }) => {
+    await openLibrary(page);
+    const btn = page.locator('#shortcuts-btn'), menu = page.locator('.pop-menu');
+    const names = () => menu.locator('.pop-name').allTextContents();
+    await btn.click();
+    expect(await names()).toEqual(['Select albums', 'Theme', 'Text size', 'Sleep timer', ...(isDesktop(page) ? [] : ['Full screen']), 'Rescan the library', 'Check for updates']);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('shortcuts.png');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(btn).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('End');
+    await expect(menu.getByRole('menuitem').last()).toBeFocused();
+    await btn.click();  // the button again: closed
+    await expect(menu).toHaveCount(0);
+    await page.goto('/#stats');
+    await btn.click();
+    expect((await names())[0]).toBe('Theme');  // nothing to select there
+    await page.goto('/#album/1');
+    await expect(menu).toHaveCount(0);  // another page
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await btn.click();
+    expect((await names()).slice(0, 5)).toEqual(['Play next', 'Add to queue', 'Edit details', 'Change cover', 'Choose a device']);
+    const asked = page.waitForRequest('**/api/albums/1/details');
+    await menu.getByRole('menuitem', { name: 'Edit details' }).click();
+    await asked;
+  });
+
+  test('shortcuts: a theme at once, the menu stays to try another; the text size; the sleep timer', async ({ page }) => {
+    const sent = [];
+    await openLibrary(page);
+    await page.route('**/api/settings/theme', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player/sleep', r => { sent.push(r.request().postDataJSON()); return r.fallback(); });
+    const menu = page.locator('.pop-menu');
+    await page.locator('#shortcuts-btn').click();
+    await menu.getByRole('menuitem', { name: /^Theme/ }).click();
+    await expect(menu.getByRole('menuitemradio', { name: 'Black hifi' })).toHaveAttribute('aria-checked', 'true');
+    await menu.getByRole('menuitemradio', { name: 'Graphite' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite');
+    await expect(menu.getByRole('menuitemradio', { name: 'Graphite' })).toHaveAttribute('aria-checked', 'true');
+    await expect(menu.getByRole('menuitemradio', { name: 'Graphite' })).toBeFocused();
+    expect(sent).toEqual([{ theme: 'graphite' }]);
+    await menu.getByRole('menuitem', { name: 'Theme' }).click();  // back
+    await expect(menu.getByRole('menuitem', { name: /^Theme/ })).toContainText('Graphite');
+    await menu.getByRole('menuitem', { name: /^Text size/ }).click();
+    await menu.getByRole('menuitemradio', { name: 'Larger' }).click();
+    expect(await page.evaluate(() => WaxDesign.textSize())).toBe('larger');
+    await menu.getByRole('menuitem', { name: 'Text size' }).click();
+    await menu.getByRole('menuitem', { name: /^Sleep timer/ }).click();
+    await menu.getByRole('menuitem', { name: 'In 30 minutes' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect.poll(() => sent.at(-1)).toEqual({ minutes: 30 });
+  });
+
+  test('shortcuts: check for updates, and to its page when there is one', async ({ page }) => {
+    await openLibrary(page);
+    let newer = false;
+    await page.route('**/api/update/check', r => r.fulfill({ json: { newer, latest: '99.1.0', check: { error: '' }, names: {} } }));
+    const check = async () => {
+      await page.locator('#shortcuts-btn').click();
+      await page.getByRole('menuitem', { name: 'Check for updates' }).click();
+    };
+    await check();
+    await expect(page.locator('#toast-container')).toContainText('This is the latest release');
+    await expect(page).toHaveURL(/#library$/);
+    newer = true;
+    await check();
+    await expect(page).toHaveURL(/#settings\/updates$/);
+  });
+
+  test('an album opened from the wall: its cover grows into the page, and goes back into the wall', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => {  // what flies, and from where
+      window.flown = [];
+      const real = Element.prototype.animate;
+      Element.prototype.animate = function (frames, ...a) {
+        const f = String(frames[0].transform || '');
+        if (this.classList.contains('cover-flies')) window.flown.push([this.classList.contains('album-cover') ? 'page' : 'wall', /translate/.test(f)]);
+        return real.call(this, frames, ...a);
+      };
+    });
+    const flown = () => page.evaluate(() => window.flown.splice(0));
+    const still = async () => {
+      await expect(page.locator('.cover-flies')).toHaveCount(0);
+      await page.waitForTimeout(400);
+    };
+    const card = page.locator('#library-grid [data-album-id="3"]');
+    await card.scrollIntoViewIfNeeded();
+    const y = await page.evaluate(() => window.scrollY);
+    await page.evaluate(() => {  // the first album drawn: its cover starts as large as the one on the wall
+      const wall = document.querySelector('#library-grid [data-album-id="3"] .select-on').getBoundingClientRect();
+      const real = window.requestAnimationFrame;
+      new MutationObserver((_, o) => {
+        const c = document.querySelector('#detail-body .cover-flies');
+        if (!c) return;
+        o.disconnect();
+        const a = c.getAnimations()[0];
+        a.pause();
+        a.currentTime = 0;
+        real(() => real(() => { const r = c.getBoundingClientRect(); window.first = [r.x - wall.x, r.y - wall.y, r.width - wall.width].map(Math.abs); a.play(); }));
+      }).observe(document.getElementById('detail-body'), { childList: true, subtree: true, attributes: true });
+    });
+    await card.click({ position: { x: 20, y: 20 } });
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.first && Math.max(...window.first))).toBeLessThan(14);  // the wall's cover is a little larger under the pointer
+    await still();
+    expect(await flown()).toEqual([['page', true]]);
+    expect(await page.locator('#detail-body .album-cover').evaluate(e => getComputedStyle(e).transform)).toBe('none');
+    await page.goBack();
+    await expect(card).toBeVisible();
+    await still();
+    expect(await flown()).toEqual([['wall', true]]);
+    expect(await page.evaluate(() => window.scrollY)).toBe(y);
+    await page.evaluate(() => { toggleViewMode(); });  // the small covers
+    await card.click({ position: { x: 10, y: 10 } });
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await still();
+    expect(await flown()).toEqual([['page', true]]);
+    await page.evaluate(() => { location.hash = '#stats'; });
+    await expect(page.locator('#view-stats')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#album/5'; });  // from a page without its cover: no flight
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await still();
+    expect(await flown()).toEqual([]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => { location.hash = '#library'; });
+    await card.click({ position: { x: 10, y: 10 } });
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await page.goBack();
+    await expect(card).toBeVisible();
+    expect(await flown()).toEqual([]);
+  });
+
+  test('an album that takes a moment to arrive: the wall stays until its cover flies, never an empty page or the album as it was', async ({ page }) => {
+    await openLibrary(page);
+    let wait = 120;
+    await page.route('**/api/albums/3', async route => { await new Promise(r => setTimeout(r, wait)); await route.fallback(); });
+    await page.evaluate(() => {  // what is on screen at each frame, until the page has moved
+      window.watchFrames = () => {
+        const seen = window.seen = [];
+        const look = () => {
+          const body = document.getElementById('detail-body');
+          const now = currentView !== 'album' ? 'wall' : !body.children.length ? 'empty' : body.getAnimations({ subtree: true }).length ? 'moves' : 'still';
+          if (seen.at(-1) !== now) seen.push(now);
+          if (now !== 'still' || !seen.includes('moves')) requestAnimationFrame(look);
+        };
+        look();
+      };
+    });
+    const card = page.locator('#library-grid [data-album-id="3"]');
+    const open = async () => {
+      await card.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.watchFrames());
+      await card.click({ position: { x: 20, y: 20 } });
+      await expect.poll(() => page.evaluate(() => window.seen.at(-1))).toBe('still');
+      return page.evaluate(() => window.seen);
+    };
+    expect(await open()).toEqual(['wall', 'moves', 'still']);
+    await page.goBack();
+    await expect(card).toBeVisible();
+    expect(await open()).toEqual(['wall', 'moves', 'still']);  // the same album again: its page of before is not shown first
+    await page.goBack();
+    await expect(card).toBeVisible();
+    wait = 400;  // a slow server: the page opens empty rather than nothing answering the tap
+    expect(await open()).toEqual(['wall', 'empty', 'moves', 'still']);
+    await page.goBack();
+    await expect(card).toBeVisible();
+    await card.click({ position: { x: 20, y: 20 } });  // and one left before it opened stays closed
+    await page.evaluate(() => { location.hash = '#stats'; });
+    await page.waitForTimeout(600);
+    await expect(page.locator('#view-stats')).toBeVisible();
+    await expect(page.locator('#view-album')).toBeHidden();
+  });
+
+  test('the name in the top bar: to the top, then all the albums; the order stays', async ({ page }) => {
+    await openLibrary(page);
+    const name = page.locator('#app-name');
+    await page.evaluate(() => { onSortChange('title'); toggleLikedOnly(); Selection.start(); });
+    await page.locator('#filter-input').fill('a');
+    await page.evaluate(() => { document.body.style.minHeight = '3000px'; window.scrollTo(0, 600); });
+    await name.click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator('#filter-input')).toHaveValue('a');  // the first tap only goes up
+    await name.click();
+    await expect(page.locator('#filter-input')).toHaveValue('');
+    expect(await page.evaluate(() => [likedOnly, tagFilter, Selection.active(), sortMode])).toEqual([false, '', false, 'title']);
+    for (const place of ['#library/genres', '#stats', '#settings/updates', '#album/1']) {
+      await page.goto(`/${place}`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await name.click();
+      await expect(page).toHaveURL(/#library$/);
+      await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    }
+  });
+
+  test('full screen from the top bar on every page; it stays on from page to page and with Now Playing', async ({ page }) => {
+    await openLibrary(page);
+    if (page.viewportSize().width < 640) {  // a phone: no room in the top bar, the Now Playing screen has it
+      await expect(page.locator('#fullscreen-btn')).toBeHidden();
+      return;
+    }
+    const btn = page.locator('#fullscreen-btn');
+    const full = () => page.evaluate(() => !!document.fullscreenElement);
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await expect.poll(full).toBe(true);
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect(btn).toHaveAttribute('title', 'Exit full screen');
+    await page.evaluate(() => { location.hash = '#stats'; });
+    await expect(page.locator('#view-stats')).toBeVisible();
+    expect(await full()).toBe(true);  // another page: still full screen
+    await page.evaluate(() => NowPlaying.openScreen());
+    await landed(page);
+    await expect(page.locator('#npf-fullscreen')).toHaveAttribute('aria-pressed', 'true');  // one state, both buttons
+    await page.keyboard.press('Escape');  // Escape leaves full screen first, as browsers do
+    await page.evaluate(() => NowPlaying.close());
+    await expect(page.locator('#np-full')).toBeHidden();
+    if (!await full()) await btn.click();  // full screen needs a click (Escape may have left it)
+    await expect.poll(full).toBe(true);
+    await page.evaluate(() => NowPlaying.openScreen());
+    await page.evaluate(() => NowPlaying.close());
+    expect(await full()).toBe(true);  // closing Now Playing keeps it: it is the app's
+    await btn.click();
+    await expect.poll(full).toBe(false);
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('opened from the Home Screen: no browser bars, so no full-screen button', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));  // iOS Home Screen app
+    await openLibrary(page);
+    await expect(page.locator('#fullscreen-btn')).toBeHidden();
+    await page.evaluate(() => NowPlaying.openScreen());
+    await landed(page);
+    await expect(page.locator('#npf-fullscreen')).toBeHidden();
+  });
+
+  test('in full screen, a pull down at the top of the page is held (Safari would leave full screen)', async ({ page }) => {
+    await openLibrary(page);
+    const pull = (dy, scroll = 0) => page.evaluate(([dy, scroll]) => {
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.documentElement });
+      window.scrollTo(0, scroll);
+      const at = y => [new Touch({ identifier: 1, target: document.body, clientX: 100, clientY: y })];
+      document.body.dispatchEvent(new TouchEvent('touchstart', { touches: at(200), bubbles: true, cancelable: true }));
+      const move = new TouchEvent('touchmove', { touches: at(200 + dy), bubbles: true, cancelable: true });
+      document.body.dispatchEvent(move);
+      delete document.fullscreenElement;
+      return move.defaultPrevented;
+    }, [dy, scroll]);
+    test.skip(!(await page.evaluate(() => typeof Touch === 'function' && 'ontouchstart' in window)), 'touch events');
+    expect(await pull(80)).toBe(true);  // at the top, pulling down: held
+    expect(await pull(-80)).toBe(false);  // scrolling the page down: free
+    expect(await pull(80, 600)).toBe(false);  // scrolled: pulling down scrolls back up, as always
+  });
+
+  test('an album that cannot be loaded says why: missing, a server error, or the server not reachable', async ({ page }) => {
+    await openLibrary(page);
+    const toastText = page.locator('#toast-container .app-toast:not(.closing)').last();
+    for (const [answer, text] of [
+      [route => route.fulfill({ status: 404, body: '{}' }), 'Album not found'],
+      [route => route.fulfill({ status: 500, body: '{}' }), 'wax-player had a problem (500): try again'],
+      [route => route.abort('connectionrefused'), 'wax-player cannot be reached: is the server running?'],
+    ]) {
+      await page.unroute('**/api/albums/1');
+      await page.route('**/api/albums/1', answer);
+      await page.evaluate(() => { openAlbumPage(1); });  // not awaited: on a failure the page goes back to the library meanwhile
+      await expect(toastText).toHaveText(text);
+      await page.evaluate(() => Toasts.clear());
+    }
+  });
+
+  test('cover wall', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the wall toggle is desktop only');
+    await openLibrary(page);
+    await page.locator('#view-toggle').click();
+    await expect(page.locator('.wall-card').first()).toBeVisible();
+    await expect(page).toHaveScreenshot('library-wall.png');
+  });
+
+  for (const wall of [false, true]) {
+    test(`the play button of a cover: play now, play next, add to queue (${wall ? 'wall' : 'grid'})`, async ({ page }) => {
+      await openLibrary(page);
+      if (wall) await page.evaluate(() => toggleViewMode());
+      await page.evaluate(() => {
+        window.sentList = [];
+        window.playAlbum = (...a) => window.sentList.push(['play', ...a]);
+        window.queueAlbum = (...a) => window.sentList.push(['queue', ...a]);
+      });
+      const card = page.locator('#library-grid [data-album-id]').first();
+      const id = Number(await card.getAttribute('data-album-id'));
+      const button = card.locator('.album-play');
+      const menu = page.getByRole('menu');
+      const hovers = await page.evaluate(() => matchMedia('(hover: hover)').matches);
+      if (wall && !hovers) {
+        await expect(button).toBeHidden();
+        return;
+      }
+      if (hovers) await expect(button).toHaveCSS('opacity', '0');
+      await card.hover();
+      await expect(button).toHaveCSS('opacity', '1');
+      await card.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)));  // the cover grows a little: the menu is placed after
+      await button.click();
+      await expect(menu.getByRole('menuitem')).toHaveText(['Play now', 'Play next', 'Add to queue']);
+      if (!wall) await expect(page).toHaveScreenshot('library-album-menu.png');
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(button).toBeFocused();
+      for (const name of ['Play now', 'Play next', 'Add to queue']) {
+        await card.hover();
+        await button.click();
+        await menu.getByRole('menuitem', { name }).click();
+        await expect(menu).toHaveCount(0);
+      }
+      expect(await page.evaluate(() => window.sentList)).toEqual([['play', id, 0], ['queue', id, 'next'], ['queue', id, 'end']]);
+      await button.click();  // a click elsewhere closes it, and so does the button itself
+      await button.evaluate(el => el.click());  // not click(): it may scroll the page first, and that closes the menu too
+      await expect(menu).toHaveCount(0);
+      await button.click();
+      await page.keyboard.press('ArrowUp');
+      await expect(menu.getByRole('menuitem').last()).toBeFocused();
+      await page.mouse.click(2, 300);
+      await expect(menu).toHaveCount(0);
+      await button.click();
+      await page.evaluate(() => document.dispatchEvent(new Event('scroll')));  // nothing moved: the menu stays
+      await expect(menu).toHaveCount(1);
+      if (wall) await page.keyboard.press('Escape');  // a dozen small covers: nothing to scroll
+      else await page.evaluate(() => scrollTo(0, 120));
+      await expect(menu).toHaveCount(0);
+      await page.evaluate(() => scrollTo(0, 0));
+      expect(await page.evaluate(() => currentView)).toBe('library');  // the album's page never opened
+      await page.evaluate(() => Selection.start());
+      await expect(button).toBeHidden();
+    });
+  }
+
+  test('tag filter', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('.filter-chip', { hasText: 'late night' }).click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await expect(page).toHaveScreenshot('library-tag-filter.png');
+  });
+
+  test('track search', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#filter-input').fill('paper');
+    await expect(page.locator('#library-tracks')).toContainText('Tracks');
+    await expect(page).toHaveScreenshot('library-search.png');
+  });
+
+  test('a search that names an artist: the albums first, then the tracks', async ({ page }) => {
+    await openLibrary(page);
+    const top = sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top);
+    const box = page.locator('#filter-input');
+    await box.fill('quiet');  // the beginning of The Quiet Harbour
+    await expect(page.locator('#library-albums-head')).toBeVisible();
+    await expect(page.locator('#library-grid [data-album-id]').first()).toContainText('The Quiet Harbour');
+    await expect(page.locator('#library-tracks .track-row-search').first()).toContainText('The Quiet Harbour');
+    expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
+    await expect(page.locator('main h3:visible', { hasText: /^Albums$/ })).toHaveCount(1);
+    await expect(page).toHaveScreenshot('library-search-artist.png');
+    await box.fill('paper');  // a title: the tracks first, as ever
+    await expect(page.locator('#library-tracks .track-row-search').first()).toContainText('Paper');
+    await expect(page.locator('#library-albums-head')).toBeHidden();
+    expect(await top('#library-tracks')).toBeLessThan(await top('#library-grid'));
+    await expect(page.locator('main h3:visible', { hasText: /^Albums$/ })).toHaveCount(1);
+    await page.locator('#filter-clear').click();
+    await expect(page.locator('#library-tracks')).toBeHidden();
+    await expect(page.locator('#library-albums-head')).toBeHidden();
+  });
+
+  test('a search within a tag: its albums and its tracks only, and a way out', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.locator('.filter-chip', { hasText: 'own on vinyl' }).click();
+    const cards = page.locator('#library-grid [data-album-id]');
+    const rows = page.locator('#library-tracks .track-row-search');
+    await expect(cards).toHaveCount(1);
+    const { inside, outside, count } = await page.evaluate(() => {
+      const inside = albums.find(a => a.tags.includes('own on vinyl')).artist;
+      const outside = albums.find(a => !a.tags.includes('own on vinyl') && a.artist !== inside).artist;
+      return { inside, outside, count: albums.filter(a => a.artist === outside).length };
+    });
+    await page.locator('#filter-input').fill(outside);
+    const note = page.locator('#library-narrowed');
+    await expect(note).toContainText(`No album matches in “own on vinyl”, ${count} in the whole library.`);
+    await expect(page.locator('#library-tracks')).toHaveText(`No track matches “${outside}” in “own on vinyl”.`);
+    expect((await note.boundingBox()).y).toBeLessThan((await page.locator('#library-tracks').boundingBox()).y);
+    await page.locator('#filter-input').fill(inside);  // what is in the tag is found
+    await expect(cards).toHaveCount(1);
+    await expect(rows.first()).toContainText(inside);
+    await page.locator('#filter-input').fill(outside);
+    await note.getByText('Search the whole library').click();
+    await expect(cards).toHaveCount(count);
+    await expect(rows.first()).toContainText(outside);
+    await expect(page.locator('.filter-chip.active')).toHaveCount(0);
+    await page.locator('.filter-chip', { hasText: 'own on vinyl' }).click();  // a button pressed with the text there: the tracks follow
+    await expect(rows).toHaveCount(0);
+    await page.locator('.filter-chip', { hasText: 'own on vinyl' }).click();
+    await expect(rows.first()).toContainText(outside);
+    await page.locator('#filter-input').fill('nothing like this');
+    await expect(page.locator('#library-grid')).toHaveText('No album matches.');
+  });
+
+  test('punctuation and accents do not hide an album', async ({ page }) => {
+    await openLibrary(page);
+    const cards = page.locator('#library-grid [data-album-id]');
+    for (const text of ['Paper Lanterns,', 'paper-lanterns', '(quiet harbour)', 'påper lantérns']) {
+      await page.locator('#filter-input').fill(text);
+      await expect(cards.first(), text).toContainText('The Quiet Harbour');
+    }
+    expect(await page.evaluate(() => [namesArtist('the quiet harbour,', 'The Quiet Harbour'), namesArtist('quiet', 'The Quiet Harbour'), namesArtist('harbour', 'The Quiet Harbour'),
+      namesArtist('mira', 'Mira feat. Someone'), namesArtist('!!!', '!!!'), searchWords('!!!').length])).toEqual([2, 1, 0, 2, 2, 1]);
+  });
+
+  test('many albums of the artist named: the first rows, and all of them on request', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => {
+      const a = albums.find(x => x.artist === 'The Quiet Harbour');
+      for (let i = 0; i < 20; i++) albums.push({ ...a, id: 9000 + i, title: `Bootleg ${i + 1}` });
+      albums.push({ ...a, id: 9100, artist: 'Aaron Example', title: 'Songs of the Quiet Harbour' });  // only mentions the name
+      renderLibrary();
+    });
+    await page.locator('#filter-input').fill('the quiet harbour');
+    const cards = page.locator('#library-grid [data-album-id]');
+    const more = page.locator('#library-albums-more button');
+    const total = Number(await page.locator('#library-albums-head span').textContent());
+    expect(total).toBeGreaterThan(20);
+    expect(await cards.count()).toBeLessThan(total);
+    await expect(more).toHaveText(`Show all ${total} albums`);
+    await more.click();
+    await expect(cards).toHaveCount(total);
+    await expect(more).toBeHidden();
+    await expect(cards.last()).toContainText('Aaron Example');
+    await page.locator('#filter-input').fill('the quiet');  // another search: the first rows again
+    await expect(more).toBeVisible();
+    await page.evaluate(() => { location.hash = '#library/artists'; });  // a list of names has no albums under it
+    await expect(page.locator('#library-albums-head')).toBeHidden();
+    await expect(more).toBeHidden();
+  });
+
+  test('nothing playing, no device', async ({ page }) => {
+    await openLibrary(page, { player: null });
+    await expect(page.locator('#now-playing')).toBeHidden();
+    await expect(page.locator('#renderer-name')).toHaveText('Choose a device');
+  });
+});
+
+const PEOPLE = [{ id: 'main', name: 'Robin', color: 'sand' }, { id: 'sam', name: 'Sam', color: 'sky' }, { id: 'kim', name: 'Kim', color: 'leaf' }];
+
+test.describe('Profiles: who is listening', () => {
+  const chosen = page => page.evaluate(() => localStorage.getItem('wp.profile'));
+
+  /** A browser that knows who listens there. */
+  const knows = (page, id) => page.addInitScript(i => { if (!localStorage.getItem('wp.profile')) localStorage.setItem('wp.profile', i); }, id);
+
+  test('one person: nothing of it shows', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#profile-btn')).toBeHidden();
+    await expect(page.locator('#profile-ask')).toBeHidden();
+  });
+
+  test('several: this browser asks once, then remembers', async ({ page }) => {
+    await openLibrary(page, { people: PEOPLE });
+    const ask = page.locator('#profile-ask');
+    await expect(ask).toContainText('Who is listening?');
+    await expect(ask.locator('.person-choice')).toHaveCount(3);
+    await page.keyboard.press('Escape');  // a question that needs an answer
+    await expect(ask).toBeVisible();
+    await expect(page).toHaveScreenshot('profile-ask.png');
+    await ask.getByRole('button', { name: 'Sam' }).click();
+    await expect(ask).toBeHidden();
+    expect(await chosen(page)).toBe('sam');
+    await expect(page.locator('#profile-btn')).toHaveAttribute('aria-label', 'Sam is listening here. Change who listens');
+    const asked = page.waitForRequest(r => new URL(r.url()).pathname === '/api/albums');
+    await page.reload();
+    expect((await asked).headers()['x-wax-profile']).toBe('sam');
+    await expect(page.locator('#profile-btn')).toHaveText('S');
+    await expect(ask).toBeHidden();
+  });
+
+  test('another person with the letter, two taps: likes and the history follow', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    // a name for the first person, then the second
+    await page.locator('#profile-add').click();
+    await expect(page.locator('#profile-title')).toHaveText('First, your own name');
+    await page.locator('#profile-save').click();
+    await expect(page.locator('#profile-error')).toHaveText('Your profile needs a name');
+    await page.locator('#profile-name').fill('Robin');
+    await expect(page.locator('#profile-modal')).toHaveScreenshot('profile-first.png');
+    await page.locator('#profile-save').click();
+    await expect(page.locator('#profile-title')).toHaveText('New profile');
+    await page.locator('#profile-name').fill('Robin');
+    await page.locator('#profile-save').click();
+    await expect(page.locator('#profile-error')).toContainText('already');
+    await page.locator('#profile-name').fill('Sam');
+    await expect(page.locator('#profile-modal')).toHaveScreenshot('profile-new.png');
+    await page.locator('#profile-save').click();
+    await expect(page.locator('#settings-profiles > div')).toHaveCount(2);
+    await expect(page.locator('#settings-profiles')).toContainText('Listening here');
+    expect(await chosen(page), 'who made the other one is not asked').toBe('main');
+    await expect(page.locator('.app-toast')).toContainText('Sam can now be chosen');
+    await page.locator('.app-toast .toast-close').click();
+    await expect(page.locator('.app-toast')).toHaveCount(0);
+    await page.evaluate(() => document.activeElement.blur());
+    await expect(page).toHaveScreenshot('settings-profiles.png');
+
+    await page.goto('/#album/2');
+    const like = page.locator('#view-album [onclick^="toggleLike(\'album\'"]').first();
+    const before = await like.evaluate(b => b.classList.contains('liked'));
+    if (!before) await like.click();
+    await expect(like).toHaveClass(/liked/);
+    await expect(page.locator('#profile-btn'), 'not on an album').toBeHidden();
+    const go = hash => page.evaluate(h => { location.hash = h; }, hash);
+    await go('#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.locator('#profile-btn').click();
+    await expect(page.locator('.pop-menu')).toContainText('Profiles');
+    await expect(page).toHaveScreenshot('profile-menu.png');
+    await page.locator('.pop-menu').getByText('Sam').click();
+    await expect(page.locator('.pop-menu')).toBeHidden();
+    await go('#album/2');
+    await expect(like).not.toHaveClass(/liked/);
+    await page.locator('#np-queue').click();
+    await page.locator('#drawer-tab-history').click();
+    await expect(page.locator('#history-list')).toContainText('What Sam listened to');
+    await page.keyboard.press('Escape');
+    await go('#library');
+    await page.locator('#profile-btn').click();
+    await page.locator('.pop-menu').getByText('Robin').click();
+    await go('#album/2');
+    await expect(like).toHaveClass(/liked/);
+  });
+
+  test('up next: a letter on the tracks somebody else added', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.evaluate(async () => {
+      await apiPost('/api/player/play', { album_id: 2, index: 0 });
+      const { made } = await apiPost('/api/profiles', { name: 'Sam', color: 'sky' });
+      const headers = { 'Content-Type': 'application/json', 'X-Wax-Profile': made };
+      await fetch('/api/player/queue/add', { method: 'POST', headers, body: JSON.stringify({ track_ids: [101, 102], where: 'next' }) });
+      await pollStatus();
+      await pollPlayer();
+    });
+    await page.locator('#np-queue').click();
+    await expect(page.locator('#queue-list .person-by')).toHaveCount(2);
+    await expect(page.locator('#queue-list .person-by').first()).toHaveAttribute('title', 'Added by Sam');
+    await expect(page.locator('#queue-drawer')).toHaveScreenshot('profile-queue.png');
+  });
+
+  test('renamed or removed elsewhere while this page is open', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    const kim = await page.evaluate(async () => {
+      await apiPost('/api/profiles', { name: 'Sam' });
+      return (await apiPost('/api/profiles', { name: 'Kim' })).made;
+    });
+    await page.evaluate(() => pollStatus());
+    await page.locator('.person-choice', { hasText: 'Kim' }).click();
+    await expect(page.locator('#profile-btn')).toHaveText('K');
+    await page.evaluate(id => apiPost(`/api/profiles/${id}`, { name: 'Alex' }), kim);
+    await page.evaluate(() => pollStatus());
+    await expect(page.locator('#profile-btn')).toHaveText('A');
+    expect(await chosen(page)).toBe(kim);
+    await page.evaluate(id => apiPost(`/api/profiles/${id}/remove`, {}), kim);
+    await page.evaluate(() => pollStatus());
+    await expect(page.locator('#profile-ask')).toBeVisible();
+    await expect(page.locator('.person-choice')).toHaveCount(2);
+  });
+
+  test('a like is not left on the wall for the next person, also when neither had one', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    const { sam, kim, id } = await page.evaluate(async () => {
+      const made = async name => (await apiPost('/api/profiles', { name })).made;
+      return { sam: await made('Sam'), kim: await made('Kim'), id: albums[0].id };
+    });
+    const liked = () => page.evaluate(i => albums.find(a => a.id === i).liked, id);
+    await page.evaluate(() => pollStatus());
+    await page.evaluate(p => Profiles.choose(p), sam);
+    await expect.poll(() => page.evaluate(() => albums.some(a => a.liked))).toBe(false);
+    await page.evaluate(i => { location.hash = `#album/${i}`; }, id);
+    const like = page.locator(`#view-album [data-like="album:${id}"]`).first();
+    await like.click();
+    await expect.poll(liked).toBe(true);
+    await page.evaluate(p => Profiles.choose(p), kim);
+    await expect.poll(liked).toBe(false);
+  });
+
+  test('a name with a quote: the question keeps its focus from one poll to the next', async ({ page }) => {
+    await openLibrary(page, { people: [PEOPLE[0], { id: 'sam', name: 'Sam "Sunny"', color: 'sky' }] });
+    const sam = page.locator('.person-choice', { hasText: 'Sunny' });
+    await sam.focus();
+    await page.evaluate(() => pollStatus());
+    await expect(sam).toBeFocused();
+  });
+
+  test('another colour for the first one, who has no name yet', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await page.locator('[data-profile="main"] [title="Edit"]').click();
+    await expect(page.locator('#profile-name')).toHaveAttribute('placeholder', 'Me');
+    await page.locator('.person-color[data-person="leaf"]').click();
+    await page.locator('#profile-save').click();
+    await expect(page.locator('#profile-modal')).toBeHidden();
+    await expect(page.locator('#settings-profiles [data-person="leaf"]')).toHaveText('M');
+  });
+
+  test('what the server refuses is said in the dialog; a tablet on a stand is not asked', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await page.evaluate(() => apiPost('/api/profiles', { name: 'Sam' }).then(() => { localStorage.setItem('wp.profile', 'main'); return pollStatus(); }));
+    await page.locator('#profile-add').click();
+    await page.locator('#profile-name').fill('sam');
+    await page.locator('#profile-save').click();
+    await expect(page.locator('#profile-error')).not.toBeEmpty();
+    await expect(page.locator('#profile-modal')).toBeVisible();
+    await page.evaluate(() => localStorage.removeItem('wp.profile'));
+    await page.goto('/?now');
+    await page.evaluate(() => pollStatus());
+    await expect(page.locator('#profile-ask')).toBeHidden();
+  });
+});
+
+test.describe('Setup wizard', () => {
+  const FOLDER = { name: '', path: '/music', display: '/music', primary: true, available: true, tracks: 0 };
+
+  async function openSetup(page, setup = {}) {
+    await mockApi(page, { player: null, setup });
+    await page.goto('/#library');
+    await expect(page.locator('#setup-wizard')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  }
+
+  test('music folder', async ({ page }) => {
+    const asked = page.waitForRequest(r => new URL(r.url()).pathname === '/api/fs');
+    await openSetup(page, { folders: [FOLDER] });
+    expect(new URL((await asked).url()).searchParams.get('path'), 'the music folder, not the home folder (/app in Docker)').toBe('');
+    await expect(page.locator('#setup-browser')).toContainText('Vinyl Rips');
+    await expect(page.locator('#setup-next')).toBeEnabled();
+    await expect(page).toHaveScreenshot('setup-folder.png');
+  });
+
+  test('no folder yet', async ({ page }) => {
+    await openSetup(page);
+    await expect(page.locator('#setup-next')).toBeDisabled();
+  });
+
+  test('device', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-step')).toContainText('Living Room');
+    await expect(page).toHaveScreenshot('setup-device.png');
+  });
+
+  test('album info online', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-step')).toContainText('Living Room');
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-title')).toHaveText('Album info and covers');
+    await expect(page).toHaveScreenshot('setup-online.png');
+  });
+});
+
+test.describe('Browse', () => {
+  test('artists', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#browse-tabs [data-mode="artists"]').click();
+    await expect(page).toHaveURL(/#library\/artists$/);
+    // A to Z, "The Quiet Harbour" under Q; two albums
+    await expect(page.locator('#browse-body .browse-card', { hasText: 'The Quiet Harbour' })).toContainText('2 albums');
+    await expect(page).toHaveScreenshot('browse-artists.png');
+    await page.locator('#browse-body .browse-card', { hasText: 'The Quiet Harbour' }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await expect(page).toHaveScreenshot('browse-artist.png');
+  });
+
+  test('album page links to its artist', async ({ page }) => {
+    await openAlbum(page, 1);
+    await page.locator('#view-album a', { hasText: 'The Quiet Harbour' }).click();
+    await expect(page).toHaveURL(/#library\/artists\/the%20quiet%20harbour$/);
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+  });
+
+  test('genres', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#browse-tabs [data-mode="genres"]').click();
+    await expect(page).toHaveURL(/#library\/genres$/);
+    await expect(page.locator('#browse-body .browse-card', { hasText: 'Electronic' })).toContainText('2 albums');  // "Techno, Electronic" counts
+    await expect(page).toHaveScreenshot('browse-genres.png');
+    await page.locator('#browse-body .browse-card', { hasText: 'Ambient' }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText('Ambient');
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await page.goBack();
+    await expect(page.locator('#browse-body .browse-card').first()).toBeVisible();
+  });
+
+  test('tags', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/tags');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(2);
+    await page.locator('#browse-body .browse-card', { hasText: 'late night' }).click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+  });
+
+  test('folders', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/folders');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(2);  // Fake Music, Vinyl Rips
+    await page.locator('#browse-body .browse-card', { hasText: 'Fake Music' }).click();
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(1);  // Club
+    await expect(page.locator('#library-grid > *')).toHaveCount(9);
+    await expect(page).toHaveScreenshot('browse-folders.png');
+    await page.locator('#browse-body .browse-card', { hasText: 'Club' }).click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await page.locator('#browse-body a.album-back', { hasText: 'Fake Music' }).click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(9);
+  });
+
+  test('track list, sorted by length', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/tracks');
+    await expect(page.locator('.tl-track')).toHaveCount(72);
+    await expect(page.locator('#browse-body')).toContainText('72 tracks');
+    await page.locator('#sort-select').selectOption('duration');  // longest first
+    await expect(page.locator('.tl-track').first()).toContainText('6:25');
+    await expect(page).toHaveScreenshot('browse-tracks.png');
+    await page.locator('#sort-dir').click();
+    await expect(page.locator('.tl-track').first()).toContainText('3:00');
+  });
+});
+
+test.describe('Album', () => {
+  test('album page', async ({ page }) => {
+    await openAlbum(page, 1);
+    await expect(page.locator('#detail-body')).toContainText('Play next');
+    await expect(page).toHaveScreenshot('album.png');
+  });
+
+  test('cover picker', async ({ page }) => {
+    await openAlbum(page, 1);
+    await page.locator('.cover-edit-btn').click();
+    await expect(page.locator('#cover-modal.active')).toBeVisible();
+    await expect(page.locator('#cover-src-musicbrainz .cover-choice')).toHaveCount(3);
+    await expect(page.locator('#cover-src-apple .cover-choice')).toHaveCount(2);
+    await expect(page.locator('#cover-src-deezer')).toContainText('Nothing found');
+    await expect(page.locator('#cover-src-discogs .cover-choice')).toHaveCount(4);
+    await expect(page.locator('#cover-src-files .cover-choice.current')).toHaveCount(1);  // the cover in use
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('cover-picker.png');
+    await page.locator('#cover-src-musicbrainz .cover-choice').first().click();
+    await expect(page.locator('#cover-modal.active')).toBeHidden();
+    await expect(page.locator('#detail-body img').first()).toHaveAttribute('src', /fake000000000011/);
+  });
+
+  test('Discogs: a chip to the album there, its covers last in the picker, its message when it refuses', async ({ page }) => {
+    await openAlbum(page, 2);  // MusicBrainz does not know this one
+    const chip = page.locator('#detail-body .discogs-chip');
+    await expect(chip).toHaveAttribute('href', 'https://www.discogs.com/master/2');
+    await expect(chip).toHaveAttribute('rel', 'noopener');
+    await page.locator('.cover-edit-btn').click();
+    const discogs = page.locator('#cover-results section').last();
+    await expect(discogs.locator('.cover-choice')).toHaveCount(4);
+    await discogs.scrollIntoViewIfNeeded();
+    await page.waitForLoadState('networkidle');
+    await page.mouse.move(0, 0);  // no hover
+    await expect(page.locator('#cover-modal .app-modal-content')).toHaveScreenshot('cover-picker-discogs.png');
+    await page.route('**/api/albums/2/covers?source=discogs*', r => r.fulfill({ json: { candidates: [], error: 'Discogs asks to slow down: try again in a minute' } }));
+    await page.locator('#cover-query').fill('Other words');
+    await page.locator('#cover-query').press('Enter');
+    await expect(page.locator('#cover-src-discogs')).toContainText('slow down');
+    await page.goto('/#album/5');  // not on Discogs either
+    await expect(page.locator('#detail-body')).toContainText('Play next');
+    await expect(page.locator('#detail-body .discogs-chip')).toHaveCount(0);
+  });
+
+  test('Discogs: without a token the picker does not mention it', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), discogs_covers: false } }));
+    await page.goto('/#album/1');
+    await page.locator('.cover-edit-btn').click();
+    await expect(page.locator('#cover-src-deezer')).toBeVisible();
+    await expect(page.locator('#cover-src-discogs')).toHaveCount(0);
+  });
+
+  test('box set: discs keep their own titles', async ({ page }) => {
+    await openAlbum(page, 10);
+    await expect(page.locator('#detail-body')).toContainText('3 discs');
+    await expect(page.locator('#detail-body')).toContainText('Paper Moons');
+    const list = page.locator('#detail-body .track-row').first().locator('..');
+    await list.scrollIntoViewIfNeeded();
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await expect(list).toHaveScreenshot('album-box-set.png');
+  });
+
+  test('long titles: two lines, "Show all" for the rest, and nothing moves', async ({ page }) => {
+    await openLongTitles(page);
+    const list = page.locator('#detail-body .tracklist');
+    const row = n => list.locator('.track-row').nth(n);
+    await list.scrollIntoViewIfNeeded();
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await expect(row(0).locator('.track-more')).toHaveText('Show all');
+    await expect(row(5).locator('.track-more')).toBeHidden();  // a short one
+    await expect(row(0).locator('.track-name')).toHaveText(LONG_TITLES[0]);
+    const lines = n => row(n).locator('.track-name').evaluate(p => Math.round(p.clientHeight / parseFloat(getComputedStyle(p).lineHeight)));
+    expect([await lines(0), await lines(5)]).toEqual([2, 1]);
+    await expect(list).toHaveScreenshot('album-long-titles.png');
+
+    const plays = [];
+    page.on('request', r => { if (r.method() === 'POST') plays.push(r.url()); });
+    await row(0).locator('.track-more').click();
+    await expect(row(0).locator('.track-more')).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(0).locator('.track-piece')).toHaveCount(5);
+    await expect(list).toHaveScreenshot('album-long-title-open.png');
+    await page.evaluate(() => _renderAlbumBody(_currentAlbum));  // drawn again after an edit: still open
+    await expect(row(0).locator('.track-more')).toHaveText('Show less');
+    await row(0).locator('.track-more').click();
+    expect(await lines(0)).toBe(2);
+    expect(plays, 'Show all plays nothing').toEqual([]);
+
+    const height = await row(1).evaluate(r => r.offsetHeight);
+    await row(1).hover();
+    expect(await row(1).evaluate(r => r.offsetHeight), 'the row keeps its height under the mouse').toBe(height);
+    await page.waitForTimeout(900);
+    await expect(page.locator('.sliding')).toHaveCount(0);
+  });
+
+  test('a cut title slides under the mouse, one at a time; the polls do not stop it', async ({ page }) => {
+    test.skip(!isDesktop(page));
+    await openLongTitles(page);
+    const bar = page.locator('#np-title');
+    const moving = () => page.evaluate(() => [...document.querySelectorAll('.sliding')].map(e => e.id || e.className.split(' ')[0]));
+    await expect(bar).toHaveText(LONG_TITLES[0]);
+    await page.waitForTimeout(1800);
+    expect(await moving(), 'nothing by itself where there is a mouse').toEqual([]);
+    await page.evaluate(() => toggleQueue());
+    const rows = page.locator('#queue-list .queue-row');
+    await expect(rows.first()).toBeVisible();
+    await bar.hover();
+    await expect.poll(moving).toEqual(['np-title']);
+    await page.waitForTimeout(1500);  // a poll has drawn the bar again
+    const at = () => page.locator('.slide-line').evaluate(e => new DOMMatrix(getComputedStyle(e).transform).e);
+    expect(await at()).toBeLessThan(-40);
+    await rows.nth(0).hover();
+    await expect.poll(moving).toEqual(['queue-title']);
+    await rows.nth(2).hover();
+    await expect.poll(moving).toEqual(['queue-title']);
+    await expect(rows.nth(2).locator('.sliding')).toHaveCount(1);
+    await page.locator('#nav-badge').hover();
+    await expect.poll(moving).toEqual([]);
+    await expect(page.locator('.slide-line')).toHaveCount(0);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await bar.hover();
+    await expect(bar).toHaveAttribute('title', LONG_TITLES[0]);
+    await page.waitForTimeout(800);
+    expect(await moving()).toEqual([]);
+  });
+
+  test('on a touch screen the title that plays slides once for each track, no other', async ({ page }) => {
+    test.skip(isDesktop(page));
+    await page.addInitScript(() => {  // a phone has no mouse to hover with: this browser says it has
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = q => (q === '(hover: none)' ? { matches: true } : real(q));
+      window.__slides = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...a) {
+        if (this.className !== 'slide-line') return animate.apply(this, a);
+        window.__slides.push(this.parentElement.id);
+        return animate.call(this, a[0], { ...a[1], duration: 300 });
+      };
+    });
+    await openLongTitles(page);
+    const slides = () => page.evaluate(() => window.__slides);
+    await expect.poll(slides).toEqual(['np-title']);
+    await expect(page.locator('.sliding')).toHaveCount(0);  // back to its start
+    await page.waitForTimeout(2500);  // more polls
+    expect(await slides()).toEqual(['np-title']);
+    await page.evaluate(() => openNowPlaying());
+    await landed(page);
+    await expect.poll(slides).toEqual(['np-title', 'npf-title']);
+    await expect(page.locator('.sliding')).toHaveCount(0);
+    await page.waitForTimeout(2000);
+    expect(await slides()).toHaveLength(2);
+  });
+
+  test('album page opens from the library, Back returns to it', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#library-grid > *').nth(2).click();
+    await expect(page).toHaveURL(/#album\/\d+$/);
+    await expect(page.locator('#view-album')).toBeVisible();
+    await expect(page.locator('#view-library')).toBeHidden();
+    await page.locator('.album-back').click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+  });
+
+  test('about this album', async ({ page }) => {
+    await openAlbum(page, 1);
+    await page.locator('#album-info').scrollIntoViewIfNeeded();
+    await page.locator('.about-section summary').first().click();
+    await expect(page.locator('#album-info')).toContainText('Text from Wikipedia');
+    await expect(page).toHaveScreenshot('album-about.png');
+  });
+
+  test('every tag and genre leads to its albums: album page, Album tab, Now Playing, statistics', async ({ page }) => {
+    await openAlbum(page, 1);
+    const body = page.locator('#detail-body');
+    await body.locator('.tag-chip a', { hasText: 'late night' }).click();
+    await expect(page).toHaveURL(/#library\/tags\/late%20night$/);
+    await expect(page.locator('#browse-body h2')).toHaveText('late night');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.goBack();
+    await body.locator('a.wx-link', { hasText: /^Ambient$/ }).first().click();
+    await expect(page).toHaveURL(/#library\/genres\/ambient$/);
+    await expect(page.locator('#browse-body h2')).toHaveText('Ambient');
+    await page.goBack();
+    // genres found online: a link when the library has albums under that name, else plain text
+    await expect(body.locator('section a.wx-link', { hasText: /^ambient$/ })).toBeVisible();
+    await expect(body.locator('section', { hasText: 'About this album' }).getByText('chamber pop')).toBeVisible();
+    await expect(body.locator('a', { hasText: 'chamber pop' })).toHaveCount(0);
+    await page.evaluate(() => { setDrawerTab('album'); openQueue(); });
+    await page.locator('#queue-drawer a.wx-link', { hasText: /^Ambient$/ }).first().click();
+    await expect(page).toHaveURL(/#library\/genres\/ambient$/);
+    await page.evaluate(() => { closeQueue(); openNowPlaying(); NowPlaying.toggleDetails(); });
+    await page.locator('#npf-facts a', { hasText: 'Ambient' }).click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page).toHaveURL(/#library\/genres\/ambient$/);
+    await page.goto('/#stats');
+    await page.evaluate(() => setStatsTab('library'));
+    await page.locator('#stats-body a.wx-link', { hasText: /^Electronic$/ }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText('Electronic');
+  });
+
+  test('an album of two genres has a link for each', async ({ page }) => {
+    await openLibrary(page);
+    const html = await page.evaluate(() => genreChips('Techno, Electronic; <b>Odd'));
+    expect(html.match(/<a /g).length).toBe(2);
+    expect(html).toContain('&lt;b&gt;Odd');
+  });
+
+  test('a tag chosen from the suggestions is added at once, one typed waits for Enter', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    await page.route('**/api/albums/1/tags', route => {
+      sent.push(route.request().postDataJSON().tags);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...FAKE.albumDetail(1), tags: sent.at(-1) }) });
+    });
+    await page.goto('/#album/1');
+    const field = page.locator('#album-tags .tag-input');
+    await expect(page.locator('#tag-suggestions option')).toHaveCount(2);
+    await field.pressSequentially('own on vinyl');  // all of a known tag, typed: it could go on
+    await page.waitForTimeout(200);
+    expect(sent).toEqual([]);
+    await field.press('Enter');
+    await expect(field).toHaveValue('');
+    expect(sent.map(t => t.at(-1))).toEqual(['own on vinyl']);
+    // chosen: this browser without a window has no list to open, so what browsers send then (an unmarked event, or a marked one)
+    const choose = (value, type) => field.evaluate((el, [v, t]) => {
+      el.value = v;
+      el.dispatchEvent(t ? new InputEvent('input', { inputType: t, bubbles: true }) : new Event('input', { bubbles: true }));
+    }, [value, type]);
+    for (const [i, type] of ['', 'insertReplacementText'].entries()) {
+      await choose('own on vinyl', type);
+      await expect.poll(() => sent.length).toBe(2 + i);
+      expect(sent.at(-1).at(-1)).toBe('own on vinyl');
+      await expect(field).toHaveValue('');
+      await expect(field).toBeFocused();  // ready for another one
+    }
+    await choose('own', 'insertReplacementText');  // a word the keyboard corrected: no tag of that name
+    await page.waitForTimeout(200);
+    expect(sent.length, 'each once').toBe(3);
+  });
+
+  test('compilation shows track artists', async ({ page }) => {
+    await openAlbum(page, 8);
+    await expect(page.locator('#detail-body')).toContainText('Nell Arbor');
+  });
+});
+
+test.describe('Player', () => {
+  test('a track the device could not play is said once, a device that does not answer is not', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#now-playing')).toBeVisible();
+    const toasts = page.locator('.app-toast.error');
+    const state = extra => page.evaluate(e => _applyState({ ...playerState, connected: true, error: '', ...e }), extra);
+    const said = { error: 'Living Room could not play Song 1: on to the next track' };
+    await state({});
+    await state(said);
+    await state(said);
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toContainText('could not play Song 1');
+    await state({ connected: false, error: 'no answer from the device' });
+    await expect(toasts).toHaveCount(1);
+  });
+
+  test('device picker', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#renderer-btn').click();
+    await expect(page.locator('#renderer-list')).toContainText('Living Room');
+    await expect(page).toHaveScreenshot('device-picker.png');
+  });
+
+  test('a Sonos group is one line, with its rooms', async ({ page }) => {
+    const list = JSON.parse(JSON.stringify(FAKE.RENDERERS));
+    const sonos = { manufacturer: 'Sonos, Inc.', model: 'Sonos One', selected: false, max_volume: 100, power: '', playing: false };
+    list.renderers.push(
+      { ...list.renderers[1], ...sonos, udn: 'uuid:fake-3', name: 'Kitchen + 2', host: '10.0.0.31', rooms: ['Kitchen', 'Hall', 'Office'] },
+      { ...list.renderers[1], ...sonos, udn: 'uuid:fake-4', name: 'Patio', host: '10.0.0.34', rooms: [] });
+    await openLibrary(page);
+    await page.route('**/api/renderers', r => r.fulfill({ json: list }));
+    await page.locator('#renderer-btn').click();
+    await expect(page.locator('[data-udn="uuid:fake-3"]').first()).toContainText('Kitchen, Hall, Office');
+    await expect(page.locator('[data-udn="uuid:fake-4"]').first()).toContainText('Sonos, Inc. Sonos One · 10.0.0.34');
+    await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('device-picker-group.png');
+  });
+
+  /** The device picker's requests: what was sent, and devices that change as the server's would. */
+  async function sleepy(page, player = {}) {
+    const sent = [];
+    const state = { ...FAKE.player(), ...player };
+    const list = JSON.parse(JSON.stringify(FAKE.RENDERERS));
+    await openLibrary(page, { player });
+    const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    await page.route('**/api/player', route => json(route, state));
+    await page.route('**/api/renderers', route => json(route, list));
+    await page.route('**/api/renderers/power', route => {
+      const b = route.request().postDataJSON();
+      sent.push(b);
+      if (b.udn === 'uuid:fake-2' && sent.length > 2) return json(route, { ...state, error: 'Studio did not wake up' }, 409);
+      Object.assign(list.renderers.find(r => r.udn === b.udn), { power: b.on ? 'on' : 'standby', playing: false });
+      return json(route, list);
+    });
+    await page.route('**/api/player/sleep', route => {
+      const b = route.request().postDataJSON();
+      sent.push(b);
+      state.sleep = b.after ? { after: b.after, left: null } : b.minutes ? { after: '', left: b.minutes * 60 } : null;
+      return json(route, state);
+    });
+    await page.locator('#renderer-btn').click();
+    return { sent, state };
+  }
+
+  test('the power button: asks before it stops music, wakes at once', async ({ page }) => {
+    const { sent } = await sleepy(page);
+    const list = page.locator('#renderer-list');
+    await expect(list).toContainText('Asleep · Fernhill Audio Mini');
+    await page.getByRole('button', { name: 'Wake: Studio' }).click();
+    await expect(page.getByRole('button', { name: 'Put to sleep: Studio' })).toBeVisible();
+    expect(sent).toEqual([{ udn: 'uuid:fake-2', on: true }]);
+    await page.getByRole('button', { name: 'Put to sleep: Living Room' }).click();
+    expect(sent.length, 'it plays: asked first').toBe(1);
+    await page.getByRole('button', { name: 'Stop and sleep' }).click();
+    await expect(page.getByRole('button', { name: 'Wake: Living Room' })).toBeVisible();
+    expect(sent[1]).toEqual({ udn: 'uuid:fake-1', on: false });
+    await page.getByRole('button', { name: 'Put to sleep: Studio' }).click();  // nothing plays there: no question; this time it fails
+    await expect(page.locator('#toast-container')).toContainText('Studio did not wake up');
+    await expect(page.getByRole('button', { name: 'Put to sleep: Studio' })).toBeVisible();
+  });
+
+  test('sleep when idle: per device with a standby, in Settings', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    const list = JSON.parse(JSON.stringify(FAKE.RENDERERS));
+    list.renderers[1].power = '';  // a device without a standby
+    await page.route('**/api/renderers', r => r.fulfill({ json: list }));
+    await page.route('**/api/renderers/idle_sleep', r => {
+      const b = r.request().postDataJSON();
+      sent.push(b);
+      list.renderers.find(d => d.udn === b.udn).idle_sleep = b.minutes;
+      return r.fulfill({ json: list });
+    });
+    await page.goto('/#settings/devices');
+    const cards = page.locator('#settings-devices details');
+    await expect(cards.first().locator('[data-device-summary]')).toContainText('sleeps after 20 min');
+    await expect(cards.nth(1).locator('[data-device-summary]')).not.toContainText('sleep');
+    await cards.first().locator('summary').click();
+    await cards.first().locator('[data-part="idle"] select').selectOption('60');
+    await expect(cards.first().locator('[data-device-summary]')).toContainText('sleeps after 60 min');
+    await cards.nth(1).locator('summary').click();
+    await expect(cards.nth(1).locator('[data-part="idle"]')).toHaveCount(0);
+    expect(sent).toEqual([{ udn: 'uuid:fake-1', minutes: 60 }]);
+  });
+
+  test('the sleep timer: chosen, shown beside the device, turned off', async ({ page }) => {
+    const { sent } = await sleepy(page);
+    const box = page.locator('#sleep-timer');
+    const marks = page.locator('[data-sleep-mark]');
+    await expect(box).toHaveText(/Sleep timer\s*Off/);  // one line, until it is tapped
+    await box.getByRole('button', { name: 'Sleep timer' }).click();
+    await expect(box).toContainText('Living Room goes to sleep after:');
+    await expect(marks.first()).toBeHidden();
+    await box.getByRole('button', { name: '30 min' }).click();
+    await expect(box).toContainText('Living Room goes to sleep in 30 min');
+    await expect(marks.first()).toBeVisible();
+    await expect(marks.first()).toHaveAttribute('title', 'Sleep timer: in 30 min');
+    await box.getByRole('button', { name: 'This album', exact: true }).click();
+    await expect(box).toContainText('Living Room goes to sleep after this album');
+    await expect(box.getByRole('button', { name: 'This album', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(0, 0);
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('sleep-timer.png');
+    await box.getByRole('button', { name: 'Turn off' }).click();
+    await expect(marks.first()).toBeHidden();
+    expect(sent).toEqual([{ minutes: 30 }, { after: 'album' }, {}]);
+  });
+
+  test('the sleep timer of a device without a standby, of the radio, and of a device asleep', async ({ page }) => {
+    const { state } = await sleepy(page, { can_sleep: false });
+    const box = page.locator('#sleep-timer');
+    await box.getByRole('button', { name: 'Sleep timer' }).click();
+    await expect(box).toContainText('The music on Living Room pauses after:');
+    const now = over => { Object.assign(state, over); return page.evaluate(() => { _schedulePoll(0); }); };  // what the server says from here on, asked at once
+    await now({ can_sleep: true, external: true, track: null });
+    await expect(box.getByRole('button', { name: '15 min' })).toBeVisible();
+    await expect(box.getByRole('button', { name: 'This album' })).toHaveCount(0);  // nobody knows when the radio's ends
+    await now({ standby: true, connected: false });
+    await expect(box).toBeHidden();
+  });
+
+  test('Play on a device asleep says that it wakes up', async ({ page }) => {
+    await openLibrary(page, { player: { standby: true, connected: false, playing: false, transport: 'PAUSED_PLAYBACK' } });
+    await page.locator('#np-play').click();
+    await expect(page.locator('#toast-container')).toContainText('Waking Living Room…');
+  });
+
+  test('drag the seek thumb', async ({ page }) => {
+    await openLibrary(page);
+    const seeks = [];
+    await page.route('**/api/player/seek', route => {
+      seeks.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    const box = await page.locator('#np-seek').boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * 0.37, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, y, { steps: 5 });
+    await page.mouse.move(box.x + box.width * 0.75, y, { steps: 5 });
+    await expect(page.locator('#np-time')).toHaveText('2:46 / 3:41');  // preview while dragging, nothing sent yet
+    await expect(page.locator('#np-seek .seek-tip')).toHaveText('2:46');  // the time under the pointer
+    expect(seeks).toHaveLength(0);
+    await page.mouse.up();
+    await expect.poll(() => seeks.length).toBe(1);
+    expect(seeks[0].position).toBe(166);  // 75% of 3:41
+    await expect(page.locator('#np-seek')).toHaveClass(/seeking/);  // on the target until the device reports it
+  });
+
+  test('hover the seek bar: the time under the pointer', async ({ page }) => {
+    await openLibrary(page);
+    await page.waitForLoadState('networkidle');
+    const box = await page.locator('#np-seek').boundingBox();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
+    await expect(page.locator('#np-seek .seek-tip')).toHaveClass(/on/);
+    await expect(page.locator('#np-seek .seek-tip')).toHaveText('1:51');  // half of 3:41 (110.5 s)
+    await page.waitForTimeout(200);  // its fade in
+    await expect(page).toHaveScreenshot('seek-hover.png', { clip: { x: box.x, y: Math.max(0, box.y - 40), width: box.width, height: box.height + 48 } });
+    await page.mouse.move(box.x + box.width * 0.5, box.y - 120);
+    await expect(page.locator('#np-seek .seek-tip')).not.toHaveClass(/on/);
+  });
+
+  test('waveform seek bar', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#np-seek')).toHaveClass(/wave/);
+    await expect(page.locator('#np-wave-dur')).toHaveText('3:41');
+    // the bars are drawn: some pixels of the canvas are not transparent
+    await expect.poll(() => page.locator('#np-wave').evaluate(c => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let lit = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 100) lit++;
+      return lit;
+    })).toBeGreaterThan(500);
+    await expect(page.locator('#now-playing')).toHaveScreenshot('waveform.png');
+  });
+
+  test('waveform uses the full width of a wide window', async ({ page }) => {
+    test.skip(!isDesktop(page), 'one-row bar from 1024 px');
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await openLibrary(page);
+    await expect(page.locator('#np-seek')).toHaveClass(/wave/);
+    const bar = await page.locator('#now-playing').boundingBox();
+    const wave = await page.locator('#np-seek').boundingBox();
+    expect(wave.width).toBeGreaterThan(bar.width - 880);  // cover, title, controls (repeat and shuffle too) and volume take the rest
+    await expect(page.locator('#now-playing')).toHaveScreenshot('waveform-wide.png');
+  });
+
+  test('on a phone the title has room: play, next and Up next only', async ({ page }) => {
+    test.skip(isDesktop(page), 'phones');
+    await openLibrary(page);
+    await expect(page.locator('#np-prev')).toBeHidden();
+    await expect(page.locator('#np-expand')).toBeHidden();  // the cover and the title open the Now Playing screen
+    await expect(page.locator('#np-next')).toBeVisible();
+    expect((await page.locator('#np-title').boundingBox()).width).toBeGreaterThan(100);
+    await page.locator('#np-art').click();
+    await expect(page).toHaveURL(/#now$/);
+  });
+
+  test('no waveform: plain seek line', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/tracks/*/waveform', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
+    await page.goto('/#library');
+    await expect(page.locator('#now-playing')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
+    await expect(page.locator('#np-thumb')).toBeVisible();
+    await expect(page.locator('#now-playing')).toHaveScreenshot('seek-line.png');
+  });
+
+  test('another source on the device', async ({ page }) => {
+    const now = { title: 'Morning Show', artist: 'Radio Example', album: '', source: 'Internet Radio', duration: 0, encoding: '', state: 'play', art: 'abc123' };
+    await openLibrary(page, { player: { track: null, external: true, now, playing: true, position: 1260, has_next: true, has_previous: true } });
+    await expect(page.locator('#np-title')).toHaveText('Morning Show');
+    await expect(page.locator('#np-artist')).toHaveText('Radio Example · Internet Radio');
+    await expect(page.locator('#np-play i')).toHaveClass(/bi-pause-fill/);
+    await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
+    await expect(page.locator('#now-playing')).toHaveScreenshot('another-source.png');
+  });
+
+  test('the artist in the bar leads to the artist page, the rest of the bar to Now Playing', async ({ page }) => {
+    await openLibrary(page);
+    const link = page.locator('#np-artist a');
+    await expect(link).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#np-artist')).toHaveText('The Quiet Harbour · Paper Lanterns');
+    if (isDesktop(page)) {
+      await link.click();
+    } else {  // a finger: the zone is larger than the letters, a tap just under them counts
+      const zone = await link.boundingBox();
+      expect(zone.height, 'zone to touch').toBeGreaterThanOrEqual(32);
+      await page.touchscreen.tap(zone.x + zone.width / 2, zone.y + zone.height - 6);
+    }
+    await expect(page).toHaveURL(/#library\/artists\/the%20quiet%20harbour$/);
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    await expect(page.locator('#np-full')).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/#library$/);
+    // the album's name, beside the link, still opens the Now Playing screen; so does the title
+    const line = await page.locator('#np-artist').boundingBox();
+    const name = await link.boundingBox();
+    await page.mouse.click(name.x + name.width + 12, line.y + 10);
+    await expect(page).toHaveURL(/#now$/);
+    await page.goBack();
+    await page.locator('#np-title').click();
+    await expect(page).toHaveURL(/#now$/);
+  });
+
+  test('the artist link with the keyboard; it stays the same element from poll to poll', async ({ page }) => {
+    await openLibrary(page);
+    const link = page.locator('#np-artist a');
+    await link.evaluate(el => { el.dataset.seen = '1'; });
+    for (let i = 0; i < 2; i++) await page.waitForResponse('**/api/player');
+    await expect(link).toHaveAttribute('data-seen', '1');
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+  });
+
+  test('an artist with no page is plain text; the artist of another source is a link when the library has it', async ({ page }) => {
+    const track = { id: 1, title: 'Harbour Lights', artist: 'A Guest feat. Nobody', album: 'Paper Lanterns', album_id: 1, art_hash: '', duration: 221, liked: false };
+    await openLibrary(page, { player: { track } });
+    await expect(page.locator('#np-artist')).toHaveText('A Guest feat. Nobody · Paper Lanterns');
+    await expect(page.locator('#np-artist a')).toHaveCount(0);
+    await page.locator('#np-artist').click();
+    await expect(page).toHaveURL(/#now$/);
+    await expect(page.locator('#npf-artist')).toHaveText('A Guest feat. Nobody');
+    await expect(page.locator('#npf-artist a')).toHaveCount(0);
+
+    const now = { title: 'Morning Show', artist: 'Velvet Static', album: '', source: 'Internet Radio', duration: 0, encoding: '', state: 'play', art: '' };
+    await openLibrary(page, { player: { track: null, external: true, now } });
+    await page.reload();
+    await expect(page.locator('#np-artist a')).toHaveText('Velvet Static');
+  });
+
+  test('the artist link from over the page: the drawer, a dialog and the search words step aside', async ({ page }) => {
+    await openLibrary(page);
+    const link = page.locator('#np-artist a');
+    await page.locator('#filter-input').fill('brass');
+    await page.locator('#np-queue').click();
+    await expect(page.locator('body')).toHaveClass(/queue-open/);
+    await link.click();
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);  // all of the artist's albums, not only those matching "brass"
+    await expect(page.locator('#filter-input')).toHaveValue('');
+    if (isDesktop(page)) await expect(page.locator('body')).toHaveClass(/queue-open/);  // beside the page: it stays
+    else await expect(page.locator('body')).not.toHaveClass(/queue-open/);
+    await page.goto('/#settings');
+    await page.evaluate(() => { closeQueue(); AppModal.show('sets-modal'); });
+    await expect(page.locator('#sets-modal')).toHaveClass(/active/);
+    await link.click();
+    await expect(page.locator('#sets-modal')).toBeHidden();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#browse-body h2')).toBeInViewport();
+  });
+
+  test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await page.locator('#np-volume-wrap').hover();
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);  // one notch up: 1 step
+    await expect(page.locator('#volume-osd')).toHaveClass(/show/);
+    await expect(page.locator('#volume-osd-value')).toHaveText('35');
+    await expect(page.locator('#np-volume')).toHaveValue('35');
+    await expect.poll(() => sent.at(-1)?.volume).toBe(35);
+    await page.mouse.wheel(0, 100);
+    await expect(page.locator('#volume-osd-value')).toHaveText('34');
+    await expect(page.locator('#volume-osd-limit')).toHaveText('max 50');
+    await expect(page.locator('#volume-osd')).toHaveScreenshot('volume-osd.png', { animations: 'disabled' });
+    await expect(page.locator('#volume-osd')).not.toHaveClass(/show/, { timeout: 3000 });  // fades out on its own
+  });
+
+  test('one notch of the wheel is one step of volume, whatever the mouse sends for it', async ({ page }) => {
+    await openLibrary(page);
+    /** The volume's change for a row of events: [px, ms since the one before, in lines]. */
+    const turn = events => page.evaluate(list => {
+      const w = { px: 0 };
+      let at = 1000, steps = 0;
+      for (const [delta, after, lines] of list) { at += after; steps += wheelStep(w, delta, !!lines, at); }
+      return steps;
+    }, events);
+    const notch = size => [[-size, 200], ...Array(7).fill([-size, 12])];  // smooth scrolling: a row of small events
+    expect(await turn([[-100, 0]]), 'Chrome on Windows').toBe(1);
+    expect(await turn([[-150, 0]]), 'a larger one').toBe(1);
+    expect(await turn([[-480, 0]]), 'made longer by the system').toBe(1);
+    expect(await turn([[-4.000244140625, 0]]), 'a slow notch on a Mac').toBe(1);
+    expect(await turn([[-3, 0, true]]), 'in lines: Firefox').toBe(1);
+    expect(await turn(notch(15))).toBe(1);
+    expect(await turn([...notch(15), ...notch(15), ...notch(15)])).toBe(3);
+    expect(await turn(Array(5).fill([-120, 25])), 'turned fast').toBe(5);
+    expect(await turn([[-100, 0], [-100, 150], [100, 150]]), 'up, up, down').toBe(1);
+    expect(await turn([[-15, 0], [15, 10]]), 'turned back at once').toBe(0);
+    expect(await turn(Array(60).fill([-10, 16])), 'a swipe of 600 px on a trackpad').toBe(5);
+    expect(await turn([[-1, 0], [1, 300], [-1, 300]]), 'a finger resting on a trackpad').toBe(0);
+  });
+
+  test('volume limit: the wheel stops at the device maximum', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page, { player: { volume: 46 } });
+    const sent = [];
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await expect(page.locator('#np-volume')).toHaveAttribute('max', '50');
+    await page.locator('#np-volume-wrap').hover();
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+    await expect(page.locator('#volume-osd-value')).toHaveText('50');
+    await expect.poll(() => sent.at(-1)?.volume).toBe(50);
+  });
+
+  test('no volume control on the device: no slider', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page, { player: { volume: null, can_volume: false } });
+    await expect(page.locator('#np-volume-wrap')).toBeHidden();
+  });
+
+  test('device connected: shown in green', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.locator('#renderer-btn')).toHaveClass(/connected/);
+    await expect(page.locator('#renderer-btn')).toHaveCSS('color', 'rgb(74, 222, 128)');
+  });
+
+  test('device not answering: muted, no volume control', async ({ page }) => {
+    await openLibrary(page, { player: { connected: false, can_volume: false, playing: false, transport: 'STOPPED' } });
+    await expect(page.locator('#renderer-btn')).toHaveClass(/offline/);
+    await expect(page.locator('#renderer-btn')).toHaveAttribute('title', /not answering/);
+    await expect(page.locator('#np-volume-wrap')).toBeHidden();
+    await expect(page.locator('header')).toHaveScreenshot('header-device-offline.png');
+  });
+
+  test('device in standby: muted, no volume control', async ({ page }) => {
+    await openLibrary(page, { player: { connected: false, standby: true, can_volume: false, playing: false, transport: 'PAUSED_PLAYBACK' } });
+    await expect(page.locator('#renderer-btn')).toHaveClass(/offline/);
+    await expect(page.locator('#renderer-btn')).toHaveAttribute('title', /in standby/);
+    await expect(page.locator('#np-volume-wrap')).toBeHidden();
+  });
+
+  test('up next', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#np-queue').click();
+    await expect(page.locator('#queue-list')).toContainText('Up next');
+    await expect(page.locator('#np-queue')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page).toHaveScreenshot('queue.png');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#queue-drawer')).toBeHidden();
+  });
+
+  test('history: the past half of the timeline', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#np-queue').click();
+    await page.locator('#drawer-tab-history').click();
+    await expect(page.locator('#history-list')).toContainText('Yesterday');
+    await expect(page.locator('#history-list')).toContainText('stopped at 2:13');
+    await expect(page.locator('#history-list .history-resume')).toHaveCount(1);
+    await expect(page.locator('#queue-clear')).toBeHidden();
+    await expect(page).toHaveScreenshot('history.png');
+  });
+
+  test('incognito: lit in the top bar, said in the history', async ({ page }) => {
+    await openLibrary(page, { player: { incognito: true } });
+    await expect(page.locator('#incognito-btn')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#np-queue').click();
+    await page.locator('#drawer-tab-history').click();
+    await expect(page.locator('#history-list')).toContainText('Incognito is on');
+    await expect(page).toHaveScreenshot('incognito.png');
+  });
+});
+
+test.describe('Now Playing screen', () => {
+  /** Lit pixels of a canvas: the meter is drawn. */
+  const lit = canvas => canvas.evaluate(c => {
+    if (!c.width || !c.height) return 0;  // not laid out yet
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++;
+    return n;
+  });
+
+  async function openScreen(page, opts = {}) {
+    await openLibrary(page, opts);
+    await page.locator('#np-title').click();  // the title opens it on every screen (the expand button is not on phones)
+    await expect(page).toHaveURL(/#now$/);
+    await landed(page);
+    await expect(page.locator('#npf-facts')).toHaveText('2019 · FLAC 16/44.1 · Ambient · levelled \u22123.5 dB');  // the album gain applied
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);  // the waveform is in: the layout is final
+  }
+
+  test('cover, meters and big buttons', async ({ page }) => {
+    await openScreen(page);
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);  // the seek bar is the track's waveform
+    await expect.poll(() => lit(page.locator('#npf-wave'))).toBeGreaterThan(500);
+    await expect(page.locator('#npf-title')).toHaveText(await page.locator('#np-title').textContent());
+    await expect(page.locator('#now-playing')).toBeHidden();  // the bar steps aside
+    const art = await page.locator('#npf-art').boundingBox();  // the waveform under the cover, as wide as it
+    const wave = await page.locator('#npf-seek').boundingBox();
+    expect(Math.abs(wave.x - art.x)).toBeLessThan(2);
+    expect(Math.abs(wave.width - art.width)).toBeLessThan(2);
+    expect(wave.y).toBeGreaterThan(art.y + art.height);
+    if (isDesktop(page)) {  // two columns: the title level with the cover's top, the volume with the waveform's middle
+      const title = await page.locator('#npf-title').boundingBox();
+      const volume = await page.locator('#npf-volume-range').boundingBox();
+      expect(Math.abs(title.y - art.y), 'title top').toBeLessThan(8);
+      expect(Math.abs(volume.y + volume.height / 2 - (wave.y + wave.height / 2)), 'volume middle').toBeLessThan(3);
+    }
+    if (isDesktop(page)) {
+      await expect.poll(() => lit(page.locator('.npf-meter').first())).toBeGreaterThan(1000);
+    } else {  // a phone: no room for the small meters (the big meters button)
+      await expect(page.locator('#npf-meters')).toBeHidden();
+    }
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);  // the cover first
+    await expect(page).toHaveScreenshot('now-playing.png');
+  });
+
+  test('the waveform is drawn again only when its played part moves, not on every frame', async ({ page }) => {
+    await openScreen(page);
+    await page.mouse.move(0, 0);
+    const draws = await page.evaluate(async () => {
+      const ctx = document.getElementById('npf-wave').getContext('2d');
+      let n = 0;
+      const clear = ctx.clearRect.bind(ctx);
+      ctx.clearRect = (...a) => { n++; return clear(...a); };
+      await new Promise(r => setTimeout(r, 1500));
+      delete ctx.clearRect;
+      return n;
+    });
+    expect(draws).toBeGreaterThan(0);  // playing: the played part grows
+    expect(draws).toBeLessThan(15);  // a few pixels a second, where 60 frames a second drew it 90 times
+  });
+
+  test('a tap on the cover: the album details in its place, scrolling inside it; the rest does not move', async ({ page }) => {
+    await openScreen(page);
+    const box = sel => page.locator(sel).boundingBox();
+    const art = await box('#npf-art');
+    const panel = await box('.npf-panel');
+    await page.locator('#npf-cover').click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    const details = page.locator('#npf-details');
+    await expect(details).toBeFocused();
+    await expect(page.locator('#npf-d-title')).toHaveText('The Long Way Round');
+    await expect(page.locator('#npf-d-track')).toHaveText('Track 2 of 6 · 3:41 · 3 plays');
+    await expect(page.locator('#npf-d-about')).toContainText('second studio album');
+    await expect(page.locator('#npf-art')).not.toHaveClass(/flipping/);  // turned over
+    expect(await box('#npf-details')).toEqual(art);  // the cover's square, no larger
+    expect(await box('.npf-panel')).toEqual(panel);  // the right column, the meters, the buttons: where they were
+    expect(await details.evaluate(e => e.scrollHeight > e.clientHeight + 40)).toBe(true);  // more than the square holds
+    await expect(details).toHaveClass(/more-below/);  // a fade where it goes on
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('now-playing-details.png');
+    await details.hover();
+    await page.mouse.wheel(0, 300);  // the wheel scrolls the details (elsewhere it is the volume)
+    await expect.poll(() => details.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
+    await expect(details).toHaveClass(/more-above/);
+    await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await page.locator('#npf-d-title').click();  // a tap on the text: the cover again
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await expect(page.locator('#npf-cover')).toBeFocused();
+    await page.keyboard.press('Enter');  // the keyboard: Enter on the cover, Escape back to it (the screen stays)
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await landed(page);
+    await page.locator('#npf-cover').click();  // the side is remembered
+    await page.reload();
+    await page.locator('#np-title').click();  // the page opened with the player minimized
+    await landed(page);
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+  });
+
+  test('big meters', async ({ page }) => {
+    await openScreen(page);
+    await page.locator('#npf-stage-btn').click();
+    await expect(page.locator('#npf-art')).toBeHidden();
+    await expect(page.locator('#npf-stage .npf-meter')).toHaveCount(2);
+    await expect(page.locator('.npf-panel #npf-seek')).toHaveCount(1);  // the waveform back above the volume
+    await page.locator('#npf-stage-btn').click();
+    await expect(page.locator('#npf-stage #npf-seek')).toHaveCount(1);  // and under the cover again
+    await page.locator('#npf-stage-btn').click();
+    await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
+    await expect(page).toHaveScreenshot('now-playing-meters.png');
+  });
+
+  test('the info button in the top bar: the details or the cover, from the big meters too', async ({ page }) => {
+    await openScreen(page);
+    const btn = page.locator('#npf-details-btn');
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+    await btn.click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect(btn).toBeFocused();  // a toggle: the focus stays on it
+    await btn.click();
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#npf-stage-btn').click();  // the big meters: the button brings the cover's place back, with the details
+    await expect(page.locator('#npf-art')).toBeHidden();
+    await btn.click();
+    await expect(page.locator('#npf-art')).toBeVisible();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await expect(page.locator('#npf-stage-btn')).toHaveAttribute('aria-pressed', 'false');
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('nothing playing: no details to show', async ({ page }) => {
+    await mockApi(page, { player: { track: null, playing: false, queue_length: 0, has_next: false, has_previous: false } });
+    await page.goto('/?now');
+    await expect(page.locator('#npf-title')).toHaveText('Nothing playing');
+    await expect(page.locator('#npf-details-btn')).toBeDisabled();
+    await expect(page.locator('#npf-cover')).toBeDisabled();
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+  });
+
+  test('blue glow meters: a watts scale over the dB, in black glass', async ({ page }) => {
+    const meters = { delay_ms: 0, power_w: 150, sensitivity: 100 };
+    await openScreen(page, { player: { meters }, status: { theme: 'blue-glow' } });  // the app's theme gives the meters their face
+    await page.locator('#npf-stage-btn').click();
+    await expect(page.locator('#npf-meters')).toHaveClass(/face-blue/);
+    await expect.poll(() => page.locator('#npf-stage .npf-meter').first().getAttribute('data-face')).toBe('blue');
+    await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#npf-meters')).toHaveScreenshot('meters-blue.png', { maxDiffPixels: 6000 });  // the needles move with the music
+    await expect(page.locator('#np-full')).toHaveClass(/face-blue/);  // the whole screen in black glass, light blue controls
+    await expect(page).toHaveScreenshot('now-playing-blue-meters.png', { maxDiffPixels: 12000 });
+    await page.locator('#npf-stage-btn').click();  // back to the cover: its colours, faint, on the black
+    await expect(page.locator('#npf-art')).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('now-playing-blue.png', { maxDiffPixels: 12000 });
+  });
+
+  test('album info on the Album tab', async ({ page }) => {
+    await openScreen(page);
+    await page.locator('#npf-album').click();
+    await expect(page.locator('#album-panel')).toBeVisible();
+    await expect(page.locator('#album-panel .track-current')).toHaveCount(1);  // the playing track stands out
+    await expect(page.locator('#drawer-album-info')).toContainText('About this album');
+    await expect(page.locator('#drawer-tab-album')).toHaveClass(/active/);
+    await expect(page).toHaveScreenshot('now-playing-album.png');
+  });
+
+  test('the artist leads to the artist page; Back returns to Now Playing, then to the page before', async ({ page }) => {
+    await openScreen(page);
+    const link = page.locator('#npf-artist a');
+    await expect(link).toHaveText('The Quiet Harbour');
+    if (isDesktop(page)) {
+      await link.click();
+    } else {
+      const zone = await link.boundingBox();
+      expect(zone.height, 'zone to touch').toBeGreaterThanOrEqual(36);
+      await page.touchscreen.tap(zone.x + zone.width / 2, zone.y + zone.height / 2);
+    }
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+    await expect(page.locator('#now-playing')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#now$/);
+    await landed(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
+  test('the artist on the details side is a link too; a tap elsewhere there still shows the cover', async ({ page }) => {
+    await openScreen(page);
+    await page.locator('#npf-cover').click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await page.locator('#npf-d-title').click();
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await page.locator('#npf-cover').click();
+    await page.locator('#npf-d-artist a').click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator('#browse-body h2')).toHaveText('The Quiet Harbour');
+  });
+
+  const movement = page => page.evaluate(() => {  // what moves, by name: the sleeve turning, the screen rising
+    window.moved = [];
+    const real = Element.prototype.animate;
+    Element.prototype.animate = function (...a) { window.moved.push(this.id); return real.apply(this, a); };
+  });
+
+  test('the cover turns over, the screen rises from the bar and goes back down; also when changed on the way', async ({ page }) => {
+    await openLibrary(page);
+    await movement(page);
+    await page.locator('#np-title').click();
+    await landed(page);
+    expect((await page.locator('#np-full').boundingBox()).y).toBe(0);
+    await page.locator('#npf-cover').click();
+    await page.locator('#npf-details-btn').click();  // back before it is over
+    await expect(page.locator('#npf-art')).not.toHaveClass(/flipping|show-details/);
+    expect(await page.evaluate(() => window.moved)).toEqual(['np-full', 'npf-art', 'npf-art']);
+    await page.evaluate(() => { NowPlaying.hide(); NowPlaying.show(); });  // up again on its way down
+    await landed(page);
+    await page.locator('#npf-play').click({ trial: true });
+    await page.goBack();
+    await expect(page.locator('#np-full')).toBeHidden();
+    expect(await page.evaluate(() => document.getElementById('np-full').getAnimations().length)).toBe(0);
+  });
+
+  test('less movement asked for: the cover and the screen change at once', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openLibrary(page);
+    await movement(page);
+    await page.locator('#np-title').click();
+    await page.locator('#npf-cover').click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await page.goBack();
+    await expect(page.locator('#np-full')).toBeHidden();
+    expect(await page.evaluate(() => window.moved)).toEqual([]);
+  });
+
+  test('Up next is in the top bar: opens the drawer on its tab, and closes it', async ({ page }) => {
+    await openScreen(page);
+    await expect(page.locator('#npf-actions button')).toHaveCount(3);  // the heart, quieter, louder
+    await page.evaluate(() => setDrawerTab('history'));
+    await page.locator('#npf-queue').click();
+    await expect(page.locator('#drawer-tab-queue')).toHaveClass(/active/);
+    await expect(page.locator('#npf-queue')).toHaveAttribute('aria-expanded', 'true');
+    if (!isDesktop(page)) return;  // over the screen on a phone: its own close button
+    await page.locator('#npf-queue').click();
+    await expect(page.locator('body')).not.toHaveClass(/queue-open/);
+  });
+
+  test('shortcuts on the Now Playing screen: to the album; Escape closes the menu, not the screen', async ({ page }) => {
+    await openScreen(page);
+    const menu = page.locator('.pop-menu');
+    await page.locator('#npf-shortcuts').click();
+    await expect(menu.locator('.pop-name')).toHaveText(['Go to the album', 'Theme', 'Text size', 'Sleep timer', ...(isDesktop(page) ? [] : ['Full screen'])]);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.locator('#npf-shortcuts').click();
+    await menu.getByRole('menuitem', { name: 'Go to the album' }).click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page).toHaveURL(/#album\/1$/);
+  });
+
+  // what was open when wax-player was left does not come back with it
+  const leave = (page, minutes) => page.evaluate(min => {
+    const turn = hidden => { Object.defineProperty(document, 'hidden', { value: hidden, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
+    const now = Date.now;
+    turn(true);
+    Date.now = () => now() + min * 60000;
+    turn(false);
+    Date.now = now;
+  }, minutes);
+
+  test('opened again: the player is minimized, whatever was open', async ({ page }) => {
+    await openLibrary(page);
+    await page.locator('#np-queue').click();
+    await expect(page.locator('body')).toHaveClass(/queue-open/);
+    await page.evaluate(() => openNowPlaying());
+    await landed(page);
+    await page.reload();
+    await expect(page.locator('#now-playing')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator('body')).not.toHaveClass(/queue-open/);
+    await expect(page).toHaveURL(/#library$/);
+    await page.goto('about:blank');
+    await page.goto('/#now');  // the address the browser remembered
+    await expect(page.locator('#now-playing')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#np-full')).toBeHidden();
+  });
+
+  test('come back to after a while: minimized too; after a moment, as it was left', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#stats');
+    await page.evaluate(() => { openNowPlaying(); openQueue(); });
+    await landed(page);
+    await leave(page, 2);
+    await page.waitForTimeout(300);
+    await landed(page);
+    await expect(page.locator('body')).toHaveClass(/queue-open/);
+    await leave(page, 11);
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator('body')).not.toHaveClass(/queue-open/);
+    await expect(page).toHaveURL(/#stats$/);  // the page below it
+  });
+
+  test('a tablet on a stand, /?now: the Now Playing screen at every start, and it stays', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/?now');
+    await landed(page);
+    await page.reload();
+    await landed(page);
+    await leave(page, 60);
+    await page.waitForTimeout(300);
+    await landed(page);
+  });
+
+  test('opens from the address of a tablet on a stand, closes with Escape and Back', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/?now');
+    await landed(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+    await page.locator('#np-title').click();
+    await landed(page);
+    await page.goBack();
+    await expect(page.locator('#np-full')).toBeHidden();
+  });
+
+  test('volume with the mouse: the wheel anywhere, the slider; the needles follow the volume in dB', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON().volume);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player({ volume: sent.at(-1), volume_db: -10 + (sent.at(-1) - 32) / 2 })) });
+    });
+    await page.goto('/?now');
+    await landed(page);
+    await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await expect(page.locator('#npf-volume-db')).toHaveText('-10 dB');
+    await page.locator('#npf-title').hover();
+    await page.mouse.wheel(0, -100);  // one notch up: 1 step
+    await expect.poll(() => sent.at(-1)).toBe(33);
+    await expect(page.locator('#npf-volume-value')).toHaveText('33');
+    await expect(page.locator('#npf-volume-range')).toBeVisible();
+    await page.locator('#npf-volume-range').fill('50');  // the device's limit is 50
+    await expect.poll(() => sent.at(-1)).toBe(50);
+  });
+
+  test('the volume buttons with a finger: a tap is a click, a swipe from one is a swipe', async ({ page }) => {
+    test.skip(isDesktop(page), 'a touch screen');
+    const sent = [];
+    await mockApi(page);
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON().volume);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player({ volume: sent.at(-1) })) });
+    });
+    await page.goto('/?now');
+    await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await page.getByRole('button', { name: 'Louder' }).tap();
+    await expect.poll(() => sent).toEqual([34]);  // once, not twice
+    await page.getByRole('button', { name: 'Quieter' }).tap();
+    await expect.poll(() => sent).toEqual([34, 32]);
+    const b = await page.getByRole('button', { name: 'Louder' }).boundingBox();
+    const touch = await finger(page);
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await touch.down(x, y);
+    for (let i = 1; i <= 6; i++) await touch.move(x, y + i * 15, 60);
+    await touch.up();
+    await expect.poll(() => sent.at(-1), 'a swipe down from +: quieter').toBeLessThan(32);
+    await page.waitForTimeout(300);
+    expect(sent.at(-1), 'and no click at its end').toBeLessThan(32);
+  });
+
+  test('volume with a finger: a swipe by its direction and speed, a tap sets it there, held against updates', async ({ page }) => {
+    test.skip(isDesktop(page), 'a touch screen (the phone project, at a tablet size)');
+    const sent = [];
+    await page.setViewportSize({ width: 1024, height: 768 });  // an iPad: the sliders show
+    await mockApi(page);
+    await page.route('**/api/player/volume', route => {
+      sent.push(route.request().postDataJSON().volume);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player({ volume: sent.at(-1) })) });
+    });
+    await page.goto('/#library');
+    for (const sel of ['#np-volume', '#npf-volume-range']) {  // the player bar's, then the Now Playing screen's
+      if (sel === '#npf-volume-range') {
+        await page.evaluate(() => NowPlaying.openScreen());
+        await landed(page);
+      }
+      const slider = page.locator(sel);
+      await expect(slider).toBeVisible();
+      const value = async () => Number(await slider.inputValue());
+      /** A real finger (the browser's touch events): down on the slider at `at` of its width, `dx` px over `ms`, up;
+       *  `during`: the device reports that volume before the finger lifts. Gives the value while still held. */
+      const touch = await finger(page);
+      const swipe = async (dx, ms, during = null, at = 0.5, steps = 6, dy = 0, from = slider, whileHeld = null) => {
+        const r = await from.boundingBox();
+        const y0 = r.y + r.height / 2;
+        const x0 = from === slider ? r.x + r.width * at : r.x + r.width / 2;
+        await touch.down(x0, y0);
+        for (let i = 1; i <= steps; i++) await touch.move(x0 + (dx * i) / steps, y0 + (dy * i) / steps, ms / steps);
+        if (whileHeld) await whileHeld();
+        if (during !== null) await page.evaluate(v => _applyState({ ...playerState, volume: v }, playerState.zone), during);
+        const held = await value();
+        await touch.up();
+        await expect.poll(() => page.evaluate(() => _volumeHeld)).toBe(false);
+        return held;
+      };
+      await page.evaluate(() => setVolume(25));  // from the middle (the last slider ended at the limit)
+      let start = await value();
+      expect(start).toBe(25);
+      await swipe(0, 120, null, 0.8);  // a tap at 80% of the slider
+      expect(await value(), 'a tap: the volume where it was tapped').toBe(40);
+      await swipe(0, 120, null, 0.5);
+      expect(await value(), 'half way: half the slider (its end is the device limit, 50)').toBe(25);
+      start = await value();
+      const already = sent.length;
+      await swipe(60, 600, null, 0.5, 6, 0, slider, () => expect.poll(() => sent.length - already, 'sent before the finger lifts').toBeGreaterThan(0));
+      const slow = (await value()) - start;
+      expect(slow, 'a slow swipe right: louder').toBeGreaterThan(0);
+      let before = await value();
+      await swipe(0, 600, null, 0.5, 6, -60);
+      expect(await value(), 'a swipe up: louder').toBeGreaterThan(before);
+      before = await value();
+      await swipe(0, 600, null, 0.5, 6, 60);
+      expect(await value(), 'down: quieter').toBeLessThan(before);
+      before = await value();
+      await swipe(60, 600, null, 0.5, 6, 0, page.locator(sel === '#np-volume' ? '#np-volume-wrap i' : '#npf-volume .bi-volume-down-fill'));
+      expect(await value(), 'from the speaker icon beside the slider too').toBeGreaterThan(before);
+      before = await value();
+      await swipe(-60, 600);
+      expect(await value(), 'left: quieter').toBeLessThan(before);
+      await page.evaluate(() => setVolume(10));  // room to go up (the swipes above may have reached the limit)
+      before = await value();
+      await swipe(60, 40, null, 0.5, 2);  // a flick
+      expect((await value()) - before, 'a fast swipe goes further than a slow one').toBeGreaterThan(slow);
+      const held = await swipe(-20, 300, 3);
+      expect(held, 'held: the update did not move it').toBeGreaterThan(3);
+      await swipe(400, 40, null, 0.5, 2);
+      expect(await value(), 'the device limit').toBeLessThanOrEqual(50);
+      await expect.poll(() => sent.length).toBeGreaterThan(0);
+      if (sel === '#npf-volume-range') await page.evaluate(() => NowPlaying.close());
+    }
+  });
+
+  test('repeat and shuffle buttons: on the bar and Now Playing, lit when on, repeat cycles off, all, one', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    let state = FAKE.player();
+    // the page asks again after each press: the answer has what was pressed, or the button would go back
+    await page.route(url => url.pathname === '/api/player', route => route.fulfill({ json: state }));
+    await page.route('**/api/player/{repeat,shuffle}', route => {
+      const body = route.request().postDataJSON();
+      const cmd = new URL(route.request().url()).pathname.split('/').pop();
+      sent.push([cmd, body]);
+      state = { ...state, ...(cmd === 'repeat' ? { repeat: body.mode } : { shuffle: body.on }) };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+    });
+    await page.goto('/?now');
+    await landed(page);
+    const repeat = page.locator('#npf-repeat');
+    const shuffle = page.locator('#npf-shuffle');
+    await expect(repeat).toHaveAttribute('aria-pressed', 'false');
+    await repeat.click();
+    await expect.poll(() => sent.at(-1)).toEqual(['repeat', { mode: 'all' }]);
+    await expect(repeat).toHaveAttribute('title', 'Repeat: the whole queue');
+    await repeat.click();
+    await expect.poll(() => sent.at(-1)).toEqual(['repeat', { mode: 'one' }]);
+    await expect(repeat.locator('i')).toHaveClass(/bi-repeat-1/);
+    await shuffle.click();
+    await expect.poll(() => sent.at(-1)).toEqual(['shuffle', { on: true }]);
+    await expect(shuffle).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(0, 0);
+    await expect(page.locator('.npf-transport')).toHaveScreenshot('transport-repeat-shuffle.png');
+    if (isDesktop(page)) {  // the player bar has them too (a phone's bar has no room: the Now Playing screen has them)
+      await page.evaluate(() => NowPlaying.close());
+      await expect(page.locator('#np-repeat')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#np-shuffle')).toHaveAttribute('aria-pressed', 'true');
+      await page.locator('#np-repeat').click();
+      await expect.poll(() => sent.at(-1)).toEqual(['repeat', { mode: 'off' }]);
+    }
+  });
+
+  test('the component lab: an index, and the volume page with the app\'s own swipe on a pretend device, nothing sent', async ({ page }) => {
+    test.skip(isDesktop(page), 'a touch screen');
+    const requests = [];
+    page.on('request', r => { if (r.url().includes('/api/')) requests.push(r.url()); });
+    await page.goto('/static/lab/');
+    await page.locator('a.lab-item', { hasText: 'Volume' }).click();
+    await expect(page).toHaveURL(/\/static\/lab\/volume\.html$/);
+    await page.waitForLoadState('load');  // its scripts listen now: a finger before that moves nothing
+    await page.locator('#npf-volume').scrollIntoViewIfNeeded();  // under the lab's header
+    const touch = await finger(page);
+    const r = await page.locator('#npf-volume').boundingBox();  // the row
+    const y = r.y + r.height / 2;
+    const x = r.x + r.width / 2;
+    await touch.down(x, y);
+    for (let i = 1; i <= 5; i++) await touch.move(x, y - i * 12, 80);  // straight up
+    await expect(page.locator('#lab-held')).toHaveText(/^held/);  // not "not held"
+    await touch.up();
+    await expect.poll(async () => Number(await page.locator('#lab-level').textContent())).toBeGreaterThan(25);
+    await expect(page.locator('#lab-dir')).toHaveText('up: louder');
+    await expect.poll(async () => Number(await page.locator('#lab-sent').textContent())).toBeGreaterThan(0);
+    expect(requests, 'a pretend device: nothing reaches the server').toEqual([]);
+  });
+
+  test('nothing plays, or the device sleeps: the screen does not redraw itself without end', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('wp.npStage', 'meters');
+      window.drawn = 0;
+      const real = CanvasRenderingContext2D.prototype.clearRect;
+      CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (this.canvas.matches('.npf-meter')) window.drawn++; return real.apply(this, a); };
+    });
+    for (const player of [null, { playing: false, transport: 'PAUSED_PLAYBACK', connected: false }]) {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await mockApi(page, { player });
+      await page.goto('about:blank');
+      await page.goto('/?now');
+      await expect(page.locator('#np-full .npf-meter').first()).toBeVisible();
+      await page.waitForTimeout(1500);  // the needles and the lamps come to rest
+      const before = await page.evaluate(() => window.drawn);
+      await page.waitForTimeout(1000);
+      expect(await page.evaluate(() => window.drawn) - before, 'two meters, once or twice in a second: not 60 times').toBeLessThan(12);
+    }
+  });
+
+  test('quiet listening: the meters show the music\'s own level, the volume plays no part', async ({ page }) => {
+    await mockApi(page, { player: { volume: 12, volume_db: -40 } });  // turned well down
+    await page.goto('/?now');
+    await landed(page);
+    if (!isDesktop(page)) await page.locator('#npf-stage-btn').click();  // a phone shows the meters in big mode
+    const meter = page.locator('#np-full .npf-meter:visible').first();
+    // the pretend track is about -16 dBFS RMS with beats: the needle swings around the middle of the dial (meter-scale.js)
+    await expect.poll(async () => Number(await meter.getAttribute('data-travel'))).toBeGreaterThan(0.35);
+    expect(Number(await meter.getAttribute('data-travel'))).toBeLessThan(0.75);  // not in the top quarter
+    expect(await meter.getAttribute('data-range')).toBeNull();  // no range switch any more
+    await expect(meter).toHaveScreenshot('meter-quiet-volume.png', { maxDiffPixels: 3000 });
+  });
+
+  test('a phone on its side: the cover in one half, the waveform and the controls in the other', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openScreen(page);
+    const box = await page.locator('#np-full').boundingBox();
+    for (const sel of ['#npf-art', '#npf-seek', '#npf-pos', '#npf-play', '#npf-heart']) {
+      const b = await page.locator(sel).boundingBox();
+      expect(b.y + b.height, sel).toBeLessThanOrEqual(box.y + box.height + 1);
+    }
+    expect((await page.locator('#npf-art').boundingBox()).width).toBeGreaterThan(300);
+    await expect(page).toHaveScreenshot('now-playing-sideways.png');
+  });
+
+  /** The blocks of the screen and what breaks the layout's rules: one spacing for every gap and the edges, the cover square,
+   * nothing outside the screen, on two columns the title level with the cover's top and the volume with the waveform. */
+  async function layoutIssues(page) {
+    const m = await page.evaluate(() => {
+      const np = document.getElementById('np-full').getBoundingClientRect();
+      const body = document.querySelector('.npf-body');
+      const shown = el => el && el.offsetParent !== null && el.getBoundingClientRect().height > 0;
+      const blocks = {};
+      for (const [k, s] of Object.entries({ top: '.npf-top', art: '#npf-art', big: '#npf-stage .npf-meters', scrub: '#npf-scrub', wave: '#npf-seek',
+        info: '.npf-info', title: '#npf-title', meters: '#npf-meters-slot .npf-meters', transport: '.npf-transport', actions: '.npf-actions', panel: '.npf-panel',
+        device: '#npf-device' })) {
+        const el = document.querySelector(s);
+        if (!shown(el)) continue;
+        const r = el.getBoundingClientRect();
+        blocks[k] = { x: r.left - np.left, y: r.top - np.top, w: r.width, h: r.height, r: r.right - np.left, b: r.bottom - np.top };
+      }
+      return { W: np.width, H: np.height, g: parseFloat(getComputedStyle(body).rowGap), wide: getComputedStyle(body).flexDirection === 'row',
+        split: document.getElementById('np-full').classList.contains('npf-split'), halves: document.getElementById('np-full').classList.contains('npf-halves'), blocks };
+    });
+    const { W, H, g, blocks: b } = m;
+    const near = (a, c, tol = 2) => Math.abs(a - c) <= tol;
+    const issues = [];
+    const content = ['art', 'big', 'scrub', 'info', 'meters', 'transport', 'actions'].filter(k => b[k]);
+    for (const k of content) {
+      if (b[k].x < -1 || b[k].r > W + 1 || b[k].y < b.top.b - 1 || b[k].b > H + 1) issues.push(`${k} outside the screen`);
+    }
+    if (b.art && !near(b.art.w, b.art.h, 1)) issues.push('the cover is not square');
+    if (m.halves && !b.art) return ['not laid out yet'];
+    if (m.halves) {  // a phone on its side: the cover in the middle of its half, the rest in the other as in portrait
+      const half = (W - 3 * g) / 2;
+      if (!near(b.art.x + b.art.w / 2, g + half / 2)) issues.push('the cover not in the middle of its half');
+      if (!near(b.panel.x, 2 * g + half) || !near(b.panel.r, W - g)) issues.push('the rest not in its half');
+      const order = ['scrub', 'info', 'transport', 'actions'].filter(k => b[k]);
+      order.slice(1).forEach((k, i) => { if (b[k].y < b[order[i]].b - 1) issues.push(`${order[i]} over ${k}`); });
+      if (b.art.y - b.top.b < g - 1 || H - b.art.b < g - 1) issues.push('an edge closer than the spacing');
+      return issues;
+    }
+    const left = Math.min(...content.map(k => b[k].x));
+    const right = W - Math.max(...content.map(k => b[k].r));
+    const top = Math.min(...content.map(k => b[k].y)) - b.top.b;
+    const bottom = H - Math.max(...content.map(k => b[k].b));
+    if (!near(left, right) || !near(top, bottom)) issues.push(`not centred: left ${left}, right ${right}, top ${top}, bottom ${bottom}`);
+    if (left < g - 1 || top < g - 1) issues.push('an edge closer than the spacing');
+    let cols = [content];
+    if (m.wide) {
+      const first = content.filter(k => b[k].r <= b.panel.x + 2);
+      cols = [first, content.filter(k => !first.includes(k))];
+      if (!near(b.panel.x - Math.max(...first.map(k => b[k].r)), g)) issues.push('the gap between the columns');
+    }
+    for (const col of cols) {
+      col.sort((p, q) => b[p].y - b[q].y);
+      for (let i = 1; i < col.length; i++) {
+        const d = b[col[i]].y - b[col[i - 1]].b;
+        const splitGap = m.split && col[i - 1] === 'info' && col[i] === 'transport';  // no room for meters: the buttons stay with the volume
+        if (!near(d, g) && !(splitGap && d > g)) issues.push(`${col[i - 1]} to ${col[i]}: ${d.toFixed(1)} for ${g}`);
+      }
+    }
+    if (!near(b.device.x + b.device.w / 2, W / 2)) issues.push(`the device not in the middle of the top bar: ${b.device.x + b.device.w / 2} for ${W / 2}`);
+    if (m.wide && b.art) {
+      if (!(b.title.y - b.art.y >= -7 && b.title.y - b.art.y <= 1)) issues.push('the title not level with the cover');
+      if (!near(b.actions.y + b.actions.h / 2, b.wave.y + b.wave.h / 2)) issues.push('the volume row not level with the waveform');
+    }
+    return issues;
+  }
+
+  for (const [w, h] of [[360, 640], [390, 844], [844, 390], [768, 1024], [1024, 768], [1280, 720], [1280, 800], [1440, 900], [1920, 1080], [2560, 1440]]) {
+    for (const stage of ['cover', 'meters']) {
+      for (const queue of w >= 1024 ? [false, true] : [false]) {
+        test(`layout ${w}x${h}, ${stage}${queue ? ', the drawer open' : ''}: one spacing, aligned, inside the screen`, async ({ page }) => {
+          test.skip(!isDesktop(page), 'every size from one project');
+          await page.emulateMedia({ reducedMotion: 'reduce' });  // where things are, not how they come: a sliding screen this large takes seconds without a graphics chip
+          await page.setViewportSize({ width: w, height: h });
+          await openScreen(page);
+          if (stage === 'meters') await page.locator('#npf-stage-btn').click();
+          if (queue) await page.evaluate(() => NowPlaying.openDrawer('queue'));
+          await expect.poll(() => layoutIssues(page), { timeout: 5000 }).toEqual([]);
+        });
+      }
+    }
+  }
+
+  for (const [w, h] of [[1280, 720], [1280, 800], [1024, 768], [390, 844]]) {
+    test(`layout ${w}x${h}, a long title (one line, cut): the same rules`, async ({ page }) => {
+      test.skip(!isDesktop(page), 'every size from one project');
+      const base = FAKE.player();
+      await page.setViewportSize({ width: w, height: h });
+      await openScreen(page, { player: { track: { ...base.track, title: 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions',
+        artist: 'The Quiet Harbour featuring Mara Lindqvist and the Night Ferry Orchestra' } } });
+      await expect.poll(() => layoutIssues(page), { timeout: 5000 }).toEqual([]);
+      const title = await page.locator('#npf-title').evaluate(e => ({ h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) }));
+      expect(title.h, 'one line').toBeLessThan(title.line * 1.5);
+    });
+  }
+
+  for (const [w, h] of [[1280, 720], [1280, 800], [1024, 768]]) {
+    test(`layout ${w}x${h}, big meters and a long title (two lines there): the same rules`, async ({ page }) => {
+      test.skip(!isDesktop(page), 'every size from one project');
+      const base = FAKE.player();
+      await page.setViewportSize({ width: w, height: h });
+      await openScreen(page, { player: { track: { ...base.track, title: 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions' } } });
+      await page.locator('#npf-stage-btn').click();
+      await expect.poll(() => layoutIssues(page), { timeout: 5000 }).toEqual([]);
+      const title = await page.locator('#npf-title').evaluate(e => ({ h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) }));
+      expect(title.h, 'two lines').toBeGreaterThan(title.line * 1.5);
+    });
+  }
+
+  test('every control fits the screen', async ({ page }) => {
+    await openScreen(page);
+    const box = await page.locator('#np-full').boundingBox();
+    for (const sel of ['#npf-art', '#npf-play', '#npf-prev', '#npf-next', '#npf-seek', '#npf-heart', '#npf-device', '#npf-details-btn', '#npf-stage-btn']) {
+      const b = await page.locator(sel).boundingBox();
+      expect(b.x, sel).toBeGreaterThanOrEqual(box.x);
+      expect(b.y, sel).toBeGreaterThanOrEqual(box.y);
+      expect(b.x + b.width, sel).toBeLessThanOrEqual(box.x + box.width + 1);
+      expect(b.y + b.height, sel).toBeLessThanOrEqual(box.y + box.height + 1);
+    }
+  });
+});
+
+test.describe('Smooth movements', () => {
+  test('the player, its cover and an album open without Tailwind reading the page again', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid [data-album-id]').first()).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {  // Tailwind writes its <style> again at each new class: one missing in waxLaterClasses is named
+      window.__made = 0;
+      const known = new Set([...document.querySelectorAll('[class]')].flatMap(e => [...e.classList]).concat(window.waxLaterClasses));
+      window.__late = () => [...new Set([...document.querySelectorAll('[class]')].flatMap(e => [...e.classList]))].filter(c => !known.has(c) && !c.startsWith('bi-'));
+      new MutationObserver(rs => { window.__made += rs.filter(r => (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.tagName === 'STYLE' || [...r.addedNodes].some(n => n.tagName === 'STYLE')).length; })
+        .observe(document.head, { childList: true, subtree: true, characterData: true });
+    });
+    await page.evaluate(() => NowPlaying.openScreen());
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.evaluate(() => NowPlaying.toggleDetails());
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (window.__made ? window.__late() : [])), 'classes to add to waxLaterClasses in index.html').toEqual([]);
+    expect(await page.evaluate(() => window.__made)).toBe(0);
+    await page.goBack();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await page.locator('#library-grid [data-album-id]').first().click();
+    await expect(page.locator('#detail-body .album-cover')).toBeVisible();
+    // a class nobody has used yet still gets its CSS
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="new-class" class="mt-[123px]">x</p>'));
+    await expect(page.locator('#new-class')).toHaveCSS('margin-top', '123px');
+    await page.evaluate(() => { document.getElementById('new-class').className = 'mt-[77px]'; });
+    await expect(page.locator('#new-class')).toHaveCSS('margin-top', '77px');
+  });
+
+  test('albums far from the screen are skipped, the near ones are left alone', async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 390, height: 300 });
+    await page.goto('/#library');
+    const cards = page.locator('#library-grid [data-album-id]');
+    await expect(cards.first()).toHaveAttribute('data-near', '');
+    await expect(cards.last()).not.toHaveAttribute('data-near', '');
+    await expect(cards.last()).toHaveCSS('content-visibility', 'auto');
+    await expect(cards.first()).toHaveCSS('content-visibility', 'visible');
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await expect(cards.last()).toHaveAttribute('data-near', '');
+    await expect(cards.first()).not.toHaveAttribute('data-near', '');
+    expect(Math.abs(await page.evaluate(() => document.documentElement.scrollHeight) - height), 'the page keeps its length').toBeLessThan(60);
+  });
+});
+
+test.describe('Device test', () => {
+  const STEPS = ['flac', 'mp3', 'wav', 'aiff', 'hires', 'pause', 'seek', 'next', 'gapless', 'stop', 'volume', 'screen', 'standby'];
+  const FOUND = { ...Object.fromEntries(STEPS.map(s => [s, 'ok'])), gapless: 'gap', aiff: 'failed', standby: 'skipped' };
+
+  /** A pretend server: asks one question of each kind, then gives the result. */
+  async function pretend(page, answers) {
+    const asks = [['flac', 'beeps', {}], ['seek', 'pitch', { flac: 'ok', mp3: 'ok', wav: 'ok', aiff: 'failed', hires: 'ok', pause: 'ok' }]];
+    const now = () => {
+      const a = asks[answers.length];
+      const base = { token: 't', error: '', steps: STEPS, verdict: '' };
+      return a ? { ...base, state: 'running', step: a[0], results: a[2], ask: { id: `q${answers.length}`, kind: a[1] } }
+        : { ...base, state: 'done', step: 'standby', results: FOUND, ask: null, verdict: 'limits' };
+    };
+    await page.route('**/api/devicetest/start', r => r.fulfill({ json: now() }));
+    await page.route('**/api/devicetest?*', r => r.fulfill({ json: now() }));
+    await page.route('**/api/devicetest/answer', r => { answers.push(r.request().postDataJSON()); return r.fulfill({ json: now() }); });
+    await page.route('**/api/devicetest/stop', r => { answers.push('stop'); return r.fulfill({ json: { ...now(), state: 'stopped' } }); });
+  }
+
+  async function openTest(page) {
+    await mockApi(page);
+    await page.goto('/#settings/devices');
+    const device = page.locator('.settings-device').first();
+    await device.locator('summary').click();
+    await device.locator('[data-part="test"] button').click();
+    await expect(page.locator('#devicetest-body')).toContainText('about 4 minutes');
+  }
+
+  test('beeps are counted, questions asked, the result named', async ({ page }) => {
+    const answers = [];
+    await openTest(page);
+    await pretend(page, answers);
+    const box = page.locator('#devicetest-modal .app-modal-content');
+    await expect(box).toHaveScreenshot('devicetest-intro.png');
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#devicetest-ask')).toContainText('How many beeps');
+    await page.locator('#devicetest-ask button', { hasText: '4' }).click();
+    await expect(page.locator('#devicetest-ask')).toContainText('high or low');
+    await expect(box).toHaveScreenshot('devicetest-question.png');
+    await page.locator('#devicetest-ask button', { hasText: 'High' }).click();
+    await expect(page.locator('#devicetest-body')).toContainText('Works, with limits');
+    await expect(page.locator('[data-step="aiff"]')).toContainText('does not work');
+    await expect(box).toHaveScreenshot('devicetest-result.png');
+    expect(answers.map(a => [a.udn, a.token, a.ask, a.value])).toEqual([['uuid:fake-1', 't', 'q0', '4'], ['uuid:fake-1', 't', 'q1', 'high']]);
+  });
+
+  test('the report is shown whole before GitHub opens, and a firmware can be added', async ({ page }) => {
+    await mockApi(page);
+    const [first] = FAKE.RENDERERS.renderers;
+    const tested = { at: FAKE.NOW, verdict: 'pass', steps: {} };
+    const asked = [];
+    await page.route('**/api/renderers', r => r.fulfill({ json: { ...FAKE.RENDERERS, renderers: [{ ...first, tested }] } }));
+    await page.route('**/api/devicetest/report', r => {
+      const { firmware } = r.request().postDataJSON();
+      asked.push(firmware);
+      return r.fulfill({ json: { text: `{\n  "maker": "Fernhill Audio",\n  "model": "Stream 2",\n  "firmware": "${firmware}",\n  "verdict": "pass"\n}`,
+        url: `https://github.com/eboudrant/wax-player-certified/issues/new?template=device-report.yml&fw=${firmware}`, ask_firmware: true, firmware, name_in_model: false } });
+    });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').click();
+    await page.locator('[data-part="test"] button', { hasText: 'Send the report' }).click();
+    await expect(page.locator('#devicetest-report')).toHaveValue(/"model": "Stream 2"/);
+    await page.locator('#devicetest-firmware').fill('1.4');
+    await page.locator('#devicetest-firmware').press('Tab');
+    await expect(page.locator('#devicetest-report')).toHaveValue(/"firmware": "1.4"/);
+    await expect(page.locator('#devicetest-send')).toHaveAttribute('href', /fw=1\.4$/);
+    await expect(page.locator('#devicetest-send')).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(asked).toEqual(['', '1.4']);
+    await expect(page.locator('#devicetest-modal .app-modal-content')).toHaveScreenshot('devicetest-report.png');
+  });
+
+  test('the picker marks a certified model, and offers the test of another once', async ({ page }) => {
+    await mockApi(page);
+    const [first, second] = FAKE.RENDERERS.renderers;
+    const devices = [{ ...first, selected: false }, { ...second, power: 'on', selected: true, ask_test: true }];
+    const closed = [];
+    await page.route('**/api/renderers', r => r.fulfill({ json: { ...FAKE.RENDERERS, renderers: devices } }));
+    await page.route('**/api/devicetest/later', r => { closed.push(r.request().postDataJSON().udn); return r.fulfill({ json: {} }); });
+    await page.goto('/');
+    await page.evaluate(() => openRendererPicker());
+    const list = page.locator('#renderer-list');
+    await expect(list.getByRole('img', { name: 'Certified for wax-player' })).toHaveCount(1);
+    await expect(list.locator('[data-ask-test]')).toContainText('Mini is not certified yet');
+    await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('devicetest-picker.png');
+    await list.getByRole('button', { name: 'Do not ask again for this device' }).click();
+    await expect(list.locator('[data-ask-test]')).toHaveCount(0);
+    expect(closed).toEqual(['uuid:fake-2']);
+  });
+
+  async function certificate(page, over) {
+    const [first] = FAKE.RENDERERS.renderers;
+    await mockApi(page);
+    await page.route('**/api/renderers', r => r.fulfill({ json: { ...FAKE.RENDERERS, renderers: [{ ...first, ...over }] } }));
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').click();
+    return page.locator('[data-part="certified"]');
+  }
+
+  test('Settings says what a certificate rests on', async ({ page }) => {
+    const part = await certificate(page, {});
+    await expect(part).toContainText('Certified for wax-player · tested by 3 people · firmware v1.4');
+    await expect(part).toContainText('A short gap between tracks');
+  });
+
+  test('a certificate with limits names them', async ({ page }) => {
+    const url = 'https://github.com/eboudrant/wax-player-certified';
+    const part = await certificate(page, { certified: { status: 'limits', people: 1, firmware: [], not_ok: { aiff: 'failed', volume: 'off' }, url } });
+    await expect(part).toContainText("The volume can be turned on or off in the device's settings");
+    await expect(part).toContainText('with limits · tested by 1 person');
+    await expect(part).toContainText('AIFF: does not work');
+    await expect(part.locator('a')).toHaveAttribute('href', url);
+  });
+
+  test('closed in the middle: the test stops', async ({ page }) => {
+    const answers = [];
+    await openTest(page);
+    await pretend(page, answers);
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#devicetest-ask')).toContainText('How many beeps');
+    await page.locator('#devicetest-modal [aria-label="Close"]').click();
+    await expect.poll(() => answers).toEqual(['stop']);
+  });
+
+  test('a page reloaded in the middle ends its test', async ({ page }) => {
+    const answers = [];
+    await openTest(page);
+    await pretend(page, answers);
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#devicetest-ask')).toContainText('How many beeps');
+    // Playwright no longer sees what a page sends as it leaves (it still arrives): the page notes it down for the next one
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = (url, o) => {
+        if (url === '/api/devicetest/stop') sessionStorage.setItem('stopped', JSON.stringify({ keepalive: o.keepalive, body: JSON.parse(o.body) }));
+        return send(url, o);
+      };
+    });
+    await page.reload();
+    const stopped = await page.evaluate(() => sessionStorage.getItem('stopped'));
+    expect(JSON.parse(stopped)).toEqual({ keepalive: true, body: { udn: 'uuid:fake-1', token: 't' } });
+  });
+
+  test('the gap is explained before it plays, and one check is done again on its own', async ({ page }) => {
+    await mockApi(page);
+    const [first] = FAKE.RENDERERS.renderers;
+    const tested = { at: FAKE.NOW, verdict: 'limits', steps: FOUND };
+    await page.route('**/api/renderers', r => r.fulfill({ json: { ...FAKE.RENDERERS, renderers: [{ ...first, tested }] } }));
+    const { gapless, next, ...others } = FOUND;
+    const answers = [];
+    const started = [];
+    let at = 10;  // seconds into the tone
+    const now = () => {
+      const base = { token: 't', error: '', steps: STEPS, only: 'gapless', step: 'next', verdict: '', results: others };
+      const kind = ['ready', 'steady', 'steady'][answers.length];
+      const sound = answers.length ? { kind: 'gap', at, cut: 15, length: 20, paused: false } : null;
+      return kind ? { ...base, sound, state: 'running', ask: { id: `q${answers.length}`, kind } }
+        : { ...base, state: 'done', ask: null, verdict: 'limits', results: { ...FOUND, gapless: 'ok' } };
+    };
+    await page.route('**/api/devicetest/start', r => { started.push(r.request().postDataJSON()); return r.fulfill({ json: now() }); });
+    await page.route('**/api/devicetest?*', r => r.fulfill({ json: now() }));
+    await page.route('**/api/devicetest/answer', r => { answers.push(r.request().postDataJSON().value); return r.fulfill({ json: now() }); });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').click();
+    await page.locator('[data-part="test"] button', { hasText: 'Test again' }).click();
+    const box = page.locator('#devicetest-modal .app-modal-content');
+    const ask = page.locator('#devicetest-ask');
+    await expect(page.locator('[data-step="gapless"]')).toContainText('a short gap');
+    await page.getByRole('button', { name: 'Check again: No gap between tracks' }).click();
+    await expect(ask).toContainText('It is two tracks');
+    await expect(box).toHaveScreenshot('devicetest-gap.png');
+    const bar = page.locator('#devicetest-sound');
+    await expect(bar).toBeHidden();
+    await ask.getByRole('button', { name: 'Play it' }).click();
+    await expect(bar).toBeVisible();
+    const share = part => bar.locator(part).evaluate(e => { const b = e.parentElement.getBoundingClientRect(), r = e.getBoundingClientRect(); return [(r.left - b.left) / b.width, (r.right - b.left) / b.width]; });
+    const [from, to] = await share('.devicetest-mark');
+    expect(from).toBeLessThan(15 / 20);
+    expect(to).toBeGreaterThan(15 / 20);
+    expect((await share('.devicetest-played'))[1]).toBeGreaterThan(0.45);
+    at = 20;  // over
+    await expect.poll(async () => (await share('.devicetest-played'))[1]).toBeGreaterThan(0.999);
+    await expect(box).toHaveScreenshot('devicetest-gap-bar.png');
+    await ask.getByRole('button', { name: 'Play again' }).click();
+    await expect.poll(() => answers.length).toBe(2);
+    await ask.getByRole('button', { name: 'No, one long tone' }).click();
+    await expect(page.locator('[data-step="gapless"]')).toHaveAttribute('data-result', 'ok');
+    expect(started).toEqual([{ udn: first.udn, step: 'gapless' }]);
+    expect(answers).toEqual(['play', 'replay', 'steady']);
+    await page.getByRole('button', { name: 'Test everything again' }).click();
+    await expect(page.locator('#devicetest-body')).toContainText('about 4 minutes');
+  });
+
+  test('what plays is drawn: the beeps are over, a pause, a jump, a lower volume, what its screen shows', async ({ page }) => {
+    await openTest(page);
+    let state = {};
+    const now = () => ({ token: 't', error: '', steps: STEPS, verdict: '', results: {}, state: 'running', ask: null, sound: null, ...state });
+    await page.route(/\/api\/devicetest(\/start|\/stop|\?)/, r => r.fulfill({ json: now() }));
+    const ask = (step, kind, sound) => { state = { step, sound, ask: kind && { id: kind, kind } }; };
+    const tone = (kind, at, cut, length, paused = false) => ({ kind, at, cut, length, paused });
+    const box = page.locator('#devicetest-modal .app-modal-content');
+    const here = page.locator('.devicetest-here');
+    const bar = page.locator('.devicetest-bar');
+    ask('flac', 'beeps', { kind: 'beeps', over: false });
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
+    await expect(here).toHaveText('Playing…');
+    await expect(bar).toBeHidden();
+    ask('flac', 'beeps', { kind: 'beeps', over: true });
+    await expect(here).toHaveText('That was all of them');
+    await expect(box).toHaveScreenshot('devicetest-beeps.png');
+    ask('pause', null, tone('pause', 2, null, 12));
+    await expect(page.locator('#devicetest-ask')).toContainText('In a moment it pauses');
+    await expect(bar).toBeVisible();
+    ask('pause', null, tone('pause', 4, 4, 12, true));
+    await expect(page.locator('#devicetest-ask')).toContainText('Paused now: it should be quiet');
+    await expect(here).toHaveText('paused');
+    await expect.poll(() => page.locator('#devicetest-sound').evaluate(e => parseFloat(e.style.getPropertyValue('--played')))).toBeCloseTo(33.33, 1);
+    await expect(box).toHaveScreenshot('devicetest-pause.png');
+    ask('pause', null, tone('pause', 5, 4, 12));
+    await expect(page.locator('#devicetest-ask')).toContainText('It goes on');
+    ask('pause', 'paused', tone('pause', 12, 4, 12));
+    await expect(page.locator('#devicetest-ask')).toContainText('Did the tone stop for a moment');
+    await expect(here).toHaveText('paused here');
+    ask('seek', 'pitch', tone('jump', 45, 32, 45));
+    await expect(here).toHaveText('jumps to here');
+    ask('volume', 'quieter', tone('quieter', 12, 3.4, 12));
+    await expect(here).toHaveText('turned down here');
+    await expect(box).toHaveScreenshot('devicetest-quieter.png');
+    ask('screen', 'screen', null);
+    await expect(page.locator('.devicetest-screen')).toBeVisible();
+    await expect(page.locator('#devicetest-sound')).toBeHidden();
+    await expect(box).toHaveScreenshot('devicetest-screen.png');
+  });
+
+  test('a device asleep is woken from the page of the test, then it starts', async ({ page }) => {
+    await mockApi(page);
+    const [first] = FAKE.RENDERERS.renderers;
+    let power = 'standby';
+    let refuses = true;
+    const sent = [];
+    const all = () => ({ json: { ...FAKE.RENDERERS, renderers: [{ ...first, power }] } });
+    await page.route('**/api/renderers', r => r.fulfill(all()));
+    await page.route('**/api/renderers/power', r => {
+      sent.push(r.request().postDataJSON());
+      if (refuses) return r.fulfill({ status: 409, json: { error: 'Living Room did not wake up' } });
+      power = 'on';
+      return r.fulfill(all());
+    });
+    await page.route('**/api/devicetest/start', r => { power = 'standby'; return r.fulfill({ status: 409, json: { error: 'Living Room is asleep: wake it first' } }); });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').click();
+    await page.locator('[data-part="test"] button').click();
+    const body = page.locator('#devicetest-body');
+    const wake = body.getByRole('button', { name: 'Wake it up' });
+    const start = body.getByRole('button', { name: 'Start' });
+    await expect(body).toContainText('Living Room is asleep.');
+    await expect(start).toHaveCount(0);
+    await expect(page.locator('#devicetest-modal .app-modal-content')).toHaveScreenshot('devicetest-asleep.png');
+    await wake.click();
+    await expect(body).toContainText('did not wake up');
+    refuses = false;
+    await wake.click();
+    await expect(start).toBeVisible();
+    await expect(body).not.toContainText('asleep');
+    expect(sent).toEqual([{ udn: first.udn, on: true }, { udn: first.udn, on: true }]);
+    await start.click();  // it fell asleep again since: the button is back
+    await expect(wake).toBeVisible();
+  });
+
+  test('what a test found stays with the device; a refusal is said', async ({ page }) => {
+    await mockApi(page);
+    const [first] = FAKE.RENDERERS.renderers;
+    const tested = { at: FAKE.NOW, verdict: 'pass', steps: {} };
+    await page.route('**/api/renderers', r => r.fulfill({ json: { ...FAKE.RENDERERS, renderers: [{ ...first, tested }] } }));
+    await page.route('**/api/devicetest/start', r => r.fulfill({ status: 409, json: { error: 'Living Room is asleep: wake it first' } }));
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').click();
+    await expect(page.locator('[data-part="test"]')).toContainText('all good');
+    await page.locator('[data-part="test"] button', { hasText: 'Test again' }).click();
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#devicetest-body')).toContainText('wake it first');
+  });
+});
+
+test.describe('Timing calibration', () => {
+  test('play clicks, tap along, save the measured timing', async ({ page }) => {
+    const taps = [];
+    let saved = null;
+    const clicks = Array.from({ length: 16 }, (_, i) => 4 + i);
+    const running = n => ({ token: 't1', state: 'playing', error: '', position: 6.2, clicks, length: 21, precision_ms: 18,
+      taps: Math.max(0, n - 4), delay_ms: n >= 7 ? 184 : null, spread_ms: n >= 7 ? 12 : null, ok: n >= 10 });
+    await mockApi(page);
+    const json = (route, body) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await page.route('**/api/calibration/start', route => json(route, running(0)));
+    await page.route('**/api/calibration?*', route => json(route, running(taps.length)));
+    await page.route('**/api/calibration/tap', route => { taps.push(route.request().postDataJSON()); return json(route, running(taps.length)); });
+    await page.route('**/api/calibration/finish', route => json(route, { ...running(taps.length), state: 'done' }));
+    await page.route('**/api/calibration/save', route => {
+      saved = route.request().headers()['x-wax-zone'];
+      return json(route, { ...running(taps.length), state: 'done', renderers: FAKE.RENDERERS });
+    });
+    await page.goto('/#settings/devices');
+    await page.locator('#settings-devices summary').first().click();  // a device opens with a tap
+    await page.locator('#settings-devices button', { hasText: 'Calibrate' }).first().click();
+    await expect(page.locator('#calibrate-title')).toHaveText('Timing of Living Room');
+    await expect(page.locator('#calibrate-body')).toContainText('comes back afterwards');
+    await expect(page.locator('#calibrate-modal .app-modal-content')).toHaveScreenshot('calibrate-intro.png');
+    await page.locator('#calibrate-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#cal-hint')).toHaveText('Tap along with the clicks');
+    for (let i = 0; i < 12; i++) await page.locator('#cal-tap').dispatchEvent('pointerdown');
+    await page.keyboard.press('Space');  // the keyboard taps too
+    await expect.poll(() => taps.length).toBe(13);
+    expect(taps.every(t => t.token === 't1' && t.at > 1e9)).toBe(true);  // on the server's clock, in seconds
+    await expect(page.locator('#cal-estimate')).toHaveText('about 184 ms');
+    await expect(page.locator('#calibrate-modal .app-modal-content')).toHaveScreenshot('calibrate-taps.png');
+    await page.locator('#calibrate-body button', { hasText: 'Stop' }).click();
+    await expect(page.locator('#calibrate-body')).toContainText('184 ms');
+    await expect(page.locator('#calibrate-modal .app-modal-content')).toHaveScreenshot('calibrate-result.png');
+    await page.locator('#calibrate-body button', { hasText: 'Save as timing' }).click();
+    await expect.poll(() => saved).toBe('uuid:fake-1');  // about the device chosen in Settings
+    await expect(page.locator('#calibrate-modal')).toBeHidden();
+  });
+});
+
+test.describe('Pages', () => {
+  test('stats', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#stats');
+    await expect(page.locator('#stats-body')).toContainText('Top albums');
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('stats.png');
+  });
+
+  test.describe('listening in detail', () => {
+    test.use({ timezoneId: 'UTC' });
+    for (const [name, heading] of [['stats-over-time', 'Over time'], ['stats-when', 'When you listen'], ['stats-skips', 'Skips and completion']]) {
+      test(name, async ({ page }) => {
+        await mockApi(page);
+        await page.goto('/#stats');
+        const h = page.locator('#stats-body h3', { hasText: heading });
+        await expect(h).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await h.evaluate(el => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+        await expect(page).toHaveScreenshot(`${name}.png`);
+      });
+    }
+  });
+
+  test('library stats', async ({ page }) => {
+    await mockApi(page);
+    await page.addInitScript(() => localStorage.setItem('wp.statsTab', 'library'));
+    await page.goto('/#stats');
+    await expect(page.locator('#stats-body')).toContainText('Audio quality');
+    await expect(page.locator('#stats-body')).toContainText('413 GB');
+    await expect(page.locator('#stats-periods')).toBeHidden();  // the listening period does not apply here
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('stats-library.png');
+  });
+
+  test('settings', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await expect(page.locator('#settings-folders')).toContainText('/volume1/music');
+    await expect(page.locator('#settings-devices')).toContainText('Living Room');
+    await expect(page.locator('#settings-devices [data-max-label]').first()).toHaveText('50');
+    await expect(page.locator('#settings-devices [data-max-label]').nth(1)).toHaveText('No limit');
+    await expect(page.locator('#queue-mode')).toHaveValue('device');
+    await expect(page.locator('#queue-mode-help')).toContainText('Each device has its own queue');
+    await expect(page.locator('#settings-devices')).toContainText('Volume levelling between albums');
+    await expect(page.locator('#scan-check')).toHaveValue('5');  // new music looked for every 5 minutes
+    await expect(page.locator('#scan-arriving')).toHaveText('');
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · up to date');  // the version, to check an update
+    await expect(page.locator('#toast-container .action-toast')).toHaveCount(0);  // no card when up to date
+    // the list: each category with a summary of what it holds
+    await expect(page.locator('[data-settings-sum="devices"]')).toHaveText('2 devices · a queue per device');
+    await expect(page.locator('[data-settings-sum="appearance"]')).toHaveText('Black hifi · default text');
+    await expect(page.locator('[data-settings-sum="folders"]')).toContainText('2 folders');
+    await expect(page.locator('[data-settings-badge="tidy"]')).toHaveText('1 error');
+    await expect(page.locator('[data-settings-sum="services"]')).toHaveText('Discogs: connected as example_listener');
+    await expect(page.locator('[data-settings-page="devices"]')).toBeVisible({ visible: isDesktop(page) });  // a desktop shows Devices beside the list
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('settings.png');
+    // a device is one line; a tap opens it
+    await page.locator('[data-settings-cat="devices"]').click();
+    await expect(page).toHaveURL(/#settings\/devices$/);
+    const device = page.locator('#settings-devices details').first();
+    await expect(device).toContainText('Max volume 50 · levelling on');
+    await expect(device.locator('[data-max-label]')).toBeHidden();
+    await device.locator('summary').click();
+    await expect(device.locator('[data-max-label]')).toBeVisible();
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });  // fixed bars would cover the section
+    await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-devices.png');
+    await page.reload();
+    await expect(page.locator('#settings-devices details').first()).toHaveAttribute('open', '');  // kept in this browser
+  });
+
+  test('settings: find a setting by another word, its page opens on it', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await expect(page.locator('[data-settings-sum="devices"]')).toHaveText('2 devices · a queue per device');
+    await page.locator('#settings-find').fill('nothing like this');
+    await expect(page.locator('#settings-results')).toContainText('No setting matches');
+    await page.locator('#settings-find').fill('');
+    await expect(page.locator('#settings-results')).toBeHidden();
+    await expect(page.locator('#settings-nav')).toBeVisible();
+    await page.locator('#settings-find').fill('needles');
+    await expect(page.locator('#settings-nav')).toBeHidden();
+    await expect(page.locator('.settings-hit')).toHaveCount(4);
+    await expect(page.locator('.settings-hit').first()).toContainText('Meter timing');
+    await expect(page.locator('.settings-hit').first()).toContainText('Devices');
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await expect(page.locator('#settings-side')).toHaveScreenshot('settings-search.png');
+    await page.locator('#settings-find').press('Enter');
+    await expect(page).toHaveURL(/#settings\/devices$/);
+    const device = page.locator('#settings-devices details').first();
+    await expect(device).toHaveAttribute('open', '');  // a device's setting: the device opens
+    await expect(device.locator('[data-part="meters"]')).toHaveClass(/settings-glow/);
+    await expect(device.locator('[data-part="meters"]')).toBeInViewport();
+  });
+
+  test('settings: a phone shows the list, then a page, and Back returns to the list', async ({ page }) => {
+    test.skip(isDesktop(page), 'the list stays beside the page on a desktop');
+    await mockApi(page);
+    await page.goto('/#settings');
+    await expect(page.locator('#settings-side')).toBeVisible();
+    await expect(page.locator('#settings-pages')).toBeHidden();
+    await page.locator('[data-settings-cat="backup"]').click();
+    await expect(page.locator('#settings-side')).toBeHidden();
+    await expect(page.locator('[data-settings-page="backup"] .settings-back')).toBeVisible();
+    await page.locator('[data-settings-page="backup"] .settings-back').click();
+    await expect(page).toHaveURL(/#settings$/);
+    await expect(page.locator('#settings-side')).toBeVisible();
+    await page.locator('[data-settings-cat="tidy"]').click();
+    await page.goBack();  // the browser's Back too
+    await expect(page.locator('#settings-side')).toBeVisible();
+  });
+
+  test('settings: how far the needles go, per device', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/devices');
+    await page.locator('#settings-devices summary').first().click();
+    const slider = page.locator('#settings-devices input[aria-label^="Meter sensitivity"]').first();
+    await expect(slider).toHaveValue('100');
+    const saved = page.waitForRequest(r => r.url().endsWith('/api/renderers/meters'));
+    await slider.fill('80');
+    await expect(page.locator('[data-sensitivity-label]').first()).toBeVisible();
+    expect((await saved).postDataJSON()).toEqual({ udn: FAKE.RENDERERS.renderers[0].udn, sensitivity: 80 });
+  });
+
+  test('settings: the theme, for the whole app at once', async ({ page }) => {
+    await mockApi(page, { status: { theme: 'graphite' } });
+    await page.goto('/#settings/devices');
+    await expect(page).toHaveURL(/#settings\/devices$/);  // the page stays in the address after loading
+    await page.locator('#settings-devices summary').first().click();
+    const power = page.locator('#settings-devices label', { hasText: 'Rated power' }).first();
+    await expect(power).toBeHidden();  // for the blue meters only
+    await page.evaluate(() => { location.hash = '#settings/appearance'; });  // on a phone the list is behind the page
+    await expect(page.locator('#theme-select')).toHaveValue('graphite');
+    await expect(page.locator('#theme-select option')).toHaveText(['Blue glow', 'Silver hifi', 'Black hifi', 'Graphite', 'Pixel']);
+    const saved = page.waitForRequest(r => r.url().endsWith('/api/settings/theme'));
+    await page.locator('#theme-select').selectOption('blue-glow');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
+    expect((await saved).postDataJSON()).toEqual({ theme: 'blue-glow' });
+    await expect(page.locator('[data-settings-sum="appearance"]')).toHaveText('Blue glow · default text');
+    await page.goBack();  // to Devices: the device is still open
+    await expect(power).toBeVisible();
+    await expect.poll(() => page.locator('meta[name="theme-color"]').getAttribute('content')).toBe('rgba(5, 5, 6, 1)');  // the browser's bar too
+    expect(await page.evaluate(() => localStorage.getItem('wax-design-theme'))).toBe('blue-glow');  // the next visit starts in it
+  });
+
+  test('Blue glow: the whole app in black glass and light blue, in Saira', async ({ page }) => {
+    await openLibrary(page, { status: { theme: 'blue-glow' } });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
+    await expect.poll(() => page.evaluate(() => document.fonts.check('700 16px Saira'))).toBe(true);
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^Saira/);
+    await expect(page).toHaveScreenshot('blue-glow-library.png');
+    await page.goto('/#album/1');
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('blue-glow-album.png');
+    await page.goto('/#settings');
+    await expect(page.locator('#theme-select')).toHaveValue('blue-glow');
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('blue-glow-settings.png');
+  });
+
+  // the newer themes: a light one and two-tone ones (data-wx-part), their meters (meter-faces.js)
+  const NEWER = [
+    ['silver-hifi', 'Michroma', 'silver', 'a light aluminium front, the player and its meters in silver too'],
+    ['black-hifi', 'Michroma', 'amber', 'the same receiver in black, the play button in gold'],
+    ['graphite', 'Montserrat', 'dark', 'a black screen in a grey case, the dark meters first'],
+    ['pixel', 'Press Start 2P', 'pixel', 'charcoal, white, one pixel font at three quarters of the size, a pixel needle'],
+  ];
+  for (const [theme, font, face, what] of NEWER) {
+    test(`${theme}: ${what}`, async ({ page }) => {
+      await openLibrary(page, { status: { theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect.poll(() => page.evaluate(f => document.fonts.check(`16px "${f}"`), font)).toBe(true);
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page).toHaveScreenshot(`${theme}-library.png`);
+      await page.goto('/#album/1');
+      await expect(page.locator('#detail-body h3').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await expect(page).toHaveScreenshot(`${theme}-album.png`);
+      await page.goto('/?now');
+      await expect(page.locator('#npf-seek')).toHaveClass(/wave/);
+      await expect(page.locator('#np-full')).toHaveClass(new RegExp(`face-${face}`));
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => document.activeElement?.blur());
+      await expect(page).toHaveScreenshot(`${theme}-now-playing.png`, { maxDiffPixels: 12000 });  // the needles move with the music
+      await page.locator('#npf-stage-btn').click();
+      await page.mouse.move(0, 0);
+      await expect(page.locator('#npf-stage .npf-meter').first()).toHaveAttribute('data-face', face);
+      await expect(page).toHaveScreenshot(`${theme}-meters.png`, { maxDiffPixels: 12000 });
+    });
+  }
+
+  test('every meter face fills the same frame: the same box for the meters in every theme', async ({ page }) => {
+    const boxes = {};
+    for (const theme of ['blue-glow', 'silver-hifi', 'graphite', 'pixel']) {
+      await mockApi(page, { status: { theme } });
+      await page.addInitScript(() => localStorage.setItem('wp.npStage', 'meters'));
+      await page.goto('/?now');
+      await expect(page.locator('#npf-stage .npf-meter').first()).toBeVisible();
+      await page.waitForTimeout(300);
+      const b = await page.locator('#npf-stage .npf-meter').first().boundingBox();
+      boxes[theme] = [Math.round(b.width), Math.round(b.height)];
+    }
+    expect(new Set(Object.values(boxes).map(String)).size, JSON.stringify(boxes)).toBe(1);
+  });
+
+  test('Graphite: Meters dark or light, kept with the theme on the server, for this theme only', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/appearance');
+    await expect(page.locator('#settings-meter-look')).toBeHidden();  // Black hifi has one face
+    await page.locator('#theme-select').selectOption('graphite');
+    await expect(page.locator('#settings-meter-look')).toBeVisible();
+    await expect(page.locator('#meter-look-select option')).toHaveText(['Dark', 'Light']);
+    await expect(page.locator('#meter-look-select')).toHaveValue('dark');
+    await expect(page.locator('[data-settings-sum="appearance"]')).toHaveText('Graphite · dark meters · default text');
+    const saved = page.waitForRequest(r => r.url().endsWith('/api/settings/theme') && 'meters' in (r.postDataJSON() || {}));
+    await page.locator('#meter-look-select').selectOption('light');
+    expect((await saved).postDataJSON()).toEqual({ meters: 'light' });
+    await expect(page.locator('html')).toHaveAttribute('data-meters', 'light');
+    await expect(page.locator('[data-settings-sum="appearance"]')).toHaveText('Graphite · light meters · default text');
+    await page.goto('/?now');  // the server said light: the screen opens with it
+    await expect(page.locator('#np-full')).toHaveClass(/face-light/);
+    await page.locator('#npf-stage-btn').click();
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#npf-stage .npf-meters')).toHaveScreenshot('meters-graphite-light.png', { maxDiffPixels: 6000 });
+    await page.evaluate(() => WaxDesign.apply('black-hifi'));
+    await expect(page.locator('#np-full')).toHaveClass(/face-amber/);  // the look is Graphite's: Black hifi keeps its own face
+  });
+
+  test('text size: this browser only, every text bigger, the spacing kept', async ({ page }) => {
+    const sent = [];
+    await mockApi(page);
+    page.on('request', r => { if (r.method() === 'POST' && !r.url().endsWith('/api/update/check')) sent.push(r.url()); });  // Settings looks for a new version
+    await page.goto('/#settings/appearance');
+    await expect(page.locator('#text-size-select option')).toHaveText(['Small', 'Default', 'Large', 'Larger']);
+    await expect(page.locator('#text-size-select')).toHaveValue('default');
+    await page.locator('#text-size-select').selectOption('larger');
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--wx-text-scale'))).toBe('1.3');
+    expect(await page.evaluate(() => localStorage.getItem('wax-design-text-size'))).toBe('larger');
+    expect(sent, 'nothing sent: the size is this browser\'s').toEqual([]);
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('text-larger-library.png');
+    await page.goto('/?now');
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    // the device's name is cut, it never covers the buttons beside it
+    const [left, device, right] = await Promise.all(['#npf-details-btn', '#npf-device', '#npf-stage-btn'].map(s => page.locator(s).boundingBox()));
+    expect(device.x).toBeGreaterThanOrEqual(left.x + left.width);
+    expect(device.x + device.width).toBeLessThanOrEqual(right.x);
+    await expect(page).toHaveScreenshot('text-larger-now-playing.png', { maxDiffPixels: 12000 });  // the needles move
+  });
+
+  test('a theme chosen while the status is on its way stays', async ({ page }) => {
+    await mockApi(page);
+    let answer;
+    const held = new Promise(r => { answer = r; });
+    await page.route('**/api/status', async r => { await held; await r.fulfill({ json: { albums: 1, tracks: 1, music_dir: '/music', scan: {}, theme: 'black-hifi', meters: 'dark', version: '1.2.3' } }); }, { times: 1 });
+    await page.goto('/#settings/appearance');
+    await page.locator('#theme-select').selectOption('graphite');
+    const old = page.waitForResponse('**/api/status');
+    answer();
+    await (await old).finished();
+    await page.evaluate(() => new Promise(r => setTimeout(r, 100)));
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite');
+  });
+
+  test('the look comes from wax-player only, and only the fonts of the theme shown', async ({ page }) => {
+    const others = [], fonts = [];
+    page.on('request', r => {
+      const url = new URL(r.url());
+      if (/^https?:$/.test(url.protocol) && url.origin !== new URL(page.url()).origin && page.url() !== 'about:blank') others.push(r.url());
+      if (url.pathname.endsWith('.woff2') && !url.pathname.includes('bootstrap-icons')) fonts.push(url.pathname.split('/').pop());
+    });
+    await mockApi(page);
+    await page.goto('/#settings/appearance');
+    await expect(page.locator('#theme-select')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.fonts.check('16px Barlow') && document.fonts.check('16px Michroma'))).toBe(true);
+    await expect.poll(() => fonts.length).toBeGreaterThan(0);
+    expect(fonts.filter(f => !/^(barlow|michroma)/.test(f))).toEqual([]);  // Black hifi's
+    await page.locator('#theme-select').selectOption('blue-glow');
+    await expect.poll(() => fonts.some(f => f.startsWith('saira'))).toBe(true);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#view-settings h2')).fontFamily)).toMatch(/^Saira/);
+    expect(new Set(fonts).size).toBe(fonts.length);  // each one once
+    expect(others).toEqual([]);
+  });
+
+  test('settings: how often new music is looked for, and what is arriving', async ({ page }) => {
+    let sent = null;
+    const arriving = { ...FAKE.LIBRARIES.scan, arriving: { folders: 2, albums: [1] } };
+    await mockApi(page, { status: { scan: arriving } });
+    await page.route('**/api/libraries', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...FAKE.LIBRARIES, scan: arriving }) }));
+    await page.route('**/api/settings/scan_check', route => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ scan: { ...arriving, check_min: sent.minutes } }) });
+    });
+    await page.goto('/#settings/folders');
+    await expect(page.locator('#scan-arriving')).toHaveText('New music arriving in 2 folders: each track is added once its copy is done.');
+    await page.locator('#scan-check').selectOption('15');
+    await expect.poll(() => sent).toEqual({ minutes: 15 });
+    await page.locator('#scan-check').selectOption('0');
+    await expect.poll(() => sent).toEqual({ minutes: 0 });
+  });
+
+  test('a dialog: it has a name, Tab stays in it, and the focus goes back where it was', async ({ page }) => {
+    await mockApi(page, { live: true });
+    await page.goto('/#album/1');
+    await page.waitForLoadState('networkidle');
+    const focused = () => page.evaluate(() => {
+      const el = document.activeElement;
+      return { in: el.closest('.app-modal')?.id || '', id: el.id };
+    });
+    const edit = page.locator('button[onclick^="AlbumEdit.open"]').first();
+    await edit.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Edit album' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(await focused()).toEqual({ in: 'details-modal', id: 'details-modal' });
+
+    const stops = new Set();
+    for (let i = 0; i < 30; i++) {  // more than there are: round and round
+      await page.keyboard.press(i < 15 ? 'Tab' : 'Shift+Tab');
+      expect((await focused()).in).toBe('details-modal');
+      stops.add(await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+    }
+    expect(stops.size).toBeGreaterThan(4);
+    await page.evaluate(() => document.activeElement.blur());  // what had the focus is drawn again: Tab still finds the dialog
+    await page.keyboard.press('Tab');
+    expect((await focused()).in).toBe('details-modal');
+
+    await page.locator('#edit-cover-change').focus();  // a dialog over the dialog
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Choose a cover' })).toBeVisible();
+    expect((await focused()).in).toBe('cover-modal');
+    await page.keyboard.press('Escape');
+    expect(await focused()).toEqual({ in: 'details-modal', id: 'edit-cover-change' });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(edit).toBeFocused();
+  });
+
+  test('every control has a name, and the heart says whether it is on', async ({ page }) => {
+    // what a screen reader gets: no control without a name, no icon read as a character. A field's placeholder is no name
+    const nameless = async () => [
+      ...(await page.locator('body').ariaSnapshot()).split('\n').filter(l => /[\ue000-\uf8ff]|^\s*- (button|link|textbox|combobox|searchbox|slider|checkbox|spinbutton)( \[[^\]]*\])*:?$/.test(l)),
+      ...await page.evaluate(() => [...document.querySelectorAll('input[placeholder]')]
+        .filter(el => el.checkVisibility({ visibilityProperty: true }) && !el.getAttribute('aria-label') && !el.labels.length && !el.title).map(el => el.outerHTML.slice(0, 120))),
+    ];
+    await mockApi(page, { live: true });
+    await page.goto('/#album/1');
+    await page.waitForLoadState('networkidle');
+    const found = {};
+    found.album = await nameless();
+    const heart = page.locator('#detail-body .track-row .heart-btn').first();
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    await heart.click();
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');
+    await expect(heart).toHaveAccessibleName('Like');
+    await page.evaluate(() => openCoverPicker());
+    found.covers = await nameless();
+    await page.keyboard.press('Escape');
+    for (const place of ['#library', '#stats', '#now', ...['devices', 'appearance', 'folders', 'tidy', 'history', 'services', 'backup', 'updates'].map(p => `#settings/${p}`)]) {
+      await page.goto(`/${place}`);
+      await page.waitForLoadState('networkidle');
+      found[place] = await nameless();
+    }
+    expect(Object.entries(found).filter(([, bad]) => bad.length)).toEqual([]);
+  });
+
+  test('the keyboard alone: from the wall into an album, a track played, and back to the same card', async ({ page }) => {
+    await mockApi(page, { live: true });
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST') sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const cardAt = () => page.evaluate(() => [...document.querySelectorAll('#library-grid > *')].indexOf(document.activeElement.closest('[data-album-id]')));
+    await page.locator('#library-grid [data-act="row"]').first().focus();
+    const columns = await page.evaluate(() => getComputedStyle(document.getElementById('library-grid')).gridTemplateColumns.split(' ').length);
+    await page.keyboard.press('ArrowRight');
+    expect(await cardAt()).toBe(1);
+    await page.keyboard.press('ArrowDown');
+    expect(await cardAt()).toBe(1 + columns);
+    await page.keyboard.press('End');
+    expect(await cardAt()).toBe(await page.locator('#library-grid > *').count() - 1);
+    await page.keyboard.press('Home');
+    expect(await cardAt()).toBe(0);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Tab');  // the play button of the same card, then out of the wall
+    await expect(page.locator('#library-grid .album-play').nth(1)).toBeFocused();
+    expect(await cardAt()).toBe(1);
+    await page.keyboard.press('Tab');
+    expect(await cardAt()).toBe(-1);
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    await page.keyboard.press('Shift+Tab');  // and back in, where it was
+    expect(await cardAt()).toBe(1);
+    await expect(page.locator('#library-grid > *').nth(1)).toHaveCSS('outline-style', 'solid');
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#detail-body .track-row').first()).toBeVisible();
+    await expect(page.locator('#detail-body .album-back')).toBeFocused();
+    const id = Number(new URL(page.url()).hash.split('/')[1]);
+    await page.locator('#detail-body .track-row [data-act]').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#detail-body .track-row').nth(1).locator('.track-actions')).toBeVisible();
+    sent.length = 0;
+    await page.keyboard.press('Space');
+    await expect.poll(() => sent.map(s => s[1])).toContainEqual(expect.objectContaining({ album_id: id, index: 1 }));
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#view-library')).toBeVisible();
+    expect(await cardAt()).toBe(1);
+  });
+
+  test('the keyboard in the queue: opened, a track moved with the focus on it, closed again', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#library');
+    const queue = await page.evaluate(() => fetch('/api/player/queue').then(r => r.json()));
+    await page.route('**/api/player/queue', r => r.fulfill({ json: queue }));
+    await page.route('**/api/player/queue/move', r => {
+      const { pos, to } = r.request().postDataJSON();
+      queue.items.splice(to, 0, queue.items.splice(pos, 1)[0]);
+      queue.items.forEach((it, i) => { it.pos = i; });
+      queue.version += 1;
+      return r.fulfill({ json: { ok: true } });
+    });
+    await page.waitForLoadState('networkidle');
+    await page.locator('#np-queue').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#drawer-tab-queue')).toBeFocused();
+    const rows = page.locator('#queue-list .queue-row');
+    await expect(rows.nth(2)).toBeVisible();
+    const title = await rows.nth(1).locator('.queue-title').innerText();
+    await rows.nth(1).locator('.queue-title').focus();
+    const down = rows.nth(1).locator('button[title="Move down"]');
+    for (let i = 0; i < 4 && !(await down.evaluate(b => b === document.activeElement)); i++) await page.keyboard.press('Tab');
+    await expect(down).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(rows.nth(2).locator('.queue-title')).toHaveText(title);
+    await expect(rows.nth(2).locator('button[title="Move down"]')).toBeFocused();  // drawn again: the same button of the same track
+    const last = await rows.count() - 1;
+    for (let i = 2; i < last; i++) {
+      await page.keyboard.press('Enter');
+      await expect(rows.nth(i + 1).locator('.queue-title')).toHaveText(title);
+    }
+    await expect(rows.nth(last).locator('[data-act="row"]')).toBeFocused();  // no further down: on the track, never on "Remove"
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#np-queue')).toBeFocused();
+  });
+
+  test('the drawer: its titles fit beside the close button in every theme and text size, Clear is beside what it clears', async ({ page }, info) => {
+    await mockApi(page);
+    await page.goto('/#library');
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => openQueue());
+    await expect(page.locator('#queue-list .queue-section', { hasText: 'Up next' }).locator('#queue-clear')).toBeVisible();
+    for (const width of info.project.name === 'mobile' ? [320, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const theme of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
+        for (const scale of [1, 1.3]) {
+          const room = await page.evaluate(async ([t, k]) => {
+            document.documentElement.dataset.theme = t;
+            document.documentElement.style.setProperty('--wx-text-scale', k);
+            await document.fonts.ready;
+            await new Promise(r => setTimeout(r, 50));
+            await document.fonts.ready;
+            return document.querySelector('.drawer-head .detail-overlay-btn').getBoundingClientRect().left - document.getElementById('drawer-tab-queue').getBoundingClientRect().right;
+          }, [theme, scale]);
+          expect(room, `${width} px, ${theme}, text ${scale}`).toBeGreaterThan(4);
+        }
+      }
+    }
+    await page.locator('#drawer-tab-history').click();
+    await expect(page.locator('#queue-clear')).toBeHidden();
+  });
+
+  test('the keyboard in a search: a track found is reached from the box, its album too; a mouse sees no ring', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.locator('#filter-input').fill('paper');
+    const row = page.locator('#library-tracks .queue-row').first();
+    await expect(row).toBeVisible();
+    await row.locator('[data-act="row"]').focus();
+    await page.keyboard.press('Tab');
+    await expect(row.locator('[data-act="link"]')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#album\/\d+/);
+    await page.goBack();
+    await page.locator('#filter-input').fill('');
+    await page.locator('#library-grid > *').first().hover();
+    await page.mouse.down();
+    await expect(page.locator('#library-grid > *').first()).toHaveCSS('outline-style', 'none');
+    await page.mouse.up();
+  });
+
+  test('settings: an album recognised in another folder, with a link to it', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/tidy');
+    const row = page.locator('#settings-moved');
+    await expect(row.locator('li')).toHaveCount(1);
+    await expect(row).toHaveScreenshot('moved-folders.png');
+    await row.locator('a').click();
+    await expect(page).toHaveURL(/#album\/\d+/);
+  });
+
+  test('settings: duplicate albums, reviewed in a dialog, cleaned up by hand', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/tidy');
+    await expect(page.locator('#duplicates-summary')).toHaveText('Duplicate albums: 1 error, 2 warnings');
+    await page.locator('#duplicates-review').click();
+    await expect(page.locator('#duplicates-body')).toContainText('Same folder');
+    await expect(page.locator('#duplicates-body')).toContainText('one album whose tags disagree');
+    await expect(page.locator('#duplicates-body')).toContainText('Nothing to remove: give every track album Night Ferry and artist Mara Lindqvist');
+    await expect(page.locator('#duplicates-body > div').first().locator('button', { hasText: 'Fix…' })).toHaveCount(0);
+    await expect(page.locator('#duplicates-body')).toContainText('same files');
+    await expect(page.locator('#duplicates-body')).toContainText('can remove');
+    await expect(page.locator('#duplicates-bar')).toContainText('Fix selected');
+    await page.waitForLoadState('networkidle');  // the covers
+    await expect(page.locator('#duplicates-modal .app-modal-content')).toHaveScreenshot('duplicates.png');
+  });
+
+  test('settings: fixing several duplicates selected, confirmed with REMOVE n', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/tidy');
+    await page.addStyleTag({ content: '#toast-container { display: none !important; }' });
+    await page.locator('#duplicates-review').click();
+    await expect(page.locator('#fix-selected')).toBeDisabled();
+    await expect(page.locator('#duplicates-body input[type=checkbox]')).toHaveCount(2);  // warnings only, not the error
+    await page.locator('#duplicates-bar button', { hasText: 'Select all' }).click();
+    await expect(page.locator('#fix-selected')).toHaveText(/Fix selected \(2\)/);
+    await page.locator('#fix-selected').click();
+    await expect(page.locator('#remove-title')).toHaveText('Fix 2 duplicates?');
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await expect(page.locator('#remove-modal .app-modal-content')).toHaveScreenshot('fix-selected-step1.png', { maxDiffPixels: 6000 });
+    await page.locator('#remove-next').click();
+    await page.locator('#remove-typed').fill('remove 2');
+    await expect(page.locator('#remove-go')).toBeDisabled();  // exactly REMOVE 2
+    await page.locator('#remove-typed').fill('REMOVE 2');
+    await expect(page.locator('#remove-go')).toBeEnabled();
+    await page.locator('#remove-go').click();
+    await expect(page.locator('#remove-modal')).toBeHidden();
+    await expect(page.locator('#duplicates-body')).not.toContainText('can remove');
+    await expect(page.locator('#duplicates-body')).toContainText('Same folder');  // the error stays: one by one only
+  });
+
+  test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {
+    await mockApi(page, { discogs: { configured: false, username: '' } });
+    await page.goto('/#settings/services');
+    const box = page.locator('#discogs-settings');
+    await expect(box).toContainText('No token yet');
+    await expect(page.locator('#discogs-token')).toHaveAttribute('type', 'password');
+    await expect(box).toHaveScreenshot('settings-discogs-none.png');
+    await page.route('**/api/discogs/token', r => r.fulfill({ status: 400, json: { error: 'Discogs refused this token' } }));
+    await page.locator('#discogs-token').fill('not-a-real-token');
+    await page.locator('#discogs-save').click();
+    await expect(page.locator('body')).toContainText('Discogs refused this token');
+    await expect(page.locator('#discogs-token')).toHaveValue('not-a-real-token');  // to correct it
+    await mockApi(page);  // accepted
+    await page.locator('#discogs-save').click();
+    await expect(box).toContainText('Connected as example_listener');
+    await expect(page.locator('#discogs-token')).toHaveCount(0);
+    await expect(box).toHaveScreenshot('settings-discogs.png');
+  });
+
+  test('settings: backups, a local folder every day, restore confirmed with RESTORE', async ({ page }) => {
+    await mockApi(page);
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/backup/')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
+    await page.goto('/#settings/backup');
+    await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
+    const box = page.locator('#backup-settings');
+    await expect(box).toContainText('/data/backups');
+    await expect(page.locator('#backup-list li')).toHaveCount(5);  // with the Drive's
+    await expect(page.locator('#backup-list li:visible')).toHaveCount(3);  // the last three, the rest on demand
+    await expect(page.locator('#backup-restore')).toContainText('Careful: cannot be undone');
+    await expect(page.locator('[data-settings-sum="backup"]')).toHaveText(/^every day at 03:30 · last /);
+    await expect(page.locator('#backup-keep')).toHaveValue('30');
+    await expect(page.locator('#backup-time')).toHaveValue('03:30');
+    await page.waitForLoadState('networkidle');  // fonts and icons in
+    await expect(box).toHaveScreenshot('settings-backup.png');
+    await page.locator('#backup-more').click();
+    await expect(page.locator('#backup-list li:visible')).toHaveCount(5);
+    await expect(page.locator('#backup-more')).toBeHidden();
+    await expect(page.locator('#backup-restore')).toHaveScreenshot('settings-backup-restore.png');
+    await page.locator('#backup-keep').selectOption('10');
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual(['/api/backup/settings', { keep: 10 }]);
+    await page.locator('#backup-list li').first().locator('button', { hasText: 'Restore' }).click();
+    await expect(page.locator('#remove-title')).toHaveText('Restore a backup');
+    await expect(page.locator('#remove-body')).toContainText('backed up first');
+    await page.locator('#remove-next').click();
+    await page.locator('#remove-typed').fill('restore');
+    await expect(page.locator('#remove-go')).toBeDisabled();  // exactly RESTORE
+    await page.locator('#remove-typed').fill('RESTORE');
+    await expect(page.locator('#remove-go')).toBeEnabled();
+  });
+
+  test('settings: Google Drive backups, connected with a code entered at google.com/device', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/backup');
+    await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
+    const drive = page.locator('#backup-drive');
+    await expect(drive).toContainText('listener@example.com');
+    await expect(page.locator('#drive-on')).toBeChecked();
+    await expect(page.locator('#backup-list li')).toHaveCount(5);  // 3 in the folder, 2 on the Drive, newest first
+    const onDrive = page.locator('#backup-list li', { has: page.locator('.bi-cloud') });
+    await expect(onDrive).toHaveCount(2);
+    await expect(onDrive.locator('a', { hasText: 'Download' })).toHaveCount(0);  // it is in your Drive
+    await page.waitForLoadState('networkidle');  // fonts and icons in
+    await expect(page.locator('#backup-settings')).toHaveScreenshot('settings-backup-drive.png');
+    await onDrive.first().locator('button', { hasText: 'Restore' }).click();
+    await expect(page.locator('#remove-title')).toHaveText('Restore a backup');
+  });
+
+  test('settings: Google Drive not connected yet: the code to enter', async ({ page }) => {
+    await mockApi(page, { drive: {
+      configured: true, client_id: '1-fake.apps.googleusercontent.com', connected: false, account: '', error: '', backups: [],
+      pending: { user_code: 'WXYZ-ABCD', verification_url: 'https://www.google.com/device', expires: 4102444800 },
+    } });
+    await page.goto('/#settings/backup');
+    await page.addStyleTag({ content: '#toast-container, #now-playing, #bottom-nav { display: none !important; }' });
+    await expect(page.locator('#drive-code')).toHaveText('WXYZ-ABCD');
+    await expect(page.locator('#backup-drive')).toContainText('google.com/device');
+    await page.waitForLoadState('networkidle');  // fonts and icons in
+    await expect(page.locator('#backup-drive')).toHaveScreenshot('settings-backup-drive-code.png');
+    const asked = page.waitForResponse(r => new URL(r.url()).pathname === '/api/backup');
+    await page.locator('#backup-dir').fill('/backups/wax');
+    await asked;  // the check made every 3 s while the code shows
+    await page.waitForTimeout(200);
+    await expect(page.locator('#backup-dir')).toHaveValue('/backups/wax');  // a folder being typed stays
+  });
+
+  test('settings: fixing one duplicate, confirmed twice', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/tidy');
+    await page.addStyleTag({ content: '#toast-container { display: none !important; }' });  // toasts fade at their own pace
+    await expect(page.locator('#removal-help')).toContainText('.wax-trash');
+    await page.locator('#duplicates-review').click();
+    await page.locator('#duplicates-body > div', { hasText: 'Old rips' }).locator('button', { hasText: 'Fix…' }).click();
+    await expect(page.locator('#remove-title')).toHaveText('Remove this copy?');
+    await expect(page.locator('#remove-body')).toContainText('The whole folder');
+    await page.mouse.move(0, 0);  // no button left hovered under the pointer
+    await page.waitForTimeout(400);  // the dialog's fade in
+    await expect(page.locator('#remove-modal .app-modal-content')).toHaveScreenshot('remove-step1.png', { maxDiffPixels: 6000 });  // text antialiasing varies under the dialog's layer
+    await page.locator('#remove-next').click();
+    await expect(page.locator('#remove-go')).toBeDisabled();
+    const title = (await page.locator('#remove-body b').first().textContent()).trim();
+    await page.locator('#remove-typed').fill(title.slice(0, -1));
+    await expect(page.locator('#remove-go')).toBeDisabled();
+    await page.locator('#remove-typed').fill(title);
+    await expect(page.locator('#remove-go')).toBeEnabled();
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#remove-modal .app-modal-content')).toHaveScreenshot('remove-step2.png', { maxDiffPixels: 6000 });  // text antialiasing varies under the dialog's layer
+    await page.locator('#remove-go').click();
+    await expect(page.locator('#remove-modal')).toBeHidden();
+    await expect(page.locator('#duplicates-body')).not.toContainText('Old rips');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#trash-usage')).toContainText('Trash: 7 files');
+    await page.locator('#trash-empty').click();
+    await expect(page.locator('#remove-body')).toContainText('cannot be undone');
+    await page.locator('#remove-next').click();
+    await page.locator('#remove-typed').fill('delete');
+    await expect(page.locator('#remove-go')).toBeDisabled();  // exactly DELETE
+    await page.locator('#remove-typed').fill('DELETE');
+    await page.locator('#remove-go').click();
+    await expect(page.locator('#trash-row')).toBeHidden();
+  });
+
+  test('settings: re-sync progress', async ({ page }) => {
+    await mockApi(page, { status: {
+      album_info: { running: false, done: 12, total: 12, found: 9 },
+      covers: { running: true, done: 25, total: 69, found: 7 },
+    } });
+    await page.goto('/#settings/folders');
+    const box = page.locator('#settings-sync');
+    await expect(box).toContainText('Re-sync in progress');
+    await expect(box).toContainText('25 / 69 · 7 found');
+    await expect(box).toContainText('9 found');
+    await expect(page.locator('#settings-rescan')).toBeDisabled();
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await expect(box).toHaveScreenshot('settings-sync.png');
+  });
+});
+
+test.describe('Hearts on a like', () => {
+  const heart = page => page.locator('#view-album .heart-btn[data-like="album:1"]:visible').first();
+  const like = page => page.route('**/api/like', r => r.fulfill({ json: { ok: true } }));
+
+  test('they rise, take no taps, and leave nothing behind; an unlike breaks one', async ({ page }) => {
+    await openAlbum(page);
+    await like(page);
+    await page.evaluate(() => {
+      window.effects = [];
+      for (const f of ['hearts', 'broken']) { const real = WaxParticles[f]; WaxParticles[f] = el => { window.effects.push(f); real(el); }; }
+    });
+    const first = await heart(page).evaluate(b => b.classList.contains('liked')) ? 'broken' : 'hearts';
+    await heart(page).click();
+    await expect(page.locator('canvas.wx-particles')).toHaveCount(1);
+    await expect(page.locator('canvas.wx-particles')).toHaveCount(0);
+    if (first === 'hearts') {
+      await heart(page).click();
+      await expect(heart(page)).not.toHaveClass(/liked/);
+      await expect(page.locator('canvas.wx-particles')).toHaveCount(0);
+    }
+    await heart(page).click();
+    await expect.poll(() => page.evaluate(() => window.effects), { intervals: [20] }).toEqual(first === 'hearts' ? ['hearts', 'broken', 'hearts'] : ['broken', 'hearts']);
+    await expect(page.locator('canvas.wx-particles')).toHaveCSS('pointer-events', 'none');
+    await expect(heart(page)).toHaveClass(/liked/);
+    await expect(page.locator('canvas.wx-particles')).toHaveCount(0);  // over by itself
+    expect(await page.evaluate(() => WaxParticles.running())).toBe(false);
+  });
+
+  test('none with reduced motion: the heart is filled all the same', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openAlbum(page);
+    await like(page);
+    if (await heart(page).evaluate(b => b.classList.contains('liked'))) await heart(page).click();
+    await expect(heart(page)).not.toHaveClass(/liked/);
+    await heart(page).click();
+    await expect(heart(page)).toHaveClass(/liked/);
+    await expect(page.locator('canvas.wx-particles')).toHaveCount(0);
+  });
+});
+
+test.describe('Design system showcase (static/lab/)', () => {
+  test('themes side by side, each panel in its own theme', async ({ page }) => {
+    await page.goto('/static/lab/themes.html');
+    await expect(page.locator('.lab-theme')).toHaveCount(5);
+    await expect(page.locator('.lab-theme[data-theme="blue-glow"] [data-face]')).toHaveText('blue');
+    await expect(page.locator('#lab-version')).toHaveText(/^v\d/);
+    await page.waitForLoadState('networkidle');
+    for (const font of ['Saira', 'Michroma', 'Barlow', 'Montserrat', 'Press Start 2P']) {  // every panel in its own font before the picture
+      await expect.poll(() => page.evaluate(f => document.fonts.check(`16px "${f}"`), font)).toBe(true);
+    }
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);  // the panels laid out again in their fonts
+    await expect(page).toHaveScreenshot('lab-themes.png', { fullPage: true });
+  });
+
+  test('components: a name with a page is a link, one without is plain text; the lab stays where it is', async ({ page }) => {
+    await page.goto('/static/lab/components.html');
+    const link = page.locator('#link-artist a');
+    await expect(link).toHaveText('Astrid Vale');
+    await expect(page.locator('#link-none')).toHaveText('A Guest feat. Nobody · Orbit Songs');
+    await expect(page.locator('#link-none a')).toHaveCount(0);
+    await expect(page.locator('#card-1')).toContainText('Orbit Songs');  // the rest of the page is drawn
+    await expect(page.locator('#heart-on .heart-btn')).toBeVisible();
+    await expect(page.locator('#faces canvas')).toHaveCount(10);  // the faces of meter-faces.js, two each
+    await link.click();
+    expect(new URL(page.url()).hash).toBe('');
+  });
+
+  test('tokens: the roles of every theme, their contrast; the lab has a theme of its own', async ({ page }) => {
+    await page.goto('/static/lab/tokens.html');
+    await expect(page.locator('#roles td.mono').first()).toHaveText('--wx-bg');
+    await expect(page.locator('#contrast tr').nth(1)).toContainText('16.6');  // on-surface on bg, Blue glow
+    await expect(page.locator('#fonts tr[data-theme]')).toHaveCount(5);  // the fonts of every theme
+    await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('14px');
+    await page.locator('#scale-pick').fill('1.5');  // only the card follows the slider
+    await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('21px');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.lab-lead')).fontSize)).toBe('16px');
+    await page.locator('#lab-theme').selectOption('blue-glow');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
+    expect(await page.evaluate(() => localStorage.getItem('wax-design-theme'))).toBeNull();  // the app's own choice is left alone
+    await page.waitForLoadState('networkidle');
+    await page.addStyleTag({ content: '.lab-header { position: static; }' });  // the sticky header would cover the table
+    await expect(page.locator('#roles')).toHaveScreenshot('lab-tokens-roles.png');
+  });
+});
+
+test.describe('Sets: albums grouped into one', () => {
+  const dialog = page => page.locator('#set-modal');
+  const names = page => dialog(page).locator('.set-name').evaluateAll(els => els.map(e => e.value));
+
+  async function open(page, hash) {
+    await mockApi(page, { live: true });
+    await page.goto(`/${hash}`);
+    await page.waitForLoadState('networkidle');
+  }
+
+  test('from an album: the likely set filled in, its order changed, grouped, taken apart, brought back', async ({ page }) => {
+    await open(page, '#album/9');
+    await expect(page.locator('.set-hint')).toContainText('Disc 2 of a set of 2?');
+    await expect(page.locator('.set-hint')).toHaveScreenshot('set-hint.png');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    await expect(dialog(page).locator('#set-title')).toHaveValue('Tides');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+    await expect(page).toHaveScreenshot('set-group.png');
+
+    // the handle dragged with the mouse, then the arrow keys
+    const grip = n => dialog(page).locator('.set-grip').nth(n);
+    const a = await grip(0).boundingBox(), b = await grip(1).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + 6, { steps: 5 });
+    await page.mouse.up();
+    expect(await names(page)).toEqual(['Slow Weather', 'Paper Lanterns']);
+    await grip(1).focus();
+    await page.keyboard.press('ArrowUp');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+
+    await dialog(page).locator('.set-name').nth(1).fill('Slow');
+    await dialog(page).locator('#set-search').fill('harbour lights');  // another album added
+    await dialog(page).locator('#set-found .set-add').first().click();
+    await expect(dialog(page).locator('#set-save')).toHaveText('Group 3 discs');
+    await dialog(page).locator('.set-remove').nth(2).click();
+    await dialog(page).locator('#set-save').click();
+
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+    await expect(page.locator('#detail-body .disc-heading')).toHaveCount(2);
+    await expect(page.locator('#detail-body .disc-heading').nth(1)).toContainText('Slow');
+    await expect(page.locator('#nav-badge')).toHaveText('11 albums');
+    await page.locator('#toast-container .toast-close').first().click();
+    await expect(page.locator('#toast-container .app-toast:not(.closing)')).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('set-album.png');
+
+    await page.getByRole('button', { name: 'Edit set' }).click();
+    await page.locator('#set-ungroup').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
+    await page.locator('#toast-container').getByText('Undo').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+  });
+
+  test('covers selected on the wall, in the order they are tapped', async ({ page }) => {
+    await open(page, '#library');
+    const card = id => page.locator(`#library-grid [data-album-id="${id}"]`);
+    if (isDesktop(page)) {
+      await page.locator('#shortcuts-btn').click();
+      await page.getByRole('menuitem', { name: 'Select albums' }).click();
+      await expect(page.locator('#select-count')).toHaveText('Tap the covers to group');
+      await card(7).click();
+    } else {  // a phone: a long press starts it, and does not open the album
+      await card(7).scrollIntoViewIfNeeded();
+      const box = await card(7).boundingBox();
+      const at = { pointerType: 'touch', pointerId: 5, bubbles: true, clientX: box.x + 40, clientY: box.y + 40 };
+      await page.clock.resume();
+      await card(7).locator('.select-on').dispatchEvent('pointerdown', at);
+      await expect(page.locator('#select-count')).toHaveText('1 selected');
+      await card(7).locator('.select-on').dispatchEvent('pointerup', at);
+      await card(7).locator('.select-on').dispatchEvent('click');
+      await expect(page.locator('#view-album')).toBeHidden();
+      await expect(page.locator('#select-count')).toHaveText('1 selected');
+    }
+    await expect(page.locator('#select-group')).toBeDisabled();
+    for (const id of [3, 5, 2, 11]) await card(id).click();
+    await card(11).click();  // out again
+    await expect(page.locator('#select-count')).toHaveText('4 selected');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('library-select.png');
+    await page.locator('#select-group').click();
+    await expect(dialog(page).locator('.set-disc')).toHaveCount(4);
+    expect(await names(page)).toEqual(['Neon Atlas', 'Glass Orchard', 'Low Tide Radio', 'Night Ferry']);
+    await dialog(page).locator('#set-cover').click();  // each disc has its own cover: choose
+    await expect(dialog(page).locator('.set-cover-choice')).toHaveCount(4);
+    await dialog(page).locator('.set-cover-choice').nth(2).click();
+    await dialog(page).locator('#set-title').fill('Four of a Kind');
+    await dialog(page).locator('#set-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Four of a Kind');
+    await expect(page.locator('#detail-body .disc-strip button')).toHaveCount(4);  // numbers to jump to a disc
+    await expect(page.locator('body')).not.toHaveClass(/selecting/);
+    await page.locator('#detail-body .disc-strip').scrollIntoViewIfNeeded();
+    await page.locator('.disc-strip button').nth(2).click();
+    await expect(page.locator('#detail-body .disc-heading').nth(2)).toBeInViewport();
+  });
+
+  test('the library finds a set by a disc, and the queue names its discs', async ({ page }) => {
+    await open(page, '#album/1');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    await page.locator('#set-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+    await page.locator('#detail-body .disc-heading').nth(1).getByRole('button', { name: 'Add disc 2 to the queue' }).click();
+    await page.locator('#np-queue').click();
+    await expect(page.locator('#queue-list .queue-disc').last()).toHaveText('Disc 2 · Slow Weather');
+    await page.evaluate(() => { closeQueue(); location.hash = '#library'; });
+    await page.locator('#filter-input').fill('slow weather');
+    await expect(page.locator('#library-grid [data-album-id]')).toHaveCount(1);
+    await expect(page.locator('#library-grid')).toContainText('Disc 2: Slow Weather');
+    await expect(page.locator('#library-grid')).toContainText('2 discs');
+  });
+
+  test('Settings lists the likely sets; one refused is not suggested again', async ({ page }) => {
+    await open(page, '#settings/tidy');
+    await expect(page.locator('#sets-summary')).toHaveText('1 likely set of discs shown as separate albums');
+    await page.locator('#sets-review').click();
+    await expect(page.locator('#sets-modal .set-suggestion')).toContainText('Tides');
+    await expect(page.locator('#sets-modal .app-modal-content')).toHaveScreenshot('sets-review.png');
+    await page.locator('#sets-modal').getByText('Not a set').click();
+    await expect(page.locator('#sets-summary')).toHaveText('No discs to group.');
+    await page.locator('#toast-container').getByText('Undo').click();
+    await expect(page.locator('#sets-summary')).toHaveText('1 likely set of discs shown as separate albums');
+  });
+
+  test('the grouping step with the largest text, in each theme', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('wax-design-text-size', 'larger'));
+    await open(page, '#album/9');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    await expect(dialog(page).locator('#set-title')).toHaveValue('Tides');
+    for (const theme of ['blue-glow', 'silver-hifi', 'pixel']) {  // the two widest fonts too
+      await page.evaluate(id => WaxDesign.apply(id), theme);
+      await page.waitForLoadState('networkidle');
+      const fits = await dialog(page).locator('.app-modal-content').evaluate(el => [...el.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1));
+      expect(fits).toBe(true);
+      await expect(page).toHaveScreenshot(`set-group-${theme}-larger.png`);
+    }
+  });
+});
+
+test.describe('Edit album: its details corrected, the files left alone', () => {
+  const form = page => page.locator('#details-modal');
+  const editButton = page => page.locator('#detail-body button', { hasText: /^\s*Edit\s*$/ });
+  const field = (page, name) => form(page).locator(`.edit-field[data-field="${name}"]`);
+
+  async function open(page, id = 1) {
+    await mockApi(page, { live: true });
+    await page.goto(`/#album/${id}`);
+    await page.waitForLoadState('networkidle');
+    await editButton(page).click();
+    await expect(form(page)).toHaveClass(/active/);
+  }
+
+  test('corrected, shown on the page and the wall, undone field by field', async ({ page }) => {
+    await open(page);
+    await expect(form(page).locator('#edit-title')).toHaveValue('Paper Lanterns');
+    await expect(form(page).locator('.edit-undo:visible')).toHaveCount(0);
+    await form(page).locator('#edit-title').fill('Paper Lanterns, Remastered');
+    await expect(field(page, 'title').locator('.edit-undo')).toBeVisible();
+    await field(page, 'genre').getByText('MusicBrainz').click();
+    await expect(form(page).locator('#edit-genre')).toHaveValue('Ambient, Downtempo, Chamber pop');
+    await expect(form(page).locator('#edit-genre')).toBeFocused();
+    await form(page).locator('#edit-body').evaluate(el => { el.scrollTop = 0; });
+    await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('edit-album.png');
+    await form(page).locator('#edit-artist').fill('Quiet Harbour Trio');
+    await form(page).locator('#edit-artist').press('Enter');  // saves, like the button
+    await expect(form(page)).toBeHidden();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns, Remastered');
+    await expect(page.locator('#detail-body')).toContainText('Quiet Harbour Trio');
+    await expect(page.locator('#np-title')).toBeVisible();
+    expect(await page.evaluate(() => albums.find(a => a.id === 1).title)).toBe('Paper Lanterns, Remastered');
+
+    await editButton(page).click();
+    await expect(form(page).locator('.edit-undo:visible')).toHaveCount(3);
+    await field(page, 'title').locator('.edit-undo').click();
+    await expect(form(page).locator('#edit-title')).toHaveValue('Paper Lanterns');
+    await form(page).locator('#edit-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
+    await expect(page.locator('#detail-body')).toContainText('Quiet Harbour Trio');  // only the title was undone
+  });
+
+  test('a refused value is told in the form, and nothing typed is lost', async ({ page }) => {
+    await open(page);
+    await form(page).locator('#edit-title').fill('Kept');
+    await form(page).locator('#edit-year').fill('19');
+    await form(page).locator('#edit-save').click();
+    await expect(form(page).locator('#edit-error')).toHaveText('the year must have four digits');
+    await expect(form(page).locator('#edit-title')).toHaveValue('Kept');
+    await form(page).locator('#edit-year').fill('');
+    await form(page).locator('#edit-save').click();
+    await expect(form(page)).toBeHidden();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Kept');
+  });
+
+  test('another spelling of an artist of the library is offered', async ({ page }) => {
+    await open(page, 2);
+    await form(page).locator('#edit-artist').fill('quiet harbour');
+    await field(page, 'artist').getByText('The Quiet Harbour').click();
+    await expect(form(page).locator('#edit-artist')).toHaveValue('The Quiet Harbour');
+    await expect(form(page).locator('#edit-twin')).toBeHidden();
+  });
+
+  test('the name of another album: told, and the two can be grouped', async ({ page }) => {
+    await open(page, 2);
+    await form(page).locator('#edit-title').fill('Slow weather');
+    await form(page).locator('#edit-artist').fill('The Quiet Harbour');
+    await expect(form(page).locator('#edit-twin')).toContainText('They stay two albums.');
+    await form(page).locator('#edit-twin').getByText('Group them').click();
+    await expect(page.locator('#set-modal')).toHaveClass(/active/);
+    await expect(page.locator('#set-modal .set-disc')).toHaveCount(2);
+  });
+
+  test('text is text, never markup', async ({ page }) => {
+    await open(page);
+    const bad = '"><img src=x onerror="window.hacked=1"><b>\'x';
+    await form(page).locator('#edit-title').fill(bad);
+    await form(page).locator('#edit-artist').fill(bad);
+    await form(page).locator('#edit-genre').fill(bad);
+    await form(page).locator('#edit-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText(bad);
+    await editButton(page).click();
+    await expect(form(page).locator('#edit-title')).toHaveValue(bad);
+    await page.evaluate(() => { AppModal.hide('details-modal'); location.hash = '#library'; });
+    await expect(page.locator('#library-grid')).toContainText(bad);
+    expect(await page.evaluate(() => window.hacked)).toBeUndefined();
+  });
+
+  test('a picture of one\'s own: sent as it is, the form kept open behind the picker', async ({ page }) => {
+    await open(page);
+    await form(page).locator('#edit-title').fill('Typed before');
+    await form(page).locator('#edit-cover-change').click();
+    await expect(page.locator('#cover-modal')).toHaveClass(/active/);
+    const file = { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') };
+    await page.locator('#cover-file').setInputFiles({ ...file, name: 'cover.gif', mimeType: 'image/gif' });
+    await expect(page.locator('#toast-container')).toContainText('Use a JPEG, PNG or WebP picture');
+    const [sent] = await Promise.all([page.waitForRequest('**/cover/upload'), page.locator('#cover-file').setInputFiles(file)]);
+    expect(sent.headers()['content-type']).toBe('image/png');
+    await expect(page.locator('#cover-modal')).toBeHidden();
+    await expect(form(page).locator('#edit-cover img')).toHaveAttribute('src', /fake000000000011/);
+    await expect(form(page).locator('#edit-title')).toHaveValue('Typed before');
+  });
+
+  test('the form with the largest text, in each theme', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('wax-design-text-size', 'larger'));
+    await open(page);
+    await form(page).locator('#edit-title').fill('Paper Lanterns, Remastered');
+    await page.evaluate(() => document.activeElement.blur());
+    for (const theme of ['blue-glow', 'silver-hifi', 'pixel']) {  // the two widest fonts too
+      await page.evaluate(id => WaxDesign.apply(id), theme);
+      await page.waitForLoadState('networkidle');
+      const fits = await form(page).locator('.app-modal-content').evaluate(el => [...el.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1));
+      expect(fits).toBe(true);
+      await expect(page).toHaveScreenshot(`edit-album-${theme}-larger.png`);
+    }
+  });
+});
+
+test.describe('new versions (updates.js)', () => {
+  const NOW = FAKE.NOW;
+  const NEWER = { latest: '1.3.0', newer: true, published: NOW - 86400, url: 'https://github.com/eboudrant/wax-player/releases/tag/v1.3.0' };
+  const SELF = { self_update: true, image: '1.2.0', base: 1, base_name: 'base-2026.1', base_latest: true, image_built: NOW - 60 * 86400, previous: '1.2.2', can_go_back: true, can_update: true };
+  // Now and then a fresh Chrome sets "What's new" one pixel wider, and what follows moves by that pixel (125 and 188 pixels seen)
+  const WHATS_NEW = { maxDiffPixels: 250 };
+  const bare = page => page.addStyleTag({ content: '#now-playing, #bottom-nav, #toast-container, #top-nav, header { display: none !important; }' });  // fixed bars over the page
+
+  test('the card: once a day, closed for this version only', async ({ page }) => {
+    await mockApi(page, { update: { ...NEWER, ...SELF } });
+    await page.goto('/#library');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card).toContainText('wax-player 1.3.0 is available');
+    await expect(card).toContainText('You have 1.2.3');
+    await expect(card.locator('.action-toast-btn')).toHaveText([/What's new/, /Update/]);
+    await expect(page.locator('[data-settings-badge="updates"]')).toHaveText('1.3.0');
+    await page.waitForLoadState('networkidle');
+    await expect(card).toHaveScreenshot('update-card.png', WHATS_NEW);
+    await page.reload();
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · 1.3.0 available');  // Updates.init has run
+    await expect(card).toHaveCount(0);  // shown today already
+    await page.evaluate(() => localStorage.removeItem('wp.updateShown'));
+    await page.reload();
+    await card.locator('.action-toast-close').click();
+    expect(await page.evaluate(() => localStorage.getItem('wp.updateDismissed'))).toBe('1.3.0');
+  });
+
+  test('the card of a server that cannot update itself says how to', async ({ page }) => {
+    await mockApi(page, { update: NEWER });
+    await page.goto('/#library');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card.locator('.action-toast-btn')).toHaveText([/What's new/, /How to update/]);
+    await card.locator('.action-toast-btn', { hasText: 'How to update' }).click();
+    await expect(page).toHaveURL(/#settings\/updates$/);
+    await expect(page.locator('#updates-update')).toContainText('YAML Configurations');
+    await expect(page.locator('#updates-update')).toContainText('after wax-player: write 1.3.0');
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav, #toast-container { display: none !important; }' });
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-by-hand.png', WHATS_NEW);
+  });
+
+  test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('wp.updateDismissed', '1.3.0'));
+    await mockApi(page, { update: { ...NEWER, ...SELF } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · 1.3.0 available');
+    await expect(page.locator('#updates-update')).toContainText('Update to 1.3.0');
+    await expect(page.locator('#updates-base')).toContainText('Python and ffmpeg');
+    await expect(page.locator('#updates-base > span')).toHaveText('base-2026.1');
+    await expect(page.locator('#updates-base')).not.toContainText('More than a year old');
+    await expect(page.locator('#updates-back')).toContainText('Go back to 1.2.2');
+    await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('settings-updates.png', WHATS_NEW);
+    await page.locator('#updates-update button', { hasText: 'Update' }).click();
+    await expect(page.locator('#update-modal')).toHaveClass(/active/);
+    await expect(page.locator('#update-title')).toHaveText('Update to 1.3.0?');
+    await expect(page.locator('#update-body')).toContainText('1.2.3 comes back by itself');
+    await page.mouse.move(0, 0);  // no button under the pointer: no hover in the picture
+    await page.evaluate(() => document.activeElement?.blur());
+    await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-confirm.png', WHATS_NEW);
+    let now = null;  // what the server says from the request on
+    const under = state => ({ ...NEWER, ...SELF, can_update: false, can_go_back: false, step: { state, to: '1.3.0', at: NOW } });
+    await page.route('**/api/update', r => {
+      if (r.request().method() === 'POST') now = under('downloading');
+      return now ? r.fulfill({ json: updateState(now) }) : r.fallback();
+    });
+    const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/update'), page.locator('#update-go').click()]);
+    expect(sent.postDataJSON()).toEqual({ version: '1.3.0', confirm: '1.3.0' });
+    await expect(page.locator('#updates-update')).toContainText('Downloading 1.3.0');
+    await expect(page.locator('#updates-update')).toContainText('The music keeps playing');
+    await expect(page.locator('#updates-back')).toHaveCount(0);
+    now = under('starting');
+    await expect(page.locator('#updates-update')).toContainText('Starting 1.3.0');
+    now = { ...NEWER, ...SELF, current: '1.3.0', newer: false, can_update: false, can_go_back: false, trial: true, previous: '1.2.3',
+      result: { from: '1.2.3', to: '1.3.0', outcome: 'updated', message: 'Updated from 1.2.3 to 1.3.0.', at: NOW, log: [] } };
+    await expect(page.locator('#toast-container .action-toast')).toContainText('wax-player 1.3.0 is running', { timeout: 15000 });  // the page came back by itself: up to 2 s, then a reload
+    await expect(page.locator('#updates-version')).toContainText('1.3.0');
+    await expect(page.locator('.update-result')).toHaveCount(0);  // it worked: nothing more to say
+  });
+
+  test('go back to the version before', async ({ page }) => {
+    await mockApi(page, { update: { ...SELF, can_update: false } });
+    await page.goto('/#settings/updates');
+    await page.locator('#updates-back button').click();
+    await expect(page.locator('#update-title')).toHaveText('Go back to 1.2.2?');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#update-modal .app-modal-content')).toHaveScreenshot('update-back.png', WHATS_NEW);
+    const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/update/back'), page.locator('#update-go').click()]);
+    expect(sent.postDataJSON()).toEqual({ version: '1.2.2', confirm: '1.2.2' });
+  });
+
+  test('a version that did not start: what happened, no card for it, Try again', async ({ page }) => {
+    const log = ['wax-player 1.3.0', 'sqlite3.OperationalError: no such column: albums.mood'];
+    await mockApi(page, { update: { ...NEWER, ...SELF, skipped: 'failed', result: { from: '1.2.3', to: '1.3.0', outcome: 'rolled_back', at: NOW - 600, log,
+      message: '1.3.0 did not start: it ended by itself. Back on 1.2.3, nothing was lost.' } } });
+    await page.goto('/#settings/updates');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card).toContainText('1.3.0 did not start');  // once, instead of the new version's card
+    await expect(card).toHaveCount(1);
+    await expect(page.locator('#updates-update button')).toHaveText(/Try again/);
+    await bare(page);
+    await page.locator('.update-result summary').click();
+    await expect(page.locator('.update-log')).toContainText('no such column');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-failed.png', WHATS_NEW);
+    await page.reload();
+    await expect(page.locator('#updates-update button')).toHaveText(/Try again/);
+    await expect(card).toHaveCount(0);  // told once, and the version that failed is not offered again by itself
+  });
+
+  const upToDate = page => page.locator('#updates-base .bi-check2');
+
+  test('Base has the same mark as App when it is the latest one, whatever version its image was made with', async ({ page }) => {
+    const names = { '26.4.0': 'app-2026.4', '26.3.0': 'app-2026.3' };
+    await mockApi(page, { update: { ...SELF, names, current: '26.4.0', latest: '26.4.0', previous: '26.3.0', image: '26.1.0', can_update: false } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#updates-version .bi-check2')).toBeVisible();
+    await expect(upToDate(page)).toBeVisible();
+    await expect(upToDate(page)).toHaveAttribute('title', 'The latest Base');
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-latest.png', WHATS_NEW);
+  });
+
+  test('a release that needs a new Base: no mark, where to look, the old task', async ({ page }) => {
+    await mockApi(page, { update: { ...NEWER, ...SELF, can_update: false, base_latest: false, needs_image: true, needs_base: 2, needs_base_name: 'base-2027.1', image_built: NOW - 400 * 86400, old_task: true, data_from: '1.2.9' } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#updates-update')).toContainText('1.3.0 needs base-2027.1');
+    await expect(page.locator('#updates-update')).toContainText('after wax-player: write base-2027.1');
+    await expect(page.locator('#updates-base')).toContainText('base-2027.1 is out: see Update below.');
+    await expect(page.locator('#updates-base')).not.toContainText('More than a year old');  // one thing to do, said once
+    await expect(upToDate(page)).toHaveCount(0);
+    await expect(page.locator('.update-note')).toHaveText([/last used with 1.2.9/, /no longer needed/]);
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-base.png', WHATS_NEW);
+    const docker = page.locator('#updates-update .update-docker');  // another machine than a Synology: Docker's commands, on a tap
+    await expect(docker.locator('pre').first()).toBeHidden();
+    await docker.locator('summary').click();
+    await expect(docker.locator('pre').first()).toHaveText(/docker compose pull\s+docker compose up -d/);
+    await expect(docker.locator('pre').last()).toContainText('docker pull eboudrant/wax-player:base-2027.1');
+    await expect(docker).toHaveScreenshot('settings-updates-docker.png');
+  });
+
+  const FIX = { ...SELF, base_latest: false, base_fix: 'base-2026.1.1' };
+
+  test('a fix of Base: no mark, the steps, and the app still updates', async ({ page }) => {
+    await mockApi(page, { update: { ...FIX, can_update: false } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · base-2026.1.1 is out');
+    await expect(page.locator('#updates-base')).toContainText('base-2026.1.1 is out: see Update below.');
+    await expect(upToDate(page)).toHaveCount(0);
+    const steps = page.locator('#updates-base-fix');
+    await expect(steps).toContainText('Fixes only: wax-player updates without it too.');
+    await expect(steps).toContainText('after wax-player: write base-2026.1.1');
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-fix.png', WHATS_NEW);
+    await page.route('**/api/update', r => r.fulfill({ json: updateState({ ...NEWER, ...FIX }) }));
+    await page.reload();
+    await expect(page.locator('#updates-update button', { hasText: 'Update' })).toBeVisible();
+    await expect(steps).toBeVisible();
+  });
+
+  test('the notice of a fix of Base: once for each fix, after the one of a new version', async ({ page }) => {
+    await mockApi(page, { update: { ...NEWER, ...FIX } });
+    await page.goto('/#library');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText('1.3.0 is available');
+    await page.route('**/api/update', r => r.fulfill({ json: updateState({ ...FIX, can_update: false }) }));
+    await page.reload();
+    await expect(card).toContainText('base-2026.1.1 is out');
+    await page.waitForLoadState('networkidle');
+    await expect(card).toHaveScreenshot('update-base-fix-card.png');
+    await card.locator('.action-toast-btn', { hasText: 'How to update' }).click();
+    await expect(page).toHaveURL(/#settings\/updates$/);
+    await expect(page.locator('#updates-base-fix')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('#updates-base-fix')).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await page.route('**/api/update', r => r.fulfill({ json: updateState({ ...FIX, can_update: false, base_fix: 'base-2026.1.2' }) }));
+    await page.reload();
+    await expect(card).toContainText('base-2026.1.2 is out');
+    await card.locator('.action-toast-close').click();
+    await page.reload();
+    await expect(page.locator('#updates-base-fix')).toContainText('base-2026.1.2');
+    await expect(card).toHaveCount(0);
+  });
+
+  test('nothing known of Base: no mark, nothing to do; more than a year old: said', async ({ page }) => {
+    await mockApi(page, { update: { ...SELF, base_latest: false, can_update: false, latest: '', published: 0, check: { on: false, locked: false, offline: false, checked: 0, error: '' } } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#updates-base > span')).toHaveText('base-2026.1');
+    await expect(upToDate(page)).toHaveCount(0);
+    await expect(page.locator('#updates-base')).not.toContainText('is out');
+    await page.route('**/api/update', r => r.fulfill({ json: updateState({ ...SELF, can_update: false, image_built: NOW - 400 * 86400 }) }));
+    await page.reload();
+    await expect(page.locator('#updates-base')).toContainText('More than a year old');
+    await expect(upToDate(page)).toBeVisible();
+  });
+
+  test('the names: app- and base-, the number itself in small print', async ({ page }) => {
+    const names = { '26.3.0': 'app-2026.3', '26.2.0': 'app-2026.2' };
+    await mockApi(page, { update: { ...NEWER, ...SELF, names, current: '26.2.0', latest: '26.3.0', image: '0.10.0', previous: '0.11.0' } });
+    await page.goto('/#library');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card.locator('.action-toast-title')).toHaveText('app-2026.3 is available');  // and "wax-player 0.11.0" for an older number
+    await expect(card).toContainText('You have app-2026.2');
+    await page.goto('/#settings/updates');
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('app-2026.2 · app-2026.3 available');
+    await expect(page.locator('#updates-version')).toContainText('build 26.2.0');
+    await expect(page.locator('#updates-back')).toContainText('Go back to 0.11.0');
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-names.png', WHATS_NEW);
+  });
+
+  test('a large change: said in the card, in Settings and before the update, also by a later release', async ({ page }) => {
+    const large = { ...NEWER, ...SELF, large_change: '1.3.0' };
+    await mockApi(page, { update: large });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#toast-container .action-toast')).toContainText('A large change. You have 1.2.3');
+    await expect(page.locator('#updates-update')).toContainText('A large change. Read what is new first.');
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-large.png', WHATS_NEW);
+    await page.locator('#updates-update button', { hasText: 'Update' }).click();
+    await expect(page.locator('#update-body li').first()).toHaveText('A large change. Read what is new first.');
+    await page.route('**/api/update', r => r.fulfill({ json: updateState({ ...large, latest: '1.3.1' }) }));
+    await page.reload();
+    await expect(page.locator('#updates-update')).toContainText('It brings a large change, made in 1.3.0.');
+  });
+
+  const AUTO = { available: true, on: true, time: '04:00', why: '', next: 0, urgent: false, last: false };
+
+  test('automatic updates: the switch and its hour, the night a version is planned for, not this one', async ({ page }) => {
+    const said = { ...NEWER, ...SELF };
+    let auto = { ...AUTO, on: false };
+    const sent = [];
+    await mockApi(page);
+    await page.route('**/api/update*/**', r => {
+      if (r.request().method() !== 'POST') return r.fallback();  // the release notes
+      const path = new URL(r.request().url()).pathname, body = r.request().postDataJSON();
+      if (path !== '/api/update/check') sent.push([path, body]);  // asked by opening Settings
+      if (path === '/api/update/auto') auto = { ...auto, ...body, next: body.on ?? auto.on ? NOW + 10 * 3600 : 0 };
+      if (path === '/api/update/auto/not') auto = { ...auto, next: 0, why: 'not' };
+      return r.fulfill({ json: updateState({ ...said, auto }) });
+    });
+    await page.route('**/api/update', r => r.fulfill({ json: updateState({ ...said, auto }) }));
+    await page.goto('/#settings/updates');
+    const row = page.locator('#updates-auto'), now = page.locator('#updates-update');
+    await expect(row.locator('input[type=checkbox]')).not.toBeChecked();
+    await expect(page.locator('#updates-auto-time')).toHaveCount(0);
+    await expect(now).toContainText('Update to 1.3.0');
+    await row.locator('input[type=checkbox]').check();
+    await expect(now).toContainText(/1.3.0 installs by itself\s+(Today|Tomorrow) after 04:00, when nothing plays/);
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · 1.3.0 installs by itself');
+    await expect(page.locator('[data-settings-badge="updates"]')).toBeEmpty();  // nothing to press
+    await bare(page);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.mouse.move(0, 0);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-auto.png', WHATS_NEW);
+    await page.locator('#updates-auto-time').fill('02:30');
+    await page.locator('#updates-auto-time').blur();
+    await expect(now).toContainText('after 02:30');
+    await now.locator('button', { hasText: 'Not this one' }).click();
+    await expect(now).toContainText('You left it out: it waits for your click.');
+    await expect(now.locator('button')).toHaveText(/Update/);
+    expect(sent).toEqual([['/api/update/auto', { on: true }], ['/api/update/auto', { time: '02:30' }], ['/api/update/auto/not', { version: '1.3.0' }]]);
+  });
+
+  test('automatic updates: no card for a planned version, one for a large change and one the morning after; off without the check', async ({ page }) => {
+    await mockApi(page, { update: { ...NEWER, ...SELF, auto: { ...AUTO, next: NOW + 10 * 3600 } } });
+    await page.goto('/#library');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText(/installs by itself/);  // Updates.init has run
+    await expect(card).toHaveCount(0);
+    const say = async over => {
+      await page.unroute('**/api/update');
+      await page.route('**/api/update', r => r.fulfill({ json: updateState(over) }));
+      await page.reload();
+    };
+    await say({ ...NEWER, ...SELF, large_change: '1.3.0', auto: { ...AUTO, why: 'large' } });
+    await expect(card).toContainText('A large change.');
+    const result = { from: '1.2.2', to: '1.2.3', outcome: 'updated', message: '', at: NOW - 3600, log: [] };
+    await say({ ...SELF, can_update: false, result, auto: { ...AUTO, last: true } });
+    await expect(card).toContainText('wax-player 1.2.3 is running');
+    await expect(card).toContainText('Installed by itself');
+    await say({ ...SELF, can_update: false, auto: { ...AUTO, available: false } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#updates-auto input')).toBeDisabled();
+    await expect(page.locator('#updates-auto')).toContainText('Needs "Tell me about new versions"');
+  });
+
+  test('a page left open over an update takes the new files, not while somebody types', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#library');
+    await expect(page.locator('[data-settings-sum="updates"]')).not.toBeEmpty();
+    await page.evaluate(() => { window.before = true; Updates.seen('1.2.3'); });
+    expect(await page.evaluate(() => window.before)).toBe(true);
+    await page.locator('#filter-input').fill('paper');
+    await page.evaluate(() => Updates.seen('1.3.0'));
+    expect(await page.evaluate(() => window.before)).toBe(true);
+    await page.locator('#filter-input').blur();
+    await Promise.all([page.waitForEvent('load'), page.evaluate(() => { Updates.seen('1.3.0'); })]);
+    expect(await page.evaluate(() => window.before)).toBeUndefined();
+  });
+
+  test('opening Settings asks for new versions: shown when there is one, nothing said otherwise', async ({ page }) => {
+    const asked = [];
+    let now = updateState({ check: { on: true, locked: false, offline: false, checked: NOW - 3 * 3600, error: '' } });
+    await mockApi(page);
+    await page.route('**/api/update', r => r.fulfill({ json: now }));
+    await page.route('**/api/update/check', r => {
+      asked.push(r.request().postDataJSON());
+      now = { ...now, check: { ...now.check, checked: NOW }, ...(asked.length > 1 ? { latest: '1.3.0', newer: true } : {}) };
+      return r.fulfill({ json: now });
+    });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    expect(asked, 'not before').toEqual([]);
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#updates-checked')).toHaveText('Checked just now');
+    expect(asked).toEqual([{ opened: true }]);
+    await expect(page.locator('#updates-latest')).toContainText('1.2.3');
+    await page.goto('/#library');
+    await page.goto('/#settings/updates');  // another time: one is out
+    await expect(page.locator('#updates-latest')).toContainText('1.3.0');
+    await expect(page.locator('[data-settings-sum="updates"]')).toContainText('1.3.0 available');
+    expect(asked.length).toBe(2);
+    await expect(page.locator('#toast-container')).toBeEmpty();  // the page says it, no message pops up
+  });
+
+  test('opening Settings with the check off, or offline, asks nothing', async ({ page }) => {
+    const asked = [];
+    await mockApi(page);
+    await page.route('**/api/update/check', r => { asked.push(1); return r.fulfill({ json: updateState() }); });
+    for (const check of [{ on: false, locked: false, offline: false }, { on: true, locked: false, offline: true }]) {
+      await page.route('**/api/update', r => r.fulfill({ json: updateState({ check: { checked: 0, error: '', ...check } }) }));
+      await page.goto('about:blank');
+      await page.goto('/#settings/updates');
+      await expect(page.locator('#updates-check input')).not.toBeChecked();
+      await page.waitForLoadState('networkidle');
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test('offline: no check, the switch off', async ({ page }) => {
+    await mockApi(page, { update: { latest: '', check: { on: true, locked: false, offline: true, checked: 0, error: '' } } });
+    await page.goto('/#settings/updates');
+    await expect(page.locator('#updates-check input')).toBeDisabled();
+    await expect(page.locator('#updates-check input')).not.toBeChecked();
+    await expect(page.locator('#updates-check')).toContainText('Offline mode');
+    await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · not checked');
+  });
+
+  // release-notes.js: invented releases, the newest not installed yet unless a test says so
+  const note = (version, name, installed, items, also = [], soon = '') => ({ version, name, date: '2026-11-20', installed, soon,
+    items: items.map(([title, text, show = '']) => ({ title, text, show, for: '' })), also: also.map(text => ({ title: '', text, show: '', for: '' })) });
+  const NOTES = [
+    note('1.3.0', '1.3.0', false, [['Quieter needles', 'They rest when nothing plays. <b>Each device</b> has its own setting.', 'Meter sensitivity']], ['The clock is on time.'], 'A second clock.'),
+    note('1.2.3', '1.2.3', true, [['Bigger covers', 'The wall shows them larger.', '#library'], ['A calmer needle', 'It swings around the middle.', 'Meter sensitivity']], ['Two small fixes.']),
+    note('1.2.2', '1.2.2', true, [['Text size', 'Larger words, for this browser.', 'Text size']]),
+  ];
+  const win = page => page.locator('#notes-modal');
+
+  test('the notes of a new version are read in the app, then its update', async ({ page }) => {
+    await mockApi(page, { update: { ...NEWER, ...SELF }, notes: NOTES });
+    await page.goto('/#library');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card).toContainText('Quieter needles, and 1 more. You have 1.2.3');
+    await card.locator('.action-toast-btn', { hasText: "What's new" }).click();
+    await expect(win(page)).toHaveClass(/active/);
+    await expect(page.locator('#notes-title')).toHaveText("What's new in 1.3.0");
+    await expect(page.locator('#notes-body')).toContainText('<b>Each device</b>');  // plain text, whatever it holds
+    await expect(page.locator('#notes-body')).toContainText('A second clock.');
+    await expect(page.locator('.notes-show')).toHaveCount(0);  // not here yet
+    await expect(page.locator('#notes-foot a')).toHaveAttribute('href', /releases\/tag\/v1\.3\.0$/);
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(win(page).locator('.app-modal-content')).toHaveScreenshot('notes-new-version.png', WHATS_NEW);
+    await page.locator('#notes-go').click();
+    await expect(page.locator('#update-title')).toHaveText('Update to 1.3.0?');
+    await page.locator('#update-body .update-link').click();  // and back to them from the question
+    await expect(win(page)).toHaveClass(/active/);
+    await page.locator('#notes-go').click();
+    await expect(win(page)).not.toHaveClass(/active/);
+    await expect(page.locator('#update-modal')).toHaveClass(/active/);
+  });
+
+  test('after an update: what is new since the version this browser last used, told once; Show me', async ({ page }) => {
+    await page.addInitScript(() => { if (!localStorage.getItem('wp.updateVersionSeen')) localStorage.setItem('wp.updateVersionSeen', '1.2.1'); });
+    const result = { from: '1.2.2', to: '1.2.3', outcome: 'updated', message: '', at: NOW - 3600, log: [] };
+    await mockApi(page, { update: { ...SELF, can_update: false, result, auto: { available: true, on: true, time: '04:00', why: '', next: 0, urgent: false, last: true } }, notes: NOTES.slice(1) });
+    await page.goto('/#library');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card).toContainText('wax-player 1.2.3 is running');
+    await expect(card).toContainText(/Installed by itself .*Bigger covers, and 3 more/);
+    await page.waitForLoadState('networkidle');
+    await expect(card).toHaveScreenshot('notes-card.png', WHATS_NEW);
+    await card.locator('.action-toast-btn', { hasText: "What's new" }).click();
+    await expect(page.locator('#notes-date')).toHaveText('and in the release before it');
+    await expect(page.locator('.notes-version')).toHaveText([/^1\.2\.3/, /^1\.2\.2/]);  // not the one it had
+    await bare(page);
+    await expect(win(page).locator('.app-modal-content')).toHaveScreenshot('notes-several.png', WHATS_NEW);
+    await page.locator('.notes-item', { hasText: 'A calmer needle' }).locator('.notes-show').click();
+    await expect(page).toHaveURL(/#settings\/devices$/);
+    const meters = page.locator('#settings-devices [data-part="meters"]').first();
+    await expect(meters).toBeInViewport();
+    await expect(meters).toHaveClass(/settings-glow/);
+    await page.goto('/#library');
+    await page.reload();
+    await expect(page.locator('[data-settings-sum="updates"]')).not.toBeEmpty();
+    await page.waitForLoadState('networkidle');
+    await expect(card).toHaveCount(0);
+  });
+
+  test('a new version that came another way is told too; a first visit is told nothing', async ({ page }) => {
+    await mockApi(page, { update: { ...SELF, can_update: false }, notes: NOTES.slice(1) });
+    await page.goto('/#library');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('wp.updateVersionSeen'))).toBe('1.2.3');
+    const card = page.locator('#toast-container .action-toast');
+    await expect(card).toHaveCount(0);
+    await page.evaluate(() => localStorage.setItem('wp.updateVersionSeen', '1.2.2'));
+    await page.reload();
+    await expect(card).toContainText('wax-player 1.2.3 is running');
+    await expect(card).toContainText('Bigger covers, and 2 more');
+    await page.evaluate(() => localStorage.setItem('wp.updateVersionSeen', '1.2.9'));  // went back: nothing new
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('wp.updateVersionSeen'))).toBe('1.2.3');
+    await expect(card).toHaveCount(0);
+  });
+
+  test('Settings > Updates keeps the release notes', async ({ page }) => {
+    await mockApi(page, { update: { ...SELF, can_update: false }, notes: NOTES.slice(1) });
+    await page.goto('/#settings/updates');
+    const rows = page.locator('#updates-notes .settings-cat');
+    await expect(rows).toHaveCount(2);
+    await expect(page.locator('#updates-notes a')).toHaveAttribute('href', /\/wax-player\/releases$/);  // the older ones
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#updates-notes')).toHaveScreenshot('settings-updates-notes.png', WHATS_NEW);
+    await rows.nth(1).click();
+    await expect(page.locator('#notes-title')).toHaveText("What's new in 1.2.2");
+    await page.locator('.notes-show').click();
+    await expect(page).toHaveURL(/#settings\/appearance$/);
+    await expect(page.locator('#settings-text-size')).toHaveClass(/settings-glow/);
+    await page.goto('/#settings/updates');
+    await page.locator('#updates-latest .update-link').click();
+    await expect(page.locator('#notes-title')).toHaveText("What's new in 1.2.3");
+  });
+
+  test('Find a setting knows the update', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    await page.locator('#settings-find').fill('upgrade');
+    await expect(page.locator('#settings-results')).toContainText('Update now');
+  });
+});

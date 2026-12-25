@@ -1,0 +1,44 @@
+name: Reports
+
+# A device report comes in: it is checked. The owner puts a label on it: it goes in devices/, or not. How: docs/device-certification.md in
+# eboudrant/wax-player, whose tools/device_reports.py does it. Anybody can open an issue, so what is in it is only data: this file never
+# names it in a command.
+
+on:
+  issues:
+    types: [opened, edited, reopened, labeled]
+  push:
+    branches: [main]
+    paths: ["devices/**"]  # a file changed by hand: the lists are made again
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+# One at a time. Of several waiting GitHub keeps the last only: each run reads every open report, so none is lost
+concurrency:
+  group: reports
+  cancel-in-progress: false
+
+jobs:
+  reports:
+    name: Check and file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: eboudrant/wax-player
+          ref: main
+          path: .wax-player
+          persist-credentials: false
+
+      - name: Check the reports, file those with a label
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .wax-player/tools/device_reports.py --folder .

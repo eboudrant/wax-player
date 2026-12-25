@@ -1,0 +1,58 @@
+{
+ "settings": {
+  "local_on": true,
+  "dir": "",
+  "keep": 30,
+  "time": "03:30",
+  "include_library": false,
+  "drive_on": false,
+  "drive_keep": 30
+ },
+ "folder": "/data/backups",
+ "keep_choices": [
+  5,
+  10,
+  30,
+  90
+ ],
+ "local": true,
+ "backups": [
+  {
+   "name": "wax-player-backup-20261130-033000.zip",
+   "size": 2370000,
+   "created": 1796009400,
+   "where": "local",
+   "safety": false
+  },
+  {
+   "name": "wax-player-backup-20261129-033000.zip",
+   "size": 2340000,
+   "created": 1795923000,
+   "where": "local",
+   "safety": false
+  },
+  {
+   "name": "wax-player-backup-20261128-033000.zip",
+   "size": 2310000,
+   "created": 1795836600,
+   "where": "local",
+   "safety": false
+  }
+ ],
+ "status": {
+  "running": false,
+  "last_ok": 1796009400,
+  "last_size": 2370000,
+  "last_name": "wax-player-backup-20261130-033000.zip",
+  "error": ""
+ },
+ "drive": {
+  "configured": false,
+  "client_id": "",
+  "connected": false,
+  "account": "",
+  "pending": null,
+  "error": "",
+  "backups": []
+ }
+}

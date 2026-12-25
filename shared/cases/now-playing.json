@@ -1,0 +1,23 @@
+{
+ "about": "Now Playing's sizes (static/js/np-layout.js) for a screen W x H. The measures of a case are over the ones here; the title block is oneLine high from breakAt on, else twoLines. What a case does not say is 0 or false",
+ "measures": {"top":70,"scrub":76,"wave":56,"transport":84,"actions":48,"mg":12,"note":0,"oneLine":150,"twoLines":200,"breakAt":520},
+ "cases": [
+  {"name":"a laptop","W":1280,"H":800,"stage":"cover","is":{"wide":true,"gap":58,"art":480,"panel":626,"meters":134,"pad":24}},
+  {"name":"the text on one line each: larger meters","W":1280,"H":800,"stage":"cover","measures":{"oneLine":85,"twoLines":85},"is":{"wide":true,"gap":58,"art":479,"panel":627,"meters":198,"pad":24}},
+  {"name":"a phone","W":390,"H":844,"stage":"cover","is":{"gap":29,"art":192,"panel":300}},
+  {"name":"a small phone","W":360,"H":640,"stage":"cover","is":{"gap":11,"art":96,"panel":300}},
+  {"name":"a tablet upright","W":768,"H":1024,"stage":"cover","is":{"gap":35,"art":336,"panel":336}},
+  {"name":"a tall window","W":600,"H":1600,"stage":"cover","is":{"gap":48,"art":504,"panel":504,"meters":158}},
+  {"name":"no room for small meters","W":1280,"H":720,"stage":"cover","measures":{"oneLine":230,"twoLines":230},"is":{"wide":true,"gap":52,"art":418,"panel":706,"split":true,"pad":24}},
+  {"name":"Up next open beside it","W":860,"H":800,"stage":"cover","is":{"wide":true,"gap":43,"art":371,"panel":360,"split":true,"pad":24}},
+  {"name":"a phone on its side","W":844,"H":390,"stage":"cover","measures":{"top":56,"oneLine":100,"twoLines":130,"breakAt":400},"is":{"wide":true,"halves":true,"gap":10,"art":314,"panel":407}},
+  {"name":"a foldable, open","W":841,"H":700,"stage":"cover","is":{"wide":true,"gap":42,"art":322,"panel":393,"pad":24}},
+  {"name":"no meters wanted","W":1280,"H":800,"stage":"cover","measures":{"mg":1000000,"oneLine":85,"twoLines":85},"is":{"wide":true,"gap":58,"art":480,"panel":626,"split":true,"pad":24}},
+  {"name":"big meters beside the rest","W":1920,"H":1080,"stage":"meters","is":{"wide":true,"gap":78,"panel":607,"big":1079}},
+  {"name":"big meters across a phone","W":390,"H":844,"stage":"meters","is":{"across":true,"gap":29,"panel":332,"big":332}},
+  {"name":"big meters, a long title, a short screen","W":1280,"H":720,"stage":"meters","measures":{"oneLine":230,"twoLines":280,"breakAt":900},"is":{"wide":true,"gap":39,"panel":939,"big":224}},
+  {"name":"no room at all","W":300,"H":200,"stage":"cover","is":{"gap":10,"panel":280}},
+    {"name": "a phone on its side: two halves", "W": 844, "H": 390, "stage": "cover", "measures": {"oneLine": 85, "twoLines": 85}, "is": {"wide": true, "gap": 10, "art": 300, "panel": 407, "halves": true}},
+    {"name": "on its side with large text: the text beside the cover, the waveform under it", "W": 844, "H": 390, "stage": "cover", "measures": {"oneLine": 120, "twoLines": 120}, "is": {"wide": true, "gap": 10, "art": 210, "panel": 604, "pad": 24}}
+ ]
+}

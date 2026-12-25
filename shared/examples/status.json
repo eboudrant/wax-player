@@ -1,0 +1,45 @@
+{
+ "albums": 12,
+ "tracks": 72,
+ "music_dir": "/music",
+ "scan": {
+  "running": false,
+  "phase": "idle",
+  "total": 0,
+  "done": 0,
+  "started_at": 1796126000,
+  "finished_at": 1796126100,
+  "error": "",
+  "changes": {
+   "files": 14044,
+   "albums": 1162
+  },
+  "check_min": 5,
+  "arriving": {
+   "folders": 0,
+   "albums": []
+  }
+ },
+ "regrouped": 0,
+ "album_info": {
+  "running": false
+ },
+ "covers": {
+  "running": false
+ },
+ "box_sets": {
+  "running": false
+ },
+ "version": "demo",
+ "library": "demo",
+ "profiles": [
+  {
+   "id": "main",
+   "name": "Me",
+   "color": "sand"
+  }
+ ],
+ "profile": "main",
+ "theme": "black-hifi",
+ "meters": "dark"
+}

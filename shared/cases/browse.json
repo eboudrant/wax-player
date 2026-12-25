@@ -1,0 +1,400 @@
+{
+ "about": "The library by artists, genres, tags and folders (static/js/browse.js): each group's key and how many albums it has, in order. And how a track's quality is written.",
+ "albums": [
+  {
+   "id": 1,
+   "title": "Album 1",
+   "artist": "The Paper Owls",
+   "year": 2000,
+   "genre": "Techno, Electronic",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 1,
+   "art_hash": "",
+   "folder": "Music/Paper Owls/One",
+   "tags": [
+    "late night"
+   ],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 2,
+   "title": "Album 2",
+   "artist": "the paper owls",
+   "year": 2000,
+   "genre": "electronic",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 2,
+   "art_hash": "",
+   "folder": "Music/Paper Owls/Two",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 3,
+   "title": "Album 3",
+   "artist": "Éva Marlow",
+   "year": 2000,
+   "genre": "Jazz",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 3,
+   "art_hash": "",
+   "folder": "Music/Éva Marlow - Three",
+   "tags": [
+    "late night",
+    "own on vinyl"
+   ],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 4,
+   "title": "Album 4",
+   "artist": "Zed Harbour",
+   "year": 2000,
+   "genre": "",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 4,
+   "art_hash": "",
+   "folder": "Music/Zed Harbour/Four",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 5,
+   "title": "Album 5",
+   "artist": "Disc 10",
+   "year": 2000,
+   "genre": "Jazz; Soul",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 5,
+   "art_hash": "",
+   "folder": "Rips/Five",
+   "tags": [
+    "late night"
+   ],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 6,
+   "title": "Album 6",
+   "artist": "Disc 2",
+   "year": 2000,
+   "genre": "jazz / ",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 6,
+   "art_hash": "",
+   "folder": "Rips/Six",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 7,
+   "title": "Album 7",
+   "artist": "Les Marées",
+   "year": 2000,
+   "genre": "Trip hop",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 7,
+   "art_hash": "",
+   "folder": "",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  }
+ ],
+ "cases": [
+  {
+   "place": "artists",
+   "sort": "name",
+   "groups": [
+    [
+     "disc 2",
+     1
+    ],
+    [
+     "disc 10",
+     1
+    ],
+    [
+     "éva marlow",
+     1
+    ],
+    [
+     "les marées",
+     1
+    ],
+    [
+     "the paper owls",
+     2
+    ],
+    [
+     "zed harbour",
+     1
+    ]
+   ]
+  },
+  {
+   "place": "artists",
+   "sort": "count",
+   "groups": [
+    [
+     "the paper owls",
+     2
+    ],
+    [
+     "disc 2",
+     1
+    ],
+    [
+     "disc 10",
+     1
+    ],
+    [
+     "éva marlow",
+     1
+    ],
+    [
+     "les marées",
+     1
+    ],
+    [
+     "zed harbour",
+     1
+    ]
+   ]
+  },
+  {
+   "place": "artists",
+   "sort": "name",
+   "search": "eva",
+   "groups": [
+    [
+     "éva marlow",
+     1
+    ]
+   ]
+  },
+  {
+   "place": "genres",
+   "sort": "count",
+   "groups": [
+    [
+     "jazz",
+     3
+    ],
+    [
+     "electronic",
+     2
+    ],
+    [
+     "soul",
+     1
+    ],
+    [
+     "techno",
+     1
+    ],
+    [
+     "trip hop",
+     1
+    ],
+    [
+     "",
+     1
+    ]
+   ]
+  },
+  {
+   "place": "genres",
+   "sort": "name",
+   "groups": [
+    [
+     "electronic",
+     2
+    ],
+    [
+     "jazz",
+     3
+    ],
+    [
+     "soul",
+     1
+    ],
+    [
+     "techno",
+     1
+    ],
+    [
+     "trip hop",
+     1
+    ],
+    [
+     "",
+     1
+    ]
+   ]
+  },
+  {
+   "place": "tags",
+   "sort": "count",
+   "groups": [
+    [
+     "late night",
+     3
+    ],
+    [
+     "own on vinyl",
+     1
+    ]
+   ]
+  },
+  {
+   "place": "tags",
+   "sort": "name",
+   "search": "VINYL",
+   "groups": [
+    [
+     "own on vinyl",
+     1
+    ]
+   ]
+  }
+ ],
+ "folders": [
+  {
+   "path": "",
+   "folders": [
+    [
+     "Music",
+     4
+    ],
+    [
+     "Rips",
+     2
+    ]
+   ],
+   "here": [
+    7
+   ]
+  },
+  {
+   "path": "Music",
+   "folders": [
+    [
+     "Music/Paper Owls",
+     2
+    ],
+    [
+     "Music/Zed Harbour",
+     1
+    ]
+   ],
+   "here": [
+    3
+   ]
+  },
+  {
+   "path": "Music/Paper Owls",
+   "folders": [],
+   "here": [
+    1,
+    2
+   ]
+  },
+  {
+   "path": "Mus",
+   "folders": [],
+   "here": []
+  }
+ ],
+ "qualities": [
+  {
+   "codec": "flac",
+   "sample_rate": 96000,
+   "bits": 24,
+   "is": "FLAC 24/96"
+  },
+  {
+   "codec": "flac",
+   "sample_rate": 44100,
+   "bits": 16,
+   "is": "FLAC 16/44.1"
+  },
+  {
+   "codec": "mp3",
+   "sample_rate": 44100,
+   "bits": 0,
+   "is": "MP3 44.1"
+  },
+  {
+   "codec": "pcm_s16le",
+   "sample_rate": 44100,
+   "bits": 16,
+   "is": "WAV 16/44.1"
+  },
+  {
+   "codec": "pcm_s24be",
+   "sample_rate": 48000,
+   "bits": 24,
+   "is": "PCM 24/48"
+  },
+  {
+   "codec": "flac",
+   "sample_rate": 88200,
+   "bits": 24,
+   "is": "FLAC 24/88.2"
+  },
+  {
+   "codec": "flac",
+   "sample_rate": 22050,
+   "bits": 16,
+   "is": "FLAC 16/22.1"
+  },
+  {
+   "codec": null,
+   "sample_rate": null,
+   "bits": null,
+   "is": ""
+  }
+ ]
+}

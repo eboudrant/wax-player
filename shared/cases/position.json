@@ -1,0 +1,93 @@
+{
+ "about": "Where the track is between two answers of the server. Each step happens at a time (ms): an answer, a tap on play or pause, or nothing; then the place shown (seconds)",
+ "cases": [
+  {
+   "name": "it moves on by itself while the music plays",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 10 },
+    { "at": 500, "shown": 10.5 }
+   ]
+  },
+  {
+   "name": "a small difference is blended in",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 10 },
+    { "at": 1000, "answer": { "key": "a", "position": 12, "duration": 200, "playing": true }, "shown": 11.25 }
+   ]
+  },
+  {
+   "name": "and never backwards",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 10 },
+    { "at": 1000, "shown": 11 },
+    { "at": 1000, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 11 }
+   ]
+  },
+  {
+   "name": "ahead of the device, it stands still until the clock is there",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 10 },
+    { "at": 1000, "shown": 11 },
+    { "at": 1000, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 11 },
+    { "at": 1200, "shown": 11 },
+    { "at": 1500, "shown": 11.25 }
+   ]
+  },
+  {
+   "name": "a large difference is taken as it is",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 100, "duration": 200, "playing": true }, "shown": 100 },
+    { "at": 1000, "answer": { "key": "a", "position": 20, "duration": 200, "playing": true }, "shown": 20 }
+   ]
+  },
+  {
+   "name": "another track starts where the server says",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 1, "duration": 200, "playing": true }, "shown": 1 },
+    { "at": 1000, "answer": { "key": "b", "position": 1, "duration": 200, "playing": true }, "shown": 1 }
+   ]
+  },
+  {
+   "name": "pause stops it at once, play goes on from there",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 10 },
+    { "at": 1000, "tap": false, "shown": 11 },
+    { "at": 5000, "shown": 11 },
+    { "at": 5000, "tap": true, "shown": 11 },
+    { "at": 6000, "shown": 12 }
+   ]
+  },
+  {
+   "name": "never past the end",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 199, "duration": 200, "playing": true }, "shown": 199 },
+    { "at": 9000, "shown": 200 }
+   ]
+  },
+  {
+   "name": "a radio has no end",
+   "steps": [
+    { "at": 0, "answer": { "key": "r", "position": 5, "duration": 0, "playing": true }, "shown": 5 },
+    { "at": 9000, "shown": 14 }
+   ]
+  },
+  {
+   "name": "after a seek it stays there until the device does",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 10 },
+    { "at": 1000, "seek": 100, "shown": 100 },
+    { "at": 2000, "answer": { "key": "a", "position": 12, "duration": 200, "playing": true }, "shown": 101 },
+    { "at": 3000, "answer": { "key": "a", "position": 101, "duration": 200, "playing": true }, "shown": 101 },
+    { "at": 4000, "answer": { "key": "a", "position": 50, "duration": 200, "playing": true }, "shown": 50 }
+   ]
+  },
+  {
+   "name": "a device that never gets there has its own word",
+   "steps": [
+    { "at": 0, "answer": { "key": "a", "position": 10, "duration": 200, "playing": true }, "shown": 10 },
+    { "at": 1000, "seek": 100, "shown": 100 },
+    { "at": 7500, "answer": { "key": "a", "position": 17, "duration": 200, "playing": true }, "shown": 17 }
+   ]
+  }
+ ]
+}

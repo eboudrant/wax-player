@@ -1,0 +1,112 @@
+// ─────────────────────────────────────────────────────────────────
+//  HELPERS
+// ─────────────────────────────────────────────────────────────────
+
+function esc(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** The title of a card or a row that a click acts on: its button for the keyboard and for screen readers (keys.js). `name`: what is said,
+ *  when the title alone is too little. */
+const rowKey = (name = '') => `data-act="row" role="button" tabindex="0"${name ? ` aria-label="${esc(name)}"` : ''}`;
+
+/** 245.3 -> "4:05", 4000 -> "1:06:40" */
+function fmtDuration(sec) {
+  sec = Math.round(sec || 0);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = String(sec % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/** Album length in words: "52 min", "1 h 17 min" */
+function fmtLength(sec) {
+  const min = Math.round((sec || 0) / 60);
+  return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
+}
+
+function artUrl(album, size = 300) {
+  return album.art_hash ? `/art/${album.art_hash}-${size}.jpg` : '';
+}
+
+/** A notification toast: a cover, a label, two lines and buttons ([label, icon, fn]); 30 s, swiped away (toasts.js). */
+function actionToast({ cover = '', label = '', text, sub = '', actions = [], key = '', stacked = false, onDismiss = null }) {
+  return Toasts.show({ cover, label, text, sub, actions, key, stacked, onDismiss, kind: 'notify' });
+}
+
+/** A line of feedback: info and success 4 s, an error 8 s (toasts.js). */
+function toast(msg, type = '') {
+  return Toasts.show({ text: String(msg), kind: type === 'error' ? 'error' : type === 'success' ? 'success' : 'info' });
+}
+
+/** Movement on the page: none where the device asks for less of it. */
+function motionOk() { return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; }
+
+/**
+ * Where the played part of a seek bar `w` CSS pixels wide ends, in steps of what is drawn: whole pixels of the screen, or
+ * eighths of one, so that it glides (a short track, a wide bar) without drawing when nothing moved. -1: no duration.
+ */
+function playedEdge(pos, dur, w) {
+  return dur ? Math.round(Math.min(1, pos / dur) * w * (window.devicePixelRatio || 1) * (motionOk() ? 8 : 1)) : -1;
+}
+
+// ── full screen: the whole app (a tablet on a stand), from the top bar or the Now Playing screen; it stays on from page to
+// page (one page, routes in the address). Safari on iPad has the prefixed version; an iPhone has none: no button there.
+// Opened from the Home Screen (manifest.webmanifest) the app has no browser bars at all: no button either.
+
+const FullScreen = (() => {
+  const d = document;
+  const homeScreen = () => !!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches);
+  const enabled = () => !homeScreen() && !!(d.fullscreenEnabled || d.webkitFullscreenEnabled);
+  const active = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
+  const failed = () => toast('Full screen is not available here');
+
+  function toggle() {
+    const root = d.documentElement;
+    if (active()) {
+      Promise.resolve((d.exitFullscreen || d.webkitExitFullscreen)?.call(d)).catch(() => {});
+      return;
+    }
+    const ask = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!ask) return failed();
+    Promise.resolve(ask.call(root)).catch(failed);
+  }
+
+  /** Every full-screen button ([data-fullscreen]): shown where the browser can, its icon and label for the state. */
+  function sync() {
+    const on = active();
+    for (const b of d.querySelectorAll('[data-fullscreen]')) {
+      b.classList.toggle('hidden', !enabled());
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Exit full screen' : 'Full screen';
+      b.setAttribute('aria-label', b.title);
+      const icon = b.querySelector('i');
+      if (icon) icon.className = `bi ${on ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`;
+    }
+  }
+
+  d.addEventListener('fullscreenchange', sync);
+  d.addEventListener('webkitfullscreenchange', sync);
+
+  // Safari on iPad leaves full screen on a pull down at the top of the page: the button is the way out. A pull down
+  // where nothing above can scroll up is held (a list still scrolls, a slider still slides).
+  let start = null;
+  const canScrollUp = el => {
+    for (; el && el !== d.documentElement; el = el.parentElement) if (el.scrollTop > 0) return true;
+    return window.scrollY > 0;
+  };
+  d.addEventListener('touchstart', e => { start = active() && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+  d.addEventListener('touchmove', e => {
+    if (!start || !active() || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - start.y;
+    if (dy > 0 && dy > Math.abs(e.touches[0].clientX - start.x) && !canScrollUp(e.target)) e.preventDefault();
+  }, { passive: false });
+  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', sync);
+  else sync();
+  return { toggle, sync, active, enabled };
+})();
+
+function toggleFullscreen() { FullScreen.toggle(); }

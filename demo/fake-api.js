@@ -1,0 +1,1394 @@
+// The demo site's API: wax-player's endpoints answered in the browser from demo/fake-data.js, with state (likes,
+// tags, devices, a queue and a simulated player). The demo's service worker (demo/sw.js) calls it for every /api/
+// request. Nothing is played: the "device" only moves a clock, like a renderer that reports its position.
+// Loaded with require() in Node (tests) and importScripts() in the service worker (as self.WaxFakeApi).
+
+(function (root) {
+  function createFakeApi(D, saved, clock = () => Date.now()) {
+    const ALBUMS = D.ALBUMS.map(a => ({ ...a, tags: [...a.tags] }));
+    const albumById = new Map(ALBUMS.map(a => [a.id, a]));
+    const TRACKS = ALBUMS.flatMap(a => D.tracksFor(a).map(t => ({ ...t, album_id: a.id })));
+    const trackById = new Map(TRACKS.map(t => [t.id, t]));
+    const EDITABLE = ['title', 'artist', 'year', 'genre'];
+    const FILES = new Map(ALBUMS.map(a => [a.id, Object.fromEntries(EDITABLE.map(f => [f, a[f]]))]));  // what "the files" say
+    const FILE_ARTIST = new Map(TRACKS.map(t => [t.id, t.artist]));
+
+    /** Backups (server/backup.py), pretended: a list of zips that were never written; a restore is refused. */
+    const backups = {
+      settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false, drive_on: false, drive_keep: 30 },
+      list: [1, 2, 3].map(d => {
+        const t = new Date(clock() - d * 86400000); t.setHours(3, 30, 0, 0);
+        const stamp = t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+        return { name: `wax-player-backup-${stamp}.zip`, size: 2.4e6 - d * 3e4, created: t.getTime() / 1000, where: 'local', safety: false };
+      }),
+    };
+    /** Settings > Updates (server/updates.py public()): the demo runs no release, so no card and no update. */
+    function updateState() {
+      return {
+        current: 'demo', names: {}, release: false, docker: false, started: clock() / 1000 - 3600, latest: '', published: 0,
+        url: 'https://github.com/eboudrant/wax-player/releases', releases: 'https://github.com/eboudrant/wax-player/releases', newer: false,
+        check: { on: false, locked: true, offline: false, checked: 0, error: '' },
+        self_update: false, image: '', image_built: 0, base: 0, base_name: '', base_latest: false, base_fix: '', needs_base: 0, needs_base_name: '', needs_image: false, large_change: '', skipped: '', previous: '', data_from: '', trial: false, step: null,
+        result: null, old_task: false, can_update: false, can_go_back: false, local: true,
+        auto: { available: false, on: false, time: '04:00', why: '', next: 0, urgent: false, last: false },
+      };
+    }
+    function backupState() {
+      const last = backups.list[0];
+      return {
+        settings: backups.settings, folder: backups.settings.dir || '/data/backups', keep_choices: [5, 10, 30, 90], local: true, backups: backups.list,
+        status: last ? { running: false, last_ok: last.created, last_size: last.size, last_name: last.name, error: '' } : { running: false },
+        drive: { configured: false, client_id: '', connected: false, account: '', pending: null, error: '', backups: [] },
+      };
+    }
+    function backupPost(path, body) {
+      if (path === '/api/backup/settings') {
+        Object.assign(backups.settings, body);
+        return { status: 200, body: backupState() };
+      }
+      if (path === '/api/backup/now') {
+        const t = new Date(clock());
+        const stamp = t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+        backups.list.unshift({ name: `wax-player-backup-${stamp}.zip`, size: 2.4e6, created: t.getTime() / 1000, where: 'local', safety: false });
+        backups.list = backups.list.slice(0, backups.settings.keep);
+        return { status: 200, body: backupState() };
+      }
+      if (path === '/api/backup/restore') return { status: 409, body: { error: 'The demo has no data to restore' } };
+      if (path.startsWith('/api/backup/drive/')) return { status: 409, body: { error: 'The demo cannot connect to Google Drive' } };
+      return { status: 404, body: { error: 'not found' } };
+    }
+
+    /** Removing duplicate copies (server/trash.py), pretended: nothing exists to remove, the trash is a list. */
+    const removal = { removed: new Set(), trash: [] };
+    function trashStatus() {
+      const size = removal.trash.reduce((n, f) => n + f.size, 0);
+      return {
+        writable: true, local: true, trash_files: removal.trash.length, trash_size: size,
+        folders: [{ display: '/volume1/music', writable: true, trash_files: removal.trash.length, trash_size: size }],
+      };
+    }
+    function removalPlan(body) {
+      const g = body.album_id !== body.keep_id && duplicates().groups.find(x => x.albums.some(a => a.id === body.album_id) && x.albums.some(a => a.id === body.keep_id));
+      if (!g) return null;
+      const a = g.albums.find(x => x.id === body.album_id), k = g.albums.find(x => x.id === body.keep_id);
+      const files = Array.from({ length: Math.min(a.track_count, 12) }, (_, i) => `${a.folder.replace('/volume1/music/', '')}/${String(i + 1).padStart(2, '0')}.flac`);
+      return {
+        album: { id: a.id, title: a.title, artist: a.artist, folder: a.folder }, keep: { id: k.id, title: k.title, artist: k.artist, folder: k.folder },
+        whole_folder: g.level !== 'error', files, extra_files: g.level !== 'error' ? [`${a.folder.replace('/volume1/music/', '')}/cover.jpg`] : [],
+        size: files.length * 31e6,
+      };
+    }
+    function removalPost(path, body) {
+      if (path === '/api/library/trash/empty') {
+        if (body.confirm !== 'DELETE') return { status: 400, body: { error: 'the confirmation does not match' } };
+        const n = removal.trash.length, size = trashStatus().trash_size;
+        removal.trash = [];
+        return { status: 200, body: { deleted_files: n, deleted_size: size } };
+      }
+      if (path === '/api/library/remove/batch/plan' || path === '/api/library/remove/batch') {
+        const items = Array.isArray(body.items) ? body.items : [];
+        const plans = items.map(removalPlan);
+        if (!items.length || plans.some(x => !x)) return { status: 409, body: { error: 'these albums are not all duplicates' } };
+        const files = plans.reduce((n, x) => n + x.files.length + x.extra_files.length, 0);
+        const summary = { items: plans, count: plans.length, files, size: plans.reduce((n, x) => n + x.size, 0), confirm: `REMOVE ${plans.length}` };
+        if (path.endsWith('/plan')) return { status: 200, body: summary };
+        if (body.confirm !== summary.confirm) return { status: 400, body: { error: 'the confirmation does not match' } };
+        for (const x of plans) {
+          removal.removed.add(x.album.id);
+          for (const f of [...x.files, ...x.extra_files]) removal.trash.push({ path: f, size: 31e6 });
+        }
+        return { status: 200, body: { done: plans.map(x => ({ id: x.album.id, title: x.album.title, moved: x.files.length + x.extra_files.length })), moved: files, trash: '/volume1/music/.wax-trash/demo' } };
+      }
+      const plan = removalPlan(body);
+      if (!plan) return { status: 409, body: { error: 'these two albums are not duplicates of each other' } };
+      const grp = duplicates().groups.find(g => g.albums.some(a => a.id === body.album_id));
+      if (grp && grp.level === 'error' && grp.kind !== 'copies') {
+        return { status: 409, body: { error: 'these are not two copies but one album whose tags disagree: fix the tags, nothing is moved' } };
+      }
+      if (path === '/api/library/remove/plan') return { status: 200, body: plan };
+      if (String(body.confirm || '').trim().toLowerCase() !== plan.album.title.toLowerCase()) {
+        return { status: 400, body: { error: 'the confirmation does not match' } };
+      }
+      removal.removed.add(plan.album.id);
+      for (const f of [...plan.files, ...plan.extra_files]) removal.trash.push({ path: f, size: 31e6 });
+      return { status: 200, body: { ...plan, moved: plan.files.length + plan.extra_files.length, trash: '/volume1/music/.wax-trash/demo' } };
+    }
+
+    /** Duplicate albums (server/duplicates.py): invented copies of the first albums, one error and two warnings. */
+    function duplicates() {
+      if (ALBUMS.length < 6) return { errors: 0, warnings: 0, groups: [] };
+      const copy = (a, folder, extra) => ({
+        id: a.id, title: a.title, artist: a.artist, year: a.year, format: a.format, track_count: a.track_count,
+        duration: a.duration, art_hash: a.art_hash, folder, keep: false, ...extra,
+      });
+      const [a, b, c, d, e, f] = ALBUMS;  // d, e, f: the ids of the second copies (each copy is an album of its own)
+      const groups = [
+        { level: 'error', title: b.title, artist: b.artist, same_files: false, kind: 'split',
+          differences: [
+            { field: 'album', label: 'Album', values: [{ album_id: b.id, value: b.title }, { album_id: d.id, value: `${b.title} (${b.year || 2001})` }] },
+            { field: 'artist', label: 'Artist', values: [{ album_id: b.id, value: b.artist }, { album_id: d.id, value: '' }] },
+          ],
+          tracks: {
+            [b.id]: { count: 6, numbers: '1-3, 5, 7-8', files: ['01.flac', '02.flac', '03.flac', '05.flac', '07.flac', '08.flac'], subfolders: [] },
+            [d.id]: { count: 2, numbers: '4, 6', files: ['04.flac', '06.flac'], subfolders: [] },
+          },
+          albums: [
+          copy(b, `/volume1/music/${b.artist} - ${b.title}`, { keep: true }),
+          copy(b, `/volume1/music/${b.artist} - ${b.title}`, { id: d.id, title: `${b.title} (${b.year || 2001})`, track_count: 2, duration: 480 }),
+        ] },
+        { level: 'warning', title: a.title, artist: a.artist, same_files: false, albums: [
+          copy(a, `/volume1/music/${a.artist} - ${a.title}`, { format: 'FLAC 24/96', keep: true }),
+          copy(a, `/volume1/music/Old rips/${a.artist}/${a.title}`, { id: e.id, format: 'MP3' }),
+        ] },
+        { level: 'warning', title: c.title, artist: c.artist, same_files: true, albums: [
+          copy(c, `/volume1/music/${c.artist} - ${c.title}`, { keep: true }),
+          copy(c, `/volume1/music/Downloads/${c.title}`, { id: f.id }),
+        ] },
+      ];
+      const left = groups
+        .map(g => ({ ...g, albums: g.albums.filter(x => !removal.removed.has(x.id)) }))
+        .filter(g => g.albums.length > 1);
+      return { errors: left.filter(g => g.level === 'error').length, warnings: left.filter(g => g.level === 'warning').length, groups: left };
+    }
+    const tracksOf = new Map(ALBUMS.map(a => [a.id, []]));
+    for (const t of TRACKS) tracksOf.get(t.album_id).push(t);
+    const start = (D.START_ALBUMS || [ALBUMS[0].id, ALBUMS[1].id]).map(id => albumById.get(id));
+    // listening history before the visit: the dataset's ([track, ended at, outcome, position]), or one finished
+    // listen an hour ago for each counted play. Each listen as /api/history returns it.
+    const RAW = D.HISTORY || TRACKS.flatMap(t => Array.from({ length: t.plays || 0 }, () => [t.id, D.NOW - 3600]));
+    const counts = (t, heard) => (t.duration < 30 ? false : heard >= Math.min(t.duration / 2, 240));
+    const listen = (h, id) => {
+      if (!Array.isArray(h)) return h;
+      const [track, at, outcome = 'finished', pos] = h;
+      const t = trackById.get(track);
+      const position = outcome === 'finished' ? t.duration : Math.min(pos ?? t.duration / 2, t.duration);
+      return { id, track, started_at: at - position, ended_at: at, position, listened: position, outcome, counted: counts(t, position) };
+    };
+    const BASE = RAW.filter(h => trackById.has(h[0])).map((h, i) => listen(h, i + 1));
+    const LIMITS_MB = [0, 10, 25, 50, 100, 250];
+    const ROW_BYTES = 360;
+
+    const initial = () => ({
+      likedAlbums: ALBUMS.filter(a => a.liked).map(a => a.id),
+      likedTracks: TRACKS.filter(t => t.liked).map(t => t.id),
+      tags: Object.fromEntries(ALBUMS.map(a => [a.id, a.tags])),
+      plays: Object.fromEntries(TRACKS.filter(t => t.plays).map(t => [t.id, t.plays])),
+      lastPlayed: {},
+      history: [],  // listens during the visit, as /api/history returns them
+      listen: null,  // the open listen: { track, started_at, quiet: started while incognito, never recorded }
+      incognito: false,
+      cursor: null,  // Back past the start of the queue: the history listen played last
+      historyLimit: 0,
+      nextListen: 1,  // ids of the visit's listens, after the dataset's
+      prunedBefore: 0,  // listens up to this id were removed by the size limit
+      selected: D.RENDERERS.selected,
+      queueMode: 'device',  // a queue per device, or 'shared': one for all (like Spotify), server/player.py
+      zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
+      maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
+      levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
+      meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, power_w, sensitivity } }
+      edits: {},  // albums corrected by hand (server/albumedits.py): { album id: { title, artist, year, genre } }
+      sets: [],  // albums grouped by hand: { id, sid, title, artist, year, cover, discs: [{ id, name }], inherited, ungrouped }
+      notSets: [],  // likely sets the listener refused (their folder)
+      regrouped: 0,
+      profile: { name: 'Me', color: 'sand' },  // the first profile (server/profiles.py): what is its own is in this state, as before there were others
+      others: [],  // the others: { id, name, color, and what is theirs: likedAlbums, likedTracks, plays, lastPlayed, prunedBefore, incognito, theme, meterLook }
+      theme: 'black-hifi',  // the profile's theme (server/appearance.py, Settings > Appearance)
+      meterLook: 'dark',  // the look of its meters, when it has two
+      volume: 32,
+      queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
+      nextEntry: 9,
+      index: 1,
+      playing: false,
+      stopped: false,
+      posBase: 83,
+      posAt: 0,
+      version: 1,
+    });
+    let s = Object.assign(initial(), saved || {});
+    let dirty = false;
+    const changed = () => { dirty = true; };
+
+    // ── profiles (server/profiles.py): who this request is about (?profile=: the demo's worker puts the page's header there) ──
+    const MAIN = 'main', PERSON_COLORS = ['sand', 'sky', 'leaf', 'rose', 'lilac', 'coral', 'mint', 'straw'], MOST_PROFILES = 12;
+    let who = MAIN;
+    const others = () => s.others || (s.others = []);  // a visit saved before there were profiles has none
+    const chosen = id => (others().some(o => o.id === id) ? id : MAIN);
+    const mine = (id = who) => others().find(o => o.id === id) || s;
+    const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }) }, ...others().map(({ id, name, color }) => ({ id, name, color }))];
+    const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id));
+
+    function profilesAnswer() {
+      return { profiles: profiles().map(p => ({ ...p, empty: p.id !== MAIN && !hasData(mine(p.id)) })), profile: who, colors: PERSON_COLORS, most: MOST_PROFILES };
+    }
+
+    function profilesPost(path, body) {
+      const bad = (status, error) => ({ status, body: { error } });
+      const m = path.match(/^\/api\/profiles(?:\/([a-z0-9]{1,64})(\/remove)?)?$/);
+      if (!m) return bad(404, 'not found');
+      const list = profiles(), id = m[1];
+      if (id && !list.some(p => p.id === id)) return bad(404, 'no such profile');
+      if (m[2]) {
+        if (id === MAIN) return bad(409, 'the first profile stays: it can have another name');
+        if (hasData(mine(id))) return bad(409, 'this profile has likes or listens: it stays');
+        s.others = others().filter(o => o.id !== id);
+        changed();
+        return { status: 200, body: profilesAnswer() };
+      }
+      const next = {};
+      if (!id || 'name' in body) {
+        next.name = String(body.name ?? '').trim().replace(/\s+/g, ' ');
+        if (!next.name) return bad(400, 'a profile needs a name');
+        if (next.name.length > 30) return bad(400, 'a name has 30 characters at most');
+        if (list.some(p => p.id !== id && p.name.toLowerCase() === next.name.toLowerCase())) return bad(409, `there is already a profile named ${next.name}`);
+      }
+      if (body.color) {
+        if (!PERSON_COLORS.includes(body.color)) return bad(400, `color must be one of ${PERSON_COLORS.join(', ')}`);
+        next.color = body.color;
+      }
+      changed();
+      if (id) {
+        Object.assign(id === MAIN ? (s.profile = { ...list[0] }) : mine(id), next);
+        return { status: 200, body: profilesAnswer() };
+      }
+      if (list.length >= MOST_PROFILES) return bad(409, `there can be ${MOST_PROFILES} profiles at most`);
+      s.nextProfile = (s.nextProfile || 1) + 1;
+      const made = `p${s.nextProfile}`;
+      others().push({ id: made, name: next.name, color: next.color || PERSON_COLORS.find(c => !list.some(p => p.color === c)) || PERSON_COLORS[0],
+        likedAlbums: [], likedTracks: [], plays: {}, lastPlayed: {}, prunedBefore: 0, incognito: false, theme: '', meterLook: '' });
+      return { status: 200, body: { ...profilesAnswer(), made } };
+    }
+
+    /** Play on a queue whose music is over: from there on it is of whoever pressed Play, all of it when it repeats.
+        While it plays, a track that is picked is theirs with what follows, when one person queued it all (server/player.py _theirs, _picked). */
+    function takenOver(index) {
+      let theirs = s.queue.slice(s.repeat === 'all' ? 0 : index);
+      if (!s.stopped) {
+        if (new Set([...s.queue.slice(Math.max(0, Math.min(index, s.index))), ...theirs].map(e => chosen(e.by))).size > 1) theirs = index < s.index && chosen(s.queue[s.index].by) === who ? [s.queue[index]] : [];
+      }
+      if (!theirs.some(e => chosen(e.by) !== who)) return;
+      theirs.forEach(e => { e.by = who; });
+      s.version += 1;
+    }
+
+    // ── an album's details corrected (server/albumedits.py): over what the files say, undone with null ──
+    function layEdits() {
+      for (const a of ALBUMS) Object.assign(a, FILES.get(a.id), s.edits[a.id]);
+      for (const t of TRACKS) {
+        const from = FILES.get(t.album_id), to = s.edits[t.album_id]?.artist;
+        t.artist = to && to !== 'Various Artists' && FILE_ARTIST.get(t.id) === from.artist ? to : FILE_ARTIST.get(t.id);
+      }
+    }
+    layEdits();
+
+    function details(id) {
+      const st = setById(id), a = st ? setAlbum(st) : albumById.get(id);
+      if (!a) return null;
+      const files = st ? { ...a, genre: filesGenre(st) } : FILES.get(id);
+      const info = st ? null : D.albumDetail(id).info;
+      const found = info && info.status === 'found' ? info : {};
+      const online = {
+        title: found.title, artist: found.artist, year: Number((found.first_release_date || '').slice(0, 4)) || 0,
+        genre: (found.genres || []).slice(0, 3).map(g => g[0].toUpperCase() + g.slice(1)).join(', '),
+      };
+      return { id, set: !!st, names_missing: false,
+        fields: Object.fromEntries(EDITABLE.map(f => [f, { value: a[f], files: files[f], online: online[f] || null, edited: a[f] !== files[f] }])) };
+    }
+
+    const cleanGenres = v => {
+      const seen = new Map();
+      for (const g of String(v).split(/[,;]/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean)) if (!seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
+      return [...seen.values()].join(', ');
+    };
+
+    function saveDetails(id, body) {
+      const now = details(id);
+      if (!now) return { status: 404, body: { error: 'not found' } };
+      const bad = error => ({ status: 400, body: { error } });
+      const next = { ...s.edits[id] };
+      for (const f of EDITABLE.filter(x => x in body)) {
+        const files = now.fields[f].files;
+        let v = body[f] === null ? files : String(body[f]).trim().replace(/\s+/g, ' ');
+        if (now.set && f !== 'genre') return bad('the title, the artist and the year of a set are changed with Edit set');
+        if (f === 'year') {
+          if (v && !/^[1-9]\d{3}$/.test(v)) return bad('the year must have four digits');
+          v = Number(v) || 0;
+        }
+        if (f === 'genre') v = cleanGenres(v || '');
+        if ((f === 'title' || f === 'artist') && !v && files) return bad(`give the album ${f === 'title' ? 'a title' : 'an artist'}`);
+        if (v === files) delete next[f];
+        else next[f] = v;
+      }
+      s.edits[id] = next;
+      layEdits();
+      s.regrouped += 1;
+      changed();
+      return { status: 200, body: { ...albumDetail(id), looking_up: false } };
+    }
+
+    // ── sets: albums grouped by hand (server/albumsets.py) ──
+    // Their id is the first album's with SET_ID added; the albums inside stay in ALBUMS, out of the lists.
+    const SET_ID = 1e6;
+    const inUse = () => s.sets.filter(x => !x.ungrouped);
+    const setById = id => inUse().find(x => x.id === id);
+    const setOf = albumId => inUse().find(x => x.discs.some(d => d.id === albumId));
+    const refOf = id => `ref${id}`;
+    const filesGenre = st => st.discs.map(d => albumById.get(d.id).genre).find(Boolean) || '';  // the discs' own, before the owner's
+
+    /** The album a track's album shows as now: itself, or the set it is in. */
+    function albumNow(id) {
+      const st = setOf(id);
+      return st ? setAlbum(st) : albumById.get(id);
+    }
+
+    /** The discs of a set, numbered: an album of two discs takes two numbers. [{ album, name, from, count }] */
+    function setDiscs(st) {
+      let n = 0;
+      return st.discs.map(d => {
+        const count = Math.max(1, new Set(tracksOf.get(d.id).map(t => t.disc_no || 0)).size);
+        const out = { album: albumById.get(d.id), name: d.name || albumById.get(d.id).title, from: n + 1, count };
+        n += count;
+        return out;
+      });
+    }
+
+    function setAlbum(st) {
+      const discs = setDiscs(st);
+      const list = discs.map(d => d.album);
+      const cover = list.find(a => refOf(a.id) === st.cover || String(a.id) === st.cover) || list.find(a => a.art_hash);
+      const formats = new Set(list.map(a => a.format));
+      return {
+        ...list[0], id: st.id, title: st.title, artist: st.artist, genre: s.edits[st.id]?.genre ?? filesGenre(st), year: st.year || Math.max(...list.map(a => a.year || 0)), format: formats.size === 1 ? list[0].format : 'Mixed',
+        track_count: list.reduce((n, a) => n + a.track_count, 0), duration: list.reduce((n, a) => n + a.duration, 0),
+        added_at: Math.max(...list.map(a => a.added_at)), art_hash: cover ? cover.art_hash : '', set: true,
+        discs: discs.reduce((n, d) => n + d.count, 0), disc_names: discs.map(d => [d.from, d.name]),
+      };
+    }
+
+    /** The disc of a track in its set: { disc_no, disc_name }, nothing outside sets. */
+    function discOf(t) {
+      const st = setOf(t.album_id);
+      if (!st) return {};
+      const d = setDiscs(st).find(x => x.album.id === t.album_id);
+      const own = [...new Set(tracksOf.get(t.album_id).map(x => x.disc_no || 0))];
+      return { disc_no: d.from + own.indexOf(t.disc_no || 0), disc_name: d.name };
+    }
+
+    const listed = () => [...ALBUMS.filter(a => !setOf(a.id)), ...inUse().map(setAlbum)];
+
+    const discJson = (a, name) => ({
+      id: setOf(a.id) ? null : a.id, ref: refOf(a.id), name, title: a.title, artist: a.artist, year: a.year, track_count: a.track_count, duration: a.duration,
+      art_hash: a.art_hash, disc_count: Math.max(1, new Set(tracksOf.get(a.id).map(t => t.disc_no || 0)).size), missing: false,
+    });
+
+    /** The likely sets of the dataset (D.SETS: { place, title, artist, year, discs: [[album id, name]] }) not grouped or refused yet. */
+    function suggestions() {
+      return (D.SETS || []).filter(x => !s.notSets.includes(x.place) && x.discs.every(([id]) => albumById.has(id) && !setOf(id))).map(x => ({
+        place: x.place, folder: `/volume1/music/${x.place}`, title: x.title, artist: x.artist, year: x.year, album: null,
+        discs: x.discs.map(([id, name]) => discJson(albumById.get(id), name)),
+      }));
+    }
+
+    function setHint(id) {
+      const x = suggestions().find(g => g.discs.some(d => d.id === id));
+      return x ? { place: x.place, disc: x.discs.findIndex(d => d.id === id) + 1, count: x.discs.length, album: null, title: '' } : null;
+    }
+
+    function draft(ids) {
+      if (!ids.length || ids.some(id => !albumById.has(id) && !setById(id))) return null;
+      const sets = ids.filter(setById);
+      if (sets.length > 1) return { error: 'two of these are sets already: ungroup one of them first' };
+      const st = setById(sets[0]);
+      const others = ids.filter(id => !setById(id)).map(id => albumById.get(id));
+      if (st) {
+        const a = setAlbum(st);
+        return { set: st.sid, title: a.title, artist: a.artist, year: a.year, genre: a.genre, cover: st.cover || '', more: [],
+          discs: [...setDiscs(st).map(d => discJson(d.album, d.name)), ...others.map(x => discJson(x, x.title))] };
+      }
+      const found = suggestions().find(g => (others.length === 1 ? g.discs.some(d => d.id === ids[0]) : g.discs.length === ids.length && g.discs.every(d => ids.includes(d.id))));
+      if (found) return { set: '', cover: '', title: found.title, artist: found.artist, year: found.year, genre: albumById.get(ids[0]).genre, discs: found.discs, more: [] };
+      const first = others[0];
+      return { set: '', cover: '', title: first.title, artist: first.artist, year: first.year, genre: first.genre, discs: others.map(x => discJson(x, x.title)), more: [] };
+    }
+
+    /** POST /api/sets...: group, change, ungroup, bring back, refuse a likely set. */
+    function setsPost(path, body) {
+      const err = (status, error) => ({ status, body: { error } });
+      const ok = b => { changed(); s.regrouped += 1; return { status: 200, body: b }; };
+      if (path === '/api/sets/refuse' || path === '/api/sets/allow') {
+        s.notSets = s.notSets.filter(p => p !== body.place);
+        if (path.endsWith('/refuse')) s.notSets.push(body.place);
+        return ok({ ok: true });
+      }
+      const m = path.match(/^\/api\/sets(?:\/([0-9a-f]{32})(\/ungroup|\/restore)?)?$/);
+      const st = m && m[1] ? s.sets.find(x => x.sid === m[1]) : null;
+      if (!m || (m[1] && !st)) return err(404, 'this set no longer exists: open the page again');
+      if (m[2] === '/restore') {
+        if (st.discs.some(d => setOf(d.id))) return err(409, 'one of its discs is in another set now');
+        st.ungrouped = false;
+        return ok({ album: st.id });
+      }
+      const give = ids => {  // what was added to the set goes to its discs
+        const added = (s.tags[st.id] || []).filter(t => !st.inherited.includes(t));
+        for (const id of ids) s.tags[id] = [...new Set([...(s.tags[id] || []), ...added])];
+      };
+      if (m[2] === '/ungroup') {
+        give(st.discs.map(d => d.id));
+        st.ungrouped = true;
+        return ok({ albums: st.discs.map(d => d.id), set: st.sid });
+      }
+      const title = String(body.title || '').trim();
+      if (!title) return err(400, 'give the set a title');
+      const discs = (Array.isArray(body.discs) ? body.discs : []).map(d => ({ id: d.id || Number(String(d.ref).slice(3)), name: String(d.name || '').trim() }));
+      if (discs.length < 2) return err(400, 'a set has 2 to 100 discs');
+      if (discs.some(d => !albumById.has(d.id) || (setOf(d.id) && setOf(d.id) !== st))) return err(409, 'an album of this set is no longer in the library: open the page again');
+      const values = { title, artist: String(body.artist || '').trim() || 'Various Artists', year: Number(body.year) || 0, cover: String(body.cover || ''), discs };
+      const ids = discs.map(d => d.id);
+      const setGenre = setId => { if (typeof body.genre === 'string') saveDetails(setId, { genre: body.genre }); };
+      if (st) {
+        give(st.discs.map(d => d.id).filter(id => !ids.includes(id)));
+        Object.assign(st, values);
+        setGenre(st.id);
+        return ok({ album: st.id });
+      }
+      const inherited = [...new Set(ids.flatMap(id => s.tags[id] || []))];
+      let id = SET_ID + ids[0];
+      while (s.sets.some(x => x.id === id)) id += SET_ID;
+      s.sets.push({ id, sid: String(id).padStart(32, '0'), ungrouped: false, inherited, ...values });
+      s.tags[id] = [...inherited];
+      for (const { likedAlbums: liked } of profiles().map(p => mine(p.id))) if (ids.some(x => liked.includes(x)) && !liked.includes(id)) liked.push(id);
+      setGenre(id);
+      return ok({ album: id });
+    }
+
+    // ── the simulated device ──────────────────────────────
+    const now = () => clock() / 1000;
+    const current = () => (s.index >= 0 && s.index < s.queue.length ? trackById.get(s.queue[s.index].track) : null);
+    const position = () => (s.playing ? s.posBase + (now() - s.posAt) : s.posBase);
+
+    /** What this profile listened to: the dataset's history is the first one's. */
+    function allHistory(id = who) {
+      const visit = s.history.map((h, i) => listen(h, BASE.length + i + 1)).filter(h => chosen(h.by) === id);  // rows already carry their id
+      return (id === MAIN ? BASE : []).concat(visit).filter(h => h.id > mine(id).prunedBefore);
+    }
+
+    /** Close the open listen: finished at the end of the track, else `outcome` (skipped, stopped). */
+    function closeListen(outcome, at = position()) {
+      const l = s.listen;
+      s.listen = null;
+      if (!l || l.quiet) return;
+      const by = chosen(l.by);
+      const t = trackById.get(l.track);
+      if (!t) return;
+      const end = Math.min(at, t.duration);
+      if (end >= t.duration - 5) outcome = 'finished';
+      const heard = Math.max(0, end - l.from);
+      if (outcome === 'skipped' && heard < 5) return;  // only passed through (Back, Next pressed quickly): not a listen
+      const row = { id: BASE.length + s.nextListen++, track: t.id, started_at: l.started_at, ended_at: Math.floor(now()),
+        position: Math.round(end), listened: Math.round(heard), outcome, counted: counts(t, heard), by };
+      s.history.push(row);
+      if (s.history.length > 3000) s.history.splice(0, s.history.length - 3000);
+      if (row.counted) {
+        const theirs = mine(by);
+        theirs.plays[t.id] = (theirs.plays[t.id] || 0) + 1;
+        theirs.lastPlayed[t.id] = now();
+      }
+      prune();
+    }
+
+    function prune() {
+      if (!s.historyLimit) return;
+      const keep = Math.floor(s.historyLimit * 1e6 / ROW_BYTES);
+      for (const { id } of profiles()) {  // each one's own history has the size
+        const all = allHistory(id);
+        if (all.length > keep) mine(id).prunedBefore = all[all.length - keep - 1].id;
+      }
+    }
+
+    function startAt(index, pos = 0) {
+      if (s.listen) closeListen('skipped');
+      s.index = index;
+      s.posBase = pos;
+      s.posAt = now();
+      s.playing = true;
+      s.stopped = s.ended = false;
+      const t = current();
+      const by = chosen(s.queue[index]?.by);  // it counts for who put it in the queue
+      s.listen = t ? { track: t.id, started_at: Math.floor(now()), from: pos, by, quiet: mine(by).incognito } : null;
+      changed();
+    }
+
+    /** What plays after the current track (server/player.py _next_pos): the next, the first again (repeat all), the
+     *  same one (repeat one), or null at the end. */
+    function nextIndex(sleep = true) {
+      if (s.index < 0 || s.index >= s.queue.length) return null;
+      if (sleep && sleepsHere()) return null;
+      if (s.repeat === 'one') return s.index;
+      if (s.index + 1 < s.queue.length) return s.index + 1;
+      return s.repeat === 'all' ? 0 : null;
+    }
+
+    /** The sleep timer stops the music after this track (server/sleeptimer.py ends_here). */
+    function sleepsHere() {
+      if (!s.sleep?.after) return false;
+      if (s.sleep.after === 'track' || s.repeat === 'one') return true;
+      const a = trackById.get(s.queue[s.index].track), b = s.queue[s.index + 1] && trackById.get(s.queue[s.index + 1].track);
+      return !b || albumNow(a.album_id).id !== albumNow(b.album_id).id;
+    }
+
+    /** The music pauses, its place kept, and the device sleeps. */
+    function fallAsleep(udn) {
+      if (udn === s.selected) {
+        if (s.playing) { s.posBase = position(); s.playing = false; }
+        s.sleep = null;
+      }
+      s.asleep = { ...(s.asleep || {}), [udn]: true };
+      changed();
+    }
+
+    /** Move the clock on: finished tracks are counted and the next one starts (gapless, as on the real device). */
+    function tick() {
+      let t = current();
+      while (s.playing && t && position() >= t.duration) {
+        const over = position() - t.duration;
+        closeListen('finished', t.duration);
+        const nxt = nextIndex();
+        if (nxt !== null) {
+          s.index = nxt;
+          s.posBase = over;
+          s.posAt = now();
+          const by = chosen(s.queue[nxt].by);
+          s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0, by, quiet: mine(by).incognito };
+        } else {
+          const slept = sleepsHere(), then = nextIndex(false);
+          s.playing = false;
+          s.stopped = s.ended = true;
+          s.posBase = 0;
+          if (slept && then !== null) { s.index = then; s.ended = false; s.version += 1; }  // Play goes on with what follows
+          if (slept) fallAsleep(s.selected);
+        }
+        changed();
+        t = current();
+      }
+      if (s.sleep?.at && now() >= s.sleep.at) fallAsleep(s.selected);
+    }
+
+    function renderers() {
+      return {
+        renderers: D.RENDERERS.renderers.map(r => ({ ...r, rooms: [], selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100, meters: meterSettings(r.udn), levelling: !!(s.levelling || {})[r.udn], idle_sleep: (s.idleSleep || {})[r.udn] ?? 20,
+          power: (s.asleep || {})[r.udn] ? 'standby' : 'on', playing: r.udn === s.selected && !!s.playing })),
+        selected: s.selected, queue_mode: s.queueMode, searching: false, last_search: now(), filter: '', listener_error: '',
+      };
+    }
+
+    /** Choose another device. Music that plays goes along (in 'shared' mode the queue always does); otherwise each
+     * device keeps its own queue. The demo is one page: only the device it shows can be playing. */
+    function choose(udn) {
+      tick();
+      if (udn === s.selected) return;
+      const zones = s.zones || {};
+      if (!(s.queueMode === 'shared' || (s.playing && current()))) {
+        if (s.listen) closeListen('stopped');
+        zones[s.selected] = { queue: s.queue, index: s.index, posBase: s.playing ? position() : s.posBase, cursor: s.cursor };
+        const z = zones[udn] || { queue: [], index: -1, posBase: 0, cursor: null };
+        delete zones[udn];
+        Object.assign(s, { queue: z.queue, index: z.index, posBase: z.posBase, posAt: now(), cursor: z.cursor, playing: false, stopped: false, ended: false });
+      } else {
+        delete zones[udn];  // its own queue is replaced by the one that comes along
+      }
+      s.zones = zones;
+      s.selected = udn;
+      s.version += 1;
+    }
+
+    function meterSettings(udn) {
+      const saved = (s.meters || {})[udn] || {};
+      return { delay_ms: saved.delay_ms ?? 0, power_w: saved.power_w || 150, sensitivity: saved.sensitivity ?? 100 };  // the meters ignore the volume, as on the server
+    }
+
+    /** The pretend devices tell their volume in dB like the Evo (StreamMagic volume_db): a gain from the level. */
+    const volumeDb = v => (v > 0 ? Math.round(20 * Math.log10(v / 100) * 10) / 10 : -120);
+
+    function playerState() {
+      tick();
+      const dev = renderers().renderers.find(r => r.selected) || null;
+      const t = s.stopped ? null : current();
+      const a = t && albumNow(t.album_id);
+      return {
+        zone: s.selected,
+        renderer: dev,
+        transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
+        playing: !!t && s.playing,
+        external: false,
+        incognito: !!mine().incognito,
+        profile: who, likes: [],
+        by: t ? chosen(s.queue[s.index].by) : '',
+        now: null,
+        track: t && { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: mine().likedTracks.includes(t.id) },
+        position: t ? Math.floor(position()) : 0,
+        index: s.index,
+        queue_length: s.queue.length,
+        queue_version: s.version,
+        has_next: s.index + 1 < s.queue.length || (!!s.repeat && s.repeat !== 'off' && s.queue.length > 0),
+        repeat: s.repeat || 'off',
+        shuffle: !!s.shuffle,
+        has_previous: s.index > 0 || allHistory().length > 0,
+        volume: s.volume,
+        can_volume: !!dev && dev.power !== 'standby',
+        max_volume: dev ? dev.max_volume : 100,
+        volume_db: dev ? volumeDb(s.volume) : null,
+        meters: meterSettings(dev ? dev.udn : ''),
+        // album gain (server/loudness.py): invented per album here, -4.5 to +3.5 dB
+        levelling: dev && (s.levelling || {})[dev.udn]
+          ? { on: true, gain_db: t ? ((a.id * 37) % 9) - 4.5 : null, status: t ? 'ready' : 'off' }
+          : { on: false, gain_db: null, status: 'off' },
+        // the precise position (server/player.py PositionClock): exact here, the demo is its own clock
+        clock: t && s.playing ? { position: Math.round(position() * 1000) / 1000, at: now() / 1000, spread: 0 } : null,
+        server_time: now() / 1000,
+        connected: !!dev && dev.power !== 'standby',
+        standby: !!dev && dev.power === 'standby',
+        can_sleep: !!dev,
+        sleep: s.sleep ? { after: s.sleep.after, left: s.sleep.at ? Math.max(0, Math.round(s.sleep.at - now())) : null } : null,
+        error: '',
+      };
+    }
+
+    function queueView() {
+      tick();
+      return {
+        index: s.index, version: s.version,
+        items: s.queue.map((e, pos) => {
+          const t = trackById.get(e.track);
+          const a = albumNow(t.album_id);
+          return { pos, entry: e.entry, id: t.id, title: t.title, artist: t.artist, duration: t.duration, album_id: a.id, album: a.title, art_hash: a.art_hash, ...discOf(t), by: chosen(e.by), current: pos === s.index };
+        }),
+      };
+    }
+
+    const entries = ids => ids.filter(id => trackById.has(id)).map(id => ({ entry: s.nextEntry++, track: id, by: who }));
+    const albumTrackIds = id => (setById(id)?.discs.map(d => d.id) || [id]).flatMap(x => (tracksOf.get(x) || []).map(t => t.id));
+
+    function edited() {
+      s.version += 1;
+      changed();
+      return playerState();
+    }
+
+    class Conflict extends Error {}
+
+    function command(cmd, body) {
+      tick();
+      if (!s.selected && cmd !== 'volume') throw new Conflict('Choose a device first');
+      if (['play', 'resume', 'next', 'previous', 'queue/jump'].includes(cmd) && s.asleep?.[s.selected]) s.asleep = { ...s.asleep, [s.selected]: false };  // it wakes up
+      switch (cmd) {
+        case 'play': {
+          const ids = body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
+          s.queue = entries(ids);
+          s.cursor = null;
+          let index = Number(body.index || 0);
+          if (body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
+          s.version += 1;
+          startAt(Math.min(index, s.queue.length - 1));
+          return playerState();
+        }
+        case 'pause':
+          s.posBase = position();
+          s.playing = false;
+          changed();
+          return playerState();
+        case 'resume':
+          if (s.ended) {  // what was added after the end, or the queue from its start
+            const from = nextIndex() ?? 0;
+            takenOver(from);
+            startAt(from);
+          } else if (s.stopped) {
+            const from = Math.max(0, s.index), at = resumePoint(current(), chosen(s.queue[from]?.by));  // where it stopped for the one it played for
+            takenOver(from);
+            startAt(from, at);
+          }
+          else { s.posAt = now(); s.playing = true; changed(); }
+          return playerState();
+        case 'sleep': {  // server/sleeptimer.py
+          if (s.asleep?.[s.selected] && (body.minutes || body.after)) throw new Conflict('The device is asleep already');
+          if (body.after && !['track', 'album'].includes(body.after)) throw new Error('after must be one of track, album');
+          if (body.minutes && !(body.minutes >= 1 && body.minutes <= 720)) throw new Error('minutes must be between 1 and 720');
+          s.sleep = body.after ? { after: body.after, at: null } : body.minutes ? { after: '', at: now() + body.minutes * 60 } : null;
+          changed();
+          return playerState();
+        }
+        case 'incognito':  // nothing recorded while it is on; the track playing then is not recorded either
+          mine().incognito = !!body.on;
+          if (body.on && s.listen && !s.listen.quiet && chosen(s.listen.by) === who) {
+            const l = s.listen;
+            closeListen('stopped');
+            s.listen = { ...l, quiet: true };
+          }
+          changed();
+          return playerState();
+        case 'stop':
+          closeListen('stopped');
+          s.playing = false;
+          s.stopped = true;
+          s.posBase = 0;
+          changed();
+          return playerState();
+        case 'next':
+          if (!(s.index + 1 < s.queue.length) && !(s.repeat && s.repeat !== 'off' && s.queue.length)) throw new Conflict('end of the queue');
+          { const to = s.index + 1 < s.queue.length ? s.index + 1 : 0; takenOver(to); startAt(to); }
+          return playerState();
+        case 'repeat':
+          if (!['off', 'all', 'one'].includes(body.mode)) throw new Conflict('repeat must be one of off, all, one');
+          s.repeat = body.mode;
+          changed();
+          return playerState();
+        case 'shuffle': {  // the tracks after the current one in a random order; off: the order back
+          const on = !!body.on;
+          if (on === !!s.shuffle) return playerState();
+          const cur = s.queue[s.index]?.entry;
+          if (on) {
+            s.original = s.queue.map(q => q.entry);
+            const rest = s.queue.slice(s.index + 1);
+            for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+            s.queue = [...s.queue.slice(0, s.index + 1), ...rest];
+          } else {
+            const rank = new Map((s.original || []).map((e, i) => [e, i]));
+            s.queue = [...s.queue].sort((x, y) => (rank.get(x.entry) ?? 1e9) - (rank.get(y.entry) ?? 1e9));
+            s.original = null;
+            if (cur !== undefined) s.index = s.queue.findIndex(q => q.entry === cur);
+          }
+          s.shuffle = on;
+          s.version += 1;
+          changed();
+          return playerState();
+        }
+        case 'previous': {
+          if (position() > 3 && current()) startAt(s.index, 0);
+          else if (s.index > 0) { takenOver(s.index - 1); startAt(s.index - 1); }
+          else {
+            // the start of the queue: on into the history, one listen further back on each press
+            const cur = current()?.id;
+            const h = allHistory().reverse().find(x => (s.cursor === null || x.id < s.cursor) && x.track !== cur);
+            if (!h) {
+              if (current()) startAt(s.index, 0);
+              return playerState();
+            }
+            s.queue.unshift({ entry: s.nextEntry++, track: h.track, by: who });
+            s.index = s.index >= 0 ? s.index + 1 : 0;
+            s.version += 1;
+            s.cursor = h.id;
+            takenOver(0);
+            startAt(0);
+          }
+          return playerState();
+        }
+        case 'seek': {
+          const t = current();
+          s.posBase = Math.max(0, Math.min(Number(body.position) || 0, t ? t.duration - 1 : 0));
+          s.posAt = now();
+          changed();
+          return playerState();
+        }
+        case 'volume': {
+          const max = s.maxVolume[s.selected] ?? 100;
+          s.volume = Math.max(0, Math.min(max, Math.round(Number(body.volume) || 0)));
+          changed();
+          return playerState();
+        }
+        case 'queue/add': {
+          const ids = body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
+          const add = entries(ids);
+          if (!s.queue.length) {
+            s.queue = add;
+            s.index = 0;
+            s.version += 1;
+            startAt(0);
+            return playerState();
+          }
+          const at = body.where === 'next' ? s.index + 1 : s.queue.length;
+          s.queue.splice(at, 0, ...add);
+          return edited();
+        }
+        case 'queue/remove': {
+          const pos = Number(body.pos);
+          if (!(pos >= 0 && pos < s.queue.length)) throw new Conflict('no such queue entry');
+          if (pos === s.index) throw new Conflict('this track is playing; skip it instead');
+          s.queue.splice(pos, 1);
+          if (pos < s.index) s.index -= 1;
+          return edited();
+        }
+        case 'queue/move': {
+          const pos = Number(body.pos), to = Number(body.to), n = s.queue.length;
+          if (!(pos >= 0 && pos < n && to >= 0 && to < n)) throw new Conflict('no such queue entry');
+          const cur = s.queue[s.index]?.entry;
+          s.queue.splice(to, 0, s.queue.splice(pos, 1)[0]);
+          s.index = s.queue.findIndex(e => e.entry === cur);
+          return edited();
+        }
+        case 'queue/jump': {
+          const pos = Number(body.pos);
+          if (!(pos >= 0 && pos < s.queue.length)) throw new Conflict('no such queue entry');
+          takenOver(pos);
+          startAt(pos);
+          return edited();
+        }
+        case 'queue/clear':
+          s.queue.splice(s.index + 1);
+          return edited();
+        default:
+          throw new Error(`unknown command ${cmd}`);
+      }
+    }
+
+    function resumePoint(t, by) {
+      if (!t) return 0;
+      const last = allHistory(by).reverse().find(h => h.track === t.id);
+      return last && last.outcome === 'stopped' && last.position >= 10 && last.position < t.duration - 10 ? last.position : 0;
+    }
+
+    function historyRow(h) {
+      const t = trackById.get(h.track), a = albumNow(t.album_id);
+      return { id: h.id, title: t.title, artist: t.artist, album: a.title, duration: t.duration, started_at: h.started_at, ended_at: h.ended_at,
+        position: h.position, listened: h.listened, outcome: h.outcome, renderer: 'Living Room', track_id: t.id, album_id: a.id, art_hash: a.art_hash };
+    }
+
+    function historyPage(before, limit) {
+      tick();
+      const rows = allHistory().reverse().filter(h => !before || h.id < before);
+      const open = s.listen && !s.listen.quiet && chosen(s.listen.by) === who && !before && s.playing ? [{ id: BASE.length + s.nextListen, track: s.listen.track, started_at: s.listen.started_at,
+        ended_at: Math.floor(now()), position: Math.floor(position()), listened: Math.floor(position() - s.listen.from), outcome: 'playing' }] : [];
+      const items = open.concat(rows).slice(0, limit).map(historyRow);
+      return { items, next_before: items.length === limit ? items[items.length - 1].id : null };
+    }
+
+    function playHistory(id, resume) {
+      tick();
+      const h = allHistory().find(x => x.id === id);
+      if (!h || !trackById.has(h.track)) throw new Conflict('this track is no longer in the library');
+      const at = s.index >= 0 && s.index < s.queue.length ? s.index + 1 : 0;
+      s.queue.splice(at, 0, { entry: s.nextEntry++, track: h.track, by: who });
+      s.version += 1;
+      const t = trackById.get(h.track);
+      takenOver(at);
+      startAt(at, resume && h.outcome === 'stopped' && h.position >= 10 && h.position < t.duration - 10 ? h.position : 0);
+      return playerState();
+    }
+
+    function listenedByTrack() {
+      const m = new Map();
+      for (const h of allHistory()) m.set(h.track, (m.get(h.track) || 0) + h.listened);
+      return m;
+    }
+
+    // ── library views ─────────────────────────────────────
+    function albumJson(a) {
+      const ids = albumTrackIds(a.id);
+      return { ...a, liked: mine().likedAlbums.includes(a.id), tags: s.tags[a.id] || [], discs: a.discs || new Set((tracksOf.get(a.id) || []).map(t => t.disc_no || 0)).size, set: !!a.set, plays: ids.reduce((n, id) => n + (mine().plays[id] || 0), 0), arriving: false };
+    }
+
+    function trackJson(t) {
+      return { ...t, liked: mine().likedTracks.includes(t.id), plays: mine().plays[t.id] || 0 };
+    }
+
+    function setDetail(st) {
+      const heard = listenedByTrack();
+      const discs = setDiscs(st);
+      const tracks = discs.flatMap(d => tracksOf.get(d.album.id).map(t => ({ ...trackJson(t), ...discOf(t), disc_title: d.name, listened: heard.get(t.id) || 0 })));
+      const folders = discs.map(d => `/volume1/music/${d.album.folder}`);
+      return { ...albumJson(setAlbum(st)), path: folders[0], paths: folders, set_id: st.sid, missing_discs: [], set_hint: null, info: null, discogs_url: '', discogs_covers: false,
+        disc_art: Object.fromEntries(discs.map(d => [d.from, d.album.art_hash])), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0) };
+    }
+
+    function albumDetail(id) {
+      const st = setById(id) || setOf(id);
+      if (st) return setDetail(st);
+      const a = albumById.get(id);
+      if (!a) return null;
+      const d = D.albumDetail(id);
+      const heard = listenedByTrack();
+      const tracks = d.tracks.map(t => ({ ...trackJson({ ...t, artist: trackById.get(t.id).artist }), listened: heard.get(t.id) || 0 }));
+      return { ...d, ...albumJson(a), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), set_hint: setHint(id) };
+    }
+
+    /** Invented per album: the levelling of a device brings it to -14 LUFS. */
+    function loudnessOf(id) { return -14 - (((id * 37) % 9) - 4.5); }
+
+    /** What only the list of the albums says: the discs of a set keep their own. */
+    function loudnessIn(a) {
+      return a.set ? { disc_loudness: setDiscs(setById(a.id)).map(d => [d.from, loudnessOf(d.album.id)]) } : { loudness: loudnessOf(a.id) };
+    }
+
+    function trackRows() {
+      return TRACKS.map(t => {
+        const a = albumNow(t.album_id);
+        return {
+          ...trackJson(t), ...discOf(t), album_id: a.id, album: a.title, art_hash: a.art_hash, year: a.year, genre: a.genre, added: a.added_at,
+          last_played: mine().lastPlayed[t.id] || (mine().plays[t.id] ? D.NOW - 3600 : null),
+        };
+      });
+    }
+
+    /** The tracks of every album, for a client to keep (server/database.py catalog): what is empty is left out. */
+    function catalog() {
+      const albums = new Map();
+      const pathOf = (id, track, codec) => `${albumNow(id).folder}/${track}.${codec === 'pcm_s16be' ? 'aiff' : codec}`;
+      for (const { album_id: id, album, id: track, title, artist, track_no, disc_no, disc_title, duration, codec, sample_rate, bits, year, added } of trackRows()) {
+        const t = { id: track, title, artist, track_no, disc_no, disc_title: disc_title === album ? '' : disc_title, duration, codec, sample_rate, bits, year, added, path: pathOf(id, track, codec), size: 1000 + track, version: `v${track}` };
+        if (!albums.has(id)) albums.set(id, []);
+        albums.get(id).push(Object.fromEntries(Object.entries(t).filter(([k, v]) => v || k === 'title')));
+      }
+      const order = (x, y) => (x.disc_no || 0) - (y.disc_no || 0) || (x.track_no || 0) - (y.track_no || 0);
+      return { library: 'demo', albums: [...albums].sort((x, y) => x[0] - y[0]).map(([id, tracks]) => ({ id, key: `${albumNow(id).folder}\x1f${albumNow(id).title}`, tracks: tracks.sort(order) })) };
+    }
+
+    const SORTS = {
+      title: r => r.title.toLowerCase(), artist: r => r.artist.toLowerCase(), album: r => r.album.toLowerCase(), year: r => r.year,
+      duration: r => r.duration, added: r => r.added, plays: r => r.plays, played: r => r.last_played || 0, quality: r => r.sample_rate * r.bits,
+    };
+
+    function matches(r, q) {
+      const hay = `${r.title} ${r.artist} ${r.album}`.toLowerCase();
+      return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+    }
+
+    function listTracks(p) {
+      const key = SORTS[p.get('sort')] ? p.get('sort') : p.has('sort') ? 'artist' : 'added';  // as server/handler.py: no sort, the newest first
+      const desc = (p.get('desc') ?? (p.has('sort') ? '0' : '1')) === '1';
+      const q = p.get('q') || '';
+      let rows = trackRows().filter(r => !q || matches(r, q));
+      const f = SORTS[key];
+      rows.sort((x, y) => {
+        const a = f(x), b = f(y);
+        return (typeof a === 'number' ? a - b : String(a).localeCompare(String(b))) * (desc ? -1 : 1) || x.id - y.id;
+      });
+      const offset = Number(p.get('offset') || 0), limit = Math.min(500, Number(p.get('limit') || 200));
+      return { total: rows.length, offset, tracks: rows.slice(offset, offset + limit) };
+    }
+
+    function tags() {
+      const counts = {};
+      for (const a of listed()) for (const t of s.tags[a.id] || []) counts[t] = (counts[t] || 0) + 1;
+      return Object.entries(counts).map(([tag, count]) => ({ tag, count })).sort((x, y) => y.count - x.count || x.tag.localeCompare(y.tag));
+    }
+
+    function stats(days) {
+      const since = days ? now() - days * 86400 : 0;
+      const plays = allHistory().filter(h => h.counted && h.ended_at >= since).map(h => [h.track, h.ended_at]);
+      const by = (key) => {
+        const m = new Map();
+        for (const p of plays) {
+          const t = trackById.get(p[0]);
+          if (!t) continue;
+          const k = key(t);
+          const e = m.get(k) || { n: 0, last: 0, t, ids: new Set() };
+          e.n += 1;
+          e.last = Math.max(e.last, p[1]);
+          e.ids.add(t.id);
+          m.set(k, e);
+        }
+        return [...m.values()].sort((x, y) => y.n - x.n || y.last - x.last).slice(0, 20);
+      };
+      const album = t => albumNow(t.album_id);
+      const tracks = plays.map(p => trackById.get(p[0])).filter(Boolean);
+      return {
+        days: days || null,
+        totals: {
+          plays: tracks.length, seconds: tracks.reduce((n, t) => n + t.duration, 0), tracks: new Set(tracks.map(t => t.id)).size,
+          albums: new Set(tracks.map(t => album(t).id)).size, artists: new Set(tracks.map(t => t.artist)).size, first: plays.length ? plays[0][1] : null,
+        },
+        top_albums: by(t => album(t).id).map(e => ({ album: album(e.t).title, plays: e.n, id: album(e.t).id, artist: album(e.t).artist, art_hash: album(e.t).art_hash })),
+        top_tracks: by(t => t.id).map(e => ({ title: e.t.title, artist: e.t.artist, album: album(e.t).title, plays: e.n, id: e.t.id, album_id: album(e.t).id, art_hash: album(e.t).art_hash })),
+        top_artists: by(t => t.artist).map(e => ({ artist: e.t.artist, plays: e.n, tracks: e.ids.size })),
+        recent: allHistory().filter(h => h.counted).slice(-20).reverse().map(({ track: id, ended_at: at }) => {
+          const t = trackById.get(id);
+          return t && { title: t.title, artist: t.artist, album: album(t).title, played_at: at, id: t.id, album_id: album(t).id, art_hash: album(t).art_hash };
+        }).filter(Boolean),
+      };
+    }
+
+    // the listening history in detail, as server/listenstats.py computes it (keep both in step)
+    const AGES = ['Same year', '1 to 4 years', '5 to 19 years', '20 to 49 years', '50 years or more'];
+    /** What time it is there at `ts`, to be read with getUTC*; `tz` (minutes) when the zone has no name, or one we do not know. */
+    function clockOf(zone, tz) {
+      let there;
+      try {
+        there = zone && new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+      } catch (e) { /* no such zone */ }
+      const shifts = new Map();  // the same for a whole quarter of an hour
+      return ts => {
+        const quarter = Math.floor(ts / 900) * 900;
+        if (!shifts.has(quarter)) {
+          const p = there && Object.fromEntries(there.formatToParts(quarter * 1000).map(x => [x.type, Number(x.value)]));
+          shifts.set(quarter, p ? Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000 - quarter : tz * 60);
+        }
+        return new Date((ts + shifts.get(quarter)) * 1000);
+      };
+    }
+
+    function listeningStats(days, tz, zone) {
+      const since = days ? now() - days * 86400 : 0;
+      const rows = allHistory().filter(h => h.started_at >= since && trackById.has(h.track)).sort((x, y) => x.started_at - y.started_at || x.id - y.id);
+      const local = clockOf(zone, tz);
+      const iso = d => d.toISOString().slice(0, 10);
+      const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+      const ranked = (m, n = 12) => [...m].filter(e => e[1] > 0).sort((x, y) => y[1] - x[1]).slice(0, n).map(([label, v]) => ({ label, seconds: Math.round(v) }));
+      const perDay = new Map(), heat = Array.from({ length: 7 }, () => Array(24).fill(0));
+      const genres = new Map(), decades = new Map(), formats = new Map(), quality = new Map(), ages = new Map();
+      const tracks = new Set(), albums = new Set(), artists = new Set(), sessions = [];
+      let seconds = 0, plays = 0;
+      for (const r of rows) {
+        const t = trackById.get(r.track), a = albumNow(t.album_id);
+        const heard = Math.max(0, r.listened || 0);
+        seconds += heard;
+        plays += r.counted ? 1 : 0;
+        const w = local(r.started_at);
+        const d = perDay.get(iso(w)) || [0, 0];
+        d[0] += heard; d[1] += 1;
+        perDay.set(iso(w), d);
+        heat[(w.getUTCDay() + 6) % 7][w.getUTCHours()] += heard;
+        const g = (a.genre || '').split(';')[0].trim();
+        add(genres, g ? g[0].toUpperCase() + g.slice(1) : 'Unknown', heard);
+        add(decades, a.year ? `${Math.floor(a.year / 10) * 10}s` : 'Unknown', heard);
+        const fmt = { flac: 'FLAC', mp3: 'MP3', wav: 'WAV', aif: 'AIFF', aiff: 'AIFF' }[t.codec] || (t.codec || '?').toUpperCase();
+        add(formats, fmt, heard);
+        add(quality, fmt === 'MP3' ? 'Lossy' : !t.sample_rate ? 'Unknown' : t.bits > 16 || t.sample_rate > 48000 ? 'Hi-res' : 'CD quality', heard);
+        if (a.year) {
+          const age = w.getUTCFullYear() - a.year;
+          add(ages, AGES[age <= 0 ? 0 : age < 5 ? 1 : age < 20 ? 2 : age < 50 ? 3 : 4], heard);
+        }
+        tracks.add(t.id); albums.add(a.id); artists.add(a.artist || t.artist);
+        const ended = r.started_at + (r.position || 0);
+        const ss = sessions[sessions.length - 1];
+        if (ss && r.started_at - ss.end <= 1800) {
+          ss.end = Math.max(ss.end, r.ended_at); ss.seconds += heard; ss.listens += 1;
+        } else sessions.push({ start: r.started_at, end: Math.max(ended, r.ended_at), seconds: heard, listens: 1 });
+      }
+      const active = [...perDay.keys()].sort();
+      let longest = 0, run = 0, longestEnd = null, prev = null;
+      for (const day of active) {
+        const dd = Date.parse(day);
+        run = prev !== null && dd - prev === 86400000 ? run + 1 : 1;
+        if (run > longest) { longest = run; longestEnd = day; }
+        prev = dd;
+      }
+      const today = Date.parse(iso(local(now())));
+      const current = prev !== null && today - prev <= 86400000 ? run : 0;
+      let busiest = null;
+      for (const [day, [sec, n]] of perDay) if (!busiest || sec > busiest.seconds) busiest = { day, seconds: Math.round(sec), listens: n };
+      const ls = sessions.reduce((b, x) => (!b || x.end - x.start > b.end - b.start ? x : b), null);
+      const closed = rows.filter(r => r.outcome !== 'playing');
+      const outcomes = { finished: 0, skipped: 0, stopped: 0 };
+      for (const r of closed) outcomes[r.outcome] += 1;
+      const withDur = closed.filter(r => trackById.get(r.track).duration > 0);
+      const skipped = new Map();
+      for (const r of closed) {
+        const t = trackById.get(r.track), a = albumNow(t.album_id);
+        const e = skipped.get(t.id) || { title: t.title, artist: t.artist, album: a.title, skips: 0, listens: 0, id: t.id, album_id: a.id, art_hash: a.art_hash };
+        e.listens += 1;
+        e.skips += r.outcome === 'skipped' ? 1 : 0;
+        skipped.set(t.id, e);
+      }
+      // albums played start to finish: every track finished, one after the other
+      const full = new Map();
+      let runAlbum = null, runTracks = new Set(), runOk = true;
+      const closeRun = () => {
+        const need = runAlbum ? tracksOf.get(runAlbum).length : 0;
+        if (runAlbum && runOk && need >= 3 && runTracks.size >= need) full.set(runAlbum, (full.get(runAlbum) || 0) + 1);
+      };
+      for (const r of closed) {
+        const t = trackById.get(r.track);
+        if (t.album_id !== runAlbum || runTracks.has(t.id)) {
+          closeRun();
+          runAlbum = t.album_id; runTracks = new Set(); runOk = true;
+        }
+        runTracks.add(t.id);
+        runOk = runOk && r.outcome === 'finished';
+      }
+      closeRun();
+      return {
+        days: days || null, tz: Math.round((local(now()) / 1000 - now()) / 60),
+        totals: { seconds: Math.round(seconds), listens: rows.length, plays, tracks: tracks.size, albums: albums.size, artists: artists.size,
+          first: rows.length ? rows[0].started_at : null, days_active: perDay.size },
+        per_day: active.map(day => ({ day, seconds: Math.round(perDay.get(day)[0]), listens: perDay.get(day)[1] })),
+        busiest_day: busiest,
+        streak: { current, longest, longest_end: longestEnd },
+        longest_session: ls && { start: Math.round(ls.start), end: Math.round(ls.end), seconds: Math.round(ls.seconds), listens: ls.listens },
+        sessions: sessions.length,
+        heatmap: heat.map(row => row.map(Math.round)),
+        genres: ranked(genres),
+        decades: ranked(decades, 99).sort((x, y) => (x.label === 'Unknown') - (y.label === 'Unknown') || x.label.localeCompare(y.label)),
+        formats: ranked(formats, 99),
+        quality: ranked(quality, 99),
+        ages: AGES.filter(k => ages.get(k)).map(label => ({ label, seconds: Math.round(ages.get(label)) })),
+        library: { albums: albums.size, albums_total: listed().length, tracks: tracks.size, tracks_total: TRACKS.length },
+        outcomes,
+        skip_rate: closed.length ? outcomes.skipped / closed.length : null,
+        completion: withDur.length ? withDur.reduce((n, r) => n + Math.min(1, (r.listened || 0) / trackById.get(r.track).duration), 0) / withDur.length : null,
+        most_skipped: [...skipped.values()].filter(e => e.skips >= 2)
+          .sort((x, y) => y.skips - x.skips || y.skips / y.listens - x.skips / x.listens || x.title.localeCompare(y.title)).slice(0, 10),
+        full_albums: [...full.values()].reduce((n, v) => n + v, 0),
+        top_full_albums: [...full].sort((x, y) => y[1] - x[1]).slice(0, 10).map(([id, times]) => {
+          const a = albumNow(id);  // a whole disc of a set counts, as on the server
+          return { album: a.title, artist: a.artist, id: a.id, art_hash: a.art_hash, times };
+        }),
+      };
+    }
+
+    /** The last scan, and how often new music is looked for (Settings > Library; server/scanner.py check_minutes). */
+    function scanState() {
+      return { ...D.LIBRARIES.scan, check_min: s.scanCheck ?? 5 };
+    }
+
+    const look = () => ({ theme: mine().theme || s.theme || 'black-hifi', meters: mine().meterLook || s.meterLook || 'dark' });
+
+    function status() {
+      tick();
+      return {
+        albums: listed().length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: s.regrouped,
+        album_info: { running: false }, covers: { running: false }, box_sets: { running: false }, version: 'demo', library: 'demo',
+        profiles: profiles(), profile: who, ...look(),
+      };
+    }
+
+    // ── routing ───────────────────────────────────────────
+    const ok = body => ({ status: 200, body });
+    const err = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
+
+    function handle(method, path, params, body = {}) {
+      dirty = false;
+      who = chosen(params.get('profile'));
+      const res = route(method, path, params, body);
+      return { ...res, changed: dirty };
+    }
+
+    function route(method, path, params, body) {
+      let m;
+      if (method === 'GET') {
+        if (path === '/api/albums') return ok(listed().map(a => ({ ...albumJson(a), ...loudnessIn(a) })));
+        if ((m = path.match(/^\/api\/albums\/(\d+)$/))) return albumDetail(Number(m[1])) ? ok(albumDetail(Number(m[1]))) : err(404, 'not found');
+        if ((m = path.match(/^\/api\/albums\/(\d+)\/details$/))) return details(Number(m[1])) ? ok(details(Number(m[1]))) : err(404, 'not found');
+        if ((m = path.match(/^\/api\/albums\/(\d+)\/covers$/))) return ok({ candidates: D.coverCandidates(params.get('source'), Number(m[1])) });
+        if ((m = path.match(/^\/api\/tracks\/(\d+)\/waveform$/))) {
+          const t = trackById.get(Number(m[1]));
+          return t ? ok(D.waveformJson(t.duration, t.id)) : err(404, 'not found');
+        }
+        if ((m = path.match(/^\/api\/tracks\/(\d+)\/meters$/))) {
+          const t = trackById.get(Number(m[1]));
+          return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
+        }
+        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: [], library: 'demo', server: 'demo' });
+        if (path === '/api/status') return ok(status());
+        if (path === '/api/profiles') return ok(profilesAnswer());
+        if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
+        if (path === '/api/player') return ok(playerState());
+        if (path === '/api/player/queue') return ok(queueView());
+        if (path === '/api/history') {
+          const before = Number(params.get('before')) || null;
+          return ok(historyPage(before, Math.max(1, Math.min(200, Number(params.get('limit')) || 50))));
+        }
+        if (path === '/api/history/usage') {
+          const all = allHistory();
+          return ok({ listens: all.length, bytes: all.length * ROW_BYTES, first: all.length ? all[0].started_at : null, limit_mb: s.historyLimit, limits_mb: LIMITS_MB });
+        }
+        if (path === '/api/renderers') return ok(renderers());
+        if (path === '/api/tags') return ok(tags());
+        if (path === '/api/catalog') return ok(catalog());
+        if (path === '/api/liked/tracks') {
+          return ok(mine().likedTracks.map(id => trackById.get(id)).filter(Boolean).map(t => {
+            const a = albumNow(t.album_id);
+            return { ...trackJson(t), album_id: a.id, album: a.title, art_hash: a.art_hash };
+          }));
+        }
+        if (path === '/api/stats') return ok(stats(Number(params.get('days')) || 0));
+        if (path === '/api/stats/listening') {
+          const tz = Number(params.get('tz')) || 0;
+          return ok(listeningStats(Number(params.get('days')) || 0, Math.abs(tz) <= 840 ? tz : 0, params.get('zone')));
+        }
+        if (path === '/api/stats/library') return ok(D.LIBRARY_STATS);
+        if (path === '/api/library/duplicates') return ok(duplicates());
+        if (path === '/api/sets/suggestions') return ok(suggestions());
+        if (path === '/api/sets/draft') {
+          const d = draft((params.get('albums') || '').split(',').filter(Boolean).map(Number));
+          return !d ? err(404, 'not found') : d.error ? err(400, d.error) : ok(d);
+        }
+        if (path === '/api/library/trash') return ok(trashStatus());
+        // server/moved.py: one album whose folder was renamed a day ago
+        if (path === '/api/library/moved') {
+          return ok({ albums: ALBUMS.slice(0, 1).map(a => ({
+            album_id: a.id, title: a.title, artist: a.artist, from_folder: `New/${a.title}`, to_folder: `${a.artist}/${a.title}`, moved_at: D.NOW - 86400,
+          })) });
+        }
+        // server/updates.py: the demo is no release, and asks GitHub nothing
+        if (path === '/api/update') return ok(updateState());
+        if (path === '/api/update/notes') return ok({ releases: D.releaseNotes || [] });
+        if (path === '/api/discogs') return ok({ configured: false, username: '', error: '', online: true, search: { running: false, done: 0, total: 0, found: 0 }, local: true });
+        if (path === '/api/backup') return ok(backupState());
+        if (path === '/api/libraries') return ok({ ...D.LIBRARIES, scan: scanState() });
+        if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });
+        if (path === '/api/tracks') return ok(listTracks(params));
+        if (path === '/api/search') {
+          const q = params.get('q') || '';
+          const spoken = name => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/^the\s+/, '');
+          const own = r => spoken(r.artist) === spoken(q);  // the artist's own tracks before those that mention the name
+          return ok({ query: q, tracks: q ? trackRows().filter(r => matches(r, q) && (!params.get('tag') || (s.tags[r.album_id] || []).includes(params.get('tag'))) && (params.get('liked') !== '1' || r.liked)).sort((a, b) => own(b) - own(a)).slice(0, 50) : [] });
+        }
+        return err(404, 'not found');
+      }
+      if (method !== 'POST') return err(405, 'method not allowed');
+      if ((m = path.match(/^\/api\/albums\/(\d+)\/tags$/))) {
+        const id = Number(m[1]);
+        if (!albumById.has(id) && !setById(id)) return err(404, 'not found');
+        const clean = [];
+        for (const t of body.tags || []) {
+          const tag = String(t).trim().replace(/\s+/g, ' ').slice(0, 40);
+          if (tag && !clean.some(c => c.toLowerCase() === tag.toLowerCase())) clean.push(tag);
+        }
+        s.tags[id] = clean.slice(0, 30);
+        changed();
+        return ok(albumDetail(id));
+      }
+      if ((m = path.match(/^\/api\/albums\/(\d+)\/details$/))) return saveDetails(Number(m[1]), body);
+      if (/^\/api\/albums\/\d+\/cover\/upload$/.test(path)) return err(400, 'The demo does not keep pictures');
+      if ((m = path.match(/^\/api\/albums\/(\d+)\/(cover|cover\/reset|info\/refresh)$/))) {
+        const id = Number(m[1]);
+        return albumDetail(id) ? ok(albumDetail(id)) : err(404, 'not found');
+      }
+      if (path === '/api/sets' || path.startsWith('/api/sets/')) return setsPost(path, body);
+      if (path === '/api/profiles' || path.startsWith('/api/profiles/')) return profilesPost(path, body);
+      if (path === '/api/like') {
+        const id = Number(body.id), list = body.kind === 'album' ? mine().likedAlbums : body.kind === 'track' ? mine().likedTracks : null;
+        if (!list) return err(400, 'kind must be album or track');
+        const i = list.indexOf(id);
+        if (body.liked && i < 0) list.push(id);
+        if (!body.liked && i >= 0) list.splice(i, 1);
+        changed();
+        return ok({ kind: body.kind, id, liked: !!body.liked });
+      }
+      if ((m = path.match(/^\/api\/history\/(\d+)\/play$/))) {
+        try {
+          return ok(playHistory(Number(m[1]), !!body.resume));
+        } catch (e) {
+          return err(409, e.message, playerState());
+        }
+      }
+      if (path === '/api/history/limit') {
+        const mb = Number(body.mb);
+        if (!LIMITS_MB.includes(mb)) return err(400, `limit must be one of ${LIMITS_MB}`);
+        s.historyLimit = mb;
+        prune();
+        changed();
+        const all = allHistory();
+        return ok({ listens: all.length, bytes: all.length * ROW_BYTES, first: all.length ? all[0].started_at : null, limit_mb: mb, limits_mb: LIMITS_MB });
+      }
+      if (path === '/api/scan') return { status: 202, body: { ok: true, scan: D.LIBRARIES.scan } };
+      if (path.startsWith('/api/library/')) return removalPost(path, body || {});
+      if (path.startsWith('/api/discogs/')) return err(409, 'The demo does not use a Discogs token');
+      if (path === '/api/update' || path.startsWith('/api/update/')) return err(409, 'The demo is not installed anywhere: it does not update');
+      if (path.startsWith('/api/backup/')) return backupPost(path, body || {});
+      if (path === '/api/setup/finish') return ok({ needed: false });
+      if (path === '/api/libraries/add' || path === '/api/libraries/remove') return err(400, 'The demo has no music folders to change');
+      if (path === '/api/renderers/search') return { status: 202, body: renderers() };
+      // playing in this browser needs the music files: the demo has none (server/browser.py on a real server)
+      if (path === '/api/browser/select') return err(400, 'The demo has no music files: on your own wax-player, this plays in the browser');
+      if (path === '/api/browser/sync') return ok({ active: false });
+      if (path === '/api/browser/bye') return ok({ ok: true });
+      if (path === '/api/renderers/select') {
+        if (!D.RENDERERS.renderers.some(r => r.udn === body.udn)) return err(400, 'unknown device');
+        choose(body.udn);
+        s.volume = Math.min(s.volume, s.maxVolume[s.selected] ?? 100);
+        changed();
+        return ok(playerState());
+      }
+      if (path === '/api/settings/scan_check') {
+        if (![0, 1, 5, 15, 60].includes(body.minutes)) return err(400, 'minutes must be one of 0, 1, 5, 15, 60');
+        s.scanCheck = body.minutes;
+        changed();
+        return ok({ scan: scanState() });
+      }
+      if (path === '/api/settings/theme') {  // server/appearance.py choose: the theme, the look of its meters, or both
+        const THEMES = ['black-hifi', 'blue-glow', 'graphite', 'pixel', 'silver-hifi'];
+        if ('meters' in body && !['dark', 'light'].includes(body.meters)) return err(400, 'meters must be one of dark, light');
+        if (('theme' in body || !('meters' in body)) && !THEMES.includes(body.theme)) return err(400, `theme must be one of ${THEMES.join(', ')}`);
+        if ('meters' in body) mine().meterLook = body.meters;
+        if ('theme' in body) mine().theme = body.theme;
+        changed();
+        return ok(look());
+      }
+      if (path === '/api/settings/queue_mode') {
+        if (!['device', 'shared'].includes(body.mode)) return err(400, 'queue mode must be one of device, shared');
+        s.queueMode = body.mode;
+        changed();
+        return ok({ queue_mode: s.queueMode });
+      }
+      if (path === '/api/renderers/power') {
+        if (!D.RENDERERS.renderers.some(r => r.udn === body.udn)) return err(409, 'renderer not found, search again');
+        tick();
+        if (body.on) s.asleep = { ...(s.asleep || {}), [body.udn]: false };
+        else fallAsleep(body.udn);
+        changed();
+        return ok(renderers());
+      }
+      if (path === '/api/renderers/idle_sleep') {
+        if (![0, 10, 20, 30, 60, 120].includes(body.minutes)) return err(400, 'minutes must be one of 0, 10, 20, 30, 60, 120');
+        s.idleSleep = { ...(s.idleSleep || {}), [body.udn]: body.minutes };
+        changed();
+        return ok(renderers());
+      }
+      if (path === '/api/renderers/volume_again') return ok(renderers());  // every pretend device has a volume
+      if (path === '/api/renderers/levelling') {
+        s.levelling = { ...(s.levelling || {}), [body.udn]: !!body.on };
+        changed();
+        return ok(renderers());
+      }
+      if (path.startsWith('/api/devicetest')) {
+        return err(409, 'The demo has no sound: the device test needs a real device');
+      }
+      if (path.startsWith('/api/calibration')) {
+        return err(409, 'The demo has no sound: the timing calibration needs a real device');
+      }
+      if (path === '/api/renderers/meters') {
+        const m = { ...meterSettings(body.udn) };
+        if ('delay_ms' in body) {
+          const v = Math.round(Number(body.delay_ms));
+          if (!(v >= -2000 && v <= 2000)) return err(400, 'delay must be between -2000 and 2000 ms');
+          m.delay_ms = v;
+        }
+        if ('power_w' in body) {
+          const v = Math.round(Number(body.power_w));
+          if (!(v >= 1 && v <= 5000)) return err(400, 'power must be between 1 and 5000 W');
+          m.power_w = v;
+        }
+        if ('sensitivity' in body) {
+          const v = Math.round(Number(body.sensitivity));
+          if (!(v >= 50 && v <= 130)) return err(400, 'sensitivity must be between 50 and 130 %');
+          m.sensitivity = v;
+        }
+        s.meters = { ...(s.meters || {}), [body.udn]: { delay_ms: m.delay_ms, power_w: m.power_w, sensitivity: m.sensitivity } };
+        changed();
+        return ok(renderers());
+      }
+      if (path === '/api/renderers/max_volume') {
+        const v = Math.round(Number(body.max_volume));
+        if (!(v >= 1 && v <= 100)) return err(400, 'max volume must be between 1 and 100');
+        s.maxVolume[body.udn] = v;
+        if (body.udn === s.selected) s.volume = Math.min(s.volume, v);
+        changed();
+        return ok(renderers());
+      }
+      if (path.startsWith('/api/player/')) {
+        try {
+          return ok(command(path.slice('/api/player/'.length), body));
+        } catch (e) {
+          if (e instanceof Conflict) return err(409, e.message, playerState());
+          return err(400, `bad request: ${e.message}`);
+        }
+      }
+      return err(404, 'not found');
+    }
+
+    return { handle, state: () => JSON.parse(JSON.stringify(s)), reset: () => { s = initial(); layEdits(); } };
+  }
+
+  const api = { createFakeApi };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.WaxFakeApi = api;
+})(typeof self !== 'undefined' ? self : this);

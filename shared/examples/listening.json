@@ -1,0 +1,683 @@
+{
+ "days": 365,
+ "tz": 0,
+ "totals": {
+  "seconds": 56666,
+  "listens": 244,
+  "plays": 202,
+  "tracks": 63,
+  "albums": 11,
+  "artists": 11,
+  "first": 1791039600,
+  "days_active": 46
+ },
+ "per_day": [
+  {
+   "day": "2026-10-03",
+   "seconds": 1364,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-04",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-05",
+   "seconds": 1331,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-07",
+   "seconds": 1387,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-08",
+   "seconds": 1387,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-09",
+   "seconds": 1453,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-11",
+   "seconds": 1387,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-12",
+   "seconds": 1028,
+   "listens": 5
+  },
+  {
+   "day": "2026-10-13",
+   "seconds": 1518,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-14",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-15",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-16",
+   "seconds": 1551,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-17",
+   "seconds": 1028,
+   "listens": 5
+  },
+  {
+   "day": "2026-10-18",
+   "seconds": 414,
+   "listens": 3
+  },
+  {
+   "day": "2026-10-19",
+   "seconds": 313,
+   "listens": 2
+  },
+  {
+   "day": "2026-10-21",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-22",
+   "seconds": 313,
+   "listens": 2
+  },
+  {
+   "day": "2026-10-24",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-25",
+   "seconds": 1210,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-26",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-27",
+   "seconds": 845,
+   "listens": 4
+  },
+  {
+   "day": "2026-10-28",
+   "seconds": 1145,
+   "listens": 6
+  },
+  {
+   "day": "2026-10-30",
+   "seconds": 1309,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-01",
+   "seconds": 1309,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-02",
+   "seconds": 635,
+   "listens": 4
+  },
+  {
+   "day": "2026-11-03",
+   "seconds": 1518,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-05",
+   "seconds": 1034,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-07",
+   "seconds": 558,
+   "listens": 3
+  },
+  {
+   "day": "2026-11-09",
+   "seconds": 1276,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-10",
+   "seconds": 1485,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-11",
+   "seconds": 1518,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-13",
+   "seconds": 635,
+   "listens": 4
+  },
+  {
+   "day": "2026-11-14",
+   "seconds": 1551,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-15",
+   "seconds": 1453,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-17",
+   "seconds": 1178,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-18",
+   "seconds": 785,
+   "listens": 5
+  },
+  {
+   "day": "2026-11-20",
+   "seconds": 1485,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-21",
+   "seconds": 313,
+   "listens": 2
+  },
+  {
+   "day": "2026-11-23",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-24",
+   "seconds": 1243,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-25",
+   "seconds": 1518,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-26",
+   "seconds": 108,
+   "listens": 1
+  },
+  {
+   "day": "2026-11-27",
+   "seconds": 1308,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-28",
+   "seconds": 1695,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-29",
+   "seconds": 1518,
+   "listens": 6
+  },
+  {
+   "day": "2026-11-30",
+   "seconds": 1695,
+   "listens": 6
+  }
+ ],
+ "busiest_day": {
+  "day": "2026-10-04",
+  "seconds": 1695,
+  "listens": 6
+ },
+ "streak": {
+  "current": 8,
+  "longest": 9,
+  "longest_end": "2026-10-19"
+ },
+ "longest_session": {
+  "start": 1791126000,
+  "end": 1791127705,
+  "seconds": 1695,
+  "listens": 6
+ },
+ "sessions": 46,
+ "heatmap": [
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1589,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2359,
+   2330,
+   3390,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2761,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2663,
+   845,
+   1518,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   3448,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1387,
+   1518,
+   3390,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   3042,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1495,
+   0,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2617,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   3639,
+   1485,
+   0,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1864,
+   0,
+   0,
+   0,
+   0,
+   3059,
+   0,
+   0,
+   0,
+   0,
+   0,
+   3281,
+   0,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   4628,
+   0,
+   0,
+   0,
+   0,
+   3148,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1210,
+   0,
+   0
+  ]
+ ],
+ "genres": [
+  {
+   "label": "Ambient",
+   "seconds": 17800
+  },
+  {
+   "label": "Shoegaze",
+   "seconds": 10351
+  },
+  {
+   "label": "Electronic",
+   "seconds": 10153
+  },
+  {
+   "label": "Soul",
+   "seconds": 4699
+  },
+  {
+   "label": "House",
+   "seconds": 3757
+  },
+  {
+   "label": "Techno, Electronic",
+   "seconds": 2396
+  },
+  {
+   "label": "Jazz",
+   "seconds": 2304
+  },
+  {
+   "label": "Compilation",
+   "seconds": 1518
+  },
+  {
+   "label": "Funk",
+   "seconds": 1453
+  },
+  {
+   "label": "Pop",
+   "seconds": 1364
+  },
+  {
+   "label": "Trip hop",
+   "seconds": 871
+  }
+ ],
+ "decades": [
+  {
+   "label": "1990s",
+   "seconds": 3757
+  },
+  {
+   "label": "2000s",
+   "seconds": 871
+  },
+  {
+   "label": "2010s",
+   "seconds": 35732
+  },
+  {
+   "label": "2020s",
+   "seconds": 16306
+  }
+ ],
+ "formats": [
+  {
+   "label": "FLAC",
+   "seconds": 56666
+  }
+ ],
+ "quality": [
+  {
+   "label": "CD quality",
+   "seconds": 56666
+  }
+ ],
+ "ages": [
+  {
+   "label": "1 to 4 years",
+   "seconds": 3757
+  },
+  {
+   "label": "5 to 19 years",
+   "seconds": 49152
+  },
+  {
+   "label": "20 to 49 years",
+   "seconds": 3757
+  }
+ ],
+ "library": {
+  "albums": 11,
+  "albums_total": 12,
+  "tracks": 63,
+  "tracks_total": 72
+ },
+ "outcomes": {
+  "finished": 188,
+  "skipped": 42,
+  "stopped": 14
+ },
+ "skip_rate": 0.1721311475409836,
+ "completion": 0.8393219191126272,
+ "most_skipped": [
+  {
+   "title": "The Long Way Round",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "skips": 5,
+   "listens": 14,
+   "id": 102,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "skips": 3,
+   "listens": 7,
+   "id": 203,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "skips": 3,
+   "listens": 11,
+   "id": 106,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "skips": 3,
+   "listens": 14,
+   "id": 101,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "Otto Brandt Trio",
+   "album": "Copper Skies",
+   "skips": 2,
+   "listens": 2,
+   "id": 401,
+   "album_id": 4,
+   "art_hash": "fake000000000003"
+  },
+  {
+   "title": "Harbour Lights Out",
+   "artist": "Sunday Circuits",
+   "album": "Low Tide Radio",
+   "skips": 2,
+   "listens": 3,
+   "id": 501,
+   "album_id": 5,
+   "art_hash": "fake000000000004"
+  },
+  {
+   "title": "Last Tram Home",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "skips": 2,
+   "listens": 6,
+   "id": 206,
+   "album_id": 2,
+   "art_hash": "fake000000000001"
+  },
+  {
+   "title": "Paper Boats",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "skips": 2,
+   "listens": 7,
+   "id": 303,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "The Long Way Round",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "skips": 2,
+   "listens": 7,
+   "id": 302,
+   "album_id": 3,
+   "art_hash": "fake000000000002"
+  },
+  {
+   "title": "Kettle Song",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "skips": 2,
+   "listens": 13,
+   "id": 104,
+   "album_id": 1,
+   "art_hash": "fake000000000000"
+  }
+ ],
+ "full_albums": 9,
+ "top_full_albums": [
+  {
+   "album": "Glass Orchard",
+   "artist": "Velvet Static",
+   "id": 3,
+   "art_hash": "fake000000000002",
+   "times": 3
+  },
+  {
+   "album": "Paper Lanterns",
+   "artist": "The Quiet Harbour",
+   "id": 1,
+   "art_hash": "fake000000000000",
+   "times": 2
+  },
+  {
+   "album": "Small Hours",
+   "artist": "June Okafor",
+   "id": 6,
+   "art_hash": "fake000000000005",
+   "times": 2
+  },
+  {
+   "album": "Night Ferry",
+   "artist": "Mara Lindqvist",
+   "id": 2,
+   "art_hash": "fake000000000001",
+   "times": 2
+  }
+ ]
+}

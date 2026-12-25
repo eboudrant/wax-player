@@ -1,0 +1,25 @@
+"""What a client asks first (GET /api/hello): whether this is wax-player, its version, and what it can do.
+
+A client can be older or newer than the server. So the API only gets additions, and API stays 1 for as long as an old client still works.
+CAN names what came later and matters to a client: one that does not find a name there hides what needs it. The answers' shapes are in
+shared/api.json. "library" names library.db: under another name the numbers of albums and tracks that a client keeps are worth nothing.
+"server" names this server, for what a client keeps by path or album key: it lasts longer (server/database.py)."""
+
+from server import config, database
+
+API = 1
+CAN: tuple[str, ...] = (
+    "events",
+    "settings",
+    "play_here",
+    "profiles",
+    "catalog",
+    "files",
+)  # events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
+# play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
+# files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
+# profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
+
+
+def answer() -> dict:
+    return {"app": "wax-player", "api": API, "version": config.VERSION, "can": list(CAN), "library": database.library_id(), "server": database.server_id()}

@@ -1,0 +1,47 @@
+[
+  {"id": "devices", "name": "Devices", "groups": [
+    {"settings": [
+      {"id": "queue_mode", "name": "Queue", "kind": "choice", "words": "zones shared", "path": "/api/settings/queue_mode", "field": "mode", "choices": [
+        {"value": "device", "name": "A queue per device", "help": "Each phone, tablet and browser chooses the device it plays on, and each device has its own queue."},
+        {"value": "shared", "name": "One queue for every device", "help": "One queue and one current device for everybody. Choosing another device moves the queue there."}]}]},
+    {"each": "device", "settings": [
+      {"id": "max_volume", "name": "Max volume", "help": "The device's own knob and app can still go higher.", "words": "loud louder limit", "kind": "range", "min": 5, "max": 100, "step": 5,
+       "says": {"100": "No limit"}, "path": "/api/renderers/max_volume", "field": "max_volume"},
+      {"id": "idle_sleep", "name": "Sleep when idle", "help": "After this long with nothing playing, paused included.", "words": "standby power off timer", "kind": "choice",
+       "path": "/api/renderers/idle_sleep", "field": "minutes", "choices": [
+        {"value": 0, "name": "Never"}, {"value": 10, "name": "10 min"}, {"value": 20, "name": "20 min"}, {"value": 30, "name": "30 min"}, {"value": 60, "name": "1 hour"}, {"value": 120, "name": "2 hours"}]},
+      {"id": "levelling", "name": "Volume levelling between albums", "help": "Each album plays about as loud: the device's volume changes between albums, never above the max volume. The files are not changed.",
+       "words": "leveling loudness replaygain gain normalize", "kind": "switch", "path": "/api/renderers/levelling", "field": "on"},
+      {"id": "meter_delay", "name": "Meter timing", "help": "The needles later or earlier, to match what you hear.", "words": "vu needles delay late early sync", "kind": "range", "min": -1000, "max": 1000, "step": 10,
+       "says": {"0": "In step", "+": "{} ms later", "-": "{} ms earlier"}, "large": true, "path": "/api/renderers/meters", "field": "delay_ms"},
+      {"id": "meter_sensitivity", "name": "Meter sensitivity", "help": "How far the needles go: lower when they sit higher than the device's own meters.", "words": "vu needles percent high low calm", "kind": "range", "min": 50, "max": 130, "step": 5,
+       "says": {"+": "{}%"}, "large": true, "path": "/api/renderers/meters", "field": "sensitivity"},
+      {"id": "meter_power", "name": "Rated power of the amplifier", "help": "Per channel, in watts: the scale of the meters that have one.", "words": "watts blue amber silver meters", "kind": "number", "min": 1, "max": 5000, "step": 1,
+       "says": {"+": "{} W"}, "large": true, "path": "/api/renderers/meters", "field": "power_w"}]}]},
+  {"id": "profiles", "name": "Profiles", "groups": []},
+  {"id": "appearance", "name": "Appearance", "groups": []},
+  {"id": "folders", "name": "Folders and scans", "groups": [
+    {"settings": [
+      {"id": "scan_check", "name": "Look for new music", "help": "Only the folders' dates are read. Turn it off if your NAS should let its disks sleep.", "words": "watch arriving minutes nas disks sleep", "kind": "choice",
+       "path": "/api/settings/scan_check", "field": "minutes", "choices": [
+        {"value": 0, "name": "Off"}, {"value": 1, "name": "Every minute"}, {"value": 5, "name": "Every 5 minutes"}, {"value": 15, "name": "Every 15 minutes"}, {"value": 60, "name": "Every hour"}]}]}]},
+  {"id": "tidy", "name": "Tidy up", "groups": []},
+  {"id": "history", "name": "Listening history", "groups": [
+    {"settings": [
+      {"id": "history_limit", "name": "Keep up to", "help": "When it is full, the oldest listens go. How often a track was played stays.", "words": "history size limit listens keep mb remove oldest", "kind": "choice",
+       "path": "/api/history/limit", "field": "mb", "choices": [
+        {"value": 0, "name": "No limit"}, {"value": 10, "name": "10 MB"}, {"value": 25, "name": "25 MB"}, {"value": 50, "name": "50 MB"}, {"value": 100, "name": "100 MB"}, {"value": 250, "name": "250 MB"}]}]}]},
+  {"id": "backup", "name": "Backup", "groups": [
+    {"settings": [
+      {"id": "backup_daily", "name": "Back up every day", "help": "Likes, tags, plays, history, covers and settings, into a folder of the server.", "words": "daily local folder", "kind": "switch", "home": true, "path": "/api/backup/settings", "field": "local_on"},
+      {"id": "backup_time", "name": "Time of the backup", "words": "daily backup hour time", "kind": "time", "home": true, "path": "/api/backup/settings", "field": "time"},
+      {"id": "backup_keep", "name": "Backups to keep", "words": "daily backup number old", "kind": "choice", "home": true, "path": "/api/backup/settings", "field": "keep", "choices": [
+        {"value": 5, "name": "5"}, {"value": 10, "name": "10"}, {"value": 30, "name": "30"}, {"value": 90, "name": "90"}]},
+      {"id": "backup_library", "name": "The library's cache too", "help": "Bigger. A scan makes it again.", "words": "backup library cache", "kind": "switch", "home": true, "path": "/api/backup/settings", "field": "include_library"}]}]},
+  {"id": "services", "name": "Services", "groups": []},
+  {"id": "updates", "name": "Updates", "groups": [
+    {"settings": [
+      {"id": "update_check", "name": "Tell me about new versions", "help": "The server asks GitHub once a day.", "words": "update notice check github offline online", "kind": "switch", "path": "/api/update/settings", "field": "check"},
+      {"id": "update_auto", "name": "Install new versions at night", "help": "When nothing plays. Large changes wait for you.", "words": "automatic auto update by itself", "kind": "switch", "home": true, "path": "/api/update/auto", "field": "on"},
+      {"id": "update_time", "name": "Time of the update", "words": "automatic update hour time night", "kind": "time", "home": true, "path": "/api/update/auto", "field": "time"}]}]}
+]

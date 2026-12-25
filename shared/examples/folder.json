@@ -1,0 +1,8 @@
+{
+ "path": "/music",
+ "parent": "/",
+ "folders": [
+  "Fake Music",
+  "Vinyl Rips"
+ ]
+}

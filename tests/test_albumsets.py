@@ -1,0 +1,465 @@
+"""Sets: albums the owner groups into one multi-disc album, taken apart without losing anything, across rescans."""
+
+import http.server
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from server import albumsets, boxsets, config, covers, database, duplicates, history, libraries, libstats, listenstats, loudness, renderers, scanner, userdata
+from server.handler import Handler
+
+# folder, album title, artist, year, songs
+BOX = "Ada Reyes - Orbits (2020) [FLAC]"
+LIBRARY = [
+    (f"{BOX}/CD1", "ORBITS: First Light", "Ada Reyes", 2020, ["Dawn", "Glass"]),
+    (f"{BOX}/CD2", "ORBITS: Low Tide", "Ada Reyes", 2020, ["Ebb", "Salt", "Moon"]),
+    (f"{BOX}/CD3", "ORBITS: Remixes", "Ada Reyes", 2020, ["Dawn (Night Mix)", "Ebb (Dub)"]),
+    ("Singles/Kite - Paper/Part 1", "Paper Part 1", "Kite", 1996, ["Fold", "Cut"]),
+    ("Singles/Kite - Paper/Part 2", "Paper Part 2", "Kite", 1996, ["Glue", "Tape"]),
+    ("Mira/Harbour, Volume 1", "Harbour, Volume 1", "Mira", 2001, ["Pier", "Rope"]),
+    ("Mira/Harbour, Volume 2", "Harbour, Volume 2", "Mira", 2003, ["Crane", "Gull"]),
+    ("Mira/Harbour, Volume 2 (copy)", "Harbour, Volume 2", "Mira", 2003, ["Crane", "Gull"]),
+    ("Copies/CD1", "One name", "Nobody", 2000, ["Same", "Song"]),
+    ("Copies/CD2", "Another name", "Nobody", 2000, ["Same", "Song"]),
+]
+
+
+def add_album(folder, title, artist, year, songs):
+    c = database.conn()
+    for n, song in enumerate(songs, 1):
+        c.execute(
+            "INSERT INTO tracks (path, folder, mtime, size, title, artist, album, album_artist, track_no, year, duration, codec, sample_rate, bits)"
+            " VALUES (?, ?, 1, 1000, ?, ?, ?, ?, ?, ?, 200, 'flac', 44100, 16)",
+            (f"{folder}/{n:02d}.flac", folder, song, artist, title, artist, n, year),
+        )
+    c.commit()
+
+
+class SetsCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.saved = (renderers.SETTINGS_FILE, config.ART_DIR)
+        renderers.SETTINGS_FILE, config.ART_DIR = self.root / "settings.json", self.root / "art"
+        config.ART_DIR.mkdir()
+        database.connect(self.root / "library.db", self.root / "user.db")
+        albumsets.forget()
+        for a in LIBRARY:
+            add_album(*a)
+        scanner.rebuild_albums()
+
+    def tearDown(self):
+        renderers.SETTINGS_FILE, config.ART_DIR = self.saved
+        self.tmp.cleanup()
+
+    def albums(self):
+        return {a["title"]: a for a in database.list_albums()}
+
+    def id(self, title):
+        return self.albums()[title]["id"]
+
+    def track(self, song):
+        return database.query("SELECT id FROM tracks WHERE title = ?", (song,))[0]["id"]
+
+    def group(self, titles=("ORBITS: First Light", "ORBITS: Low Tide", "ORBITS: Remixes"), **fields):
+        discs = [{"id": self.id(t), "name": t.replace("ORBITS: ", "")} for t in titles]
+        return albumsets.save({"title": "Orbits", "artist": "Ada Reyes", "year": 2020, "discs": discs, **fields})
+
+    def user_rows(self):
+        """Everything the owner's data says about albums, whatever the order."""
+        tables = ("album_tags", "likes", "album_covers", "album_info", "album_discogs", "album_loudness", "plays", "listens")
+        return {t: sorted(map(repr, (tuple(r) for r in database.conn().execute(f"SELECT * FROM u.{t}")))) for t in tables}
+
+
+class GroupingTest(SetsCase):
+    def test_one_album_with_discs(self):
+        before = len(self.albums())
+        album = database.get_album(self.group())
+        self.assertEqual(len(self.albums()), before - 2)
+        self.assertEqual((album["title"], album["artist"], album["year"], album["track_count"]), ("Orbits", "Ada Reyes", 2020, 7))
+        self.assertEqual([(t["disc_no"], t["disc_title"], t["title"]) for t in album["tracks"]][:3],
+                         [(1, "First Light", "Dawn"), (1, "First Light", "Glass"), (2, "Low Tide", "Ebb")])  # fmt: skip
+        self.assertTrue(album["set"])
+        self.assertEqual(album["folder"], BOX, "the folder that holds the discs and nothing else")
+        self.assertNotIn("paths", album)
+        listed = self.albums()["Orbits"]
+        self.assertEqual((listed["discs"], listed["disc_names"]), (3, [[1, "First Light"], [2, "Low Tide"], [3, "Remixes"]]))
+        self.assertNotIn("key", listed)
+
+    def test_the_order_is_the_owners(self):
+        album = database.get_album(self.group(("ORBITS: Remixes", "ORBITS: First Light")))
+        self.assertEqual([t["title"] for t in album["tracks"]], ["Dawn (Night Mix)", "Ebb (Dub)", "Dawn", "Glass"])
+        self.assertIn("ORBITS: Low Tide", self.albums())
+
+    def test_albums_of_several_folders(self):
+        album = database.get_album(self.group(("ORBITS: First Light", "Harbour, Volume 1")))
+        self.assertEqual(album["folder"], BOX)
+        self.assertEqual(len(album["paths"]), 2, "the page shows both folders")
+
+    def test_an_album_of_two_discs_takes_two_numbers(self):
+        add_album("Long/CD1", "Long", "Ada Reyes", 2021, ["L1"])
+        add_album("Long/CD2", "Long", "Ada Reyes", 2021, ["L2"])
+        scanner.rebuild_albums()
+        album = database.get_album(self.group(("ORBITS: First Light", "Long", "ORBITS: Remixes")))
+        self.assertEqual([t["disc_no"] for t in album["tracks"]], [1, 1, 2, 3, 4, 4])
+
+    def test_track_ids_stay(self):
+        """The queue holds track ids: what plays is not touched."""
+        ids = {r["path"]: r["id"] for r in database.query("SELECT id, path FROM tracks")}
+        self.group()
+        self.assertEqual(ids, {r["path"]: r["id"] for r in database.query("SELECT id, path FROM tracks")})
+
+    def test_refused(self):
+        one = {"id": self.id("ORBITS: First Light")}
+        ok = {"title": "X", "artist": "Y", "discs": [one, {"id": self.id("Paper Part 1")}]}
+        for body in ({**ok, "title": " "}, {**ok, "discs": [one]}, {**ok, "discs": [one, one]}, {**ok, "discs": [one, {"id": 9999}]},
+                     {**ok, "discs": "no"}, {**ok, "discs": [one, 3]}, {**ok, "year": "soon"}, {**ok, "year": 20}):  # fmt: skip
+            with self.assertRaises(albumsets.SetError):
+                albumsets.save(body)
+        made = albumsets.save(ok)
+        with self.assertRaises(albumsets.SetError):
+            albumsets.save({**ok, "discs": [{"id": made}, {"id": self.id("Paper Part 2")}]})  # a set in a set
+        self.assertEqual(database.query("SELECT COUNT(*) AS n FROM u.album_sets")[0]["n"], 1)
+
+
+class NothingLostTest(SetsCase):
+    """Grouping, then ungrouping: the owner's data is what it was."""
+
+    def setUp(self):
+        super().setUp()
+        light, tide = self.id("ORBITS: First Light"), self.id("ORBITS: Low Tide")
+        userdata.set_album_tags(light, ["late night"])
+        userdata.set_album_tags(tide, ["sea", "late night"])
+        userdata.set_like("track", self.track("Dawn"), True)
+        userdata.record_play(self.track("Dawn"), "r")
+        userdata.record_play(self.track("Ebb"), "r")
+        listen = history.open_listen(self.track("Salt"), 0, "r")
+        history.update_listen(listen, 60, 60, False, "stopped")
+        self.keys = {t: k for t, k in database.conn().execute("SELECT title, key FROM albums")}
+        c = database.conn()
+        for title, lufs in (("ORBITS: First Light", -14.5), ("ORBITS: Low Tide", -7.5)):
+            key = self.keys[title]
+            c.execute("INSERT INTO u.album_loudness VALUES (?, ?, 'r128', ?, 0)", (key, lufs, 2 if "First" in title else 3))
+            c.execute("INSERT INTO u.album_info VALUES (?, 'found', ?, 1, '')", (key, json.dumps({"mbid": title})))
+            c.execute("INSERT INTO u.album_discogs (album_key, kind, discogs_id, checked_at) VALUES (?, 'master', 7, 1)", (key,))
+        c.execute("INSERT INTO u.album_covers (album_key, digest, source, chosen_at) VALUES (?, 'aaa', 'apple', 1)", (self.keys["ORBITS: Low Tide"],))
+        c.execute("UPDATE albums SET art_hash = 'aaa' WHERE title = 'ORBITS: Low Tide'")
+        c.execute("UPDATE albums SET art_hash = 'bbb', art_src = 'x.jpg', art_src_mtime = 5 WHERE title = 'ORBITS: First Light'")
+        c.commit()
+
+    def sid(self):
+        return database.query("SELECT id FROM u.album_sets")[0]["id"]
+
+    def test_there_and_back(self):
+        data, albums = self.user_rows(), self.albums()
+        self.group()
+        albumsets.ungroup(self.sid())
+        after = self.user_rows()
+        set_key = albumsets.set_key(self.sid())
+        for t in ("album_tags", "likes"):  # the set's own rows are kept for Undo
+            after[t] = [r for r in after[t] if repr(set_key)[1:-1] not in r]
+        self.assertEqual(after, data)
+        back = self.albums()
+        self.assertEqual(back, albums, "the same albums, with their ids and covers")
+
+    def test_the_set_shows_what_its_discs_have(self):
+        userdata.set_like("album", self.id("ORBITS: Low Tide"), True)
+        album = database.get_album(self.group())
+        self.assertEqual((album["tags"], album["liked"], album["plays"], album["listened"]), (["late night", "sea"], True, 2, 60))
+        self.assertTrue(next(t for t in album["tracks"] if t["title"] == "Dawn")["liked"])
+        self.assertEqual(history.resume_point(self.track("Salt")), 60)
+        self.assertEqual(userdata.stats()["top_albums"][0] | {"art_hash": ""},
+                         {"album": "Orbits", "plays": 2, "id": album["id"], "artist": "Ada Reyes", "art_hash": ""})  # fmt: skip
+        self.assertEqual(userdata.stats()["totals"]["albums"], 1)
+
+    def test_what_is_added_to_the_set_goes_to_its_discs(self):
+        album_id = self.group()
+        userdata.set_album_tags(album_id, ["late night", "sea", "box"])
+        userdata.set_like("album", album_id, True)
+        userdata.record_play(self.track("Dawn (Night Mix)"), "r")  # played as a part of the set
+        albumsets.ungroup(self.sid())
+        back = self.albums()
+        self.assertEqual(back["ORBITS: First Light"]["tags"], ["box", "late night"], "not the tag of another disc")
+        self.assertEqual(back["ORBITS: Remixes"]["tags"], ["box"])
+        self.assertTrue(back["ORBITS: Remixes"]["liked"])
+        self.assertEqual(back["ORBITS: Remixes"]["plays"], 1, "the play went to the disc it was on")
+
+    def test_undo(self):
+        album_id = self.group(cover=albumsets._ref(self.keys["ORBITS: Low Tide"]))
+        userdata.set_album_tags(album_id, ["box"])
+        shown = database.get_album(album_id)
+        albumsets.ungroup(self.sid())
+        again = database.get_album(albumsets.restore(self.sid()))
+        for k in ("title", "artist", "year", "tags", "art_hash", "track_count", "plays"):
+            self.assertEqual(again[k], shown[k], k)
+        self.assertEqual(again["art_hash"], "aaa")
+        with self.assertRaises(albumsets.SetError):
+            albumsets.restore(self.sid())  # it is in use
+
+    def test_undo_refused_when_a_disc_is_in_another_set(self):
+        self.group()
+        sid = self.sid()
+        albumsets.ungroup(sid)
+        self.group(("ORBITS: First Light", "Paper Part 1"))
+        with self.assertRaises(albumsets.SetError):
+            albumsets.restore(sid)
+
+    def test_covers(self):
+        album = database.get_album(self.group())
+        self.assertEqual(album["art_hash"], "bbb", "the first disc that has one")
+        self.assertEqual(album["disc_art"], {1: "bbb", 3 - 1: "aaa", 3: ""})
+        for size in config.ART_SIZES:
+            (config.ART_DIR / f"ccc-{size}.jpg").write_bytes(b"x")
+        covers._store(albumsets.set_key(self.sid()), "ccc", "files")  # the owner picks another one on the set's page
+        scanner.set_covers()
+        self.assertEqual(self.albums()["Orbits"]["art_hash"], "ccc")
+        covers.reset(album["id"])
+        self.assertEqual(self.albums()["Orbits"]["art_hash"], "bbb")
+        self.assertEqual([c["digest"] for c in covers._from_files(covers._album(album["id"]))], ["bbb", "aaa"])
+
+    def test_loudness_stays_per_disc(self):
+        dawn, ebb = self.track("Dawn"), self.track("Ebb")
+        before = (database.home_key(dawn), database.home_key(ebb))
+        self.group()
+        self.assertEqual((database.home_key(dawn), database.home_key(ebb)), before, "what plays is the same to the levelling: no volume change")
+        self.assertEqual(loudness.album_gain(before[0]), (0.5, "ready"))
+        self.assertEqual(loudness.album_gain(before[1]), (-6.5, "ready"))
+        self.assertNotIn(albumsets.set_key(self.sid()), loudness._todo())
+        self.assertIn(self.keys["ORBITS: Remixes"], loudness._todo())
+
+    def test_statistics(self):
+        self.group()
+        for song in ("Dawn", "Glass"):
+            history.update_listen(history.open_listen(self.track(song), 0, "r"), 200, 200, True, "finished")
+        add_album("Third", "Third", "Z", 2000, ["a", "b", "c"])
+        scanner.rebuild_albums()
+        for song in ("Ebb", "Salt", "Moon"):
+            history.update_listen(history.open_listen(self.track(song), 0, "r"), 200, 200, True, "finished")
+        s = listenstats.listening_stats()
+        self.assertEqual(s["full_albums"], 1, "a whole disc is an album played start to finish")
+        self.assertEqual(s["library"]["albums"], 1)
+        self.assertEqual(s["library"]["albums_total"], len(database.list_albums()))
+        self.assertEqual(libstats.library_stats()["yours"]["never_played"], len(database.list_albums()) - 1)
+        self.assertEqual(history.page()["items"][0]["album"], "ORBITS: Low Tide", "the history keeps the disc's own title")
+
+
+class DiscImageTest(SetsCase):
+    """Every disc folder has an image of its own: the album's cover is the first disc's, at every start."""
+
+    def test_the_first_disc_wins(self):
+        music = self.root / "music"
+        names = ["Zinc", "Amber", "Coal", "Opal", "Jade", "Quartz"]  # in disc order, not in the alphabet's
+        c = database.conn()
+        for n, name in enumerate(names, 1):
+            add_album(f"Stones/{name}", "Stones", "Ada Reyes", 2021, [f"{name} song"])
+            c.execute("UPDATE tracks SET disc_no = ? WHERE folder = ?", (n, f"Stones/{name}"))
+            (music / "Stones" / name).mkdir(parents=True)
+            (music / "Stones" / name / "cover.jpg").write_bytes(b"x")
+        c.commit()
+        scanner.rebuild_albums()
+        album = database.query("SELECT id, folder FROM albums WHERE title = 'Stones'")[0]
+        self.assertEqual(len(database.get_album(album["id"])["tracks"]), 6)
+        libs = libraries.single(music)
+        self.assertEqual(scanner._art_source(libs, album), music / "Stones" / "Zinc" / "cover.jpg")
+        (music / "Stones" / "Zinc" / "cover.jpg").unlink()
+        self.assertEqual(scanner._art_source(libs, album), music / "Stones" / "Amber" / "cover.jpg", "the next disc with one")
+
+
+class EditTest(SetsCase):
+    def test_rename_reorder_take_out_add(self):
+        album_id = self.group()
+        userdata.set_album_tags(album_id, ["box"])
+        d = albumsets.draft([album_id])
+        self.assertEqual([x["name"] for x in d["discs"]], ["First Light", "Low Tide", "Remixes"])
+        self.assertTrue(all(x["id"] is None for x in d["discs"]))
+        one, two, three = d["discs"]
+        changed = albumsets.save({"title": "Orbits II", "artist": "Ada Reyes", "year": 0, "discs": [{"ref": three["ref"], "name": "Mixes"}, one,
+                                  {"id": self.id("Paper Part 1"), "name": "Paper"}]}, d["set"])  # fmt: skip
+        self.assertEqual(changed, album_id, "the same album: its page and links stay")
+        album = database.get_album(changed)
+        self.assertEqual([n for _, n in self.albums()["Orbits II"]["disc_names"]], ["Mixes", "First Light", "Paper"])
+        self.assertEqual(album["tags"], ["box"])
+        self.assertEqual(self.albums()["ORBITS: Low Tide"]["tags"], ["box"], "out of the set with the tag given to it")
+        self.assertEqual(two["title"], "ORBITS: Low Tide")
+
+    def test_a_set_that_is_gone(self):
+        for call in (lambda: albumsets.ungroup("0" * 32), lambda: albumsets.restore("0" * 32), lambda: self.group() and albumsets.save(
+            {"title": "X", "discs": [{"id": self.id("Paper Part 1")}, {"id": self.id("Paper Part 2")}]}, "0" * 32)):  # fmt: skip
+            with self.assertRaises(albumsets.SetError) as e:
+                call()
+            self.assertEqual(e.exception.status, 404)
+
+
+class RescanTest(SetsCase):
+    def test_rescans_and_a_rebuilt_library(self):
+        album_id = self.group()
+        scanner.rebuild_albums()
+        self.assertEqual(self.id("Orbits"), album_id, "the same album id")
+        (self.root / "library.db").rename(self.root / "old.db")
+        database.connect(self.root / "library.db", self.root / "user.db")
+        for a in LIBRARY:
+            add_album(*a)
+        scanner.rebuild_albums()
+        self.assertEqual(self.albums()["Orbits"]["track_count"], 7)
+
+    def test_a_disc_gone_keeps_its_place(self):
+        self.group()
+        c = database.conn()
+        c.execute("DELETE FROM tracks WHERE folder = ?", (f"{BOX}/CD2",))
+        c.commit()
+        scanner.rebuild_albums()
+        album = database.get_album(self.id("Orbits"))
+        self.assertEqual((album["track_count"], album["missing_discs"]), (4, ["Low Tide"]))
+        d = albumsets.draft([album["id"]])
+        self.assertEqual([x["missing"] for x in d["discs"]], [False, True, False])
+        albumsets.save({**d, "title": "Still Orbits"}, d["set"])  # changed meanwhile: the missing disc stays in
+        add_album(*LIBRARY[1])
+        scanner.rebuild_albums()
+        self.assertEqual([n for _, n in self.albums()["Still Orbits"]["disc_names"]], ["First Light", "Low Tide", "Remixes"])
+
+    def test_all_discs_gone_and_back(self):
+        self.group()
+        c = database.conn()
+        c.execute("DELETE FROM tracks WHERE folder LIKE ?", (f"{BOX}%",))
+        c.commit()
+        scanner.rebuild_albums()
+        self.assertNotIn("Orbits", self.albums())
+        for a in LIBRARY[:3]:
+            add_album(*a)
+        scanner.rebuild_albums()
+        self.assertEqual(self.albums()["Orbits"]["discs"], 3)
+
+    def test_a_retagged_disc_stays(self):
+        self.group()
+        c = database.conn()
+        c.execute("UPDATE tracks SET album = 'ORBITS: Lowest Tide' WHERE folder = ?", (f"{BOX}/CD2",))
+        c.commit()
+        scanner.rebuild_albums()
+        self.assertEqual(self.albums()["Orbits"]["track_count"], 7)
+
+    def test_a_new_disc_is_suggested_not_added(self):
+        album_id = self.group()
+        add_album(f"{BOX}/CD4", "ORBITS: Demos", "Ada Reyes", 2020, ["Demo"])
+        scanner.rebuild_albums()
+        self.assertEqual(self.albums()["Orbits"]["discs"], 3)
+        s = next(s for s in albumsets.suggestions() if s["place"] == BOX)
+        self.assertEqual((s["album"], s["title"], [d["title"] for d in s["discs"]]), (album_id, "Orbits", ["ORBITS: Demos"]))
+        self.assertEqual([m["name"] for m in albumsets.draft([album_id])["more"]], ["Demos"])
+        self.assertEqual(albumsets.suggestion_for(self.id("ORBITS: Demos"))["album"], album_id)
+
+    def test_box_sets_and_duplicates_leave_it_alone(self):
+        self.group(("Harbour, Volume 2", "Paper Part 1"), title="Harbour, Volume 2", artist="Mira")
+        self.assertFalse([g for g in duplicates.find()["groups"] if g["title"] == "Harbour, Volume 2"])
+        self.group()
+        cands = boxsets.candidates()
+        self.assertTrue(cands["Singles/Kite - Paper"]["grouped"])
+        self.assertNotIn("Singles/Kite - Paper", boxsets.to_look_up(cands))
+
+
+class SuggestionTest(SetsCase):
+    def test_folders_not_titles(self):
+        found = {s["place"]: s for s in albumsets.suggestions()}
+        self.assertEqual(set(found), {BOX, "Singles/Kite - Paper"}, "not the volumes, not the copies")
+        box = found[BOX]
+        self.assertEqual((box["title"], box["artist"], box["year"], [d["name"] for d in box["discs"]]),
+                         ("ORBITS", "Ada Reyes", 2020, ["First Light", "Low Tide", "Remixes"]))  # fmt: skip
+        paper = found["Singles/Kite - Paper"]
+        self.assertEqual((paper["title"], [d["name"] for d in paper["discs"]]), ("Paper", ["Part 1", "Part 2"]))
+
+    def test_on_the_page_until_grouped_or_refused(self):
+        hint = albumsets.suggestion_for(self.id("ORBITS: Low Tide"))
+        self.assertEqual((hint["disc"], hint["count"], hint["album"]), (2, 3, None))
+        self.assertIsNone(albumsets.suggestion_for(self.id("Harbour, Volume 1")))
+        albumsets.refuse(hint["place"])
+        self.assertIsNone(albumsets.suggestion_for(self.id("ORBITS: Low Tide")))
+        albumsets.refuse(hint["place"], undo=True)
+        self.group()
+        self.assertEqual([s["place"] for s in albumsets.suggestions()], ["Singles/Kite - Paper"])
+
+    def test_the_grouping_step_starts_filled_in(self):
+        d = albumsets.draft([self.id("ORBITS: Low Tide")])
+        self.assertEqual((d["title"], len(d["discs"]), d["more"]), ("ORBITS", 3, []))
+        d = albumsets.draft([self.id("Harbour, Volume 1")])  # a series: only offered, the copy once
+        self.assertEqual((d["title"], [x["name"] for x in d["discs"]], [x["name"] for x in d["more"]]), ("Harbour", ["Volume 1"], ["Volume 2"]))
+
+    def test_albums_selected_on_the_wall(self):
+        a, b = self.id("Harbour, Volume 2"), self.id("Paper Part 1")
+        d = albumsets.draft([b, a, b])
+        self.assertEqual([x["title"] for x in d["discs"]], ["Paper Part 1", "Harbour, Volume 2"], "in the order they were tapped")
+        all_three = [self.id(f"ORBITS: {t}") for t in ("Remixes", "First Light", "Low Tide")]
+        self.assertEqual([x["name"] for x in albumsets.draft(all_three)["discs"]], ["First Light", "Low Tide", "Remixes"], "a likely set: in disc order")
+        made = self.group()
+        d = albumsets.draft([b, made])
+        self.assertEqual((d["title"], [x["title"] for x in d["discs"]][-1], len(d["discs"])), ("Orbits", "Paper Part 1", 4), "added to the set")
+        other = self.group(("Paper Part 1", "Paper Part 2"), title="Paper")
+        with self.assertRaises(albumsets.SetError):
+            albumsets.draft([made, other])
+
+    def test_titles_and_names(self):
+        self.assertEqual(albumsets.propose_title(["CD 1 - Parallel", "CD 2 - Crossed"], "Kite – Parallel", "Kite"), "Parallel")
+        self.assertEqual(albumsets.propose_title(["Sundown", "Sundown - Bonus Disc"], "x", "y"), "Sundown")
+        self.assertEqual(albumsets.propose_title(["Mix", "Interview"], "C/1997.00 - Night Mix (Label, X97)", "y"), "Night Mix")
+        self.assertEqual(albumsets.propose_name("CD 1 - Parallel", "Parallel"), "Parallel")
+        self.assertEqual(albumsets.propose_name("Sundown - Bonus Disc", "Sundown"), "Bonus Disc")
+        self.assertEqual(albumsets.propose_name("Sundowners", "Sundown"), "Sundowners")
+
+
+class ApiTest(SetsCase):
+    def setUp(self):
+        super().setUp()
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.patch = mock.patch("server.metadata.request_pass")
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        super().tearDown()
+
+    def call(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read() or b"{}")
+
+    def test_round_trip(self):
+        _, found = self.call("/api/sets/suggestions")
+        self.assertEqual(len(found), 2)
+        first = self.id("ORBITS: First Light")
+        self.assertEqual(self.call(f"/api/albums/{first}")[1]["set_hint"]["count"], 3)
+        _, d = self.call(f"/api/sets/draft?albums={first}")
+        status, made = self.call("/api/sets", d)
+        self.assertEqual(status, 200)
+        album = self.call(f"/api/albums/{made['album']}")[1]
+        self.assertEqual((album["title"], album["set_hint"]), ("ORBITS", None))
+        sid = album["set_id"]
+        self.assertEqual(self.call(f"/api/albums/{first}")[1]["id"], made["album"], "a link to a disc opens its set")
+        self.assertEqual(self.call(f"/api/sets/{sid}", {**self.call(f"/api/sets/draft?albums={made['album']}")[1], "title": "Orbits"})[0], 200)
+        _, apart = self.call(f"/api/sets/{sid}/ungroup", {})
+        self.assertEqual(len(apart["albums"]), 3)
+        self.assertEqual(self.call(f"/api/sets/{sid}/restore", {})[0], 200)
+        self.assertEqual(self.albums()["Orbits"]["discs"], 3)
+
+    def test_errors(self):
+        self.assertEqual(self.call("/api/sets", {"title": "X", "discs": []})[0], 400)
+        self.assertEqual(self.call("/api/sets/draft?albums=9999")[0], 404)
+        self.assertEqual(self.call("/api/sets/draft?albums=")[0], 404)
+        self.assertEqual(self.call("/api/sets/nothex/ungroup", {})[0], 404)
+        self.assertEqual(self.call("/api/sets/refuse", {"place": BOX})[0], 200)
+        self.assertEqual(len(self.call("/api/sets/suggestions")[1]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

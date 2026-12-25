@@ -1,0 +1,275 @@
+"""
+wax-player: profiles, the people who listen (one library, each with their own likes, history and plays)
+The first profile is "main": everything recorded before profiles is its own. Other ids are random and never reused,
+since browsers remember them. Tags stay shared, each remembers who added it (u.album_tags.added_by).
+
+A request is about the profile its page sends (header X-Wax-Profile, or ?profile=); without one, or with one that does
+not exist, it is main. The handler sets it for the request (`use`), and SQL reads it with wax_profile(), a function of the
+connection: every query on u.likes, u.plays or u.listens names the profile (tests/test_profiles.py checks it); one meant
+for every profile says so in an SQL comment, /* every profile */. Code running outside a request (the player recording
+what plays) passes the profile itself: a queue entry knows who put it there (player.Entry.by).
+
+A profile has a name and a colour (COLORS, drawn as a round letter: static/wax-design/tokens.css --wx-person-*); anyone can make one, up
+to MOST, and change its name. Only one that has nothing yet, no like and no listen, can be removed, so nothing recorded is ever lost here.
+Incognito, the theme and the meters' look are each profile's too, in settings.json: main's stay where versions before profiles read them,
+the others' are in a dict by profile (`setting`, `keep`).
+
+Not a lock: anyone who can open wax-player can choose any profile.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import secrets
+import threading
+import time
+
+MAIN = "main"
+VERSION = 2  # u.user_version once this migration ran (1: the history's copy of old plays, server/history.py)
+
+PROFILES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS u.profiles (
+    id       TEXT PRIMARY KEY,
+    name     TEXT NOT NULL,
+    color    TEXT NOT NULL DEFAULT '',
+    can_edit INTEGER NOT NULL DEFAULT 0,  -- 0: listen and tag only (the first profile can always edit)
+    created  REAL NOT NULL
+);
+"""
+
+_current: contextvars.ContextVar[str] = contextvars.ContextVar("wax_profile", default=MAIN)
+_known: set[str] = {MAIN}
+_writing = threading.Lock()  # one change of the profiles at a time
+
+COLORS = ("sand", "sky", "leaf", "rose", "lilac", "coral", "mint", "straw")  # the names of tokens; the first free one is offered
+MOST = 12
+NAME_LENGTH = 30
+
+
+class ProfileError(ValueError):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def current() -> str:
+    """The profile of the request being answered (main outside a request)."""
+    return _current.get()
+
+
+@contextlib.contextmanager
+def use(profile: str):
+    """Answer as `profile`: what is read and written in this block is theirs."""
+    token = _current.set(profile)
+    try:
+        yield
+    finally:
+        _current.reset(token)
+
+
+def exists(profile: str) -> bool:
+    return profile in _known
+
+
+def chosen(asked: str) -> str:
+    """The profile a page asked for, if there is one by that id; main otherwise."""
+    return asked if asked and exists(asked) else MAIN
+
+
+def all_profiles() -> list[dict]:
+    from server import database
+
+    rows = database.query("SELECT id, name, color, can_edit FROM u.profiles ORDER BY id != ?, created, id", (MAIN,))
+    return [{**r, "can_edit": bool(r["can_edit"])} for r in rows]
+
+
+def public() -> list[dict]:
+    """The profiles as the pages and clients see them, the first one first: id, name, colour."""
+    listed = all_profiles()
+    return [{"id": p["id"], "name": p["name"], "color": p["color"] if p["color"] in COLORS else COLORS[i % len(COLORS)]} for i, p in enumerate(listed)]
+
+
+def answer() -> dict:
+    """GET /api/profiles: who there is, who this request is about, the colours, and those that can be removed."""
+    listed = public()
+    return {
+        "profiles": [{**p, "empty": p["id"] != MAIN and not _has_data(p["id"])} for p in listed],
+        "profile": chosen(current()),
+        "colors": list(COLORS),
+        "most": MOST,
+    }
+
+
+def _name(asked, but: str = "") -> str:
+    """A name as it is kept: one line, not too long, nobody else's."""
+    if not isinstance(asked, str):
+        raise ProfileError("a profile needs a name")
+    name = " ".join("".join(ch if ch.isprintable() else " " for ch in asked).split())
+    if not name:
+        raise ProfileError("a profile needs a name")
+    if len(name) > NAME_LENGTH:
+        raise ProfileError(f"a name has {NAME_LENGTH} characters at most")
+    if any(p["name"].casefold() == name.casefold() for p in all_profiles() if p["id"] != but):
+        raise ProfileError(f"there is already a profile named {name}", 409)
+    return name
+
+
+def _color(asked) -> str:
+    if asked not in COLORS:
+        raise ProfileError(f"color must be one of {', '.join(COLORS)}")
+    return asked
+
+
+def add(name, color=None) -> str:
+    """A new profile, with nothing in it yet; its id."""
+    from server import database
+
+    with _writing:
+        listed = public()
+        if len(listed) >= MOST:
+            raise ProfileError(f"there can be {MOST} profiles at most", 409)
+        name = _name(name)
+        taken = {p["color"] for p in listed}
+        color = _color(color) if color else next((c for c in COLORS if c not in taken), COLORS[len(listed) % len(COLORS)])
+        new = secrets.token_hex(8)
+        with database.lock():
+            c = database.conn()
+            c.execute("INSERT INTO u.profiles (id, name, color, created) VALUES (?, ?, ?, ?)", (new, name, color, time.time()))
+            c.commit()
+            _known.add(new)
+        return new
+
+
+def change(profile: str, body: dict) -> None:
+    """Another name, another colour, or both. Its likes and listens do not know the name: nothing moves."""
+    from server import database
+
+    with _writing:
+        if not exists(profile):
+            raise ProfileError("no such profile", 404)
+        changes = {}
+        if "name" in body:
+            changes["name"] = _name(body["name"], but=profile)
+        if "color" in body:
+            changes["color"] = _color(body["color"])
+        with database.lock():
+            c = database.conn()
+            for column, value in changes.items():
+                c.execute(f"UPDATE u.profiles SET {column} = ? WHERE id = ?", (value, profile))  # nosec B608 - one of the two columns above
+            c.commit()
+
+
+def _has_data(profile: str) -> bool:
+    from server import database
+
+    return any(
+        database.query(f"SELECT 1 FROM u.{table} WHERE profile = ? LIMIT 1", (profile,))  # nosec B608 - a constant table name
+        for table in ("likes", "plays", "listens")
+    )
+
+
+def remove(profile: str) -> None:
+    """A profile made by mistake: only while it has no like and no listen. Its id is never used again."""
+    from server import database, renderers
+
+    with _writing:
+        if not exists(profile):
+            raise ProfileError("no such profile", 404)
+        if profile == MAIN:
+            raise ProfileError("the first profile stays: it can have another name", 409)
+        with database.lock():
+            if _has_data(profile):
+                raise ProfileError("this profile has likes or listens: it stays", 409)
+            c = database.conn()
+            c.execute("DELETE FROM u.profiles WHERE id = ?", (profile,))
+            c.commit()
+            _known.discard(profile)  # from here what its pages and its queue play is the first profile's (`chosen`)
+        saved = renderers.load_settings()
+        renderers.save_settings(**{k: {p: v for p, v in saved[k].items() if p != profile} for k in PERSONAL.values() if isinstance(saved.get(k), dict)})
+
+
+# ── the settings of each profile (data/settings.json) ──
+
+PERSONAL = {"incognito": "incognito_profiles", "theme": "theme_profiles", "meter_look": "meter_look_profiles"}  # main's key, the others'
+
+
+def setting(key: str, profile: str):
+    """What this profile chose, None when nothing."""
+    from server import renderers
+
+    saved = renderers.load_settings()
+    if profile == MAIN:
+        return saved.get(key)
+    others = saved.get(PERSONAL[key])
+    return others.get(profile) if isinstance(others, dict) else None
+
+
+def keep(key: str, value, profile: str) -> None:
+    from server import renderers
+
+    if profile == MAIN:
+        renderers.save_settings(**{key: value})
+        return
+    with _settings:  # read, then written: two people choosing at once must not lose one
+        others = renderers.load_settings().get(PERSONAL[key])
+        renderers.save_settings(**{PERSONAL[key]: {**(others if isinstance(others, dict) else {}), profile: value}})
+
+
+_settings = threading.Lock()
+
+
+def _reload(c) -> None:
+    global _known
+    _known = {r[0] for r in c.execute("SELECT id FROM u.profiles")} | {MAIN}
+
+
+def setup(c) -> None:
+    """At every start: the profiles table, and once (u.user_version < 2) the data of before profiles made main's.
+    In one transaction: stopped half way, the file is left as it was. Plays and listens get a profile column, likes
+    are rebuilt with the profile in their key, tags remember who added them, plays point to their listen."""
+    c.executescript(PROFILES_SCHEMA)
+    c.create_function("wax_profile", 0, current)
+    if c.execute("PRAGMA u.user_version").fetchone()[0] < VERSION:
+        try:
+            c.execute("BEGIN")
+            _migrate(c)
+            c.execute(f"PRAGMA u.user_version = {VERSION}")  # a constant, not input
+            c.execute("COMMIT")
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+    c.execute("INSERT OR IGNORE INTO u.profiles (id, name, can_edit, created) VALUES (?, 'Me', 1, ?)", (MAIN, time.time()))
+    c.execute("UPDATE u.profiles SET can_edit = 1 WHERE id = ?", (MAIN,))
+    c.commit()
+    _reload(c)
+
+
+def _columns(c, table: str) -> set[str]:
+    return {r[1] for r in c.execute(f"PRAGMA u.table_info({table})")}  # a constant table name
+
+
+def _migrate(c) -> None:
+    # The defaults are for versions before profiles, which write rows without naming anyone: they go to main
+    if "profile" not in _columns(c, "plays"):
+        c.execute("ALTER TABLE u.plays ADD COLUMN profile TEXT NOT NULL DEFAULT 'main'")
+    if "listen_id" not in _columns(c, "plays"):
+        c.execute("ALTER TABLE u.plays ADD COLUMN listen_id INTEGER")  # the listen it counted (none before profiles)
+    if "profile" not in _columns(c, "listens"):
+        c.execute("ALTER TABLE u.listens ADD COLUMN profile TEXT NOT NULL DEFAULT 'main'")
+    if "added_by" not in _columns(c, "album_tags"):
+        c.execute("ALTER TABLE u.album_tags ADD COLUMN added_by TEXT NOT NULL DEFAULT 'main'")
+    if "profile" not in _columns(c, "likes"):
+        c.execute(
+            "CREATE TABLE u.likes_new ("
+            " profile TEXT NOT NULL DEFAULT 'main',"
+            " kind    TEXT NOT NULL CHECK (kind IN ('album', 'track')),"
+            " key     TEXT NOT NULL,"
+            " created REAL NOT NULL,"
+            " PRIMARY KEY (profile, kind, key))"
+        )
+        c.execute("INSERT INTO u.likes_new (profile, kind, key, created) SELECT 'main', kind, key, created FROM u.likes")
+        c.execute("DROP TABLE u.likes")
+        c.execute("ALTER TABLE u.likes_new RENAME TO likes")
+    c.execute("CREATE INDEX IF NOT EXISTS u.listens_profile ON listens(profile, id)")
+    c.execute("CREATE INDEX IF NOT EXISTS u.plays_profile ON plays(profile, played_at)")

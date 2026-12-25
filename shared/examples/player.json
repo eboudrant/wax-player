@@ -1,0 +1,96 @@
+{
+ "zone": "uuid:fake-1",
+ "renderer": {
+  "udn": "uuid:fake-1",
+  "name": "Living Room",
+  "manufacturer": "Fernhill Audio",
+  "model": "Stream 2",
+  "host": "10.0.0.20",
+  "selected": true,
+  "last_seen": 1796126400,
+  "max_volume": 50,
+  "power": "on",
+  "playing": false,
+  "meters": {
+   "delay_ms": 0,
+   "power_w": 150,
+   "sensitivity": 100
+  },
+  "levelling": false,
+  "idle_sleep": 20,
+  "ask_test": false,
+  "tested": null,
+  "certified": {
+   "status": "certified",
+   "people": 3,
+   "firmware": [
+    "v1.4"
+   ],
+   "not_ok": {
+    "gapless": "gap"
+   },
+   "url": "https://github.com/eboudrant/wax-player-certified"
+  },
+  "capabilities": {
+   "volume": "",
+   "levelling": "",
+   "standby": true,
+   "gapless": true,
+   "seek": true,
+   "formats": [
+    "flac",
+    "mp3",
+    "wav",
+    "aiff"
+   ]
+  },
+  "rooms": []
+ },
+ "transport": "PAUSED_PLAYBACK",
+ "playing": false,
+ "external": false,
+ "incognito": false,
+ "profile": "main",
+ "likes": [],
+ "by": "main",
+ "now": null,
+ "track": {
+  "id": 102,
+  "title": "The Long Way Round",
+  "artist": "The Quiet Harbour",
+  "album": "Paper Lanterns",
+  "album_id": 1,
+  "art_hash": "fake000000000000",
+  "duration": 221,
+  "liked": false
+ },
+ "position": 83,
+ "index": 1,
+ "queue_length": 8,
+ "queue_version": 1,
+ "has_next": true,
+ "repeat": "off",
+ "shuffle": false,
+ "has_previous": true,
+ "volume": 32,
+ "can_volume": true,
+ "max_volume": 50,
+ "volume_db": -9.9,
+ "meters": {
+  "delay_ms": 0,
+  "power_w": 150,
+  "sensitivity": 100
+ },
+ "levelling": {
+  "on": false,
+  "gain_db": null,
+  "status": "off"
+ },
+ "clock": null,
+ "server_time": 1796126.4,
+ "connected": true,
+ "standby": false,
+ "can_sleep": true,
+ "sleep": null,
+ "error": ""
+}

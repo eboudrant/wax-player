@@ -1,0 +1,24 @@
+{
+ "needed": false,
+ "folders": [
+  {
+   "name": "",
+   "path": "/music",
+   "display": "/volume1/music",
+   "primary": true,
+   "available": true,
+   "tracks": 12840
+  },
+  {
+   "name": "bandcamp",
+   "path": "/music2",
+   "display": "/music2",
+   "primary": false,
+   "available": true,
+   "tracks": 1204
+  }
+ ],
+ "metadata_online": true,
+ "metadata_online_locked": false,
+ "version": "demo"
+}

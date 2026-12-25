@@ -1,0 +1,389 @@
+// ─────────────────────────────────────────────────────────────────
+//  PLAY IN THIS BROWSER (server/browser.py)
+//  The browser is one more device for the server: it keeps the queue and sends commands as usual, and this page plays
+//  them with two <audio> elements (the current track and the next one, preloaded for an almost gapless change).
+//  About once a second the page tells the server what it plays and gets back what it should play.
+//  Files are sent as they are, never converted: AIFF, which only Safari plays, goes through PcmPlayer (pcm-player.js)
+//  in the other browsers. A track that still cannot be played is skipped, with a message; one whose connection was lost
+//  is not: it goes on from the same place when the server answers again.
+// ─────────────────────────────────────────────────────────────────
+
+const BrowserPlayer = (() => {
+  const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+  const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+  const stored = (store, key) => {
+    let v = store.getItem(key);
+    if (!v || !ID_RE.test(v)) { v = randomId(); store.setItem(key, v); }
+    return v;
+  };
+  const client = WAX_CLIENT;  // one device per browser (api.js)
+  const tab = stored(sessionStorage, 'wp.browserTab');  // kept across reloads of this tab
+  const udn = `browser:${client}`;
+
+  function guessName() {
+    const ua = navigator.userAgent;
+    const app = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+    const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Mac OS X/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad'
+      : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+    return os ? `${app} on ${os}` : app;
+  }
+  const name = guessName();
+  const mobile = /iPhone|iPad|Android/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+
+  const probe = new Audio();
+  const nativeAiff = !!(probe.canPlayType('audio/aiff') || probe.canPlayType('audio/x-aiff'));
+  const needsPcm = uri => !!uri && !nativeAiff && /\.aiff?\?/i.test(uri);
+  let volume = 1;
+
+  function makeEl(pcm) {
+    const el = pcm ? new PcmPlayer() : new Audio();
+    el.preload = 'auto';
+    el.volume = volume;
+    el.addEventListener('ended', onEnded);
+    el.addEventListener('error', onError);
+    return el;
+  }
+  let curUri = '';
+  let nextUri = '';
+  let nextLoaded = false;  // the next track is fetched only near the end of this one (see loadNextSoon)
+  let cmd = 0;
+  let load = -1;  // the server's count of tracks set: the same URL set again starts over
+  let seekSeq = -1;
+  let want = 'STOPPED';
+  let active = false;
+  let blocked = false;  // the browser refused to start without a click
+  let error = '';
+  let broken = null;  // the second where the current track broke off, until it is known why (onError)
+  let lost = false;  // because the server is not there
+  let retried = '';  // the track and place already tried again: a second time there, it is the file
+  let moves = 0;  // tracks that began by themselves
+  let syncing = false;
+  let lastSync = 0;
+  let timer = null;
+
+  // ── what the page reports ──
+
+  function state() {
+    if (!curUri) return 'STOPPED';
+    if (broken !== null) return want === 'PLAYING' ? 'TRANSITIONING' : want;
+    if (cur.ended) return 'ENDED';
+    if (!cur.paused) return cur.readyState >= 3 ? 'PLAYING' : 'TRANSITIONING';
+    if (want === 'PLAYING') return blocked || error ? 'PAUSED_PLAYBACK' : 'TRANSITIONING';
+    return want;
+  }
+
+  function report() {
+    return {
+      cmd, uri: curUri, state: state(), error,
+      position: broken ?? (cur.currentTime || 0),
+      duration: Number.isFinite(cur.duration) ? cur.duration : 0,
+      volume: Math.round(cur.volume * 100),
+    };
+  }
+
+  // ── applying what the server wants ──
+
+  /** Loads `uri` in a slot; returns the element, a new one when the track needs the other kind of player. */
+  function setSrc(el, uri) {
+    const pcm = needsPcm(uri);
+    if (el instanceof PcmPlayer !== pcm) {
+      el.pause();
+      if (el instanceof PcmPlayer) el.src = '';
+      else { el.removeAttribute('src'); el.load(); }
+      el = makeEl(pcm);
+    }
+    if (pcm) el.src = uri;  // loads the header
+    else {
+      if (uri) el.src = uri;
+      else el.removeAttribute('src');
+      el.load();
+    }
+    return el;
+  }
+
+  function startAt(el, t) {
+    if (!t) return;
+    if (el.readyState >= 1) el.currentTime = t;
+    else el.addEventListener('loadedmetadata', () => { el.currentTime = t; }, { once: true });
+  }
+
+  function play() {
+    if (!curUri || error || broken !== null) return;
+    cur.play().then(() => { blocked = false; }).catch(e => {
+      if (e.name === 'NotAllowedError') {
+        if (!blocked) toast('Click anywhere on the page to play in this browser');
+        blocked = true;
+      }
+    });
+  }
+
+  function apply(d) {
+    if (!d.active) {
+      if (active) silence();
+      return;
+    }
+    const first = !active;
+    active = true;
+    if (d.uri !== curUri || d.load !== load) {
+      if (d.uri && d.uri === nextUri && d.uri !== curUri) swap();
+      else {
+        cur = setSrc(cur, d.uri);
+        curUri = d.uri;
+        if (first) startAt(cur, d.position);  // this page was reloaded during the track: go on from there
+      }
+      error = '';
+      broken = null;
+      lost = false;
+    } else if (lost) goOn();  // the server answers again
+    load = d.load;
+    if (d.next_uri !== nextUri) {
+      nextUri = d.next_uri;
+      if (nextLoaded) nxt = setSrc(nxt, '');
+      nextLoaded = false;
+      loadNextSoon();
+    }
+    if (d.seek.seq !== seekSeq) {
+      if (broken !== null) broken = d.seek.to;
+      else if (!first) startAt(cur, d.seek.to);
+      seekSeq = d.seek.seq;
+    }
+    if (d.volume !== null && d.volume !== undefined) volume = cur.volume = nxt.volume = Math.max(0, Math.min(1, d.volume / 100));
+    want = d.want;
+    if (want === 'PLAYING') {
+      if (cur.paused) play();
+    } else if (!cur.paused) cur.pause();
+    cmd = d.cmd;
+  }
+
+  // The next track is fetched in the last 30 s of this one, not at once: a preloading media element can keep its
+  // connection open for the whole track, and Chrome allows 6 connections to a server for all its tabs together. When
+  // they are all taken, the page's syncs wait, and the server takes the browser for gone.
+  function loadNextSoon() {
+    if (!nextUri || nextLoaded) return;
+    const left = (Number.isFinite(cur.duration) ? cur.duration : 0) - (cur.currentTime || 0);
+    if (!curUri || left < 30 || cur.ended) {
+      nxt = setSrc(nxt, nextUri);
+      nextLoaded = true;
+    }
+  }
+
+  function swap() {
+    if (!nextLoaded) nxt = setSrc(nxt, nextUri);  // not fetched yet (a short track, a seek to the end)
+    [cur, nxt] = [nxt, cur];
+    curUri = nextUri;
+    nextUri = '';
+    nextLoaded = false;
+    nxt = setSrc(nxt, '');
+    error = '';
+    broken = null;
+    lost = false;
+  }
+
+  function silence() {
+    active = false;
+    want = 'STOPPED';
+    cur.pause();
+    nxt.pause();
+    cur = setSrc(cur, '');
+    nxt = setSrc(nxt, '');
+    curUri = nextUri = '';
+    nextLoaded = false;
+    broken = null;
+    lost = false;
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+  }
+
+  // ── events of the audio elements (only the current one counts) ──
+
+  function onEnded(e) {
+    if (e.target !== cur) return;
+    if (nextUri) {
+      swap();
+      moves += 1;
+      if (want === 'PLAYING') play();
+    }
+    syncSoon(0);
+  }
+
+  /** The track broke off or did not start: is it the connection, or the file? A browser reports a server that is not there as a format
+   *  it does not know when it happens at the start, so the server is asked. */
+  async function onError(e) {
+    if (e.target !== cur || !curUri || !cur.error || broken !== null) return;
+    const [uri, count, code, at] = [curUri, load, cur.error.code, cur.currentTime || 0];
+    broken = at;
+    let there = true;
+    try {
+      const r = await fetch(uri, { headers: { Range: 'bytes=0-1' } });
+      r.body?.cancel();
+      there = !(r.status >= 502 && r.status <= 504) && r.status < 520;  // a proxy answers for a server that is away
+    } catch (err) { there = false; }
+    if (curUri !== uri || load !== count || broken === null) return;  // another track meanwhile
+    const place = `${uri} ${Math.floor(at)}`;
+    if (!there) {
+      lost = true;
+      if (retried !== place) toast('The connection to wax-player was lost: the music goes on when it is back', 'error');
+      retried = place;
+    } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== place) {
+      retried = place;
+      goOn();
+    } else {
+      broken = null;
+      skip();
+    }
+  }
+
+  /** The same track again, from where it broke off. */
+  function goOn() {
+    const at = broken;
+    broken = null;
+    lost = false;
+    cur = setSrc(cur, curUri);
+    startAt(cur, at);
+    if (want === 'PLAYING') play();
+  }
+
+  function skip() {
+    const ext = (curUri.match(/\.(\w+)\?/) || [])[1] || '';
+    const unsupported = cur.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
+    error = unsupported ? `${ext.toUpperCase()} does not play in this browser` : 'This track could not be played';
+    toast(unsupported && /^aiff?$/i.test(ext) ? `${error} (Safari plays it): skipped` : `${error}: skipped`, 'error');
+    syncSoon(0);
+    if (WaxZone.get() !== udn || playerState?.has_next) ownCommand('next', { skipped: true });  // nobody pressed it
+    else ownCommand('stop');
+  }
+
+  let cur = makeEl(false);
+  let nxt = makeEl(false);
+
+  // a click lets the page start playing (browsers refuse audio a page starts on its own before any click)
+  function unlock() {
+    PcmPlayer.unlock();
+    if (blocked && want === 'PLAYING') play();
+  }
+  document.addEventListener('pointerdown', unlock, true);
+  document.addEventListener('keydown', unlock, true);
+
+  // ── sync loop ──
+
+  // this page plays on this browser, or the music here goes on while the page looks at another device (it was already
+  // playing when this one was chosen). Also right after a server restart: the device comes back with this sync.
+  function wanted() {
+    return WaxZone.get() === udn || (active && want === 'PLAYING');
+  }
+
+  async function sync() {
+    clearTimeout(timer);
+    let late = false;
+    if (wanted() && !syncing) {
+      syncing = true;
+      lastSync = Date.now();
+      // never more than 5 s: a sync that hangs (a server too busy, no connection free) must not stop the next ones
+      const abort = new AbortController();
+      const limit = setTimeout(() => abort.abort(), 5000);
+      const [before, asked] = [moves, cmd];
+      try {
+        const r = await fetch('/api/browser/sync', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abort.signal,
+          body: JSON.stringify({ client, tab, name, report: report() }),
+        });
+        const d = r.ok ? await r.json() : null;
+        late = !!d && moves !== before && d.cmd === asked;  // the next track began meanwhile: this answer is about the last one
+        if (d && !late) apply(d);
+      } catch (e) { /* offline or too slow: the next sync tries again */ }
+      clearTimeout(limit);
+      syncing = false;
+      loadNextSoon();
+    } else if (!wanted() && active) {
+      silence();
+    }
+    timer = setTimeout(sync, late ? 0 : active && want === 'PLAYING' ? 1000 : 2000);
+  }
+
+  function syncSoon(ms = 50) {
+    clearTimeout(timer);
+    timer = setTimeout(sync, ms);
+  }
+
+  // ── lock screen and media keys ──
+
+  let metaKey = '';
+  function onState(s) {
+    if (s.zone !== udn) return;  // the state of another device: the lock screen keeps showing what plays here
+    if (Date.now() - lastSync > 300) syncSoon();
+    if (!active || !('mediaSession' in navigator)) return;
+    const t = s.track;
+    const key = t ? `${t.id}:${t.art_hash}` : '';
+    if (key !== metaKey) {
+      metaKey = key;
+      navigator.mediaSession.metadata = t ? new MediaMetadata({
+        title: t.title, artist: t.artist, album: t.album,
+        artwork: t.art_hash ? [{ src: `/art/${t.art_hash}-300.jpg`, sizes: '300x300', type: 'image/jpeg' }] : [],
+      }) : null;
+    }
+    navigator.mediaSession.playbackState = s.playing ? 'playing' : t ? 'paused' : 'none';
+  }
+
+  if ('mediaSession' in navigator) {
+    const on = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch (e) { /* not supported */ } };
+    on('play', () => ownCommand('resume'));
+    on('pause', () => ownCommand('pause'));
+    on('previoustrack', () => ownCommand('previous'));
+    on('nexttrack', () => ownCommand('next'));
+    on('seekto', d => (WaxZone.get() === udn ? _seekCommand(d.seekTime) : ownCommand('seek', { position: d.seekTime })));
+  }
+
+  /** A command for this browser's own device, also while the page shows another one (lock screen, media keys). */
+  function ownCommand(cmd, body = {}) {
+    if (WaxZone.get() === udn) return playerCommand(cmd, body);
+    return fetch(`/api/player/${cmd}`, {
+      method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json', 'X-Wax-Zone': udn }), body: JSON.stringify(body),
+    }).then(() => syncSoon(100)).catch(() => {});
+  }
+
+  async function select() {
+    unlockElements();
+    if (!nativeAiff) PcmPlayer.context().resume().catch(() => {});  // created in this click, so it may start later
+    try {
+      const r = await fetch('/api/browser/select', {
+        method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ client, tab, name }),
+      });
+      const s = await r.json();
+      if (!r.ok) throw new Error(s.error || 'Could not play in this browser');
+      _applyState(s);
+      syncSoon(0);
+      return true;
+    } catch (e) {
+      toast(e.message || 'Could not play in this browser', 'error');
+      return false;
+    }
+  }
+
+  // inside the click that chose this browser: some browsers (iOS) only let an element play later if it played once
+  // in a click. A muted start and stop of each one, without a source change.
+  function unlockElements() {
+    for (const el of [cur, nxt]) {
+      if (!el.src || el instanceof PcmPlayer) continue;
+      const muted = el.muted;
+      el.muted = true;
+      el.play().then(() => { el.pause(); el.muted = muted; }).catch(() => { el.muted = muted; });
+    }
+  }
+
+  // a closing page says so at once (the server then knows it is gone without waiting); coming back checks in at once
+  window.addEventListener('pagehide', () => {
+    if (!active) return;
+    fetch('/api/browser/bye', {
+      method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client, tab }),
+    }).catch(() => {});
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) syncSoon(0); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(0); });
+
+  sync();
+
+  return {
+    udn, name, mobile, select, onState, syncSoon,
+    /** The position heard here, more current than the server's (it syncs once a second). */
+    position: () => (active && curUri ? cur.currentTime : null),
+  };
+})();

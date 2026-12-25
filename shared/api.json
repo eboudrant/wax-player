@@ -1,0 +1,222 @@
+{
+  "types": {
+    "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
+    "Status": { "albums": "number", "tracks": "number", "version": "string", "theme": "string", "meters": "string", "scan": "Scan", "regrouped": "number", "library": "string", "profiles": ["Person"], "profile": "string" },
+    "Person": { "id": "string", "name": "string", "color": "string" },
+    "People": { "profiles": ["PersonKept"], "profile": "string", "colors": ["string"], "most": "number" },
+    "PersonKept": { "id": "string", "name": "string", "color": "string", "empty": "boolean" },
+    "Scan": { "running": "boolean", "finished_at": "number?", "arriving": "Arriving" },
+    "Arriving": { "albums": ["number"] },
+    "Album": {
+      "id": "number", "title": "string", "artist": "string", "year": "number?", "genre": "string", "format": "string",
+      "track_count": "number", "duration": "number", "added_at": "number", "art_hash": "string", "folder": "string",
+      "tags": ["string"], "liked": "boolean", "plays": "number", "discs": "number", "set": "boolean", "arriving": "boolean"
+    },
+    "AlbumPage": {
+      "id": "number", "title": "string", "artist": "string", "year": "number?", "genre": "string", "format": "string",
+      "track_count": "number", "duration": "number", "art_hash": "string", "tags": ["string"], "liked": "boolean", "tracks": ["AlbumTrack"],
+      "info": "AlbumInfo?", "discogs_url": "string", "discogs_covers": "boolean"
+    },
+    "AlbumDetails": { "id": "number", "set": "boolean", "fields": "DetailFields", "names_missing": "boolean" },
+    "DetailFields": { "title": "Detail", "artist": "Detail", "year": "Detail", "genre": "Detail" },
+    "Detail": { "value": "any", "files": "any", "online": "any", "edited": "boolean" },
+    "Covers": { "candidates": ["CoverFound"] },
+    "CoverFound": { "source": "string", "label": "string", "detail": "string", "thumb": "string" },
+    "SetDraft": {
+      "set": "string", "title": "string", "artist": "string", "year": "number?", "genre": "string", "cover": "string", "discs": ["SetDisc"], "more": ["SetDisc"]
+    },
+    "SetDisc": {
+      "id": "number?", "ref": "string", "name": "string", "title": "string", "artist": "string", "year": "number?", "track_count": "number", "art_hash": "string",
+      "disc_count": "number"
+    },
+    "LikelySet": { "place": "string", "folder": "string", "title": "string", "artist": "string", "album": "number?", "discs": ["SetDisc"] },
+    "Duplicates": { "errors": "number", "warnings": "number", "groups": ["CopyGroup"] },
+    "CopyGroup": { "level": "string", "title": "string", "artist": "string", "same_files": "boolean", "albums": ["Copy"] },
+    "Copy": {
+      "id": "number", "title": "string", "artist": "string", "year": "number?", "format": "string?", "track_count": "number", "duration": "number", "art_hash": "string?",
+      "folder": "string", "keep": "boolean"
+    },
+    "MovedAlbums": { "albums": ["MovedAlbum"] },
+    "MovedAlbum": { "album_id": "number?", "title": "string", "artist": "string", "from_folder": "string", "to_folder": "string", "moved_at": "number" },
+    "Trash": { "writable": "boolean", "local": "boolean", "trash_files": "number", "trash_size": "number", "folders": ["TrashFolder"] },
+    "TrashFolder": { "display": "string", "trash_files": "number" },
+    "FoldersNow": { "folders": ["MusicFolder"], "scan": "ScanReport" },
+    "MusicFolder": { "name": "string", "path": "string", "display": "string", "available": "boolean", "tracks": "number" },
+    "ScanReport": { "running": "boolean", "total": "number", "done": "number", "finished_at": "number?", "error": "string?", "changes": "any", "arriving": "any" },
+    "FolderPage": { "path": "string", "parent": "string?", "folders": ["string"] },
+    "SetupNow": { "needed": "boolean", "folders": ["MusicFolder"], "metadata_online": "boolean", "metadata_online_locked": "boolean" },
+    "Settings": { "at_home": "boolean", "pages": ["SettingsPage"] },
+    "SettingsPage": { "id": "string", "name": "string", "groups": ["SettingsGroup"] },
+    "SettingsGroup": { "name": "string", "about": "string", "device": "string", "settings": ["Setting"] },
+    "Setting": {
+      "id": "string", "name": "string", "help": "string", "words": "string", "kind": "string", "value": "any", "choices": ["SettingChoice"],
+      "min": "number", "max": "number", "step": "number", "says": "Says", "large": "boolean", "off": "string", "path": "string", "field": "string", "with": "SettingWith"
+    },
+    "SettingChoice": { "value": "any", "name": "string", "help": "string", "ask": "string" },
+    "Says": {},
+    "SettingWith": {},
+    "AlbumInfo": { "status": "string" },
+    "Catalog": { "library": "string", "albums": ["CatalogAlbum"] },
+    "CatalogAlbum": { "id": "number", "key": "string", "tracks": ["CatalogTrack"] },
+    "CatalogTrack": { "id": "number", "title": "string", "path": "string", "size": "number", "version": "string" },
+    "AlbumTrack": {
+      "id": "number", "title": "string", "artist": "string", "track_no": "number?", "disc_no": "number", "disc_title": "string",
+      "duration": "number", "codec": "string", "liked": "boolean", "plays": "number"
+    },
+    "Renderer": { "udn": "string", "name": "string", "manufacturer": "string", "model": "string", "host": "string" },
+    "Device": {
+      "udn": "string", "name": "string", "manufacturer": "string", "model": "string", "host": "string",
+      "rooms": ["string"], "selected": "boolean", "power": "string", "playing": "boolean", "certified": "Certified?", "capabilities": "Capabilities",
+      "tested": "Tested?", "ask_test": "boolean"
+    },
+    "Found": { "tracks": ["FoundTrack"] },
+    "FoundTrack": {
+      "id": "number", "title": "string", "artist": "string", "album": "string", "album_id": "number", "art_hash": "string", "duration": "number", "liked": "boolean"
+    },
+    "TrackList": { "total": "number", "offset": "number", "tracks": ["ListedTrack"] },
+    "ListedTrack": {
+      "id": "number", "title": "string", "artist": "string", "album": "string", "album_id": "number", "art_hash": "string", "year": "number?",
+      "duration": "number", "added": "number", "codec": "string?", "sample_rate": "number?", "bits": "number?", "liked": "boolean", "plays": "number",
+      "last_played": "number?"
+    },
+    "Plays": { "totals": "PlaysTotals", "top_albums": ["TopAlbum"], "top_tracks": ["TopTrack"], "top_artists": ["TopArtist"], "recent": ["RecentPlay"] },
+    "PlaysTotals": { "plays": "number", "seconds": "number", "tracks": "number", "albums": "number", "artists": "number", "first": "number?" },
+    "TopAlbum": { "album": "string", "plays": "number", "id": "number?", "artist": "string?", "art_hash": "string?" },
+    "TopTrack": { "title": "string", "artist": "string", "album": "string", "plays": "number", "id": "number?", "album_id": "number?", "art_hash": "string?" },
+    "TopArtist": { "artist": "string", "plays": "number", "tracks": "number" },
+    "RecentPlay": { "title": "string", "artist": "string", "album": "string", "played_at": "number", "id": "number?", "album_id": "number?", "art_hash": "string?" },
+    "Listening": {
+      "totals": "ListeningTotals", "per_day": ["DayHeard"], "busiest_day": "DayHeard?", "streak": "Streak", "longest_session": "Session?", "sessions": "number", "heatmap": [["number"]],
+      "genres": ["TimeShare"], "decades": ["TimeShare"], "formats": ["TimeShare"], "quality": ["TimeShare"], "ages": ["TimeShare"], "library": "HeardOf", "outcomes": "Outcomes",
+      "skip_rate": "number?", "completion": "number?", "most_skipped": ["SkippedTrack"], "full_albums": "number", "top_full_albums": ["FullAlbum"]
+    },
+    "ListeningTotals": { "seconds": "number", "listens": "number", "plays": "number", "tracks": "number", "albums": "number", "artists": "number" },
+    "DayHeard": { "day": "string", "seconds": "number", "listens": "number" },
+    "Streak": { "current": "number", "longest": "number" },
+    "Session": { "start": "number", "end": "number", "seconds": "number", "listens": "number" },
+    "TimeShare": { "label": "string", "seconds": "number" },
+    "HeardOf": { "albums": "number", "albums_total": "number", "tracks": "number", "tracks_total": "number" },
+    "Outcomes": { "finished": "number", "skipped": "number", "stopped": "number" },
+    "SkippedTrack": { "title": "string", "artist": "string", "album": "string", "skips": "number", "listens": "number", "album_id": "number?", "art_hash": "string?" },
+    "FullAlbum": { "album": "string", "artist": "string", "times": "number", "id": "number?", "art_hash": "string?" },
+    "LibraryStats": {
+      "totals": "LibraryTotals", "formats": ["FormatShare"], "quality": ["Counted"], "resolutions": ["Counted"], "decades": ["Counted"], "added": ["Counted"], "genres": ["Counted"],
+      "artists": ["Counted"], "folders": ["FolderShare"], "yours": "Yours", "biggest_albums": ["BigAlbum"], "longest_album": "LongAlbum?", "longest_track": "LongTrack?"
+    },
+    "LibraryTotals": { "albums": "number", "tracks": "number", "artists": "number", "size": "number", "duration": "number" },
+    "FormatShare": { "label": "string", "tracks": "number", "size": "number" },
+    "Counted": { "label": "string", "count": "number" },
+    "FolderShare": { "display": "string", "tracks": "number", "size": "number" },
+    "Yours": { "liked_albums": "number", "liked_tracks": "number", "tagged_albums": "number", "never_played": "number", "no_cover": "number", "info_found": "number" },
+    "BigAlbum": { "id": "number", "title": "string", "artist": "string", "art_hash": "string", "size": "number" },
+    "LongAlbum": { "id": "number", "title": "string", "artist": "string", "art_hash": "string", "duration": "number" },
+    "LongTrack": { "title": "string", "duration": "number", "album": "LongAlbum?" },
+    "HistoryPage": { "items": ["Listen"], "next_before": "number?" },
+    "Listen": {
+      "id": "number", "title": "string", "artist": "string", "album": "string", "duration": "number", "started_at": "number", "ended_at": "number",
+      "position": "number", "listened": "number", "outcome": "string", "renderer": "string", "track_id": "number?", "album_id": "number?", "art_hash": "string?"
+    },
+    "LikedTrack": {
+      "id": "number", "title": "string", "artist": "string", "album": "string", "album_id": "number", "art_hash": "string", "duration": "number"
+    },
+    "Meters": { "rate": "number", "levels": "string" },
+    "Waveform": { "duration": "number", "points": ["number"] },
+    "Certified": { "status": "string", "people": "number", "firmware": ["string"], "not_ok": "any", "url": "string" },
+    "Backups": { "settings": "BackupChoices", "folder": "string", "status": "BackupStatus", "backups": ["Backup"], "drive": "Drive", "keep_choices": ["number"], "local": "boolean" },
+    "BackupChoices": { "local_on": "boolean", "dir": "string", "drive_on": "boolean", "drive_keep": "number" },
+    "BackupStatus": { "running": "boolean" },
+    "Backup": { "name": "string", "size": "number", "created": "number", "where": "string", "safety": "boolean" },
+    "Drive": { "configured": "boolean", "connected": "boolean", "account": "string", "pending": "any?", "error": "string", "backups": ["DriveBackup"] },
+    "DriveBackup": { "name": "string", "id": "string", "size": "number", "created": "number", "where": "string" },
+    "Discogs": { "configured": "boolean", "username": "string", "error": "string", "online": "boolean", "search": "DiscogsSearch", "local": "boolean" },
+    "DiscogsSearch": { "running": "boolean", "done": "number", "total": "number", "found": "number" },
+    "ServerUpdate": {
+      "current": "string", "names": "any", "release": "boolean", "docker": "boolean", "started": "number", "check": "UpdateCheck", "latest": "string", "published": "number",
+      "url": "string", "releases": "string", "newer": "boolean", "self_update": "boolean", "base_name": "string", "base_latest": "boolean", "base_fix": "string", "needs_base_name": "string",
+      "needs_image": "boolean", "large_change": "string", "skipped": "string", "previous": "string", "data_from": "string", "trial": "boolean", "step": "UpdateStep?",
+      "result": "UpdateResult?", "old_task": "boolean", "can_update": "boolean", "can_go_back": "boolean", "local": "boolean", "auto": "UpdateAuto"
+    },
+    "UpdateCheck": { "on": "boolean", "offline": "boolean", "checked": "number", "error": "string" },
+    "UpdateStep": { "state": "string", "to": "string" },
+    "UpdateResult": { "at": "number", "outcome": "string", "from": "string", "to": "string", "message": "string", "log": ["string"] },
+    "UpdateAuto": { "on": "boolean", "time": "string", "why": "string", "next": "number", "last": "boolean" },
+    "ReleaseNotesNow": { "releases": ["ReleaseNotes"] },
+    "ReleaseNotes": { "version": "string", "name": "string", "date": "string", "items": ["NoteItem"], "also": ["NoteItem"], "soon": "string", "installed": "boolean" },
+    "NoteItem": { "title": "string", "text": "string", "show": "string" },
+    "Tested": { "verdict": "string", "at": "number", "steps": "any" },
+    "TestRun": {
+      "token": "string", "state": "string", "error": "string", "step": "string", "only": "string", "results": "any", "ask": "TestQuestion?", "sound": "TestSound?",
+      "verdict": "string"
+    },
+    "TestQuestion": { "id": "string", "kind": "string" },
+    "TestSound": { "kind": "string" },
+    "TestReport": { "text": "string", "url": "string", "ask_firmware": "boolean", "firmware": "string", "volume_off": "boolean", "name_in_model": "boolean" },
+    "ClickRun": {
+      "token": "string", "state": "string", "error": "string", "position": "number?", "clicks": ["number"], "taps": "number", "delay_ms": "number?", "spread_ms": "number?",
+      "ok": "boolean"
+    },
+    "Capabilities": { "volume": "string" },
+    "Devices": { "renderers": ["Device"], "searching": "boolean" },
+    "LikeSaid": { "n": "number", "kind": "string", "id": "number", "liked": "boolean" },
+    "Player": {
+      "zone": "string", "renderer": "Renderer?", "playing": "boolean", "external": "boolean", "now": "Source?", "track": "PlayingTrack?",
+      "position": "number", "index": "number", "queue_length": "number", "has_next": "boolean", "has_previous": "boolean",
+      "connected": "boolean", "standby": "boolean", "queue_version": "number", "repeat": "string", "shuffle": "boolean", "incognito": "boolean", "profile": "string", "by": "string", "likes": ["LikeSaid"],
+      "volume": "number?", "can_volume": "boolean", "max_volume": "number",
+      "can_sleep": "boolean", "sleep": "SleepTimer?",
+      "clock": "PreciseTime?", "server_time": "number", "meters": "MeterSettings"
+    },
+    "PreciseTime": { "position": "number", "at": "number" },
+    "MeterSettings": { "delay_ms": "number", "power_w": "number", "sensitivity": "number" },
+    "SleepTimer": { "after": "string", "left": "number?" },
+    "PlayingTrack": {
+      "id": "number", "title": "string", "artist": "string", "album": "string", "album_id": "number", "art_hash": "string",
+      "duration": "number", "liked": "boolean"
+    },
+    "Source": { "title": "string", "artist": "string", "source": "string", "duration": "number", "art": "string" },
+    "Queue": { "index": "number", "version": "number", "items": ["QueueItem"] },
+    "QueueItem": {
+      "pos": "number", "entry": "number", "id": "number", "title": "string", "artist": "string", "album": "string", "album_id": "number",
+      "art_hash": "string", "duration": "number", "current": "boolean", "by": "string"
+    },
+    "Tag": { "tag": "string", "count": "number" }
+  },
+  "routes": {
+    "/api/hello": { "answer": "Hello", "example": "hello.json" },
+    "/api/status": { "answer": "Status", "example": "status.json" },
+    "/api/profiles": { "answer": "People", "example": "profiles.json" },
+    "/api/albums": { "answer": ["Album"], "example": "albums.json" },
+    "/api/albums/1": { "answer": "AlbumPage", "example": "album.json" },
+    "/api/albums/10": { "answer": "AlbumPage", "example": "box-set.json" },
+    "/api/albums/1/details": { "answer": "AlbumDetails", "example": "details.json" },
+    "/api/albums/1/covers?source=files": { "answer": "Covers", "example": "covers.json" },
+    "/api/albums/1/covers?source=musicbrainz": { "answer": "Covers", "example": "covers-online.json" },
+    "/api/libraries": { "answer": "FoldersNow", "example": "folders.json" },
+    "/api/fs": { "answer": "FolderPage", "example": "folder.json" },
+    "/api/setup": { "answer": "SetupNow", "example": "setup.json" },
+    "/api/library/duplicates": { "answer": "Duplicates", "example": "duplicates.json" },
+    "/api/library/moved": { "answer": "MovedAlbums", "example": "moved.json" },
+    "/api/library/trash": { "answer": "Trash", "example": "trash.json" },
+    "/api/sets/draft?albums=1": { "answer": "SetDraft", "example": "set-draft.json" },
+    "/api/sets/suggestions": { "answer": ["LikelySet"], "example": "likely-sets.json" },
+    "/api/catalog": { "answer": "Catalog", "example": "catalog.json" },
+    "/api/tags": { "answer": ["Tag"], "example": "tags.json" },
+    "/api/search?q=the": { "answer": "Found", "example": "search.json" },
+    "/api/tracks?sort=added&desc=1": { "answer": "TrackList", "example": "tracks.json" },
+    "/api/history?limit=50": { "answer": "HistoryPage", "example": "history.json" },
+    "/api/stats?days=365": { "answer": "Plays", "example": "stats.json" },
+    "/api/stats/listening?days=365&zone=UTC": { "answer": "Listening", "example": "listening.json" },
+    "/api/stats/library": { "answer": "LibraryStats", "example": "library.json" },
+    "/api/liked/tracks": { "answer": ["LikedTrack"], "example": "liked-tracks.json" },
+    "/api/player": { "answer": "Player", "example": "player.json" },
+    "/api/tracks/102/waveform": { "answer": "Waveform", "example": "waveform.json" },
+    "/api/tracks/102/meters": { "answer": "Meters", "example": "meters.json" },
+    "/api/player/queue": { "answer": "Queue", "example": "queue.json" },
+    "/api/settings": { "answer": "Settings", "example": "settings.json" },
+    "/api/renderers": { "answer": "Devices", "example": "renderers.json" },
+    "/api/backup": { "answer": "Backups", "example": "backups.json" },
+    "/api/discogs": { "answer": "Discogs", "example": "discogs.json" },
+    "/api/update": { "answer": "ServerUpdate", "example": "update.json" },
+    "/api/update/notes": { "answer": "ReleaseNotesNow", "example": "notes.json" }
+  }
+}

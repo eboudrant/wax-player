@@ -1,0 +1,153 @@
+// Screenshot tests: the API mocked with the fake data of demo/fake-data.js (every album, artist and text is invented).
+// The whole API is mocked with page.route(), so no real library is ever involved.
+
+const {
+  NOW, ALBUMS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, coverSvg, coverCandidates, historyItems,
+} = require('../../demo/fake-data.js');
+const FAKE = require('../../demo/fake-data.js');
+const { createFakeApi } = require('../../demo/fake-api.js');
+
+/** The detailed listening stats, computed by the demo's fake API over an invented history (the clock is fixed). */
+function listeningStats(query) {
+  const api = createFakeApi({ ...FAKE, HISTORY: FAKE.listenHistory() }, null, () => NOW * 1000);
+  return api.handle('GET', '/api/stats/listening', new URLSearchParams(query)).body;
+}
+
+/** Duplicate albums and removing a copy (pretended): the demo's fake API over the invented albums, one per page. */
+function libraryFiles() {
+  const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
+  return route => {
+    const req = route.request();
+    const r = api.handle(req.method(), new URL(req.url()).pathname, new URLSearchParams(), req.method() === 'POST' ? req.postDataJSON() : {});
+    return route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
+  };
+}
+
+/** The albums, tags, queue and sets of a page that changes them (opts.live): the demo's fake API with its state. */
+function liveApi(people) {
+  const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
+  const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/(tags|details)|sets(\/.*)?|tags|search|like|status|player(\/queue)?(\/add)?)$/;
+  const theirs = /^\/api\/(profiles(\/.*)?|liked\/tracks|history(\/usage)?|stats(\/listening)?|settings\/theme|player\/\w+)$/;  // what is about who listens
+  return (route, url) => {
+    if (!mine.test(url.pathname) && !(people && theirs.test(url.pathname))) return null;
+    const req = route.request();
+    const who = req.headers()['x-wax-profile'];
+    if (who) url.searchParams.set('profile', who);
+    const r = api.handle(req.method(), url.pathname, url.searchParams, req.method() === 'POST' ? req.postDataJSON() : {});
+    return route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
+  };
+}
+
+/** Mock every API wax-player calls. opts.live: albums, sets, tags and queue keep what the page changes. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
+ *  first-run wizard with that state; opts.slides: the title that plays slides, as in the app. */
+/** Who listens (server/profiles.py): one person, unless a test has more (opts.people; opts.live 'people': the fake API's own, which can change). */
+function peopleAnswer(people = [{ id: 'main', name: 'Me', color: 'sand' }]) {
+  return { profiles: people.map(p => ({ empty: false, ...p })), profile: 'main', colors: ['sand', 'sky', 'leaf', 'rose', 'lilac', 'coral', 'mint', 'straw'], most: 12 };
+}
+
+/** Settings > Updates (server/updates.py public()), fake versions: up to date unless a test says otherwise (opts.update). */
+function updateState(over = {}) {
+  return {
+    current: '1.2.3', release: true, docker: true, started: NOW - 2 * 86400, latest: '1.2.3', published: NOW - 9 * 86400,
+    url: 'https://github.com/eboudrant/wax-player/releases/tag/v1.2.3', releases: 'https://github.com/eboudrant/wax-player/releases', newer: false,
+    check: { on: true, locked: false, offline: false, checked: NOW - 2 * 3600, error: '' },
+    self_update: false, image: '', image_built: 0, base: 0, base_name: '', base_latest: false, base_fix: '', needs_base: 0, needs_base_name: '', needs_image: false, large_change: '', skipped: '', previous: '', data_from: '', trial: false, step: null,
+    result: null, old_task: false, can_update: false, can_go_back: false, local: true,
+    auto: { available: false, on: false, time: '04:00', why: '', next: 0, urgent: false, last: false },
+    ...over,
+  };
+}
+
+async function mockApi(page, opts = {}) {
+  // the title that plays slides once on a touch screen, in every picture with the bar: only for the test about it (opts.slides)
+  if (!opts.slides) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { if (typeof Marquee !== 'undefined') Marquee.playing = () => {}; }));
+  await page.clock.setFixedTime(new Date(NOW * 1000));
+  const albums = opts.albums || ALBUMS;
+  let theme = opts.status?.theme || 'black-hifi';  // the app's theme (Settings > Appearance), as the server keeps it
+  let meters = opts.status?.meters || 'dark';  // and the look of its meters, when it has two
+  const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  await page.route('**/art/**', route => {
+    const name = new URL(route.request().url()).pathname.split('/').pop();
+    return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(name.split('-')[0]) });
+  });
+  const files = libraryFiles();
+  const live = opts.live ? liveApi(opts.live === 'people') : null;
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    const answered = live?.(route, url);
+    if (answered) return answered;
+    const m = p.match(/^\/api\/albums\/(\d+)$/);
+    if (p === '/api/albums') return json(route, albums);
+    if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
+    if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
+    if (m) return json(route, albumDetail(Number(m[1])));
+    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters });
+    if (p === '/api/profiles') return json(route, peopleAnswer(opts.people));
+    if (p === '/api/player') return json(route, opts.player === null ? { ...player(), zone: '', track: null, renderer: null, queue_length: 0 } : player(opts.player));
+    if (p === '/api/player/queue') return json(route, queue());
+    if (p === '/api/player/art') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg('fake000000000007') });
+    if (p === '/api/renderers') return json(route, RENDERERS);
+    if (p === '/api/tags') return json(route, [{ tag: 'late night', count: 2 }, { tag: 'own on vinyl', count: 1 }]);
+    if (p === '/api/liked/tracks') return json(route, tracksFor(ALBUMS[0]).slice(2, 3).map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash })));
+    if (p === '/api/stats/library') return json(route, LIBRARY_STATS);
+    if (p.startsWith('/api/library/') || p === '/api/sets/suggestions') return files(route);
+    const cv = p.match(/^\/api\/albums\/(\d+)\/covers$/);
+    if (cv) return json(route, { candidates: coverCandidates(url.searchParams.get('source')) });
+    if (p === '/api/covers/image') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(url.searchParams.get('u').slice(-16)) });
+    const ch = p.match(/^\/api\/albums\/(\d+)\/cover$/);
+    if (/^\/api\/albums\/\d+\/cover\/upload$/.test(p)) return json(route, { ...albumDetail(Number(p.split('/')[3])), art_hash: 'fake000000000011', cover_source: 'upload' });
+    if (ch) return json(route, { ...albumDetail(Number(ch[1])), art_hash: 'fake000000000011', cover_source: 'musicbrainz' });
+    if (p === '/api/stats') return json(route, STATS);
+    if (p === '/api/stats/listening') return json(route, listeningStats(url.search));
+    if (p === '/api/libraries') return json(route, LIBRARIES);
+    if (p === '/api/settings/theme') {
+      const b = route.request().postDataJSON();
+      if ('theme' in b) theme = b.theme;
+      if ('meters' in b) meters = b.meters;
+      return json(route, { theme, meters });
+    }
+    if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
+    if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });
+    if (p === '/api/backup' || p === '/api/backup/settings') {  // a setting saved: the state again
+      const b = (d, size) => ({ name: `wax-player-backup-2026120${d}-033000.zip`, size, created: NOW - (9 - d) * 86400, where: 'local', safety: false });
+      return json(route, {
+        settings: { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false, drive_on: true, drive_keep: 30 }, folder: '/data/backups', keep_choices: [5, 10, 30, 90], local: true,
+        status: { running: false, last_ok: NOW - 86400, last_size: 2412000, error: '', drive_last_ok: NOW - 86400, drive_last_size: 2412000 },
+        backups: [b(8, 2412000), b(7, 2398000), b(6, 2391000)],
+        drive: opts.drive || {
+          configured: true, client_id: '1-fake.apps.googleusercontent.com', connected: true, account: 'listener@example.com', pending: null, error: '',
+          backups: [{ ...b(8, 2412000), where: 'drive', id: 'drive-8' }, { ...b(7, 2398000), where: 'drive', id: 'drive-7' }],
+        },
+      });
+    }
+    if (p === '/api/update/notes') return json(route, { releases: opts.notes || [] });
+    if (p === '/api/update' || p.startsWith('/api/update/')) return json(route, updateState(opts.update));
+    if (p.startsWith('/api/discogs')) return json(route, { configured: true, username: 'example_listener', error: '', online: true, search: { running: false, done: 8, total: 8, found: 6 }, local: true, ...opts.discogs });
+    if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
+    if (p === '/api/setup') {
+      return json(route, opts.setup ? { needed: true, folders: [], metadata_online: true, metadata_online_locked: false, version: 'dev', ...opts.setup } : { needed: false });
+    }
+    if (p === '/api/fs') return json(route, { path: '/music', parent: '/', folders: ['Fake Music', 'Live Sets', 'Vinyl Rips'] });
+    if (p === '/api/tracks') {
+      const sort = url.searchParams.get('sort');  // as server/handler.py: no sort asked for, the newest first
+      const key = { title: 'title', artist: 'artist', album: 'album', year: 'year', duration: 'duration', added: 'added', plays: 'plays' }[sort] || (sort ? 'artist' : 'added');
+      const desc = (url.searchParams.get('desc') ?? (sort ? '0' : '1')) === '1';
+      const all = albums.flatMap(a => tracksFor(a).map(t => ({
+        ...t, album_id: a.id, album: a.title, art_hash: a.art_hash, year: a.year, genre: a.genre, added: a.added_at, last_played: t.plays ? NOW - 3600 : null,
+      })));
+      all.sort((x, y) => (typeof x[key] === 'number' ? x[key] - y[key] : String(x[key]).localeCompare(String(y[key]))) * (desc ? -1 : 1));
+      const offset = Number(url.searchParams.get('offset') || 0);
+      return json(route, { total: all.length, offset, tracks: all.slice(offset, offset + Number(url.searchParams.get('limit') || 200)) });
+    }
+    if (p === '/api/search') {
+      const tracks = tracksFor(ALBUMS[0]).concat(tracksFor(ALBUMS[8])).filter(t => t.title.toLowerCase().includes('paper'))
+        .map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash }));
+      return json(route, { query: url.searchParams.get('q'), tracks });
+    }
+    return json(route, { error: 'not mocked' }, 404);
+  });
+}
+
+module.exports = { mockApi, ALBUMS, updateState };

@@ -1,0 +1,415 @@
+"""Sleep, wake and the sleep timer (server/sleeptimer.py), with a pretend Cambridge device: in standby it still answers, says
+"paused" as a CXN100 does, and has forgotten the track it had."""
+
+import http.server
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+import test_player_logic as logic
+
+from server import config, database, player, renderers, streammagic
+from server.handler import Handler
+from server.upnp.device import AVT, UpnpError
+
+
+class Sleeper(logic.QueueingRenderer):
+    on = True
+
+    def call(self, service_type, action, **args):
+        if not self.on and action == "GetTransportInfo":
+            self.calls.append(action)
+            return {"CurrentTransportState": "PAUSED_PLAYBACK"}
+        if not self.on and action == "Play":
+            self.calls.append(action)  # nothing is heard
+            return {}
+        if action == "Pause":
+            self.transport = "PAUSED_PLAYBACK"
+        return super().call(service_type, action, **args)
+
+    def power(self, on):
+        if self.on and not on:
+            self.rel, self.transport = 0, "PAUSED_PLAYBACK"
+        self.on = on
+
+
+class FakeCambridge(http.server.BaseHTTPRequestHandler):
+    dev: Sleeper
+    asked: list[str] = []
+    stuck = False
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        if url.path == "/smoip/system/power":
+            want = urllib.parse.parse_qs(url.query)["power"][0]
+            FakeCambridge.asked.append(want)
+            if not FakeCambridge.stuck:
+                threading.Timer(0.1, FakeCambridge.dev.power, (want == "ON",)).start()  # it takes a moment
+            data = {}
+        elif url.path == "/smoip/zone/state":
+            data = {"power": FakeCambridge.dev.on, "volume_percent": 20}
+        elif url.path == "/smoip/zone/play_state":
+            data = {"state": "pause" if FakeCambridge.dev.on else "PROMPT", "metadata": {}}
+        else:
+            data = {"udn": "uuid:sleeper"}
+        body = json.dumps({"data": data}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class SleepTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.root = root
+        saved = (config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS, streammagic.PORT, player.player, streammagic.POWER_TAKES)
+
+        def back():
+            config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS, streammagic.PORT, player.player, streammagic.POWER_TAKES = saved
+
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.addClassCleanup(back)
+        config.PUBLIC_HOST, renderers.SETTINGS_FILE, player.POLL_SECONDS = "127.0.0.1", root / "settings.json", 3600
+        streammagic.POWER_TAKES = 2.0
+        database.connect(root / "library.db", root / "user.db")
+        c = database.conn()
+        for a in (1, 2):
+            c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (?, ?, ?, 'Artist', 'A')", (a, f"A\x1f{a}", f"Album {a}"))
+        for n in (1, 2, 3, 4):  # two songs on each album
+            c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+                      " VALUES (?, ?, 'A', 0, 0, ?, 'Artist', 'Album', ?, 200, ?)", (n, f"A/0{n}.flac", f"Song {n}", n, (n + 1) // 2))  # fmt: skip
+        c.commit()
+        for attr, handler in (("fake", FakeCambridge), ("httpd", Handler)):
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            setattr(cls, attr, srv)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            cls.addClassCleanup(srv.server_close)
+            cls.addClassCleanup(srv.shutdown)
+        streammagic.PORT = cls.fake.server_address[1]
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    def setUp(self):
+        database.conn().execute("DELETE FROM u.listens")
+        database.conn().commit()
+        self.dev = self.device("uuid:sleeper")
+        FakeCambridge.dev, FakeCambridge.asked, FakeCambridge.stuck = self.dev, [], False
+        streammagic._known[self.dev.udn] = True
+        self.qfile = self.root / "queue.json"
+        self.qfile.unlink(missing_ok=True)
+        self.pl = player.player = player.Player(queue_file=self.qfile, poll=False)
+        player._zones[self.dev.udn] = self.pl
+        self.pl.select(self.dev.udn)
+        self.pl.play_tracks([1, 2, 3, 4], 0)
+        self.poll("PLAYING", 50)
+
+    def device(self, udn):
+        dev = Sleeper(udn=udn)
+        dev.location = dev.location.replace("10.0.0.20", "127.0.0.1")
+        with renderers._lock:
+            renderers._devices[udn] = dev
+        player._action_cache[udn] = {"SetAVTransportURI", "Play", "SetNextAVTransportURI"}
+
+        def gone():
+            with renderers._lock:
+                renderers._devices.pop(udn, None)
+            player._zones.pop(udn, None)
+
+        self.addCleanup(gone)
+        return dev
+
+    def poll(self, transport, rel, dur=200):
+        self.dev.transport, self.dev.rel, self.dev.dur = transport, rel, dur
+        self.pl._step()
+        return self.pl.state()
+
+    def post(self, path, body):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, json.load(e)
+
+    def seeks(self):
+        """Where the player seeks once the track plays (it waits for that in a thread)."""
+        return mock.patch.object(self.pl, "_seek_once_playing")
+
+    # ── sleep and wake ──
+
+    def test_sleep_pauses_and_play_wakes_it_where_it_was(self):
+        self.poll("PLAYING", 90)
+        code, s = self.post("/api/renderers/power", {"udn": self.dev.udn, "on": False})
+        self.assertEqual((code, FakeCambridge.asked), (200, ["NETWORK"]))
+        self.assertEqual([r["power"] for r in s["renderers"] if r["udn"] == self.dev.udn], ["standby"])
+        self.assertIn("Pause", self.dev.calls)
+        s = self.pl.state()
+        self.assertEqual((s["standby"], s["playing"], s["position"], s["can_sleep"]), (True, False, 90, True), "its place is kept, the device says 0")
+        self.assertEqual(database.query("SELECT outcome, position FROM u.listens ORDER BY id DESC LIMIT 1")[0]["outcome"], "stopped")
+        self.dev.calls.clear()
+        with self.seeks() as seek:
+            code, s = self.post("/api/player/resume", {})
+        self.assertEqual((code, FakeCambridge.asked), (200, ["NETWORK", "ON"]))
+        self.assertIn("SetAVTransportURI", self.dev.calls, "the device had forgotten the track")
+        seek.assert_called_once_with(90)
+        self.assertEqual((s["index"], s["standby"], s["playing"]), (0, False, True))
+
+    def test_wake_alone_plays_nothing(self):
+        self.pl.go_to_sleep()
+        self.dev.calls.clear()
+        _, s = self.post("/api/renderers/power", {"udn": self.dev.udn, "on": True})
+        self.assertEqual([r["power"] for r in s["renderers"] if r["udn"] == self.dev.udn], ["on"])
+        self.assertNotIn("Play", self.dev.calls)
+        self.assertEqual(self.pl.state()["position"], 50)
+
+    def test_put_to_sleep_with_its_own_remote(self):
+        self.poll("PLAYING", 120)
+        self.dev.power(False)
+        self.pl._step()
+        s = self.pl.state()
+        self.assertEqual((s["standby"], s["index"], s["position"]), (True, 0, 120))
+        with self.seeks() as seek:
+            self.pl.resume()
+        seek.assert_called_once_with(120)
+
+    def test_an_album_chosen_while_it_sleeps_wakes_it(self):
+        self.pl.go_to_sleep()
+        s = self.pl.play_tracks([3], 0)
+        self.assertEqual((FakeCambridge.asked, s["track"]["title"]), (["NETWORK", "ON"], "Song 3"))
+
+    def test_a_device_that_does_not_wake_is_told_and_keeps_the_queue(self):
+        self.pl.go_to_sleep()
+        FakeCambridge.stuck = True
+        code, s = self.post("/api/player/play", {"track_ids": [4]})
+        self.assertEqual((code, s["error"]), (409, "Scripted did not wake up"))
+        self.assertEqual(s["queue_length"], 4)
+
+    def test_music_taken_to_a_sleeping_device_wakes_it(self):
+        other = logic.ScriptedRenderer(udn="uuid:plain", host="127.0.0.2")
+        streammagic._known[other.udn] = False
+        src, dst = player.Player(poll=False, udn=other.udn), self.pl
+        src.device = other
+        player._action_cache[other.udn] = {"SetAVTransportURI", "Play"}
+        dst.go_to_sleep()
+        src.play_tracks([1], 0)
+        FakeCambridge.stuck = True
+        with self.assertRaises(UpnpError):
+            player.transfer(src, dst, everything=False)
+        self.assertTrue(src._playing_ours(), "it does not wake: the music stays where it is")
+        FakeCambridge.stuck = False
+        self.assertTrue(player.transfer(src, dst, everything=False))
+        self.assertTrue(self.dev.on)
+
+    def test_other_brands_have_no_power_button(self):
+        other = logic.ScriptedRenderer(udn="uuid:plain", host="127.0.0.2")
+        streammagic._known[other.udn] = False
+        with renderers._lock:
+            renderers._devices[other.udn] = other
+        self.addCleanup(lambda: renderers._devices.pop(other.udn, None))
+        self.assertEqual(player.powers([other, self.dev]), {other.udn: "", self.dev.udn: "on"})
+        code, s = self.post("/api/renderers/power", {"udn": other.udn, "on": False})
+        self.assertEqual((code, s["error"]), (409, "Scripted cannot be put to sleep from here"))
+        self.assertEqual(self.post("/api/renderers/power", {"udn": "uuid:nobody", "on": True})[0], 409)
+
+    # ── asleep when idle ──
+
+    def idle(self, minutes_ago):
+        self.pl._quiet_since = time.time() - minutes_ago * 60
+
+    def test_asleep_after_twenty_minutes_of_nothing(self):
+        self.pl.pause()
+        self.poll("PAUSED_PLAYBACK", 50)
+        self.assertIsNotNone(self.pl._quiet_since, "paused counts as nothing")
+        self.idle(19)
+        self.pl._step()
+        self.assertEqual(FakeCambridge.asked, [], "not yet")
+        self.idle(21)
+        self.dev.transport = "PAUSED_PLAYBACK"
+        self.pl._step()
+        s = self.pl.state()
+        self.assertEqual((FakeCambridge.asked, s["standby"], s["position"]), (["NETWORK"], True, 50))
+        with self.seeks() as seek:
+            self.pl.resume()
+        seek.assert_called_once_with(50)
+
+    def test_music_or_another_source_keeps_it_awake(self):
+        self.idle(60)
+        self.poll("PLAYING", 60)
+        self.assertIsNone(self.pl._quiet_since, "ours playing")
+        self.dev.call(AVT, "Stop")
+        aux = {"state": "play", "title": "", "artist": "", "album": "", "art_url": "", "source": "Aux", "position": 0.0, "duration": 0.0, "encoding": ""}
+        with mock.patch.object(streammagic, "now_playing", return_value=aux):
+            self.pl._step()
+            self.idle(60)
+            self.pl._step()
+        self.assertEqual(FakeCambridge.asked, [], "an input that is on plays")
+
+    def test_the_minutes_per_device_and_never(self):
+        code, s = self.post("/api/renderers/idle_sleep", {"udn": self.dev.udn, "minutes": 0})
+        self.assertEqual((code, [r["idle_sleep"] for r in s["renderers"] if r["udn"] == self.dev.udn]), (200, [0]))
+        self.dev.call(AVT, "Stop")
+        self.pl._step()
+        self.idle(600)
+        self.pl._step()
+        self.assertEqual(FakeCambridge.asked, [], "never")
+        renderers.set_idle_sleep(self.dev.udn, 10)
+        self.idle(11)
+        self.pl._step()
+        self.assertEqual(FakeCambridge.asked, ["NETWORK"])
+        for bad in (5, "20", True, None):
+            self.assertEqual(self.post("/api/renderers/idle_sleep", {"udn": self.dev.udn, "minutes": bad})[0], 400, bad)
+        self.assertEqual(renderers.idle_sleep("uuid:another"), 20, "20 minutes when nothing was chosen")
+
+    def test_a_device_without_standby_or_with_a_timer_is_left_alone(self):
+        self.dev.call(AVT, "Stop")
+        self.pl.set_sleep(90)
+        self.pl._step()
+        self.idle(60)
+        self.pl._step()
+        self.assertEqual(FakeCambridge.asked, [], "the sleep timer decides")
+        self.pl.set_sleep()
+        streammagic._known[self.dev.udn] = False
+        self.pl._step()
+        self.idle(60)
+        self.pl._step()
+        self.assertEqual(FakeCambridge.asked, [])
+
+    # ── the timer ──
+
+    def test_in_so_many_minutes(self):
+        code, s = self.post("/api/player/sleep", {"minutes": 30})
+        self.assertEqual((code, s["sleep"]), (200, {"after": "", "left": 1800}))
+        self.poll("PLAYING", 60)
+        self.assertEqual(FakeCambridge.asked, [], "not yet")
+        self.pl.sleep.at = time.time() - 1
+        s = self.poll("PLAYING", 70)
+        self.assertEqual((FakeCambridge.asked, s["standby"], s["sleep"], s["position"]), (["NETWORK"], True, None, 70))
+
+    def test_off_again_and_bad_values(self):
+        self.pl.set_sleep(30)
+        self.assertIsNone(self.post("/api/player/sleep", {})[1]["sleep"])
+        for bad in ({"minutes": 0.5}, {"minutes": 100000}, {"after": "year"}):
+            self.assertEqual(self.post("/api/player/sleep", bad)[0], 400, bad)
+
+    def test_after_the_album_then_play_goes_on_with_the_next(self):
+        self.pl.set_sleep(after="album")
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()
+        s = self.poll("PLAYING", 1)
+        self.assertEqual((s["index"], s["playing"], FakeCambridge.asked), (1, True, []), "Song 2, the same album, goes on")
+        self.assertNotIn(self.pl._item(2)[0], self.dev.own, "Song 3 is not given to the device")
+        self.poll("PLAYING", 198)
+        self.dev.track_ends()
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((FakeCambridge.asked, s["standby"], s["sleep"]), (["NETWORK"], True, None))
+        self.assertEqual((s["index"], s["track"]["title"], s["position"]), (2, "Song 3", 0), "what Play goes on with")
+        self.assertEqual(database.query("SELECT outcome FROM u.listens ORDER BY id DESC LIMIT 1")[0]["outcome"], "finished")
+        with self.seeks() as seek:
+            s = self.pl.resume()
+        self.assertEqual((s["track"]["title"], s["playing"], seek.called), ("Song 3", True, False))
+
+    def test_chosen_when_the_device_already_has_the_next_track(self):
+        """The Evo does not give a next track back: it starts it, and is stopped there."""
+        self.assertIn(self.pl._item(1)[0], self.dev.own)
+        self.pl.set_sleep(after="track")
+        self.poll("PLAYING", 198)
+        self.dev.uri = self.pl._item(1)[0]  # it goes on by itself
+        self.pl._step()
+        s = self.pl.state()
+        self.assertIn("Stop", self.dev.calls)
+        self.assertEqual((FakeCambridge.asked, s["index"], s["playing"]), (["NETWORK"], 1, False))
+
+    def test_after_the_album_whatever_repeats(self):
+        self.pl.play_tracks([1, 2], 1)
+        self.pl.set_repeat("all")
+        self.pl.set_sleep(after="album")
+        self.assertIsNone(self.pl._next_pos())
+        self.poll("PLAYING", 198)
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["index"], FakeCambridge.asked), (0, ["NETWORK"]), "Play starts the queue again, as repeat does")
+
+    def test_at_the_end_of_the_queue(self):
+        self.pl.play_tracks([3, 4], 1)
+        self.pl.set_sleep(after="album")
+        self.poll("PLAYING", 198)
+        self.poll("STOPPED", 0)
+        self.assertEqual((self.pl.index, self.pl.ended, FakeCambridge.asked), (1, True, ["NETWORK"]))
+        s = self.pl.resume()
+        self.assertEqual((s["index"], s["playing"]), (0, True), "the queue from its start, as after any end")
+
+    def test_a_device_without_standby_goes_quiet(self):
+        streammagic._known[self.dev.udn] = False
+        self.pl.set_sleep(10)
+        self.pl.sleep.at = time.time() - 1
+        s = self.poll("PLAYING", 70)
+        self.assertEqual((FakeCambridge.asked, s["transport"], s["sleep"], s["can_sleep"]), ([], "PAUSED_PLAYBACK", None, False))
+        self.dev.calls.clear()
+        self.pl.resume()
+        self.assertNotIn("SetAVTransportURI", self.dev.calls, "paused only: a Play is enough")
+
+    def test_a_device_that_does_not_answer_is_asked_again_for_a_while(self):
+        self.pl.set_sleep(10)
+        self.pl.sleep.at = time.time() - 1
+        real = self.dev.call
+        self.dev.call = lambda st, action, **a: (_ for _ in ()).throw(UpnpError("no answer")) if action == "Pause" else real(st, action, **a)
+        s = self.poll("PLAYING", 70)
+        self.assertIsNotNone(s["sleep"])
+        self.assertIn("no answer", s["error"])
+        self.pl.sleep.at = time.time() - 1000
+        self.assertIsNone(self.poll("PLAYING", 71)["sleep"], "given up")
+
+    def test_kept_across_a_restart(self):
+        self.pl.set_sleep(30)
+        self.pl._save_queue()
+        at = self.pl.sleep.at
+        self.assertEqual(player.Player(queue_file=self.qfile, poll=False).sleep.at, at)
+        self.pl.set_sleep(after="album")
+        self.pl._save_queue()
+        self.assertEqual(player.Player(queue_file=self.qfile, poll=False).sleep.after, "album")
+        saved = json.loads(self.qfile.read_text())
+        self.qfile.write_text(json.dumps({**saved, "sleep": {"at": time.time() - 3600, "after": ""}}))
+        self.assertFalse(player.Player(queue_file=self.qfile, poll=False).sleep.armed, "its hour passed while the server was off: not now")
+        self.qfile.write_text(json.dumps({**saved, "sleep": ["nonsense"]}))
+        self.assertFalse(player.Player(queue_file=self.qfile, poll=False).sleep.armed)
+
+    def test_it_goes_with_the_music_to_another_device(self):
+        other = logic.ScriptedRenderer(udn="uuid:plain", host="127.0.0.2")
+        streammagic._known[other.udn] = False
+        player._action_cache[other.udn] = {"SetAVTransportURI", "Play"}
+        dst = player.Player(poll=False, udn=other.udn)
+        dst.device = other
+        self.pl.set_sleep(after="album")
+        self.assertTrue(player.transfer(self.pl, dst, everything=False))
+        self.assertEqual((self.pl.sleep.armed, dst.sleep.after), (False, "album"))
+
+    def test_no_timer_for_a_device_asleep(self):
+        self.pl.set_sleep(30)
+        self.dev.power(False)
+        self.assertIsNone(self.poll("PLAYING", 0)["sleep"], "it sleeps already")
+        code, s = self.post("/api/player/sleep", {"minutes": 10})
+        self.assertEqual((code, s["error"]), (409, "Scripted is asleep already"))
+
+    def test_another_source_goes_to_sleep_too(self):
+        self.pl.external, self.pl.now = True, None
+        self.dev.call(AVT, "Stop")
+        with mock.patch.object(self.pl, "_poll"):
+            self.pl.go_to_sleep()
+        self.assertEqual(FakeCambridge.asked, ["NETWORK"])
+        self.assertNotIn("Pause", self.dev.calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,22 @@
+{
+ "profiles": [
+  {
+   "id": "main",
+   "name": "Me",
+   "color": "sand",
+   "empty": false
+  }
+ ],
+ "profile": "main",
+ "colors": [
+  "sand",
+  "sky",
+  "leaf",
+  "rose",
+  "lilac",
+  "coral",
+  "mint",
+  "straw"
+ ],
+ "most": 12
+}

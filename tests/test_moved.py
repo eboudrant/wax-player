@@ -1,0 +1,288 @@
+"""An album whose folder is renamed or moved keeps what the owner gave it: found by its files, with one match only."""
+
+import os
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from server import albumedits, config, database, libraries, moved, renderers, scanner
+
+NOW = time.time()
+
+
+def _probed(libs, vpath, cue_cache, cue_lock):
+    """The tags of a pretend file, written in it: title, album, artist, track number; its length follows its size."""
+    path = libraries.real(vpath, libs)
+    title, album, artist, number = path.read_text().split("|")[:4]
+    return {
+        "title": title, "artist": artist, "album": album, "album_artist": artist, "track_no": int(number), "disc_no": 0, "year": 2001,
+        "genre": "", "duration": path.stat().st_size / 7, "codec": "flac", "sample_rate": 44100, "bits": 16, "channels": 2, "has_art": 0,
+    }  # fmt: skip
+
+
+class MovedTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.music = root / "music"
+        self.music.mkdir()
+        self.addCleanup(self.clear)
+        for target, name, value in (
+            (config, "MUSIC_DIR", self.music),
+            (config, "MUSIC_DIR_DISPLAY", str(self.music)),
+            (config, "ART_DIR", root / "art"),
+            (config, "METADATA_ONLINE", False),
+            (renderers, "SETTINGS_FILE", root / "settings.json"),
+            (scanner, "_probe_one", _probed),
+            (scanner, "_albums_complete", mock.Mock()),
+        ):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        config.ART_DIR.mkdir()
+        database.connect(root / "library.db", root / "user.db")
+        self.clear()
+
+    @staticmethod
+    def clear():
+        for kept in (scanner._seen, scanner._arriving, scanner._dirs, scanner._damaged):
+            kept.clear()
+
+    def album(self, folder, title="Orbits", artist="Ada", songs=("Dawn", "Glass", "Moon"), pad=0):
+        (self.music / folder).mkdir(parents=True, exist_ok=True)
+        for n, song in enumerate(songs, 1):
+            f = self.music / folder / f"{n:02d}.flac"
+            f.write_text(f"{song}|{title}|{artist}|{n}|{'x' * (n * 10 + pad)}")
+            os.utime(f, (NOW - 9999, NOW - 9999))
+
+    def scan(self):
+        return scanner.scan()
+
+    def key(self, folder):
+        rows = database.query("SELECT DISTINCT home_key FROM tracks WHERE folder = ?", (folder,))
+        self.assertEqual(len(rows), 1, folder)
+        return rows[0]["home_key"]
+
+    def give(self, folder):
+        """What an owner adds to an album, a bit of everything."""
+        key, path = self.key(folder), f"{folder}/02.flac"
+        with database.lock():
+            c = database.conn()
+            c.execute("INSERT INTO u.likes (profile, kind, key, created) VALUES ('', 'album', ?, 1)", (key,))
+            c.execute("INSERT INTO u.likes (profile, kind, key, created) VALUES ('', 'track', ?, 1)", (path,))
+            c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'night', 1)", (key,))
+            c.execute("INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at) VALUES (?, ?, '', '', '', 9, 1)", (path, key))
+            c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, 'mine', 'upload', '', 1, 0)", (key,))
+            albumedits.put(c, key, "year", 1999, 2001)
+            c.commit()
+
+    def assertHas(self, folder, track="02.flac"):
+        key, path = self.key(folder), f"{folder}/{track}"
+        for table, col, value in (
+            ("likes", "key", key), ("likes", "key", path), ("album_tags", "album_key", key), ("plays", "album_key", key),
+            ("plays", "track_path", path), ("album_covers", "album_key", key), ("album_edits", "album_key", key),
+        ):  # fmt: skip
+            rows = database.query(f"SELECT {col} FROM u.{table} /* every profile */ WHERE {col} = ?", (value,))
+            self.assertEqual(len(rows), 1, f"{table} {value!r}")
+        (album,) = database.query("SELECT year, art_hash FROM albums WHERE key = ?", (key,))
+        self.assertEqual(album, {"year": 1999, "art_hash": "mine"}, "shown at once, not at the next scan")
+
+    def assertLeft(self, key):
+        self.assertEqual(len(database.query("SELECT 1 FROM u.album_tags WHERE album_key = ?", (key,))), 1, "kept under the old key")
+
+    def gone(self):
+        return len(database.query("SELECT 1 FROM gone_tracks"))
+
+    def test_a_renamed_folder(self):
+        self.album("Ada - Orbits")
+        self.album("Other", "Other", "Kite", pad=100)
+        self.scan()
+        self.give("Ada - Orbits")
+        (self.music / "Ada - Orbits").rename(self.music / "2001 Orbits")
+        self.scan()
+        self.assertHas("2001 Orbits")
+        self.assertEqual(self.gone(), 0)
+        (told,) = moved.listing()["albums"]
+        self.assertEqual((told["title"], told["from_folder"], told["to_folder"]), ("Orbits", "Ada - Orbits", "2001 Orbits"))
+        self.assertEqual(told["album_id"], database.query("SELECT id FROM albums WHERE key = ?", (self.key("2001 Orbits"),))[0]["id"])
+
+    def test_the_folder_above_is_renamed(self):
+        self.album("Ada/Orbits")
+        self.album("Ada/Tides", "Tides", pad=50)
+        self.scan()
+        self.give("Ada/Orbits")
+        self.give("Ada/Tides")
+        (self.music / "Ada").rename(self.music / "Reyes")
+        self.scan()
+        self.assertHas("Reyes/Orbits")
+        self.assertHas("Reyes/Tides")
+
+    def test_the_folder_check_between_scans_follows_too(self):
+        self.album("Orbits")
+        self.scan()
+        self.give("Orbits")
+        (self.music / "Orbits").rename(self.music / "Moved")
+        scanner.scan(folders={"Orbits", "Moved"})
+        self.assertHas("Moved")
+
+    def test_copied_first_and_deleted_later(self):
+        self.album("Orbits")
+        self.scan()
+        self.give("Orbits")
+        shutil.copytree(self.music / "Orbits", self.music / "Copy")
+        self.scan()
+        with database.lock():  # what wax-player found by itself for the copy meanwhile gives way
+            c = database.conn()
+            c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, 'found', 'x', '', 1, 1)", (self.key("Copy"),))
+            c.commit()
+        self.assertEqual(moved.listing()["albums"], [], "a copy is not a move")
+        shutil.rmtree(self.music / "Orbits")
+        scanner.scan(folders={"Orbits"})  # only the old folder is looked at
+        self.assertHas("Copy")
+
+    def test_gone_first_and_back_days_later_elsewhere_file_by_file(self):
+        self.album("Orbits")
+        self.album("Other", "Other", "Kite", pad=100)
+        self.scan()
+        self.give("Orbits")
+        shutil.move(self.music / "Orbits", self.tmp.name)
+        self.scan()
+        self.assertEqual(self.gone(), 3)
+        away = Path(self.tmp.name) / "Orbits"
+        (self.music / "Back").mkdir()
+        old = database.query("SELECT DISTINCT home_key FROM gone_tracks")[0]["home_key"]
+        for n in (1, 2):
+            shutil.move(away / f"{n:02d}.flac", self.music / "Back")
+        self.scan()
+        self.assertLeft(old)  # two tracks of three: not yet
+        shutil.move(away / "03.flac", self.music / "Back")
+        self.scan()
+        self.assertHas("Back")
+
+    def test_what_was_measured_and_found_goes_too_and_nothing_is_told(self):
+        self.album("Orbits")
+        self.scan()
+        with database.lock():
+            c = database.conn()
+            c.execute("INSERT INTO u.album_info (album_key, status, data, fetched_at) VALUES (?, 'found', '{}', 1)", (self.key("Orbits"),))
+            c.commit()
+        (self.music / "Orbits").rename(self.music / "Moved")
+        self.scan()
+        self.assertEqual([r["album_key"] for r in database.query("SELECT album_key FROM u.album_info")], [self.key("Moved")])
+        self.assertEqual(moved.listing()["albums"], [], "nothing of the owner's to tell about")
+
+    def test_forgotten_after_a_while(self):
+        self.album("Orbits")
+        self.album("Other", "Other", "Kite", pad=100)
+        self.scan()
+        self.give("Orbits")
+        old = self.key("Orbits")
+        shutil.move(self.music / "Orbits", self.tmp.name)
+        self.scan()
+        with database.lock():
+            database.conn().execute("UPDATE gone_tracks SET gone_at = gone_at - ?", ((moved.KEEP_DAYS + 1) * 86400,))
+        shutil.move(Path(self.tmp.name) / "Orbits", self.music / "Late")
+        self.scan()
+        self.assertLeft(old)
+        self.assertEqual(self.gone(), 0)
+
+    def test_two_that_fit_nothing_moves(self):
+        self.album("Orbits")
+        self.album("Copy")
+        self.scan()
+        self.give("Orbits")
+        old = self.key("Orbits")
+        shutil.copytree(self.music / "Copy", self.music / "Copy 2")
+        shutil.rmtree(self.music / "Orbits")
+        self.scan()
+        self.assertLeft(old)
+        shutil.rmtree(self.music / "Copy 2")  # one is left: no doubt any more. It went too, and is as good a match as the first
+        self.scan()
+        self.assertLeft(old)
+
+    def test_other_files_are_another_album(self):
+        self.album("Orbits")
+        self.album("Other", "Other", "Kite", pad=100)
+        self.scan()
+        self.give("Orbits")
+        old = self.key("Orbits")
+        shutil.rmtree(self.music / "Orbits")
+        self.album("Orbits (remaster)", pad=3)  # the same names, other sizes
+        self.scan()
+        self.assertLeft(old)
+
+    def test_a_single_needs_the_same_title(self):
+        self.album("One", "One", songs=("Dawn",))
+        self.album("Other", "Other", "Kite", pad=100)
+        self.scan()
+        self.give_tag("One")
+        old = self.key("One")
+        shutil.rmtree(self.music / "One")
+        self.album("Two", "One", songs=("Dusk",))  # as long, to the byte
+        self.scan()
+        self.assertLeft(old)
+        shutil.rmtree(self.music / "Two")
+        self.scan()
+
+    def give_tag(self, folder):
+        with database.lock():
+            c = database.conn()
+            c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'night', 1)", (self.key(folder),))
+            c.commit()
+
+    def test_files_renamed_inside_their_album(self):
+        self.album("Orbits")
+        self.scan()
+        self.give("Orbits")
+        for f in sorted((self.music / "Orbits").iterdir()):
+            f.rename(f.with_name(f"Track {f.name}"))
+        self.scan()
+        self.assertHas("Orbits", "Track 02.flac")
+        self.assertEqual(moved.listing()["albums"], [], "the folder is where it was")
+        self.assertEqual(self.gone(), 0)
+
+    def test_a_track_taken_out_long_before_the_move(self):
+        self.album("Orbits", songs=("Dawn", "Glass", "Moon", "Extra"))
+        self.scan()
+        self.give("Orbits")
+        (self.music / "Orbits" / "04.flac").unlink()
+        self.scan()
+        with database.lock():
+            database.conn().execute("UPDATE gone_tracks SET gone_at = gone_at - 200000")
+        (self.music / "Orbits").rename(self.music / "Moved")
+        self.scan()
+        self.assertHas("Moved")
+
+    def test_the_folder_comes_back_where_it_was(self):
+        self.album("Orbits")
+        self.album("Other", "Other", "Kite", pad=100)
+        self.scan()
+        self.give("Orbits")
+        shutil.move(self.music / "Orbits", self.tmp.name)
+        self.scan()
+        shutil.move(Path(self.tmp.name) / "Orbits", self.music)
+        self.scan()
+        self.assertHas("Orbits")
+        self.assertEqual((self.gone(), moved.listing()["albums"]), (0, []))
+
+    def test_an_album_in_a_set_keeps_its_place(self):
+        self.album("Vol 1", "Tides One")
+        self.album("Vol 2", "Tides Two", pad=50)
+        self.scan()
+        from server import albumsets
+
+        ids = {r["folder"]: r["id"] for r in database.query("SELECT id, folder FROM albums")}
+        made = albumsets.save({"title": "Tides", "artist": "Ada", "year": 2001, "discs": [{"id": ids["Vol 1"]}, {"id": ids["Vol 2"]}]})
+        self.assertIsNotNone(made)
+        (self.music / "Vol 2").rename(self.music / "Volume 2")
+        self.scan()
+        self.assertEqual([r["title"] for r in database.query("SELECT title FROM albums")], ["Tides"])
+        self.assertEqual({r["folder"] for r in database.query("SELECT folder FROM set_discs")}, {"Vol 1", "Volume 2"})
+
+
+if __name__ == "__main__":
+    unittest.main()

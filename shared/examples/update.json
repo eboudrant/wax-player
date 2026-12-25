@@ -1,0 +1,53 @@
+{
+ "current": "26.9.0",
+ "names": {
+  "26.8.0": "app-2026.8",
+  "26.9.0": "app-2026.9",
+  "26.10.0": "app-2026.10"
+ },
+ "release": true,
+ "docker": true,
+ "started": 1794398400,
+ "check": {
+  "on": true,
+  "locked": false,
+  "offline": false,
+  "checked": 1796119200,
+  "error": ""
+ },
+ "latest": "26.9.0",
+ "published": 1796083200,
+ "url": "https://github.com/eboudrant/wax-player/releases/tag/v26.9.0",
+ "releases": "https://github.com/eboudrant/wax-player/releases",
+ "newer": false,
+ "self_update": true,
+ "image": "base-2026.1",
+ "image_built": 1790000000,
+ "base": 1,
+ "base_name": "base-2026.1",
+ "base_fix": "",
+ "base_latest": true,
+ "needs_base": 0,
+ "needs_base_name": "",
+ "needs_image": false,
+ "large_change": "",
+ "skipped": "",
+ "previous": "26.8.0",
+ "data_from": "",
+ "trial": false,
+ "step": null,
+ "result": null,
+ "old_task": false,
+ "can_update": false,
+ "can_go_back": true,
+ "local": true,
+ "auto": {
+  "available": true,
+  "on": false,
+  "time": "04:00",
+  "why": "",
+  "next": 0,
+  "urgent": false,
+  "last": false
+ }
+}

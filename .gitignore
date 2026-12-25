@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+data/
+spike-report*.json
+.DS_Store
+.claude/settings.local.json
+node_modules/
+test-results/
+playwright-report/
+_site/

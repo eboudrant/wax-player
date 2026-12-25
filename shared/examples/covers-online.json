@@ -1,0 +1,25 @@
+{
+ "candidates": [
+  {
+   "source": "musicbrainz",
+   "label": "Paper Moons 1",
+   "detail": "1999 · UK · CD",
+   "thumb": "https://coverartarchive.org/release/fake/musicbrainz000000000",
+   "url": "https://coverartarchive.org/release/fake/musicbrainz-0"
+  },
+  {
+   "source": "musicbrainz",
+   "label": "Paper Moons 2",
+   "detail": "1999 · UK · CD",
+   "thumb": "https://coverartarchive.org/release/fake/musicbrainz000000001",
+   "url": "https://coverartarchive.org/release/fake/musicbrainz-1"
+  },
+  {
+   "source": "musicbrainz",
+   "label": "Paper Moons 3",
+   "detail": "1999 · UK · CD",
+   "thumb": "https://coverartarchive.org/release/fake/musicbrainz000000002",
+   "url": "https://coverartarchive.org/release/fake/musicbrainz-2"
+  }
+ ]
+}

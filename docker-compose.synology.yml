@@ -1,0 +1,32 @@
+# wax-player on a Synology NAS (Container Manager > Project, or `sudo docker compose up -d` over SSH).
+# The step-by-step guide: docs/install-synology.md. Other NAS (QNAP, Unraid, TrueNAS): the same file, other paths.
+#
+# Change the lines marked <-- to your NAS: your time zone (a name from the tz database), your music share (read-only), and
+# the folder for wax-player's data. wax-player runs as the user who made that folder, so that user must be able to read
+# the music share.
+#
+# Host networking is required: device discovery (SSDP) and device events do not cross Docker's bridge network.
+services:
+  wax-player:
+    # Public image on Docker Hub (amd64 and arm64): what wax-player runs in, the Base of Settings > Updates, with the last
+    # release in it. Updates come from that page, and stay. Another name here, or a version by its number, is the last word.
+    # ("latest" is the last release, "main" follows every merge: for trying things out.)
+    image: eboudrant/wax-player:base-2026.1
+    container_name: wax-player
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - TZ=America/New_York                      # <-- your time zone
+      - MUSIC_DIR_DISPLAY=/volume1/music         # <-- how album folders are shown (the host path of /music)
+      - HTTP_PORT=8780                           # web UI and music to the players (avoid DSM's 5000/5001)
+      # - PUID=1026                              # run as another user than the data folder's owner, with PGID
+      # - BACKUP_DIR=/backups                    # backups on another share (with the volume below); default /data/backups
+      # - RENDERER_FILTER=brand                  # list only these players (default: every UPnP/DLNA player)
+    volumes:
+      - /volume1/music:/music:ro                 # <-- your music share; drop ":ro" only to fix duplicate copies from Settings
+      - /volume1/docker/wax-player-data:/data    # <-- library cache, your likes, tags, plays, cover art, backups
+      - wax-player-code:/code                    # new versions, from Settings > Updates; nothing of yours is in it
+      # - /volume1/backup/wax-player:/backups    # with BACKUP_DIR above
+    # Web UI: http://<nas-ip>:8780
+volumes:
+  wax-player-code:

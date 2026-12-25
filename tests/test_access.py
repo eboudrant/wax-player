@@ -1,0 +1,168 @@
+"""Who a request comes from (server/access.py), and what the handler does with it: names, tunnels, pictures, slow senders."""
+
+import http.client
+import http.server
+import io
+import json
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from email.message import Message
+from pathlib import Path
+from unittest import mock
+
+from server import access, config, covers, player, renderers
+from server.handler import Handler
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
+
+
+def headers(**values):
+    m = Message()
+    for k, v in values.items():
+        m[k.replace("_", "-")] = v
+    return m
+
+
+class NamesTest(unittest.TestCase):
+    def test_known_names(self):
+        for host in ("192.168.1.20:8780", "[fe80::1]:8780", "[::1]", "localhost:8780", "nas:8780", "NAS.local:8780", "nas.tail1234.ts.net", "nas.home.arpa."):
+            with self.subTest(host=host):
+                self.assertTrue(access.known_host(headers(Host=host)))
+        self.assertTrue(access.known_host(headers()), "a player that sends no Host")
+
+    def test_other_names(self):
+        for host in ("evil.example:8780", "192.168.1.20.evil.example", "local", "evil.example."):
+            with self.subTest(host=host):
+                self.assertEqual(access.known_host(headers(Host=host)), "." not in host)
+        faked = headers(Host="evil.example", Cf_Ray="1", X_Forwarded_Proto="https", Origin="https://evil.example")
+        self.assertFalse(access.known_host(faked), "headers a page can set itself")
+
+    def test_names_of_the_owners(self):
+        self.assertTrue(access.known_host(headers(Host="music.example.com", Sec_Fetch_Site="same-origin")), "https, through the owner's proxy")
+        with (
+            mock.patch.object(config, "ALLOWED_HOSTS", "music.example.com, Other.example.com:8780"),
+            mock.patch.object(config, "PUBLIC_HOST", "nas.example.com"),
+        ):
+            for host in ("music.example.com:8780", "other.example.com", "nas.example.com"):
+                self.assertTrue(access.known_host(headers(Host=host)), host)
+            self.assertFalse(access.known_host(headers(Host="example.com")))
+
+    def test_from_outside(self):
+        for h in (
+            headers(Cf_Ray="1"),
+            headers(X_Forwarded_For="8.8.8.8"),
+            headers(X_Forwarded_For="8.8.8.8, 192.168.1.2"),
+            headers(X_Forwarded_For="unknown"),
+            headers(X_Real_Ip="8.8.8.8"),
+            headers(Forwarded='for="[2606:4700::1]:443";proto=https, for=10.0.0.1'),
+        ):
+            with self.subTest(h=h.items()):
+                self.assertTrue(access.from_outside(h))
+        for h in (headers(), headers(X_Forwarded_For="192.168.1.9"), headers(X_Forwarded_For="100.101.1.2"), headers(Forwarded="for=10.0.0.1;proto=https")):
+            with self.subTest(h=h.items()):
+                self.assertFalse(access.from_outside(h))
+
+
+class HandlerTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for p in (
+            mock.patch.object(renderers, "SETTINGS_FILE", self.root / "settings.json"),
+            mock.patch.object(config, "MUSIC_DIR", self.root),
+            mock.patch.object(player, "POLL_ZONES", False),
+            mock.patch("builtins.print"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+
+    def ask(self, method, path, body=None, **h):
+        c = http.client.HTTPConnection(*self.httpd.server_address, timeout=10)
+        self.addCleanup(c.close)
+        if method == "POST":
+            h.setdefault("Content_Type", "application/json")
+        c.request(method, path, json.dumps(body) if body is not None else None, {k.replace("_", "-"): v for k, v in h.items()})
+        r = c.getresponse()
+        return r.status, r.headers, r.read()
+
+    def test_an_unknown_name_gets_nothing_and_changes_nothing(self):
+        for method, path, body in (
+            ("GET", "/", None),
+            ("GET", "/api/fs", None),
+            ("HEAD", "/media/1/1.flac", None),
+            ("POST", "/api/settings/theme", {"theme": "pixel"}),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.ask(method, path, body, Host="evil.example")[0], 421)
+        self.assertEqual(renderers.load_settings(), {})
+        self.assertEqual(self.ask("POST", "/api/settings/theme", {"theme": "pixel"})[0], 200)
+
+    def test_the_music_folders_only_from_home(self):
+        self.assertEqual(self.ask("GET", "/api/fs")[0], 200)
+        for method, path, body in (
+            ("GET", "/api/fs", None),
+            ("POST", "/api/libraries/add", {"path": str(self.root)}),
+            ("POST", "/api/libraries/remove", {"name": "x"}),
+        ):
+            for h in ({"Cf_Ray": "1"}, {"X_Forwarded_For": "8.8.8.8"}):
+                with self.subTest(path=path, h=h):
+                    self.assertEqual(self.ask(method, path, body, **h)[0], 403)
+
+    def online(self, data, ctype):
+        r = io.BytesIO(data)
+        r.headers = headers(Content_Type=ctype)
+        r.geturl = lambda: "https://archive.org/x"
+        return mock.patch("urllib.request.urlopen", return_value=r)
+
+    def test_pictures_are_pictures(self):
+        zone = mock.patch.object(player, "now_art_url", side_effect=lambda _z: f"http://10.0.0.20/{time.monotonic_ns()}")
+        for path in ("/api/covers/image?u=https://archive.org/x", "/api/player/art"):
+            for data, ctype, status in ((SVG, "image/svg+xml", 404), (SVG, "image/png", 404), (PNG, "text/html", 404), (PNG, "image/svg+xml", 200)):
+                with self.subTest(path=path, ctype=ctype), zone, self.online(data, ctype):
+                    got, h, body = self.ask("GET", path)
+                    self.assertEqual(got, status)
+                    self.assertEqual(h["X-Content-Type-Options"], "nosniff")
+                    if status == 200:
+                        self.assertEqual((h["Content-Type"], body), ("image/png", PNG), "what it is, not what its sender says")
+                        self.assertIn("sandbox", h["Content-Security-Policy"])
+
+    def test_an_online_picture_is_read_as_its_one_format(self):
+        self.assertEqual([covers.picture_type(d)[1] for d in (PNG, b"\xff\xd8\xff", b"GIF89a", b"#EXTM3U", SVG)], ["png_pipe", "jpeg_pipe", "gif", "", ""])
+
+    def test_a_slow_sender_is_let_go_a_slow_reader_is_not(self):
+        data = b"x" * 8_000_000
+        with mock.patch.object(Handler, "timeout", 0.3), mock.patch.object(Handler, "_get", self.slow_answer(data)):
+            s = socket.create_connection(self.httpd.server_address, timeout=5)
+            self.addCleanup(s.close)
+            s.sendall(b"GET / HTTP/1.1\r\n")
+            self.assertEqual(s.recv(100), b"", "never finished its request")
+            c = http.client.HTTPConnection(*self.httpd.server_address, timeout=5)
+            self.addCleanup(c.close)
+            c.request("GET", "/")
+            r = c.getresponse()
+            time.sleep(1)  # a paused player: it reads on later
+            self.assertEqual(len(r.read()), len(data))
+
+    @staticmethod
+    def slow_answer(data):
+        def get(handler):
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(data)))
+            handler.end_headers()
+            handler.wfile.write(data)
+
+        return get
+
+
+if __name__ == "__main__":
+    unittest.main()

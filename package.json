@@ -1,0 +1,12 @@
+{
+  "name": "wax-player",
+  "private": true,
+  "scripts": {
+    "test:screenshots:build": "docker build -f Dockerfile.test -t waxplayer-test .",
+    "test:screenshots": "CI=true sh tests/screenshots/run.sh",
+    "test:screenshots:update": "sh tests/screenshots/run.sh --update-snapshots"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Something else about wax-player
+    url: https://github.com/eboudrant/wax-player/issues
+    about: Bugs and ideas go there. Here are device reports only.

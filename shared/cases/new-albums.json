@@ -1,0 +1,11 @@
+{
+ "about": "The albums to announce when the list is read again (static/js/library.js _announceNewAlbums)",
+ "cases": [
+  {"name": "nothing new", "before": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "after": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "fresh": []},
+  {"name": "one in a folder of its own", "before": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "after": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}, {"id": 3, "title": "Album 3", "artist": "Someone", "folder": "c"}], "fresh": [3]},
+  {"name": "an album regrouped in a folder it had", "before": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "after": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 4, "title": "Album 4", "artist": "Someone", "folder": "b"}], "fresh": []},
+  {"name": "two at once", "before": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "after": [{"id": 5, "title": "Album 5", "artist": "Someone", "folder": "d"}, {"id": 3, "title": "Album 3", "artist": "Someone", "folder": "c"}, {"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "fresh": [5, 3]},
+  {"name": "albums grouped into a set", "before": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "after": [{"id": 9, "title": "Album 9", "artist": "Someone", "folder": "a/b", "set": true, "discs": 2}], "fresh": []},
+  {"name": "gone, and nothing new", "before": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}, {"id": 2, "title": "Album 2", "artist": "Someone", "folder": "b"}], "after": [{"id": 1, "title": "Album 1", "artist": "Someone", "folder": "a"}], "fresh": []}
+ ]
+}

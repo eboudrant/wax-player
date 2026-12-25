@@ -1,0 +1,45 @@
+name: Is this check needed
+description: >-
+  Says whether a slow check has something to do: not on main when the same files passed on their pull request, not on a pull request that
+  touches none of `paths`. Needs a checkout with fetch-depth 2 and, on main, the actions: read permission.
+
+inputs:
+  paths:
+    description: "The files the check depends on (git pathspecs, separated by spaces). Empty: all of them"
+    default: ""
+
+outputs:
+  run:
+    description: "true or false"
+    value: ${{ steps.look.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - id: look
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PATHS: ${{ inputs.paths }}
+        EVENT: ${{ github.event_name }}
+        REPO_ID: ${{ github.repository_id }}
+      run: |
+        # Anything unexpected here means: run the check
+        say() { echo "run=$1" >> "$GITHUB_OUTPUT"; echo "$2"; exit 0; }
+        if [ "$EVENT" = push ]; then
+          # ci.yml leaves a file named after the tree (all the files, exactly) once every check passed on them. Only from a branch of this
+          # repository: a pull request from a fork can change the checks themselves
+          tree=$(git rev-parse 'HEAD^{tree}')
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=checked-$tree" \
+            --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == $REPO_ID)] | length" 2>/dev/null || echo 0)
+          [ "${n:-0}" -gt 0 ] 2>/dev/null && say false "These exact files passed every check already (tree $tree)"
+          say true "Not checked yet: tree $tree"
+        fi
+        if [ "$EVENT" = pull_request ] && [ -n "$PATHS" ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+          # HEAD is the pull request merged into main: its first parent is main
+          read -ra list <<< "$PATHS"
+          changed=$(git diff --name-only HEAD^1 HEAD -- "${list[@]}") || say true "The change could not be read"
+          [ -z "$changed" ] && say false "Nothing this check depends on has changed"
+          head -20 <<< "$changed"  # not through a pipe: head leaves before the end of a long list, and that would fail the check
+        fi
+        say true "Needed"

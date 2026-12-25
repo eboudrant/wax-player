@@ -1,0 +1,1148 @@
+"""
+wax-player: library scanner
+Walks every music folder (server/libraries.py), probes new or changed files (by mtime and size) with ffprobe in a thread pool, drops deleted files,
+then regroups albums and refreshes cover art. Albums are grouped by folder and album title.
+
+New music while it is being copied (the background loop, start_background): a light check of the folders' dates every
+few minutes (Settings, SCAN_CHECK_MIN) finds a folder that changed; each file is read as soon as its own copy is done
+(written FILE_QUIET ago and unchanged since the last look), so an album fills in while it is copied; the folder is
+"arriving", looked at every RECHECK_SECONDS, until nothing changed in it for FOLDER_QUIET: then its album is complete and
+the slow work (album info, loudness, duplicates, the cover search) may look at it; a folder whose copy was over before the
+look found it (the files kept the original's dates) is complete at once. A file still being written is never read.
+Open pages reload the album list (grouping_count) only once the covers of what was read are made.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import threading
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from server import art, config, covers, database, libraries, loudness, moved, spelling, tags, userdata
+
+_state_lock = threading.Lock()
+_state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
+_trigger = threading.Event()
+
+
+def state() -> dict:
+    """The last scan, the folder check's period and what is arriving (folders being copied into, albums)."""
+    with _state_lock:
+        out = dict(_state)
+    folders = arriving_folders()
+    out["check_min"] = check_minutes()
+    out["arriving"] = {"folders": len(folders), "albums": sorted(album_ids_in(folders))}
+    return out
+
+
+def _set(**kw):
+    with _state_lock:
+        _state.update(kw)
+
+
+def _is_gone(e: OSError) -> bool:
+    """The system says it does not exist; any other error (a share that stops answering) says nothing about it."""
+    return isinstance(e, (FileNotFoundError, NotADirectoryError))
+
+
+def walk(root: Path, dirs: dict[str, float] | None = None, unread: set[str] | None = None, odd: list[str] | None = None) -> dict[str, tuple[float, int]]:
+    """Relative path -> (mtime, size) for every audio file under root; `dirs` gets every folder's date (relative, "." for
+    root), `unread` the folders and files that could not be read, though nothing says they are gone, `odd` the folders and
+    files left out for their name (libraries.readable)."""
+    found: dict[str, tuple[float, int]] = {}
+
+    def failed(e: OSError) -> None:
+        if unread is not None and not _is_gone(e) and e.filename:
+            unread.add(Path(e.filename).relative_to(root).as_posix())
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=failed):
+        dirnames[:] = sorted(d for d in dirnames if d not in config.SKIP_DIRS and not d.startswith("."))
+        if odd is not None:
+            odd += [d for d in dirnames if not libraries.readable(d)]
+        dirnames[:] = [d for d in dirnames if libraries.readable(d)]
+        if dirs is not None:
+            try:
+                dirs[Path(dirpath).relative_to(root).as_posix()] = os.stat(dirpath).st_mtime
+            except OSError:
+                pass
+        for name in filenames:
+            if name.startswith(".") or Path(name).suffix.lower() not in config.AUDIO_EXTENSIONS:
+                continue
+            if not libraries.readable(name):
+                if odd is not None:
+                    odd.append(name)
+                continue
+            full = Path(dirpath) / name
+            try:
+                st = full.stat()
+            except OSError as e:
+                failed(e)
+                continue
+            found[full.relative_to(root).as_posix()] = (st.st_mtime, st.st_size)
+    return found
+
+
+def _format_label(t: dict) -> str:
+    codec = {"pcm_s16le": "WAV", "pcm_s24le": "WAV", "pcm_s16be": "AIFF", "pcm_s24be": "AIFF", "mp3": "MP3", "flac": "FLAC"}.get(t["codec"])
+    codec = codec or (t["codec"].split("_")[0].upper() if t["codec"] else "")
+    if codec == "MP3" or not t["sample_rate"]:
+        return codec
+    khz = f"{t['sample_rate'] / 1000:g}"
+    return f"{codec} {t['bits']}/{khz}" if t["bits"] else f"{codec} {khz}"
+
+
+def _probe_one(libs: list, vpath: str, cue_cache: dict, cue_lock: threading.Lock) -> dict | None:
+    path = libraries.real(vpath, libs)
+    if path is None:
+        return None
+    data = tags.probe(path)
+    if data is None:
+        return None
+    t = tags.parse_probe(data)
+    with cue_lock:
+        cue = cue_cache.get(path.parent)
+    if cue is None:
+        cue = tags.read_cue(path.parent)
+        with cue_lock:
+            cue_cache[path.parent] = cue
+    return tags.fill_fallbacks(path, t, cue)
+
+
+TRACK_FIELDS = (
+    "title",
+    "artist",
+    "album",
+    "album_artist",
+    "track_no",
+    "disc_no",
+    "year",
+    "genre",
+    "duration",
+    "codec",
+    "sample_rate",
+    "bits",
+    "channels",
+    "has_art",
+)
+
+
+_damaged: dict[str, tuple[float, int]] = {}  # files that are no music though their name says so -> (mtime, size): not read again until they
+# change, or the server starts again (another ffmpeg may read them)
+
+
+def _opens(rel: str, libs: list) -> bool:
+    """A file that gave no tags can be read: the fault is in it, not in a share that went away or an ffmpeg that is not there."""
+    path = libraries.real(rel, libs)
+    if path is None or shutil.which(config.FFPROBE) is None:
+        return False
+    try:
+        with open(path, "rb") as f:
+            f.read(1)
+    except OSError:
+        return False
+    return True
+
+
+def _other_sound(rel: str, t: dict) -> str:
+    """The key of the album whose loudness was measured with another file in this place: another length or format, not only new tags."""
+    was = database.query("SELECT home_key, duration, codec, sample_rate, bits FROM tracks WHERE path = ?", (rel,))
+    if not was:
+        return ""
+    same = abs((was[0]["duration"] or 0) - (t["duration"] or 0)) < 0.05 and all(was[0][f] == t[f] for f in ("codec", "sample_rate", "bits"))
+    return "" if same else was[0]["home_key"] or ""
+
+
+def scan(root: Path | None = None, settle: bool = False, folders: set[str] | None = None) -> dict:
+    """Run one scan synchronously over every music folder (or only `root`); returns the change counts.
+    settle: a file still being copied waits (the background loop; tests read what is there). folders: only the files
+    directly in these folders (virtual, "." for the primary folder), quietly (no progress shown): the folder check."""
+    libs = libraries.single(root) if root else libraries.roots()
+    quiet = folders is not None
+    if not quiet:
+        _set(running=True, phase="walking", total=0, done=0, started_at=time.time(), error="")
+    try:
+        found: dict[str, tuple[float, int]] = {}
+        unread: set[str] = set()
+        odd: list[str] = []
+        missing = [r for r in libs if not r.path.is_dir()]
+        if len(missing) == len(libs):
+            raise FileNotFoundError(f"music folder not found: {', '.join(str(r.path) for r in missing)}")
+        if quiet:
+            found = _list_folders(libs, missing, folders, unread)
+            marks = ",".join("?" * len(folders))
+            # SQL is safe: placeholders only
+            known_rows = database.query(f"SELECT path, mtime, size FROM tracks WHERE folder IN ({marks})", tuple(folders)) if folders else []  # nosec B608
+        else:
+            dirs: dict[str, float] = {}
+            for r in libs:
+                if r not in missing:
+                    rel_dirs: dict[str, float] = {}
+                    rel_unread: set[str] = set()
+                    found.update({r.virtual(rel): sig for rel, sig in walk(r.path, rel_dirs, rel_unread, odd).items()})
+                    unread |= {_virtual_dir(r, u) for u in rel_unread}
+                    dirs.update({_virtual_dir(r, d): m for d, m in rel_dirs.items()})
+            with _watch_lock:
+                _dirs.clear()
+                _dirs.update(dirs)  # the folder check starts from here
+            known_rows = database.query("SELECT path, mtime, size FROM tracks")
+        known = {r["path"]: (r["mtime"], r["size"]) for r in known_rows}
+        changed = [rel for rel, sig in found.items() if known.get(rel) != sig and _damaged.get(rel) != sig]
+        if not quiet:
+            for rel in [rel for rel in _damaged if rel not in found]:
+                del _damaged[rel]
+
+        def under(vpath: str, r) -> bool:
+            return vpath.startswith(r.prefix) if r.name else libraries.in_primary(vpath)
+
+        # a share can go away while it is read, and leaves nothing or an empty folder behind (so does a volume that is not
+        # mounted in a container): looked at again now, before anything is taken for deleted
+        empty = [r for r in libs if r not in missing and not _holds_something(r.path) and any(under(p, r) for p in known)]
+        missing += empty
+        if empty and len(missing) == len(libs):
+            raise FileNotFoundError(f"music folder not available or empty: {', '.join(str(r.path) for r in missing)}")
+
+        def unavailable(vpath: str) -> bool:
+            # a folder that is not mounted right now keeps its tracks (an unplugged share must not empty the library)
+            return any(under(vpath, r) for r in missing) or any(u in (vpath, ".") or vpath.startswith(f"{u}/") for u in unread)
+
+        # gone files leave the library; so do files of a folder taken out of the settings
+        removed = [rel for rel in known if rel not in found and not unavailable(rel)]
+        dropped = [p for p in removed if not any(under(p, r) for r in libs)]  # of a folder taken out: nothing to doubt
+        removed, unsure = _sure_gone([p for p in removed if any(under(p, r) for r in libs)], quiet)
+        removed += dropped
+        if settle:
+            changed = _settle(changed, found, removed, folders)
+        if not quiet:
+            _set(phase="reading tags", total=len(changed), done=0)
+
+        cue_cache: dict = {}
+        cue_lock = threading.Lock()
+        replaced: set[str] = set()  # albums with a track whose sound is another one now
+        pending: list[tuple] = []
+
+        def flush():
+            with database.lock():
+                c = database.conn()
+                c.executemany(
+                    # SQL is safe here: column names come from the TRACK_FIELDS constant, values are bound parameters
+                    f"INSERT INTO tracks (path, folder, mtime, size, {', '.join(TRACK_FIELDS)}) VALUES ({', '.join('?' * (4 + len(TRACK_FIELDS)))})"  # nosec B608
+                    f" ON CONFLICT(path) DO UPDATE SET folder=excluded.folder, mtime=excluded.mtime, size=excluded.size, "
+                    + ", ".join(f"{f}=excluded.{f}" for f in TRACK_FIELDS),
+                    pending,
+                )
+                c.commit()
+            pending.clear()
+
+        with ThreadPoolExecutor(max_workers=max(1, config.SCAN_WORKERS)) as pool:
+            futures = {rel: pool.submit(_probe_one, libs, rel, cue_cache, cue_lock) for rel in changed}
+            for i, (rel, fut) in enumerate(futures.items(), 1):
+                try:
+                    t = fut.result()
+                except Exception as e:  # noqa: BLE001 - one file that cannot be read must not keep the others out
+                    print(f"  {rel} could not be read: {e!r}")
+                    t = None
+                if t is None and _opens(rel, libs):
+                    _damaged[rel] = found[rel]
+                if t is not None:
+                    mtime, size = found[rel]
+                    _damaged.pop(rel, None)
+                    if rel in known and (key := _other_sound(rel, t)):
+                        replaced.add(key)
+                    folder = Path(rel).parent.as_posix()
+                    pending.append((rel, folder, mtime, size, *[int(t[f]) if f == "has_art" else t[f] for f in TRACK_FIELDS]))
+                if len(pending) >= 200:
+                    flush()
+                if i % 1000 == 0:  # show albums and covers while a long first scan is still running
+                    flush()
+                    rebuild_albums()
+                    refresh_art(libs, progress=False)
+                if not quiet:
+                    _set(done=i)
+        flush()
+        if replaced:
+            loudness.forget(replaced)
+
+        if removed:
+            with database.lock():
+                c = database.conn()
+                moved.remember(c, removed)  # a folder renamed or moved: the same files are found elsewhere, now or later
+                c.executemany("DELETE FROM tracks WHERE path = ?", [(r,) for r in removed])
+                c.commit()
+
+        if quiet:  # the folder check: only what changed, nothing shown
+            if changed or removed:
+                rebuild_albums(announce=False)
+                if came := moved.follow():
+                    rebuild_albums(announce=False)
+                    folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
+                database.rebuild_search_index()
+            arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
+            if changed or removed or arts:
+                albums_changed()  # once the covers are made: a page that reloads now shows a new album with its cover
+            # read, and nothing more coming into their folders: a copy over before this look (the files kept their dates)
+            complete = {Path(p).parent.as_posix() for p in changed} - arriving_folders() if settle else set()
+            return {"files": len(found), "probed": len(changed), "removed": len(removed), "art_updated": arts, "complete": len(complete)}
+        _set(phase="grouping albums")
+        boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
+        if changed or removed or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+            albums = rebuild_albums()
+            database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
+        else:
+            albums = database.counts()["albums"]
+        if spelling.follow_albums():
+            albums = rebuild_albums()
+            database.rebuild_search_index()
+        if (changed or removed) and moved.follow():
+            albums = rebuild_albums()
+            database.rebuild_search_index()
+        _set(phase="cover art")
+        arts = refresh_art(libs)
+        changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}
+        warning = f"not available, kept as is: {', '.join(str(r.path) for r in missing)}" if missing else ""
+        if odd:
+            changes["odd_names"] = len(odd)
+            what = "file or folder was left out: its name is" if len(odd) == 1 else "files or folders were left out: their names are"
+            warning = warning or f"{len(odd)} {what} not valid text (UTF-8)"
+        if _damaged:
+            changes["damaged"] = len(_damaged)
+            names = [libraries.display(p) for p in sorted(_damaged)]
+            more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+            said = f"{len(names)} {'file' if len(names) == 1 else 'files'} could not be read, empty or damaged: {', '.join(names[:5])}{more}"
+            warning = f"{warning}. {said}" if warning else said
+        if unsure:
+            changes["unsure"] = unsure
+            warning = f"{unsure} tracks are not in the music folder: looked for again in a minute before they leave the library"
+        _set(running=False, phase="idle", finished_at=time.time(), changes=changes, error=warning)
+        from server import metadata
+
+        metadata.request_pass()  # album editorial for new albums, in the background
+        return changes
+    except Exception as e:  # noqa: BLE001 - report scan errors in the status, keep the server up
+        if not quiet:
+            _set(running=False, phase="error", finished_at=time.time(), error=str(e))
+        raise
+
+
+DISC_FOLDER = re.compile(r"(cd|disc|disk|disque)\s*[-_.]?\s*(\d+)(\b.*)?", re.IGNORECASE)
+# a disc marker at the end of a folder name or album title: "Live in London Disc 2", "Their Law (CD1)",
+# "We Are Skint [Disc 1]", "Alive - CD2", "Logical Progression (2 of 2)". "Vol. 4" is a release of its own, not a disc.
+DISC_SUFFIX = re.compile(
+    r"[\s\-_,.]*[(\[]?\s*(?<![a-z])(?:cd|disc|disk|disque)\s*[-_.#]?\s*(\d{1,2})(?:\s*(?:of|/)\s*\d{1,2})?\s*[)\]]?\s*$"
+    r"|\s*[(\[]\s*(\d{1,2})\s*(?:of|/)\s*\d{1,2}\s*[)\]]\s*$",
+    re.IGNORECASE,
+)
+
+
+def strip_disc(name: str) -> tuple[str, int]:
+    """'Their Law (CD1)' -> ('Their Law', 1); a name without a disc marker is returned as is, with 0."""
+    m = DISC_SUFFIX.search(name)
+    if not m or m.start() == 0:
+        return name, 0
+    return name[: m.start()].rstrip(" -_,([") or name, int(m.group(1) or m.group(2))
+
+
+def album_folder(folder: str) -> tuple[str, int]:
+    """'Artist - Album/CD2' -> ('Artist - Album', 2): disc subfolders belong to one album."""
+    parent, _, last = folder.rpartition("/")
+    m = DISC_FOLDER.fullmatch(last)
+    if parent and m:
+        return parent, int(m.group(2))
+    return folder, 0
+
+
+DISC_IN_NAME = re.compile(r"(?<![a-z0-9])(?:cd|disc|disk|disque)\s*[-_.#]?\s*(\d{1,2})(?!\d)", re.IGNORECASE)
+
+
+def album_group(folder: str, title: str) -> tuple[str, str, int, bool]:
+    """Where a track belongs: (grouping folder, album title, disc number or 0, grouped by the parent folder).
+    Discs split over sibling folders ("Alive - CD1", "Singles 93-03 (CD1 - Virgin)") or titles ("Anthology [CD1]") make
+    one album: such discs are grouped by their parent folder, with the album title (and artist, see rebuild_albums)."""
+    folder, disc = album_folder(folder)
+    if disc:  # "Album/CD2": the album folder is known
+        return "/".join(strip_disc(p)[0] for p in folder.split("/")), strip_disc(title)[0], disc, False
+    parent, _, last = folder.rpartition("/")
+    stripped_title, title_disc = strip_disc(title)
+    last_name, last_disc = strip_disc(last)
+    m = DISC_IN_NAME.search(last)
+    disc = last_disc or (int(m.group(1)) if m and m.start() > 0 else 0) or title_disc
+    if not disc:
+        return folder, title, 0, False
+    parts = [strip_disc(p)[0] for p in parent.split("/")] if parent else []
+    return "/".join(parts), stripped_title, disc, True
+
+
+def _artist_key(artist: str) -> str:
+    """'The Prodigy ' and 'Prodigy', 'The Chemical Brothers' and 'Chemical Brothers': the same artist for disc grouping."""
+    name = " ".join(artist.casefold().split())
+    return name[4:] if name.startswith("the ") else name
+
+
+def _most_common(values: list[str]) -> str:
+    values = [v for v in values if v]
+    return Counter(values).most_common(1)[0][0] if values else ""
+
+
+GROUPING_VERSION = 5  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+
+
+def _grouping_version() -> int:
+    with database.lock():
+        return database.conn().execute("PRAGMA main.user_version").fetchone()[0]
+
+
+def track_disc(t: dict) -> tuple[str, int]:
+    """(album folder, disc) of a track before box sets: the folder or title marker wins over the tag, as discs ripped
+    one at a time are often all tagged "disc 1". Box sets (server/boxsets.py) are keyed by these values."""
+    return album_folder(t["folder"])[0], album_group(t["folder"], t["album"])[2] or t["disc_no"]
+
+
+def _same_title_discs(rows: list[dict]) -> set[str]:
+    """Album folders side by side that are discs of one album by their tags alone: same album title and artist,
+    each with its own disc numbers ("Les Inrocks - 20 ans/1986-1990" disc 1 ... "/2004-2006" disc 6)."""
+    by_title: dict[tuple, dict[str, set[int]]] = {}
+    for t in rows:
+        unit, disc = track_disc(t)
+        parent = unit.rpartition("/")[0]
+        if parent:
+            k = (parent, strip_disc(t["album"])[0].casefold(), _artist_key(strip_disc(t["album_artist"])[0]))
+            by_title.setdefault(k, {}).setdefault(unit, set()).add(disc)
+    out: set[str] = set()
+    for units in by_title.values():
+        discs = list(units.values())
+        if len(units) >= 2 and all(0 not in d for d in discs) and len(set().union(*discs)) == sum(len(d) for d in discs):
+            out.update(units)
+    return out
+
+
+DISC_PREFIX = re.compile(r"^\s*(?:cd|disc|disk|disque)\s*[-_.#]?\s*\d{1,2}\s*[-:._]\s*", re.IGNORECASE)  # "Disc 1 - Drukqs"
+NUMBER_SUFFIX = re.compile(r"\s*[(\[]\s*\d{1,2}\s*[)\]]\s*$")  # "Cool Ruler (1)", inside a disc folder only
+_UNTITLED = {"", "unknowntitle", "unknownalbum", "untitled"}
+
+
+def _loose(title: str) -> str:
+    """A title without case, punctuation or spaces: "Mo' Wax: Royalties" and "Mo' Wax- Royalties" are the same."""
+    return re.sub(r"[\W_]+", "", title.casefold().replace("&", " and "))
+
+
+def disc_set_title(title: str) -> str:
+    """The album title of one disc without its disc marking: "Disc 1 - Drukqs", "Drukqs - CD1", "Drukqs (1)" -> "Drukqs"."""
+    t = DISC_PREFIX.sub("", strip_disc(title)[0]).strip()
+    t = NUMBER_SUFFIX.sub("", t).strip()
+    return t or title
+
+
+def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
+    """Folders whose disc subfolders (CD1/, CD 2/, Disc 3/, Disk4/, "CD5 Name/") are one album: every disc's title,
+    without its disc marking, punctuation and case, is the same (an untitled disc joins them). Folder -> the album's
+    title (the one of the first disc). Discs with titles of their own (a box of albums, "Parallel" and "871") stay apart."""
+    discs: dict[str, dict[int, list[str]]] = {}
+    for t in rows:
+        unit, disc = album_folder(t["folder"])
+        if disc:
+            discs.setdefault(unit, {}).setdefault(disc, []).append(disc_set_title(t["album"]))
+    out: dict[str, str] = {}
+    for unit, by_disc in discs.items():
+        if len(by_disc) < 2:
+            continue
+        titled = {d: [v for v in vs if _loose(v) not in _UNTITLED] for d, vs in by_disc.items()}
+        keys = {_loose(v) for vs in titled.values() for v in vs}
+        if len(keys) != 1:
+            continue  # titles of their own (or no title at all): leave the discs as they are
+        first = next(vs for _, vs in sorted(titled.items()) if vs)
+        out[unit] = _most_common(first)
+    return out
+
+
+_grouped = 0  # albums regrouped (or their covers changed) since the server started: the browser reloads its album list when this changes
+
+
+def grouping_count() -> int:
+    return _grouped
+
+
+def albums_changed() -> None:
+    """The album list changed (a regroup, a cover made or found in the background): open pages reload it."""
+    global _grouped
+    _grouped += 1
+
+
+ALBUM_FIELDS = ("title", "artist", "year", "genre", "folder", "track_count", "duration", "format", "added_at")
+
+
+def _shown(t: dict, tag: str, edit: str):
+    """The owner's correction (server/albumedits.py), once laid on the track, else its tag."""
+    return t[tag] if t.get(edit) is None else t[edit]
+
+
+def _album_values(tracks: list[dict]) -> dict:
+    """What an album row says, from its tracks in order."""
+    artists = {_shown(t, "artist", "edit_artist") for t in tracks if t["artist"]}
+    formats = {_format_label(t) for t in tracks}
+    return {
+        "title": _shown(tracks[0], "album", "edit_album"),
+        "artist": _most_common([_shown(t, "album_artist", "edit_album_artist") for t in tracks]) or (artists.pop() if len(artists) == 1 else "Various Artists"),
+        "year": max(_shown(t, "year", "edit_year") for t in tracks),
+        "genre": _most_common([_shown(t, "genre", "edit_genre") for t in tracks]),
+        "folder": tracks[0]["album_folder"],
+        "track_count": len(tracks),
+        "duration": sum(t["duration"] for t in tracks),
+        "format": formats.pop() if len(formats) == 1 else "Mixed",
+        "added_at": max(t["mtime"] for t in tracks),
+    }
+
+
+def _set_folder(discs: list[str], groups: dict[str, list[dict]]) -> str:
+    """The folder of a set: the one holding all its discs and nothing else, or its first disc's."""
+    folders = [groups[k][0]["album_folder"] for k in discs]
+    common = folders[0].split("/")
+    for f in folders[1:]:
+        parts = f.split("/")
+        n = next((i for i, (x, y) in enumerate(zip(common, parts, strict=False)) if x != y), min(len(common), len(parts)))
+        common = common[:n]
+    place = "/".join(common)
+    if not place or (place.startswith("@") and "/" not in place):
+        return folders[0]
+    inside = {k for k, tracks in groups.items() if tracks[0]["album_folder"] == place or tracks[0]["album_folder"].startswith(f"{place}/")}
+    return place if inside <= set(discs) else folders[0]
+
+
+def _lay_sets(c, groups: dict[str, list[dict]]) -> tuple[dict[str, dict], list[dict]]:
+    """Lay the owner's sets (server/albumsets.py) over the albums: in `groups` the discs give way to one album per set.
+    Returns (the sets' own title, artist, year and folder by album key, the rows of set_discs)."""
+    from server import albumsets
+
+    own: dict[str, dict] = {}
+    rows: list[dict] = []
+    home = dict(groups)  # the albums before the sets
+    for s in albumsets.load(c):
+        discs = [d for d in s["discs"] if d["disc_key"] in groups]
+        if not discs:
+            continue  # none of them in the library now: the set waits for them
+        key = albumsets.set_key(s["id"])
+        tracks, number = [], 0
+        for d in discs:
+            mine = groups.pop(d["disc_key"])
+            values = _album_values(mine)
+            rows.append({"disc_key": d["disc_key"], "album_key": key, "position": number + 1, "name": d["name"], **values})
+            last = None
+            for t in mine:  # an album of several discs takes as many numbers
+                if t["album_disc"] != last:
+                    last, number = t["album_disc"], number + 1
+                t["album_disc"], t["disc_name"] = number, d["name"] or values["title"]
+            tracks += mine
+        groups[key] = tracks
+        own[key] = {"title": s["title"], "artist": s["artist"], "folder": _set_folder([d["disc_key"] for d in discs], home)}
+        if s["year"]:
+            own[key]["year"] = s["year"]
+    return own, rows
+
+
+_KEPT = "art_hash, art_src, art_src_mtime"  # what an album keeps while it is in a set, with its id
+
+
+def _store_set_discs(c, rows: list[dict]) -> None:
+    """The albums inside sets, with the id and the cover each had as an album (and has again when it leaves the set)."""
+    # SQL is safe in this function: the column names are constants, values are bound parameters
+    kept = {r["key"]: tuple(r)[1:] for r in c.execute(f"SELECT key, id, {_KEPT} FROM albums")}  # nosec B608
+    kept.update({r["disc_key"]: tuple(r)[1:] for r in c.execute(f"SELECT disc_key, album_id, {_KEPT} FROM set_discs")})  # nosec B608
+    c.execute("DELETE FROM set_discs")
+    fields = ("disc_key", "album_key", "position", "name", *ALBUM_FIELDS)
+    c.executemany(
+        f"INSERT INTO set_discs ({', '.join(fields)}, album_id, {_KEPT}) VALUES ({', '.join('?' * (len(fields) + 4))})",  # nosec B608
+        [(*(r[f] for f in fields), *kept.get(r["disc_key"], (None, "", "", 0.0))) for r in rows],
+    )
+
+
+def rebuild_albums(announce: bool = True) -> int:
+    """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
+    (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
+    side by side, box sets found online), then over that the owner's corrections (server/albumedits.py) and the sets the
+    owner made by hand (server/albumsets.py). The grouping reads the tags only, never a correction.
+    announce: open pages reload the list now; False when the caller does once the covers are made too (the folder check)."""
+    from server import albumedits, albumsets, boxsets
+
+    written = ("album_id", "album_disc", "home_key", "disc_name", *albumedits.TRACK_COLUMNS)
+    with database.lock():
+        c = database.conn()
+        rows = [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
+        stored = {t["id"]: tuple(t[f] for f in written) for t in rows}  # only what changes is written: every request waits meanwhile
+        albums = {r["key"]: dict(r) for r in c.execute("SELECT * FROM albums")}
+        # the album each track had before, sets aside: a set is not a move
+        old_keys = {
+            i: k for i, k in c.execute("SELECT t.id, COALESCE(NULLIF(t.home_key, ''), a.key) FROM tracks t LEFT JOIN albums a ON a.id = t.album_id") if k
+        }
+        boxes = boxsets.mapping(c)
+        side_by_side = _same_title_discs(rows)
+        disc_sets = _disc_folder_titles(rows)
+        groups: dict[str, list[dict]] = {}
+        for t in rows:
+            group, title, _, by_parent = album_group(t["folder"], t["album"])
+            unit, disc = track_disc(t)
+            t["album_folder"] = unit
+            t["album_artist"] = strip_disc(t["album_artist"])[0]
+            t["disc_name"] = ""
+            box = boxes.get(f"{unit}\x1f{disc}")
+            if box:  # one disc of a box set: the box is the album
+                t["disc_name"] = t["album"]
+                t["album"], t["album_artist"], t["album_disc"] = box["title"], box["artist"], box["position"]
+                groups.setdefault(f"{box['parent']}\x1f{box['title'].casefold()}\x1fbox", []).append(t)
+                continue
+            t["album_disc"] = disc
+            if unit in disc_sets and album_folder(t["folder"])[1]:
+                title = disc_sets[unit]  # a disc of a set in disc subfolders: the set's one title
+            t["album"] = title
+            if unit in side_by_side:
+                group, by_parent = "/".join(strip_disc(p)[0] for p in unit.rpartition("/")[0].split("/")), True
+            key = f"{group}\x1f{title.casefold()}"
+            if by_parent:  # discs of one album sit side by side: another artist's album of the same title stays apart
+                key += f"\x1f{_artist_key(t['album_artist'])}"
+            groups.setdefault(key, []).append(t)
+        moves: dict[str, set[str]] = {}  # album key of an earlier scan -> the keys its tracks have now (merged or split)
+        track_keys: dict[str, str] = {}  # track path -> its new album key, for tracks that changed album
+        for key, tracks in groups.items():
+            if any(t["album_disc"] for t in tracks):
+                for t in tracks:
+                    t["album_disc"] = t["album_disc"] or 1  # "Xen Cuts" next to "Xen Cuts - CD2": the first disc
+            tracks.sort(key=lambda t: (t["album_disc"], t["track_no"], t["path"]))
+            for t in tracks:
+                t["home_key"] = key
+                old = old_keys.get(t["id"])
+                if old and old != key:
+                    moves.setdefault(old, set()).add(key)
+                    track_keys[t["path"]] = key
+        alive = set(groups)
+        albumedits.follow(c, moves, alive)
+        edits, files = albumedits.load(c), {}
+        for key, tracks in groups.items():
+            for t in tracks:
+                t.update(dict.fromkeys(albumedits.TRACK_COLUMNS))
+            if key in edits:
+                from_tags = _album_values(tracks)
+                files[key] = albumedits.file_values(from_tags)
+                albumedits.lay(tracks, from_tags, edits[key])
+        albumsets.follow(c, moves, alive)
+        own, set_rows = _lay_sets(c, groups)
+        existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
+        was_disc = {r["disc_key"]: dict(r) for r in c.execute(f"SELECT disc_key, album_id AS id, {_KEPT} FROM set_discs")}  # nosec B608 - a constant
+        _store_set_discs(c, set_rows)
+        for key, tracks in groups.items():
+            values = {**_album_values(tracks), **own.get(key, {}), "file_values": files.get(key, "")}
+            if key in own and "genre" in edits.get(key, {}):  # a set: its genres are the only correction kept for it
+                values["file_values"] = albumedits.file_values(values)
+                values["genre"] = edits[key]["genre"]
+            if key in existing:
+                if any(albums[key][k] != v for k, v in values.items()):
+                    # SQL is safe here: column names are the fixed keys of `values` built above, values are bound parameters
+                    c.execute(f"UPDATE albums SET {', '.join(f'{k}=?' for k in values)} WHERE id=?", (*values.values(), existing[key]))  # nosec B608
+                album_id = existing[key]
+            else:
+                if key in was_disc:  # out of a set: the cover it had, and its id if it is free
+                    values.update({k: v for k, v in was_disc[key].items() if k != "disc_key"})
+                    if not values["id"] or values["id"] in existing.values():
+                        del values["id"]
+                sql = f"INSERT INTO albums (key, {', '.join(values)}) VALUES (?, {', '.join('?' * len(values))})"  # nosec B608
+                cur = c.execute(sql, (key, *values.values()))
+                album_id = cur.lastrowid
+            c.executemany(
+                # SQL is safe here: the column names are constants
+                f"UPDATE tracks SET {', '.join(f'{f}=?' for f in written)} WHERE id=?",  # nosec B608
+                [(*now, t["id"]) for t in tracks if (now := (album_id, *(t[f] for f in written[1:]))) != stored[t["id"]]],
+            )
+        gone = [(k,) for k in existing if k not in groups]
+        c.executemany("DELETE FROM albums WHERE key=?", gone)
+        userdata.move_album_keys(c, moves, track_keys, alive=alive)
+        c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
+        c.commit()
+    if announce:
+        albums_changed()
+    return len(groups)
+
+
+def _art_source(libs: list, album: dict) -> Path | None:
+    """The image file or track an album's cover comes from; `album` is an album, or a disc inside a set ("disc_key")."""
+    where, arg = ("home_key=?", album["disc_key"]) if "disc_key" in album else ("album_id=?", album["id"])
+    folder = libraries.real(album["folder"], libs)
+    if folder is None:
+        return None
+    img = art.find_folder_image(folder)
+    if img:
+        return img
+    # disc subfolders (CD1/...) may hold the image instead of the album folder: the first disc that has one, always the same
+    by_disc = f"SELECT folder FROM tracks WHERE {where} GROUP BY folder ORDER BY MIN(album_disc), folder"  # nosec B608 - a constant
+    for sub in [r["folder"] for r in database.query(by_disc, (arg,))]:
+        sub_dir = libraries.real(sub, libs)
+        if sub != album["folder"] and sub_dir and (img := art.find_folder_image(sub_dir)):
+            return img
+    rows = database.query(f"SELECT path FROM tracks WHERE {where} AND has_art=1 ORDER BY album_disc, track_no LIMIT 1", (arg,))  # nosec B608
+    return libraries.real(rows[0]["path"], libs) if rows else None
+
+
+def _store_art(album: dict, digest: str, src: str | None = None, mtime: float = 0.0) -> None:
+    """Write a cover where it belongs: albums, or set_discs for a disc inside a set. `src` None: only the cover."""
+    table, col, arg = ("set_discs", "disc_key", album["disc_key"]) if "disc_key" in album else ("albums", "id", album["id"])
+    with database.lock():
+        c = database.conn()
+        # SQL is safe here: the table and column are the constants above
+        if src is None:
+            c.execute(f"UPDATE {table} SET art_hash=? WHERE {col}=?", (digest, arg))  # nosec B608
+        else:
+            c.execute(f"UPDATE {table} SET art_hash=?, art_src=?, art_src_mtime=? WHERE {col}=?", (digest, src, mtime, arg))  # nosec B608
+        c.commit()
+
+
+def set_covers() -> None:
+    """The cover of each set the owner made: the one picked for it, else its cover disc's, else its first disc's with one."""
+    from server import albumsets
+
+    chosen = covers.chosen_digests()
+    of_disc: dict[str, list[tuple[str, str]]] = {}
+    for r in database.query("SELECT album_key, disc_key, art_hash FROM set_discs ORDER BY position"):
+        of_disc.setdefault(r["album_key"], []).append((r["disc_key"], r["art_hash"]))
+    wanted = {albumsets.set_key(r["id"]): r["cover"] for r in database.query("SELECT id, cover FROM u.album_sets WHERE ungrouped = 0")}
+    for a in database.query("SELECT id, key, art_hash FROM albums WHERE key IN (SELECT album_key FROM set_discs)"):
+        discs = of_disc.get(a["key"], [])
+        digest = next((h for k, h in discs if k == wanted.get(a["key"]) and h), "") or next((h for _, h in discs if h), "")
+        if a["key"] in chosen:
+            picked, auto = chosen[a["key"]]
+            if auto and digest:
+                covers.forget_auto(a["key"])  # a disc has a cover now
+            else:
+                digest = picked
+        if digest != a["art_hash"]:
+            _store_art(a, digest)
+
+
+def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = None) -> int:
+    """(Re)make thumbnails for albums whose art source is new or changed (only the albums with tracks in `folders`)."""
+    columns = "folder, art_hash, art_src, art_src_mtime"
+    albums = database.query(f"SELECT id, key, {columns} FROM albums WHERE key NOT IN (SELECT album_key FROM set_discs)")  # nosec B608 - a constant
+    inside = database.query(f"SELECT disc_key, disc_key AS key, {columns} FROM set_discs")  # nosec B608 - the discs of sets keep theirs
+    if folders is not None:
+        ids = album_ids_in(folders)
+        albums = [a for a in albums if a["id"] in ids]
+        touched = {r["home_key"] for r in database.query("SELECT DISTINCT home_key, folder FROM tracks WHERE disc_name != ''") if r["folder"] in folders}
+        inside = [d for d in inside if d["disc_key"] in touched]
+    chosen = covers.chosen_digests()  # a cover picked by the owner wins over the files; an automatic pick does not
+    todo = []
+    for a in albums + inside:
+        src = _art_source(libs, a)
+        if a["key"] in chosen:
+            digest, auto = chosen[a["key"]]
+            if auto and src is not None:
+                covers.forget_auto(a["key"])
+                a["art_src"] = ""  # make the files' art again below
+            else:
+                if a["art_hash"] != digest:
+                    _store_art(a, digest)
+                continue
+        if src is None:
+            if a["art_hash"]:
+                todo.append((a, None, 0.0))
+            continue
+        try:
+            mtime = src.stat().st_mtime
+        except OSError:
+            continue
+        rel = libraries.virtual_of(src, libs)
+        if a["art_src"] == rel and a["art_src_mtime"] == mtime:
+            continue  # unchanged source; also covers sources ffmpeg could not decode (no retry until the file changes)
+        todo.append((a, src, mtime))
+
+    if progress:
+        _set(total=len(todo), done=0)
+
+    def work(item):
+        a, src, mtime = item
+        digest = art.make_thumbnails(src) if src else ""
+        return a, digest, (libraries.virtual_of(src, libs) or "") if src else "", mtime
+
+    updated = 0
+    with ThreadPoolExecutor(max_workers=max(1, config.SCAN_WORKERS)) as pool:
+        for i, (a, digest, rel, mtime) in enumerate(pool.map(work, todo), 1):
+            _store_art(a, digest, rel, mtime)
+            updated += 1
+            if progress:
+                _set(done=i)
+    set_covers()
+    if updated:
+        from server import albumsets
+
+        albumsets.forget()  # what it shows of the albums has their covers
+    return updated
+
+
+def refresh_album_art(album_id: int) -> str:
+    """Art of one album from its files, now (after its chosen cover is forgotten). Returns the art hash or ''."""
+    libs = libraries.roots()
+    rows = database.query("SELECT id, folder, key IN (SELECT album_key FROM set_discs) AS is_set FROM albums WHERE id = ?", (album_id,))
+    if not rows:
+        return ""
+    if rows[0]["is_set"]:  # a set has no files of its own: its discs' cover
+        set_covers()
+        return database.query("SELECT art_hash FROM albums WHERE id = ?", (album_id,))[0]["art_hash"]
+    src = _art_source(libs, rows[0])
+    digest = art.make_thumbnails(src) if src else ""
+    try:
+        mtime = src.stat().st_mtime if src else 0.0
+    except OSError:
+        mtime = 0.0
+    _store_art(rows[0], digest, (libraries.virtual_of(src, libs) or "") if src else "", mtime)
+    return digest
+
+
+def request_scan():
+    """Ask the background thread for a scan now (no-op if one is running)."""
+    _trigger.set()
+
+
+# ── new music while it is being copied ──
+
+FILE_QUIET = 10.0  # a file written less than this long ago is still being copied
+FOLDER_QUIET = 30.0  # a folder where nothing arrived for this long: its copy is over, the album complete
+SCAN_RETRY = 60.0  # a full scan that failed (no music folder) is tried again after this long
+RECHECK_SECONDS = 10.0  # a folder still arriving is looked at this often (longer when a look is slow)
+CHECK_CHOICES = (0, 1, 5, 15, 60)  # minutes between folder checks offered in Settings (0: off)
+
+_watch_lock = threading.Lock()
+_seen: dict[str, tuple[float, int]] = {}  # a new or changed file not read yet -> its (mtime, size) at the last look
+_arriving: dict[str, float] = {}  # a folder new music is coming into -> when something last arrived
+_dirs: dict[str, float] = {}  # every folder (virtual, "." for the primary one) -> its date at the last look
+_last_arriving: frozenset = frozenset()
+
+
+def _virtual_dir(r, rel: str) -> str:
+    """A folder of root `r` (relative, "." for the root) as tracks.folder writes it."""
+    if rel in ("", "."):
+        return r.prefix.rstrip("/") or "."
+    return r.virtual(rel)
+
+
+def _join(folder: str, name: str) -> str:
+    if folder == "." and name.startswith("@"):
+        return f"@/{name}"  # of the primary folder (libraries.Root.virtual)
+    return name if folder == "." else f"{folder}/{name}"
+
+
+def _root_of(folder: str, libs: list):
+    parts = libraries.split(folder if folder != "." else "", libs)
+    return parts[0] if parts else None
+
+
+def _holds_something(root: Path) -> bool:
+    """A music folder that answers and has something in it (an empty one is a mount point without its share)."""
+    try:
+        with os.scandir(root) as it:
+            return any(e.name not in config.SKIP_DIRS and not e.name.startswith(".") for e in it)
+    except OSError:
+        return False
+
+
+MANY_TRACKS, MANY_SHARE = 50, 0.1  # more tracks than this, and than this part of the library, gone at once: not believed at once
+_doubt: dict = {}  # the tracks a full scan found gone, and when: {"paths", "at"}
+
+
+def _sure_gone(removed: list[str], quiet: bool) -> tuple[list[str], int]:
+    """(the tracks that leave the library, how many wait). A large part of the library gone at once is more often a share
+    going away than files deleted: two full scans, SCAN_RETRY apart, must agree. The folder check leaves it to them."""
+    global _doubt
+    if len(removed) <= MANY_TRACKS or len(removed) <= MANY_SHARE * database.counts()["tracks"]:
+        if not quiet:
+            _doubt = {}
+        return removed, 0
+    if quiet:
+        request_scan()
+        return [], len(removed)
+    now = time.time()
+    if _doubt and now - _doubt["at"] >= SCAN_RETRY * 0.9:
+        sure = [p for p in removed if p in _doubt["paths"]]
+        _doubt = {}
+        return sure, len(removed) - len(sure)
+    if not _doubt:
+        _doubt = {"paths": set(removed), "at": now}
+    return [], len(removed)
+
+
+def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]) -> dict[str, tuple[float, int]]:
+    """The audio files directly in each folder (a folder gone: none). A folder of an unmounted music folder is skipped;
+    one that cannot be read, though nothing says it is gone, goes to `unread`."""
+    found: dict[str, tuple[float, int]] = {}
+    for vf in folders:
+        r = _root_of(vf, libs)
+        if r is None or r in missing:
+            continue
+        real = libraries.real(vf, libs)
+        try:
+            with os.scandir(real) as it:
+                for e in it:
+                    if e.name.startswith(".") or Path(e.name).suffix.lower() not in config.AUDIO_EXTENSIONS or not e.is_file():
+                        continue
+                    if not libraries.readable(e.name):
+                        continue
+                    try:
+                        st = e.stat()
+                    except OSError as err:
+                        if not _is_gone(err):
+                            unread.add(_join(vf, e.name))
+                        continue
+                    found[_join(vf, e.name)] = (st.st_mtime, st.st_size)
+        except OSError as err:
+            if not _is_gone(err):
+                unread.add(vf)
+            continue  # gone: its tracks leave
+    return found
+
+
+def _settle(changed: list[str], found: dict, removed: list[str], folders: set[str] | None) -> list[str]:
+    """The new or changed files whose copy is done; the others wait, their folders marked arriving. `folders`: the
+    folders this look covered (None: all of them)."""
+    now = time.time()
+    ready = []
+    with _watch_lock:
+        for p in [p for p in _seen if p not in found and (folders is None or Path(p).parent.as_posix() in folders)]:
+            del _seen[p]  # gone before it was read
+        for p in changed:
+            sig = found[p]
+            prev = _seen.get(p)
+            folder = Path(p).parent.as_posix()
+            age = now - sig[0]
+            # a date in the future (a wrong clock) says nothing: such a file is done once a look finds it unchanged
+            if (age < FILE_QUIET and not (age < 0 and prev == sig)) or (prev is not None and prev != sig):
+                _seen[p] = sig  # still being written (or it changed since the last look)
+                _arriving[folder] = now
+                continue
+            _seen.pop(p, None)
+            if prev is not None:
+                _arriving[folder] = now  # it was being copied: its folder is still arriving
+            ready.append(p)
+        for p in removed:
+            folder = Path(p).parent.as_posix()
+            if folder in _arriving:
+                _arriving[folder] = now
+    return ready
+
+
+def arriving_folders() -> set[str]:
+    with _watch_lock:
+        return set(_arriving) | {Path(p).parent.as_posix() for p in _seen}
+
+
+def album_ids_in(folders: set[str]) -> set[int]:
+    """Albums with tracks in these folders (or whose folder it is)."""
+    if not folders:
+        return set()
+    fl = sorted(folders)
+    marks = ",".join("?" * len(fl))
+    # SQL is safe: placeholders only
+    rows = database.query(f"SELECT DISTINCT album_id FROM tracks WHERE folder IN ({marks}) UNION SELECT id FROM albums WHERE folder IN ({marks})", (*fl, *fl))  # nosec B608
+    return {r["album_id"] for r in rows if r["album_id"] is not None}
+
+
+def arriving_album_ids() -> set[int]:
+    """Albums still being copied: shown as arriving, left alone by the album info, loudness and duplicate checks."""
+    return album_ids_in(arriving_folders())
+
+
+def _finished(now: float) -> list[str]:
+    """Folders where nothing arrived for FOLDER_QUIET and nothing waits: their copy is over."""
+    with _watch_lock:
+        waiting = {Path(p).parent.as_posix() for p in _seen}
+        done = [f for f, t in _arriving.items() if now - t >= FOLDER_QUIET and f not in waiting]
+        for f in done:
+            del _arriving[f]
+    return done
+
+
+def _is_music_dir(e: os.DirEntry) -> bool:
+    return e.is_dir(follow_symlinks=False) and e.name not in config.SKIP_DIRS and not e.name.startswith(".") and libraries.readable(e.name)
+
+
+def _folder_dates(libs: list) -> dict[str, float]:
+    """Every folder's date (folders only: no file is looked at), as the full scan records them."""
+    out: dict[str, float] = {}
+    for r in libs:
+        if not r.path.is_dir():
+            continue
+        stack = [r.path]
+        while stack:
+            d = stack.pop()
+            try:
+                out[_virtual_dir(r, d.relative_to(r.path).as_posix())] = d.stat().st_mtime
+                with os.scandir(d) as it:
+                    stack.extend(Path(e.path) for e in it if _is_music_dir(e))
+            except OSError:
+                continue
+    return out
+
+
+def _changed_folders(libs: list) -> set[str]:
+    """The folder check: folders new, gone, or with another date (a file added, removed or renamed in them)."""
+    now_dates = _folder_dates(libs)
+    with _watch_lock:
+        before = dict(_dirs)
+        _dirs.clear()
+        _dirs.update(now_dates)
+    if not before:
+        return set()  # no earlier look to compare with (the full scan at startup records one)
+    unavailable = {_virtual_dir(r, ".") for r in libs if not r.path.is_dir()}
+    gone = {f for f in before if f not in now_dates and not any(f == u or f.startswith(f"{u}/") for u in unavailable)}
+    return {f for f, m in now_dates.items() if before.get(f) != m} | gone
+
+
+def _around_arrivals(libs: list) -> set[str]:
+    """The folders to look at again while music arrives: the arriving ones, and folders new beside or under them
+    (the next disc, the next album of a copy of several)."""
+    folders = arriving_folders()
+    look = set(folders)
+    parents = {f if "/" not in f and (f == "." or f.startswith("@")) else (f.rpartition("/")[0] or ".") for f in folders}
+    with _watch_lock:
+        known = set(_dirs)
+    for f in folders | parents:
+        r = _root_of(f, libs)
+        real = libraries.real(f, libs) if r is not None else None
+        if real is None:
+            continue
+        try:
+            subs = [Path(e.path) for e in os.scandir(real) if _is_music_dir(e)]
+        except OSError:
+            continue
+        for sub in subs:
+            v = _virtual_dir(r, sub.relative_to(r.path).as_posix())
+            if v in known:
+                continue
+            for d in [
+                sub,
+                *(
+                    p
+                    for p in sub.rglob("*")
+                    if p.is_dir() and not any(x in config.SKIP_DIRS or x.startswith(".") or not libraries.readable(x) for x in p.relative_to(sub).parts)
+                ),
+            ]:
+                vd = _virtual_dir(r, d.relative_to(r.path).as_posix())
+                look.add(vd)
+                try:
+                    with _watch_lock:
+                        _dirs[vd] = d.stat().st_mtime
+                except OSError:
+                    pass
+    return look
+
+
+def check_minutes() -> int:
+    """Minutes between folder checks: Settings, else SCAN_CHECK_MIN (0: off)."""
+    from server import renderers
+
+    v = renderers.load_settings().get("scan_check_min")
+    return v if isinstance(v, int) and v in CHECK_CHOICES else config.SCAN_CHECK_MIN
+
+
+def set_check_minutes(minutes: int) -> int:
+    """From Settings; the background loop takes it at its next wake (30 s at most)."""
+    from server import renderers
+
+    if minutes not in CHECK_CHOICES:
+        raise ValueError(f"minutes must be one of {', '.join(map(str, CHECK_CHOICES))}")
+    renderers.save_settings(scan_check_min=minutes)
+    return minutes
+
+
+def _arrivals_changed() -> None:
+    """Albums that started or finished arriving: the browser reloads its album list (the mark), as after a regroup."""
+    global _last_arriving
+    now = frozenset(arriving_album_ids())
+    if now != _last_arriving:
+        _last_arriving = now
+        albums_changed()
+
+
+def _albums_complete() -> None:
+    """A copy is over: the slow work for its album (album info now; loudness and duplicates skip arriving albums)."""
+    from server import metadata
+
+    metadata.request_pass()
+    loudness.wake()
+
+
+def watch_step(libs: list, check: bool) -> float:
+    """One look of the background loop: the folders arriving (and, when `check`, every folder's date); returns how
+    long it took."""
+    began = time.time()
+    folders = _around_arrivals(libs)
+    if check:
+        folders |= _changed_folders(libs)
+    complete = 0
+    if folders:
+        try:
+            changes = scan(settle=True, folders=folders)
+        except BaseException:
+            with _watch_lock:
+                _dirs.update(dict.fromkeys(folders, -1.0))  # not read: the next check finds them changed again
+            raise
+        if changes.get("probed") or changes.get("removed"):
+            print(f"  new music: {changes}")
+        complete = changes.get("complete", 0)
+    if _finished(time.time()) or complete:  # a copy over, seen arriving or found already done
+        _albums_complete()
+    _arrivals_changed()
+    return time.time() - began
+
+
+def start_background(interval_min: int | None = None):
+    """Scan at startup, then every interval (and whenever request_scan() is called); between scans, the folder check
+    every few minutes, and the folders new music is arriving in every RECHECK_SECONDS."""
+    interval = (config.SCAN_INTERVAL_MIN if interval_min is None else interval_min) * 60
+
+    def loop():
+        next_full = 0.0
+        last_check = time.time()
+        check_took = 0.0
+        next_look = 0.0
+        failed = ""
+        while True:
+            now = time.time()
+            if _trigger.is_set() or now >= next_full:
+                _trigger.clear()
+                wait = interval or float("inf")
+                try:
+                    changes = scan(settle=True)
+                    print(f"  library scan: {changes}")
+                    failed = ""
+                    if changes.get("unsure"):
+                        wait = min(wait, SCAN_RETRY)
+                except Exception as e:  # noqa: BLE001
+                    if str(e) != failed:  # said once, not at every try
+                        failed = str(e)
+                        print(f"  library scan failed, tried again every {SCAN_RETRY:.0f} s: {e}")
+                    wait = min(wait, SCAN_RETRY)  # the music folder is not mounted yet: soon after it is
+                now = time.time()
+                next_full = now + wait
+                last_check = now
+                next_look = now + RECHECK_SECONDS
+                _arrivals_changed()
+                continue
+            minutes = check_minutes()
+            next_check = last_check + max(minutes * 60, check_took * 5)  # a slow look (a network share) waits longer
+            check = bool(minutes) and now >= next_check
+            if check or (arriving_folders() and now >= next_look):
+                try:
+                    took = watch_step(libraries.roots(), check)
+                except Exception as e:  # noqa: BLE001 - keep the loop alive
+                    print(f"  new music check failed: {e}")
+                    took = 0.0
+                now = time.time()
+                if check:
+                    last_check, check_took = now, took
+                next_look = now + max(RECHECK_SECONDS, 5 * took)
+                continue
+            waits = [next_full - now, 30.0]  # 30 s at most: a period changed in Settings applies soon
+            if minutes:
+                waits.append(next_check - now)
+            if arriving_folders():
+                waits.append(next_look - now)
+            _trigger.wait(timeout=max(0.5, min(waits)))
+
+    threading.Thread(target=loop, name="scanner", daemon=True).start()

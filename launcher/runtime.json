@@ -1,0 +1,9 @@
+{
+  "runtime": 1,
+  "fix": 0,
+  "files": {
+    "Dockerfile": "b6a8ef931145923f9b1fbed527186da328386f528056e14905273917b4e80833",
+    "docker-entrypoint.sh": "353154f5f1ad1c59c89f58549d1255923c16f4d07193b5deeff5c85b3fdedac2",
+    "launcher/launcher.py": "6ff56e6179c8c759f2787ebf4b2ff4ff486b378290d0349258c6b732878001a7"
+  }
+}

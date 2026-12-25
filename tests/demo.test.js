@@ -1,0 +1,578 @@
+// The demo site's fake API (demo/fake-api.js): run with `node --test tests/demo.test.js` (CI: JavaScript job).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const D = require('../demo/fake-data.js');
+const { createFakeApi } = require('../demo/fake-api.js');
+
+function setup() {
+  let t = 1_000_000;
+  const clock = { advance: s => { t += s * 1000; } };
+  const api = createFakeApi(D, null, () => t);
+  const get = (p, q = '') => api.handle('GET', p, new URLSearchParams(q)).body;
+  const post = (p, b = {}) => api.handle('POST', p, new URLSearchParams(), b);
+  return { api, clock, get, post };
+}
+
+test('playing an album moves the clock and goes on to the next track, gapless', () => {
+  const { clock, get, post } = setup();
+  const s = post('/api/player/play', { album_id: 2, index: 0 }).body;
+  assert.equal(s.playing, true);
+  assert.equal(s.track.album_id, 2);
+  assert.equal(s.queue_length, 6);
+  clock.advance(s.track.duration + 5);
+  const after = get('/api/player');
+  assert.equal(after.index, 1);
+  assert.equal(after.position, 5);
+  assert.equal(get('/api/albums/2').tracks[0].plays, 1, 'a finished track counts as a play');
+});
+
+test('pause keeps the position, the end of the queue stops', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { track_ids: [101], index: 0 });
+  clock.advance(30);
+  post('/api/player/pause');
+  clock.advance(100);
+  assert.equal(get('/api/player').position, 30);
+  post('/api/player/resume');
+  clock.advance(1000);
+  const s = get('/api/player');
+  assert.equal(s.playing, false);
+  assert.equal(s.track, null);
+});
+
+test('Play after the end: the queue from its start, or what was added since', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 1, index: 0 });
+  clock.advance(100000);
+  const end = get('/api/player');
+  assert.deepEqual([end.playing, end.has_next, end.index], [false, false, end.queue_length - 1]);
+  assert.equal(post('/api/player/resume').body.index, 0);
+  clock.advance(100000);
+  get('/api/player');
+  post('/api/player/queue/add', { track_ids: [201], where: 'end' });
+  assert.equal(post('/api/player/resume').body.index, end.queue_length);
+});
+
+test('queue edits: add next, move, remove, the playing track is protected', () => {
+  const { get, post } = setup();
+  post('/api/player/play', { album_id: 1, index: 0 });
+  post('/api/player/queue/add', { track_ids: [201], where: 'next' });
+  let q = get('/api/player/queue');
+  assert.equal(q.items[1].id, 201);
+  post('/api/player/queue/move', { pos: 1, to: 6 });
+  assert.equal(get('/api/player/queue').items[6].id, 201);
+  assert.equal(post('/api/player/queue/remove', { pos: 0 }).status, 409);
+  post('/api/player/queue/clear');
+  q = get('/api/player/queue');
+  assert.equal(q.items.length, 1);
+});
+
+test('likes, tags, device limit and the saved state', () => {
+  const { api, get, post } = setup();
+  post('/api/like', { kind: 'album', id: 3, liked: true });
+  post('/api/albums/3/tags', { tags: [' night  drive ', 'Night Drive', 'late night'] });
+  assert.deepEqual(get('/api/albums/3').tags, ['night drive', 'late night']);
+  assert.equal(get('/api/tags')[0].tag, 'late night');
+  post('/api/renderers/max_volume', { udn: 'uuid:fake-1', max_volume: 20 });
+  post('/api/player/volume', { volume: 80 });
+  assert.equal(get('/api/player').volume, 20);
+  const again = createFakeApi(D, api.state());
+  assert.equal(again.handle('GET', '/api/albums/3', new URLSearchParams()).body.liked, true, 'state survives a new worker');
+  api.reset();
+  assert.equal(get('/api/albums/3').liked, false);
+});
+
+test('track list sorts, pages and searches; unknown paths are 404', () => {
+  const { get, api } = setup();
+  const all = get('/api/tracks', 'sort=duration&desc=1&limit=5');
+  assert.equal(all.total, 72);
+  assert.equal(all.tracks.length, 5);
+  assert.ok(all.tracks[0].duration >= all.tracks[4].duration);
+  const added = get('/api/tracks', 'limit=72').tracks.map(t => t.added);
+  assert.deepEqual(added, [...added].sort((x, y) => y - x), 'no sort asked for: the newest first, as the server');
+  assert.ok(get('/api/search', 'q=paper boats').tracks.every(t => t.title.startsWith('Paper Boats')));
+  assert.equal(api.handle('GET', '/api/nope', new URLSearchParams()).status, 404);
+  assert.equal(api.handle('POST', '/api/libraries/add', new URLSearchParams(), { path: '/' }).status, 400);
+});
+
+test('demo collection: real albums become the fake API data, the same for every visitor', () => {
+  const { createDemoData } = require('../demo/demo-data.js');
+  const catalog = Array.from({ length: 30 }, (_, i) => ({
+    q: `Artist ${i} | Album ${i}`, genre: i % 2 ? 'Jazz' : 'Rock', artist: `Artist ${i}`, title: `Album ${i}`, date: `19${60 + i}-01-01`,
+    rg: `rg-${i}`, release: `rel-${i}`, tags: ['jazz'],
+    tracks: Array.from({ length: 8 }, (_, n) => [`Song ${n}`, 200 + n, i === 3 ? (n < 4 ? 1 : 2) : 0]),
+  }));
+  const a = createDemoData(catalog, D), b = createDemoData(catalog, D);
+  assert.deepEqual(a.ALBUMS, b.ALBUMS, 'seeded: every visitor gets the same library');
+  assert.equal(a.ALBUMS.length, 30);
+  assert.equal(a.tracksFor(a.ALBUMS[3]).filter(t => t.disc_no === 2)[0].track_no, 1, 'track numbers restart on each disc');
+  assert.match(a.coverUrl(a.ALBUMS[5].art_hash, 800), /^https:\/\/coverartarchive\.org\/release\/rel-5\/front-500$/);
+  assert.equal(a.albumDetail(6).info.links[0].url, 'https://musicbrainz.org/release-group/rg-5');
+  assert.ok(a.HISTORY.length > 1000);
+  const api = createFakeApi(a, null);
+  const stats = api.handle('GET', '/api/stats', new URLSearchParams('days=30')).body;
+  assert.ok(stats.totals.plays > 0 && stats.top_albums.length > 0);
+  const q = api.handle('GET', '/api/player/queue', new URLSearchParams()).body;
+  assert.equal(q.items[0].album_id, a.START_ALBUMS[0], 'the queue starts with the most played album');
+  assert.equal(a.LIBRARY_STATS.totals.tracks, 240);
+});
+
+test('history: listens with their outcome, Back into the history, resume, size limit', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  clock.advance(30);
+  post('/api/player/next');  // skipped at 0:30
+  clock.advance(100);
+  post('/api/player/stop');  // stopped at 1:40
+  const h = get('/api/history', 'limit=5').items;
+  assert.deepEqual(h.slice(0, 2).map(x => [x.outcome, x.position]), [['stopped', 100], ['skipped', 30]]);
+  assert.equal(h[0].track_id, 202);
+  // resume continues where it stopped
+  post('/api/player/resume');
+  assert.equal(get('/api/player').position, 100);
+  // a new queue, then Back walks into the history
+  post('/api/player/play', { track_ids: [501], index: 0 });
+  const back1 = post('/api/player/previous').body;
+  assert.equal(back1.track.id, 202, 'the last listen before this one');
+  const back2 = post('/api/player/previous').body;
+  assert.notEqual(back2.track.id, 202, 'one further back');
+  assert.equal(post('/api/player/next').body.track.id, 202, 'Forward comes back');
+  // play from the history, resuming
+  const stopped = get('/api/history', 'limit=50').items.find(x => x.outcome === 'stopped' && x.position === 100);
+  const s = post(`/api/history/${stopped.id}/play`, { resume: true }).body;
+  assert.equal(s.track.id, 202);
+  assert.equal(s.position, 100);
+  // album page: time listened per track and album
+  const album = get('/api/albums/2');
+  assert.ok(album.listened > 0 && album.tracks.some(t => t.listened > 0));
+  // size limit
+  const before = get('/api/history/usage').listens;
+  const u = post('/api/history/limit', { mb: 10 }).body;
+  assert.equal(u.limit_mb, 10);
+  assert.ok(u.listens <= before);
+  assert.equal(post('/api/history/limit', { mb: 7 }).status, 400);
+});
+
+test('listening stats: an album played to the end, in the listener\'s time zone', () => {
+  const { clock, get, post } = setup();
+  const before = get('/api/stats/listening', 'tz=-480&days=7');
+  const s = post('/api/player/play', { album_id: 2, index: 0 }).body;
+  const total = get('/api/albums/2').tracks.reduce((n, t) => n + t.duration, 0);
+  clock.advance(total + 10);
+  post('/api/player/stop');
+  const st = get('/api/stats/listening', 'tz=-480&days=7');
+  assert.equal(st.full_albums, 1);
+  assert.equal(st.top_full_albums[0].id, 2);
+  assert.equal(st.outcomes.finished - before.outcomes.finished, 6);
+  assert.equal(st.heatmap.flat().reduce((n, v) => n + v, 0), st.totals.seconds);
+  assert.equal(st.per_day.reduce((n, d) => n + d.seconds, 0), st.totals.seconds);
+  assert.ok(s.track);
+});
+
+test('listening stats: summer has its own time', () => {
+  const at = Date.UTC(2026, 5, 30, 22, 30) / 1000;  // 1 July, 00:30 in Paris
+  const api = createFakeApi({ ...D, HISTORY: [[101, at + 180, 'finished']] }, null, () => Date.UTC(2026, 11, 2));
+  const ask = q => api.handle('GET', '/api/stats/listening', new URLSearchParams(q)).body;
+  const st = ask('zone=Europe/Paris&tz=60');
+  assert.equal(st.per_day[0].day, '2026-07-01');
+  assert.ok(st.heatmap[2][0] > 0);
+  assert.equal(st.tz, 60);
+  assert.equal(ask('zone=Mars/Olympus&tz=60').per_day[0].day, '2026-06-30', 'no such zone: the minutes');
+});
+
+test('listening stats of the demo collection: sessions, streak, skips', () => {
+  const CATALOG = require('../demo/catalog.js');
+  const { createDemoData } = require('../demo/demo-data.js');
+  const api = createFakeApi(createDemoData(CATALOG, D), null);
+  const st = api.handle('GET', '/api/stats/listening', new URLSearchParams(`tz=${-new Date().getTimezoneOffset()}`)).body;
+  assert.ok(st.totals.listens >= 2600);
+  assert.ok(st.streak.current >= 7, 'the last week every day');
+  assert.ok(st.full_albums > 50);
+  assert.ok(st.skip_rate > 0.03 && st.skip_rate < 0.2);
+  assert.ok(st.genres.length > 5 && st.ages.length >= 3);
+  const evening = st.heatmap.reduce((n, row) => n + row[21], 0), night = st.heatmap.reduce((n, row) => n + row[4], 0);
+  assert.ok(evening > night * 5, 'listening hours: evenings more than 4 am');
+});
+
+test('incognito: nothing played is recorded, the track playing when it is turned off neither', () => {
+  const { clock, get, post } = setup();
+  const before = get('/api/history', 'limit=200').items.length;
+  post('/api/player/play', { album_id: 2, index: 0 });
+  clock.advance(30);
+  assert.equal(post('/api/player/incognito', { on: true }).body.incognito, true);
+  clock.advance(get('/api/albums/2').tracks[0].duration);  // Song 1 ends, Song 2 plays
+  post('/api/player/incognito', { on: false });
+  clock.advance(get('/api/albums/2').tracks[1].duration + 20);  // Song 2 ends, Song 3 plays 20 s
+  post('/api/player/stop');
+  const items = get('/api/history', 'limit=200').items;
+  assert.equal(items.length - before, 2, 'Song 1 up to incognito, then Song 3');
+  assert.deepEqual([items[1].position, items[1].outcome], [30, 'stopped']);
+  assert.equal(get('/api/albums/2').tracks[1].plays, 0);
+});
+
+test('profiles: likes, plays, history and theme apart, a track counts for who queued it', () => {
+  const { api, clock, get, post } = setup();
+  assert.deepEqual(get('/api/status').profiles, [{ id: 'main', name: 'Me', color: 'sand' }]);
+  const sam = post('/api/profiles', { name: 'Sam' }).body.made;
+  const as = (method, path, body = {}, q = '') => api.handle(method, path, new URLSearchParams(`profile=${sam}&${q}`), body).body;
+  const liked = get('/api/albums/2').liked;
+  as('POST', '/api/like', { kind: 'album', id: 2, liked: !liked });
+  assert.deepEqual([get('/api/albums/2').liked, as('GET', '/api/albums/2').liked], [liked, !liked && true]);
+  const mine = get('/api/history', 'limit=200').items.length;
+  assert.equal(as('GET', '/api/history').items.length, 0);
+  as('POST', '/api/player/play', { album_id: 2, index: 0 });
+  post('/api/player/queue/add', { track_ids: [101], where: 'next' });
+  assert.deepEqual(get('/api/player/queue').items.slice(0, 3).map(i => i.by), [sam, 'main', sam]);
+  clock.advance(get('/api/albums/2').tracks[0].duration + 100);  // Song 1, then a part of the other one's
+  as('POST', '/api/player/stop');
+  assert.equal(as('GET', '/api/history').items.length, 1);
+  assert.equal(get('/api/history', 'limit=200').items.length, mine + 1);
+  assert.deepEqual([get('/api/albums/2').tracks[0].plays, as('GET', '/api/albums/2').tracks[0].plays], [0, 1]);
+  as('POST', '/api/player/resume');  // the music was over: from here on it is Sam's
+  assert.deepEqual(get('/api/player/queue').items.slice(0, 3).map(i => i.by), [sam, sam, sam]);
+  const owners = () => get('/api/player/queue').items.slice(0, 4).map(i => i.by);
+  post('/api/player/play', { album_id: 2, index: 0 });
+  as('POST', '/api/player/next');  // while it plays: one person queued it all
+  assert.deepEqual(owners(), ['main', sam, sam, sam]);
+  post('/api/player/play', { album_id: 2, index: 0 });
+  as('POST', '/api/player/queue/add', { track_ids: [101], where: 'next' });
+  as('POST', '/api/player/queue/jump', { pos: 2 });
+  assert.deepEqual(owners(), ['main', sam, 'main', 'main'], 'several did: each keeps their own');
+  const over = () => { post('/api/player/play', { album_id: 2, index: 1 }); post('/api/player/stop'); };
+  over();
+  as('POST', '/api/player/next');  // the music was over here too, whatever the button
+  assert.deepEqual(owners(), ['main', 'main', sam, sam]);
+  over();
+  as('POST', '/api/player/previous');
+  assert.deepEqual(owners(), [sam, sam, sam, sam]);
+  over();
+  post('/api/player/repeat', { mode: 'all' });
+  as('POST', '/api/player/next');
+  assert.deepEqual(owners(), [sam, sam, sam, sam], 'it repeats: all of it comes again');
+  post('/api/player/repeat', { mode: 'off' });
+  over();
+  as('POST', `/api/history/${as('GET', '/api/history').items[0].id}/play`);
+  assert.deepEqual(owners(), ['main', 'main', sam, sam]);
+  as('POST', '/api/settings/theme', { theme: 'pixel' });
+  assert.deepEqual([get('/api/status').theme, as('GET', '/api/status').theme], ['black-hifi', 'pixel']);
+  assert.equal(post(`/api/profiles/${sam}/remove`).status, 409, 'it has a history');
+  assert.equal(post('/api/profiles', { name: 'sam' }).status, 409);
+  const kim = post('/api/profiles', { name: 'Kim' }).body.made;
+  assert.deepEqual(post(`/api/profiles/${kim}/remove`).body.profiles.map(p => p.name), ['Me', 'Sam']);
+});
+
+test('playing in this browser is explained, not faked (the demo has no music files)', () => {
+  const { post } = setup();
+  const r = post('/api/browser/select', { client: 'demo-browser-1', tab: 't', name: 'Chrome on Mac' });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /no music files/);
+  assert.deepEqual(post('/api/browser/sync', {}).body, { active: false });
+  assert.equal(post('/api/browser/bye', {}).status, 200);
+});
+
+test('the queue and what plays move with the device', () => {
+  const { get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 1 });
+  const other = get('/api/renderers').renderers.find(r => !r.selected);
+  const s = post('/api/renderers/select', { udn: other.udn }).body;
+  assert.equal(s.renderer.udn, other.udn);
+  assert.equal(s.index, 1);
+  assert.ok(s.queue_length > 1);
+  assert.equal(s.playing, true);
+});
+
+test('a queue per device: a paused queue stays, music that plays goes along; shared mode moves it always', () => {
+  const { get, post } = setup();
+  assert.equal(get('/api/renderers').queue_mode, 'device');
+  post('/api/player/play', { album_id: 2, index: 0 });
+  post('/api/player/pause');
+  const queued = get('/api/player').queue_length;
+  let s = post('/api/renderers/select', { udn: 'uuid:fake-2' }).body;
+  assert.equal(s.zone, 'uuid:fake-2');
+  assert.equal(s.queue_length, 0, 'the Studio has its own queue');
+  s = post('/api/renderers/select', { udn: 'uuid:fake-1' }).body;
+  assert.equal(s.queue_length, queued, 'the paused queue waited on the Living Room');
+  post('/api/player/resume');
+  s = post('/api/renderers/select', { udn: 'uuid:fake-2' }).body;
+  assert.equal(s.queue_length, queued, 'playing: it came along');
+  assert.equal(post('/api/settings/queue_mode', { mode: 'nope' }).status, 400);
+  assert.equal(post('/api/settings/queue_mode', { mode: 'shared' }).body.queue_mode, 'shared');
+  post('/api/player/pause');
+  s = post('/api/renderers/select', { udn: 'uuid:fake-1' }).body;
+  assert.equal(s.queue_length, queued, 'shared: paused, it moves too');
+});
+
+test('VU meter levels in the server format: 4 bytes a frame, 20 a second, every track', () => {
+  const { get, api } = setup();
+  const t = get('/api/albums/2').tracks[0];
+  const m = get(`/api/tracks/${t.id}/meters`);
+  assert.equal(m.rate, 20);
+  assert.equal(m.frames, Math.round(t.duration * 20));
+  const bytes = Buffer.from(m.levels, 'base64');
+  assert.equal(bytes.length, m.frames * 4);
+  const mid = Math.floor(m.frames / 2) * 4;
+  const db = b => b / 4 - 60;
+  assert.ok(db(bytes[mid]) > -40 && db(bytes[mid]) < 0, 'a level a needle shows');
+  assert.ok(bytes[mid + 2] >= bytes[mid], 'the peak is above the RMS');
+  assert.equal(api.handle('GET', '/api/tracks/999999/meters', new URLSearchParams()).status, 404);
+});
+
+test('VU meters: precise position, the volume in dB, settings per device, never the volume', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  clock.advance(12.25);
+  const s = get('/api/player');
+  assert.equal(s.clock.position, 12.25, 'the demo is its own clock: exact');
+  assert.equal(s.server_time, s.clock.at);
+  assert.equal(s.volume_db, Math.round(20 * Math.log10(s.volume / 100) * 10) / 10);
+  assert.deepEqual(s.meters, { delay_ms: 0, power_w: 150, sensitivity: 100 }, 'nothing about the volume: the needles show the music\'s own level');
+  post('/api/player/volume', { volume: 10 });
+  assert.deepEqual(get('/api/player').meters, s.meters, 'a quieter volume changes nothing for the meters');
+  const r = post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 120, follow_volume: false }).body;
+  const m = r.renderers.find(d => d.udn === s.renderer.udn).meters;
+  assert.deepEqual(m, { delay_ms: 120, power_w: 150, sensitivity: 100 }, 'follow_volume, of older pages, is ignored');
+  assert.equal(post('/api/renderers/meters', { udn: s.renderer.udn, delay_ms: 9999 }).status, 400);
+  post('/api/player/pause');
+  assert.equal(get('/api/player').clock, null, 'paused: no clock');
+});
+
+test('volume levelling: a setting per device, the album gain in the state', () => {
+  const { get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  assert.deepEqual(get('/api/player').levelling, { on: false, gain_db: null, status: 'off' });
+  const udn = get('/api/player').renderer.udn;
+  const r = post('/api/renderers/levelling', { udn, on: true }).body;
+  assert.equal(r.renderers.find(d => d.udn === udn).levelling, true);
+  const lev = get('/api/player').levelling;
+  assert.equal(lev.on, true);
+  assert.equal(lev.status, 'ready');
+  assert.ok(lev.gain_db >= -4.5 && lev.gain_db <= 3.5);
+});
+
+test('duplicate albums: an error and warnings, a copy to keep in each group', () => {
+  const api = createFakeApi({ ...D, HISTORY: [] }, null, () => D.NOW * 1000);
+  const r = api.handle('GET', '/api/library/duplicates', new URLSearchParams());
+  assert.equal(r.status, 200);
+  assert.equal(r.body.errors, 1);
+  assert.equal(r.body.warnings, 2);
+  assert.deepEqual(r.body.groups.map(g => g.level), ['error', 'warning', 'warning']);
+  for (const g of r.body.groups) assert.equal(g.albums.filter(a => a.keep).length, 1);
+});
+
+test('fixing duplicates (pretended): one copy with its title, several with REMOVE n, then the trash is emptied', () => {
+  const api = createFakeApi({ ...D, HISTORY: [] }, null, () => D.NOW * 1000);
+  const get = p => api.handle('GET', p, new URLSearchParams()).body;
+  const post = (p, b) => api.handle('POST', p, new URLSearchParams(), b);
+  const [, g1, g2] = get('/api/library/duplicates').groups;
+  const pair = g => ({ album_id: g.albums.find(a => !a.keep).id, keep_id: g.albums.find(a => a.keep).id });
+  assert.equal(post('/api/library/remove', { ...pair(g1), confirm: 'wrong' }).status, 400);
+  const err = get('/api/library/duplicates').groups[0];
+  assert.equal(err.kind, 'split', 'the error explains itself');
+  assert.equal(post('/api/library/remove', { album_id: err.albums[1].id, keep_id: err.albums[0].id, confirm: err.albums[1].title }).status, 409, 'a split album is retagged, not removed');
+  assert.equal(post('/api/library/remove', { album_id: pair(g1).keep_id, keep_id: pair(g1).keep_id, confirm: g1.title }).status, 409, 'never the copy kept');
+  assert.equal(post('/api/library/remove', { ...pair(g1), confirm: g1.title }).status, 200);
+  const plan = post('/api/library/remove/batch/plan', { items: [pair(g2)] }).body;
+  assert.equal(plan.confirm, 'REMOVE 1');
+  assert.equal(post('/api/library/remove/batch', { items: [pair(g2)], confirm: 'remove 1' }).status, 400);
+  assert.equal(post('/api/library/remove/batch', { items: [pair(g2)], confirm: 'REMOVE 1' }).status, 200);
+  assert.equal(get('/api/library/duplicates').warnings, 0);
+  assert.ok(get('/api/library/trash').trash_files > 0);
+  assert.equal(post('/api/library/trash/empty', { confirm: 'delete' }).status, 400);
+  assert.equal(post('/api/library/trash/empty', { confirm: 'DELETE' }).status, 200);
+  assert.equal(get('/api/library/trash').trash_files, 0);
+});
+
+test('the theme: one for the app; a rated power per device for the blue meters', () => {
+  const api = createFakeApi({ ...D, HISTORY: [] }, null, () => D.NOW * 1000);
+  const post = (p, b) => api.handle('POST', p, new URLSearchParams(), b);
+  const get = p => api.handle('GET', p, new URLSearchParams()).body;
+  const udn = get('/api/renderers').renderers[0].udn;
+  assert.equal(get('/api/status').theme, 'black-hifi');
+  const mine = () => get('/api/renderers').renderers.map(d => d.meters);
+  const before = mine();
+  assert.equal(post('/api/settings/theme', { meters: 'light' }).body.meters, 'light');
+  assert.deepEqual(mine(), before, 'the look of the meters is no setting of a device');
+  assert.equal(typeof before[0].delay_ms, 'number');
+  post('/api/settings/theme', { meters: 'dark' });
+  assert.equal(post('/api/settings/theme', { theme: 'warm' }).status, 400, 'gone');
+  assert.equal(post('/api/settings/theme', { theme: 'gold' }).status, 400);
+  assert.equal(post('/api/settings/theme', { theme: 'blue-glow' }).status, 200);
+  assert.equal(get('/api/status').theme, 'blue-glow');
+  assert.equal(post('/api/settings/theme', { theme: 'pixel' }).status, 200);
+  assert.equal(get('/api/status').theme, 'pixel');
+  assert.equal(get('/api/status').meters, 'dark', 'the meters of a theme with two start dark');
+  assert.equal(post('/api/settings/theme', { meters: 'light' }).status, 200);
+  assert.deepEqual([get('/api/status').theme, get('/api/status').meters], ['pixel', 'light'], 'the look alone, the theme kept');
+  assert.equal(post('/api/settings/theme', { theme: 'graphite', meters: 'grey' }).status, 400);
+  assert.equal(get('/api/status').theme, 'pixel', 'nothing saved when one of them is wrong');
+  for (const theme of ['silver-hifi', 'black-hifi', 'graphite', 'pixel']) assert.equal(post('/api/settings/theme', { theme }).status, 200, theme);
+  assert.equal(post('/api/renderers/meters', { udn, power_w: 200 }).status, 200);
+  const m = get('/api/player').meters;
+  assert.equal(m.power_w, 200);
+  assert.equal(m.theme, undefined, 'the look of the meters is the theme');
+  assert.equal(post('/api/renderers/meters', { udn, sensitivity: 80 }).status, 200);
+  assert.deepEqual([get('/api/player').meters.sensitivity, get('/api/player').meters.power_w], [80, 200], 'how far the needles go, the rest kept');
+  assert.equal(post('/api/renderers/meters', { udn, sensitivity: 40 }).status, 400);
+});
+
+test('repeat and shuffle: the end of the queue stops, repeat all starts over, repeat one again, shuffle keeps the track', () => {
+  const { clock, get, post } = setup();
+  let s = post('/api/player/play', { album_id: 2, index: 5 }).body;  // the last track
+  assert.deepEqual([s.repeat, s.shuffle], ['off', false]);
+  assert.equal(s.has_next, false);
+  s = post('/api/player/repeat', { mode: 'all' }).body;
+  assert.equal(s.repeat, 'all');
+  assert.equal(s.has_next, true);
+  clock.advance(s.track.duration + 2);
+  assert.equal(get('/api/player').index, 0, 'repeat all: the first track again');
+  post('/api/player/repeat', { mode: 'one' });
+  const t = get('/api/player').track.id;
+  clock.advance(get('/api/player').track.duration + 2);
+  assert.equal(get('/api/player').track.id, t, 'repeat one: the same track');
+  assert.equal(post('/api/player/repeat', { mode: 'twice' }).status, 409);
+  s = post('/api/player/shuffle', { on: true }).body;
+  assert.equal(s.shuffle, true);
+  assert.equal(s.track.id, t, 'the track playing goes on');
+  s = post('/api/player/shuffle', { on: false }).body;
+  assert.deepEqual(get('/api/player/queue').items.map(i => i.id), D.tracksFor(D.ALBUMS[1]).map(x => x.id), 'the order back');
+  post('/api/player/repeat', { mode: 'off' });
+  post('/api/player/play', { album_id: 2, index: 5 });
+  clock.advance(10000);
+  assert.equal(get('/api/player').playing, false, 'repeat off: the end of the queue stops');
+});
+
+test('backups (pretended): settings, back up now, keep the last ones, a restore refused', () => {
+  const { get, post } = setup();
+  const b = get('/api/backup');
+  assert.equal(b.settings.keep, 30);
+  assert.ok(b.backups.length > 0 && b.status.last_ok);
+  post('/api/backup/settings', { keep: 5 });
+  for (let i = 0; i < 6; i++) post('/api/backup/now', {});
+  assert.equal(get('/api/backup').backups.length, 5, 'the last 5 kept');
+  assert.equal(post('/api/backup/restore', { name: b.backups[0].name, confirm: 'RESTORE' }).status, 409);
+});
+
+test('Discogs: links on the albums, no token in the demo', () => {
+  const { get, post } = setup();
+  assert.match(get('/api/albums/1').discogs_url, /^https:\/\/www\.discogs\.com\/master\/\d+$/);
+  assert.equal(get('/api/discogs').configured, false);
+  assert.equal(post('/api/discogs/token', { token: 'x' }).status, 409);
+  assert.deepEqual(get('/api/update/notes'), { releases: [] });  // the site's build gives it the real ones
+  assert.equal(get('/api/update').release, false);  // the demo is no release: no card, no update
+  assert.equal(post('/api/update', { version: '9.9.9', confirm: '9.9.9' }).status, 409);
+});
+
+test('sets: a likely set grouped, played, found by a disc, changed, taken apart and brought back', () => {
+  const { get, post } = setup();
+  assert.equal(get('/api/albums/9').set_hint.count, 2);
+  const [likely] = get('/api/sets/suggestions');
+  assert.deepEqual(likely.discs.map(d => d.name), ['Paper Lanterns', 'Slow Weather']);
+  const draft = get('/api/sets/draft', 'albums=9');
+  const before = get('/api/albums');
+  const id = post('/api/sets', draft).body.album;
+  const list = get('/api/albums');
+  assert.equal(list.length, before.length - 1);
+  const card = list.find(a => a.id === id);
+  assert.deepEqual([card.title, card.set, card.discs, card.track_count], ['Tides', true, 2, 12]);
+  assert.deepEqual(card.disc_names, [[1, 'Paper Lanterns'], [2, 'Slow Weather']]);
+  assert.deepEqual(card.tags, ['late night', 'own on vinyl'], 'the tags of its discs');
+  const page = get(`/api/albums/${id}`);
+  assert.deepEqual([...new Set(page.tracks.map(t => `${t.disc_no} ${t.disc_title}`))], ['1 Paper Lanterns', '2 Slow Weather']);
+  assert.equal(get('/api/albums/9').id, id, 'a link to a disc opens its set');
+  assert.deepEqual(get('/api/sets/suggestions'), []);
+
+  assert.equal(post('/api/player/play', { album_id: id, index: 6 }).body.queue_length, 12);
+  assert.equal(get('/api/player').track.album, 'Tides');
+  assert.deepEqual([get('/api/player/queue').items[6].disc_no, get('/api/player/queue').items[6].disc_name], [2, 'Slow Weather']);
+
+  post(`/api/albums/${id}/tags`, { tags: [...card.tags, 'box'] });
+  const edit = get('/api/sets/draft', `albums=${id},3`);
+  assert.equal(edit.discs.length, 3, 'an album selected with a set joins it');
+  assert.equal(post(`/api/sets/${edit.set}`, { ...edit, title: 'High Tides', discs: edit.discs.slice(0, 2).reverse() }).body.album, id);
+  assert.equal(get(`/api/albums/${id}`).tracks[0].disc_title, 'Slow Weather');
+
+  assert.deepEqual(post(`/api/sets/${edit.set}/ungroup`).body.albums, [9, 1]);
+  assert.equal(get('/api/albums').length, before.length);
+  assert.deepEqual(get('/api/albums/9').tags, ['box'], 'what was added to the set goes to its discs');
+  assert.equal(post(`/api/sets/${edit.set}/restore`).body.album, id);
+  assert.equal(get(`/api/albums/${id}`).title, 'High Tides');
+});
+
+test('sets: refused input, and a folder that is not a set', () => {
+  const { get, post } = setup();
+  const draft = get('/api/sets/draft', 'albums=1');
+  assert.equal(post('/api/sets', { ...draft, title: ' ' }).status, 400);
+  assert.equal(post('/api/sets', { ...draft, discs: draft.discs.slice(0, 1) }).status, 400);
+  assert.equal(post('/api/sets', { ...draft, discs: [{ id: 1 }, { id: 999 }] }).status, 409);
+  assert.equal(post(`/api/sets/${'0'.repeat(32)}/ungroup`).status, 404);
+  const { place } = get('/api/sets/suggestions')[0];
+  post('/api/sets/refuse', { place });
+  assert.equal(get('/api/albums/1').set_hint, null);
+  post('/api/sets/allow', { place });
+  assert.equal(get('/api/albums/1').set_hint.disc, 1);
+});
+
+test('album details: corrected, shown everywhere, undone', () => {
+  const { get, post } = setup();
+  const before = get('/api/albums/2');
+  const d = get('/api/albums/2/details');
+  assert.deepEqual(d.fields.title, { value: before.title, files: before.title, online: null, edited: false });
+  const r = post('/api/albums/2/details', { title: ' The  Ferry ', artist: 'M. Lindqvist', year: '2020', genre: 'folk,, Folk; dub' });
+  assert.deepEqual([r.status, r.body.title, r.body.artist, r.body.year, r.body.genre], [200, 'The Ferry', 'M. Lindqvist', 2020, 'folk, dub']);
+  assert.ok(r.body.tracks.every(t => t.artist === 'M. Lindqvist'));
+  assert.equal(get('/api/albums').find(a => a.id === 2).title, 'The Ferry');
+  assert.equal(get('/api/search', 'q=ferry lindqvist').tracks[0].album, 'The Ferry');
+  assert.equal(get('/api/albums/2/details').fields.title.edited, true);
+  const undone = post('/api/albums/2/details', { title: null, artist: null, year: null, genre: null }).body;
+  assert.deepEqual([undone.title, undone.artist, undone.year, undone.genre], [before.title, before.artist, before.year, before.genre]);
+});
+
+test('album details: refused input, a compilation, the genres of a set', () => {
+  const { get, post } = setup();
+  assert.equal(post('/api/albums/2/details', { title: ' ' }).status, 400);
+  assert.equal(post('/api/albums/2/details', { year: '20' }).status, 400);
+  assert.equal(post('/api/albums/999/details', { title: 'x' }).status, 404);
+  const guests = get('/api/albums/8').tracks.map(t => t.artist);
+  assert.deepEqual(post('/api/albums/8/details', { artist: 'Nell Arbor' }).body.tracks.map(t => t.artist), guests);
+  const draft = get('/api/sets/draft', 'albums=9');
+  const id = post('/api/sets', { ...draft, genre: 'Ambient, Drone' }).body.album;
+  assert.equal(get(`/api/albums/${id}`).genre, 'Ambient, Drone');
+  assert.equal(post(`/api/albums/${id}/details`, { title: 'No' }).status, 400);
+  assert.equal(get(`/api/albums/${id}/details`).fields.genre.files, 'Ambient');
+});
+
+test('sleep: the music pauses where it is, the device says so, and Play wakes it', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  clock.advance(30);
+  const udn = get('/api/player').zone;
+  assert.equal(post('/api/renderers/power', { udn, on: false }).body.renderers.find(r => r.udn === udn).power, 'standby');
+  const s = get('/api/player');
+  assert.deepEqual([s.standby, s.connected, s.playing, s.position], [true, false, false, 30]);
+  clock.advance(100);
+  const woken = post('/api/player/resume').body;
+  assert.deepEqual([woken.standby, woken.playing, woken.position], [false, true, 30]);
+});
+
+test('the sleep timer: in some minutes, after the track, after the album', () => {
+  const { clock, get, post } = setup();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  assert.deepEqual(post('/api/player/sleep', { minutes: 1 }).body.sleep, { after: '', left: 60 });
+  clock.advance(61);
+  assert.deepEqual([get('/api/player').standby, get('/api/player').sleep], [true, null]);
+
+  post('/api/player/play', { album_id: 2, index: 0 });
+  post('/api/player/sleep', { after: 'track' });
+  clock.advance(get('/api/player').track.duration + 1);
+  let s = get('/api/player');
+  assert.deepEqual([s.standby, s.playing, s.index], [true, false, 1], 'Play goes on with the next track');
+
+  post('/api/player/play', { album_id: 2, index: 5 });
+  post('/api/player/queue/add', { album_id: 1, where: 'end' });
+  post('/api/player/sleep', { after: 'album' });
+  clock.advance(get('/api/player').track.duration + 1);
+  s = get('/api/player');
+  assert.deepEqual([s.standby, s.index], [true, 6]);
+  assert.equal(post('/api/player/resume').body.track.album_id, 1);
+  assert.equal(post('/api/player/sleep', { after: 'year' }).status, 400);
+});

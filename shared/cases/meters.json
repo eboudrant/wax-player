@@ -1,0 +1,66 @@
+{
+ "about": "The VU meters: where a level puts the needle, and how it gets there. Made with static/js/meter-scale.js, whose rules tests/meter-scale.test.js says. db null: silence.",
+ "dial": [
+  {"face":"warm","db":null,"sensitivity":100,"at":-0.02},
+  {"face":"warm","db":-90,"sensitivity":100,"at":-0.02},
+  {"face":"warm","db":-60,"sensitivity":100,"at":-0.02},
+  {"face":"warm","db":-50,"sensitivity":100,"at":-0.02},
+  {"face":"warm","db":-40,"sensitivity":100,"at":0},
+  {"face":"warm","db":-30,"sensitivity":100,"at":0.139528},
+  {"face":"warm","db":-20,"sensitivity":100,"at":0.323462},
+  {"face":"warm","db":-16,"sensitivity":100,"at":0.412497},
+  {"face":"warm","db":-12,"sensitivity":100,"at":0.511937},
+  {"face":"warm","db":-10,"sensitivity":100,"at":0.565933},
+  {"face":"warm","db":-3,"sensitivity":100,"at":0.78025},
+  {"face":"warm","db":0,"sensitivity":100,"at":0.885574},
+  {"face":"warm","db":3,"sensitivity":100,"at":1},
+  {"face":"warm","db":20,"sensitivity":100,"at":1.06},
+  {"face":"warm","db":-12,"sensitivity":80,"at":0.40955},
+  {"face":"warm","db":-12,"sensitivity":130,"at":0.665518},
+  {"face":"warm","db":null,"sensitivity":130,"at":-0.02},
+  {"face":"warm","db":null,"sensitivity":50,"at":-0.02},
+  {"face":"warm","db":3,"sensitivity":130,"at":1.06},
+  {"face":"blue","db":null,"sensitivity":100,"at":-0.02},
+  {"face":"blue","db":-90,"sensitivity":100,"at":-0.02},
+  {"face":"blue","db":-60,"sensitivity":100,"at":0},
+  {"face":"blue","db":-50,"sensitivity":100,"at":0.04644},
+  {"face":"blue","db":-40,"sensitivity":100,"at":0.114343},
+  {"face":"blue","db":-30,"sensitivity":100,"at":0.21363},
+  {"face":"blue","db":-20,"sensitivity":100,"at":0.358805},
+  {"face":"blue","db":-16,"sensitivity":100,"at":0.434185},
+  {"face":"blue","db":-12,"sensitivity":100,"at":0.521938},
+  {"face":"blue","db":-10,"sensitivity":100,"at":0.571076},
+  {"face":"blue","db":-3,"sensitivity":100,"at":0.775677},
+  {"face":"blue","db":0,"sensitivity":100,"at":0.881454},
+  {"face":"blue","db":3,"sensitivity":100,"at":1},
+  {"face":"blue","db":20,"sensitivity":100,"at":1.06},
+  {"face":"blue","db":-12,"sensitivity":80,"at":0.41755},
+  {"face":"blue","db":-12,"sensitivity":130,"at":0.678519},
+  {"face":"blue","db":null,"sensitivity":130,"at":-0.02},
+  {"face":"blue","db":null,"sensitivity":50,"at":-0.02},
+  {"face":"blue","db":3,"sensitivity":130,"at":1.06}
+ ],
+ "levels": {
+  "about": "The server's levels (server/meters.py), averaged; right is 2 dB under left",
+  "base64": "AAAAAAAAAAAAAAAAeHB4eHhweHjIwMjIeHB4eHhweHi4sLi4uLC4uLiwuLjo4OjooJigoKCYoKA=", "rate": 20,
+  "left": [-60,-36.020599,-33.979401,-16.903698,-16.861328,-16.819366,-15.442092,-14.398029,-16.146362,-8.231049,-8.179339,-8.353029,-7.627277,-6.635687],
+  "right": [-60,-38.020599,-35.979401,-18.903698,-18.861328,-18.819366,-17.442093,-16.398029,-18.146362,-10.231049,-10.179339,-10.353029,-9.627277,-8.635687],
+  "at": [{"frame":0,"left":null},{"frame":-1,"left":null},{"frame":3,"left":-16.903698},{"frame":5.5,"left":-16.130729},{"frame":7.25,"left":-14.835113},{"frame":13,"left":-6.635687},{"frame":13.5,"left":-6.635687},{"frame":14,"left":null},{"frame":99,"left":null}]
+ },
+ "swing": [
+  {"target":0.5,"seconds":0.3,"frames":0,"at":0.494303},
+  {"target":0.5,"seconds":0,"frames":30,"at":0.499935},
+  {"target":5,"seconds":0,"frames":60,"at":1.06},
+  {"target":0.4,"seconds":0,"frames":10,"at":0.567166},
+  {"target":0.4,"seconds":0,"frames":60,"at":0.399999},
+  {"target":-5,"seconds":0,"frames":60,"at":-0.02}
+ ],
+ "track": {
+  "about": "Ten seconds of music, 60 pictures a second: where the needle is after each 100",
+  "base64": "uLC4uMjAyMi1rbW1qqKqqsG5wcHGvsbGr6evr7CosLDIwMjIwbnBwaykrKy5sbm5zMTMzLqyurqtpa2twrrCwsvDy8u0rLS0sqqyssrCysrHv8fHsKiwsLqyurrPx8/PwLjAwLCosLDDu8PDz8fPz7mxubmzq7Ozy8PLy8vDy8u0rLS0urK6utHJ0dHFvcXFsqqyssO7w8PSytLSvbW9vbSstLTMxMzMz8fPz7evt7e6srq60srS0snBycm0rLS0wrrCwtTM1NTBucHBta21tcvDy8vRydHRurK6urmxubnRydHRzMTMzLWttbXAuMDA1MzU1MS8xMS0rLS0yMDIyNLK0tK8tLy8t6+3t8/Hz8/Nxc3Ntq62tr21vb3Ty9PTxb3FxbOrs7PFvcXF0srS0ry0vLy1rbW1zMTMzM3Fzc21rbW1urK6utDI0NDGvsbGsamxscG5wcHRydHRvbW9vbGpsbHIwMjIzcXNzbWttbW1rbW1zcXNzcW9xcWvp6+vvLS8vM7Gzs68tLy8rqaursO7w8PLw8vLs6uzs7CosLDIwMjIxLzExK2lra22rra2ysLKyruzu7uqoqqqvbW9vcjAyMiyqrKyq6Orq8O7w8PDu8PDqqKqqrCosLDGvsbGurK6uqefp6e3r7e3xr7GxrGpsbGnn6envra+vsG5wcGooKioq6Orq8K6wsK5sbm5o5ujo7GpsbHCusLCsKiwsKObo6O4sLi4v7e/v6efp6emnqamvbW9vbiwuLihmaGhrKSsrL+3v7+vp6+vn5efn7Ors7O9tb29pp6mpqKaoqK5sbm5uLC4uKCYoKCnn6envbW9va+nr6+dlZ2dr6evr7y0vLynn6enn5efn7autra4sLi4oJigoKScpKS7s7u7samxsZyUnJyspKysvLS8vKigqKidlZ2dtKy0tLmxubmhmaGhopqiorqyurqzq7OznZWdnamhqam8tLy8q6Orq52VnZ2yqrKyu7O7u6ScpKShmaGhubG5ubautrafl5+fqKCoqL21vb2vp6+vnpaenrGpsbG9tb29p5+np6GZoaE=", "rate": 20,
+  "faces": [
+  {"face":"warm","at":[0.539807,0.560587,0.522491,0.455198,0.413345,0.415126]},
+  {"face":"blue","at":[0.547213,0.566197,0.531489,0.471447,0.434944,0.43647]}
+ ]
+ }
+}

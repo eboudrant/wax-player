@@ -1,0 +1,43 @@
+"""How a version is said (docs/version-names.md): 26.1.1 is app-2026.1.1, and 26.1.0 is app-2026.1: the year, the release of that year,
+the fix. The image it runs in has a name of its own: base-2026.1, the year and the new image of that year. base-2026.1.1 is that image with
+a fix the app does not need (docs/version-names.md).
+
+The number itself has three parts of at most three digits: the launcher in the images takes nothing else (launcher.VERSION_RE). It stays in
+the tag, the project's file, release.json, /api/status and the requests. Only what people read goes through here."""
+
+from __future__ import annotations
+
+import re
+
+FIRST_YEAR = 26  # 0.11.0 and before keep their number
+# The image's count (launcher/runtime.json "runtime", what the launcher compares): its name, given once. Only a third number is added or raised
+# later, for a fix of that image ("fix" in the same file)
+BASES = {1: "2026.1"}
+NUMBER = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\.?\d)")
+
+
+def names_in(text: str) -> str:
+    """The text, with its numbers as they are said."""
+
+    def said(m: re.Match) -> str:
+        year, release, fix = (int(x) for x in m.groups())
+        return m[0] if year < FIRST_YEAR else f"app-{2000 + year}.{release}" + (f".{fix}" if fix else "")
+
+    return NUMBER.sub(said, text)
+
+
+def name(version: str) -> str:
+    """app-2026.1 for 26.1.0; anything that is no such number ("0.11.0", "dev", "") as it is."""
+    return names_in(version) if NUMBER.fullmatch(version) else version
+
+
+def base(count: int, said: str = "", fix: int = 0) -> str:
+    """base-2026.1 for 1, base-2026.1.2 with its second fix. One this code does not know yet has the name its release gives (release.json
+    "base"), else its count."""
+    known = ".".join(BASES.get(count, "").split(".")[:2])
+    return f"base-{known or said or count}" + (f".{fix}" if fix else "") if count else ""
+
+
+def base_fix(count: int) -> int:
+    """The last fix of an image, as far as this code knows: 0 for none."""
+    return int((*BASES.get(count, "").split("."), "0", "0", "0")[2])

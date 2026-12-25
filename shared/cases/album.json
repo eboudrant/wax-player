@@ -1,0 +1,19 @@
+{
+ "about": "An album page's rules: a disc's own name, a track's length, an album's length",
+ "discs": [
+  { "disc_title": "Karmacoma", "album": "Singles 90/98", "name": "Karmacoma" },
+  { "disc_title": "Anthology [CD2]", "album": "Anthology", "name": "" },
+  { "disc_title": "Anthology - Disc 2", "album": "Anthology", "name": "" },
+  { "disc_title": "anthology", "album": "Anthology", "name": "" },
+  { "disc_title": "Low Tide (CD 3)", "album": "Harbour Box", "name": "Low Tide (CD 3)" },
+  { "disc_title": "CD1", "album": "Harbour Box", "name": "" },
+  { "disc_title": "", "album": "Harbour Box", "name": "" }
+ ],
+ "lengths": [
+  { "seconds": 0, "track": "0:00", "album": "0 min" },
+  { "seconds": 59.5, "track": "1:00", "album": "1 min" },
+  { "seconds": 221, "track": "3:41", "album": "4 min" },
+  { "seconds": 3599, "track": "59:59", "album": "1 h 0 min" },
+  { "seconds": 4629, "track": "1:17:09", "album": "1 h 17 min" }
+ ]
+}

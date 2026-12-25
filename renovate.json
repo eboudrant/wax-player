@@ -1,0 +1,116 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "New versions of what wax-player is built and tested with, as pull requests. Nothing merges by itself",
+  "mode": "full",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "schedule": [
+    "before 9am on monday"
+  ],
+  "minimumReleaseAge": "7 days",
+  "prConcurrentLimit": 5,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": null,
+  "packageRules": [
+    {
+      "description": "Every dependency of ours is a chore: the server has none",
+      "matchPackageNames": [
+        "*"
+      ],
+      "semanticCommitType": "chore"
+    },
+    {
+      "description": "Our own image: its name in the compose file changes with a new Base only",
+      "matchPackageNames": [
+        "eboudrant/wax-player"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The Python of the image is part of the Base (launcher/runtime.json): a new one is asked for on the dashboard, with that of the checks",
+      "matchDepNames": [
+        "python"
+      ],
+      "groupName": "python",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The page tests: their Docker image follows the package (customManagers), both must be one version",
+      "matchPackageNames": [
+        "mcr.microsoft.com/playwright"
+      ],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": [
+        "@playwright/test"
+      ],
+      "groupName": "playwright"
+    },
+    {
+      "description": "GitHub's and Docker's actions in one pull request, a new major version in its own",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "actions"
+    },
+    {
+      "description": "The three actions that publish the site read each other's files: new major versions together too",
+      "matchPackageNames": [
+        "actions/configure-pages",
+        "actions/upload-pages-artifact",
+        "actions/deploy-pages"
+      ],
+      "groupName": "pages actions"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "The image of the page tests, at the version of the package",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Dockerfile\\.test$/"
+      ],
+      "matchStrings": [
+        "mcr\\.microsoft\\.com/playwright:v(?<currentValue>[0-9.]+)-noble"
+      ],
+      "depNameTemplate": "@playwright/test",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "description": "ruff and bandit, installed by the checks",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.yml$/"
+      ],
+      "matchStrings": [
+        "pip install (?<depName>[a-z0-9-]+)==(?<currentValue>[0-9.]+)"
+      ],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "description": "The icons kept in static/vendor/: run tools/vendor_files.py on the branch",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/vendor_files\\.py$/"
+      ],
+      "matchStrings": [
+        "BOOTSTRAP_ICONS = \"(?<currentValue>[0-9.]+)\""
+      ],
+      "depNameTemplate": "bootstrap-icons",
+      "datasourceTemplate": "npm"
+    }
+  ]
+}

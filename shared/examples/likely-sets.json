@@ -1,0 +1,38 @@
+[
+ {
+  "place": "Fake Music/The Quiet Harbour - Tides",
+  "folder": "/volume1/music/Fake Music/The Quiet Harbour - Tides",
+  "title": "Tides",
+  "artist": "The Quiet Harbour",
+  "year": 2022,
+  "album": null,
+  "discs": [
+   {
+    "id": 1,
+    "ref": "ref1",
+    "name": "Paper Lanterns",
+    "title": "Paper Lanterns",
+    "artist": "The Quiet Harbour",
+    "year": 2019,
+    "track_count": 6,
+    "duration": 2400,
+    "art_hash": "fake000000000000",
+    "disc_count": 1,
+    "missing": false
+   },
+   {
+    "id": 9,
+    "ref": "ref9",
+    "name": "Slow Weather",
+    "title": "Slow Weather",
+    "artist": "The Quiet Harbour",
+    "year": 2022,
+    "track_count": 6,
+    "duration": 3496,
+    "art_hash": "fake000000000008",
+    "disc_count": 1,
+    "missing": false
+   }
+  ]
+ }
+]

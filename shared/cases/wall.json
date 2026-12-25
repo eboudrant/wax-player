@@ -1,0 +1,347 @@
+{
+ "about": "The albums of the wall: which ones, and in what order (static/js/library.js sortedFiltered).",
+ "albums": [
+  {
+   "id": 1,
+   "title": "Volume 10",
+   "artist": "Élan Noir",
+   "year": 2004,
+   "genre": "Jazz",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 500,
+   "art_hash": "",
+   "folder": "Élan Noir - Volume 10",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 2,
+   "title": "Volume 2",
+   "artist": "Elan Noir",
+   "year": 2004,
+   "genre": "Jazz",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 900,
+   "art_hash": "",
+   "folder": "Elan Noir - Volume 2",
+   "tags": [
+    "late night"
+   ],
+   "liked": true,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 3,
+   "title": "Zebra Crossing",
+   "artist": "the Mira Set",
+   "year": 2011,
+   "genre": "",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 100,
+   "art_hash": "",
+   "folder": "the Mira Set - Zebra Crossing",
+   "tags": [
+    "late night",
+    "car"
+   ],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 4,
+   "title": "Écoute",
+   "artist": "Mira",
+   "year": 1998,
+   "genre": "",
+   "format": "MP3 320",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 700,
+   "art_hash": "",
+   "folder": "Mira - Écoute",
+   "tags": [],
+   "liked": true,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 5,
+   "title": "apple & Pear",
+   "artist": "Mira feat. Otto",
+   "year": 2020,
+   "genre": "",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 300,
+   "art_hash": "",
+   "folder": "Mira feat. Otto - apple & Pear",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 6,
+   "title": "Songs for Mira",
+   "artist": "Bram Holt",
+   "year": 2015,
+   "genre": "",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 800,
+   "art_hash": "",
+   "folder": "Bram Holt - Songs for Mira",
+   "tags": [
+    "car"
+   ],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 7,
+   "title": "Untagged",
+   "artist": "Aria",
+   "year": null,
+   "genre": "",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 600,
+   "art_hash": "",
+   "folder": "Aria - Untagged",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 1,
+   "set": false,
+   "arriving": false
+  },
+  {
+   "id": 8,
+   "title": "Box of Rain",
+   "artist": "Aria",
+   "year": 2001,
+   "genre": "",
+   "format": "FLAC 16/44.1",
+   "track_count": 8,
+   "duration": 2400,
+   "added_at": 200,
+   "art_hash": "",
+   "folder": "Aria - Box of Rain",
+   "tags": [],
+   "liked": false,
+   "plays": 0,
+   "discs": 2,
+   "set": false,
+   "arriving": false,
+   "disc_names": [
+    [
+     1,
+     "Low Tide"
+    ],
+    [
+     2,
+     "High Tide"
+    ]
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "name": "newest first",
+   "sort": "added",
+   "ids": [
+    2,
+    6,
+    4,
+    7,
+    1,
+    5,
+    8,
+    3
+   ]
+  },
+  {
+   "name": "by artist: accents and case do not count, then the year, then the title with its numbers read as numbers",
+   "sort": "artist",
+   "ids": [
+    7,
+    8,
+    6,
+    2,
+    1,
+    4,
+    5,
+    3
+   ]
+  },
+  {
+   "name": "by title",
+   "sort": "title",
+   "ids": [
+    5,
+    8,
+    4,
+    6,
+    7,
+    2,
+    1,
+    3
+   ]
+  },
+  {
+   "name": "by year, newest first, then the artist; the same in both: as they came; no year comes last",
+   "sort": "year",
+   "ids": [
+    5,
+    6,
+    3,
+    1,
+    2,
+    8,
+    4,
+    7
+   ]
+  },
+  {
+   "name": "random: the same seed gives the same order",
+   "sort": "random",
+   "seed": 12345,
+   "ids": [
+    5,
+    7,
+    8,
+    1,
+    6,
+    3,
+    4,
+    2
+   ]
+  },
+  {
+   "name": "only the liked ones",
+   "sort": "added",
+   "liked": true,
+   "ids": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "a tag",
+   "sort": "added",
+   "tag": "car",
+   "ids": [
+    6,
+    3
+   ]
+  },
+  {
+   "name": "liked and a tag",
+   "sort": "added",
+   "liked": true,
+   "tag": "late night",
+   "ids": [
+    2
+   ]
+  },
+  {
+   "name": "a search without its accents",
+   "sort": "added",
+   "search": "ecoute",
+   "ids": [
+    4
+   ]
+  },
+  {
+   "name": "every word counts, wherever it is",
+   "sort": "added",
+   "search": "jazz 2004 10",
+   "ids": [
+    1
+   ]
+  },
+  {
+   "name": "an artist named: their albums first, then those that only mention the name",
+   "sort": "added",
+   "search": "mira",
+   "ids": [
+    4,
+    5,
+    3,
+    6
+   ]
+  },
+  {
+   "name": "the name of a disc inside",
+   "sort": "added",
+   "search": "high tide",
+   "ids": [
+    8
+   ]
+  },
+  {
+   "name": "the format",
+   "sort": "added",
+   "search": "mp3",
+   "ids": [
+    4
+   ]
+  },
+  {
+   "name": "a tag typed",
+   "sort": "title",
+   "search": "night",
+   "ids": [
+    2,
+    3
+   ]
+  },
+  {
+   "name": "spaces only: no search",
+   "sort": "title",
+   "search": "  ",
+   "ids": [
+    5,
+    8,
+    4,
+    6,
+    7,
+    2,
+    1,
+    3
+   ]
+  },
+  {
+   "name": "nothing found",
+   "sort": "added",
+   "search": "zzz",
+   "ids": []
+  }
+ ]
+}

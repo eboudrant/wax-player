@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="wax-player">
+  <meta name="theme-color" content="#131313">
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+  <!-- a Home Screen app (Safari > Share > Add to Home Screen; Chrome: Install): no browser bars, nothing to swipe out of -->
+  <link rel="apple-touch-icon" href="/static/icons/icon-180.png">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <title>wax-player</title>
+
+  <!-- wax-design: the design tokens (static/wax-design/), read by Tailwind through its preset -->
+  <link rel="stylesheet" href="/static/wax-design/tokens.css">
+  <link rel="stylesheet" href="/static/wax-design/fonts.css">
+  <link rel="stylesheet" href="/static/wax-design/themes/blue-glow.css">
+  <link rel="stylesheet" href="/static/wax-design/themes/silver-hifi.css">
+  <link rel="stylesheet" href="/static/wax-design/themes/black-hifi.css">
+  <link rel="stylesheet" href="/static/wax-design/themes/graphite.css">
+  <link rel="stylesheet" href="/static/wax-design/themes/pixel.css">
+  <script src="/static/wax-design/tailwind-watch.js"></script>
+  <script src="/static/vendor/tailwind-3.4.17.js"></script>
+  <script src="/static/wax-design/tailwind-preset.js"></script>
+  <script src="/static/wax-design/theme.js"></script>
+  <script src="/static/wax-design/particles.js"></script>
+  <script>
+    // classes that come later, when the player or an album opens: Tailwind would make its CSS again at each new name, in the first frames of
+    // their movement. It makes theirs now, and tailwind-watch.js does not call it for them (a page test names one that is missing here)
+    window.waxLaterClasses = `
+      np-full-open queue-open face-warm face-blue face-amber face-silver face-light face-dark face-pixel has-now-playing
+      np-has-wave wave no-track no-length offline track-current about-section about-text underline w-full h-full object-cover
+      npf-wide npf-across npf-aligned npf-split npf-small-meters stage-meters about-link flipping show-details more-above
+      more-below cover-flies album-back album-top album-top-cover album-cover cover-edit-btn album-path set-link liked tag-chip
+      tag-input tracklist track-name track-piece track-cut track-more long whole slide-line sliding track-row track-playable track-no track-play track-actions track-action track-plays tracking-[0.15em]
+      tracking-tight @xl:text-4xl @5xl:text-5xl line-clamp-3 break-words break-all select-all bg-surface-high/60 px-2.5
+      border-outline-v/30 mr-1 gap-8 mt-10 @5xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]`.trim().split(/\s+/);
+    tailwind.config = { darkMode: 'class', presets: [window.waxTailwindPreset], safelist: window.waxLaterClasses };
+  </script>
+
+  <link rel="stylesheet" href="/static/vendor/bootstrap-icons-1.13.2/bootstrap-icons.min.css">
+
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="bg-bg text-on-surface font-body min-h-screen">
+
+<!-- ── HEADER ───────────────────────────────────────────────── -->
+<header data-wx-part="chrome" class="sticky top-0 z-50 w-full bg-bg/80 backdrop-blur-xl border-b border-outline-v/10" style="padding-top: env(safe-area-inset-top)">
+  <div class="flex justify-between items-center px-6 md:px-10 xl:px-14 py-3">
+    <h1 class="font-headline italic font-bold text-on-surface tracking-tighter text-xl"><button id="app-name" type="button" onclick="_titleTap()" title="To the top, then all the albums">wax-player</button></h1>
+    <div class="flex items-center gap-4">
+      <nav class="hidden md:flex items-center gap-6 font-body text-sm font-medium mr-4">
+        <a href="#library" class="nav-link-top" data-view="library">Library</a>
+        <a href="#stats" class="nav-link-top" data-view="stats">Stats</a>
+        <a href="#settings" class="nav-link-top" data-view="settings">Settings</a>
+      </nav>
+      <button id="fullscreen-btn" data-fullscreen onclick="toggleFullscreen()" class="top-icon-btn hidden" title="Full screen" aria-label="Full screen" aria-pressed="false">
+        <i class="bi bi-fullscreen"></i>
+      </button>
+      <button id="incognito-btn" onclick="toggleIncognito()" class="incognito-btn" aria-pressed="false" title="Incognito: stop recording what you play">
+        <i class="bi bi-incognito"></i><span class="incognito-label">Incognito</span>
+      </button>
+      <button id="renderer-btn" onclick="openRendererPicker()" class="flex items-center gap-1.5 text-sm text-on-surface-v hover:text-primary transition-colors max-w-[11rem]" title="Choose the device to play on">
+        <i class="bi bi-speaker-fill"></i><span id="renderer-name" class="truncate font-label text-xs font-bold uppercase tracking-wider">Choose a device</span><i class="bi bi-moon-stars-fill text-xs hidden" data-sleep-mark></i>
+      </button>
+      <button id="profile-btn" class="person-btn hidden" onclick="Profiles.menu(this)" aria-haspopup="menu" aria-expanded="false"></button>
+      <span id="nav-badge" class="hidden sm:inline text-xs px-2 py-0.5 rounded-full bg-surface-high text-outline font-label">Loading…</span>
+      <button id="shortcuts-btn" class="top-icon-btn -mr-1" onclick="Shortcuts.page(this)" title="Shortcuts" aria-label="Shortcuts" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
+    </div>
+  </div>
+  <div id="scan-progress" class="hidden"><div class="scan-bar" style="width:0%"></div></div>
+</header>
+
+<!-- ── VIEW: LIBRARY ───────────────────────────────────────── -->
+<div id="view-library" class="view">
+  <main class="px-6 md:px-10 xl:px-14 pt-8 pb-32 w-full">
+    <section class="sticky top-[57px] z-40 bg-bg/80 backdrop-blur-xl -mx-6 px-6 md:-mx-10 md:px-10 xl:-mx-14 xl:px-14 py-3 mb-6">
+      <nav id="browse-tabs" class="flex gap-4 md:gap-5 overflow-x-auto no-scrollbar mb-2" aria-label="Browse the library">
+        <a class="browse-tab" data-mode="albums" href="#library">Albums</a>
+        <a class="browse-tab" data-mode="artists" href="#library/artists">Artists</a>
+        <a class="browse-tab" data-mode="genres" href="#library/genres">Genres</a>
+        <a class="browse-tab" data-mode="tags" href="#library/tags">Tags</a>
+        <a class="browse-tab" data-mode="folders" href="#library/folders">Folders</a>
+        <a class="browse-tab" data-mode="tracks" href="#library/tracks">Tracks</a>
+      </nav>
+      <div class="flex items-center gap-3">
+        <div class="relative group flex-1 min-w-0">
+          <span class="absolute left-0 bottom-0 w-full h-px bg-outline-v/40 group-focus-within:bg-primary transition-colors"></span>
+          <input id="filter-input" type="text" autocomplete="off" aria-label="Search tracks, albums, artists, folders"
+                 class="w-full bg-transparent border-none focus:ring-0 font-body py-2 px-0 pr-6 placeholder:text-outline text-on-surface"
+                 placeholder="Search tracks, albums, artists, folders…"
+                 oninput="onFilterInput()">
+          <button id="filter-clear" onclick="clearFilter()"
+                  class="absolute right-0 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors"
+                  style="display:none" title="Clear filter">
+            <i class="bi bi-x text-lg"></i>
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <i class="bi bi-sort-down text-primary text-sm"></i>
+          <select id="sort-select" class="bg-transparent border-none focus:ring-0 font-label text-xs font-bold uppercase tracking-wider text-on-surface-v cursor-pointer pr-7" onchange="onSortChange(this.value)" aria-label="Sort">
+            <option value="artist">Artist</option>
+          </select>
+          <button id="sort-dir" class="hidden w-7 h-7 inline-flex items-center justify-center text-on-surface-v hover:text-primary transition-colors" onclick="toggleTrackDir()"></button>
+          <button id="shuffle-albums" class="w-7 h-7 inline-flex items-center justify-center text-on-surface-v hover:text-primary transition-colors" onclick="shuffleAlbums()" title="Shuffle the albums" aria-label="Shuffle the albums" aria-pressed="false">
+            <i class="bi bi-shuffle"></i>
+          </button>
+        </div>
+        <button id="view-toggle" class="hidden md:inline-flex items-center justify-center w-8 h-8 text-on-surface-v hover:text-primary transition-colors shrink-0" onclick="toggleViewMode()" title="Toggle wall view">
+          <i class="bi bi-grid-3x3"></i>
+        </button>
+      </div>
+      <!-- selecting covers to group them (albumsets.js Selection), in place of the chips -->
+      <div id="select-bar" class="hidden flex items-center gap-2 pt-2">
+        <span id="select-count" class="flex-1 min-w-0 truncate text-sm text-on-surface" aria-live="polite"></span>
+        <button class="btn-ghost-new" onclick="Selection.stop()">Cancel</button>
+        <button id="select-group" class="btn-primary-new" onclick="Selection.group()"><i class="bi bi-collection"></i> Group</button>
+      </div>
+      <div id="library-chips" class="flex gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar"></div>
+    </section>
+
+    <div id="loading" class="text-center py-12 text-outline">
+      <div class="inline-block w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div>
+    </div>
+
+    <div id="library-empty" class="hidden text-center py-20 text-outline">
+      <i class="bi bi-vinyl text-5xl text-outline-v block mb-4"></i>
+      <h4 class="text-on-surface-v font-medium text-lg">No albums yet</h4>
+      <p id="library-empty-subtitle" class="text-outline mt-2"></p>
+    </div>
+
+    <section id="browse-body"></section>
+
+    <section id="library-tracks" class="hidden mb-12"></section>
+
+    <!-- a search that names an artist: the albums, then the tracks (library.js _placeAlbums) -->
+    <div id="library-albums-head" class="hidden flex items-baseline gap-3 mb-6">
+      <h3 class="font-headline font-bold text-2xl text-on-surface">Albums</h3>
+      <span class="font-label text-xs text-outline uppercase tracking-widest"></span>
+    </div>
+    <div id="library-grid" data-rows="grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-12"></div>
+    <div id="library-albums-more" class="hidden mt-6 mb-12">
+      <button class="text-sm text-primary hover:text-primary-dim" onclick="showAllAlbumsFound()"></button>
+    </div>
+  </main>
+</div>
+
+<!-- ── VIEW: ALBUM (#album/<id>) ───────────────────────────── -->
+<div id="view-album" class="view hidden">
+  <main class="px-6 md:px-10 xl:px-14 pt-6 pb-32 w-full">
+    <div id="detail-body" class="@container"></div>  <!-- layout follows its own width (narrower with the queue drawer open) -->
+  </main>
+</div>
+
+<!-- ── VIEW: STATS ─────────────────────────────────────────── -->
+<div id="view-stats" class="view hidden">
+  <main class="px-6 md:px-10 xl:px-14 pt-8 pb-32 w-full">
+    <div class="flex flex-wrap items-baseline gap-x-6 gap-y-4 mb-10">
+      <div class="flex gap-6" role="tablist">
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="listening" role="tab" onclick="setStatsTab('listening')">Listening</button>
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="library" role="tab" onclick="setStatsTab('library')">Library</button>
+      </div>
+      <div id="stats-periods" class="flex gap-2">
+        <button class="filter-chip stats-period" data-days="0" onclick="setStatsPeriod(0)">All time</button>
+        <button class="filter-chip stats-period" data-days="365" onclick="setStatsPeriod(365)">12 months</button>
+        <button class="filter-chip stats-period" data-days="30" onclick="setStatsPeriod(30)">30 days</button>
+        <button class="filter-chip stats-period" data-days="7" onclick="setStatsPeriod(7)">7 days</button>
+      </div>
+    </div>
+    <div id="stats-body"></div>
+  </main>
+</div>
+
+<!-- ── VIEW: SETTINGS ──────────────────────────────────────── -->
+<!-- A list of categories (with "Find a setting") and a page per category (settings.js SettingsNav, #settings/<page>):
+     on a phone the list, then a page; on a desktop the list beside the page. What cannot be undone sits in a .settings-careful box. -->
+<div id="view-settings" class="view hidden">
+  <main class="px-4 md:px-10 pt-6 md:pt-8 pb-32 max-w-6xl mx-auto w-full md:flex md:items-start md:gap-10">
+    <aside id="settings-side" class="settings-side md:w-72 md:shrink-0">
+      <h2 class="font-headline font-bold text-3xl md:text-2xl text-on-surface mb-4 px-1">Settings</h2>
+      <label class="settings-find">
+        <i class="bi bi-search"></i>
+        <input id="settings-find" type="search" placeholder="Find a setting" autocomplete="off" spellcheck="false" aria-label="Find a setting"
+               oninput="SettingsNav.find(this.value)" onkeydown="SettingsNav.findKey(event)">
+        <button id="settings-find-clear" type="button" class="hidden" aria-label="Clear" onclick="SettingsNav.clear()"><i class="bi bi-x-lg"></i></button>
+        <kbd id="settings-find-key" class="hidden md:inline">/</kbd>
+      </label>
+      <div id="settings-results" class="hidden mt-4 space-y-1" role="listbox" aria-label="Settings found"></div>
+      <nav id="settings-nav" class="mt-5" aria-label="Settings">
+        <p class="settings-group">Listening</p>
+        <a href="#settings/devices" class="settings-cat" data-settings-cat="devices"><i class="bi bi-speaker"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Devices</span><span class="settings-cat-sum" data-settings-sum="devices"></span></span>
+          <span data-settings-badge="devices"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/profiles" class="settings-cat" data-settings-cat="profiles"><i class="bi bi-people"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Profiles</span><span class="settings-cat-sum" data-settings-sum="profiles"></span></span>
+          <span data-settings-badge="profiles"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/appearance" class="settings-cat" data-settings-cat="appearance"><i class="bi bi-palette"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Appearance</span><span class="settings-cat-sum" data-settings-sum="appearance"></span></span>
+          <span data-settings-badge="appearance"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <p class="settings-group">Library</p>
+        <a href="#settings/folders" class="settings-cat" data-settings-cat="folders"><i class="bi bi-folder2-open"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Folders and scans</span><span class="settings-cat-sum" data-settings-sum="folders"></span></span>
+          <span data-settings-badge="folders"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/tidy" class="settings-cat" data-settings-cat="tidy"><i class="bi bi-stars"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Tidy up</span><span class="settings-cat-sum" data-settings-sum="tidy"></span></span>
+          <span data-settings-badge="tidy"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <p class="settings-group">Your data</p>
+        <a href="#settings/history" class="settings-cat" data-settings-cat="history"><i class="bi bi-clock-history"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Listening history</span><span class="settings-cat-sum" data-settings-sum="history"></span></span>
+          <span data-settings-badge="history"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/backup" class="settings-cat" data-settings-cat="backup"><i class="bi bi-cloud-arrow-up"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Backup</span><span class="settings-cat-sum" data-settings-sum="backup"></span></span>
+          <span data-settings-badge="backup"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/services" class="settings-cat" data-settings-cat="services"><i class="bi bi-plug"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Services</span><span class="settings-cat-sum" data-settings-sum="services"></span></span>
+          <span data-settings-badge="services"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <p class="settings-group">wax-player</p>
+        <!-- the version that runs, the latest release, the update from the page (updates.js, docs/self-update.md) -->
+        <a href="#settings/updates" class="settings-cat" data-settings-cat="updates"><i class="bi bi-arrow-repeat"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Updates</span><span class="settings-cat-sum" data-settings-sum="updates"></span></span>
+          <span data-settings-badge="updates"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+      </nav>
+    </aside>
+
+    <div id="settings-pages" class="settings-pages flex-1 min-w-0 max-w-3xl">
+      <section class="settings-page" data-settings-page="devices">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Devices</h2>
+        <p class="text-sm text-outline mb-5">The volume wax-player may set on each device, levelling between albums, and the meters of the Now Playing screen:
+          their timing, to match what you hear, and how far the needles go.</p>
+        <div id="settings-queue" class="bg-surface-low rounded-lg px-4 py-3">
+          <label class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <i class="bi bi-collection-play text-xl text-primary"></i>
+            <span class="flex-1 min-w-[10rem] text-sm text-on-surface">Queue</span>
+            <select id="queue-mode" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setQueueMode(this)">
+              <option value="device">A queue per device</option>
+              <option value="shared">One queue for every device</option>
+            </select>
+          </label>
+          <p id="queue-mode-help" class="text-xs text-outline mt-2"></p>
+        </div>
+        <p class="settings-sub">Your devices <span class="normal-case tracking-normal font-normal text-outline">· tap one to open it</span></p>
+        <div id="settings-devices" class="space-y-2"></div>
+      </section>
+
+      <!-- the people who listen (server/profiles.py, profiles.js) -->
+      <section class="settings-page" data-settings-page="profiles">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Profiles</h2>
+        <p class="text-sm text-outline mb-5">For a home where several people listen: each has their own likes, history, statistics, incognito and theme.
+          The music, the tags, the devices and the queue are everyone's.</p>
+        <div id="settings-profiles" class="space-y-2"></div>
+        <p id="profile-hint" class="hidden text-xs text-outline mt-3">“Me” is somebody else on another screen: give that profile a name.</p>
+        <button id="profile-add" class="btn-ghost-new mt-4" onclick="Profiles.edit()"><i class="bi bi-plus-lg"></i> Add a profile</button>
+        <p class="text-xs text-outline mt-5">A track counts for whoever put it in the queue. Each browser remembers who listens there.
+          Anyone can choose any profile: it keeps things apart, it does not lock them.</p>
+      </section>
+
+      <section class="settings-page" data-settings-page="appearance">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Appearance</h2>
+        <p class="text-sm text-outline mb-5">The theme is yours, on every browser where you listen: its colours, its fonts, and the meters of the Now Playing screen.
+          The text size is this browser's own: an iPad in the hand and a screen across the room need different sizes.</p>
+        <div class="space-y-2">
+          <div id="settings-theme" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-palette text-xl text-primary"></i>
+            <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
+            <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+          </div>
+          <div id="settings-meter-look" class="hidden flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-speedometer2 text-xl text-primary"></i>
+            <label for="meter-look-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Meters <span class="text-xs text-outline">· this theme has two</span></label>
+            <select id="meter-look-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setMeterLook(this)"></select>
+          </div>
+          <div id="settings-text-size" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-fonts text-xl text-primary"></i>
+            <label for="text-size-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Text size <span class="text-xs text-outline">· this browser</span></label>
+            <select id="text-size-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTextSizeSetting(this)"></select>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="folders">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Folders and scans</h2>
+        <p class="text-sm text-outline mb-5">wax-player scans these folders for FLAC, MP3, WAV and AIFF files. Removing a folder keeps your tags,
+          likes and plays: they come back if you add it again.</p>
+        <div id="settings-folders" class="space-y-2"></div>
+        <div id="settings-add-folder" class="bg-surface-low rounded-lg px-4 py-3 mt-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <i class="bi bi-plus-circle text-xl text-primary mr-2"></i>
+            <div class="relative group flex-1 min-w-[10rem]">
+              <span class="absolute left-0 bottom-0 w-full h-px bg-outline-v/40 group-focus-within:bg-primary transition-colors"></span>
+              <input id="folder-input" type="text" autocomplete="off" spellcheck="false" placeholder="/Volumes/music2" aria-label="Add a folder"
+                     class="w-full bg-transparent border-none focus:ring-0 font-mono text-sm py-2 px-0 placeholder:text-outline text-on-surface"
+                     onkeydown="if(event.key==='Enter')addFolder()">
+            </div>
+            <button class="btn-ghost-new" onclick="browseFolders()"><i class="bi bi-folder2"></i> Browse</button>
+            <button class="btn-primary-new" onclick="addFolder()"><i class="bi bi-plus-lg"></i> Add</button>
+          </div>
+          <div id="folder-browser" class="hidden mt-3 bg-surface rounded-lg p-2"></div>
+          <p class="text-xs text-outline mt-3">In Docker, a folder must be mounted into the container first (a <code>volumes:</code> line in the
+            compose file); then add its path inside the container, e.g. <code>/music2</code>.</p>
+        </div>
+        <p class="settings-sub">Scans</p>
+        <div class="space-y-2">
+          <div id="settings-rescan-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-arrow-repeat text-xl text-primary"></i>
+            <span id="settings-scan" class="flex-1 min-w-[12rem] text-xs text-outline"></span>
+            <button id="settings-rescan" class="btn-ghost-new" onclick="startScan().then(renderSettings)"><i class="bi bi-arrow-repeat"></i> Rescan now</button>
+          </div>
+          <!-- new music between scans: the folders' dates are looked at, a copy in progress is added track by track (server/scanner.py) -->
+          <div id="settings-scan-check" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-binoculars text-xl text-primary"></i>
+            <label for="scan-check" class="flex-1 min-w-[10rem] text-sm text-on-surface">Look for new music</label>
+            <select id="scan-check" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setScanCheck(this)"
+              title="Only the folders' dates are read, then the files of a folder that changed; set it off if your NAS should let its disks sleep"></select>
+            <p class="w-full text-xs text-outline">Only the folders' dates are read. Set it off if your NAS should let its disks sleep.
+              <span id="scan-arriving" class="text-primary-dim"></span></p>
+          </div>
+          <!-- re-sync progress: files, album info, covers (filled by renderSyncProgress while one of them runs) -->
+          <div id="settings-sync" class="hidden space-y-4 bg-surface-low rounded-lg px-4 py-4"></div>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="tidy">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Tidy up</h2>
+        <p class="text-sm text-outline mb-5">What the scans found that you may want to fix. Your music files are only changed by fixing a duplicate copy.</p>
+        <div class="space-y-2">
+          <!-- likely sets: discs shown as separate albums (albumsets.js renderSummary) -->
+          <div id="settings-sets" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-collection text-xl text-primary"></i>
+            <p id="sets-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Discs to group: checking…</p>
+            <button id="sets-review" class="btn-ghost-new hidden" onclick="AppModal.show('sets-modal')"><i class="bi bi-list-check"></i> Review…</button>
+          </div>
+          <!-- duplicate albums: an error in one folder, a warning across folders; the cleanup is manual (filled by renderDuplicates) -->
+          <div id="settings-duplicates" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-copy text-xl text-primary"></i>
+            <p id="duplicates-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Duplicate albums: checking…</p>
+            <button id="duplicates-review" class="btn-ghost-new hidden" onclick="openDuplicates()"><i class="bi bi-list-check"></i> Review…</button>
+            <!-- fixing duplicate copies from the Review list: LAN only, into a trash folder (server/trash.py; filled by renderTrash) -->
+            <p id="removal-help" class="w-full text-xs text-outline"></p>
+          </div>
+          <!-- albums whose folder was renamed or moved, and what the owner added went along (server/moved.py; filled by renderMoved) -->
+          <div id="settings-moved" class="hidden flex items-start gap-x-4 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-folder-symlink text-xl text-primary"></i>
+            <div class="flex-1 min-w-0">
+              <p class="text-sm text-on-surface">Moved folders</p>
+              <p class="text-xs text-outline">Recognised in their new place: your likes, tags and plays are still there.</p>
+              <ul id="moved-list" class="mt-2 space-y-2"></ul>
+            </div>
+          </div>
+        </div>
+        <div id="settings-removal" class="settings-careful hidden">
+          <p class="settings-careful-label"><i class="bi bi-exclamation-octagon"></i> Careful: cannot be undone</p>
+          <div id="trash-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-trash3 text-lg text-outline"></i>
+            <p id="trash-usage" class="flex-1 min-w-[12rem] text-xs text-outline"></p>
+            <button id="trash-empty" class="btn-ghost-new btn-danger" onclick="openEmptyTrash()"><i class="bi bi-trash3"></i> Empty trash…</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="history">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Listening history</h2>
+        <p class="text-sm text-outline mb-5">Every listen is kept (when, how long, where it stopped) for the History tab and the statistics.
+          Above the limit, the oldest listens are removed; play counts are kept.</p>
+        <div id="settings-history" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+          <i class="bi bi-clock-history text-xl text-primary"></i>
+          <p id="history-usage" class="flex-1 min-w-[12rem] text-sm text-on-surface"></p>
+          <label class="flex items-center gap-2 text-xs text-outline">Keep up to
+            <select id="history-limit" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setHistoryLimit(this)"></select>
+          </label>
+          <p class="w-full text-xs text-outline">A lower limit asks first when it would remove listens.</p>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="backup">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Backup</h2>
+        <!-- backups of your own data (server/backup.py, static/js/backup.js) -->
+        <p class="text-sm text-outline mb-5">Your likes, tags, plays, listening history, chosen covers, settings and queues, in one zip.
+          The music files are never in it.</p>
+        <div id="backup-settings" class="space-y-2"></div>
+        <div id="backup-restore" class="settings-careful">
+          <p class="settings-careful-label"><i class="bi bi-exclamation-octagon"></i> Careful: cannot be undone</p>
+          <p class="text-sm text-on-surface-v mb-2">Restore a backup: your data goes back to how it was that day. Your current data is backed up first.</p>
+          <ul id="backup-list"></ul>
+          <button id="backup-more" class="hidden mt-1 text-sm text-primary hover:underline" onclick="showAllBackups()"></button>
+        </div>
+      </section>
+
+      <section class="settings-page" data-settings-page="services">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Services</h2>
+        <p class="text-sm text-outline mb-5">Online services wax-player uses with an account of yours.</p>
+        <!-- the owner's Discogs token (server/discogs.py, static/js/discogs.js) -->
+        <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim mb-2">Discogs</p>
+        <p class="text-sm text-outline mb-3">With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz
+          has no Discogs link for are looked up by artist and title.</p>
+        <div id="discogs-settings"></div>
+      </section>
+
+      <section class="settings-page" data-settings-page="updates">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Updates</h2>
+        <p class="text-sm text-outline mb-1">The version that runs and the latest one. In Docker, the update is a button here.</p>
+        <div id="updates-settings"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- ── BOTTOM NAV (mobile) ──────────────────────────────────── -->
+<nav id="bottom-nav" data-wx-part="chrome" class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-6 pt-3 bg-surface/80 backdrop-blur-xl">
+  <a href="#library" data-view="library" class="bottom-nav-item active">
+    <i class="bi bi-collection-fill text-xl"></i>
+    <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold">Library</span>
+  </a>
+  <a href="#stats" data-view="stats" class="bottom-nav-item">
+    <i class="bi bi-bar-chart-fill text-xl"></i>
+    <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold">Stats</span>
+  </a>
+  <a href="#settings" data-view="settings" class="bottom-nav-item">
+    <i class="bi bi-gear-fill text-xl"></i>
+    <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold">Settings</span>
+  </a>
+</nav>
+
+<!-- ── PROFILES: who is listening, asked once per browser; a new one, or another name (profiles.js) ── -->
+<div class="app-modal" id="profile-ask">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden p-6 text-center">
+      <h3 class="font-headline font-bold text-2xl text-on-surface">Who is listening?</h3>
+      <div id="profile-ask-list" class="person-choices"></div>
+      <p class="text-xs text-outline">This browser remembers it. Change it any time with the letter at the top.</p>
+    </div>
+  </div>
+</div>
+<div class="app-modal" id="profile-modal">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div class="p-5 pb-3 flex items-center justify-between gap-3">
+        <h3 id="profile-title" class="font-headline font-bold text-2xl text-on-surface">New profile</h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <form onsubmit="event.preventDefault(); Profiles.save()">
+        <div id="profile-fields" class="px-5 pb-4 space-y-4"></div>
+        <div class="px-5 py-4 border-t border-outline-v/20 space-y-3">
+          <p id="profile-error" class="text-sm text-danger empty:hidden" role="alert"></p>
+          <div class="flex items-center justify-end gap-2">
+            <button id="profile-remove" type="button" class="btn-ghost-new btn-danger mr-auto" onclick="Profiles.remove()" title="Nothing was liked or played with it yet">Remove</button>
+            <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
+            <button id="profile-save" type="submit" class="btn-primary-new">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ── EDIT ALBUM: title, artist, year, genres (albumedit.js) ── -->
+<div class="app-modal" id="details-modal">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div class="p-5 pb-3 flex items-center justify-between gap-3">
+        <h3 class="font-headline font-bold text-2xl text-on-surface">Edit album</h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <form id="edit-form" class="contents" onsubmit="event.preventDefault(); AlbumEdit.save()">
+        <div id="edit-body" class="px-5 pb-4 overflow-y-auto flex-1 min-h-0">
+          <div class="flex items-center gap-4 pb-4">
+            <div id="edit-cover" class="edit-cover"></div>
+            <button id="edit-cover-change" type="button" class="btn-ghost-new" onclick="openCoverPicker()">Change cover</button>
+          </div>
+          <div id="edit-fields"></div>
+          <div id="edit-twin" class="edit-twin hidden" aria-live="polite"></div>
+          <datalist id="artist-suggestions"></datalist>
+        </div>
+        <div class="set-footer px-5 pt-4 border-t border-outline-v/20 space-y-3">
+          <p class="text-xs text-outline">Your music files are not changed. Likes, tags and plays stay with the album.</p>
+          <p id="edit-error" class="text-sm text-danger empty:hidden" role="alert"></p>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
+            <button id="edit-save" type="submit" class="btn-primary-new">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ── COVER PICKER MODAL (over the album, or over the form above) ── -->
+<div class="app-modal" id="cover-modal">
+  <div class="app-modal-dialog app-modal-lg app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 space-y-3 border-b border-outline-v/20">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h3 class="font-headline font-bold text-2xl text-on-surface">Choose a cover</h3>
+            <p id="cover-album" class="text-sm text-on-surface-v truncate"></p>
+          </div>
+          <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        </div>
+        <form class="flex gap-2" onsubmit="event.preventDefault(); searchCovers()">
+          <input id="cover-query" type="text" aria-label="Search covers with other words" autocomplete="off" spellcheck="false" placeholder="Search other words, e.g. Artist - Album"
+            class="flex-1 min-w-0 bg-surface-low border border-outline-v/40 rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary focus:ring-0">
+          <button class="btn-ghost-new shrink-0" type="submit"><i class="bi bi-search"></i> Search</button>
+        </form>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-outline">
+          <button type="button" id="cover-own" class="cover-own" onclick="document.getElementById('cover-file').click()"><i class="bi bi-upload"></i> Use my own picture</button>
+          <input id="cover-file" type="file" class="hidden" accept="image/jpeg,image/png,image/webp" onchange="uploadCover(this)" aria-label="Your own picture">
+          <span id="cover-current"></span>
+          <button id="cover-reset" class="hidden text-primary hover:underline" onclick="resetCover()">Back to the cover from your files</button>
+        </div>
+      </div>
+      <div id="cover-results" class="p-5 space-y-5 overflow-y-auto"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── GROUPING STEP: several albums into one multi-disc album (albumsets.js) ── -->
+<div class="app-modal" id="set-modal">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div class="p-5 pb-3 flex items-center justify-between gap-3">
+        <h3 id="set-heading" class="font-headline font-bold text-2xl text-on-surface">Group discs</h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="set-body" class="px-5 pb-4 overflow-y-auto flex-1 min-h-0">
+        <div class="flex gap-4">
+          <button id="set-cover" class="set-cover" type="button" onclick="AlbumSets.toggleCovers()" title="Choose which disc's cover to show" aria-label="Choose the cover"></button>
+          <div class="flex-1 min-w-0 space-y-2">
+            <input id="set-title" class="set-field font-bold" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Title" aria-label="Title of the set">
+            <input id="set-artist" class="set-field" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Artist" aria-label="Artist">
+            <div class="flex gap-2">
+              <input id="set-year" class="set-field set-year" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Year" aria-label="Year">
+              <input id="set-genre" class="set-field min-w-0" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Genres" aria-label="Genres">
+            </div>
+          </div>
+        </div>
+        <div id="set-covers" class="hidden flex flex-wrap gap-2 pt-3"></div>
+        <p id="set-count" class="pt-4 pb-1 font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline"></p>
+        <ol id="set-discs"></ol>
+        <div id="set-more" class="hidden pt-4">
+          <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline pb-1">Perhaps also</p>
+          <div id="set-more-list"></div>
+        </div>
+        <div class="pt-4">
+          <input id="set-search" class="set-field" type="search" autocomplete="off" spellcheck="false" placeholder="Add a disc: search your albums" aria-label="Add a disc: search your albums" oninput="AlbumSets.search()">
+          <div id="set-found" class="pt-1"></div>
+        </div>
+      </div>
+      <div class="set-footer px-5 pt-4 border-t border-outline-v/20 space-y-3">
+        <p id="set-hint" class="text-xs text-outline"></p>
+        <p id="set-error" class="text-sm text-danger empty:hidden" role="alert"></p>
+        <div class="flex items-center gap-2">
+          <button id="set-ungroup" class="btn-ghost-new hidden" onclick="AlbumSets.ungroup()">Ungroup</button>
+          <span class="flex-1"></span>
+          <button data-dismiss="modal" class="btn-ghost-new">Cancel</button>
+          <button id="set-save" class="btn-primary-new" onclick="AlbumSets.save()">Group discs</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── RENDERER PICKER MODAL ────────────────────────────────── -->
+<div class="app-modal" id="renderer-modal">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div class="p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-headline font-bold text-2xl text-on-surface">Play on</h3>
+          <button data-dismiss="modal" class="detail-overlay-btn" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        </div>
+        <div id="renderer-list" class="space-y-1"></div>
+        <div id="sleep-timer" class="hidden border-t border-outline-v/20 pt-4"></div>
+        <div class="flex justify-center pt-2">
+          <button id="renderer-search" class="btn-ghost-new" onclick="searchRenderers()"><i class="bi bi-arrow-repeat"></i> Search again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── TIMING CALIBRATION OF THE VU METERS (calibrate.js) ─────── -->
+<div class="app-modal" id="duplicates-modal">
+  <div class="app-modal-dialog app-modal-lg app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="font-headline font-bold text-2xl text-on-surface">Duplicate albums</h3>
+          <p class="text-xs text-outline mt-1">Fix them one by one, or select several. A copy you fix goes to a trash folder, after two confirmations.</p>
+        </div>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="duplicates-bar" class="px-5 pb-3"></div>
+      <div id="duplicates-body" class="px-5 pb-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── LIKELY SETS (Settings > Tidy up, albumsets.js) ─────────── -->
+<div class="app-modal" id="sets-modal">
+  <div class="app-modal-dialog app-modal-lg app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="font-headline font-bold text-2xl text-on-surface">Discs to group</h3>
+          <p class="text-xs text-outline mt-1">Folders that look like one set of discs. Grouping changes no music file, and can be undone.</p>
+        </div>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="sets-body" class="set-footer px-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+</div>
+
+<!-- confirmation of a file removal or of emptying the trash: two steps, the second typed (static/js/settings.js) -->
+<div class="app-modal" id="remove-modal">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col border border-danger/40">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <h3 id="remove-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="remove-body" class="px-5 pb-5 overflow-y-auto space-y-3 text-sm text-on-surface"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── UPDATE: confirm an update, or going back, from the page (updates.js) ── -->
+<div class="app-modal" id="update-modal">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <h3 id="update-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="update-body" class="px-5 pb-5 space-y-3 text-sm text-on-surface"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── WHAT'S NEW: the release notes people read (release-notes.js); after the update dialog, which can open it ── -->
+<div class="app-modal" id="notes-modal">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <div class="min-w-0"><h3 id="notes-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
+          <p id="notes-date" class="text-xs text-outline mt-0.5"></p></div>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="notes-body" class="px-5 pb-4 overflow-y-auto flex-1 min-h-0"></div>
+      <div id="notes-foot" class="px-5 py-3 flex items-center gap-3 border-t border-outline-v/20"></div>
+    </div>
+  </div>
+</div>
+
+<div class="app-modal" id="calibrate-modal">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div class="p-5 space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <h3 id="calibrate-title" class="font-headline font-bold text-2xl text-on-surface">Timing</h3>
+          <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        </div>
+        <div id="calibrate-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── FIRST-RUN SETUP WIZARD (setup.js): shown over everything while the library is empty and setup was never finished -->
+<div id="setup-wizard" class="hidden fixed inset-0 z-[70] bg-bg overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+  <div class="min-h-full flex flex-col max-w-2xl mx-auto px-6 py-10 md:py-16">
+    <div class="flex items-center gap-3 mb-10">
+      <span class="font-headline italic font-bold text-on-surface tracking-tighter text-2xl">wax-player</span>
+      <span id="setup-dots" class="ml-auto flex gap-1.5" aria-hidden="true"></span>
+    </div>
+    <div id="setup-step" class="flex-1"></div>
+    <div class="flex items-center gap-3 pt-8">
+      <button id="setup-back" class="btn-ghost-new" onclick="setupBack()"><i class="bi bi-arrow-left"></i> Back</button>
+      <span id="setup-hint" class="flex-1 text-xs text-outline text-right"></span>
+      <button id="setup-next" class="btn-primary-new" onclick="setupNext()">Next <i class="bi bi-arrow-right"></i></button>
+    </div>
+  </div>
+</div>
+
+<!-- ── NOW PLAYING BAR ─────────────────────────────────────── -->
+<div id="now-playing" data-wx-part="bar" class="hidden fixed left-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-t border-outline-v/20">
+  <!-- one row from lg up (cover, title, waveform, controls, volume), the full width of the window: the waveform takes
+       what is left. Below lg the seek bar spans the top of the bar. On phones the title gets the room of Previous and the
+       expand button (the cover and the title open the Now Playing screen too) -->
+  <div class="np-row flex flex-wrap lg:flex-nowrap items-center gap-x-3 px-4 py-2">
+    <div id="np-art" class="w-12 h-12 rounded bg-surface-low overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"></div>
+    <span id="np-heart" class="shrink-0"></span>
+    <div class="np-words flex-1 min-w-0 lg:flex-none lg:w-60 cursor-pointer" onclick="openNowPlaying()" title="Now playing screen">
+      <p id="np-title" data-act="open" role="button" tabindex="0" data-slide class="text-sm text-on-surface truncate font-medium"></p>
+      <p id="np-artist" class="wx-link-line text-xs text-on-surface-v truncate"></p>
+      <p id="np-time" class="font-label text-3xs text-outline tabular-nums"></p>
+    </div>
+    <div id="np-seek" class="np-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+      <div class="np-seek-line"><div id="np-progress" class="np-progress"></div></div>
+      <div id="np-thumb" class="np-thumb"></div>
+      <canvas id="np-wave" class="np-wave" aria-hidden="true"></canvas>
+      <span id="np-wave-pos" class="np-wave-time left-2"></span>
+      <span id="np-wave-dur" class="np-wave-time right-2"></span>
+    </div>
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="np-shuffle" class="np-btn np-mode hidden md:inline-flex" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
+      <button id="np-prev" class="np-btn hidden sm:inline-flex" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
+      <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
+      <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
+      <button id="np-repeat" class="np-btn np-mode hidden md:inline-flex" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
+      <button id="np-expand" class="np-btn hidden sm:inline-flex" onclick="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
+      <button id="np-queue" class="np-btn" onclick="toggleQueue()" title="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list text-xl"></i></button>
+    </div>
+    <div id="np-volume-wrap" class="hidden md:flex items-center gap-2 shrink-0 w-32" title="Volume (scroll to change)">
+      <i class="bi bi-volume-down text-outline"></i>
+      <input id="np-volume" aria-label="Volume" type="range" min="0" max="100" class="np-volume w-full" oninput="setVolume(this.value)">
+    </div>
+  </div>
+</div>
+
+<!-- ── NOW PLAYING SCREEN (#now): big buttons and VU meters, for a tablet on a stand or a phone in the car (nowplaying.js).
+     Over everything but dialogs and the Up next / History drawer, which open beside it. -->
+<div id="np-full" data-wx-part="now" class="np-full" role="dialog" aria-modal="false" aria-label="Now playing" hidden>
+  <div id="npf-bg" class="npf-bg" aria-hidden="true"></div>
+  <div class="npf-top">
+    <div class="flex items-center gap-1">
+      <button class="npf-icon" onclick="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
+      <button id="npf-details-btn" class="npf-icon" onclick="NowPlaying.showDetails()" aria-pressed="false" title="The album's details" aria-label="The album's details"><i class="bi bi-info-circle"></i></button>
+    </div>
+    <button id="npf-device" class="npf-device" onclick="openRendererPicker()" title="Choose the device to play on">
+      <i class="bi bi-speaker-fill"></i><span id="npf-device-name" class="truncate"></span><i class="bi bi-moon-stars-fill hidden" data-sleep-mark></i>
+    </button>
+    <div class="flex items-center justify-end gap-1">
+      <button id="npf-stage-btn" class="npf-icon" onclick="NowPlaying.toggleStage()" aria-pressed="false"></button>
+      <button id="npf-fullscreen" class="npf-icon" data-fullscreen onclick="toggleFullscreen()" title="Full screen" aria-label="Full screen"><i class="bi bi-fullscreen"></i></button>
+      <button id="npf-queue" class="npf-icon" onclick="NowPlaying.toggleQueue()" title="Up next" aria-label="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list"></i></button>
+      <button id="npf-shortcuts" class="npf-icon" onclick="Shortcuts.player(this)" title="Shortcuts" aria-label="Shortcuts" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
+    </div>
+  </div>
+  <div class="npf-body">
+    <div id="npf-stage" class="npf-stage">
+      <!-- the cover, or the album's details in its place (a tap on either side turns it over): the right column keeps one size -->
+      <div id="npf-art" class="npf-art">
+        <button id="npf-cover" class="npf-face npf-cover" onclick="NowPlaying.toggleDetails()" title="The album's details" aria-label="Show the album's details"></button>
+        <div id="npf-details" class="npf-face npf-details" tabindex="-1" aria-label="The album's details" data-wheel-scrolls inert>
+          <h3 id="npf-d-title" class="npf-d-title"></h3>
+          <p id="npf-d-artist" class="npf-d-artist"></p>
+          <button id="npf-d-album" class="npf-album npf-d-album" onclick="NowPlaying.openDrawer('album')" title="The album in the Album tab"></button>
+          <p id="npf-facts" class="npf-facts"></p>
+          <p id="npf-d-track" class="npf-d-track"></p>
+          <div id="npf-d-about" class="npf-d-about"></div>
+        </div>
+      </div>
+      <div id="npf-scrub" class="npf-scrub">
+        <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+          <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
+          <div id="npf-thumb" class="npf-thumb"></div>
+          <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
+        </div>
+        <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
+      </div>
+      <div id="npf-meters" class="npf-meters">
+        <canvas class="npf-meter" data-ch="0" role="img" aria-label="Left level"></canvas>
+        <canvas class="npf-meter" data-ch="1" role="img" aria-label="Right level"></canvas>
+        <p id="npf-meters-note" class="npf-meters-note hidden">The meters follow the tracks of your library</p>
+      </div>
+    </div>
+    <div class="npf-panel">
+      <div class="npf-info">
+        <h2 id="npf-title" data-slide class="npf-title"></h2>
+        <p class="npf-artist"><span id="npf-artist" class="wx-link-line truncate"></span></p>
+        <button id="npf-album" class="npf-album" title="About this album"></button>
+      </div>
+      <div id="npf-meters-slot" class="npf-meters-slot"></div>
+      <div class="npf-transport">
+        <button id="npf-shuffle" class="npf-icon npf-mode" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
+        <button id="npf-prev" class="npf-btn" onclick="playerCommand('previous')" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
+        <button id="npf-play" class="npf-btn npf-btn-main" onclick="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
+        <button id="npf-next" class="npf-btn" onclick="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
+        <button id="npf-repeat" class="npf-icon npf-mode" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
+      </div>
+      <div id="npf-actions" class="npf-actions">
+        <span id="npf-heart" class="npf-heart"></span>
+        <div id="npf-volume" class="npf-volume hidden" title="Volume (drag, or scroll anywhere on this screen)">
+          <button class="npf-icon" onclick="NowPlaying.volumeStep(-2)" title="Quieter" aria-label="Quieter"><i class="bi bi-volume-down-fill"></i></button>
+          <input id="npf-volume-range" type="range" min="0" max="100" class="np-volume npf-volume-range" aria-label="Volume" oninput="setVolume(this.value)">
+          <span class="npf-volume-level"><span id="npf-volume-value" class="npf-volume-value"></span><span id="npf-volume-db" class="npf-volume-db"></span></span>
+          <button class="npf-icon" onclick="NowPlaying.volumeStep(2)" title="Louder" aria-label="Louder"><i class="bi bi-volume-up-fill"></i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- volume level shown in the middle of the screen while it changes -->
+<div id="volume-osd" class="volume-osd" aria-hidden="true">
+  <i class="bi bi-volume-up-fill text-4xl text-primary"></i>
+  <span id="volume-osd-value" class="font-headline font-bold text-4xl text-on-surface tabular-nums">0</span>
+  <div class="volume-osd-bar"><div id="volume-osd-fill"></div></div>
+  <span id="volume-osd-limit" class="font-label text-3xs uppercase tracking-[0.12em] text-outline -mb-2"></span>
+</div>
+
+<!-- ── QUEUE DRAWER (right side; beside the library on wide screens, over it on small ones) ── -->
+<div id="queue-scrim" class="queue-scrim" onclick="closeQueue()" aria-hidden="true"></div>
+<aside id="queue-drawer" class="queue-drawer" aria-label="Listening timeline" aria-hidden="true">
+  <!-- one timeline: History is the past (every listen, newest first), Album what plays now (album.js), Up next the future (history.js, player.js) -->
+  <div class="drawer-head px-5 pt-5 pb-3 flex items-center justify-between gap-3 border-b border-outline-v/20">
+    <nav class="flex items-baseline gap-4 sm:gap-5 min-w-0" role="tablist" aria-label="Timeline">
+      <button id="drawer-tab-history" class="drawer-tab" role="tab" onclick="setDrawerTab('history')">History</button>
+      <button id="drawer-tab-album" class="drawer-tab" role="tab" onclick="setDrawerTab('album')">Album</button>
+      <button id="drawer-tab-queue" class="drawer-tab active" role="tab" onclick="setDrawerTab('queue')">Up next</button>
+    </nav>
+    <button class="detail-overlay-btn shrink-0" onclick="closeQueue()" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+  </div>
+  <div id="queue-list" data-rows class="flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
+  <div id="history-list" data-rows class="hidden flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
+  <div id="album-panel" class="hidden flex-1 px-4 pb-5 overflow-y-auto" role="tabpanel"></div>
+</aside>
+
+<datalist id="tag-suggestions"></datalist>
+
+<div id="toast-container"></div>
+
+<script src="/static/js/helpers.js"></script>
+<script src="/static/js/toasts.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/modal.js"></script>
+<script src="/static/js/popmenu.js"></script>
+<script src="/static/js/keys.js"></script>
+<script src="/static/js/library.js"></script>
+<script src="/static/js/browse.js"></script>
+<script src="/static/js/links.js"></script>
+<script src="/static/js/longtitles.js"></script>
+<script src="/static/js/album.js"></script>
+<script src="/static/js/coverflight.js"></script>
+<script src="/static/js/albumsets.js"></script>
+<script src="/static/js/albumedit.js"></script>
+<script src="/static/js/covers.js"></script>
+<script src="/static/js/player.js"></script>
+<script src="/static/js/profiles.js"></script>
+<script src="/static/js/sleep.js"></script>
+<script src="/static/js/pcm-player.js"></script>
+<script src="/static/js/browser-player.js"></script>
+<script src="/static/js/history.js"></script>
+<script src="/static/js/waveform.js"></script>
+<script src="/static/js/np-layout.js"></script>
+<script src="/static/js/meter-scale.js"></script>
+<script src="/static/js/meter-faces.js"></script>
+<script src="/static/js/nowplaying.js"></script>
+<script src="/static/js/search.js"></script>
+<script src="/static/js/stats.js"></script>
+<script src="/static/js/settings.js"></script>
+<script src="/static/js/backup.js"></script>
+<script src="/static/js/discogs.js"></script>
+<script src="/static/js/release-notes.js"></script>
+<script src="/static/js/updates.js"></script>
+<script src="/static/js/calibrate.js"></script>
+<script src="/static/js/devicetest.js"></script>
+<script src="/static/js/setup.js"></script>
+<script src="/static/js/shortcuts.js"></script>
+<script src="/static/js/router.js"></script>
+<script src="/static/js/init.js"></script>
+</body>
+</html>

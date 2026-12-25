@@ -1,0 +1,43 @@
+/* wax-design theme: Silver hifi. A receiver of the early 1970s: a satin aluminium front, walnut, dark engraved lettering in a
+   wide square face. The player is light too, on the same front.
+   The only light theme. A theme sets roles only (tokens.css), under its own name; theme.js puts the name on <html>. */
+[data-theme="silver-hifi"] {
+  --wx-color-scheme: light;
+  --wx-bg: var(--wx-alu-200);
+  --wx-surface-low: var(--wx-alu-100);
+  --wx-surface: var(--wx-alu-50);
+  --wx-surface-high: var(--wx-alu-300);
+  --wx-surface-top: var(--wx-alu-400);
+  --wx-on-surface: var(--wx-engraved-900);
+  --wx-on-surface-v: var(--wx-engraved-700);
+  --wx-outline: var(--wx-engraved-600);
+  --wx-outline-v: var(--wx-alu-600);
+  --wx-primary: var(--wx-walnut-700);
+  --wx-primary-dim: var(--wx-walnut-600);
+  --wx-primary-ctr: var(--wx-walnut-500);
+  --wx-on-primary: var(--wx-cream-50);
+  --wx-danger: var(--wx-brick-600);
+  --wx-danger-soft: var(--wx-brick-800);
+  --wx-danger-strong: var(--wx-brick-600);
+  --wx-success: var(--wx-leaf-700);
+  --wx-warning: var(--wx-ochre-700);
+  --wx-browser-bar: var(--wx-walnut-800);
+  --wx-radius: 2px;
+  --wx-radius-md: 3px;
+  --wx-radius-lg: 4px;
+  --wx-radius-panel: 4px;
+  --wx-radius-xl: 4px;
+  --wx-radius-2xl: 6px;
+  /* shadows on a light page: softer, and brown */
+  --wx-elevation-1: 0 1px 3px rgb(var(--wx-engraved-700) / 0.25);
+  --wx-elevation-2: 0 2px 8px rgb(var(--wx-engraved-700) / 0.25);
+  --wx-elevation-3: 0 4px 14px rgb(var(--wx-engraved-700) / 0.3);
+  --wx-elevation-4: 0 8px 28px rgb(var(--wx-engraved-700) / 0.35);
+  --wx-elevation-5: 0 25px 50px -12px rgb(var(--wx-engraved-700) / 0.45);
+  --wx-font-headline: Michroma, system-ui, sans-serif;
+  --wx-font-body: Barlow, system-ui, sans-serif;
+  --wx-font-label: Barlow, system-ui, sans-serif;
+  --wx-font-synthesis: none;
+  --wx-font-headline-adjust: 0.46;
+  --wx-font-source: "family=Michroma&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,700&family=Barlow+Semi+Condensed:wght@500;600;700";
+}

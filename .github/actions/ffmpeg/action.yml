@@ -1,0 +1,39 @@
+name: Install ffmpeg
+description: >-
+  ffmpeg from Ubuntu's packages, kept between runs: the package servers take 10 to 50 seconds, and sometimes hang. Kept for one version of the
+  runner's system, whose own packages they go with; anything else installs them the usual way.
+
+runs:
+  using: composite
+  steps:
+    - id: system
+      shell: bash
+      run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+    - id: kept
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/ffmpeg-packages
+        key: ffmpeg-${{ steps.system.outputs.name }}-${{ runner.arch }}
+
+    - shell: bash
+      env:
+        KEPT: ${{ steps.kept.outputs.cache-hit }}
+      run: |
+        mkdir -p ~/ffmpeg-packages
+        if [ "$KEPT" = true ] && sudo dpkg --force-unsafe-io -i ~/ffmpeg-packages/*.deb > /tmp/dpkg.log 2>&1 && ffmpeg -version > /dev/null; then
+          echo "installed from the kept packages"
+          exit 0
+        fi
+        [ "$KEPT" = true ] && { tail -20 /tmp/dpkg.log; echo "::warning::the kept ffmpeg packages did not install"; }
+        # a package mirror sometimes hangs for good: each try gets 3 minutes, three tries, then the job fails
+        APT="sudo timeout 180 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30"
+        for try in 1 2 3; do
+          if $APT update && $APT install -y --download-only --no-install-recommends ffmpeg; then
+            [ "$KEPT" = true ] || cp /var/cache/apt/archives/*.deb ~/ffmpeg-packages/
+            $APT install -y --no-install-recommends ffmpeg && exit 0
+          fi
+          echo "::warning::installing ffmpeg failed or hung (try $try of 3)"
+          sleep 5
+        done
+        exit 1

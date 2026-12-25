@@ -1,0 +1,61 @@
+{
+  "about": "Playing in the browser, or in another client that plays: what the server answers to a sync (server/browser.py), and what is then heard. `uri`: the track, `next`: what follows it (the page fetches it later, and is not asked), `at`: where, in seconds. `goes`: the track goes on to that second. `ends`: it ends, and the next one follows by itself. `says`: what the next sync tells the server.",
+  "cases": [
+    {
+      "name": "A track, a pause, and on again",
+      "steps": [
+        { "answer": { "active": true, "cmd": 2, "uri": "/media/1.flac?e=a", "load": 1, "position": 0, "next_uri": "/media/2.flac?e=b", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null }, "hears": { "uri": "/media/1.flac?e=a", "next": "/media/2.flac?e=b", "playing": true, "at": 0 } },
+        { "goes": 12, "says": { "cmd": 2, "uri": "/media/1.flac?e=a", "state": "PLAYING", "position": 12 } },
+        { "answer": { "active": true, "cmd": 3, "uri": "/media/1.flac?e=a", "load": 1, "position": 12, "next_uri": "/media/2.flac?e=b", "want": "PAUSED_PLAYBACK", "seek": { "seq": 0, "to": 0 }, "volume": null }, "hears": { "uri": "/media/1.flac?e=a", "next": "/media/2.flac?e=b", "playing": false, "at": 12 }, "says": { "cmd": 3, "state": "PAUSED_PLAYBACK", "position": 12 } },
+        { "answer": { "active": true, "cmd": 4, "uri": "/media/1.flac?e=a", "load": 1, "position": 12, "next_uri": "/media/2.flac?e=b", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null }, "hears": { "uri": "/media/1.flac?e=a", "next": "/media/2.flac?e=b", "playing": true, "at": 12 } }
+      ]
+    },
+    {
+      "name": "The next track follows by itself, and the server says the same",
+      "steps": [
+        { "answer": { "active": true, "cmd": 2, "uri": "/media/1.flac?e=a", "load": 1, "position": 0, "next_uri": "/media/2.flac?e=b", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null } },
+        { "ends": true, "hears": { "uri": "/media/2.flac?e=b", "next": "", "playing": true, "at": 0 }, "says": { "cmd": 2, "uri": "/media/2.flac?e=b", "state": "PLAYING" } },
+        { "goes": 1 },
+        { "answer": { "active": true, "cmd": 2, "uri": "/media/2.flac?e=b", "load": 1, "position": 1, "next_uri": "/media/3.flac?e=c", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null }, "hears": { "uri": "/media/2.flac?e=b", "next": "/media/3.flac?e=c", "playing": true, "at": 1 } }
+      ]
+    },
+    {
+      "name": "The last one ends",
+      "steps": [
+        { "answer": { "active": true, "cmd": 2, "uri": "/media/1.flac?e=a", "load": 1, "position": 0, "next_uri": "", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null } },
+        { "ends": true, "says": { "uri": "/media/1.flac?e=a", "state": "ENDED" } }
+      ]
+    },
+    {
+      "name": "Another place in the track, once; and the same track again from its start",
+      "steps": [
+        { "answer": { "active": true, "cmd": 2, "uri": "/media/1.flac?e=a", "load": 1, "position": 0, "next_uri": "", "want": "PLAYING", "seek": { "seq": 4, "to": 90 }, "volume": null }, "hears": { "uri": "/media/1.flac?e=a", "next": "", "playing": true, "at": 0 } },
+        { "answer": { "active": true, "cmd": 3, "uri": "/media/1.flac?e=a", "load": 1, "position": 150, "next_uri": "", "want": "PLAYING", "seek": { "seq": 5, "to": 150 }, "volume": null }, "hears": { "uri": "/media/1.flac?e=a", "next": "", "playing": true, "at": 150 } },
+        { "goes": 152 },
+        { "answer": { "active": true, "cmd": 3, "uri": "/media/1.flac?e=a", "load": 1, "position": 151, "next_uri": "", "want": "PLAYING", "seek": { "seq": 5, "to": 150 }, "volume": null }, "hears": { "uri": "/media/1.flac?e=a", "next": "", "playing": true, "at": 152 } },
+        { "answer": { "active": true, "cmd": 5, "uri": "/media/1.flac?e=a", "load": 2, "position": 0, "next_uri": "", "want": "PLAYING", "seek": { "seq": 5, "to": 150 }, "volume": null }, "hears": { "uri": "/media/1.flac?e=a", "next": "", "playing": true, "at": 0 } }
+      ]
+    },
+    {
+      "name": "Opened again in the middle of a track: it goes on from there, and the last seek is not made twice",
+      "steps": [
+        { "answer": { "active": true, "cmd": 9, "uri": "/media/5.wav?e=a", "load": 3, "position": 61.5, "next_uri": "/media/6.wav?e=b", "want": "PAUSED_PLAYBACK", "seek": { "seq": 2, "to": 30 }, "volume": 80 }, "hears": { "uri": "/media/5.wav?e=a", "next": "/media/6.wav?e=b", "playing": false, "at": 61.5 }, "says": { "cmd": 9, "uri": "/media/5.wav?e=a", "position": 61.5 } }
+      ]
+    },
+    {
+      "name": "Skipped to the next one, which was there already",
+      "steps": [
+        { "answer": { "active": true, "cmd": 2, "uri": "/media/1.flac?e=a", "load": 1, "position": 0, "next_uri": "/media/2.flac?e=b", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null } },
+        { "goes": 40 },
+        { "answer": { "active": true, "cmd": 4, "uri": "/media/2.flac?e=b", "load": 2, "position": 0, "next_uri": "/media/3.flac?e=c", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null }, "hears": { "uri": "/media/2.flac?e=b", "next": "/media/3.flac?e=c", "playing": true, "at": 0 } }
+      ]
+    },
+    {
+      "name": "Another page of this browser plays now: silent here",
+      "steps": [
+        { "answer": { "active": true, "cmd": 2, "uri": "/media/1.flac?e=a", "load": 1, "position": 0, "next_uri": "", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null } },
+        { "answer": { "active": false }, "hears": { "uri": "", "next": "", "playing": false, "at": 0 }, "says": { "uri": "", "state": "STOPPED" } }
+      ]
+    }
+  ]
+}

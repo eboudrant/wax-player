@@ -1,0 +1,495 @@
+"""New music while it is being copied: each file read once its own copy is done, the album filling in, marked arriving
+until its folder is quiet; the folder check that finds new and removed folders between scans."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from server import config, covers, database, duplicates, libraries, loudness, metadata, renderers, scanner, trash
+
+FFMPEG = shutil.which("ffmpeg")
+
+
+def _tone(path: Path, title: str, album: str, track: int):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-metadata", f"title={title}",
+         "-metadata", "artist=Artist", "-metadata", f"album={album}", "-metadata", f"track={track}", str(path)],
+        check=True,
+    )  # fmt: skip
+
+
+def _image(path: Path):
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", str(path)], check=True)
+
+
+def _age(path: Path, seconds: float):
+    """As a finished copy that kept the original's date."""
+    t = time.time() - seconds
+    os.utime(path, (t, t))
+
+
+@unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
+class NewMusicTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.music = root / "music"
+        self.music.mkdir()
+        self.saved = (config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE, renderers.SETTINGS_FILE)
+        config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE = self.music, root / "art", str(self.music), False
+        renderers.SETTINGS_FILE = root / "settings.json"
+        config.ART_DIR.mkdir()
+        database.connect(root / "library.db", root / "user.db")
+        self.clear()
+        self.complete = mock.patch.object(scanner, "_albums_complete").start()
+        self.addCleanup(mock.patch.stopall)
+        # a whole file, to copy in parts
+        self.whole = root / "whole.flac"
+        _tone(self.whole, "Two", "Album", 2)
+
+    def tearDown(self):
+        self.clear()
+        config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE, renderers.SETTINGS_FILE = self.saved
+        self.tmp.cleanup()
+
+    @staticmethod
+    def clear():
+        scanner._seen.clear()
+        scanner._arriving.clear()
+        scanner._dirs.clear()
+        scanner._damaged.clear()
+
+    def tracks(self):
+        return sorted(r["path"] for r in database.query("SELECT path FROM tracks"))
+
+    def look(self, check=False):
+        return scanner.watch_step(libraries.roots(), check)
+
+    def later(self, seconds):
+        """Time passes for the scanner's clock: what arrived, and the files' own dates."""
+        for f in scanner._arriving:
+            scanner._arriving[f] -= seconds
+
+    def test_an_album_fills_in_while_it_is_copied(self):
+        album = self.music / "Artist - Album"
+        one = album / "01.flac"
+        _tone(one, "One", "Album", 1)
+        _age(one, 3600)
+        two = album / "02.flac"
+        two.write_bytes(self.whole.read_bytes()[:300])  # the copy of the second track has begun
+        scanner.scan(self.music, settle=True)
+        self.assertEqual(self.tracks(), ["Artist - Album/01.flac"], "the finished track at once, not the one being written")
+        self.assertEqual(scanner.arriving_folders(), {"Artist - Album"})
+        (aid,) = scanner.arriving_album_ids()
+        self.assertEqual(database.query("SELECT title FROM albums WHERE id = ?", (aid,))[0]["title"], "Album")
+
+        two.write_bytes(self.whole.read_bytes())  # the copy goes on (written now)
+        self.look()
+        self.assertEqual(len(self.tracks()), 1, "still being written")
+        _age(two, 600)  # the copy ends: the original's date is set on it
+        self.look()
+        self.assertEqual(len(self.tracks()), 1, "it changed since the last look: one more look")
+        self.look()
+        self.assertEqual(self.tracks(), ["Artist - Album/01.flac", "Artist - Album/02.flac"], "unchanged: read")
+        self.assertEqual(scanner.arriving_folders(), {"Artist - Album"}, "the album may still grow")
+        self.complete.assert_not_called()
+
+        self.later(scanner.FOLDER_QUIET + 1)
+        self.look()
+        self.assertEqual(scanner.arriving_folders(), set(), "nothing arrived for a while: complete")
+        self.complete.assert_called_once()
+
+    def test_a_file_dated_in_the_future_is_read_once_it_stays_the_same(self):
+        f = self.music / "Artist - Album" / "01.flac"
+        f.parent.mkdir()
+        f.write_bytes(self.whole.read_bytes()[:300])
+        _age(f, -86400)  # a wrong clock: dated tomorrow
+        scanner.scan(self.music, settle=True)
+        f.write_bytes(self.whole.read_bytes())
+        _age(f, -86500)
+        self.look()
+        self.assertEqual(self.tracks(), [], "new, then changed: still being copied")
+        self.look()
+        self.assertEqual(self.tracks(), ["Artist - Album/01.flac"], "unchanged since the last look")
+        self.later(scanner.FOLDER_QUIET + 1)
+        self.look()
+        self.assertEqual(scanner.arriving_folders(), set())
+
+    def test_a_file_moved_in_whole_is_read_at_once(self):
+        f = self.music / "Artist - Moved" / "01.flac"
+        _tone(f, "One", "Moved", 1)
+        _age(f, 3600)
+        scanner.scan(self.music, settle=True)
+        self.assertEqual(self.tracks(), ["Artist - Moved/01.flac"])
+        self.assertEqual(scanner.arriving_folders(), set(), "nothing was being copied")
+
+    def test_the_folder_check_finds_new_and_removed_folders(self):
+        old = self.music / "Artist - Old" / "01.flac"
+        _tone(old, "Old", "Old", 1)
+        _age(old, 3600)
+        scanner.scan(self.music, settle=True)  # records every folder's date
+        new = self.music / "Artist - New" / "01.flac"
+        _tone(new, "New", "New", 1)
+        _age(new, 3600)
+        self.look()
+        self.assertEqual(self.tracks(), ["Artist - Old/01.flac"], "without the folder check, nothing is looked at")
+        self.look(check=True)
+        self.assertEqual(self.tracks(), ["Artist - New/01.flac", "Artist - Old/01.flac"], "a new folder: its files")
+        shutil.rmtree(self.music / "Artist - Old")
+        self.look(check=True)
+        self.assertEqual(self.tracks(), ["Artist - New/01.flac"], "a folder gone: its tracks leave")
+        self.assertEqual(database.query("SELECT title FROM albums")[0]["title"], "New")
+
+    def test_a_copy_over_before_the_folder_check_shows_its_cover_and_is_complete(self):
+        """2026-12-18: an album copied with its files' dates kept, the copy over before the folder check found it, so never
+        arriving. The page was told to reload before the cover was made and not again (a blank tile on the wall until the
+        next full scan), and the slow work (album info, the cover search) waited for that scan too."""
+        old = self.music / "Artist - Old" / "01.flac"
+        _tone(old, "Old", "Old", 1)
+        _age(old, 3600)
+        scanner.scan(self.music, settle=True)  # records every folder's date
+        new = self.music / "Artist - New"
+        for n in (1, 2):
+            _tone(new / f"0{n}.flac", f"T{n}", "New", n)
+            _age(new / f"0{n}.flac", 3600)
+        _image(new / "cover.png")
+        at_art = []
+        store = scanner._store_art
+
+        def stored(album, digest, *rest):
+            store(album, digest, *rest)
+            at_art.append(scanner.grouping_count())
+
+        with mock.patch.object(scanner, "_store_art", side_effect=stored):
+            self.look(check=True)
+        (art,) = [r["art_hash"] for r in database.query("SELECT art_hash FROM albums WHERE title = 'New'")]
+        self.assertTrue(art, "the folder image is the cover")
+        self.assertTrue(at_art)
+        self.assertGreater(scanner.grouping_count(), max(at_art), "the page reloads its list once the cover is made")
+        self.assertEqual(scanner.arriving_folders(), set(), "nothing was being copied")
+        self.complete.assert_called_once()  # album info, loudness, then the cover search: now, not at the next full scan
+
+        self.complete.reset_mock()
+        self.look(check=True)
+        self.complete.assert_not_called()  # nothing new
+
+    def test_a_cover_copied_after_the_tracks_reaches_the_page(self):
+        f = self.music / "Artist - Album" / "01.flac"
+        _tone(f, "One", "Album", 1)
+        _age(f, 3600)
+        scanner.scan(self.music, settle=True)
+        self.assertEqual(database.query("SELECT art_hash FROM albums")[0]["art_hash"], "")
+        before = scanner.grouping_count()
+        _image(f.parent / "cover.jpg")
+        self.look(check=True)
+        self.assertTrue(database.query("SELECT art_hash FROM albums")[0]["art_hash"])
+        self.assertGreater(scanner.grouping_count(), before, "no track changed, but the wall must show the cover")
+        self.complete.assert_not_called()  # no music came in
+
+    def test_the_next_disc_and_the_next_album_of_a_copy_are_found_without_the_folder_check(self):
+        first = self.music / "Artist - Set" / "CD1" / "01.flac"
+        first.parent.mkdir(parents=True)
+        first.write_bytes(self.whole.read_bytes()[:300])
+        scanner.scan(self.music, settle=True)
+        self.assertEqual(scanner.arriving_folders(), {"Artist - Set/CD1"})
+        disc2 = self.music / "Artist - Set" / "CD2" / "01.flac"
+        _tone(disc2, "D2", "Set", 1)
+        _age(disc2, 600)
+        self.look()
+        self.assertIn("Artist - Set/CD2/01.flac", self.tracks(), "the next disc, beside the one arriving")
+
+        album = self.music / "Artist - Album" / "01.flac"
+        album.parent.mkdir()
+        album.write_bytes(self.whole.read_bytes()[:300])
+        scanner._seen.clear()
+        scanner._arriving.clear()
+        scanner.scan(self.music, settle=True)  # a copy of several albums, the first one arriving
+        nxt = self.music / "Artist - Next" / "01.flac"
+        _tone(nxt, "N", "Next", 1)
+        _age(nxt, 600)
+        self.look()
+        self.assertIn("Artist - Next/01.flac", self.tracks(), "the next album of the copy, beside the one arriving")
+
+    def test_the_slow_work_waits_for_a_complete_album(self):
+        f = self.music / "Artist - Album" / "01.flac"
+        _tone(f, "One", "Album", 1)
+        _age(f, 3600)
+        scanner.scan(self.music, settle=True)
+        ((aid, key),) = [(r["id"], r["key"]) for r in database.query("SELECT id, key FROM albums")]
+        self.assertIn(aid, metadata.albums_to_fetch())
+        self.assertIn(key, loudness._todo())
+        self.assertEqual([a["id"] for a in covers.albums_without_cover()], [aid])
+        with mock.patch.object(scanner, "arriving_album_ids", return_value={aid}):
+            self.assertNotIn(aid, metadata.albums_to_fetch(), "album info: once complete")
+            self.assertNotIn(key, loudness._todo(), "loudness: once complete")
+            self.assertEqual(covers.albums_without_cover(), [], "the cover search: once complete (its image may come last)")
+            with mock.patch.object(duplicates, "_albums", return_value=[{"id": aid, "title": "Album"}]):
+                self.assertEqual(duplicates.find()["groups"], [], "not a duplicate while it arrives")
+            with self.assertRaises(trash.RemoveError) as e:
+                trash.plan(aid, aid + 1)
+            self.assertEqual(e.exception.status, 409)
+
+    def test_the_check_period_is_a_setting(self):
+        self.assertEqual(scanner.check_minutes(), config.SCAN_CHECK_MIN)
+        scanner.set_check_minutes(15)
+        self.assertEqual((scanner.check_minutes(), scanner.state()["check_min"]), (15, 15))
+        scanner.set_check_minutes(0)
+        self.assertEqual(scanner.check_minutes(), 0, "off")
+        with self.assertRaises(ValueError):
+            scanner.set_check_minutes(7)
+        self.assertEqual(scanner.state()["arriving"], {"folders": 0, "albums": []})
+
+    def test_no_folder_check_before_a_first_look(self):
+        self.assertEqual(scanner._changed_folders(libraries.roots()), set(), "nothing to compare with yet")
+
+    def test_a_name_that_is_not_text_is_left_out_and_said(self):
+        """A name in Latin-1 (an old system's, kept by Linux) reached the database, which refuses it: the scan stopped there,
+        and no music was found at all."""
+        _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
+        real_walk, real_scandir = os.walk, os.scandir
+        odd = "caf\udce9.flac"  # as Python gives b"caf\xe9.flac" back
+
+        def walk(top, **k):
+            for folder, dirs, files in real_walk(top, **k):
+                yield folder, [*dirs, "\udce9t\udce9"] if Path(folder) == Path(top) else dirs, [*files, odd]
+
+        with mock.patch.object(scanner.os, "walk", walk):
+            changes = scanner.scan()
+        self.assertEqual(self.tracks(), ["Artist - Album/01.flac"])
+        self.assertEqual(changes["odd_names"], 3, "two files, a folder")
+        self.assertIn("names are not valid text", scanner.state()["error"])
+
+        entry = mock.Mock(is_file=lambda: True, is_dir=lambda **_: False)
+        entry.name = odd
+        listed = mock.MagicMock(__enter__=lambda s: [*real_scandir(self.music / "Artist - Album"), entry])
+        with mock.patch.object(scanner.os, "scandir", lambda p: listed):
+            self.assertEqual(list(scanner._list_folders(libraries.roots(), [], {"Artist - Album"}, set())), ["Artist - Album/01.flac"])
+
+    def test_a_damaged_file_is_said_and_not_read_again_until_it_changes(self):
+        album = self.music / "Artist - Album"
+        _tone(album / "01.flac", "One", "Album", 1)
+        (album / "02.wav").write_bytes(b"")
+        with mock.patch.object(scanner, "_probe_one", side_effect=scanner._probe_one) as read:
+            changes = scanner.scan()
+            self.assertEqual((changes["damaged"], self.tracks()), (1, ["Artist - Album/01.flac"]))
+            self.assertRegex(scanner.state()["error"], r"^1 file could not be read, empty or damaged: .*Artist - Album/02\.wav$")
+            self.assertEqual(read.call_count, 2)
+            scanner.scan()
+            self.look(check=True)
+            self.assertEqual(read.call_count, 2, "not read again")
+            self.assertIn("02.wav", scanner.state()["error"], "still said")
+            _tone(album / "02.wav", "Two", "Album", 2)
+            scanner.scan()
+        self.assertEqual(len(self.tracks()), 2)
+        self.assertEqual(scanner.state()["error"], "")
+        (album / "03.flac").write_bytes(b"no music")
+        with mock.patch.object(scanner.shutil, "which", return_value=None):
+            scanner.scan()
+        self.assertEqual(scanner._damaged, {}, "without ffprobe nothing is known about it")
+        scanner.scan()
+        (album / "03.flac").unlink()
+        scanner.scan()
+        self.assertEqual((scanner._damaged, scanner.state()["error"]), ({}, ""))
+
+    def test_a_folder_check_that_fails_looks_again(self):
+        _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
+        scanner.scan()
+        _tone(self.music / "Artist - New" / "01.flac", "One", "New", 1)
+        _age(self.music / "Artist - New" / "01.flac", 60)
+        with mock.patch.object(scanner, "_list_folders", side_effect=OSError("away")), self.assertRaises(OSError):
+            self.look(check=True)
+        self.look(check=True)
+        self.assertEqual(len(self.tracks()), 2)
+
+    def test_regrouping_writes_only_what_changes(self):
+        for n in (1, 2, 3):
+            _tone(self.music / f"Artist - {n}" / "01.flac", "One", str(n), 1)
+        scanner.scan()
+        c = database.conn()
+        before = c.total_changes
+        scanner.rebuild_albums()
+        self.assertEqual(c.total_changes - before, 0)
+        c.execute("UPDATE tracks SET album = 'Other' WHERE path LIKE 'Artist - 2/%'")
+        c.commit()
+        scanner.rebuild_albums()
+        self.assertEqual(sorted(r["title"] for r in database.query("SELECT title FROM albums")), ["1", "3", "Other"])
+
+    def test_one_file_that_fails_does_not_stop_the_scan(self):
+        for n in (1, 2):
+            _tone(self.music / "Artist - Album" / f"0{n}.flac", f"T{n}", "Album", n)
+        real = scanner._probe_one
+
+        def probe(libs, vpath, *a):
+            if vpath.endswith("01.flac"):
+                raise RuntimeError("not expected")
+            return real(libs, vpath, *a)
+
+        with mock.patch.object(scanner, "_probe_one", probe):
+            scanner.scan()
+        self.assertEqual(self.tracks(), ["Artist - Album/02.flac"])
+
+
+class VanishingShareTest(unittest.TestCase):
+    """A share that goes away must not empty the library (2026-12-16: 16,269 of 16,291 tracks left it)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.music, self.away = root / "music", root / "away"
+        saved = (config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE)
+
+        def restore():
+            config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE = saved
+            NewMusicTest.clear()
+            scanner._dirs.clear()
+            scanner._doubt = {}
+            scanner._trigger.clear()
+
+        self.addCleanup(restore)
+        config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE = self.music, root / "art", False, root / "settings.json"
+        config.ART_DIR.mkdir()
+        for a in range(10):
+            (self.music / f"Album {a}").mkdir(parents=True)
+            for t in range(12):
+                f = self.music / f"Album {a}" / f"{t:02}.flac"
+                f.write_bytes(b"x")
+                _age(f, 3600)
+        database.connect(root / "library.db", root / "user.db")
+
+        def probe(libs, vpath, *_):
+            return {f: "" for f in scanner.TRACK_FIELDS} | {"title": vpath, "album": vpath.split("/")[0], "artist": "X"} | dict.fromkeys(
+                ("track_no", "disc_no", "year", "duration", "sample_rate", "bits", "channels", "has_art"), 0
+            )  # fmt: skip
+
+        p = mock.patch.object(scanner, "_probe_one", probe)
+        p.start()
+        self.addCleanup(p.stop)
+        self.clock = time.time()
+        p = mock.patch.object(scanner.time, "time", lambda: self.clock)
+        p.start()
+        self.addCleanup(p.stop)
+        scanner._doubt = {}
+        scanner.scan(settle=True)
+        self.assertEqual(self.count(), 120)
+
+    def count(self):
+        return database.counts()["tracks"]
+
+    def look(self):
+        scanner.watch_step(libraries.roots(), True)
+
+    def scan_fails(self):
+        with self.assertRaises(FileNotFoundError):
+            scanner.scan(settle=True)
+
+    def test_gone_while_the_folder_check_reads_it(self):
+        real = scanner._list_folders
+
+        def unmounted_meanwhile(*args):
+            self.music.rename(self.away)
+            return real(*args)
+
+        folder_dates = scanner._folder_dates
+        with mock.patch.object(scanner, "_folder_dates", lambda libs: {".": 0.0} if folder_dates(libs) else {}):
+            with mock.patch.object(scanner, "_list_folders", unmounted_meanwhile), self.assertRaises(FileNotFoundError):
+                self.look()
+        self.assertEqual(self.count(), 120)
+        self.away.rename(self.music)
+        self.assertEqual(scanner.scan(settle=True)["removed"], 0)
+
+    def test_an_empty_mount_point(self):
+        self.music.rename(self.away)
+        self.music.mkdir()  # what Docker makes for a volume that is not there
+        self.scan_fails()
+        self.clock += 3600
+        self.scan_fails()
+        self.look()
+        self.assertEqual(self.count(), 120)
+        self.assertIn("not available or empty", scanner.state()["error"])
+
+    def test_a_folder_that_cannot_be_read_keeps_its_tracks(self):
+        scandir = os.scandir
+
+        def broken(path="."):
+            if str(path).endswith("Album 3"):
+                raise TimeoutError(60, "Operation timed out", str(path))
+            return scandir(path)
+
+        with mock.patch.object(scanner.os, "scandir", broken):
+            self.assertEqual(scanner.scan(settle=True)["removed"], 0)
+            self.assertEqual(scanner.scan(settle=True, folders={"Album 3"})["removed"], 0)
+        self.assertEqual(self.count(), 120)
+
+    def test_many_gone_at_once_are_looked_for_twice(self):
+        for a in range(1, 10):
+            (self.music / f"Album {a}").rename(self.music.parent / f"Album {a}")
+        self.look()
+        self.assertEqual(self.count(), 120, "the folder check leaves it to the full scan")
+        self.assertTrue(scanner._trigger.is_set(), "asked for at once")
+        self.assertEqual(scanner.scan(settle=True)["unsure"], 108)
+        self.assertEqual(scanner.scan(settle=True)["unsure"], 108, "too soon to agree")
+        self.assertEqual(self.count(), 120)
+        self.assertIn("looked for again", scanner.state()["error"])
+        (self.music.parent / "Album 1").rename(self.music / "Album 1")  # some come back
+        self.clock += scanner.SCAN_RETRY
+        self.assertEqual(scanner.scan(settle=True)["removed"], 96)
+        self.assertEqual((self.count(), scanner.state()["error"]), (24, ""))
+
+    def test_a_folder_taken_out_of_the_settings_leaves_at_once(self):
+        other = self.music.parent / "other"
+        shutil.copytree(self.music, other)
+        for f in other.rglob("*.flac"):
+            _age(f, 3600)
+        root = libraries.add(str(other))
+        scanner.scan(settle=True)
+        self.assertEqual(self.count(), 240)
+        libraries.remove(root.name)
+        self.assertEqual(scanner.scan(settle=True)["removed"], 120)
+
+    def test_one_album_deleted_leaves_at_once(self):
+        shutil.rmtree(self.music / "Album 4")
+        self.look()
+        self.assertEqual(self.count(), 108)
+
+
+class MissingFolderTest(unittest.TestCase):
+    def test_a_failed_scan_is_tried_again_soon(self):
+        """The server started before the share was mounted: scanned within a minute of its return, not at the hourly scan."""
+
+        class Stop(BaseException):
+            pass
+
+        for interval, then in ((60, 3600), (0, None)):
+            clock, scans = [1000.0], []
+
+            def scan(settle, clock=clock, scans=scans):
+                scans.append(clock[0] - 1000)
+                if len(scans) < 4:
+                    raise FileNotFoundError("music folder not found: /x")
+                return {}
+
+            def wait(timeout, clock=clock):
+                clock[0] += timeout
+                if clock[0] > 1000 + 2 * 3600:
+                    raise Stop
+
+            trigger = mock.Mock(wait=wait, is_set=lambda: False)
+            with mock.patch.object(scanner, "scan", scan), mock.patch.object(scanner, "_trigger", trigger), mock.patch.object(scanner, "_arrivals_changed"):
+                with mock.patch.object(scanner, "check_minutes", return_value=0), mock.patch.object(scanner.time, "time", lambda clock=clock: clock[0]):
+                    with mock.patch.object(scanner.threading, "Thread") as thread:
+                        scanner.start_background(interval)
+                    with self.assertRaises(Stop):
+                        thread.call_args.kwargs["target"]()
+            self.assertEqual(scans[:4], [0, 60, 120, 180])
+            self.assertEqual(scans[4:5], [180 + then] if then else [], "then at its usual pace (0: never by itself)")
+
+
+if __name__ == "__main__":
+    unittest.main()

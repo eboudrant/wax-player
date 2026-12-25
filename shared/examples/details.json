@@ -1,0 +1,31 @@
+{
+ "id": 1,
+ "set": false,
+ "names_missing": false,
+ "fields": {
+  "title": {
+   "value": "Paper Lanterns",
+   "files": "Paper Lanterns",
+   "online": null,
+   "edited": false
+  },
+  "artist": {
+   "value": "The Quiet Harbour",
+   "files": "The Quiet Harbour",
+   "online": null,
+   "edited": false
+  },
+  "year": {
+   "value": 2019,
+   "files": 2019,
+   "online": 2019,
+   "edited": false
+  },
+  "genre": {
+   "value": "Ambient",
+   "files": "Ambient",
+   "online": "Ambient, Downtempo, Chamber pop",
+   "edited": false
+  }
+ }
+}

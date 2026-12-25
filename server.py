@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""
+wax-player: self-hosted music library and UPnP player
+Entry point. Run with: python3 server.py [--music DIR] [--data DIR] [--port N] [--offline]
+Options are a shortcut for the environment variables of the same settings (see README); they win over data/.env.
+On first launch, the web UI opens a setup wizard (music folder, device, online album info).
+"""
+
+import argparse
+import os
+import shutil
+import signal
+import sys
+
+
+def parse_args(argv=None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="wax-player", description="Self-hosted music library and UPnP/DLNA player.")
+    p.add_argument("--music", metavar="DIR", help="music folder to scan (MUSIC_DIR); more folders can be added in Settings")
+    p.add_argument("--data", metavar="DIR", help="where the library, your tags, likes and plays are kept (DATA_DIR, default ./data)")
+    p.add_argument("--port", metavar="N", type=int, help="web UI and media port (HTTP_PORT, default 8780)")
+    p.add_argument("--offline", action="store_true", help="never look up album info and covers online (METADATA_ONLINE=0)")
+    p.add_argument("--version", action="store_true", help="print the version and exit")
+    return p.parse_args(argv)
+
+
+def apply_args(args: argparse.Namespace) -> None:
+    """Options become environment variables before the server package reads its configuration."""
+    if args.music:
+        os.environ["MUSIC_DIR"] = os.path.abspath(os.path.expanduser(args.music))
+    if args.data:
+        os.environ["DATA_DIR"] = os.path.abspath(os.path.expanduser(args.data))
+    if args.port:
+        os.environ["HTTP_PORT"] = str(args.port)
+    if args.offline:
+        os.environ["METADATA_ONLINE"] = "0"
+
+
+def lan_ip() -> str:
+    """This machine's address on the home network, '' when there is none."""
+    from server.upnp import ssdp
+
+    ip = ssdp.lan_ips()[0]
+    return "" if ip.startswith("127.") else ip
+
+
+def _stop(signum, frame):
+    raise KeyboardInterrupt
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    apply_args(args)
+
+    import http.server
+
+    from server import (
+        autoupdate,
+        backup,
+        bonjour,
+        config,
+        database,
+        discogs,
+        launch,
+        levelling,
+        libraries,
+        loudness,
+        metadata,
+        player,
+        renderers,
+        scanner,
+        setup,
+        smaller,
+        updates,
+    )
+    from server.handler import Handler
+
+    if args.version:
+        print(f"wax-player {config.VERSION}")
+        return
+    missing = [name for name, path in (("ffprobe", config.FFPROBE), ("ffmpeg", config.FFMPEG)) if not shutil.which(path)]
+    if missing:
+        print(f"\n  wax-player needs {' and '.join(missing)} (part of FFmpeg) to read your music files.")
+        print("    macOS:          brew install ffmpeg")
+        print("    Debian, Ubuntu: sudo apt install ffmpeg")
+        print("    Windows:        winget install ffmpeg\n")
+        sys.exit(1)
+
+    backup.apply_pending()  # a restore asked for before the restart: its files in place before anything opens them
+    backup.before_new_version()  # the data as the last version left it, before this one opens it
+    database.connect()
+    setup.apply_saved()
+    backup.start_background()
+    smaller.start()  # what the last run left
+    metadata.start_background()
+    discogs.start_background()  # links MusicBrainz does not have, once there is a token
+    loudness.start_background(levelling.any_enabled)  # album loudness, while volume levelling is on for a device
+    scanner.start_background()
+    updates.start_background()  # GitHub's latest release, once a day (never offline, or with the switch off)
+    autoupdate.start_background()  # and installed at night, when the owner turned that on
+    renderers.keep_settings_copy()
+    renderers.start()
+    player.start()
+    try:
+        httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
+    except OSError as e:
+        print(f"\n  cannot listen on port {config.HTTP_PORT}: {e.strerror}. Try another one with --port.\n")
+        sys.exit(1)
+    httpd.daemon_threads = True
+    ip = lan_ip()
+    print(f"\n  wax-player {config.VERSION} is running")
+    folders = ", ".join(r.display for r in libraries.roots())
+    print(f"    library: {folders if not setup.needed() else 'not set up yet, open the web UI'}")
+    print(f"    data:    {config.DATA_DIR}")
+    print(f"    web UI:  http://localhost:{config.HTTP_PORT}" + (f"  (on your network: http://{ip}:{config.HTTP_PORT})" if ip else ""))
+    print()
+    signal.signal(signal.SIGTERM, _stop)  # Docker's and launchd's stop: at once, not killed after 10 s
+    bonjour.start()  # clients on the same network list this server
+    launch.ready()  # in the image: the launcher may have this version on trial
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        bonjour.stop()
+        print("\n  stopped")
+
+
+if __name__ == "__main__":
+    main()
