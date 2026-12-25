@@ -30,6 +30,7 @@ from server import config, profiles
 
 HEADER = "X-Wax-Admin"
 COOKIE_DAYS = 400  # the longest a browser keeps one
+LINK_SECONDS = 120  # a browser may ask twice for what it keeps
 MOST_DEVICES = 200  # tokens kept, the oldest leave first
 FREE_TRIES = 5
 FIRST_WAIT, LONGEST_WAIT = 30, 3600  # seconds
@@ -65,6 +66,7 @@ _lock = threading.RLock()  # one PIN looked at, or one change of the file, at a 
 _read: tuple = (None, {})  # what the file looked like, and what it said
 _wrong = 0
 _until = 0.0
+_links: dict[str, tuple[str, float]] = {}  # hash of the key -> (the path it opens, until when); lost with a restart
 
 
 def _file() -> Path:
@@ -161,6 +163,24 @@ def may(headers) -> bool:
     return not locked() or (profiles.is_admin(profiles.current()) and known_device(headers))
 
 
+def link(path: str) -> str:
+    """`path` with a key that opens it alone, for two minutes: for a client that has a browser keep a file, which sends no token along."""
+    now = time.monotonic()
+    key = secrets.token_urlsafe(32)
+    with _lock:
+        for old in [k for k, (_, until) in _links.items() if until <= now]:
+            del _links[old]
+        _links[_token_hash(key)] = (path, now + LINK_SECONDS)
+    return f"{path}?key={key}"
+
+
+def opens(path: str, key: str) -> bool:
+    """Whether `key` was given for this path, a moment ago."""
+    with _lock:
+        known = _links.get(_token_hash(key)) if key else None
+    return bool(known) and known[0] == path and time.monotonic() < known[1]
+
+
 def public(headers) -> dict:
     """For the page and other clients. pin: there is one; device: it was typed on this one; may: everything can be changed from here now."""
     return {"pin": locked(), "device": known_device(headers), "may": may(headers)}
@@ -216,6 +236,7 @@ def set_pin(pin, current=None) -> str:
         if locked():
             _check(current)
         salt = secrets.token_bytes(16)
+        _links.clear()
         d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "devices": {}}
         token = _new_token(d)
         _save(d)
@@ -227,6 +248,7 @@ def remove_pin(current) -> None:
     with _lock:
         _check(current)
         _file().unlink(missing_ok=True)
+        _links.clear()
 
 
 def forget(headers) -> None:

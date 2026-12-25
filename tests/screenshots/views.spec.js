@@ -999,6 +999,13 @@ test.describe('Profiles: who is listening', () => {
     await expect(pin).toContainText('Everybody can change every setting');
     const sam = await page.evaluate(async () => (await apiPost('/api/profiles', { name: 'Sam', color: 'sky' })).made);
     await page.evaluate(() => pollStatus());
+    await page.evaluate(id => Profiles.choose(id), sam);
+    await expect(pin).toContainText('An admin can set one');
+    await expect(pin.locator('button')).toHaveCount(0);
+    await page.evaluate(() => Profiles.choose('main'));
+    await expect(pin.locator('button')).toHaveCount(1);
+    await page.evaluate(() => document.querySelectorAll('.app-toast .toast-close').forEach(b => b.click()));
+    await expect(page.locator('.app-toast')).toHaveCount(0);
     await pin.getByText('Set a PIN').click();
     await expect(page.locator('#pin-field')).toBeFocused();
     await type(page, '4821', '4822');

@@ -125,14 +125,14 @@ const Admins = (() => {
   }
 
   /** Settings > Profiles: the PIN itself. */
-  function renderPin() {
+  function renderPin(me) {
     const button = (what, name) => `<button type="button" class="btn-ghost-new" onclick="Admins.${what}()">${name}</button>`;
     $('settings-pin').innerHTML = `
       <p class="text-sm text-on-surface"><i class="bi ${state.pin ? 'bi-lock' : 'bi-unlock'} text-primary mr-2"></i>Admin PIN <span class="text-xs text-outline">· ${state.pin ? 'on' : 'off'}</span></p>
       <p class="text-xs text-outline mt-1 mb-3">${state.pin
         ? 'Only an admin can change the settings, once the PIN was typed on their device. Everybody keeps the music, their theme, the text size, the sleep timer and the corrections of albums.'
         : 'Everybody can change every setting. With a PIN, only an admin can: folders, devices, backups, updates, profiles.'}</p>
-      <div class="flex flex-wrap gap-2">${state.pin ? button('change', 'Change it') + button('forget', 'Ask again on this browser') + button('remove', 'Remove it') : button('set', 'Set a PIN')}</div>
+      <div class="flex flex-wrap gap-2">${state.pin ? button('change', 'Change it') + button('forget', 'Ask again on this browser') + button('remove', 'Remove it') : me?.admin ? button('set', 'Set a PIN') : '<p class="text-xs text-outline">An admin can set one.</p>'}</div>
       ${state.pin ? '<p class="text-xs text-outline mt-3">Forgotten? Delete admin.json in wax-player\'s data folder, on the machine it runs on.</p>' : ''}`;
   }
 
