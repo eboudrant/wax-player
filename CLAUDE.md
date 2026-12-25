@@ -217,7 +217,8 @@ came before it elsewhere. The compose file, the guide and both skills name the i
 moves to each release): they change with a new Base only (`tests/test_install_docs.py`).
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).
-On the owner's Mac port 8780 is taken by the server in use (below): try a change on another one, `python3 server.py --port 8790 --data <a new folder>`.
+On the owner's Mac port 8780 is taken by the server in use (below), so not with the `launch.json` entry there:
+`python3 server.py --port 8790 --music /Volumes/music --data <a new folder>`.
 
 ## Related context on this machine
 - The server the owner uses here runs a release from `~/wax-player-prod`, with the real `data/` (likes, history), started by launchd as
