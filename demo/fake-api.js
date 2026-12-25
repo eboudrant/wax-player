@@ -191,6 +191,7 @@
       sets: [],  // albums grouped by hand: { id, sid, title, artist, year, cover, discs: [{ id, name }], inherited, ungrouped }
       notSets: [],  // likely sets the listener refused (their folder)
       regrouped: 0,
+      pin: '', pinKnown: false,  // the admins' PIN (server/admins.py), and whether it was typed in this browser
       profile: { name: 'Me', color: 'sand' },  // the first profile (server/profiles.py): what is its own is in this state, as before there were others
       others: [],  // the others: { id, name, color, and what is theirs: likedAlbums, likedTracks, plays, lastPlayed, prunedBefore, incognito, theme, meterLook }
       theme: 'black-hifi',  // the profile's theme (server/appearance.py, Settings > Appearance)
@@ -215,12 +216,37 @@
     const others = () => s.others || (s.others = []);  // a visit saved before there were profiles has none
     const chosen = id => (others().some(o => o.id === id) ? id : MAIN);
     const mine = (id = who) => others().find(o => o.id === id) || s;
-    const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }) }, ...others().map(({ id, name, color }) => ({ id, name, color }))];
+    const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: true }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))];
+    const isAdmin = () => profiles().find(p => p.id === who).admin;
+    const admin = () => ({ pin: !!s.pin, device: !!s.pin && !!s.pinKnown, may: !s.pin || (!!s.pinKnown && isAdmin()) });
     const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id));
 
     function profilesAnswer() {
-      return { profiles: profiles().map(p => ({ ...p, empty: p.id !== MAIN && !hasData(mine(p.id)) })), profile: who, colors: PERSON_COLORS, most: MOST_PROFILES };
+      return { profiles: profiles().map(p => ({ ...p, empty: p.id !== MAIN && !hasData(mine(p.id)) })), profile: who, colors: PERSON_COLORS, most: MOST_PROFILES, admin: admin() };
     }
+
+    /** The PIN typed, forgotten here, set, changed or removed. */
+    function adminPost(path, body) {
+      const bad = (status, error) => ({ status, body: { error, wait: 0 } });
+      const right = pin => pin === s.pin;
+      if (path === '/api/admin/lock') s.pinKnown = false;
+      else if (path === '/api/admin/unlock') {
+        if (!s.pin) return bad(409, 'there is no PIN');
+        if (!right(body.pin)) return bad(403, 'this is not the PIN');
+        s.pinKnown = true;
+      } else {
+        if (body.pin && !/^[0-9]{4,12}$/.test(body.pin)) return bad(400, 'a PIN is 4 to 12 digits');
+        if (!isAdmin()) return bad(403, 'Only an admin can change this.');
+        if (s.pin && !right(body.current)) return bad(403, 'this is not the PIN');
+        s.pin = body.pin || '';
+        s.pinKnown = !!s.pin;
+      }
+      changed();
+      return { status: 200, body: { admin: admin() } };
+    }
+
+    // what everybody may do (server/admins.py)
+    const ANYONE = /^\/api\/(player\/.+|browser\/.+|history\/\d+\/play|like|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+)$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });
@@ -246,6 +272,10 @@
         if (!PERSON_COLORS.includes(body.color)) return bad(400, `color must be one of ${PERSON_COLORS.join(', ')}`);
         next.color = body.color;
       }
+      if ('admin' in body) {
+        if (id === MAIN && !body.admin) return bad(409, 'the first profile is always an admin');
+        next.admin = !!body.admin;
+      }
       changed();
       if (id) {
         Object.assign(id === MAIN ? (s.profile = { ...list[0] }) : mine(id), next);
@@ -254,7 +284,7 @@
       if (list.length >= MOST_PROFILES) return bad(409, `there can be ${MOST_PROFILES} profiles at most`);
       s.nextProfile = (s.nextProfile || 1) + 1;
       const made = `p${s.nextProfile}`;
-      others().push({ id: made, name: next.name, color: next.color || PERSON_COLORS.find(c => !list.some(p => p.color === c)) || PERSON_COLORS[0],
+      others().push({ id: made, name: next.name, admin: !!next.admin, color: next.color || PERSON_COLORS.find(c => !list.some(p => p.color === c)) || PERSON_COLORS[0],
         likedAlbums: [], likedTracks: [], plays: {}, lastPlayed: {}, prunedBefore: 0, incognito: false, theme: '', meterLook: '' });
       return { status: 200, body: { ...profilesAnswer(), made } };
     }
@@ -1145,7 +1175,7 @@
       return {
         albums: listed().length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: s.regrouped,
         album_info: { running: false }, covers: { running: false }, box_sets: { running: false }, version: 'demo', library: 'demo',
-        profiles: profiles(), profile: who, ...look(),
+        profiles: profiles(), profile: who, admin: admin(), ...look(),
       };
     }
 
@@ -1234,6 +1264,8 @@
         return err(404, 'not found');
       }
       if (method !== 'POST') return err(405, 'method not allowed');
+      if (!ANYONE.test(path) && !admin().may) return err(403, 'Only an admin can change this.', { admin: true });
+      if (path.startsWith('/api/admin/')) return adminPost(path, body);
       if ((m = path.match(/^\/api\/albums\/(\d+)\/tags$/))) {
         const id = Number(m[1]);
         if (!albumById.has(id) && !setById(id)) return err(404, 'not found');

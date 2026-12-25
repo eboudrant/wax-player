@@ -1,10 +1,11 @@
 {
   "types": {
     "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
-    "Status": { "albums": "number", "tracks": "number", "version": "string", "theme": "string", "meters": "string", "scan": "Scan", "regrouped": "number", "library": "string", "profiles": ["Person"], "profile": "string" },
-    "Person": { "id": "string", "name": "string", "color": "string" },
-    "People": { "profiles": ["PersonKept"], "profile": "string", "colors": ["string"], "most": "number" },
-    "PersonKept": { "id": "string", "name": "string", "color": "string", "empty": "boolean" },
+    "Status": { "albums": "number", "tracks": "number", "version": "string", "theme": "string", "meters": "string", "scan": "Scan", "regrouped": "number", "library": "string", "profiles": ["Person"], "profile": "string", "admin": "Admin" },
+    "Person": { "id": "string", "name": "string", "color": "string", "admin": "boolean" },
+    "Admin": { "pin": "boolean", "device": "boolean", "may": "boolean" },
+    "People": { "profiles": ["PersonKept"], "profile": "string", "colors": ["string"], "most": "number", "admin": "Admin" },
+    "PersonKept": { "id": "string", "name": "string", "color": "string", "admin": "boolean", "empty": "boolean" },
     "Scan": { "running": "boolean", "finished_at": "number?", "arriving": "Arriving" },
     "Arriving": { "albums": ["number"] },
     "Album": {

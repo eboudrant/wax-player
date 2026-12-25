@@ -18,6 +18,7 @@ from server import autoupdate, backup, history, scanner, updates
 
 PAGES = json.loads((Path(__file__).parent / "settingslist.json").read_text(encoding="utf-8"))
 EMPTY = {"help": "", "words": "", "choices": [], "min": 0, "max": 0, "step": 0, "says": {}, "large": False, "off": "", "with": {}}
+NOT_ADMIN = "Only an admin can change this."
 NOT_HOME = "Can only be changed from your home network."
 VOLUME_OFF = {
     "none": "This device has no volume to change from here: use the amplifier it plays through.",
@@ -74,19 +75,19 @@ def _own(queue_mode: str) -> tuple[dict, dict, dict]:
     return values, off, ask
 
 
-def _filled(settings: list[dict], values: dict, off: dict, ask: dict, extra: dict, at_home: bool) -> list[dict]:
+def _filled(settings: list[dict], values: dict, off: dict, ask: dict, extra: dict, at_home: bool, admin: bool) -> list[dict]:
     out = []
     for s in settings:
         if s["id"] not in values:
             continue
         questions = ask.get(s["id"], {})
         choices = [{"help": "", "ask": questions.get(c["value"], ""), **c} for c in s.get("choices", [])]
-        why = NOT_HOME if s.get("home") and not at_home else off.get(s["id"], "")
+        why = NOT_ADMIN if not admin else NOT_HOME if s.get("home") and not at_home else off.get(s["id"], "")
         out.append({**EMPTY, **{k: v for k, v in s.items() if k != "home"}, "choices": choices, "value": values[s["id"]], "off": why, "with": extra})
     return out
 
 
-def answer(devices: list[dict], queue_mode: str, at_home: bool) -> dict:
+def answer(devices: list[dict], queue_mode: str, at_home: bool, admin: bool = True) -> dict:
     """`devices`: as /api/renderers lists them."""
     values, off, ask = _own(queue_mode)
     pages = []
@@ -102,10 +103,10 @@ def answer(devices: list[dict], queue_mode: str, at_home: bool) -> dict:
                             "name": r["name"],
                             "about": about,
                             "device": r["udn"],
-                            "settings": _filled(g["settings"], its, its_off, {}, {"udn": r["udn"]}, at_home),
+                            "settings": _filled(g["settings"], its, its_off, {}, {"udn": r["udn"]}, at_home, admin),
                         }
                     )
             else:
-                groups.append({"name": "", "about": "", "device": "", "settings": _filled(g["settings"], values, off, ask, {}, at_home)})
+                groups.append({"name": "", "about": "", "device": "", "settings": _filled(g["settings"], values, off, ask, {}, at_home, admin)})
         pages.append({"id": page["id"], "name": page["name"], "groups": groups})
     return {"at_home": at_home, "pages": pages}

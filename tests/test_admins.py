@@ -1,0 +1,204 @@
+"""Admins and their PIN (server/admins.py): nothing is closed without one; with one, a change needs an admin's profile on a device that knows
+the PIN, whatever the client; what everybody may do is a list; the file, the wait after wrong ones, and the way back from a forgotten PIN."""
+
+import http.server
+import json
+import re
+import stat
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from server import admins, config, database, profiles
+from server.handler import Handler
+
+HANDLER = (Path(__file__).resolve().parent.parent / "server" / "handler.py").read_text(encoding="utf-8")
+# what is an admin's: refused to everybody else
+CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/settings/scan_check /api/settings/queue_mode /api/renderers/max_volume
+/api/renderers/idle_sleep /api/renderers/levelling /api/renderers/meters /api/history/limit /api/calibration/start /api/calibration/tap
+/api/calibration/finish /api/calibration/save /api/devicetest/start /api/devicetest/answer /api/devicetest/later /api/backup/settings
+/api/backup/now /api/backup/restore /api/backup/drive/client /api/backup/drive/connect /api/backup/drive/disconnect /api/discogs/token
+/api/discogs/forget /api/update /api/update/back /api/update/check /api/update/settings /api/update/auto /api/update/auto/not
+/api/library/remove /api/library/remove/plan /api/library/remove/batch /api/library/remove/batch/plan /api/library/trash/empty /api/profiles
+/api/profiles/main /api/profiles/abc/remove""".split()
+OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser/sync /api/browser/select /api/browser/bye /api/history/12/play
+/api/like /api/scan /api/albums/3/tags /api/albums/3/details /api/albums/3/info/refresh /api/albums/3/cover /api/albums/3/cover/reset
+/api/albums/3/cover/upload /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
+/api/renderers/volume_again /api/settings/theme /api/admin/unlock /api/admin/lock /api/admin/pin""".split()
+
+
+class ListTest(unittest.TestCase):
+    def test_what_everybody_may_do(self):
+        for path in OPEN:
+            self.assertTrue(admins.anyone(path), path)
+        for path in [*CLOSED, "/api/something/new", "/api/player", "/api/like/x"]:
+            self.assertFalse(admins.anyone(path), path)
+
+    def test_each_change_the_handler_knows_is_in_one_of_the_lists(self):
+        post = HANDLER[HANDLER.index("    def _post(self):") :]
+        named = {p for p in re.findall(r'"(/api/[a-z_/]+[a-z])"', post)} - {"/api/profiles", "/api/sets"}
+        self.assertEqual(sorted(named - set(CLOSED) - set(OPEN)), [])
+
+
+class AdminsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for p in (mock.patch.object(config, "DATA_DIR", self.root), mock.patch.object(Handler, "log_request", lambda *a: None)):
+            p.start()
+            self.addCleanup(p.stop)
+        database.connect(self.root / "library.db", self.root / "user.db")
+        admins._wrong, admins._until = 0, 0.0
+        self.sam = profiles.add("Sam")
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.httpd.server_port}"
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        database.conn().close()
+        database._conn = None
+        profiles._known, profiles._admins = {profiles.MAIN}, {profiles.MAIN}
+        admins._wrong, admins._until = 0, 0.0
+        self.tmp.cleanup()
+
+    def ask(self, path, body=None, **headers):
+        """(status, answer, headers); `body` makes it a change. headers: profile, token, cookie."""
+        sent = {"X-Wax-Profile": headers.get("profile", ""), "X-Wax-Admin": headers.get("token", ""), "Cookie": headers.get("cookie", "")}
+        sent |= {"X-Forwarded-For": headers["via"]} if "via" in headers else {}
+        data = None if body is None else json.dumps(body).encode()
+        r = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": "application/json", **{k: v for k, v in sent.items() if v}})
+        try:
+            with urllib.request.urlopen(r) as a:
+                return a.status, json.loads(a.read()), a.headers
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read()), e.headers
+
+    def pin(self, pin="4821", **more):
+        status, answer, _ = self.ask("/api/admin/pin", {"pin": pin, "token": True, **more})
+        self.assertEqual(status, 200, answer)
+        return answer["token"]
+
+    def test_without_a_pin_everybody_can_do_everything(self):
+        self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, profile=self.sam)[0], 200)
+        self.assertEqual(self.ask("/api/backup", profile=self.sam)[0], 200)
+        self.assertEqual(self.ask("/api/status")[1]["admin"], {"pin": False, "device": False, "may": True})
+
+    def test_with_one_only_an_admin_on_a_device_that_knows_it(self):
+        token = self.pin()
+        for path in CLOSED:
+            status, answer, _ = self.ask(path, {})
+            self.assertEqual((status, answer.get("admin")), (403, True), path)
+        for path in ("/api/fs", "/api/backup", "/api/backup/", "/api/backup/download/x.zip", "/api/discogs"):
+            self.assertEqual(self.ask(path)[0], 403, path)
+        self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token)[0], 200)
+        self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token, profile=self.sam)[0], 403)  # the device knows it, Sam is no admin
+        self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token="made-up")[0], 403)
+        self.assertEqual(self.ask("/api/settings/theme", {"theme": "blue-glow"}, profile=self.sam)[0], 200)
+        self.assertEqual(self.ask("/api/status", token=token)[1]["admin"], {"pin": True, "device": True, "may": True})
+        self.assertEqual(self.ask("/api/status", token=token, profile=self.sam)[1]["admin"], {"pin": True, "device": True, "may": False})
+
+    def test_the_page_has_its_token_in_a_cookie_it_cannot_read(self):
+        self.pin()
+        status, answer, headers = self.ask("/api/admin/unlock", {"pin": "4821"})
+        self.assertEqual((status, answer), (200, {"admin": {"pin": True, "device": True, "may": True}}))
+        cookie = headers["Set-Cookie"]
+        for part in ("HttpOnly", "SameSite=Strict", "Path=/"):
+            self.assertIn(part, cookie)
+        kept = cookie.split(";")[0]
+        for other in ("other=1", 'prefs={"a":1}', "a=hello world", "a[b]=1", "flag", 'a=x"y', "version=2"):  # another program's, on this machine
+            self.assertEqual(self.ask("/api/backup", cookie=f"{other}; {kept}")[0], 200, other)
+        _, answer, headers = self.ask("/api/admin/lock", {}, cookie=kept)
+        self.assertEqual(answer, {"admin": {"pin": True, "device": False, "may": False}})
+        self.assertIn("Max-Age=0", headers["Set-Cookie"])
+        self.assertEqual(self.ask("/api/backup", cookie=kept)[0], 403)  # also for who kept a copy
+
+    def test_another_admin(self):
+        token = self.pin()
+        self.assertEqual(self.ask(f"/api/profiles/{self.sam}", {"admin": True}, profile=self.sam, token=token)[0], 403)
+        _, answer, _ = self.ask(f"/api/profiles/{self.sam}", {"admin": True}, token=token)
+        self.assertEqual([p["admin"] for p in answer["profiles"]], [True, True])
+        self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, profile=self.sam, token=token)[0], 200)
+        self.assertEqual(self.ask("/api/profiles/main", {"admin": False}, token=token)[0], 409)  # one always stays
+        self.assertEqual(self.ask(f"/api/profiles/{self.sam}", {"admin": "yes"}, token=token)[0], 400)
+        self.ask(f"/api/profiles/{self.sam}", {"admin": False}, token=token)
+        self.assertFalse(profiles.is_admin(self.sam))
+        kim = self.ask("/api/profiles", {"name": "Kim", "admin": True}, token=token)[1]["made"]
+        self.assertTrue(profiles.is_admin(kim))
+        self.ask(f"/api/profiles/{kim}/remove", {}, token=token)
+        self.assertFalse(profiles.is_admin(kim))
+
+    def test_another_pin_asks_every_other_device_again(self):
+        first = self.pin()
+        other = self.ask("/api/admin/unlock", {"pin": "4821", "token": True})[1]["token"]
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "9999"}, token=first)[0], 403)  # the one now is needed, also here
+        second = self.pin("123456", current="4821")
+        for old in (first, other):
+            self.assertEqual(self.ask("/api/backup", token=old)[0], 403)
+        self.assertEqual(self.ask("/api/backup", token=second)[0], 200)
+
+    def test_who_may_set_or_remove_one(self):
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "4821"}, profile=self.sam)[0], 403)
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "4821"}, via="8.8.8.8")[0], 403)
+        for bad in ("123", "12a4", "1" * 13, 4821, None, "١٢٣٤"):
+            self.assertEqual(self.ask("/api/admin/pin", {"pin": bad})[0], 400, bad)
+        self.assertFalse(admins.locked())
+        self.pin()
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "", "current": "0000"})[0], 403)
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "", "current": "4821"})[1], {"admin": {"pin": False, "device": False, "may": True}})
+        self.assertFalse((self.root / "admin.json").exists())
+
+    def test_too_many_wrong_ones_mean_a_wait(self):
+        token = self.pin()
+        now = [1000.0]
+        with mock.patch.object(admins.time, "monotonic", lambda: now[0]):
+            for _ in range(admins.FREE_TRIES - 1):
+                self.assertEqual(self.ask("/api/admin/unlock", {"pin": "0000"})[0], 403)
+            status, answer, headers = self.ask("/api/admin/unlock", {"pin": "0000"})
+            self.assertEqual((status, answer["wait"], headers["Retry-After"]), (429, 30, "30"))
+            self.assertEqual(self.ask("/api/admin/unlock", {"pin": "4821"})[0], 429)  # the right one waits too
+            self.assertEqual(self.ask("/api/backup", token=token)[0], 200)  # a device that knows it does not
+            now[0] += 31
+            self.assertEqual(self.ask("/api/admin/unlock", {"pin": "0000"})[1]["wait"], 60)  # longer each time
+            now[0] += 61
+            self.assertEqual(self.ask("/api/admin/unlock", {"pin": "4821"})[0], 200)
+            self.assertEqual(self.ask("/api/admin/unlock", {"pin": "0000"})[0], 403)  # and from the start again
+
+    def test_the_file_holds_neither_and_deleting_it_is_the_way_back(self):
+        token = self.pin()
+        f = self.root / "admin.json"
+        self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+        self.assertNotIn(token, f.read_text())
+        f.write_text("{")
+        self.assertEqual(self.ask("/api/backup", token=token)[0], 403)  # not readable: closed
+        self.assertIn("admin.json", self.ask("/api/admin/unlock", {"pin": "4821"})[1]["error"])
+        f.unlink()
+        self.assertEqual(self.ask("/api/backup")[0], 200)
+
+    def test_only_so_many_devices_are_kept(self):
+        with mock.patch.object(admins, "MOST_DEVICES", 3):
+            self.pin()
+            for _ in range(5):
+                admins.unlock("4821")
+            self.assertEqual(len(admins._load()["devices"]), 3)
+
+    def test_the_first_launch_is_not_for_who_cannot_finish_it(self):
+        self.assertTrue(self.ask("/api/setup")[1]["needed"])
+        token = self.pin()
+        self.assertFalse(self.ask("/api/setup")[1]["needed"])
+        self.assertTrue(self.ask("/api/setup", token=token)[1]["needed"])
+
+    def test_a_client_reads_why_a_setting_cannot_be_changed(self):
+        self.pin()
+        offs = {s["off"] for page in self.ask("/api/settings")[1]["pages"] for g in page["groups"] for s in g["settings"]}
+        self.assertEqual(offs, {admins.REFUSED})
+
+
+if __name__ == "__main__":
+    unittest.main()

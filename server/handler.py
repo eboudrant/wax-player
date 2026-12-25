@@ -77,7 +77,10 @@ POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "power_w"?, "sensitivity"?
 Every request is about the profile its page chose (header X-Wax-Profile, or ?profile=): its likes, history, plays and
 stats; without one, or with one that does not exist, the first profile (server/profiles.py).
 GET  /api/profiles          who there is and who this request is about; POST {"name", "color"?} makes one, POST /api/profiles/<id>
-     {"name"?, "color"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like and no listen (LAN only)
+     {"name"?, "color"?, "admin"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like and no listen (LAN only)
+Once an admin set a PIN, changes are an admin's but for those `anyone` lists (server/admins.py): 403 with "admin": true for the others.
+POST /api/admin/unlock {"pin"}: remembers this device; /lock forgets it; /pin {"pin", "current"?} sets or changes it, "" removes it. The
+     page is given its token as a cookie; another client says {"token": true}, has it in the answer and sends it as X-Wax-Admin
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
@@ -110,6 +113,7 @@ from pathlib import Path
 
 from server import (
     access,
+    admins,
     albumedits,
     albumsets,
     appearance,
@@ -216,7 +220,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _takes_gzip(self) -> bool:
         return "gzip" in self.headers.get("Accept-Encoding", "").lower()
 
-    def send_json(self, data, status: int = 200, tagged: bool = False):
+    def send_json(self, data, status: int = 200, tagged: bool = False, headers: dict | None = None):
         """`tagged`: a large answer that seldom changes. Who has it already (If-None-Match) is told so, and not sent it again."""
         body = json.dumps(data, ensure_ascii=False).encode()
         etag = f'W/"{hashlib.sha256(body).hexdigest()[:32]}"' if tagged else ""
@@ -239,6 +243,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if etag:
             self.send_header("ETag", etag)
         self.send_header("Cache-Control", "no-cache")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -320,6 +326,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _only_at_home(self):
         self.send_json({"error": "the music folders can only be changed from the local network"}, 403)
 
+    def _only_an_admin(self):
+        self.send_json({"error": admins.REFUSED, "admin": True}, 403)
+
     def _404(self):
         self.send_json({"error": "not found"}, 404)
 
@@ -383,6 +392,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path_only()
         if p in ("/", "/index.html"):
             return self._send_static(config.STATIC_DIR / "index.html")
+        if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers):
+            return self._only_an_admin()
         if p.startswith("/static/"):
             rel = p[len("/static/") :]
             if rel.endswith("/") or rel == "lab":  # a folder (the component lab): its index page
@@ -432,7 +443,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(self._renderers())
         if p == "/api/settings":
             r = self._renderers()
-            return self.send_json(settingslist.answer(r["renderers"], r["queue_mode"], not access.from_outside(self.headers)))
+            return self.send_json(settingslist.answer(r["renderers"], r["queue_mode"], not access.from_outside(self.headers), admins.may(self.headers)))
         if p == "/api/player":
             pl = self._zone()
             state = pl.glance()
@@ -446,7 +457,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/player/queue":
             return self.send_json(self._zone().queue_view(own=bool(self.headers.get(otherserver.FROM))))
         if p == "/api/setup":
-            return self.send_json(setup.state())
+            s = setup.state()
+            return self.send_json({**s, "needed": s["needed"] and admins.may(self.headers)})  # who may not finish it has the page
         if p == "/api/history":
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             before = qs.get("before", [""])[0]
@@ -546,7 +558,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             desc = arg("desc", "0" if "sort" in qs else "1") == "1"
             return self.send_json(database.list_tracks(arg("sort", "added"), desc, arg("q"), num("offset", 0), num("limit", 200)))
         if p == "/api/profiles":
-            return self.send_json(profiles.answer())
+            return self.send_json({**profiles.answer(), "admin": admins.public(self.headers)})
         if p == "/api/catalog":
             return self.send_json(database.catalog(), tagged=True)
         if p == "/api/hello":
@@ -565,6 +577,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "library": database.library_id(),  # a client sees here that the library is another one (server/hello.py)
                     "profiles": profiles.public(),  # open pages hear of a new one, or a new name, here
                     "profile": profiles.chosen(profiles.current()),  # who this answer is about
+                    "admin": admins.public(self.headers),  # whether there is a PIN, and what may be changed from here
                     "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
                     "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
                 }
@@ -595,6 +608,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = self.read_json()
         except BadBody as e:
             return self.send_json({"error": str(e)}, e.status)
+        if not admins.anyone(p) and not admins.may(self.headers):
+            return self._only_an_admin()
+        if p.startswith("/api/admin/"):
+            return self._admin_post(p, body)
         if p.startswith("/api/library/"):
             done = self._library_files(p, body)
             if done is not None:
@@ -817,7 +834,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not m:
                 return self._404()
             if not m.group(1):
-                made = profiles.add(body.get("name"), body.get("color"))
+                made = profiles.add(body.get("name"), body.get("color"), body.get("admin", False))
             elif not m.group(2):
                 profiles.change(m.group(1), body)
             elif access.from_outside(self.headers):
@@ -826,7 +843,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 profiles.remove(m.group(1))
         except profiles.ProfileError as e:
             return self.send_json({"error": str(e)}, e.status)
-        return self.send_json({**profiles.answer(), **({"made": made} if made else {})})
+        return self.send_json({**profiles.answer(), "admin": admins.public(self.headers), **({"made": made} if made else {})})
+
+    def _admin_post(self, p: str, body: dict):
+        """The admins' PIN (server/admins.py): typed on this device, forgotten here, set, changed or removed."""
+        token = ""
+        try:
+            if p == "/api/admin/unlock":
+                token = admins.unlock(body.get("pin"))
+            elif p == "/api/admin/lock":
+                admins.forget(self.headers)
+            elif access.from_outside(self.headers):
+                return self.send_json({"error": "the PIN can only be changed from the local network"}, 403)
+            elif body.get("pin") == "":
+                admins.remove_pin(body.get("current"))
+            else:
+                token = admins.set_pin(body.get("pin"), body.get("current"))
+        except admins.AdminError as e:
+            return self.send_json({"error": str(e), "wait": e.wait}, e.status, headers={"Retry-After": str(e.wait)} if e.wait else None)
+        may = not admins.locked() or (bool(token) and profiles.is_admin(profiles.current()))
+        state = {"pin": admins.locked(), "device": bool(token), "may": may}
+        if body.get("token"):
+            return self.send_json({"admin": state, "token": token})
+        return self.send_json({"admin": state}, headers={"Set-Cookie": admins.cookie(token)})
 
     def _backup_state(self) -> dict:
         drive, drive_error = backup.list_drive()
@@ -973,7 +1012,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         devices = {d.udn: d for d in (renderers.get(r["udn"]) for r in out["renderers"]) if d}
         powers = player.powers(list(devices.values()))
         capabilities.look_soon(list(devices.values()))
-        at_home = not access.from_outside(self.headers)  # a device is tested from there only
+        at_home = not access.from_outside(self.headers) and admins.may(self.headers)  # a device is tested from there only, by an admin
         for r in out["renderers"]:
             r["capabilities"] = capabilities.of(devices[r["udn"]]) if r["udn"] in devices else {}
             r["tested"] = devicetest.last(r["udn"])  # what a test here found

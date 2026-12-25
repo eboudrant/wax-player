@@ -1688,6 +1688,9 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
   text-align: left; border-radius: var(--wx-radius-lg); background: rgb(var(--wx-surface-low)); color: rgb(var(--wx-on-surface)); transition: background 0.15s; }
 .settings-cat:hover, .settings-hit:hover, .settings-hit.active { background: rgb(var(--wx-surface)); }
 .settings-cat > .bi:first-child, .settings-hit > .bi:first-child { width: 1.4rem; text-align: center; font-size: var(--wx-text-lg); color: rgb(var(--wx-primary)); }
+#settings-admin { display: none; }
+#view-settings.settings-own #settings-admin { display: block; }
+#view-settings.settings-own :is(.settings-group, .settings-cat:not([data-settings-cat="appearance"])) { display: none; }
 .settings-cat-text { flex: 1; min-width: 0; }
 .settings-cat-name { display: block; font-size: var(--wx-text-sm); font-weight: 600; }
 .settings-cat-sum { display: block; font-size: var(--wx-text-xs); color: rgb(var(--wx-outline)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

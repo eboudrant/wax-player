@@ -983,6 +983,105 @@ test.describe('Profiles: who is listening', () => {
     await expect(sam).toBeFocused();
   });
 
+  /** The PIN typed in the dialog, one field after the other. */
+  async function type(page, ...pins) {
+    for (const pin of pins) {
+      await page.locator('#pin-field').fill(pin);
+      await page.locator('#pin-save').click();
+    }
+  }
+
+  test('a PIN: set, asked for once, and only an admin has all the settings', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    const pin = page.locator('#settings-pin');
+    await expect(pin).toContainText('Everybody can change every setting');
+    const sam = await page.evaluate(async () => (await apiPost('/api/profiles', { name: 'Sam', color: 'sky' })).made);
+    await page.evaluate(() => pollStatus());
+    await pin.getByText('Set a PIN').click();
+    await expect(page.locator('#pin-field')).toBeFocused();
+    await type(page, '4821', '4822');
+    await expect(page.locator('#pin-error')).toContainText('not the same');
+    await expect(page.locator('#pin-modal')).toHaveScreenshot('pin-set.png');
+    await type(page, '4821', '4821');
+    await expect(page.locator('#pin-modal')).toBeHidden();
+    await expect(pin).toContainText('Only an admin can change the settings');
+    await page.locator('.app-toast .toast-close').click();
+    await expect(page.locator('.app-toast')).toHaveCount(0);
+    await page.evaluate(() => document.activeElement.blur());
+    await expect(page).toHaveScreenshot('settings-pin.png');
+
+    // Sam is no admin
+    await page.evaluate(id => Profiles.choose(id), sam);
+    await expect(page.locator('#view-settings')).toHaveClass(/settings-own/);
+    await expect(page.locator('#settings-pin')).toBeHidden();
+    await page.evaluate(() => { location.hash = '#settings'; });
+    await expect(page.locator('.settings-cat:visible')).toHaveCount(1);
+    await expect(page.locator('#settings-admin')).toContainText('Listen as Me');
+    await page.locator('.app-toast .toast-close').click();
+    await expect(page.locator('.app-toast')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('settings-own.png');
+    await page.locator('#settings-find').fill('backup');
+    await expect(page.locator('#settings-results')).toContainText('No setting matches');
+    await page.locator('#settings-find').fill('');
+    expect(await page.evaluate(() => apiPost('/api/profiles', { name: 'Kim' }).then(() => 'done', e => e.message))).toContain('403');
+
+    // back to the admin: this browser knows the PIN, until it is told to ask again
+    await page.locator('#settings-admin button').click();
+    await expect(page.locator('#view-settings')).not.toHaveClass(/settings-own/);
+    await page.evaluate(() => { location.hash = '#settings/profiles'; });
+    await pin.getByText('Ask again on this browser').click();
+    await expect(page.locator('#view-settings')).toHaveClass(/settings-own/);
+    await page.evaluate(() => { location.hash = '#settings'; });
+    await page.locator('#settings-admin').getByText('Enter the PIN').click();
+    await type(page, '0000');
+    await expect(page.locator('#pin-error')).toHaveText('This is not the PIN');
+    await type(page, '4821');
+    await expect(page.locator('#pin-modal')).toBeHidden();
+    await expect(page.locator('#view-settings')).not.toHaveClass(/settings-own/);
+  });
+
+  test('choosing an admin asks for the PIN; without it, the question comes back', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.evaluate(async () => {
+      await apiPost('/api/profiles', { name: 'Sam' });
+      await apiPost('/api/admin/pin', { pin: '4821' });
+      await apiPost('/api/admin/lock');
+      await pollStatus();
+    });
+    await page.locator('.person-choice', { hasText: 'Me' }).click();
+    await expect(page.locator('#pin-text')).toContainText('Me is an admin');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#profile-ask')).toBeVisible();
+    expect(await chosen(page)).toBeNull();
+    await page.locator('.person-choice', { hasText: 'Me' }).click();
+    await type(page, '4821');
+    await expect.poll(() => chosen(page)).toBe('main');
+    await expect(page.locator('#profile-ask')).toBeHidden();
+  });
+
+  test('who is no admin and opens a closed page of the settings has what is theirs', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.evaluate(async () => {
+      const { made } = await apiPost('/api/profiles', { name: 'Sam' });
+      await apiPost('/api/admin/pin', { pin: '4821' });
+      await apiPost('/api/admin/lock');
+      WaxProfile.set(made);
+      location.hash = '#settings/devices';
+    });
+    await page.reload();
+    await expect(page.locator('#settings-admin')).toContainText('Listen as Me');
+    await expect(page.locator('[data-settings-page="devices"]')).toBeHidden();
+    // an admin elsewhere makes Sam one: what the note offers is another thing now
+    await page.evaluate(() => Profiles.seen({ profiles: Profiles.list().map(p => ({ ...p, admin: true })), admin: { pin: true, device: false, may: false } }));
+    await expect(page.locator('#settings-admin')).toContainText('Enter the PIN');
+  });
+
   test('another colour for the first one, who has no name yet', async ({ page }) => {
     await mockApi(page, { live: 'people' });
     await page.goto('/#settings/profiles');

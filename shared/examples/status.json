@@ -36,10 +36,16 @@
   {
    "id": "main",
    "name": "Me",
-   "color": "sand"
+   "color": "sand",
+   "admin": true
   }
  ],
  "profile": "main",
+ "admin": {
+  "pin": false,
+  "device": false,
+  "may": true
+ },
  "theme": "black-hifi",
  "meters": "dark"
 }

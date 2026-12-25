@@ -503,7 +503,7 @@ class PeopleTest(Library):
         profiles.change(kim, {"name": "Kim"})
         profiles.change("main", {"name": "Robin", "color": "leaf"})
         self.assertEqual(self.names(), ["Robin", "Sam", "Kim"])
-        self.assertEqual(profiles.public()[2], {"id": kim, "name": "Kim", "color": "sky"})
+        self.assertEqual(profiles.public()[2], {"id": kim, "name": "Kim", "color": "sky", "admin": False})
         for who in ("main", kim):
             with profiles.use(who):
                 self.assertTrue(database.get_album(1)["liked"])
@@ -601,7 +601,7 @@ class RequestTest(Library):
     def test_the_api(self):
         status, made = self.ask("/api/profiles", {"name": "Kim", "color": "rose"})
         kim = made["made"]
-        self.assertEqual((status, made["profiles"][-1]), (200, {"id": kim, "name": "Kim", "color": "rose", "empty": True}))
+        self.assertEqual((status, made["profiles"][-1]), (200, {"id": kim, "name": "Kim", "color": "rose", "admin": False, "empty": True}))
         s = self.ask("/api/status", headers={"X-Wax-Profile": kim})[1]
         self.assertEqual((s["profile"], [p["name"] for p in s["profiles"]]), (kim, ["Me", "Sam", "Kim"]))
         self.assertEqual(self.ask(f"/api/profiles/{kim}", {"name": "Alex"})[1]["profiles"][-1]["name"], "Alex")

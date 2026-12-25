@@ -1,0 +1,242 @@
+"""
+wax-player: admins, and their PIN
+Without a PIN nothing is kept from anyone, as before. Once an admin has set one, a change needs an admin's profile on a device where the PIN
+was typed, once: the device is given a long random token and sends it along (the page in a cookie it cannot read, another client in X-Wax-Admin).
+
+`anyone` is the list of what everybody may do: play, like, choose a device, their theme, correct an album. Any other change is an admin's,
+so a new one is guarded until it is written there. What only shows something is for everyone, but for the few in `ADMIN_READS`.
+Who is an admin: the first profile, always, and those an admin made one (u.profiles.can_edit).
+
+data/admin.json (mode 0600) has the PIN and the tokens as hashes, never themselves. It is in no backup. A forgotten PIN: delete that file, on
+the machine wax-player runs on; it is looked at with each request, so nothing has to be started again. A file that cannot be read keeps
+the settings closed. Too many wrong PINs mean a wait, the same for everybody: an address is easily changed.
+
+It keeps settings from other people of the house. Likes and history are not behind it: whoever writes requests by hand can name any profile.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+from server import config, profiles
+
+HEADER = "X-Wax-Admin"
+COOKIE_DAYS = 400  # the longest a browser keeps one
+MOST_DEVICES = 200  # tokens kept, the oldest leave first
+FREE_TRIES = 5
+FIRST_WAIT, LONGEST_WAIT = 30, 3600  # seconds
+REFUSED = "Only an admin can change this."
+PIN_RE = re.compile(r"[0-9]{4,12}")
+
+_ANYONE = re.compile(
+    r"/api/(?:"
+    r"player/.+|browser/(?:select|sync|bye)|history/\d+/play|like|scan"
+    r"|albums/\d+/(?:tags|details|info/refresh|cover(?:/reset|/upload)?)|sets(?:/.+)?"
+    r"|renderers/(?:search|select|power|volume_again)|settings/theme"
+    r"|admin/(?:pin|unlock|lock)"
+    r")"
+)
+ADMIN_READS = re.compile(r"/api/(?:fs|discogs|backup(?:/.*)?)")
+
+
+class AdminError(ValueError):
+    def __init__(self, message: str, status: int = 400, wait: int = 0):
+        super().__init__(message)
+        self.status = status
+        self.wait = wait
+
+
+def anyone(path: str) -> bool:
+    """Whether everybody may ask for this change."""
+    return bool(_ANYONE.fullmatch(path))
+
+
+# ── what is kept ──
+
+_lock = threading.RLock()  # one PIN looked at, or one change of the file, at a time
+_read: tuple = (None, {})  # what the file looked like, and what it said
+_wrong = 0
+_until = 0.0
+
+
+def _file() -> Path:
+    return config.DATA_DIR / "admin.json"
+
+
+def _load() -> dict:
+    """{} without a PIN; {"broken": True} when the file is there and says nothing that can be used."""
+    global _read
+    try:
+        st = _file().stat()
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return {"broken": True}
+    seen = (str(_file()), st.st_ino, st.st_mtime_ns, st.st_size)
+    was = _read
+    if was[0] == seen:
+        return was[1]
+    try:
+        d = json.loads(_file().read_text(encoding="utf-8"))
+        bytes.fromhex(d["salt"]), bytes.fromhex(d["pin"])
+        if not isinstance(d["devices"], dict):
+            raise TypeError("devices")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"broken": True}
+    _read = (seen, d)
+    return d
+
+
+def _save(d: dict) -> None:
+    f = _file()
+    tmp = f.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump(d, out)
+    os.replace(tmp, f)
+
+
+def _hash(pin: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _new_token(d: dict) -> str:
+    token = secrets.token_urlsafe(32)
+    d["devices"][_token_hash(token)] = int(time.time())
+    for old in sorted(d["devices"], key=d["devices"].get)[:-MOST_DEVICES]:
+        del d["devices"][old]
+    return token
+
+
+# ── who may ──
+
+
+def locked() -> bool:
+    """There is a PIN."""
+    return bool(_load())
+
+
+def cookie_name() -> str:
+    return f"wax_admin_{config.HTTP_PORT}"  # a browser sends cookies to every port of a machine
+
+
+def token_of(headers) -> str:
+    if headers.get(HEADER):
+        return headers[HEADER]
+    # by hand: SimpleCookie gives up on all of them for one it cannot read, and other programs of this machine have theirs here too
+    for part in headers.get("Cookie", "").split(";"):
+        name, _, value = part.partition("=")
+        if name.strip() == cookie_name():
+            return value.strip()
+    return ""
+
+
+def cookie(token: str) -> str:
+    """The page's token: its scripts cannot read it, another site cannot have it sent. "" takes it away."""
+    return f"{cookie_name()}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={COOKIE_DAYS * 86400 if token else 0}"
+
+
+def known_device(headers) -> bool:
+    """The PIN was typed on this device."""
+    token = token_of(headers)
+    return bool(token) and _token_hash(token) in _load().get("devices", {})
+
+
+def may(headers) -> bool:
+    """Whether this request may change what is an admin's."""
+    return not locked() or (profiles.is_admin(profiles.current()) and known_device(headers))
+
+
+def public(headers) -> dict:
+    """For the page and other clients. pin: there is one; device: it was typed on this one; may: everything can be changed from here now."""
+    return {"pin": locked(), "device": known_device(headers), "may": may(headers)}
+
+
+# ── the PIN ──
+
+
+def _check(pin) -> dict:
+    """What is kept, once `pin` is the right one."""
+    global _wrong, _until
+    d = _load()
+    if d.get("broken"):
+        raise AdminError("the PIN cannot be read: delete admin.json in wax-player's data folder, then set a new one", 409)
+    if not d:
+        raise AdminError("there is no PIN", 409)
+    wait = int(_until - time.monotonic()) + 1
+    if _until and wait > 0:
+        raise AdminError(f"too many wrong PINs: try again in {_words(wait)}", 429, wait)
+    if isinstance(pin, str) and PIN_RE.fullmatch(pin) and hmac.compare_digest(_hash(pin, bytes.fromhex(d["salt"])), bytes.fromhex(d["pin"])):
+        _wrong, _until = 0, 0.0
+        return d
+    _wrong += 1
+    if _wrong < FREE_TRIES:
+        raise AdminError("this is not the PIN", 403)
+    wait = min(LONGEST_WAIT, FIRST_WAIT * 2 ** min(_wrong - FREE_TRIES, 10))
+    _until = time.monotonic() + wait
+    raise AdminError(f"this is not the PIN: try again in {_words(wait)}", 429, wait)
+
+
+def _words(seconds: int) -> str:
+    if seconds < 90:
+        return f"{seconds} seconds"
+    return f"{-(-seconds // 60)} minutes"
+
+
+def unlock(pin) -> str:
+    """The PIN typed on a device: its token."""
+    with _lock:
+        d = _copy(_check(pin))
+        token = _new_token(d)
+        _save(d)
+        return token
+
+
+def set_pin(pin, current=None) -> str:
+    """The first PIN, or another one: every other device is asked for it again. The token of the device that set it."""
+    if not isinstance(pin, str) or not PIN_RE.fullmatch(pin):
+        raise AdminError("a PIN is 4 to 12 digits")
+    if not profiles.is_admin(profiles.current()):
+        raise AdminError(REFUSED, 403)
+    with _lock:
+        if locked():
+            _check(current)
+        salt = secrets.token_bytes(16)
+        d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "devices": {}}
+        token = _new_token(d)
+        _save(d)
+        return token
+
+
+def remove_pin(current) -> None:
+    """No PIN any more: everybody can change everything, as before there was one."""
+    with _lock:
+        _check(current)
+        _file().unlink(missing_ok=True)
+
+
+def forget(headers) -> None:
+    """This device is asked for the PIN again."""
+    with _lock:
+        if known_device(headers):
+            d = _copy(_load())
+            del d["devices"][_token_hash(token_of(headers))]
+            _save(d)
+
+
+def _copy(d: dict) -> dict:
+    return {**d, "devices": dict(d["devices"])}  # what others read meanwhile stays whole

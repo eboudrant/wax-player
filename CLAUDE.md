@@ -78,7 +78,10 @@ the request's profile from `X-Wax-Profile`, read in SQL as `wax_profile()`: ever
 `tests/test_profiles.py` checks; `player.Entry.by`: a track counts for whoever queued it, until another person presses Play once the music is over, or picks a track in a queue that one person made (`Player._theirs`);
 each browser remembers who listens (`wp.profile`) and is asked once there are two; `apiGet` asks again when the person changed meanwhile, `_everythingAgain` reads the page anew:
 something new that is personal goes there; `state.profile` says who an answer is about; only a profile with nothing in it can be removed; never call it a lock or private;
-to come: devices for each person, listen-and-tag profiles (`can_edit`, not used yet), moving listens, deleting a profile),
+`server/admins.py` + `static/js/admins.js`: the admins' PIN (`u.profiles.can_edit`; the first profile always is one). Once there is a PIN, a POST is an admin's
+unless `_ANYONE` lists it: a new endpoint that everybody may use goes there (`tests/test_admins.py` has both lists, `demo/fake-api.js` its own `ANYONE`).
+`data/admin.json` (0600, hashes) is in no backup; deleting it is the way back from a forgotten PIN. The page's token is a cookie, `Admins.ok()` says what to show;
+to come: devices for each person, moving listens, deleting a profile),
 `server/moved.py` (a folder renamed or moved: a scan remembers what went (`gone_tracks`, 90 days) and the owner's data follows to the one album with the
 same files, never when two fit; a new `u.` table keyed by album key must follow in `userdata.move_album_keys`), `tests/test_moved.py`,
 `server/spelling.py` (accented names: macOS and a NAS spell them differently (NFD/NFC), so after a scan the data in user.db follows the library's
