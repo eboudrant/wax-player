@@ -27,7 +27,7 @@ function libraryFiles() {
 function liveApi(people) {
   const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
   const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/(tags|details)|sets(\/.*)?|tags|search|like|status|player(\/queue)?(\/add)?)$/;
-  const theirs = /^\/api\/(profiles(\/.*)?|liked\/tracks|history(\/usage)?|stats(\/listening)?|settings\/theme|player\/\w+)$/;  // what is about who listens
+  const theirs = /^\/api\/(profiles(\/.*)?|admin\/\w+|liked\/tracks|history(\/usage)?|stats(\/listening)?|settings\/theme|player\/\w+)$/;  // what is about who listens
   return (route, url) => {
     if (!mine.test(url.pathname) && !(people && theirs.test(url.pathname))) return null;
     const req = route.request();

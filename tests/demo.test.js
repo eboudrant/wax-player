@@ -212,7 +212,7 @@ test('incognito: nothing played is recorded, the track playing when it is turned
 
 test('profiles: likes, plays, history and theme apart, a track counts for who queued it', () => {
   const { api, clock, get, post } = setup();
-  assert.deepEqual(get('/api/status').profiles, [{ id: 'main', name: 'Me', color: 'sand' }]);
+  assert.deepEqual(get('/api/status').profiles, [{ id: 'main', name: 'Me', color: 'sand', admin: true }]);
   const sam = post('/api/profiles', { name: 'Sam' }).body.made;
   const as = (method, path, body = {}, q = '') => api.handle(method, path, new URLSearchParams(`profile=${sam}&${q}`), body).body;
   const liked = get('/api/albums/2').liked;

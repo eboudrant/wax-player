@@ -4,6 +4,7 @@
    "id": "main",
    "name": "Me",
    "color": "sand",
+   "admin": true,
    "empty": false
   }
  ],
@@ -18,5 +19,10 @@
   "mint",
   "straw"
  ],
- "most": 12
+ "most": 12,
+ "admin": {
+  "pin": false,
+  "device": false,
+  "may": true
+ }
 }

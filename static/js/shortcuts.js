@@ -47,7 +47,7 @@ const Shortcuts = (() => {
       ..._look(),
       { line: true },
       { name: 'Rescan the library', icon: 'bi-arrow-repeat', run: () => startScan() },
-      { name: 'Check for updates', icon: 'bi-cloud-arrow-down', run: () => Updates.checkFromMenu() },
+      ...(Admins.ok() ? [{ name: 'Check for updates', icon: 'bi-cloud-arrow-down', run: () => Updates.checkFromMenu() }] : []),
     ];
   }
 

@@ -14,7 +14,7 @@ to MOST, and change its name. Only one that has nothing yet, no like and no list
 Incognito, the theme and the meters' look are each profile's too, in settings.json: main's stay where versions before profiles read them,
 the others' are in a dict by profile (`setting`, `keep`).
 
-Not a lock: anyone who can open wax-player can choose any profile.
+Not a lock: anyone who can open wax-player can choose any profile. What only an admin may change, once there is a PIN, is in server/admins.py.
 """
 
 from __future__ import annotations
@@ -33,13 +33,14 @@ CREATE TABLE IF NOT EXISTS u.profiles (
     id       TEXT PRIMARY KEY,
     name     TEXT NOT NULL,
     color    TEXT NOT NULL DEFAULT '',
-    can_edit INTEGER NOT NULL DEFAULT 0,  -- 0: listen and tag only (the first profile can always edit)
+    can_edit INTEGER NOT NULL DEFAULT 0,  -- an admin (server/admins.py); the first profile always is
     created  REAL NOT NULL
 );
 """
 
 _current: contextvars.ContextVar[str] = contextvars.ContextVar("wax_profile", default=MAIN)
 _known: set[str] = {MAIN}
+_admins: set[str] = {MAIN}
 _writing = threading.Lock()  # one change of the profiles at a time
 
 COLORS = ("sand", "sky", "leaf", "rose", "lilac", "coral", "mint", "straw")  # the names of tokens; the first free one is offered
@@ -72,6 +73,10 @@ def exists(profile: str) -> bool:
     return profile in _known
 
 
+def is_admin(profile: str) -> bool:
+    return profile in _admins
+
+
 def chosen(asked: str) -> str:
     """The profile a page asked for, if there is one by that id; main otherwise."""
     return asked if asked and exists(asked) else MAIN
@@ -85,9 +90,12 @@ def all_profiles() -> list[dict]:
 
 
 def public() -> list[dict]:
-    """The profiles as the pages and clients see them, the first one first: id, name, colour."""
+    """The profiles as the pages and clients see them, the first one first: id, name, colour, and whether an admin (of use once there is a PIN)."""
     listed = all_profiles()
-    return [{"id": p["id"], "name": p["name"], "color": p["color"] if p["color"] in COLORS else COLORS[i % len(COLORS)]} for i, p in enumerate(listed)]
+    return [
+        {"id": p["id"], "name": p["name"], "color": p["color"] if p["color"] in COLORS else COLORS[i % len(COLORS)], "admin": p["can_edit"]}
+        for i, p in enumerate(listed)
+    ]
 
 
 def answer() -> dict:
@@ -121,7 +129,13 @@ def _color(asked) -> str:
     return asked
 
 
-def add(name, color=None) -> str:
+def _admin(asked) -> bool:
+    if not isinstance(asked, bool):
+        raise ProfileError("admin is true or false")
+    return asked
+
+
+def add(name, color=None, admin=False) -> str:
     """A new profile, with nothing in it yet; its id."""
     from server import database
 
@@ -131,18 +145,21 @@ def add(name, color=None) -> str:
             raise ProfileError(f"there can be {MOST} profiles at most", 409)
         name = _name(name)
         taken = {p["color"] for p in listed}
+        admin = _admin(admin)
         color = _color(color) if color else next((c for c in COLORS if c not in taken), COLORS[len(listed) % len(COLORS)])
         new = secrets.token_hex(8)
         with database.lock():
             c = database.conn()
-            c.execute("INSERT INTO u.profiles (id, name, color, created) VALUES (?, ?, ?, ?)", (new, name, color, time.time()))
+            c.execute("INSERT INTO u.profiles (id, name, color, can_edit, created) VALUES (?, ?, ?, ?, ?)", (new, name, color, admin, time.time()))
             c.commit()
             _known.add(new)
+            if admin:
+                _admins.add(new)
         return new
 
 
 def change(profile: str, body: dict) -> None:
-    """Another name, another colour, or both. Its likes and listens do not know the name: nothing moves."""
+    """Another name, another colour, an admin or not. Its likes and listens do not know the name: nothing moves."""
     from server import database
 
     with _writing:
@@ -153,11 +170,17 @@ def change(profile: str, body: dict) -> None:
             changes["name"] = _name(body["name"], but=profile)
         if "color" in body:
             changes["color"] = _color(body["color"])
+        if "admin" in body:
+            changes["can_edit"] = _admin(body["admin"])
+            if profile == MAIN and not body["admin"]:
+                raise ProfileError("the first profile is always an admin", 409)
         with database.lock():
             c = database.conn()
             for column, value in changes.items():
-                c.execute(f"UPDATE u.profiles SET {column} = ? WHERE id = ?", (value, profile))  # nosec B608 - one of the two columns above
+                c.execute(f"UPDATE u.profiles SET {column} = ? WHERE id = ?", (value, profile))  # nosec B608 - one of the three columns above
             c.commit()
+            if "can_edit" in changes:
+                (_admins.add if changes["can_edit"] else _admins.discard)(profile)
 
 
 def _has_data(profile: str) -> bool:
@@ -184,6 +207,7 @@ def remove(profile: str) -> None:
             c = database.conn()
             c.execute("DELETE FROM u.profiles WHERE id = ?", (profile,))
             c.commit()
+            _admins.discard(profile)
             _known.discard(profile)  # from here what its pages and its queue play is the first profile's (`chosen`)
         saved = renderers.load_settings()
         renderers.save_settings(**{k: {p: v for p, v in saved[k].items() if p != profile} for k in PERSONAL.values() if isinstance(saved.get(k), dict)})
@@ -220,8 +244,9 @@ _settings = threading.Lock()
 
 
 def _reload(c) -> None:
-    global _known
+    global _known, _admins
     _known = {r[0] for r in c.execute("SELECT id FROM u.profiles")} | {MAIN}
+    _admins = {r[0] for r in c.execute("SELECT id FROM u.profiles WHERE can_edit")} | {MAIN}
 
 
 def setup(c) -> None:

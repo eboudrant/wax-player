@@ -6,6 +6,12 @@
 let _browsePath = '';
 
 async function renderSettings() {
+  renderThemeSetting();  // everybody's: it waits for nothing
+  await Admins.ready();
+  if (!Admins.ok()) {  // the rest is an admin's
+    Admins.renderNote(Profiles.list(), Profiles.me());
+    return;
+  }
   let s;
   try {
     s = await apiGet('/api/libraries');
@@ -27,7 +33,6 @@ async function renderSettings() {
   const tracks = s.folders.reduce((n, f) => n + (f.tracks || 0), 0);
   SettingsNav.summary('folders', `${_count(s.folders.length, 'folder')} · ${tracks.toLocaleString()} tracks`);
   _renderScanSummary(s.scan);
-  renderThemeSetting();
   Profiles.renderSettings();
   renderDeviceSettings();
   renderHistorySettings();
@@ -1034,6 +1039,7 @@ const SettingsNav = (() => {
     ['Rated power of the amplifier', 'devices', 'device:meters', 'watts blue amber silver meters'],
     ['Meters and the volume', 'devices', 'device:meters', 'follow volume full scale level needles'],
     ['Profiles: who listens', 'profiles', '#settings-profiles', 'people person user account family name colour color likes history'],
+    ['Admin PIN', 'profiles', '#settings-pin', 'lock password code children kids protect admins'],
     ['Add a profile', 'profiles', '#profile-add', 'new person user people family'],
     ['Theme', 'appearance', '#settings-theme', 'colours colors look dark light blue glow silver black hifi graphite pixel fonts'],
     ['Meters: dark or light', 'appearance', '#settings-meter-look', 'vu needles meter face black white graphite'],
@@ -1064,14 +1070,18 @@ const SettingsNav = (() => {
   const $ = id => document.getElementById(id);
   const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const tidyState = { sets: 0, errors: 0, warnings: 0, trash: 0 };
+  const ALL = Object.keys(PAGES);
+  const _pages = () => (Admins.ok() ? ALL : ['appearance']);  // the pages of who is no admin (admins.js)
+  let asked = '';
   let current = 'devices';  // the page shown; on a desktop, Devices when the address names none
   let hits = [];
   let active = 0;
 
   /** Shows a page: the one the address names; with none, the list (phone) or Devices beside it (desktop). */
   function show(page) {
-    const named = Object.hasOwn(PAGES, page);
-    const next = named ? page : 'devices';
+    asked = page;
+    const named = _pages().includes(page);
+    const next = named ? page : _pages()[0];
     const changed = next !== current;
     current = next;
     $('view-settings').classList.toggle('settings-open', named);
@@ -1109,7 +1119,7 @@ const SettingsNav = (() => {
     if (!words.length) return [];
     return INDEX.map(([name, page, target, other]) => {
       const title = norm(name), all = `${title} ${norm(page ? PAGES[page] : '')} ${other}`;
-      if (!words.every(w => all.includes(w))) return null;
+      if (!words.every(w => all.includes(w)) || (page && !_pages().includes(page))) return null;
       if (target.startsWith('#') && document.querySelector(target)?.classList.contains('hidden')) return null;  // not there now (an empty trash)
       return { name, page, target, score: words.filter(w => title.includes(w)).length };
     }).filter(Boolean).sort((a, b) => b.score - a.score);
@@ -1223,5 +1233,8 @@ const SettingsNav = (() => {
     $('settings-find').focus();
   });
 
-  return { show, summary, tidy, find, findKey, clear, open, reveal };
+  /** The PIN was typed, or is asked for again: the page that was asked for, or the one there is. */
+  const again = () => show(asked);
+
+  return { show, again, summary, tidy, find, findKey, clear, open, reveal };
 })();

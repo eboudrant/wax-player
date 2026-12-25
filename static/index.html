@@ -222,6 +222,8 @@
         <a href="#settings/updates" class="settings-cat" data-settings-cat="updates"><i class="bi bi-arrow-repeat"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Updates</span><span class="settings-cat-sum" data-settings-sum="updates"></span></span>
           <span data-settings-badge="updates"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <!-- for who is no admin, once there is a PIN (admins.js) -->
+        <div id="settings-admin" class="mt-4 px-1"></div>
       </nav>
     </aside>
 
@@ -255,8 +257,9 @@
         <div id="settings-profiles" class="space-y-2"></div>
         <p id="profile-hint" class="hidden text-xs text-outline mt-3">“Me” is somebody else on another screen: give that profile a name.</p>
         <button id="profile-add" class="btn-ghost-new mt-4" onclick="Profiles.edit()"><i class="bi bi-plus-lg"></i> Add a profile</button>
+        <div id="settings-pin" class="bg-surface-low rounded-lg px-4 py-3 mt-6"></div>
         <p class="text-xs text-outline mt-5">A track counts for whoever put it in the queue. Each browser remembers who listens there.
-          Anyone can choose any profile: it keeps things apart, it does not lock them.</p>
+          Anyone can choose any profile: it keeps things apart, it does not lock them. Only an admin's asks for the PIN, when there is one.</p>
       </section>
 
       <section class="settings-page" data-settings-page="appearance">
@@ -439,6 +442,29 @@
       <h3 class="font-headline font-bold text-2xl text-on-surface">Who is listening?</h3>
       <div id="profile-ask-list" class="person-choices"></div>
       <p class="text-xs text-outline">This browser remembers it. Change it any time with the letter at the top.</p>
+    </div>
+  </div>
+</div>
+<div class="app-modal" id="pin-modal">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <div class="p-5 pb-3 flex items-center justify-between gap-3">
+        <h3 id="pin-title" class="font-headline font-bold text-2xl text-on-surface">Admin PIN</h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <form onsubmit="event.preventDefault(); Admins.next()">
+        <div class="px-5 pb-4 space-y-4">
+          <p id="pin-text" class="text-sm text-on-surface-v empty:hidden"></p>
+          <div id="pin-fields"></div>
+        </div>
+        <div class="px-5 py-4 border-t border-outline-v/20 space-y-3">
+          <p id="pin-error" class="text-sm text-danger empty:hidden" role="alert"></p>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
+            <button id="pin-save" type="submit" class="btn-primary-new">OK</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 </div>
@@ -848,6 +874,7 @@
 <script src="/static/js/albumedit.js"></script>
 <script src="/static/js/covers.js"></script>
 <script src="/static/js/player.js"></script>
+<script src="/static/js/admins.js"></script>
 <script src="/static/js/profiles.js"></script>
 <script src="/static/js/sleep.js"></script>
 <script src="/static/js/pcm-player.js"></script>

@@ -46,6 +46,8 @@ const Updates = (() => {
   /** At start: the result of an update that just happened, the card, and the wait when one is on its way. */
   async function init() {
     try { await load(); } catch (e) { return; }
+    await Admins.ready();
+    if (!Admins.ok()) return;  // an admin's
     _summary();
     await ReleaseNotes.load();
     if (!_resultCard() && !_newHere() && !_card()) _fixCard();

@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────────────────────────
 //  PROFILES: who listens in this browser (server/profiles.py). Each person has their own likes, history, statistics, incognito and
 //  theme; the music, the tags and the queue are everyone's. With one profile nothing of this shows, but for its page in Settings.
-//  This browser remembers who it is (WaxProfile, api.js) and is asked once, when there is a second person. Not a lock: anyone can choose anyone.
+//  This browser remembers who it is (WaxProfile, api.js) and is asked once, when there is a second person. Not a lock: anyone can choose
+//  anyone, but for an admin once there is a PIN (admins.js).
 // ─────────────────────────────────────────────────────────────────
 const Profiles = (() => {
   const $ = id => document.getElementById(id);
@@ -55,6 +56,7 @@ const Profiles = (() => {
   function seen(s) {
     if (!Array.isArray(s.profiles)) return;
     list = s.profiles;
+    Admins.take(s.admin);
     answering = s.profile || '';
     const mine = WaxProfile.get();
     const gone = mine && !find(mine);
@@ -89,10 +91,19 @@ const Profiles = (() => {
     AppModal.show('profile-ask', { staticBackdrop: true, answer: true });
   }
 
+  /** The PIN was not typed after all: who listens here is still to be said. */
+  function askAgain() {
+    if (several() && !WaxProfile.get()) ask();
+  }
+
   function choose(id) {
     const p = find(id);
     if (!p) return;
     AppModal.hide('profile-ask');
+    if (Admins.asks(p)) {
+      Admins.enter(() => choose(id), `${p.name} is an admin. This browser remembers the PIN.`);
+      return;
+    }
     const before = me()?.id;
     WaxProfile.set(id);
     if (id === before && answering === id) {  // who it was already, only never said
@@ -133,8 +144,7 @@ const Profiles = (() => {
   function menu(el) {
     PopMenu.toggle(el, 'profiles', () => [
       ...list.map(p => ({ name: p.name, mark: mark(p, 'small'), on: p.id === me()?.id, run: () => { PopMenu.close(true); choose(p.id); } })),
-      { line: true },
-      { name: 'Profiles…', icon: 'bi-people', run: () => { location.hash = '#settings/profiles'; } },
+      ...(Admins.ok() ? [{ line: true }, { name: 'Profiles…', icon: 'bi-people', run: () => { location.hash = '#settings/profiles'; } }] : []),
     ]);
   }
 
@@ -150,7 +160,8 @@ const Profiles = (() => {
 
   function _take(r) {
     choices = r;
-    list = r.profiles.map(({ id, name, color }) => ({ id, name, color }));
+    list = r.profiles.map(({ id, name, color, admin }) => ({ id, name, color, admin }));
+    Admins.renderPin();
     answering = r.profile;
     SettingsNav.summary('profiles', several() ? list.map(p => p.name).join(', ') : 'Only you');
     const here = me()?.id;
@@ -159,7 +170,7 @@ const Profiles = (() => {
         ${mark(p)}
         <span class="flex-1 min-w-0">
           <span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
-          ${several() && p.id === here ? '<span class="block text-xs text-outline">Listening here</span>' : ''}
+          <span class="block text-xs text-outline empty:hidden">${[several() && p.id === here && 'Listening here', Admins.pin() && p.admin && 'Admin'].filter(Boolean).join(' · ')}</span>
         </span>
         ${several() && p.id !== here ? `<button class="btn-ghost-new" onclick="Profiles.choose(this.closest('[data-profile]').dataset.profile)">Listen as</button>` : ''}
         <button class="track-action" onclick="Profiles.edit(this.closest('[data-profile]').dataset.profile)" title="Edit" aria-label="Edit ${esc(p.name)}"><i class="bi bi-pencil"></i></button>
@@ -186,6 +197,13 @@ const Profiles = (() => {
     $('profile-name').focus();
   }
 
+  /** An admin or not: of use once there is a PIN. The first profile always is. */
+  function _adminField(p) {
+    if (!Admins.pin() || naming || p?.id === list[0].id) return '';
+    return `<label class="flex items-start gap-3 text-sm text-on-surface"><input id="profile-admin" type="checkbox" class="mt-0.5 rounded bg-surface border-outline-v text-primary focus:ring-0" ${p?.admin ? 'checked' : ''}>
+      <span>Admin <span class="block text-xs text-outline">Can change every setting, with the PIN. No longer one? Change the PIN too.</span></span></label>`;
+  }
+
   /** The dialog, for one person or for a new one. */
   function _fill(id) {
     editing = id;
@@ -199,7 +217,8 @@ const Profiles = (() => {
       <div class="text-xs text-outline"><span id="profile-color-label" class="block mb-1.5">Colour</span>
         <div class="person-colors" role="radiogroup" aria-labelledby="profile-color-label">
           ${choices.colors.map(c => `<label class="person-color" data-person="${esc(c)}"><input type="radio" name="profile-color" value="${esc(c)}" aria-label="${esc(c)}" ${c === (p?.color || free) ? 'checked' : ''}></label>`).join('')}
-        </div></div>`;
+        </div></div>
+      ${_adminField(p)}`;
     $('profile-remove').classList.toggle('hidden', !choices.profiles.find(x => x.id === id)?.empty);
     $('profile-error').textContent = '';
   }
@@ -246,13 +265,14 @@ const Profiles = (() => {
       $('profile-name').focus();
       return;
     }
+    const admin = $('profile-admin') ? { admin: $('profile-admin').checked } : {};
     if (editing) {
-      await _save(() => _post(`/api/profiles/${editing}`, { ...(name || find(editing)?.name !== 'Me' ? { name } : {}), color }));  // still "Me": only the colour
+      await _save(() => _post(`/api/profiles/${editing}`, { ...(name || find(editing)?.name !== 'Me' ? { name } : {}), color, ...admin }));  // still "Me": only the colour
       return;
     }
     // whoever makes the first other person is the one who was here: this browser is not asked
     if (!WaxProfile.get()) WaxProfile.set(list[0].id);
-    const done = await _save(() => _post('/api/profiles', { name, color }));
+    const done = await _save(() => _post('/api/profiles', { name, color, ...admin }));
     if (done) toast(`${name} can now be chosen with the letter at the top`, 'success');
   }
 
@@ -260,5 +280,5 @@ const Profiles = (() => {
     await _save(() => _post(`/api/profiles/${editing}/remove`, {}));
   }
 
-  return { seen, heard, choose, menu, mark, byMark, historyHead, renderSettings: renderSettingsPage, edit, save, remove, several, me };
+  return { seen, heard, choose, askAgain, menu, mark, byMark, historyHead, renderSettings: renderSettingsPage, edit, save, remove, several, me, list: () => list };
 })();

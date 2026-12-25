@@ -15,9 +15,11 @@ CAN: tuple[str, ...] = (
     "profiles",
     "catalog",
     "files",
+    "admins",
 )  # events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
 # play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
 # files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
+# admins: a PIN keeps the settings to the admins, X-Wax-Admin (server/admins.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
 
