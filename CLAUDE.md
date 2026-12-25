@@ -217,8 +217,13 @@ came before it elsewhere. The compose file, the guide and both skills name the i
 moves to each release): they change with a new Base only (`tests/test_install_docs.py`).
 Run the server locally: `MUSIC_DIR=/Volumes/music python3 server.py` (or the `wax-player` entry in `.claude/launch.json`),
 UI at http://localhost:8780. Library data in `data/` (gitignored).
+On the owner's Mac port 8780 is taken by the server in use (below): try a change on another one, `python3 server.py --port 8790 --data <a new folder>`.
 
 ## Related context on this machine
+- The server the owner uses here runs a release from `~/wax-player-prod`, with the real `data/` (likes, history), started by launchd as
+  `com.waxplayer.server` (log: `~/Library/Logs/wax-player.log`). Never develop there or try things on its data. After a release, when the owner asks:
+  `git -C ~/wax-player-prod fetch --tags && git -C ~/wax-player-prod checkout vX.Y.Z`, then `launchctl kickstart -k gui/$(id -u)/com.waxplayer.server`.
+  The checkout to work in is `~/wax-player-public`, with a worktree for each change.
 - More'Wax lives in `~/more-wax` (dev) and `~/more-wax-prod`. Do not modify them for this project.
 - The owner also has a fork `eboudrant/WiimKnob` (ESP32 knob controlling the Evo via its StreamMagic local API); wax-player must not break it (use UPnP RenderingControl or leave volume to the knob).
 
