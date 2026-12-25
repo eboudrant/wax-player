@@ -47,5 +47,6 @@
   "may": true
  },
  "theme": "black-hifi",
- "meters": "dark"
+ "meters": "dark",
+ "cover_colors": "slight"
 }

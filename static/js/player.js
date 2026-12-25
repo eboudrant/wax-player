@@ -601,6 +601,7 @@ function _applyState(s, sent) {
   bar.classList.toggle('hidden', !visible);
   document.body.classList.toggle('has-now-playing', visible);
   if (typeof Waveform !== 'undefined') Waveform.update(visible ? s : null);
+  CoverColors.update(t);
   if (typeof NowPlaying !== 'undefined') NowPlaying.update(s);
   if (!visible) return;
 

@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS albums (
     file_values   TEXT NOT NULL DEFAULT ''  -- JSON: title, artist, year and genre from the tags, when the owner corrected one
 );
 
+-- one colour for each cover (server/covercolors.py), '' for a cover without one; no row: not looked for yet
+CREATE TABLE IF NOT EXISTS cover_colors (
+    art_hash TEXT PRIMARY KEY,
+    color    TEXT NOT NULL
+);
+
 -- the albums the owner grouped into sets (server/albumsets.py), as they would be in `albums`
 CREATE TABLE IF NOT EXISTS set_discs (
     disc_key      TEXT PRIMARY KEY,         -- their own album key: the owner's data about them stays under it
@@ -269,7 +275,8 @@ _ALBUM_USER_COLUMNS = (
     " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'album' AND l.key = albums.key) AS liked,"
     " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.album_key = albums.key)"
     " + (SELECT COUNT(*) FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE p.profile = wax_profile() AND d.album_key = albums.key) AS plays,"
-    " (SELECT COUNT(DISTINCT album_disc) FROM tracks t WHERE t.album_id = albums.id) AS discs"
+    " (SELECT COUNT(DISTINCT album_disc) FROM tracks t WHERE t.album_id = albums.id) AS discs,"
+    " (SELECT color FROM cover_colors c WHERE c.art_hash = albums.art_hash) AS cover_color"
 )
 
 
@@ -318,8 +325,9 @@ def list_albums() -> list[dict]:
 
 
 def album_head(album_id: int) -> dict:
-    """An album's title and cover, for what plays: get_album reads all its tracks, plays and info. {} when it is gone."""
-    rows = query("SELECT title, art_hash FROM albums WHERE id = ?", (album_id,))
+    """An album's title and cover, for what plays: get_album reads all its tracks, plays and info. {} when it is gone.
+    `cover_color` is None when nobody looked for it yet (server/covercolors.py)."""
+    rows = query("SELECT title, a.art_hash, color AS cover_color FROM albums a LEFT JOIN cover_colors c ON c.art_hash = a.art_hash WHERE id = ?", (album_id,))
     return rows[0] if rows else {}
 
 

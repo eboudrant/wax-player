@@ -278,6 +278,12 @@
             <label for="meter-look-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Meters <span class="text-xs text-outline">· this theme has two</span></label>
             <select id="meter-look-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setMeterLook(this)"></select>
           </div>
+          <div id="settings-cover-colors" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
+            <i class="bi bi-droplet-half text-xl text-primary"></i>
+            <label for="cover-colors-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">The cover's colour in the player
+              <span class="block text-xs text-outline">Behind what plays, and in the text of the album's details.</span></label>
+            <select id="cover-colors-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setCoverColors(this)"></select>
+          </div>
           <div id="settings-text-size" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-fonts text-xl text-primary"></i>
             <label for="text-size-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Text size <span class="text-xs text-outline">· this browser</span></label>
@@ -884,6 +890,7 @@
 <script src="/static/js/np-layout.js"></script>
 <script src="/static/js/meter-scale.js"></script>
 <script src="/static/js/meter-faces.js"></script>
+<script src="/static/js/cover-colors.js"></script>
 <script src="/static/js/nowplaying.js"></script>
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>

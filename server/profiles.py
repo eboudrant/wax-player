@@ -11,7 +11,7 @@ what plays) passes the profile itself: a queue entry knows who put it there (pla
 
 A profile has a name and a colour (COLORS, drawn as a round letter: static/wax-design/tokens.css --wx-person-*); anyone can make one, up
 to MOST, and change its name. Only one that has nothing yet, no like and no listen, can be removed, so nothing recorded is ever lost here.
-Incognito, the theme and the meters' look are each profile's too, in settings.json: main's stay where versions before profiles read them,
+Incognito, the theme, the meters' look and the cover's colours are each profile's too, in settings.json: main's stay where versions before profiles read them,
 the others' are in a dict by profile (`setting`, `keep`).
 
 Not a lock: anyone who can open wax-player can choose any profile. What only an admin may change, once there is a PIN, is in server/admins.py.
@@ -215,7 +215,12 @@ def remove(profile: str) -> None:
 
 # ── the settings of each profile (data/settings.json) ──
 
-PERSONAL = {"incognito": "incognito_profiles", "theme": "theme_profiles", "meter_look": "meter_look_profiles"}  # main's key, the others'
+PERSONAL = {  # main's key, the others'
+    "incognito": "incognito_profiles",
+    "theme": "theme_profiles",
+    "meter_look": "meter_look_profiles",
+    "cover_colors": "cover_colors_profiles",
+}
 
 
 def setting(key: str, profile: str):

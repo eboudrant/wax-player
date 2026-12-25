@@ -29,6 +29,30 @@ test('the made files are up to date (node tools/shared_files.js makes them)', ()
   assert.deepEqual(fs.readdirSync(path.join(SHARED, 'examples')).sort(), Object.keys(now).filter(f => f.startsWith('examples/')).map(f => f.slice(9)).sort());
 });
 
+test("the cover's colour: what is written stays readable, on every theme", () => {
+  const CoverColors = require('../static/js/cover-colors.js');
+  const themes = Object.fromEntries(json('themes.json').themes.map(t => [t.id, t]));
+  const least = (texts, back, what) => {
+    for (const [name, text] of Object.entries(texts)) {
+      const c = CoverColors.contrast(CoverColors.fromHex(text), CoverColors.fromHex(back));
+      assert.ok(c >= 4.5, `${what}: ${name} has ${c.toFixed(2)}`);
+    }
+  };
+  const { cases } = json('cases/cover-colors.json');
+  assert.equal(new Set(cases.map(c => c.theme)).size, Object.keys(themes).length);
+  for (const c of cases) {
+    const own = themes[c.theme].parts[c.part] || themes[c.theme].colors, what = `${c.theme} ${c.part} ${c.cover} ${c.level}`;
+    least({ title: own['on-surface'], artist: own['on-surface-v'], facts: own.outline }, c.back, what);
+    least(c.card, c.surfaces['surface-low'], `${what}, the details`);
+  }
+});
+
+test("no colour, or none wanted: nothing is added to the theme's", () => {
+  const CoverColors = require('../static/js/cover-colors.js');
+  const tokens = Object.fromEntries(Object.entries(json('themes.json').themes[0].colors).map(([k, v]) => [k, CoverColors.fromHex(v)]));
+  for (const [cover, level] of [['', 'slight'], [undefined, 'more'], ['#3f5f9e', 'off'], ['#3f5f9e', 'unheard of']]) assert.equal(CoverColors.look(tokens, 'bg', cover, level), null);
+});
+
 test('the fake API answers in the shapes of api.json', () => {
   const api = fakeApi();
   for (const [route, { answer }] of Object.entries(API.routes)) {

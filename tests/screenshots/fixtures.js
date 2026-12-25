@@ -65,6 +65,7 @@ async function mockApi(page, opts = {}) {
   const albums = opts.albums || ALBUMS;
   let theme = opts.status?.theme || 'black-hifi';  // the app's theme (Settings > Appearance), as the server keeps it
   let meters = opts.status?.meters || 'dark';  // and the look of its meters, when it has two
+  let coverColors = opts.status?.cover_colors || 'off';  // and how much of the cover's colour the player takes: only for the tests about it
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.route('**/art/**', route => {
@@ -83,7 +84,7 @@ async function mockApi(page, opts = {}) {
     if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
     if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
     if (m) return json(route, albumDetail(Number(m[1])));
-    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters });
+    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters, cover_colors: coverColors });
     if (p === '/api/profiles') return json(route, peopleAnswer(opts.people));
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), zone: '', track: null, renderer: null, queue_length: 0 } : player(opts.player));
     if (p === '/api/player/queue') return json(route, queue());
@@ -106,7 +107,8 @@ async function mockApi(page, opts = {}) {
       const b = route.request().postDataJSON();
       if ('theme' in b) theme = b.theme;
       if ('meters' in b) meters = b.meters;
-      return json(route, { theme, meters });
+      if ('cover_colors' in b) coverColors = b.cover_colors;
+      return json(route, { theme, meters, cover_colors: coverColors });
     }
     if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
     if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });

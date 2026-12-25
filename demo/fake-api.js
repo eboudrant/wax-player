@@ -193,7 +193,7 @@
       regrouped: 0,
       pin: '', pinKnown: false,  // the admins' PIN (server/admins.py), and whether it was typed in this browser
       profile: { name: 'Me', color: 'sand' },  // the first profile (server/profiles.py): what is its own is in this state, as before there were others
-      others: [],  // the others: { id, name, color, and what is theirs: likedAlbums, likedTracks, plays, lastPlayed, prunedBefore, incognito, theme, meterLook }
+      others: [],  // the others: { id, name, color, and what is theirs: likedAlbums, likedTracks, plays, lastPlayed, prunedBefore, incognito, theme, meterLook, coverColors }
       theme: 'black-hifi',  // the profile's theme (server/appearance.py, Settings > Appearance)
       meterLook: 'dark',  // the look of its meters, when it has two
       volume: 32,
@@ -285,7 +285,7 @@
       s.nextProfile = (s.nextProfile || 1) + 1;
       const made = `p${s.nextProfile}`;
       others().push({ id: made, name: next.name, admin: !!next.admin, color: next.color || PERSON_COLORS.find(c => !list.some(p => p.color === c)) || PERSON_COLORS[0],
-        likedAlbums: [], likedTracks: [], plays: {}, lastPlayed: {}, prunedBefore: 0, incognito: false, theme: '', meterLook: '' });
+        likedAlbums: [], likedTracks: [], plays: {}, lastPlayed: {}, prunedBefore: 0, incognito: false, theme: '', meterLook: '', coverColors: '' });
       return { status: 200, body: { ...profilesAnswer(), made } };
     }
 
@@ -390,7 +390,7 @@
       return {
         ...list[0], id: st.id, title: st.title, artist: st.artist, genre: s.edits[st.id]?.genre ?? filesGenre(st), year: st.year || Math.max(...list.map(a => a.year || 0)), format: formats.size === 1 ? list[0].format : 'Mixed',
         track_count: list.reduce((n, a) => n + a.track_count, 0), duration: list.reduce((n, a) => n + a.duration, 0),
-        added_at: Math.max(...list.map(a => a.added_at)), art_hash: cover ? cover.art_hash : '', set: true,
+        added_at: Math.max(...list.map(a => a.added_at)), art_hash: cover ? cover.art_hash : '', cover_color: cover ? cover.cover_color : '', set: true,
         discs: discs.reduce((n, d) => n + d.count, 0), disc_names: discs.map(d => [d.from, d.name]),
       };
     }
@@ -654,7 +654,7 @@
         profile: who, likes: [],
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
-        track: t && { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: mine().likedTracks.includes(t.id) },
+        track: t && { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: mine().likedTracks.includes(t.id) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
@@ -1168,7 +1168,7 @@
       return { ...D.LIBRARIES.scan, check_min: s.scanCheck ?? 5 };
     }
 
-    const look = () => ({ theme: mine().theme || s.theme || 'black-hifi', meters: mine().meterLook || s.meterLook || 'dark' });
+    const look = () => ({ theme: mine().theme || s.theme || 'black-hifi', meters: mine().meterLook || s.meterLook || 'dark', cover_colors: mine().coverColors || s.coverColors || 'slight' });
 
     function status() {
       tick();
@@ -1339,8 +1339,10 @@
       if (path === '/api/settings/theme') {  // server/appearance.py choose: the theme, the look of its meters, or both
         const THEMES = ['black-hifi', 'blue-glow', 'graphite', 'pixel', 'silver-hifi'];
         if ('meters' in body && !['dark', 'light'].includes(body.meters)) return err(400, 'meters must be one of dark, light');
-        if (('theme' in body || !('meters' in body)) && !THEMES.includes(body.theme)) return err(400, `theme must be one of ${THEMES.join(', ')}`);
+        if ('cover_colors' in body && !['off', 'slight', 'more'].includes(body.cover_colors)) return err(400, 'cover_colors must be one of more, off, slight');
+        if (('theme' in body || !('meters' in body || 'cover_colors' in body)) && !THEMES.includes(body.theme)) return err(400, `theme must be one of ${THEMES.join(', ')}`);
         if ('meters' in body) mine().meterLook = body.meters;
+        if ('cover_colors' in body) mine().coverColors = body.cover_colors;
         if ('theme' in body) mine().theme = body.theme;
         changed();
         return ok(look());

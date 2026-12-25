@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from server import appearance, config, renderers
+from server import appearance, config, profiles, renderers
 
 STATIC = config.STATIC_DIR
 
@@ -39,13 +39,31 @@ class AppearanceTest(unittest.TestCase):
 
     def test_the_meters_look_is_kept_with_the_theme(self):
         self.assertEqual(appearance.meters(), "dark", "a theme with two starts with the first")
-        self.assertEqual(appearance.choose({"meters": "light"}), {"theme": "black-hifi", "meters": "light"})
-        self.assertEqual(appearance.choose({"theme": "graphite"}), {"theme": "graphite", "meters": "light"}, "kept when the theme changes")
+        self.assertEqual(appearance.choose({"meters": "light"}), {"theme": "black-hifi", "meters": "light", "cover_colors": "slight"})
+        self.assertEqual(
+            appearance.choose({"theme": "graphite"}), {"theme": "graphite", "meters": "light", "cover_colors": "slight"}, "kept when the theme changes"
+        )
         for bad in ({"meters": "grey"}, {"theme": "graphite", "meters": "grey"}, {"theme": "gold", "meters": "dark"}, {}):
             with self.assertRaises(ValueError):
                 appearance.choose(bad)
         self.assertEqual((appearance.theme(), appearance.meters()), ("graphite", "light"), "nothing saved when one of them is wrong")
         self.assertEqual(json.loads(renderers.SETTINGS_FILE.read_text())["meter_look"], "light", "in settings.json, so backups keep it")
+
+    def test_how_much_of_the_covers_colour(self):
+        self.assertEqual(appearance.cover_colors(), "slight", "a hint of it at first")
+        self.assertEqual(appearance.choose({"cover_colors": "off"}), {"theme": "black-hifi", "meters": "dark", "cover_colors": "off"})
+        for bad in ({"cover_colors": "lots"}, {"theme": "graphite", "cover_colors": ""}):
+            with self.assertRaises(ValueError):
+                appearance.choose(bad)
+        self.assertEqual((appearance.theme(), appearance.cover_colors()), ("black-hifi", "off"), "nothing saved when one of them is wrong")
+
+    def test_each_profile_has_its_own_amount(self):
+        appearance.choose({"cover_colors": "more"})
+        with profiles.use("someone"):
+            self.assertEqual(appearance.cover_colors(), "more", "the first profile's until one is chosen")
+            appearance.choose({"cover_colors": "off"})
+            self.assertEqual(appearance.cover_colors(), "off")
+        self.assertEqual(appearance.cover_colors(), "more")
 
     def test_warm_meters_leave_the_default(self):
         renderers.save_settings(meters={"uuid:evo": {"theme": "warm"}})

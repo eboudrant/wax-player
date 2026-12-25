@@ -3,7 +3,8 @@ chose none has the first profile's (server/profiles.py `setting`).
 
 The themes are wax-design's, one file per theme in static/wax-design/themes/ (tokens.css holds the roles they start
 from) (static/wax-design/theme.js lists their names for the page). The choice is kept in data/settings.json, with the
-look of the meters for a theme that has two (Graphite: dark or light, styles.css --wx-meter-choice).
+look of the meters for a theme that has two (Graphite: dark or light, styles.css --wx-meter-choice), and with how much of
+the cover's colour the player takes (static/js/cover-colors.js).
 """
 
 from server import config, profiles, renderers
@@ -11,6 +12,7 @@ from server import config, profiles, renderers
 DEFAULT = "black-hifi"
 RENAMED = {"warm": DEFAULT, "ember": DEFAULT, "silver-face": "silver-hifi", "black-face": "black-hifi"}  # gone, or named anew
 METER_LOOKS = ("dark", "light")  # the first is the one a theme starts with
+COVER_COLORS = ("slight", "off", "more")  # the first is the one a profile starts with
 THEMES_DIR = config.STATIC_DIR / "wax-design" / "themes"
 
 
@@ -63,14 +65,31 @@ def set_meters(look: str) -> str:
     return look
 
 
+def cover_colors() -> str:
+    """How much of the cover's colour the player and the Now Playing screen take."""
+    saved = profiles.setting("cover_colors", profiles.current()) or profiles.setting("cover_colors", profiles.MAIN)
+    return saved if saved in COVER_COLORS else COVER_COLORS[0]
+
+
+def set_cover_colors(level: str) -> str:
+    if level not in COVER_COLORS:
+        raise ValueError(f"cover_colors must be one of {', '.join(sorted(COVER_COLORS))}")
+    profiles.keep("cover_colors", level, profiles.current())
+    return level
+
+
 def choose(body: dict) -> dict:
-    """POST /api/settings/theme: the theme, the meters' look, or both; nothing is saved unless both are good."""
+    """POST /api/settings/theme: the theme, the meters' look, the cover's colours, or several; nothing is saved unless all are good."""
     if "meters" in body and str(body["meters"]) not in METER_LOOKS:
         raise ValueError(f"meters must be one of {', '.join(METER_LOOKS)}")
-    if ("theme" in body or "meters" not in body) and str(body.get("theme", "")) not in themes():
+    if "cover_colors" in body and str(body["cover_colors"]) not in COVER_COLORS:
+        raise ValueError(f"cover_colors must be one of {', '.join(sorted(COVER_COLORS))}")
+    if ("theme" in body or not body.keys() & {"meters", "cover_colors"}) and str(body.get("theme", "")) not in themes():
         raise ValueError(f"theme must be one of {', '.join(themes())}")
     if "meters" in body:
         set_meters(str(body["meters"]))
+    if "cover_colors" in body:
+        set_cover_colors(str(body["cover_colors"]))
     if "theme" in body:
         set_theme(str(body["theme"]))
-    return {"theme": theme(), "meters": meters()}
+    return {"theme": theme(), "meters": meters(), "cover_colors": cover_colors()}
