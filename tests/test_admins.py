@@ -21,7 +21,7 @@ HANDLER = (Path(__file__).resolve().parent.parent / "server" / "handler.py").rea
 CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/settings/scan_check /api/settings/queue_mode /api/renderers/max_volume
 /api/renderers/idle_sleep /api/renderers/levelling /api/renderers/meters /api/history/limit /api/calibration/start /api/calibration/tap
 /api/calibration/finish /api/calibration/save /api/devicetest/start /api/devicetest/answer /api/devicetest/later /api/backup/settings
-/api/backup/now /api/backup/restore /api/backup/drive/client /api/backup/drive/connect /api/backup/drive/disconnect /api/discogs/token
+/api/backup/now /api/backup/link /api/backup/restore /api/backup/drive/client /api/backup/drive/connect /api/backup/drive/disconnect /api/discogs/token
 /api/discogs/forget /api/update /api/update/back /api/update/check /api/update/settings /api/update/auto /api/update/auto/not
 /api/library/remove /api/library/remove/plan /api/library/remove/batch /api/library/remove/batch/plan /api/library/trash/empty /api/profiles
 /api/profiles/main /api/profiles/abc/remove""".split()
@@ -103,6 +103,29 @@ class AdminsTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/settings/theme", {"theme": "blue-glow"}, profile=self.sam)[0], 200)
         self.assertEqual(self.ask("/api/status", token=token)[1]["admin"], {"pin": True, "device": True, "may": True})
         self.assertEqual(self.ask("/api/status", token=token, profile=self.sam)[1]["admin"], {"pin": True, "device": True, "may": False})
+
+    def test_a_browser_keeps_a_backup_with_a_link_of_the_admin(self):
+        token = self.pin()
+        made = self.ask("/api/backup/now", {}, token=token)[1]["backups"][0]["name"]
+        self.assertEqual(self.ask("/api/backup/link", {"name": made}, token=token, profile=self.sam)[0], 403)
+        self.assertEqual(self.ask("/api/backup/link", {"name": "../user.db"}, token=token)[0], 404)
+        link = self.ask("/api/backup/link", {"name": made}, token=token)[1]["link"]
+
+        def kept(path, **headers):
+            with urllib.request.urlopen(urllib.request.Request(self.base + path, headers=headers)) as a:
+                return a.read()[:2]
+
+        self.assertEqual([kept(link), kept(link)], [b"PK", b"PK"])  # some browsers ask twice
+        plain, key = link.split("?key=")
+        self.assertEqual(self.ask(plain)[0], 403)
+        self.assertEqual(self.ask(f"{plain}?key=x{key}")[0], 403)
+        self.assertEqual(self.ask(f"/api/backup?key={key}")[0], 403, "it opens this file alone")
+        with self.assertRaises(urllib.error.HTTPError) as far:
+            kept(link, **{"Cf-Ray": "x"})
+        self.assertEqual(far.exception.code, 403, "and never from elsewhere than home")
+        far.exception.close()
+        with mock.patch.object(admins.time, "monotonic", return_value=admins.time.monotonic() + admins.LINK_SECONDS + 1):
+            self.assertEqual(self.ask(link)[0], 403, "nor later")
 
     def test_the_page_has_its_token_in_a_cookie_it_cannot_read(self):
         self.pin()

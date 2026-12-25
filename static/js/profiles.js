@@ -163,8 +163,8 @@ const Profiles = (() => {
   function _take(r) {
     choices = r;
     list = r.profiles.map(({ id, name, color, admin }) => ({ id, name, color, admin }));
-    Admins.renderPin();
     answering = r.profile;
+    Admins.renderPin(me());
     SettingsNav.summary('profiles', several() ? list.map(p => p.name).join(', ') : 'Only you');
     const here = me()?.id;
     $('settings-profiles').innerHTML = list.map(p => `

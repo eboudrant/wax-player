@@ -54,7 +54,8 @@ POST /api/devicetest/report {udn, firmware?}: what a report would say, and GitHu
      /later {udn}: no more offer of the test in the device picker
 GET  /calibration/clicks.wav   the click track of the timing calibration (server/calibrate.py)
 GET  /api/calibration?token=   a calibration's progress; POST /api/calibration/start, /tap {token, at}, /finish, /save
-GET  /api/backup             backup settings, status and the local backups; GET /api/backup/download/<name> (LAN only)
+GET  /api/backup             backup settings, status and the local backups; GET /api/backup/download/<name> (LAN only); POST /api/backup/link {name}:
+     that address for a browser that is no admin's, good for two minutes
 POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on, drive_keep}; /now;
      /restore {name, confirm: "RESTORE", where: local|drive, id}; /drive/client {client_id, client_secret};
      /drive/connect (a code for google.com/device); /drive/disconnect (LAN only)
@@ -203,7 +204,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not hasattr(self, "path"):  # a connection that never sent a request
             print(f"  {fmt % args}")
             return
-        safe_path = self.path.replace("\n", "").replace("\r", "")
+        safe_path = re.sub(r"([?&]key=)[^&]*", r"\1...", self.path.replace("\n", "").replace("\r", ""))
         ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
         print(f"  {ts}  {self.command:6s} {safe_path}  ->  {status}")
 
@@ -392,7 +393,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path_only()
         if p in ("/", "/index.html"):
             return self._send_static(config.STATIC_DIR / "index.html")
-        if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers):
+        if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers) and not admins.opens(p, self._query("key")):
             return self._only_an_admin()
         if p.startswith("/static/"):
             rel = p[len("/static/") :]
@@ -923,6 +924,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if p == "/api/backup/now":
                 backup.run("now")
                 return self.send_json(self._backup_state())
+            if p == "/api/backup/link":
+                name = backup.local_file(str(body.get("name", ""))).name
+                return self.send_json({"link": admins.link(f"/api/backup/download/{urllib.parse.quote(name)}")})
             if p == "/api/backup/restore":
                 if str(body.get("confirm", "")).strip() != backup.RESTORE_WORD:
                     return self.send_json({"error": f"type {backup.RESTORE_WORD} to restore"}, 400)
