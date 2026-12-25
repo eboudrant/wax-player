@@ -40,8 +40,9 @@ POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
 POST /api/settings/queue_mode  {"mode": "device"|"shared"}: a queue per device or one for all (like Spotify)
-POST /api/settings/theme  {"theme"?: "black-hifi"|"blue-glow"|..., "meters"?: "dark"|"light"}: the app's theme, for every page, and the
-                          look of its meters when it has two (server/appearance.py)
+POST /api/settings/theme  {"theme"?: "black-hifi"|"blue-glow"|..., "meters"?: "dark"|"light", "cover_colors"?: "off"|"slight"|"more"}: the app's
+                          theme, for every page, the look of its meters when it has two, and how much of the cover's colour what plays
+                          takes (server/appearance.py)
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
 POST /api/browser/sync      {"client", "tab", "name", "kind", "report": {...}}: what the page plays -> what it should play
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
@@ -127,6 +128,7 @@ from server import (
     capabilities,
     certified,
     config,
+    covercolors,
     covers,
     database,
     devicereport,
@@ -419,6 +421,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 album = database.get_album(in_set)  # grouped since: its set
             if album:
                 album["arriving"] = album["id"] in scanner.arriving_album_ids()
+                if not album["cover_color"]:
+                    covercolors.soon(album["art_hash"])  # not found yet, or it has none
                 album["set_hint"] = albumsets.suggestion_for(album["id"])  # it looks like one disc of a set
             return self.send_json(album) if album else self._404()
         m = re.fullmatch(r"/api/albums/(\d+)/details", p)
@@ -584,6 +588,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "admin": admins.public(self.headers),  # whether there is a PIN, and what may be changed from here
                     "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
                     "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
+                    "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
                 }
             )
         if p.startswith("/media/"):

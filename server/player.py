@@ -27,6 +27,7 @@ from server import (
     browser,
     capabilities,
     config,
+    covercolors,
     database,
     devicetest,
     history,
@@ -1556,6 +1557,8 @@ class Player:
                 t = database.get_track(elsewhere.track["id"] if elsewhere else self.queue[self.index].track)
                 if t:
                     album = database.album_head(t["album_id"])  # at every poll of every page: not the whole album
+                    if album and album["cover_color"] is None:
+                        covercolors.soon(album["art_hash"])
                     track = {
                         "id": t["id"],
                         "title": t["title"],
@@ -1565,6 +1568,7 @@ class Player:
                         "disc_no": t["album_disc"],
                         "disc_name": t["disc_name"],
                         "art_hash": album.get("art_hash", ""),
+                        "cover_color": album.get("cover_color") or "",
                         "duration": (elsewhere.track["duration"] if elsewhere else self.duration) or t["duration"],
                         "liked": bool(database.query("SELECT 1 FROM u.likes WHERE profile = wax_profile() AND kind = 'track' AND key = ?", (t["path"],))),
                     }

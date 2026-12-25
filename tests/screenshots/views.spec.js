@@ -3181,6 +3181,50 @@ test.describe('Pages', () => {
     await expect(page.locator('#np-full')).toHaveClass(/face-amber/);  // the look is Graphite's: Black hifi keeps its own face
   });
 
+  test("the cover's colour: behind what plays and in the album's details, the buttons keep the theme's", async ({ page }) => {
+    const track = color => ({ track: { ...FAKE.player().track, cover_color: color } });
+    let color = '#3f5f9e';
+    await mockApi(page, { status: { cover_colors: 'slight' } });
+    await page.route('**/api/player', r => r.fulfill({ json: FAKE.player(track(color)) }));
+    await page.addInitScript(() => localStorage.setItem('wp.npSide', 'details'));
+    await page.goto('/?now');
+    const full = page.locator('#np-full'), details = page.locator('#npf-details');
+    const token = (l, name) => l.evaluate((el, n) => WaxDesign.token(el, n), name);
+    await expect(full).toHaveAttribute('data-cover-color', '');
+    await expect(page.locator('#npf-d-about')).not.toBeEmpty();
+    const theirs = await page.evaluate(() => { const el = document.getElementById('npf-play'); return [WaxDesign.token(el, 'primary'), WaxDesign.token(el, 'danger')]; });
+    expect(await token(details, 'primary')).not.toBe(theirs[0]);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(1000);  // the colour has come
+    await expect(page.locator('.npf-bg')).toHaveCSS('opacity', '0');
+    await expect(page).toHaveScreenshot('cover-colour-details.png', { maxDiffPixels: 6000 });  // the needles move
+    color = '';  // a black and white cover next: the theme's own again, all of it
+    await expect(full).not.toHaveAttribute('data-cover-color', '', { timeout: 10000 });
+    expect(await token(details, 'primary')).toBe(theirs[0]);
+    expect(await token(full, 'surface')).toBe(await page.evaluate(() => { const el = document.createElement('div'); el.dataset.wxPart = 'now'; document.body.append(el); const v = WaxDesign.token(el, 'surface'); el.remove(); return v; }));
+    await expect(page.locator('.npf-bg')).toHaveCSS('opacity', '0');  // and no blurred picture instead
+  });
+
+  test("the cover's colour is a choice of the profile: Off, Slight, More", async ({ page }) => {
+    await mockApi(page, { status: { cover_colors: 'slight' }, player: { track: { ...FAKE.player().track, cover_color: '#3f5f9e' } } });
+    await page.goto('/#settings/appearance');
+    const select = page.locator('#cover-colors-select'), bar = page.locator('#now-playing');
+    await expect(select.locator('option')).toHaveText(['Off', 'Slight', 'More']);
+    await expect(select).toHaveValue('slight');
+    await expect(bar).toHaveAttribute('data-cover-color', '');
+    const slight = await bar.evaluate(el => WaxDesign.token(el, 'surface'));
+    const saved = page.waitForRequest(r => r.url().endsWith('/api/settings/theme') && r.method() === 'POST');
+    await select.selectOption('more');
+    expect((await saved).postDataJSON()).toEqual({ cover_colors: 'more' });
+    expect(await bar.evaluate(el => WaxDesign.token(el, 'surface'))).not.toBe(slight);
+    await select.selectOption('off');
+    await expect(bar).not.toHaveAttribute('data-cover-color', '');
+    await page.reload();
+    await expect(select).toHaveValue('off');  // the server kept it
+    await page.goto('/?now');
+    await expect(page.locator('.npf-bg')).not.toHaveCSS('opacity', '0');  // as before: the cover itself, blurred
+  });
+
   test('text size: this browser only, every text bigger, the spacing kept', async ({ page }) => {
     const sent = [];
     await mockApi(page);

@@ -241,3 +241,9 @@ the lab working.
 1. Sharing: separate repo `eboudrant/wax-design` vendored by a script (recommended), built inside wax-player first?
 2. Blue glow: app theme global in Settings, and per device a Now Playing look defaulting to "Same as the app"?
 3. Names: prefix `--wx-` and folder `static/wax-design/` (or another name you prefer)?
+
+## The cover's colour (2026-12-25)
+What plays takes a hint of its cover's hue, over any theme: `static/js/cover-colors.js`. The background of the player bar and of Now Playing
+(a flat tint, in the place of the blurred cover) and the text of the album's details; the buttons, the progress, the volume, the meters and the heart
+keep the theme's roles. Lightness stays the theme's, so a dark theme stays dark, and text keeps 4.5:1. The tint is set as `--wx-` roles on the part itself:
+a component needs nothing more than its roles. Off, Slight (at first) or More, for each profile. A black and white cover has none.

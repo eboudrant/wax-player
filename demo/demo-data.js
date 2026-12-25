@@ -29,6 +29,16 @@
     };
     const TAGS = ['desert island', 'sunday morning', 'late night', 'own on vinyl', 'road trip', 'dinner', 'headphones'];
 
+    // the colour of some covers (server/covercolors.py), by the start of their release id: the demo has no server to look at the others
+    const COVER_COLORS = {
+      '03689b03': '#2084b3', '064fa38d': '#294c4b', '0ba087fc': '#b69d77', '0c727a84': '#b98246', '10600476': '#97834c', '1bba876e': '#c8bd30',
+      '21d098df': '#a49c7e', '232ed2df': '#93729d', '23a92dc8': '#c96063', '29605d1d': '#594c8a', '2e6cec99': '#bb7e52', '3b1206b6': '#365139',
+      '46c3472f': '#714f3d', '4d8ca766': '#b4423c', '4f2aadf4': '#598178', '554484cc': '#7c563b', '5fc810b6': '#c1989b', '8294645a': '#6a4131',
+      '87b4a614': '#a4a58b', '8925c61b': '#8594b3', '89c1282b': '#f9fbdf', '9795c506': '#1d2e54', '9fe22563': '#aa9a68', 'a93dbb10': '#f37626',
+      'bb059eb0': '#a5a083', 'c77121b6': '#8fb19a', 'd6e5c70c': '#dcd9bc', 'db2e5495': '#3f2128', 'e272a5ce': '#d9c690', 'f54d9c67': '#7e6574',
+      'f96df5d2': '#cc4a4a',
+    };
+
     const ALBUMS = [], TRACKS = new Map(), META = new Map();
     CATALOG.forEach((c, i) => {
       const id = i + 1;
@@ -41,7 +51,7 @@
       const album = {
         id, title: c.title, artist: c.artist, year, genre: c.genre, format: label,
         track_count: tracks.length, duration: tracks.reduce((s, t) => s + t.duration, 0), added_at: added,
-        art_hash: `mb${String(id).padStart(4, '0')}`,
+        art_hash: `mb${String(id).padStart(4, '0')}`, cover_color: COVER_COLORS[c.release.slice(0, 8)] || '',
         folder: `${c.genre}/${c.artist.replace(/\//g, '-')} - ${c.title.replace(/\//g, '-')}${year ? ` (${year})` : ''}`,
         tags, liked: rand() < 0.1, plays: 0,
       };

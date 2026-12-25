@@ -181,6 +181,11 @@ def _hash(d: dict) -> str:
     return v if re.fullmatch(r"[0-9a-f]{16}", v) else ""
 
 
+def _color(d: dict) -> str:
+    v = _text(d, "cover_color")
+    return v if re.fullmatch(r"#[0-9a-f]{6}", v) else ""  # an older one says none
+
+
 def _track(d: dict) -> dict:
     """A track as Player.state and the queue show one."""
     return {
@@ -192,6 +197,7 @@ def _track(d: dict) -> dict:
         "disc_no": _whole(d, "disc_no") or None,
         "disc_name": _text(d, "disc_name"),
         "art_hash": _hash(d),
+        "cover_color": _color(d),
         "duration": _number(d, "duration"),
     }
 

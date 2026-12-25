@@ -37,6 +37,7 @@ const ALBUMS = RAW.map(([title, artist, year, format, genre], i) => ({
   duration: 2400 + i * 137,
   added_at: NOW - i * 86400,
   art_hash: `fake${String(i).padStart(12, '0')}`,
+  cover_color: ['', '#3f5f9e', '#a8552f', '', '#4a7a55', '#8a4a78', '', '#3d7f86', '#b08a3c', '', '#94434a', '#5b5a9c'][i],  // '': a black and white one
   // a few albums sit deeper, so the Folders tab has folders to show
   folder: [4, 6].includes(i) ? `Fake Music/Club/${artist} - ${title}` : i === 11 ? `Vinyl Rips/${artist} - ${title}` : `Fake Music/${artist} - ${title}`,
   tags: i === 0 ? ['late night', 'own on vinyl'] : i === 2 ? ['late night'] : [],

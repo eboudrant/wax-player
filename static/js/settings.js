@@ -332,6 +332,11 @@ function renderThemeSetting() {
     look.innerHTML = faces.map(f => `<option value="${f}">${f === 'dark' ? 'Dark' : f === 'light' ? 'Light' : esc(f)}</option>`).join('');
     look.value = faces.includes(MeterFaces.look()) ? MeterFaces.look() : faces[0] || '';
   }
+  const cover = document.getElementById('cover-colors-select');
+  if (cover) {
+    cover.innerHTML = CoverColors.names.map(n => `<option value="${n.id}">${esc(n.name)}</option>`).join('');
+    cover.value = CoverColors.level();
+  }
   const theme = WaxDesign.themes.find(t => t.id === WaxDesign.theme());
   const text = WaxDesign.textSizes.find(t => t.id === WaxDesign.textSize());
   const meters = faces.length > 1 ? ` · ${MeterFaces.look()} meters` : '';
@@ -350,6 +355,21 @@ async function setMeterLook(select) {
   } catch (e) {
     MeterFaces.setLook(before);
     toast('Could not change the meters', 'error');
+  }
+  appearanceChoices++;
+}
+
+/** How much of the cover's colour the player takes: this profile's, kept on the server with the theme. */
+async function setCoverColors(select) {
+  const before = CoverColors.level();
+  CoverColors.setLevel(select.value);
+  appearanceChoices++;
+  try {
+    await apiPost('/api/settings/theme', { cover_colors: select.value });
+  } catch (e) {
+    CoverColors.setLevel(before);
+    renderThemeSetting();
+    toast("Could not change the cover's colour", 'error');
   }
   appearanceChoices++;
 }
@@ -1041,6 +1061,7 @@ const SettingsNav = (() => {
     ['Profiles: who listens', 'profiles', '#settings-profiles', 'people person user account family name colour color likes history'],
     ['Admin PIN', 'profiles', '#settings-pin', 'lock password code children kids protect admins'],
     ['Add a profile', 'profiles', '#profile-add', 'new person user people family'],
+    ["The cover's colour in the player", 'appearance', '#settings-cover-colors', 'colour color cover art tint background player now playing off slight more'],
     ['Theme', 'appearance', '#settings-theme', 'colours colors look dark light blue glow silver black hifi graphite pixel fonts'],
     ['Meters: dark or light', 'appearance', '#settings-meter-look', 'vu needles meter face black white graphite'],
     ['Text size', 'appearance', '#settings-text-size', 'font bigger smaller zoom large'],

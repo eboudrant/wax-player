@@ -5,6 +5,7 @@ process.env.TZ = 'UTC';  // the same files on every machine: the demo's backups 
 const fs = require('node:fs');
 const path = require('node:path');
 const { withSettings } = require('./fake_settings.js');
+const CoverColors = require('../static/js/cover-colors.js');
 const { withUpdates } = require('./fake_updates.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -85,6 +86,25 @@ function themes() {
   };
 }
 
+// ── the cover's colour ───────────────────────────────────
+
+/** What static/js/cover-colors.js makes of a few covers on every theme: every client makes the same. */
+function coverColors() {
+  const toHex = rgb => `#${rgb.map(c => c.toString(16).padStart(2, '0')).join('')}`;
+  const hexes = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, toHex(v)]));
+  const cases = [];
+  for (const { id, colors: main, parts } of themes().themes) {
+    for (const [part, base] of [['bar', 'surface'], ['now', 'bg']]) {
+      const tokens = Object.fromEntries(Object.entries(parts[part] || main).map(([k, v]) => [k, CoverColors.fromHex(v)]));
+      for (const [cover, level] of [['#3f5f9e', 'slight'], ['#c4452f', 'slight'], ['#3f5f9e', 'more'], ['#8f8a78', 'more']]) {
+        const l = CoverColors.look(tokens, base, cover, level);
+        cases.push({ theme: id, part, base, cover, level, back: toHex(l.back), surfaces: hexes(l.surfaces), card: hexes(l.card) });
+      }
+    }
+  }
+  return { about: "The theme's colours (themes.json, the part's own or the theme's) with a hint of the cover's: static/js/cover-colors.js look. No colour, or 'off': none.", cases };
+}
+
 // ── examples ─────────────────────────────────────────────
 
 /** `HISTORY`: what was listened to, for the answers about it: [track, ended at, outcome, position]. */
@@ -100,7 +120,7 @@ function made() {
   const D = require('../demo/fake-data.js');
   const quiet = fakeApi(), stats = fakeApi(D.listenHistory());
   const history = fakeApi(D.historyItems().reverse().map(h => [h.track_id, h.ended_at, h.outcome, h.position]));
-  const out = { 'themes.json': themes() };
+  const out = { 'themes.json': themes(), 'cases/cover-colors.json': coverColors() };
   for (const [route, { example }] of Object.entries(JSON.parse(read(SHARED, 'api.json')).routes)) {
     const [path, query] = route.split('?');
     const r = (path.startsWith('/api/history') ? history : path.startsWith('/api/stats') ? stats : quiet).handle('GET', path, new URLSearchParams(query), {});

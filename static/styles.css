@@ -1304,6 +1304,25 @@ body.np-full-open #now-playing { visibility: hidden; }
   content: ''; position: absolute; inset: 0;
   background: linear-gradient(180deg, rgb(var(--wx-bg) / var(--wx-npf-bg-fade)), rgb(var(--wx-bg) / var(--wx-npf-bg-fade-end)) var(--wx-npf-bg-fade-stop));
 }
+/* a hint of the cover's colour (cover-colors.js), in the place of the blurred cover: a layer under what is written, so that only its
+   colour moves when another album plays. The bar's brushed metal shows through; the screen's walnut is drawn again over it */
+:is([data-wx-part="bar"], [data-wx-part="now"])::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; background-color: rgb(var(--wp-cover-back, var(--wx-bg)));
+  transition: background-color 0.9s ease, opacity 0.9s ease;
+}
+[data-wx-part="bar"]::before { z-index: -1; }
+[data-wx-part="now"]::before {
+  background-image: var(--wx-part-image);
+  -webkit-mask-image: linear-gradient(180deg, black 0 35%, rgb(var(--wx-black) / 0.45)); mask-image: linear-gradient(180deg, black 0 35%, rgb(var(--wx-black) / 0.45));
+}
+[data-wx-part][data-cover-color]::before { opacity: 1; }
+:is([data-theme="silver-hifi"], [data-theme="graphite"]) [data-wx-part="bar"][data-cover-color]::before { opacity: 0.6; }
+.np-full.cover-tint .npf-bg { opacity: 0; }
+.npf-bg { transition: opacity 0.9s ease; }
+.npf-d-title, .npf-d-artist, .npf-facts, .npf-d-track, .npf-d-about { transition: color 0.9s ease; }
+@media (prefers-reduced-motion: reduce) {
+  :is([data-wx-part="bar"], [data-wx-part="now"])::before, .npf-bg, .npf-d-title, .npf-d-artist, .npf-facts, .npf-d-track, .npf-d-about { transition: none; }
+}
 .npf-top {  /* the device in the middle of the screen, whatever the buttons on each side */
   position: relative; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center;
   gap: 12px; padding: 12px 16px;

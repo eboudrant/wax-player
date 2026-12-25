@@ -61,6 +61,7 @@
   "album": "Paper Lanterns",
   "album_id": 1,
   "art_hash": "fake000000000000",
+  "cover_color": "",
   "duration": 221,
   "liked": false
  },
