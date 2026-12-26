@@ -22,7 +22,7 @@ You cannot ask the owner yourself when another session called you: when a decisi
 
 | Folder | What it is |
 |---|---|
-| `server/handler.py` | Every route, listed at its top. It reads the request and calls a module: no rule of its own |
+| `server/handler.py` | Every route; nearly all are listed at its top. It reads the request and calls a module: no rule of its own |
 | `server/database.py` | `library.db`, a cache of the music files that can be made again, with `user.db` attached as `u` |
 | `server/userdata.py`, `history.py`, `profiles.py` | `user.db`, what people added. There is no second copy of it but the backups |
 | `server/player.py`, `renderers.py`, `upnp/`, `browser.py` | What plays, and on what |
@@ -38,10 +38,11 @@ You cannot ask the owner yourself when another session called you: when a decisi
 |---|---|
 | A route or a field | the list at the top of `handler.py`, `shared/api.json`, `demo/fake-api.js`, `node tools/shared_files.js`, and the page tests' answers (`tests/screenshots/fixtures.js`) when the page reads it |
 | A `POST` that everybody may use | `_ANYONE` in `server/admins.py`, both lists in `tests/test_admins.py`, `ANYONE` in the demo. Without it, it is an admin's |
-| A table or column in `user.db` | an older `user.db` gets it at the start, without loss, with a test that begins with the old one. Keyed by a path or an album key: `moved.py`, `spelling.py`, `userdata.move_album_keys` |
+| A table or column in `user.db` | an older `user.db` gets it at the start, without loss, with a test that begins with the old one. Keyed by a path or an album key: `_OWN` in `moved.py`, the lists of `spelling.py`, `move_album_keys` and `move_tracks` in `userdata.py` |
 | A query on likes, plays or listens | it names the profile, or says `/* every profile */` |
-| A setting | `INDEX` in `static/js/settings.js`, `server/settingslist.json` when it is a simple one |
+| A setting | `INDEX` in `static/js/settings.js`, `server/settingslist.json` and its value in `settingslist.py` when it is a simple one |
 | A class of Tailwind's that comes with the player or an album | `waxLaterClasses` in `static/index.html` |
+| A `tests/*.test.js` | its name in the JavaScript check of `.github/workflows/ci.yml`: GitHub runs only those listed there |
 
 A thread, a request and the player may all be in the database at once: write inside `database.lock()`, and never ask a device or the internet with a lock held.
 
@@ -55,7 +56,7 @@ node --test tests/shared.test.js               # and the other tests/*.test.js o
 Before a push, all of it:
 
 ```bash
-ruff format . && ruff check . && bandit -q -r server/ server.py -ll --skip B104
+ruff format . && ruff check . && bandit -q -r server/ server.py launcher/ -ll --skip B104
 python3 tools/run_tests.py
 node --test tests/*.test.js
 ```
@@ -72,11 +73,18 @@ Port 8780 may be a server that somebody uses. Take another port and a new data f
 work=$(mktemp -d) && mkdir -p "$work/music/Artist - Album"
 for n in 1 2 3; do ffmpeg -loglevel error -f lavfi -i "sine=frequency=$((220*n)):duration=40" -metadata title="Track $n" -metadata artist=Artist -metadata album=Album \
   -metadata track=$n "$work/music/Artist - Album/0$n.flac"; done
-RENDERER_FILTER=none BONJOUR=0 UPDATE_CHECK=0 python3 server.py --offline --port 8790 --music "$work/music" --data "$work/data"
+touch -t 202601010000 "$work/music/Artist - Album/"*.flac
+RENDERER_FILTER=none BONJOUR=0 UPDATE_CHECK=0 python3 -u server.py --offline --port 8790 --music "$work/music" --data "$work/data" > "$work/log" 2>&1 &
+echo "server $!, files in $work"; sleep 3; cat "$work/log"; curl -s localhost:8790/api/albums
 ```
 
-`RENDERER_FILTER=none` leaves out the real devices of the house: play with "Play in this browser". Look at the page in a dark and a light theme, narrow and wide.
-Then stop the server that you started, and no other.
+The last line shows the album. An empty list: read the log.
+
+- The `touch` matters. A file less than 10 seconds old is taken for a copy still going on (`FILE_QUIET` in `server/scanner.py`): without it the library is empty
+  for the first 10 to 20 seconds, the page opens on the setup wizard, and the album is "still being copied" for half a minute more.
+- `RENDERER_FILTER=none` leaves out the real devices of the house. To play, choose "This browser" in the device picker: it is heard on this machine.
+- Look at the page in a dark and a light theme, narrow and wide.
+- Then stop the server that you started, by its number, and no other, and remove its folder.
 
 ## Done
 
@@ -90,4 +98,4 @@ Then stop the server that you started, and no other.
 - A push to `main`, a force-push, a merge or a release without the owner's yes.
 - Work in the folder or on the data of the server in use, or a command, a sound or a volume sent to a real device without the owner's yes.
 - Names, addresses, devices or music of a real house in the repository: it is public.
-- A security weakness in an issue, a pull request, a commit or a note: tell the owner directly.
+- A security weakness in an issue, a pull request, a commit or a note: tell the owner directly, or in your report to the session that called you.
