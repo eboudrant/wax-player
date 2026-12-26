@@ -2037,6 +2037,7 @@ test.describe('Player', () => {
     await expect(page.locator('#history-list')).toContainText('stopped at 2:13');
     await expect(page.locator('#history-list .history-resume')).toHaveCount(1);
     await expect(page.locator('#queue-clear')).toBeHidden();
+    await page.mouse.move(0, 0);  // the drawer slid in under the pointer: no other tab lit
     await expect(page).toHaveScreenshot('history.png');
   });
 
@@ -2046,6 +2047,7 @@ test.describe('Player', () => {
     await page.locator('#np-queue').click();
     await page.locator('#drawer-tab-history').click();
     await expect(page.locator('#history-list')).toContainText('Incognito is on');
+    await page.mouse.move(0, 0);  // the drawer slid in under the pointer: no other tab lit
     await expect(page).toHaveScreenshot('incognito.png');
   });
 });
