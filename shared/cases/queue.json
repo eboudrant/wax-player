@@ -1,0 +1,433 @@
+{
+  "about": "The queue's rules: what follows by itself, and what a tap does (server/player.py, server/sleeptimer.py). A case is a list of steps on one queue, empty at first, with repeat and shuffle off and no timer. After a step only what `is` names is compared. `queue`: the tracks; `at`: the place, -1 for none; `position`: seconds; `next`: what follows by itself, null for nothing; `refused`: an error, and nothing changed. `goes`: the track has played on to that second; `ends`: it ends by itself; `waits`: time goes by. `dealt`: the order that chance gives, only where something is dealt. A name's letters are its album: x1 and x2 are of one, y1 is of another. Not here: Previous in the first 3 seconds of the first track. The server then goes back into the listening history, and a client without the history goes to the start of the track.",
+  "cases": [
+    {
+      "name": "One track after the other, and the end",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0, "is": {"queue": ["a", "b"], "at": 0, "playing": true, "position": 0, "next": "b"}},
+        {"do": "ends", "is": {"at": 1, "playing": true, "position": 0, "next": null}},
+        {"do": "ends", "is": {"queue": ["a", "b"], "at": 1, "playing": false, "next": null}}
+      ]
+    },
+    {
+      "name": "Play after the end starts from the first track",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "ends", "is": {"at": 1, "playing": false}},
+        {"do": "resume", "is": {"at": 0, "playing": true, "position": 0, "next": "b"}}
+      ]
+    },
+    {
+      "name": "Play after the end goes on with what was added since",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "ends", "is": {"at": 1, "playing": false}},
+        {"do": "add", "tracks": ["c"], "where": "end", "is": {"queue": ["a", "b", "c"], "at": 1, "playing": false, "next": "c"}},
+        {"do": "resume", "is": {"at": 2, "playing": true, "position": 0, "next": null}}
+      ]
+    },
+    {
+      "name": "Play from the middle of a list",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 1, "is": {"queue": ["a", "b", "c"], "at": 1, "next": "c"}}
+      ]
+    },
+    {
+      "name": "Something new is played: the old queue is gone, repeat stays",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "repeat", "mode": "all"},
+        {"do": "play", "tracks": ["d", "e"], "start": 1, "is": {"queue": ["d", "e"], "at": 1, "playing": true, "next": "d"}}
+      ]
+    },
+    {
+      "name": "Pause and Play keep the place",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "goes", "to": 50, "is": {"playing": true, "position": 50}},
+        {"do": "pause", "is": {"at": 0, "playing": false, "position": 50, "next": "b"}},
+        {"do": "resume", "is": {"at": 0, "playing": true, "position": 50}}
+      ]
+    },
+    {
+      "name": "Next",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "next", "is": {"at": 1, "playing": true, "position": 0, "next": "c"}},
+        {"do": "next", "is": {"at": 2, "next": null}}
+      ]
+    },
+    {
+      "name": "Next at the end is refused, and the music goes on",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "goes", "to": 50},
+        {"do": "next", "is": {"refused": true, "at": 1, "playing": true, "position": 50}}
+      ]
+    },
+    {
+      "name": "Next while paused plays",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "goes", "to": 50},
+        {"do": "pause"},
+        {"do": "next", "is": {"at": 1, "playing": true, "position": 0}}
+      ]
+    },
+    {
+      "name": "Previous: within the first 3 seconds the track before, later the start of this one",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 2},
+        {"do": "goes", "to": 50},
+        {"do": "previous", "is": {"at": 2, "playing": true, "position": 0}},
+        {"do": "previous", "is": {"at": 1, "playing": true, "position": 0}},
+        {"do": "goes", "to": 3},
+        {"do": "previous", "is": {"at": 0, "playing": true, "position": 0, "next": "b"}}
+      ]
+    },
+    {
+      "name": "Previous at the first track, later than 3 seconds: its start",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "goes", "to": 50},
+        {"do": "previous", "is": {"at": 0, "playing": true, "position": 0}}
+      ]
+    },
+    {
+      "name": "A track picked in the queue",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 0},
+        {"do": "goes", "to": 50},
+        {"do": "jump", "pos": 2, "is": {"queue": ["a", "b", "c", "d"], "at": 2, "playing": true, "position": 0, "next": "d"}},
+        {"do": "jump", "pos": 0, "is": {"at": 0, "next": "b"}},
+        {"do": "jump", "pos": 4, "is": {"refused": true, "at": 0, "playing": true}}
+      ]
+    },
+    {
+      "name": "Repeat all: after the last track the first",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "repeat", "mode": "all", "is": {"next": "a"}},
+        {"do": "ends", "is": {"at": 0, "playing": true, "position": 0, "next": "b"}}
+      ]
+    },
+    {
+      "name": "Repeat all: Next at the last track goes to the first",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "repeat", "mode": "all"},
+        {"do": "next", "is": {"at": 0, "playing": true}}
+      ]
+    },
+    {
+      "name": "Repeat all with one track: it plays again",
+      "steps": [
+        {"do": "play", "tracks": ["a"], "start": 0},
+        {"do": "repeat", "mode": "all", "is": {"next": "a"}},
+        {"do": "ends", "is": {"at": 0, "playing": true, "position": 0}}
+      ]
+    },
+    {
+      "name": "Repeat one: the same track again",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "repeat", "mode": "one", "is": {"next": "a"}},
+        {"do": "ends", "is": {"at": 0, "playing": true, "position": 0, "next": "a"}},
+        {"do": "ends", "is": {"at": 0, "playing": true, "position": 0}}
+      ]
+    },
+    {
+      "name": "Repeat one: Next goes to the following track all the same, and at the last one to the first",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "repeat", "mode": "one"},
+        {"do": "next", "is": {"at": 1, "playing": true, "next": "b"}},
+        {"do": "next", "is": {"at": 0, "playing": true, "next": "a"}}
+      ]
+    },
+    {
+      "name": "Repeat turned off again",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "repeat", "mode": "all", "is": {"next": "a"}},
+        {"do": "repeat", "mode": "off", "is": {"next": null}},
+        {"do": "ends", "is": {"at": 1, "playing": false}}
+      ]
+    },
+    {
+      "name": "Shuffle deals what follows the playing track, and off puts the order back",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "goes", "to": 50},
+        {"do": "shuffle", "on": true, "dealt": ["d", "c"], "is": {"queue": ["a", "b", "d", "c"], "at": 1, "playing": true, "position": 50, "next": "d"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "c", "d"], "at": 1, "position": 50, "next": "c"}}
+      ]
+    },
+    {
+      "name": "Shuffle off, two tracks later: from where that track is in the order",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 0},
+        {"do": "shuffle", "on": true, "dealt": ["d", "b", "c"], "is": {"queue": ["a", "d", "b", "c"], "at": 0}},
+        {"do": "ends", "is": {"at": 1}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "c", "d"], "at": 3, "playing": true, "next": null}}
+      ]
+    },
+    {
+      "name": "Play with shuffle on: the track asked for first, the others dealt after it",
+      "steps": [
+        {"do": "play", "tracks": ["a"], "start": 0},
+        {"do": "shuffle", "on": true, "dealt": []},
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 2, "dealt": ["b", "d", "a"], "is": {"queue": ["c", "b", "d", "a"], "at": 0, "playing": true, "next": "b"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "c", "d"], "at": 2, "next": "d"}}
+      ]
+    },
+    {
+      "name": "Repeat all with shuffle: the first again, in the same order, nothing dealt anew",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "repeat", "mode": "all"},
+        {"do": "shuffle", "on": true, "dealt": ["c", "b"], "is": {"queue": ["a", "c", "b"], "at": 0}},
+        {"do": "ends"},
+        {"do": "ends", "is": {"at": 2, "next": "a"}},
+        {"do": "ends", "is": {"queue": ["a", "c", "b"], "at": 0, "playing": true, "next": "c"}}
+      ]
+    },
+    {
+      "name": "Play next while shuffled: it stays after that track when the order comes back",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "shuffle", "on": true, "dealt": ["d", "c"]},
+        {"do": "add", "tracks": ["x"], "where": "next", "is": {"queue": ["a", "b", "x", "d", "c"], "at": 1, "next": "x"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "x", "c", "d"], "at": 1, "next": "x"}}
+      ]
+    },
+    {
+      "name": "Added at the end while shuffled: at the end when the order comes back",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "shuffle", "on": true, "dealt": ["d", "c"]},
+        {"do": "add", "tracks": ["x"], "where": "end", "is": {"queue": ["a", "b", "d", "c", "x"], "at": 1, "next": "d"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "c", "d", "x"], "at": 1, "next": "c"}}
+      ]
+    },
+    {
+      "name": "Cleared while shuffled: it does not come back",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "shuffle", "on": true, "dealt": ["d", "c"]},
+        {"do": "clear", "is": {"queue": ["a", "b"], "at": 1, "next": null}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b"], "at": 1, "next": null}}
+      ]
+    },
+    {
+      "name": "Removed while shuffled: it does not come back",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "shuffle", "on": true, "dealt": ["d", "c"]},
+        {"do": "remove", "pos": 2, "is": {"queue": ["a", "b", "c"], "at": 1, "next": "c"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "c"], "at": 1}}
+      ]
+    },
+    {
+      "name": "Moved while shuffled: the order comes back as it was",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "shuffle", "on": true, "dealt": ["d", "c"]},
+        {"do": "move", "pos": 3, "to": 2, "is": {"queue": ["a", "b", "c", "d"], "at": 1, "next": "c"}},
+        {"do": "move", "pos": 3, "to": 0, "is": {"queue": ["d", "a", "b", "c"], "at": 2, "next": "c"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "c", "d"], "at": 1, "next": "c"}}
+      ]
+    },
+    {
+      "name": "Added at the end, and next",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "add", "tracks": ["c", "d"], "where": "end", "is": {"queue": ["a", "b", "c", "d"], "at": 0, "next": "b"}},
+        {"do": "add", "tracks": ["x", "y"], "where": "next", "is": {"queue": ["a", "x", "y", "b", "c", "d"], "at": 0, "next": "x"}},
+        {"do": "add", "tracks": ["z"], "where": "next", "is": {"queue": ["a", "z", "x", "y", "b", "c", "d"], "next": "z"}}
+      ]
+    },
+    {
+      "name": "Added to an empty queue: nothing plays by itself, Play begins with the first",
+      "steps": [
+        {"do": "add", "tracks": ["a", "b"], "where": "end", "is": {"queue": ["a", "b"], "at": -1, "playing": false}},
+        {"do": "resume", "is": {"at": 0, "playing": true, "position": 0, "next": "b"}}
+      ]
+    },
+    {
+      "name": "Added after the last track: the music goes on with it",
+      "steps": [
+        {"do": "play", "tracks": ["a"], "start": 0},
+        {"do": "add", "tracks": ["b"], "where": "end", "is": {"next": "b"}},
+        {"do": "ends", "is": {"at": 1, "playing": true}}
+      ]
+    },
+    {
+      "name": "Removed: the place stays with the playing track",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "goes", "to": 50},
+        {"do": "remove", "pos": 0, "is": {"queue": ["b", "c", "d"], "at": 0, "playing": true, "position": 50, "next": "c"}},
+        {"do": "remove", "pos": 1, "is": {"queue": ["b", "d"], "at": 0, "position": 50, "next": "d"}}
+      ]
+    },
+    {
+      "name": "The playing track cannot be removed, nor one that is not there",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "remove", "pos": 0, "is": {"refused": true, "queue": ["a", "b"], "at": 0, "playing": true}},
+        {"do": "remove", "pos": 2, "is": {"refused": true}}
+      ]
+    },
+    {
+      "name": "Moved: the place stays with the playing track",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "goes", "to": 50},
+        {"do": "move", "pos": 0, "to": 3, "is": {"queue": ["b", "c", "d", "a"], "at": 0, "playing": true, "position": 50, "next": "c"}},
+        {"do": "move", "pos": 1, "to": 0, "is": {"queue": ["c", "b", "d", "a"], "at": 1, "next": "d"}},
+        {"do": "move", "pos": 1, "to": 3, "is": {"queue": ["c", "d", "a", "b"], "at": 3, "position": 50, "next": null}},
+        {"do": "move", "pos": 0, "to": 4, "is": {"refused": true}}
+      ]
+    },
+    {
+      "name": "The same track twice: only the one meant is moved or removed",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "a", "c"], "start": 2, "is": {"at": 2, "next": "c"}},
+        {"do": "move", "pos": 0, "to": 1, "is": {"queue": ["b", "a", "a", "c"], "at": 2, "next": "c"}},
+        {"do": "remove", "pos": 1, "is": {"queue": ["b", "a", "c"], "at": 1, "playing": true, "next": "c"}},
+        {"do": "add", "tracks": ["a"], "where": "next", "is": {"queue": ["b", "a", "a", "c"], "at": 1, "next": "a"}},
+        {"do": "ends", "is": {"at": 2, "playing": true, "position": 0, "next": "c"}}
+      ]
+    },
+    {
+      "name": "Cleared: what follows goes, the playing track and those before it stay",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 1},
+        {"do": "goes", "to": 50},
+        {"do": "clear", "is": {"queue": ["a", "b"], "at": 1, "playing": true, "position": 50, "next": null}},
+        {"do": "ends", "is": {"at": 1, "playing": false}}
+      ]
+    },
+    {
+      "name": "The timer in minutes pauses in the middle of the track, and is over",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "goes", "to": 50},
+        {"do": "sleep", "minutes": 30, "is": {"playing": true, "next": "b"}},
+        {"do": "waits", "minutes": 29, "is": {"playing": true}},
+        {"do": "waits", "minutes": 1, "is": {"at": 0, "playing": false, "position": 50}},
+        {"do": "resume", "is": {"at": 0, "playing": true, "position": 50}},
+        {"do": "waits", "minutes": 60, "is": {"playing": true}}
+      ]
+    },
+    {
+      "name": "The timer turned off",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "sleep", "minutes": 30},
+        {"do": "sleep"},
+        {"do": "waits", "minutes": 31, "is": {"playing": true}},
+        {"do": "sleep", "after": "track", "is": {"next": null}},
+        {"do": "sleep", "is": {"next": "b"}},
+        {"do": "ends", "is": {"at": 1, "playing": true}}
+      ]
+    },
+    {
+      "name": "After the track: the music stops, and Play goes on with the next one",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "sleep", "after": "track", "is": {"playing": true, "next": null}},
+        {"do": "ends", "is": {"at": 1, "playing": false, "position": 0, "next": "c"}},
+        {"do": "resume", "is": {"at": 1, "playing": true, "position": 0}},
+        {"do": "ends", "is": {"at": 2, "playing": true}}
+      ]
+    },
+    {
+      "name": "After the track, and it is the last one: the end of the queue",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "sleep", "after": "track"},
+        {"do": "ends", "is": {"at": 1, "playing": false}},
+        {"do": "resume", "is": {"at": 0, "playing": true}}
+      ]
+    },
+    {
+      "name": "After the track, and Next is tapped: the timer goes by the track that plays then",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "sleep", "after": "track"},
+        {"do": "next", "is": {"at": 1, "playing": true, "next": null}},
+        {"do": "ends", "is": {"at": 2, "playing": false}}
+      ]
+    },
+    {
+      "name": "After the track, and something is added next: Play goes on with that",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "sleep", "after": "track"},
+        {"do": "add", "tracks": ["x"], "where": "next", "is": {"queue": ["a", "x", "b"], "at": 0, "next": null}},
+        {"do": "ends", "is": {"at": 1, "playing": false, "next": "b"}},
+        {"do": "resume", "is": {"at": 1, "playing": true}}
+      ]
+    },
+    {
+      "name": "After the track, and it is moved: it stops there, before what follows it now",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "sleep", "after": "track"},
+        {"do": "move", "pos": 0, "to": 1, "is": {"queue": ["b", "a", "c"], "at": 1, "next": null}},
+        {"do": "ends", "is": {"at": 2, "playing": false}}
+      ]
+    },
+    {
+      "name": "After the track, with repeat one: it stops, and Play is the same track again",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "repeat", "mode": "one"},
+        {"do": "sleep", "after": "track", "is": {"next": null}},
+        {"do": "ends", "is": {"at": 0, "playing": false}},
+        {"do": "resume", "is": {"at": 0, "playing": true, "position": 0, "next": "a"}}
+      ]
+    },
+    {
+      "name": "After the album: at its last track",
+      "steps": [
+        {"do": "play", "tracks": ["x1", "x2", "y1"], "start": 0},
+        {"do": "sleep", "after": "album", "is": {"next": "x2"}},
+        {"do": "ends", "is": {"at": 1, "playing": true, "next": null}},
+        {"do": "ends", "is": {"at": 2, "playing": false}},
+        {"do": "resume", "is": {"at": 2, "playing": true}}
+      ]
+    },
+    {
+      "name": "After the album, and another album's track is added next: the album ends before it",
+      "steps": [
+        {"do": "play", "tracks": ["x1", "x2"], "start": 0},
+        {"do": "sleep", "after": "album", "is": {"next": "x2"}},
+        {"do": "add", "tracks": ["y1"], "where": "next", "is": {"queue": ["x1", "y1", "x2"], "next": null}},
+        {"do": "ends", "is": {"at": 1, "playing": false}}
+      ]
+    },
+    {
+      "name": "After the album, with repeat one: the album has no other end, it stops after the track",
+      "steps": [
+        {"do": "play", "tracks": ["x1", "x2"], "start": 0},
+        {"do": "repeat", "mode": "one"},
+        {"do": "sleep", "after": "album", "is": {"next": null}},
+        {"do": "ends", "is": {"at": 0, "playing": false}}
+      ]
+    },
+    {
+      "name": "After the album, with repeat all: at the last track, and Play begins again",
+      "steps": [
+        {"do": "play", "tracks": ["x1", "x2"], "start": 0},
+        {"do": "repeat", "mode": "all"},
+        {"do": "sleep", "after": "album", "is": {"next": "x2"}},
+        {"do": "ends", "is": {"at": 1, "playing": true, "next": null}},
+        {"do": "ends", "is": {"at": 0, "playing": false}},
+        {"do": "resume", "is": {"at": 0, "playing": true}}
+      ]
+    }
+  ]
+}
