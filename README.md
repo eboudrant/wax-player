@@ -236,14 +236,12 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 Never open port 8780 to the internet: it has no login. Two ways instead:
 
 - **Only you listen away from home:** Tailscale or a VPN, with nothing open.
-- **Others too, or any browser:** Settings > Outside opens a second port, 8782, where everybody signs in with Google, and only people on your list get in.
-  It is off until an admin with a PIN turns it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
+- **Others too, or any browser:** Settings > Outside opens a second port, 8782, for a proxy or a tunnel with https. Everybody signs in with Google there, and
+  only people on your list get in. It is off until an admin with a PIN turns it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
 
-A Cloudflare Tunnel to port 8780 needs Cloudflare Access in front of it from the start. It stops working once Settings > Outside has been turned on.
-
-Port 8780 has no protection of its own. Until Settings > Outside has been turned on once, whoever reaches it from outside gets in. wax-player then only
-refuses to change the music folders, remove files, list, change or restore backups, install updates, and change the size of the history or a device's
-highest volume. After that it refuses whoever shows that they come from outside, but it cannot always tell.
+Should somebody reach port 8780 from outside all the same, they can see your library and play. wax-player then refuses only to change the music folders,
+remove files, list, change or restore backups, install updates, and change the size of the history or a device's highest volume, and only when it can tell
+where they come from. Once the second port has been used, it refuses them altogether, again when it can tell.
 
 A name of your own works at home over https. Over plain http, use the IP address or a local name (`nas.local`), or set `ALLOWED_HOSTS`.
 Once Settings > Outside has been turned on, a name of your own has to be in `ALLOWED_HOSTS` over https too.
