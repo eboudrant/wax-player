@@ -689,7 +689,7 @@ def follow() -> None:
             print(f"  PUBLIC_HOST is the name for outside, {access.own_name}: the players at home get no music by it. Give one of them another name")
         if wanted and not _server:
             _open()
-        elif not wanted and _server:
+        elif _server and signin.is_over():
             _close()
 
 

@@ -56,7 +56,7 @@ class OutsideCheckTest(test_door.Doors):
         people = [{"address": "kim@example.com", "profile": "main"}]
         signin._save(
             "google-signin.json",
-            {"on": True, "by": signin.BY, "host": NAME, "client_id": "1.apps.googleusercontent.com", "client_secret": "x", "people": people},
+            {"on": True, "by": signin.BY[True], "host": NAME, "client_id": "1.apps.googleusercontent.com", "client_secret": "x", "people": people},
         )
         with socket.socket() as s:  # nobody listens there
             s.bind(("127.0.0.1", 0))

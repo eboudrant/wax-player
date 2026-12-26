@@ -926,7 +926,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": str(e)}, 400)
         except OSError as e:
             print(f"  outside: it could not be written down ({e})")
-            return self.send_json({"error": "it could not be written down: is the disk full?"}, 500)
+            return self.send_json({"error": "it could not be written down: is the disk full, or the data folder away?"}, 500)
         door.follow()
         return self.send_json(self._door_state())
 

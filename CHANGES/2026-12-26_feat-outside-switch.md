@@ -13,6 +13,7 @@ Until now the port for outside needed a line in the project's file, `OUTSIDE=1`,
   page says why. What was typed stays.
 - **`OUTSIDE=0` forbids it**, and so does any word that is no yes. Turning it off works then too. `OUTSIDE=1` does nothing any more. `OUTSIDE_PORT` stays.
 - **Home's port stays strict** once the switch was used, whatever the file says. A server where it never was on is as before, also after a switch "off" that changes nothing.
+  So a server where it was used under 26.22 and the line taken out since is strict again from this version on: the way back is in the guide.
 
 ## Changes
 - `server/signin.py`: `is_on` is the one question whether the port may be open; `carry_over`, `without_a_pin`, `why_off`.

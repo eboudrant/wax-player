@@ -128,10 +128,11 @@ class SwitchTest(test_door.Doors):
         self.assertEqual(self.post("/api/admin/pin", {"pin": "", "current": "5678"})[0], 200)
 
     def test_the_pins_file_deleted_by_hand_closes_it(self):
-        self.opened()
-        with mock.patch.object(door, "_look"):  # before anybody has looked
+        with mock.patch.object(door, "_look"):
+            self.opened()
             (self.root / "admin.json").unlink()
-            self.assertFalse(signin.is_on())
+            self.assertEqual((signin._settings()["on"], signin.is_on()), (True, False), "before anybody has looked")
+        door._look(door._server)
         self.closes()
         self.assertEqual((signin._settings()["on"], self.shown()["why"]), (False, "pin"))
         self.assertTrue(access.own_door)
@@ -178,11 +179,25 @@ class SwitchTest(test_door.Doors):
             self.assertFalse(signin.is_on(), "nobody is signed in")
             door.follow()
             self.assertTrue(access.own_door, "home's port does not open to outside meanwhile")
+            self.assertEqual(self.post("/api/outside/switch", {"on": False})[0], 500, "off would not be kept, and it says so")
             self.assertFalse((self.root / "away").exists())
         self.assertTrue(signin._settings()["on"], "nothing was written")
+        self.assertEqual((door.is_open(), signin.is_on()), (True, True), "and it goes on")
+
+    def test_settings_that_are_damaged_while_it_is_open(self):
+        self.opened()
+        self.file.write_text("{ broken")
+        self.closes()
+
+    def test_turned_on_by_an_older_version_in_between(self):
+        self.pin()
+        self.saved(on=False, by=signin.BY[False])  # by this one; then back to 26.22, which keeps what it does not know
+        self.saved(**{**signin._settings(), "on": True})
+        door.start()
+        self.assertEqual((door.is_open(), self.shown()["why"]), (False, "update"))
 
     def test_an_update_opens_nothing_by_itself(self):
-        for asked, pin, stays, why in ((False, True, False, "update"), (False, False, False, "update"), (True, False, False, "pin"), (True, True, True, "")):
+        for asked, pin, stays, why in ((False, True, False, "update"), (False, False, False, "update"), (True, False, False, "update"), (True, True, True, "")):
             with self.subTest(asked=asked, pin=pin), mock.patch.object(config, "OUTSIDE_ASKED", asked):
                 (self.root / "admin.json").unlink(missing_ok=True)
                 self.file.unlink(missing_ok=True)
@@ -221,7 +236,7 @@ class SwitchTest(test_door.Doors):
     def test_nobody_is_signed_in_without_a_pin(self):
         self.opened()
         signin._save("signed-in.json", {"sessions": {signin._hash("k"): {"address": "kim@example.com", "mark": "m", "used": time.time()}}, "known": {}})
-        self.saved(on=True, by=signin.BY, people=[{"address": "kim@example.com", "profile": "main", "number": "1", "mark": "m"}])
+        self.saved(on=True, by=signin.BY[True], people=[{"address": "kim@example.com", "profile": "main", "number": "1", "mark": "m"}])
         self.assertEqual(signin.by_key("k")["profile"], "main")
         (self.root / "admin.json").unlink()
         self.assertIsNone(signin.by_key("k"))

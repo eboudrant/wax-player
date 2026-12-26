@@ -49,7 +49,7 @@ CLOCK_OFF = 300  # seconds that this machine's clock may be wrong
 USED_EVERY = 3600  # seconds between two notes of the last use
 MOST_SESSIONS = MOST_KNOWN = 100  # for each address, the one used longest ago leaves first
 MOST_ANSWER = 64 * 1024
-BY = "switch"  # the switch was turned in a version where it alone opens the port
+BY = {True: "on", False: "off"}  # how the switch was left in a version where it alone opens the port. An older one that turned it did not write this
 MOST_PEOPLE = 50
 SHOWN = 16  # characters of a session's hash, by which the settings page names it
 MAIL = re.compile(r"[^\s@<>\"',;:()\[\]\\]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?\.[a-z]{2,24}")
@@ -149,16 +149,19 @@ def is_on() -> bool:
 def is_switched_on() -> bool:
     """The switch, as it was left. One that an older version saved says nothing before `carry_over` looked at it."""
     d = _settings()
-    return d.get("on") is True and d.get("by") == BY
+    return d.get("on") is True and d.get("by") == BY[True]
 
 
 def is_over() -> bool:
     """The port has to be closed. A data folder that is away for a moment is none of that: nobody is signed in then, and it may come back."""
-    return "on" in _settings() and not is_on()
+    try:
+        return "on" in _settings(True) and not is_on()
+    except Unreadable:
+        return True
 
 
 def why_off() -> str:
-    """Why it went off by itself: "pin" (there was none), "update" (the switch was left on in a server that was closed), or ""."""
+    """Why it went off by itself: "pin" (there was none), "update" (the switch was left on in a server that was closed, or had no PIN), or ""."""
     d = _settings()
     if d.get("on") is True and not admins.locked():
         return "pin"
@@ -170,11 +173,11 @@ def carry_over() -> None:
     does not open it now, and neither does one without a PIN."""
     with _lock:
         d = _settings(True)
-        if d.get("on") is True and d.get("by") != BY:
+        if d.get("on") is True and d.get("by") != BY[True]:
             if config.OUTSIDE_ASKED and admins.locked():
-                _save("google-signin.json", {**d, "by": BY})
+                _save("google-signin.json", {**d, "by": BY[True]})
             else:
-                _turn_off(d, "pin" if config.OUTSIDE_ASKED else "update")
+                _turn_off(d, "update")
 
 
 def without_a_pin() -> None:
@@ -186,7 +189,7 @@ def without_a_pin() -> None:
 
 
 def _turn_off(d: dict, why: str) -> None:
-    _save("google-signin.json", {**d, "on": False, "by": BY, "why": why})
+    _save("google-signin.json", {**d, "on": False, "by": BY[False], "why": why})
 
 
 def was_on() -> bool:
@@ -332,6 +335,8 @@ def switch(on: bool) -> None:
     with _lock:
         d = _settings(True)
         if not on and "on" not in d:
+            if access.own_door:
+                raise Unreadable("google-signin.json is away")  # it was on: "off" would not be kept
             return  # it never was: home's port stays as it is (was_on)
         if on and config.OUTSIDE_NEVER:
             raise SetupError("OUTSIDE in the project's file forbids it: take that line away first")
@@ -339,7 +344,7 @@ def switch(on: bool) -> None:
             raise SetupError(PIN_FIRST)
         if on and not (configured() and _people()):
             raise SetupError("first the address, Google, and who may come in")
-        _save("google-signin.json", {**{k: v for k, v in d.items() if k != "why"}, "on": on, "by": BY})
+        _save("google-signin.json", {**{k: v for k, v in d.items() if k != "why"}, "on": on, "by": BY[on]})
 
 
 def put_person(address, profile) -> None:

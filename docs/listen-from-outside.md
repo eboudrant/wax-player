@@ -248,8 +248,8 @@ loaded already may play on to its end.
 
 Once the switch has been used, port 8780 refuses whoever shows that they come from outside, also when the switch is off again. To have it as before, delete `google-signin.json` in
 wax-player's data folder and start wax-player again. **Do that only when nothing leads from the internet to your home any more:** if a tunnel or a proxy still leads to port 8780,
-everybody who knows the address is in then, without a sign-in. The same holds if you ever go back to version 26.22 or older: there it is so
-while the switch is off or `OUTSIDE=1` is not in the project's file.
+everybody who knows the address is in then, without a sign-in. After going back to version 26.22 or older, port 8780 may
+answer outside like that again too.
 
 ## Never show these to anybody
 
@@ -275,6 +275,7 @@ Not in a chat, a forum, an issue or a picture:
 | Settings > Outside says *Could not be opened* | Something else uses port 8782. Add `- OUTSIDE_PORT=8783` to the file, and send the proxy there |
 | The browser warns about the certificate | The proxy uses another one: on a Synology, *Bring them together* in step 4 |
 | Settings > Outside says *It closed by itself* | The file with the admin PIN was gone. Set a PIN, look at who may come in, then turn the switch on again |
+| Settings > Outside says *An update left it closed* | It is opened by the switch alone now, and only with an admin PIN. Look at who may come in, then turn it on again |
 | An error page of the proxy, 502 or 504 | It does not reach wax-player. Is the switch on? Is the port 8782, the address right, the firewall open? |
 | At home: *from outside, open wax-player by the address made for that* | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
 | At home: *wax-player does not know this address* | A name of your own that you use at home has to be written down once this is on: `- ALLOWED_HOSTS=home.example.com` |

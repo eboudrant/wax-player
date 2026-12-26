@@ -29,6 +29,7 @@ class OutsideGuideTest(unittest.TestCase):
             "Signed in now",
             "Address and Google",
             "It closed by itself",
+            "An update left it closed",
         ):
             self.assertIn(word, page)
             self.assertIn(word, GUIDE)

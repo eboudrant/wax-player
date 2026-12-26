@@ -47,14 +47,15 @@ const Outside = (() => {
     pin: 'It closed by itself, because there was no admin PIN any more.',
     update: 'An update left it closed. The switch alone opens it now: turn it on if you want it open.',
   };
-  const _why = () => (WHY[state.why] ? `<p id="outside-why" class="text-xs text-amber mt-2"><i class="bi bi-exclamation-triangle"></i> ${WHY[state.why]}</p>` : '');
+  const _why = () => (WHY[state.why] && !state.forbidden ? `<p id="outside-why" class="text-xs text-amber mt-2"><i class="bi bi-exclamation-triangle"></i> ${WHY[state.why]}</p>` : '');
 
   /** Without an admin PIN there is nothing else here (server/handler.py _door_state). */
   const _pinFirst = () => `
       <div id="outside-pin" class="${BOX}">
         <p class="text-sm text-on-surface">First, an admin PIN<span class="block text-xs text-outline mt-0.5">Whoever has it decides who comes in. Without one, that would be anybody at home, so this stays closed.</span></p>
         ${_why()}
-        <button class="btn-ghost-new mt-3" onclick="Admins.set()">Set an admin PIN</button>
+        ${Profiles.me()?.admin === false ? '<p class="text-xs text-outline mt-3">Only an admin can set it: Settings > Profiles says who is one.</p>'
+    : '<button class="btn-ghost-new mt-3" onclick="Admins.set()">Set an admin PIN</button>'}
       </div>`;
 
   function _switch(ready) {

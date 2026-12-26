@@ -4113,9 +4113,10 @@ test.describe('Pages', () => {
     await expect(box).toContainText('forbids it, with OUTSIDE');
     await expect(box.locator('input')).toBeEnabled();  // it can still be turned off
     await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Closed');
-    outside.on = false;
+    Object.assign(outside, { on: false, why: 'update' });
     await page.reload();
     await expect(box.locator('input')).toBeDisabled();
+    await expect(box).not.toContainText('turn it on');
   });
 
   test('outside: a server without such a port shows nothing of it', async ({ page }) => {

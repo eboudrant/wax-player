@@ -18,7 +18,7 @@ from server import backup, config, door, handler, profiles, signin
 
 NAME = "music.example.com"
 SERVER = "DoorServer"
-CLIENT = {"on": True, "by": signin.BY, "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
+CLIENT = {"on": True, "by": signin.BY[True], "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
 KIM = {"address": "kim@example.com", "profile": "main"}
 
 
