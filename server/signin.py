@@ -11,7 +11,7 @@ Home never needs it. Nothing here depends on what a visitor's headers say: the w
   and is put there again has another one, so what they were signed in with before stays worth nothing.
 - a session: a long random key in a cookie; here only its hash. It ends after DAYS without use, at once when it or its person is removed.
 
-data/google-signin.json (0600): {"on", "by", "why", "host", "client_id", "client_secret", "people": [{"address", "profile", "number", "mark"}]}
+data/google-signin.json (0600): {"on", "by", "why", "opened", "host", "client_id", "client_secret", "people": [{"address", "profile", "number", "mark"}]}
 data/signed-in.json (0600): {"sessions": {hash: {"address", "mark", "browser", "made", "used"}}, "known": {hash: {"address", "used"}}}.
 Neither is in a backup, neither goes to a page. `known`: browsers that somebody of the list signed in with before. That opens nothing, but their
 tries are counted apart, so strangers who try without end do not keep them out.

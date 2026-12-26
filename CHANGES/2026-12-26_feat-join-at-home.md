@@ -14,7 +14,8 @@ could not use the code it had just scanned.
 - It is kept in `data/devices.json`, so a restart does not end it. It ends when it is removed, with the switch, the PIN, the name for outside, or
   its profile. Each opening of the door, and each name, has a mark of its own
   (`opened` in the settings): what was given out before is over, also when that could not be written into the devices' file. A file that cannot be read
-  or a clock that is wrong ends nothing. At most 10 wait.
+  or a clock that is wrong ends nothing. At most 10 wait. 26.24.0 and before keep that mark but make no new one: closed and opened there after going
+  back to it, the door still lets in who waited, within its 30 days.
 - An admin sees it under **Signed in now** as "Waits for its first time outside, until 25 January", with **Remove**; it is not counted as signed in.
   The window with the code says that the device has it.
 - Everybody at home may ask, as who has an invitation is no admin. Without an invitation that is good, nothing is written.

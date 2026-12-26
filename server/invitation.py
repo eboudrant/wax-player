@@ -270,7 +270,10 @@ def _reserved(w: dict) -> dict:
 
 def _still_for(o: dict) -> bool:
     """For the same opening of the same door, and a profile that is there. OSError: that cannot be told now."""
-    return profiles.exists(o["profile"]) and signin.opened(signin._settings(True)) == o["opened"]
+    settings = signin._settings(True)
+    if "on" not in settings:  # it was a moment ago: the data folder is away
+        raise signin.Unreadable("google-signin.json is away")
+    return profiles.exists(o["profile"]) and signin.opened(settings) == o["opened"]
 
 
 def _over_for(w: dict) -> str:

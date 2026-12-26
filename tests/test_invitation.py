@@ -635,6 +635,26 @@ class AtHomeTest(DeviceTest):
                 self.assertEqual(self.join(secret)[1]["why"], "unknown", (end, how, "after a restart"))
                 self.assertEqual(self.dev_get("/api/albums", key=other)[0], 200)
 
+    def test_the_same_again_ends_nothing(self):
+        """The name that is there already, saved again, and "on" while it is on."""
+        for what, body in (("address", {"host": signin.host()}), ("address", {"host": f"https://{signin.host().upper()}"}), ("switch", {"on": True})):
+            secret, self.key = self.invite(), secrets.token_urlsafe(32)
+            self.reserve(secret)
+            self.assertEqual(self.at_home(f"/api/outside/{what}", body)[0], 200)
+            self.restart()
+            self.assertEqual(self.join(secret)[0], 200, (what, body))
+
+    def test_settings_that_are_away_for_a_moment_end_nothing(self):
+        secret = self.invite()
+        self.reserve(secret)
+        waits = next(iter(invitation._waiting().values()))
+        f = config.DATA_DIR / "google-signin.json"
+        f.rename(f.with_suffix(".away"))
+        with self.assertRaises(OSError):
+            invitation._still_for(waits)
+        f.with_suffix(".away").rename(f)
+        self.assertEqual(self.join(secret)[0], 200)
+
     def test_another_device_changes_nothing_for_who_waits(self):
         secret = self.invite()
         self.reserve(secret)
