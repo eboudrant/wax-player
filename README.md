@@ -56,7 +56,7 @@ Put wax-player on a machine that stays on while music plays: a NAS, a home serve
 on the same network as your player.
 
 - **Synology**: [the install guide](https://eboudrant.github.io/wax-player/install/), about 15 minutes. It has notes for QNAP, Unraid
-  and TrueNAS too, which nobody has told me they tried.
+  and TrueNAS too. Nobody has told me they tried those.
 - **Another Linux machine or NAS**: Docker, below.
 - **macOS or Windows**: from the source, below. Docker Desktop cannot find players on the network.
   I use it on a Mac; I have not tried Windows and know of nobody who has.
@@ -131,9 +131,10 @@ wax-player only reads your music files. The one exception is a duplicate copy yo
 - **Other formats**: AAC, Apple Lossless (`.m4a`), OGG and DSD files are not read. They do not show up in the library, and stay
   where they are.
 - **Playlists**: there are none, neither its own nor from `.m3u` files. There is a queue for each player, and likes and tags.
-- **The same music in several rooms**: wax-player plays on one player at a time from a queue, and does not group players. Speakers
-  that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
-- **A login**: there is none, so it is for your home network only. Profiles keep people's likes apart, and an admin's PIN
+- **The same music in several rooms**: wax-player does not group players. Different players can play different music, but not
+  the same music in step. Speakers that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
+- **A login**: there is none, so it is for your home network, and never open to the internet ([Away from home](#away-from-home) says what to
+  use instead). Profiles keep people's likes apart, and an admin's PIN
   protects settings, but neither keeps anybody out.
 
 ## Help
