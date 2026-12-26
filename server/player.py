@@ -227,7 +227,7 @@ class Player:
         self._made = time.time()
         self._ended_for_good = False  # a browser that left: its thread ends (end_browser)
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
-        self._went_quiet = True  # not playing since its queue went elsewhere: what plays now was begun on the device
+        self._went_quiet = True  # it did not play for a moment, while its queue was elsewhere and quiet too: what plays now was begun on the device
         self._by_hand: float | None = None  # since when it plays the shared queue of another one (time.monotonic)
         self._volume_told = 0  # bumped after each change of the volume: a reading from before it is dropped
         self._volume_lock = threading.Lock()  # for the volume alone, as `lock` may be busy for seconds. Nothing else is taken inside
@@ -2291,25 +2291,33 @@ def _played_by_hand(pl: Player, uri: str, position: float) -> bool:
     if queue_mode() != "shared" or browser.is_browser(pl.device) or pl.testing or pl.calibrating:
         return False
     chosen = existing_zone(default_udn())
-    if chosen is None or chosen is pl or chosen.testing or chosen.calibrating:
+    if chosen is None or chosen is pl or chosen.whose or chosen.testing or chosen.calibrating:
         return False
+    if not chosen.zone_udn().startswith("browser:") and not chosen.looked and time.monotonic() - _began < START_TAKES:
+        return False  # just started: it may play, and has not been asked yet
     if not chosen.lock.acquire(timeout=GLANCE_SECONDS):
         return False  # it is being told something: perhaps to play
     try:
         pos = chosen._entry_pos(uri)
-        if pos is None or chosen._busy():
+        if chosen._busy():
+            if chosen.connected:
+                pl._went_quiet = False  # both play: a pause of the chosen one is no wish to hear the other
+            return False
+        if pos is None:
             return False
         pl._by_hand = pl._by_hand or time.monotonic()
         if time.monotonic() - pl._by_hand < BY_HAND:
             return True
         track = database.get_track(chosen.queue[pos].track)
+        commands = chosen._commands
         moved = chosen._hand_over(stop=chosen.connected and not chosen.standby)
+        if chosen._commands == commands + 1:  # else somebody presses a button for the chosen one just now: the pages stay with it
+            _moved_to.pop(pl.zone_udn(), None)
+            renderers.save_settings(renderer_udn=pl.device.udn, renderer_location=pl.device.location)
     finally:
         chosen.lock.release()
     with pl.lock:
         pl._plays_already({**moved, "index": pos}, track["duration"] if track else 0, position)
-        dev = pl.device
-    renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
     chosen._wake.set()
     pl._wake.set()
     return False

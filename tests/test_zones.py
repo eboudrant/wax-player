@@ -170,12 +170,61 @@ class ZonesTest(unittest.TestCase):
     def test_the_queue_stays_where_it_plays(self):
         evo, phone = self._given_away()
         with mock.patch.object(player, "BY_HAND", 0):
-            phone.transport = "PLAYING"
+            phone.transport, phone.connected = "PLAYING", True
             self._remote(evo, self.had[0], 43)
             self.assertEqual(len(phone.queue), 3)
             phone.transport = "PAUSED_PLAYBACK"
             self._remote(evo, self.had[0], 44)
-            self.assertEqual((len(phone.queue), self.phone.want), (0, "STOPPED"))
+            self.assertEqual(len(phone.queue), 3, "a pause on the phone is no wish to hear the other room")
+            self.evo.transport = "PAUSED_PLAYBACK"
+            evo._poll()
+            self._remote(evo, self.had[0], 44)
+            self.assertEqual((len(phone.queue), self.phone.want), (0, "STOPPED"), "Play was pressed there")
+
+    def test_a_phone_that_vanished_while_it_played_is_waited_for(self):
+        evo, phone = self._given_away()
+        phone.transport, phone.connected = "PLAYING", False
+        with mock.patch.object(player, "BY_HAND", 0):
+            self._remote(evo, self.had[0], 43)
+            self.assertEqual(len(phone.queue), 3)
+            with phone.lock:
+                phone._gone()
+            self._remote(evo, self.had[0], 160)
+        self.assertEqual(len(evo.queue), 3)
+
+    def test_a_device_not_asked_yet_after_a_start_may_play(self):
+        evo, _ = self._given_away()
+        other = player.zone(self._room("uuid:kitchen", "Kitchen").udn)
+        player.choose(PHONE, player.zone_for(PHONE, ""), "uuid:kitchen")
+        other.looked = False
+        with mock.patch.object(player, "BY_HAND", 0), mock.patch.object(player, "_began", time.monotonic()):
+            self._remote(evo, self.had[0], 43)
+            self.assertEqual(len(other.queue), 3)
+            other.looked = True
+            self._remote(evo, self.had[0], 43)
+        self.assertEqual(len(evo.queue), 3)
+
+    def test_a_button_pressed_during_the_move_counts(self):
+        evo, phone = self._given_away()
+        phone.transport, phone.connected = "PAUSED_PLAYBACK", True
+        real = self.phone.call
+
+        def slow(service, action, **k):
+            if action == "Stop":
+                phone._new_command()
+            return real(service, action, **k)
+
+        with mock.patch.object(self.phone, "call", slow), mock.patch.object(player, "BY_HAND", 0):
+            self._remote(evo, self.had[0], 43)
+        self.assertEqual(player.default_udn(), browser.udn_of(PHONE))
+
+    def test_a_speaker_that_once_left_its_group(self):
+        evo, _ = self._given_away()
+        player._moved_to[self.evo.udn] = "uuid:elsewhere"
+        self.addCleanup(player._moved_to.clear)
+        with mock.patch.object(player, "BY_HAND", 0):
+            self._remote(evo, self.had[0], 43)
+        self.assertEqual(player.zone_for(MAC, "").state()["queue_length"], 3)
 
     def test_what_is_not_of_this_queue_does_not_take_it(self):
         evo, phone = self._given_away()
@@ -191,7 +240,7 @@ class ZonesTest(unittest.TestCase):
         evo, phone = self._given_away()
         self._remote(evo, self.had[0], 43)
         self.assertEqual(len(phone.queue), 3, "not at once")
-        phone.transport = "PLAYING"
+        phone.transport, phone.connected = "PLAYING", False
         evo._poll()
         phone.transport = "STOPPED"
         with mock.patch.object(player, "BY_HAND", 0.1):

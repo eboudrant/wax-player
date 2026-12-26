@@ -9,15 +9,16 @@ nothing is played anew. When the chosen player plays, nothing moves; other music
 ## Design
 - Each device that ever had a queue is asked every second already. When one plays a track that the chosen player's queue holds, and that player is quiet for three seconds, the queue goes there, as it does when
   a Sonos group gets another leader. Nothing is sent to the device that plays.
-- The address of a track holds the number of its place in a queue, which is given only once. So an old queue, another server of the house or a radio does not take it, and a queue that was changed since still does.
-- A device that has not done the Stop of a move yet does not take the queue back: it has to have been quiet once.
+- The address of a track holds the number of its place in a queue, which is not given again as long as a saved queue holds it or a later one. So an old queue, another server of the house or a radio does not take it, and a queue that was changed since still does.
+- A device that has not done the Stop of a move yet does not take the queue back: it has to have been quiet once. And while both play, a pause of the chosen one moves nothing either.
+- The chosen player on a radio or another source plays too: nothing moves. One that vanished while it played counts as playing for two minutes.
 - With a queue for each device nothing changes: each keeps its own.
 
 ## Changes
 - `server/player.py`: `_played_by_hand`, asked at the end of a poll; `Player._plays_already`, which the Sonos case uses too; `Player._entry_pos`.
 
 ## Verification
-- Six new tests with pretend devices; those of the move fail without the change, with the phone shown as stopped. All Python tests.
+- Ten new tests with pretend devices; those of the move fail without the change, with the phone shown as stopped. All Python tests.
 - Not tried on a real device.
 
 ## Files modified
