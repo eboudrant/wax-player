@@ -14,7 +14,7 @@ The Now Playing screen of Black hifi had vertical stripes.
 
 ## Verification
 - The background before and after, without a cover's colour and with three.
-- The page tests on GitHub, with new pictures of Now Playing.
+- The page tests on GitHub pass with the pictures they had: the lines were too faint for their comparison, so those pictures still show them, very faintly.
 
 ## Files modified
-`static/styles.css`, `tests/screenshots/`
+`static/styles.css`
