@@ -10,6 +10,7 @@ Settings > Outside asks for a sign-in made at Google, and left it to people to f
 - Google is not told which address the link was pressed on (`noreferrer`): that is the home's own.
 
 ## Changes
+- The line for Google says which of Google's fields it is for: there are two for addresses.
 - A line in the step for Google, and the same address in the guide.
 
 ## Verification
