@@ -3714,6 +3714,7 @@ test.describe('Pages', () => {
     page.on('dialog', d => d.accept());
     await page.goto('/#settings/outside');
     await expect(page.locator('#outside-switch input')).toBeDisabled();
+    expect(await page.locator('#outside-switch input').evaluate(e => [e.offsetWidth, getComputedStyle(e).backgroundImage])).toEqual([44, 'none']);  // a switch, not a checkbox
     await page.addStyleTag({ content: '#toast-container { display: none; }' });  // what is said on the way is in the way of the buttons
     await page.fill('#outside-client', '123.apps.googleusercontent.com');
     await page.fill('#outside-host', 'https://music.example.com');

@@ -93,7 +93,7 @@ const Outside = (() => {
         : n ? `Signed in on ${_count(n, 'device')}.` : p.came ? 'Signed in nowhere now.' : 'Has not signed in yet.';
       return `
       <li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
-        <span class="flex-1 min-w-[12rem] text-sm text-on-surface break-all">${esc(p.address)}<span class="block text-xs text-outline mt-0.5">${says}</span></span>
+        <span class="basis-full sm:flex-1 sm:basis-0 min-w-0 text-sm text-on-surface break-all">${esc(p.address)}<span class="block text-xs text-outline mt-0.5">${says}</span></span>
         <select class="${FIELD} pr-8" aria-label="Profile of ${esc(p.address)}" data-address="${esc(p.address)}" onchange="Outside.put(this.dataset.address, this.value)">
           ${gone ? '<option value="" selected>No profile</option>' : ''}${_profiles(p.profile)}</select>
         <button class="btn-ghost-new btn-danger" aria-label="Remove ${esc(p.address)}" data-address="${esc(p.address)}" onclick="Outside.away(this.dataset.address)">Remove</button>

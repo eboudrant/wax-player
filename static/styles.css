@@ -1756,20 +1756,20 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .settings-title { font-family: var(--wx-font-headline); font-weight: 700; font-size: var(--wx-text-3xl); color: rgb(var(--wx-on-surface)); margin-bottom: 0.4rem; }
 .settings-sub { margin: 1.75rem 0 0.6rem; font-family: var(--wx-font-label); font-size: var(--wx-text-2xs); font-weight: 700; letter-spacing: 0.12em;
   text-transform: uppercase; color: rgb(var(--wx-primary-dim)); }
-/* what cannot be undone, set apart at the end of its page */
-/* a switch: a checkbox drawn as one (outside.js) */
-.wx-switch { appearance: none; position: relative; flex: none; width: 2.75rem; height: 1.6rem; border: 0; border-radius: var(--wx-radius-full); cursor: pointer;
+/* a switch: a checkbox drawn as one (outside.js). input.: the forms plugin draws checkboxes too */
+input.wx-switch { appearance: none; position: relative; flex: none; padding: 0; width: 2.75rem; height: 1.6rem; border: 0; box-shadow: none; border-radius: var(--wx-radius-full); cursor: pointer;
   background: rgb(var(--wx-surface-top)); transition: background 0.15s; }
-.wx-switch::before { content: ''; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.2rem; height: 1.2rem; border-radius: 50%;
+input.wx-switch::before { content: ''; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.2rem; height: 1.2rem; border-radius: 50%;
   background: rgb(var(--wx-outline)); transition: transform 0.15s; }
-.wx-switch:checked, .wx-switch:checked:hover, .wx-switch:checked:focus { background: rgb(var(--wx-primary)); }
-.wx-switch:checked::before { transform: translateX(1.15rem); background: rgb(var(--wx-on-primary)); }
-.wx-switch:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
-.wx-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+input.wx-switch:checked, input.wx-switch:checked:hover, input.wx-switch:checked:focus { background: rgb(var(--wx-primary)); }
+input.wx-switch:checked::before { transform: translateX(1.15rem); background: rgb(var(--wx-on-primary)); }
+input.wx-switch:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
+input.wx-switch:disabled { opacity: 0.5; cursor: not-allowed; }
 .outside-step { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 1px solid rgb(var(--wx-outline));
   color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); font-weight: 600; }
 .outside-step.done { background: rgb(var(--wx-primary)); border-color: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
 
+/* what cannot be undone, set apart at the end of its page */
 .settings-careful { margin-top: 2rem; padding: 0.9rem 1rem; border-radius: var(--wx-radius-lg); border: 1px solid rgb(var(--wx-danger) / 0.35);
   background: rgb(var(--wx-danger) / 0.04); }
 .settings-careful-label { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.6rem; font-family: var(--wx-font-label); font-size: var(--wx-text-2xs);
