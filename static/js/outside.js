@@ -291,7 +291,7 @@ const Outside = (() => {
       $('outside-secret').value = web.client_secret;
       file = { lines: [].concat(web.redirect_uris || []) };
     } else {
-      file = { problem: web?.client_id ? 'This file has no secret in it. At Google, open the client, add a secret, and download the file again.'
+      file = { problem: web?.client_id ? 'This file has no secret in it. At Google, open the client, choose Add secret, and download the file right then: later it is not in it.'
         : made?.installed ? 'This sign-in is of another type. Make one at Google with the type Web application.'
           : 'This is not the file that Google gives for a sign-in. Its name begins with client_secret.' };
     }
@@ -317,11 +317,13 @@ const Outside = (() => {
     _read(text);
   }
 
-  /** The file dropped anywhere on the page's settings: beside them, the browser would open it. */
+  /** A file dropped anywhere on this page of the settings: the browser would open it, the secret in full view. */
   function drop(e) {
-    if (!$('outside-client') || !e.dataTransfer.types.includes('Files')) return;
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
-    if (e.type === 'drop' && e.dataTransfer.files[0]) _open(e.dataTransfer.files[0]);
+    if (e.type !== 'drop' || !e.dataTransfer.files[0]) return;
+    if ($('outside-client')) _open(e.dataTransfer.files[0]);
+    else toast('It is set up already. To use another file, press Change first');
   }
 
   function typed() {

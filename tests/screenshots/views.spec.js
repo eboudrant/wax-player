@@ -3936,6 +3936,11 @@ test.describe('Pages', () => {
     await expect(page.locator('#toast-container')).toContainText('Now delete Google\'s file');
     await expect(secret).toHaveValue('');
     await expect(says).toHaveText('');
+    outside.people.push({ address: 'kim@example.com', profile: 'main', came: false });  // all is set up: the form is closed
+    await page.reload();
+    await expect(client).toHaveCount(0);
+    expect(await give('drop', '#outside-settings', JSON.stringify({ web }))).toBe(true);  // else the browser would show it
+    await expect(page.locator('#toast-container')).toContainText('press Change first');
   });
 
   test('outside: from nothing to somebody who may come in', async ({ page }) => {
