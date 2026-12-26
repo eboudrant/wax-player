@@ -3302,6 +3302,40 @@ test.describe('Pages', () => {
     }
   });
 
+  test('a copy button at home, where the page is plain http: the older way, on a page and in a dialog', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read']);
+    await page.addInitScript(() => {  // without https there is no navigator.clipboard at all; the test keeps it to look
+      window.realClipboard = navigator.clipboard;
+      Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    });
+    await mockApi(page);
+    await page.goto('/#settings');
+    const copied = () => page.evaluate(() => window.realClipboard.readText());
+    await page.evaluate(() => {
+      const button = document.createElement('button');
+      button.id = 'try-copy';
+      button.style.cssText = 'position: fixed; top: 40%; left: 40%; z-index: 9999';
+      button.textContent = 'Copy';
+      button.onclick = async () => { button.dataset.said = await copyText(button.dataset.text); };
+      document.body.append(button);
+    });
+    const button = page.locator('#try-copy');
+    const press = async text => {
+      await button.evaluate((b, t) => { b.dataset.text = t; delete b.dataset.said; }, text);
+      await button.click();
+      await expect(button).toHaveAttribute('data-said', 'true');
+      expect(await copied()).toBe(text);
+      await expect(button).toBeFocused();
+      expect(await page.locator('textarea[aria-hidden]').count()).toBe(0);
+    };
+    await press('https://music.example.com/auth/callback');
+    await page.evaluate(() => {
+      AppModal.show('pin-modal');
+      document.getElementById('pin-modal').append(document.getElementById('try-copy'));
+    });
+    await press('/music/An Artist/An Album');
+  });
+
   test('settings: help is one line under the list, found by another word too', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings');

@@ -252,10 +252,8 @@ const Outside = (() => {
   }
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(state.way_back);
-      toast('Copied', 'success');
-    } catch (e) {  // only with https or on localhost
+    if (await copyText(state.way_back)) toast('Copied', 'success');
+    else {
       getSelection().selectAllChildren($('outside-way-back'));
       toast('Selected: copy it');
     }

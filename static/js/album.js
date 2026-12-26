@@ -405,12 +405,8 @@ function removeAlbumTag(albumId, tag) {
 
 async function copyAlbumPath(btn) {
   const el = btn.parentElement.querySelector('.album-path');
-  const text = el.textContent;
-  try {
-    await navigator.clipboard.writeText(text);
-    toast('Folder path copied', 'success');
-  } catch (e) {
-    // clipboard API needs HTTPS or localhost: fall back to selecting the text
+  if (await copyText(el.textContent)) toast('Folder path copied', 'success');
+  else {
     const range = document.createRange();
     range.selectNodeContents(el);
     const sel = window.getSelection();
