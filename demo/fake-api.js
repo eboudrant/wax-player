@@ -182,7 +182,7 @@
       nextListen: 1,  // ids of the visit's listens, after the dataset's
       prunedBefore: 0,  // listens up to this id were removed by the size limit
       selected: D.RENDERERS.selected,
-      queueMode: 'device',  // a queue per device, or 'shared': one for all (like Spotify), server/player.py
+      queueMode: 'device',  // a queue per device, 'shared': one for all (like Spotify), or 'auto', server/player.py
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
@@ -607,7 +607,7 @@
       return {
         renderers: D.RENDERERS.renderers.map(r => ({ ...r, rooms: [], selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100, meters: meterSettings(r.udn), levelling: !!(s.levelling || {})[r.udn], idle_sleep: (s.idleSleep || {})[r.udn] ?? 20,
           power: (s.asleep || {})[r.udn] ? 'standby' : 'on', playing: r.udn === s.selected && !!s.playing })),
-        selected: s.selected, queue_mode: s.queueMode, searching: false, last_search: now(), filter: '', listener_error: '',
+        selected: s.selected, queue_mode: s.queueMode === 'shared' ? 'shared' : 'device', queue_auto: s.queueMode === 'auto', searching: false, last_search: now(), filter: '', listener_error: '',
       };
     }
 
@@ -1257,6 +1257,11 @@
           return ok({ listens: all.length, bytes: all.length * ROW_BYTES, first: all.length ? all[0].started_at : null, limit_mb: s.historyLimit, limits_mb: LIMITS_MB });
         }
         if (path === '/api/renderers') return ok(renderers());
+        if (path === '/api/playing') {
+          const devices = renderers().renderers.map(r => ({ udn: r.udn, name: r.name, playing: r.playing, ours: r.playing }));
+          devices.sort((a, b) => (b.udn === s.selected) - (a.udn === s.selected));
+          return ok({ queue_auto: s.queueMode === 'auto', known: true, devices });
+        }
         if (path === '/api/tags') return ok(tags());
         if (path === '/api/catalog') return ok(catalog());
         if (path === '/api/liked/tracks') {
@@ -1386,10 +1391,10 @@
         return ok(look());
       }
       if (path === '/api/settings/queue_mode') {
-        if (!['device', 'shared'].includes(body.mode)) return err(400, 'queue mode must be one of device, shared');
+        if (!['auto', 'device', 'shared'].includes(body.mode)) return err(400, 'queue mode must be one of auto, device, shared');
         s.queueMode = body.mode;
         changed();
-        return ok({ queue_mode: s.queueMode });
+        return ok({ queue_mode: s.queueMode === 'shared' ? 'shared' : 'device', queue_auto: s.queueMode === 'auto' });
       }
       if (path === '/api/renderers/power') {
         if (!D.RENDERERS.renderers.some(r => r.udn === body.udn)) return err(409, 'renderer not found, search again');

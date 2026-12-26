@@ -31,7 +31,7 @@ function page() {
   const listen = { addEventListener() {} };
   const box = {
     Audio: class extends Audio { constructor() { super(); made.push(this); } },
-    PcmPlayer: class { static unlock() {} }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => 'browser:client-0123456789' }, waxHeaders: h => h,
+    PcmPlayer: class { static unlock() {} }, Rooms: { playedHere() {} }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => 'browser:client-0123456789' }, waxHeaders: h => h,
     localStorage: store, sessionStorage: store, navigator: { userAgent: 'Chrome/1 Linux', maxTouchPoints: 0 }, crypto, AbortController, Uint8Array, Number, Date, JSON, MediaError: {},
     window: listen, document: { ...listen, hidden: false }, toast() {}, playerState: null, clearTimeout() {}, setTimeout: (fn, ms) => { if (ms !== 5000) due = fn; return 1; },
     fetch: (url, how) => {

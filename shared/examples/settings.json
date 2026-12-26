@@ -12,8 +12,14 @@
      "settings": [
       {
        "help": "",
-       "words": "zones shared",
+       "words": "automatic zones shared",
        "choices": [
+        {
+         "help": "Shows what plays at home. A phone, tablet or browser that plays music itself stays on its own.",
+         "ask": "",
+         "value": "auto",
+         "name": "Automatic"
+        },
         {
          "help": "Each phone, tablet and browser chooses the device it plays on, and each device has its own queue.",
          "ask": "",

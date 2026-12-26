@@ -102,7 +102,7 @@ const RENDERERS = {
     { udn: 'uuid:fake-2', name: 'Studio', manufacturer: 'Fernhill Audio', model: 'Mini', host: '10.0.0.21', selected: false, last_seen: NOW, max_volume: 100, power: 'standby', playing: false,
       meters: { delay_ms: 0, power_w: 150, sensitivity: 100 }, levelling: false, idle_sleep: 20, ask_test: false, tested: null, certified: null, capabilities: { volume: '', levelling: '', standby: true, gapless: true, seek: true, formats: ['flac', 'mp3', 'wav', 'aiff'] } },
   ],
-  selected: 'uuid:fake-1', queue_mode: 'device', searching: false, last_search: NOW, filter: '', listener_error: '',
+  selected: 'uuid:fake-1', queue_mode: 'device', queue_auto: false, searching: false, last_search: NOW, filter: '', listener_error: '',
 };
 
 function player(opts = {}) {

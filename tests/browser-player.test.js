@@ -27,7 +27,7 @@ function page() {
   const store = { getItem: () => 'client-0123456789', setItem() {} };
   const listen = { addEventListener() {} };
   vm.runInNewContext(code, {
-    Audio, PcmPlayer: class { static unlock() {} }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => 'browser:client-0123456789' }, waxHeaders: h => h,
+    Audio, PcmPlayer: class { static unlock() {} }, Rooms: { playedHere() {} }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => 'browser:client-0123456789' }, waxHeaders: h => h,
     localStorage: store, sessionStorage: store, navigator: { userAgent: 'Chrome/1 Linux', maxTouchPoints: 0 }, crypto, AbortController, Uint8Array, Number, Math, JSON,
     Date, MediaError: { MEDIA_ERR_NETWORK: NETWORK, MEDIA_ERR_SRC_NOT_SUPPORTED: UNSUPPORTED }, window: listen, document: { ...listen, hidden: false },
     toast: text => p.toasts.push(text), playerState: { has_next: true }, playerCommand: cmd => p.sent.push(cmd),

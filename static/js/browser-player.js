@@ -296,6 +296,7 @@ const BrowserPlayer = (() => {
     } else if (!wanted() && active) {
       silence();
     }
+    if (active && want === 'PLAYING') Rooms.playedHere();
     timer = setTimeout(sync, late ? 0 : active && want === 'PLAYING' ? 1000 : 2000);
   }
 

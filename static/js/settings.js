@@ -162,7 +162,7 @@ async function renderDeviceSettings() {
     return;
   }
   _deviceCount = r.renderers.length;
-  _showQueueMode(r.queue_mode);
+  _showQueueMode(r.queue_auto ? 'auto' : r.queue_mode);
   if (!r.renderers.length) {
     box.innerHTML = '<p class="text-sm text-outline">No device found yet.</p>';
     return;
@@ -402,6 +402,7 @@ document.addEventListener('wx-themechange', () => {
 // ── queue: one per device or one for every device (like Spotify), server/player.py zones ──
 
 const _QUEUE_MODE_HELP = {
+  auto: 'Shows what plays at home. A phone, tablet or browser that plays music itself stays on its own.',
   device: 'Each device has its own queue, and each browser chooses the device it plays on. A browser playing for itself is seen only there. Choosing another device while music plays takes the music along, unless that device is already playing.',
   shared: 'Like Spotify: one queue and one current device for every browser. Choosing another device moves the queue there, playing or paused.',
 };
@@ -411,14 +412,15 @@ function _showQueueMode(mode) {
   if (!select || !mode) return;
   select.value = mode;
   document.getElementById('queue-mode-help').textContent = _QUEUE_MODE_HELP[mode] || '';
-  SettingsNav.summary('devices', `${_deviceCount ? _count(_deviceCount, 'device') : 'No device found yet'} · ${mode === 'shared' ? 'one queue for every device' : 'a queue per device'}`);
+  SettingsNav.summary('devices', `${_deviceCount ? _count(_deviceCount, 'device') : 'No device found yet'} · ${{ auto: 'automatic queue', shared: 'one queue for every device' }[mode] || 'a queue per device'}`);
 }
 
 async function setQueueMode(select) {
   try {
     const r = await apiPost('/api/settings/queue_mode', { mode: select.value });
-    _showQueueMode(r.queue_mode);
-    toast(r.queue_mode === 'shared' ? 'One queue for every device' : 'A queue per device', 'success');
+    const mode = r.queue_auto ? 'auto' : r.queue_mode;
+    _showQueueMode(mode);
+    toast({ auto: 'Queue: automatic', shared: 'One queue for every device' }[mode] || 'A queue per device', 'success');
     if (typeof _schedulePoll === 'function') _schedulePoll(0);
   } catch (e) {
     toast('Could not change the queue setting', 'error');
@@ -1047,7 +1049,7 @@ const SettingsNav = (() => {
     history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', updates: 'bi-arrow-repeat' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
   const INDEX = [
-    ['Queue: one per device or one for all', 'devices', '#settings-queue', 'spotify zones shared'],
+    ['Queue: one per device or one for all', 'devices', '#settings-queue', 'automatic spotify zones shared'],
     ['Max volume', 'devices', 'device:max', 'volume loud louder limit'],
     ['Sleep when idle', 'devices', 'device:idle', 'standby power off auto power down sleep timer'],
     ['Volume levelling between albums', 'devices', 'device:levelling', 'leveling loudness replaygain gain normalize'],

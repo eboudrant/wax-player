@@ -178,6 +178,7 @@ class Player:
         self.error = ""
         self._poll_error = ""  # the error the last failed poll set, cleared when the device answers again
         self.connected = False  # the last poll of the device answered
+        self.looked = False  # its device was found and asked once, answer or not
         self._silent_since: float | None = None  # when it stopped answering
         self.standby = False  # the device says it is in standby (StreamMagic devices)
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
@@ -391,6 +392,11 @@ class Player:
     def _busy(self) -> bool:
         """The device plays something: our queue, or another source."""
         return self._playing_ours() or (self.external and (self.now or {}).get("state", "play") == "play")
+
+    def sounds(self) -> bool:
+        """It is heard now, whatever the source, as last seen (never asked, no lock)."""
+        now = self.now if self.external else None
+        return self.connected and (now["state"] == "play" if now else self.transport in ("PLAYING", "TRANSITIONING"))
 
     def _hand_over(self, stop: bool = True) -> dict:
         """(lock held) Give the queue away to another device: our track stops here (another source is left alone; `stop`
@@ -1714,6 +1720,7 @@ class Player:
         except Exception as e:  # noqa: BLE001 - never let the poll thread die
             with self.lock:
                 self.error = self._poll_error = f"player error: {e}"
+        self.looked = self.looked or self.device is not None
 
     def _gone(self):
         """(lock held) The device has not answered for GONE_SECONDS while something played: taken as stopped where it was. Left as
@@ -1882,8 +1889,11 @@ def _actions(dev: Device) -> set[str]:
 #            is seen only by itself. Choosing another device while music plays takes the music along, unless that
 #            device is already playing.
 #   "shared" (like Spotify): one current device for every browser; choosing another one moves the queue there.
+#   "auto": the same as "device" for the server. A page or another client that is opened then shows what plays at home, unless it plays
+#           itself (static/js/rooms.js): `now_playing` is what it asks. `queue_mode` never says "auto", for the clients that do not know it.
 
-QUEUE_MODES = ("device", "shared")
+QUEUE_MODES = ("auto", "device", "shared")
+START_TAKES = 15.0  # seconds after a start in which a device that has a queue may not have been found yet
 POLL_ZONES = True  # tests drive the polls themselves
 _zones: dict[str, Player] = {}
 _zones_lock = threading.RLock()
@@ -1893,8 +1903,29 @@ player: Player | None = None  # tests: the player of requests that name no devic
 
 
 def queue_mode() -> str:
-    mode = renderers.load_settings().get("queue_mode")
-    return mode if mode in QUEUE_MODES else "device"
+    """How the queues are kept: "device" or "shared"."""
+    return "shared" if renderers.load_settings().get("queue_mode") == "shared" else "device"
+
+
+def queue_auto() -> bool:
+    """The setting is "auto"."""
+    return renderers.load_settings().get("queue_mode") == "auto"
+
+
+_began = time.monotonic()
+
+
+def now_playing() -> dict:
+    """What a client asks as it opens, answered from what the players last saw: no device is asked, so none makes it wait. A browser's
+    own music is not in it: only that browser may know. "known" is false for a moment after a start, while devices are still looked for."""
+    first = _plays_for(str(renderers.load_settings().get("renderer_udn") or ""))
+    with _zones_lock:
+        players = [pl for udn, pl in _zones.items() if udn and not udn.startswith("browser:") and renderers.plays_for(udn) == udn]
+    known = time.monotonic() - _began > START_TAKES or all(pl.looked for pl in players)
+    seen = [(pl, pl.device) for pl in players]
+    devices = [{"udn": pl.udn, "name": dev.name, "playing": pl.sounds(), "ours": pl._playing_ours()} for pl, dev in seen if dev]
+    devices.sort(key=lambda d: (d["udn"] != first, d["name"].casefold(), d["udn"]))  # the one chosen last, then by name
+    return {"queue_auto": queue_auto(), "known": known, "devices": devices}
 
 
 def set_queue_mode(mode: str, current: str = "") -> str:

@@ -90,6 +90,7 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/player/queue') return json(route, queue());
     if (p === '/api/player/art') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg('fake000000000007') });
     if (p === '/api/renderers') return json(route, RENDERERS);
+    if (p === '/api/playing') return json(route, { queue_auto: false, known: true, devices: [], ...opts.playing });
     if (p === '/api/tags') return json(route, [{ tag: 'late night', count: 2 }, { tag: 'own on vinyl', count: 1 }]);
     if (p === '/api/liked/tracks') return json(route, tracksFor(ALBUMS[0]).slice(2, 3).map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash })));
     if (p === '/api/stats/library') return json(route, LIBRARY_STATS);
