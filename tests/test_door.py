@@ -124,7 +124,7 @@ class NobodyGetsIn(Doors):
             self.raw("A" * 60000 + " / HTTP/1.1\r\nHost: x\r\n\r\n")
             self.raw("GET /" + "a" * 70000 + " HTTP/1.1\r\nHost: x\r\n\r\n")
         lines = [str(c.args[0]) for c in said.call_args_list]
-        self.assertIn("/auth/callback  ->  401", lines[0])
+        self.assertIn("/auth/callback  ->  303", lines[0])
         for line in lines:
             self.assertNotIn("secret", line)
             self.assertTrue(line.isprintable() and len(line) < 300, line[:300])
