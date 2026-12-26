@@ -82,6 +82,9 @@ PAGES = {
     "trouble": ("The sign-in does not work now", "Something has to be put right at home. Tell the person whose music this is.", "", "Try again"),
 }
 PAGE_MAY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"  # the sign-in page
+# Our pages, whole. Cloudflare writes "[email protected]" where an address stands, and adds a script that puts it back, which PAGE_MAY keeps out.
+# no-transform forbids that and any other change; <!--email_off--> round an address is Cloudflare's own word for it
+AS_IT_IS = "no-store, no-transform"
 NOBODY = {"pin": True, "device": False, "may": False}  # there is nothing for an admin here
 LOOK_AGAIN = 2.0  # seconds: somebody who is removed hears music no longer than this and what their browser has already
 
@@ -510,7 +513,7 @@ class DoorHandler(Handler):
         parts = {
             "colors": _colors(),
             "title": html.escape(title),
-            "words": html.escape(words).replace("&lt;who&gt;", f"<b>{html.escape(who)}</b>" if who else "somebody else"),
+            "words": html.escape(words).replace("&lt;who&gt;", f"<b><!--email_off-->{html.escape(who)}<!--/email_off--></b>" if who else "somebody else"),
             "note": f'<p class="note" role="status">{html.escape(note)}</p>' if note else "",
             "button": html.escape(button),
             "home": html.escape(self._home()),
@@ -522,7 +525,7 @@ class DoorHandler(Handler):
         self.send_header("Content-Security-Policy", PAGE_MAY)
         if self._cookies[REFUSED]:
             self.send_header("Set-Cookie", self._cookie(REFUSED, "", 0))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", AS_IT_IS)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
@@ -635,7 +638,7 @@ class DoorHandler(Handler):
         if packed:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Vary", "Accept-Encoding")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", AS_IT_IS)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":

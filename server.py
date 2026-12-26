@@ -83,7 +83,7 @@ def main(argv=None):
         smaller,
         updates,
     )
-    from server.handler import Handler, Server
+    from server.handler import Handler, Server, last_answers
 
     if args.version:
         print(f"wax-player {config.VERSION}")
@@ -131,6 +131,7 @@ def main(argv=None):
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
+        last_answers(1.0)
         door.stop()
         bonjour.stop()
         print("\n  stopped")

@@ -118,6 +118,7 @@ import json
 import mimetypes
 import os
 import re
+import threading
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -219,6 +220,16 @@ class Server(http.server.ThreadingHTTPServer):
     # is 5: on Linux the next ones were let in a second late or more, elsewhere refused
     request_queue_size = 128
     daemon_threads = True
+
+
+_asked = threading.Condition()
+_answering = 0  # POSTs that are being answered
+
+
+def last_answers(seconds: float) -> bool:
+    """At the end: who asked for something is answered first. "Go back" is what ends the server, before its own answer is out."""
+    with _asked:
+        return _asked.wait_for(lambda: not _answering, seconds)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -397,6 +408,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._safely(self._get)
 
     def do_POST(self):
+        global _answering
+        with _asked:
+            _answering += 1
+        try:
+            self._do_post()
+        finally:
+            with _asked:
+                _answering -= 1
+                _asked.notify_all()
+
+    def _do_post(self):
         m = re.fullmatch(r"/api/albums/(\d+)/cover/upload", self.path_only())
         if m and self.headers.get("Content-Type", "").lower().startswith("image/"):  # no "simple" cross-site post either
             return self._safely(lambda: self._cover_upload(int(m.group(1))))
