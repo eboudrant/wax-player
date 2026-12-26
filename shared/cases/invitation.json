@@ -185,6 +185,66 @@
   {
    "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9 - -",
    "because": "a last character with bits that mean nothing"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 172.32.0.1:8780 0123456789abcdef0123456789abcdef",
+   "because": "not an address of a home"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 100.64.0.5:8780 0123456789abcdef0123456789abcdef",
+   "because": "a VPN's address, which another device may not reach"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 169.254.1.5:8780 0123456789abcdef0123456789abcdef",
+   "because": "an address nobody gave out"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.001.020:8780 0123456789abcdef0123456789abcdef",
+   "because": "a number written another way"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.300:8780 0123456789abcdef0123456789abcdef",
+   "because": "no address"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:08780 0123456789abcdef0123456789abcdef",
+   "because": "a port written another way"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 nas:8780 0123456789abcdef0123456789abcdef",
+   "because": "a name without an ending of a home"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 NAS.local:8780 0123456789abcdef0123456789abcdef",
+   "because": "a capital in the name"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 nas.local.:8780 0123456789abcdef0123456789abcdef",
+   "because": "a dot at the end"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 .local:8780 0123456789abcdef0123456789abcdef",
+   "because": "no name before the ending"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 nas.localhost:8780 0123456789abcdef0123456789abcdef",
+   "because": "the device itself"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 [fd00::1]:8780 0123456789abcdef0123456789abcdef",
+   "because": "IPv6 is not written here"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:8780 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "because": "a lasting name of 65 characters"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:8780 A123456789ABCDEFA123456789ABCDEF",
+   "because": "a capital in the lasting name"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:8780 a_b",
+   "because": "a letter that a lasting name never has"
   }
  ],
  "answers": {
@@ -221,5 +281,6 @@
     "means": "not_here"
    }
   ]
- }
+ },
+ "lasting_name": "1 to 64 of a-z, 0-9 and -, never - alone, which means none. Today's servers make 32 of 0-9 and a-f."
 }
