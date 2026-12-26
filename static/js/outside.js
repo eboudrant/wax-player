@@ -71,7 +71,7 @@ const Outside = (() => {
         : `Not all of it could be checked: one way to ${host} leads to port ${state.port}, another could not be looked at from here. ${phone}`,
       inside: `Could not be checked: here at home, ${host} leads straight into the house. From outside it may lead elsewhere. ${phone}`,
       other: `Could not be checked: something else answers at ${host} from here${c.status ? ` (${c.status})` : ''}. It may be your router's own page, or a proxy that does not reach port ${state.port}. ${phone}`,
-      no_name: `Could not be checked: this server does not find the name ${host}. Is it spelled right?`,
+      no_name: `Could not be checked: this server does not find the name ${host} yet. A new name can take an hour to be known at home, and may work elsewhere already: check again later. Is it spelled right?`,
     }[c.found] || `Could not be checked: nobody answers at ${host} from here. Many routers do not lead back to their own home. ${phone}`;
     const [tone, icon] = c.found === 'home' ? ['text-danger', 'bi-exclamation-triangle'] : c.found === 'outside' && c.trusted ? ['text-on-surface', 'bi-check-lg'] : ['text-amber', 'bi-question-circle'];
     return `<span class="${tone}"><i class="bi ${icon} mr-1"></i> ${says}${c.trusted ? '' : ' Browsers will not trust its certificate: look at your proxy.'}</span>
