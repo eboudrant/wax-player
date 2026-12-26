@@ -813,7 +813,20 @@ class Player:
                 raise
             if so == "STOPPED":
                 self.user_stopped = True  # between two tracks: the next one does not start, somebody said pause
-        return self._refresh()
+            return self._refresh()
+        with self.lock:
+            if self.now or self.transport != "PLAYING":
+                known = False
+            else:
+                # said at once: a poll asks the device up to six things, one after the other, and a button that changes seconds late
+                # is pressed again. The poll comes right after: it closes the listen, and puts this right when the device says otherwise
+                known, at = True, self.clock.position(time.time())
+                if at is not None:
+                    self.position = max(0.0, min(at, self.duration) if self.duration else at)
+                self.transport = "PAUSED_PLAYBACK"
+                self._wake.set()
+                state = self.state()
+        return state if known else self._refresh()
 
     def resume(self) -> dict:
         woken = self.wake()  # then our music, not the input the device woke up on
