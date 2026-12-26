@@ -152,7 +152,7 @@ const Profiles = (() => {
 
   async function signOut() {
     try {
-      const r = await fetch('/auth/out', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const r = await fetch('/auth/out', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: '{}' });
       if (!r.ok && r.status !== 401) throw new Error(String(r.status));
       location.replace('/auth/?why=out');
     } catch (e) {
