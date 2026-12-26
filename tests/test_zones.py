@@ -124,6 +124,99 @@ class ZonesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             player.set_queue_mode("other")
 
+    # one queue for all, and a device that has given it away plays on by its own remote with what it still had
+
+    def _given_away(self, to=PHONE):
+        """The queue was on the network device, 0:42 into its first track, and went to a browser, where it waits."""
+        player.set_queue_mode("shared")
+        player.choose(PHONE, player.zone_for(PHONE, ""), self.evo.udn)
+        evo = player.zone(self.evo.udn)
+        evo.play_tracks([1, 2, 3], 0)
+        self.had = [evo._item(i)[0] for i in range(3)]
+        self.evo.rel, self.evo.transport = 42, "PAUSED_PLAYBACK"
+        evo._poll()
+        player.choose(to, player.zone_for(to, ""), browser.udn_of(to))
+        evo._poll()
+        self.evo.calls.clear()
+        return evo, player.zone(browser.udn_of(to))
+
+    def _remote(self, evo, url, rel, polls=3):
+        self.evo.transport, self.evo.uri, self.evo.rel = "PLAYING", url, rel
+        for _ in range(polls):
+            evo._poll()
+
+    def _changes(self):
+        return [c for c in self.evo.calls if not c.startswith("Get")]
+
+    def test_the_queue_goes_to_the_device_that_plays_it(self):
+        evo, phone = self._given_away()
+        self.assertEqual(player.zone_for(MAC, "").state()["zone"], browser.udn_of(PHONE))
+        with mock.patch.object(player, "BY_HAND", 0):
+            self._remote(evo, self.had[0], 43)
+        s = player.zone_for(MAC, "").state()
+        self.assertEqual((s["zone"], s["transport"], s["queue_length"], s["index"], s["position"]), (self.evo.udn, "PLAYING", 3, 0, 43))
+        self.assertEqual((s["external"], s["track"]["title"], phone.state()["queue_length"]), (False, "Song 1", 0))
+        self.assertEqual(self._changes(), [], "nothing is played anew")
+        self._remote(evo, self.had[1], 3)
+        self.assertEqual(player.zone_for(MAC, "").state()["track"]["title"], "Song 2")
+
+    def test_it_goes_there_at_the_track_that_plays_and_from_a_browser_that_is_gone(self):
+        evo, phone = self._given_away()
+        phone.device = None
+        with mock.patch.object(player, "BY_HAND", 0):
+            self._remote(evo, self.had[2], 5)
+        self.assertEqual(player.zone_for(MAC, "").state()["track"]["title"], "Song 3")
+
+    def test_the_queue_stays_where_it_plays(self):
+        evo, phone = self._given_away()
+        with mock.patch.object(player, "BY_HAND", 0):
+            phone.transport = "PLAYING"
+            self._remote(evo, self.had[0], 43)
+            self.assertEqual(len(phone.queue), 3)
+            phone.transport = "PAUSED_PLAYBACK"
+            self._remote(evo, self.had[0], 44)
+            self.assertEqual((len(phone.queue), self.phone.want), (0, "STOPPED"))
+
+    def test_what_is_not_of_this_queue_does_not_take_it(self):
+        evo, phone = self._given_away()
+        with mock.patch.object(player, "BY_HAND", 0):
+            for url in (self.had[0].replace("127.0.0.1", "10.0.0.77"), "http://radio.test/stream", self.had[0].split("?")[0] + "?e=999999"):
+                self._remote(evo, url, 43)
+                self.assertEqual(len(phone.queue), 3, url)
+            player.renderers.save_settings(queue_mode="device")
+            self._remote(evo, self.had[0], 43)
+            self.assertEqual(len(phone.queue), 3, "a queue for each device: each keeps its own")
+
+    def test_a_moment_between_two_tracks_moves_nothing(self):
+        evo, phone = self._given_away()
+        self._remote(evo, self.had[0], 43)
+        self.assertEqual(len(phone.queue), 3, "not at once")
+        phone.transport = "PLAYING"
+        evo._poll()
+        phone.transport = "STOPPED"
+        with mock.patch.object(player, "BY_HAND", 0.1):
+            evo._poll()
+            self.assertEqual(len(phone.queue), 3, "counted anew")
+            time.sleep(0.15)
+            evo._poll()
+        self.assertEqual(len(phone.queue), 0)
+
+    def test_a_device_that_has_not_stopped_yet_does_not_take_it_back(self):
+        """The queue goes to a phone, and the device has not heard, or not done, the Stop."""
+        player.set_queue_mode("shared")
+        player.choose(PHONE, player.zone_for(PHONE, ""), self.evo.udn)
+        evo = player.zone(self.evo.udn)
+        evo.play_tracks([1, 2], 0)
+        evo._poll()
+        real = self.evo.call
+        with mock.patch.object(self.evo, "call", lambda s, a, **k: {} if a == "Stop" else real(s, a, **k)), mock.patch.object(player, "BY_HAND", 0):
+            player.choose(PHONE, player.zone_for(PHONE, ""), browser.udn_of(PHONE))
+            phone = player.zone(browser.udn_of(PHONE))
+            phone.transport = "STOPPED"
+            for _ in range(3):
+                evo._poll()
+            self.assertEqual(len(phone.queue), 2)
+
     def _room(self, udn, name):
         dev = ScriptedRenderer(udn=udn, host="10.0.0.21")
         dev.name = name
