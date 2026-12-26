@@ -48,7 +48,7 @@ class OutsideGuideTest(unittest.TestCase):
             self.assertIn(f"`{name}`", GUIDE)
 
     def test_who_opens_it_finds_the_guide(self):
-        """From the page and the README, which say how far it was tried. The guides for an installation speak of home only."""
+        """The page and the README lead there; the README and the guide say how far it was tried. The guides for an installation speak of home only."""
         self.assertIn("**New, and tried in one way so far:**", GUIDE)
         self.assertIn('id="outside-guide"', (ROOT / "static" / "index.html").read_text())
         self.assertIn("/blob/main/docs/listen-from-outside.md", (ROOT / "static" / "index.html").read_text())
