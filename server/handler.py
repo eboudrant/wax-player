@@ -40,7 +40,9 @@ GET  /api/renderers         renderers found on the LAN, and the one this page pl
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
-POST /api/settings/queue_mode  {"mode": "device"|"shared"}: a queue per device or one for all (like Spotify)
+GET  /api/playing           which devices play now, from what is known already: no device is asked (server/player.py now_playing)
+POST /api/settings/queue_mode  {"mode": "auto"|"device"|"shared"}: a queue per device or one for all (like Spotify); auto: a queue per
+                          device, and who opens the app is shown what plays at home
 POST /api/settings/theme  {"theme"?: "black-hifi"|"blue-glow"|..., "meters"?: "dark"|"light", "cover_colors"?: "off"|"slight"|"more"}: the app's
                           theme, for every page, the look of its meters when it has two, and how much of the cover's colour what plays
                           takes (server/appearance.py)
@@ -458,9 +460,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(data) if data else self._404()
         if p == "/api/renderers":
             return self.send_json(self._renderers())
+        if p == "/api/playing":
+            return self.send_json(player.now_playing())
         if p == "/api/settings":
             r = self._renderers()
-            return self.send_json(settingslist.answer(r["renderers"], r["queue_mode"], not access.from_outside(self.headers), admins.may(self.headers)))
+            mode = "auto" if r["queue_auto"] else r["queue_mode"]
+            return self.send_json(settingslist.answer(r["renderers"], mode, not access.from_outside(self.headers), admins.may(self.headers)))
         if p == "/api/player":
             pl = self._zone()
             state = pl.glance()
@@ -738,7 +743,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
         if p == "/api/settings/queue_mode":
             try:
-                return self.send_json({"queue_mode": player.set_queue_mode(str(body.get("mode", "")), self._zone().zone_udn())})
+                player.set_queue_mode(str(body.get("mode", "")), self._zone().zone_udn())
+                return self.send_json({"queue_mode": player.queue_mode(), "queue_auto": player.queue_auto()})
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 400)
         try:
@@ -1036,7 +1042,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _renderers(self) -> dict:
         client = self._client()
         own = browser.udn_of(client) if client else ""
-        out = renderers.status(self._zone().zone_udn(), own, player.queue_mode())
+        out = renderers.status(self._zone().zone_udn(), own, player.queue_mode(), player.queue_auto())
         devices = {d.udn: d for d in (renderers.get(r["udn"]) for r in out["renderers"]) if d}
         powers = player.powers(list(devices.values()))
         capabilities.look_soon(list(devices.values()))

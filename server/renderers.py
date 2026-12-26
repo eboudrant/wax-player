@@ -386,7 +386,7 @@ def plays_for(udn: str) -> str:
     return lead if lead == udn or get(lead) else udn
 
 
-def status(selected: str | None = None, own: str = "", queue_mode: str = "device") -> dict:
+def status(selected: str | None = None, own: str = "", queue_mode: str = "device", queue_auto: bool = False) -> dict:
     """Devices for a page. `selected`: the device that page plays on; `own`: that browser's own device. A browser is
     listed only on its own page ("This browser"), and in "shared" mode also on the others while it is the current device."""
     refresh_groups()
@@ -417,6 +417,7 @@ def status(selected: str | None = None, own: str = "", queue_mode: str = "device
             ],
             "selected": selected,
             "queue_mode": queue_mode,
+            "queue_auto": queue_auto,
             "searching": _state["searching"],
             "last_search": _state["last_search"],
             "filter": config.RENDERER_FILTER,

@@ -124,6 +124,88 @@ class ZonesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             player.set_queue_mode("other")
 
+    def _room(self, udn, name):
+        dev = ScriptedRenderer(udn=udn, host="10.0.0.21")
+        dev.name = name
+        streammagic._known[udn] = False
+        player._action_cache[udn] = {"SetAVTransportURI", "Play"}
+        with renderers._lock:
+            renderers._devices[udn] = dev
+        self.addCleanup(renderers._devices.pop, udn, None)
+        return dev
+
+    def test_automatic_is_a_queue_per_device_for_the_server(self):
+        player.set_queue_mode("auto")
+        self.assertEqual((player.queue_mode(), player.queue_auto()), ("device", True), "a client that does not know it sees what it knows")
+        status = renderers.status("", "", player.queue_mode(), player.queue_auto())
+        self.assertEqual((status["queue_mode"], status["queue_auto"]), ("device", True))
+        self.assertIsNot(player.zone_for(MAC, browser.udn_of(MAC)), player.zone_for(PHONE, browser.udn_of(PHONE)))
+        player.set_queue_mode("device")
+        self.assertFalse(player.queue_auto())
+
+    def test_which_devices_play(self):
+        """The one chosen last first, no device asked, nobody else's browser."""
+        kitchen, bath = self._room("uuid:kitchen", "Kitchen"), self._room("uuid:bath", "Bath")
+        for dev in (kitchen, bath, self.evo):
+            player.choose(PHONE, player.zone(""), dev.udn)
+        player.zone(kitchen.udn).play_tracks([1], 0)
+        player.zone(kitchen.udn).poll_once()
+        bath.uri, bath.transport = "http://radio.test/live.mp3", "PLAYING"
+        player.zone(bath.udn).poll_once()
+        mac = player.zone(browser.udn_of(MAC))
+        player.choose(MAC, mac, browser.udn_of(MAC))
+        mac.play_tracks([2], 0)
+        with mock.patch.object(ScriptedRenderer, "call", side_effect=AssertionError("no device is asked")):
+            said = player.now_playing()
+        self.assertEqual(
+            [(d["udn"], d["name"], d["playing"], d["ours"]) for d in said["devices"]],
+            [(self.evo.udn, "Scripted", False, False), (bath.udn, "Bath", True, False), (kitchen.udn, "Kitchen", True, True)],
+        )
+        with mock.patch.object(player.sonos, "leader", lambda udn: bath.udn if udn == kitchen.udn else udn):
+            self.assertEqual([d["name"] for d in player.now_playing()["devices"]], ["Scripted", "Bath"], "a speaker plays through its leader")
+        idle = player.zone(self.evo.udn)
+        idle.external, idle.now = True, {"state": "play"}  # a source of its own, which its UPnP side does not tell of
+        self.assertEqual([idle.sounds(), idle._playing_ours()], [True, False])
+        idle.external, idle.now = False, None
+        bath.transport = "PAUSED_PLAYBACK"
+        player.zone(bath.udn).poll_once()
+        with mock.patch.object(kitchen, "call", side_effect=player.UpnpError("switched off")):
+            player.zone(kitchen.udn).poll_once()
+        self.assertEqual([d["playing"] for d in player.now_playing()["devices"]], [False] * 3, "paused, and one that does not answer")
+
+    def test_which_devices_play_is_not_known_right_after_a_start(self):
+        pl = player.zone(self.evo.udn)
+        with mock.patch.object(player, "_began", time.monotonic()):
+            self.assertFalse(player.now_playing()["known"])
+            pl.device = self.evo
+            pl.poll_once()
+            self.assertTrue(player.now_playing()["known"])
+            player.zone("uuid:switched-off").poll_once()
+            self.assertFalse(player.now_playing()["known"])
+        with mock.patch.object(player, "_began", time.monotonic() - player.START_TAKES - 1):
+            self.assertTrue(player.now_playing()["known"], "a device that is off is not waited for")
+
+    def test_an_answer_does_not_wait_for_a_command(self):
+        pl = player.zone(self.evo.udn)
+        pl.device = self.evo
+        held = threading.Event()
+        done = threading.Event()
+
+        def hold():
+            with pl.lock:
+                held.set()
+                done.wait(5)
+
+        t = threading.Thread(target=hold)
+        t.start()
+        held.wait(5)
+        began = time.monotonic()
+        said = player.now_playing()
+        done.set()
+        t.join()
+        self.assertEqual(len(said["devices"]), 1)
+        self.assertLess(time.monotonic() - began, 1)
+
     def test_players_of_browsers_have_a_limit(self):
         def ask(n):
             c = f"some-browser-{n:02d}"
@@ -228,7 +310,10 @@ class ZonesTest(unittest.TestCase):
             self.assertEqual(call("/api/player/queue", MAC, mac)["items"][0]["title"], "Song 1")
             listed = [r["udn"] for r in call("/api/renderers", PHONE, "")["renderers"]]
             self.assertNotIn(mac, listed)
+            self.assertEqual(call("/api/settings/queue_mode", MAC, mac, {"mode": "auto"}), {"queue_mode": "device", "queue_auto": True})
+            self.assertEqual([call("/api/playing", PHONE, "")[k] for k in ("queue_auto", "devices")], [True, []])
             self.assertEqual(call("/api/settings/queue_mode", MAC, mac, {"mode": "shared"})["queue_mode"], "shared")
+            self.assertFalse(call("/api/renderers", PHONE, "")["queue_auto"])
             self.assertEqual(call("/api/renderers", PHONE, "")["queue_mode"], "shared")
             self.assertEqual(call("/api/player", PHONE, "")["zone"], mac, "the page that switched keeps its device, for all")
         finally:

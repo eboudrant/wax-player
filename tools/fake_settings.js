@@ -6,10 +6,10 @@ const EMPTY = { help: '', words: '', choices: [], min: 0, max: 0, step: 0, says:
 const ROW_BYTES = 360;  // server/history.py
 
 function settings(ask) {
-  const { renderers, queue_mode } = ask('/api/renderers');
+  const { renderers, queue_mode, queue_auto } = ask('/api/renderers');
   const h = ask('/api/history/usage'), b = ask('/api/backup').settings;
   const values = {
-    queue_mode, scan_check: ask('/api/libraries').scan.check_min ?? 5, history_limit: h.limit_mb,
+    queue_mode: queue_auto ? 'auto' : queue_mode, scan_check: ask('/api/libraries').scan.check_min ?? 5, history_limit: h.limit_mb,
     backup_daily: b.local_on, backup_time: b.time, backup_keep: b.keep, backup_library: b.include_library, update_check: false,
   };
   const off = { update_check: 'Turned off for this server (UPDATE_CHECK=0).' };

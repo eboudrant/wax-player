@@ -157,7 +157,9 @@
       "ok": "boolean"
     },
     "Capabilities": { "volume": "string" },
-    "Devices": { "renderers": ["Device"], "searching": "boolean" },
+    "Devices": { "renderers": ["Device"], "searching": "boolean", "queue_mode": "string", "queue_auto": "boolean" },
+    "Playing": { "queue_auto": "boolean", "known": "boolean", "devices": ["PlayingDevice"] },
+    "PlayingDevice": { "udn": "string", "name": "string", "playing": "boolean", "ours": "boolean" },
     "LikeSaid": { "n": "number", "kind": "string", "id": "number", "liked": "boolean" },
     "Player": {
       "zone": "string", "renderer": "Renderer?", "playing": "boolean", "external": "boolean", "now": "Source?", "track": "PlayingTrack?",
@@ -217,6 +219,7 @@
     "/api/player/queue": { "answer": "Queue", "example": "queue.json" },
     "/api/settings": { "answer": "Settings", "example": "settings.json" },
     "/api/renderers": { "answer": "Devices", "example": "renderers.json" },
+    "/api/playing": { "answer": "Playing", "example": "playing.json" },
     "/api/backup": { "answer": "Backups", "example": "backups.json" },
     "/api/discogs": { "answer": "Discogs", "example": "discogs.json" },
     "/api/update": { "answer": "ServerUpdate", "example": "update.json" },

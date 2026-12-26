@@ -3063,6 +3063,55 @@ test.describe('Pages', () => {
     await expect(page).toHaveScreenshot('stats-library.png');
   });
 
+  // Settings > Devices > Queue, "Automatic" (static/js/rooms.js)
+  const KITCHEN_PLAYS = { queue_auto: true, devices: [{ udn: 'uuid:kitchen', name: 'Kitchen', playing: true, ours: true }] };
+
+  test('automatic: the page opens on the room that plays, and commands nothing', async ({ page }) => {
+    const [zones, sent] = [[], []];
+    page.on('request', r => {
+      if (r.url().endsWith('/api/player')) zones.push(r.headers()['x-wax-zone']);
+      if (r.method() === 'POST' && !r.url().endsWith('/api/browser/sync')) sent.push(r.url());
+    });
+    await mockApi(page, { playing: KITCHEN_PLAYS });
+    await page.goto('/');
+    await expect.poll(() => zones.length).toBeGreaterThan(0);
+    expect(zones[0]).toBe('uuid:kitchen');  // from its first look on
+    expect(sent).toEqual([]);
+  });
+
+  test('automatic: music of its own, or an answer that comes too late, and the page stays where it was', async ({ page }) => {
+    const zones = [];
+    page.on('request', r => { if (r.url().endsWith('/api/player')) zones.push(r.headers()['x-wax-zone']); });
+    await mockApi(page, { playing: KITCHEN_PLAYS });
+    await page.addInitScript(at => localStorage.setItem('wp.playedHere', String(at)), FAKE.NOW * 1000 - 5 * 60000);
+    await page.goto('/');
+    await expect.poll(() => zones.length).toBeGreaterThan(0);
+    expect(zones[0]).toBe('');
+    zones.length = 0;
+    await page.addInitScript(() => localStorage.removeItem('wp.playedHere'));
+    let answer;
+    const held = new Promise(done => { answer = done; });
+    await page.route('**/api/playing', async r => { await held; await r.fulfill({ json: { known: true, ...KITCHEN_PLAYS } }); });
+    await page.reload();
+    await expect.poll(() => zones.length).toBeGreaterThan(0);  // it did not wait for it
+    const late = page.waitForResponse('**/api/playing');
+    answer();
+    await late;
+    expect(await page.evaluate(() => WaxZone.get())).not.toBe('uuid:kitchen');
+  });
+
+  test('the queue can be automatic', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/settings/queue_mode', r => r.fulfill({ json: { queue_mode: 'device', queue_auto: r.request().postDataJSON().mode === 'auto' } }));
+    await page.goto('/#settings/devices');
+    await expect(page.locator('#queue-mode')).toHaveValue('device');
+    await page.locator('#queue-mode').selectOption({ label: 'Automatic' });
+    await expect(page.locator('#queue-mode-help')).toContainText('Shows what plays at home');
+    await expect(page.locator('[data-settings-sum="devices"]')).toContainText('automatic queue');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#settings-queue')).toHaveScreenshot('settings-queue-automatic.png');
+  });
+
   test('settings', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings');

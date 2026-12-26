@@ -1,7 +1,8 @@
 [
   {"id": "devices", "name": "Devices", "groups": [
     {"settings": [
-      {"id": "queue_mode", "name": "Queue", "kind": "choice", "words": "zones shared", "path": "/api/settings/queue_mode", "field": "mode", "choices": [
+      {"id": "queue_mode", "name": "Queue", "kind": "choice", "words": "automatic zones shared", "path": "/api/settings/queue_mode", "field": "mode", "choices": [
+        {"value": "auto", "name": "Automatic", "help": "Shows what plays at home. A phone, tablet or browser that plays music itself stays on its own."},
         {"value": "device", "name": "A queue per device", "help": "Each phone, tablet and browser chooses the device it plays on, and each device has its own queue."},
         {"value": "shared", "name": "One queue for every device", "help": "One queue and one current device for everybody. Choosing another device moves the queue there."}]}]},
     {"each": "device", "settings": [

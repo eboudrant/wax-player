@@ -41,7 +41,7 @@ class SettingsListTest(test_shared.SharedTest):
 
     def test_every_value_can_be_sent_back(self):
         """Each setting, changed to what it is: the server takes it at the address the list gives."""
-        with mock.patch("server.handler.Handler._renderers", lambda _: {"renderers": [DEVICE], "queue_mode": "device"}):
+        with mock.patch("server.handler.Handler._renderers", lambda _: {"renderers": [DEVICE], "queue_mode": "device", "queue_auto": False}):
             for s in listed(self.ask("GET", "/api/settings")).values():
                 if not s["off"]:
                     self.ask("POST", s["path"], {**s["with"], s["field"]: s["value"]})

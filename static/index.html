@@ -238,6 +238,7 @@
             <i class="bi bi-collection-play text-xl text-primary"></i>
             <span class="flex-1 min-w-[10rem] text-sm text-on-surface">Queue</span>
             <select id="queue-mode" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setQueueMode(this)">
+              <option value="auto">Automatic</option>
               <option value="device">A queue per device</option>
               <option value="shared">One queue for every device</option>
             </select>
@@ -884,6 +885,7 @@
 <script src="/static/js/profiles.js"></script>
 <script src="/static/js/sleep.js"></script>
 <script src="/static/js/pcm-player.js"></script>
+<script src="/static/js/rooms.js"></script>
 <script src="/static/js/browser-player.js"></script>
 <script src="/static/js/history.js"></script>
 <script src="/static/js/waveform.js"></script>

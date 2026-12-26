@@ -1,0 +1,18 @@
+{
+ "queue_auto": false,
+ "known": true,
+ "devices": [
+  {
+   "udn": "uuid:fake-1",
+   "name": "Living Room",
+   "playing": false,
+   "ours": false
+  },
+  {
+   "udn": "uuid:fake-2",
+   "name": "Studio",
+   "playing": false,
+   "ours": false
+  }
+ ]
+}

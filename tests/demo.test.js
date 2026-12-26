@@ -284,6 +284,9 @@ test('the queue and what plays move with the device', () => {
 test('a queue per device: a paused queue stays, music that plays goes along; shared mode moves it always', () => {
   const { get, post } = setup();
   assert.equal(get('/api/renderers').queue_mode, 'device');
+  assert.deepEqual(post('/api/settings/queue_mode', { mode: 'auto' }).body, { queue_mode: 'device', queue_auto: true });
+  assert.deepEqual([get('/api/playing').queue_auto, get('/api/playing').devices[0].udn], [true, get('/api/renderers').selected]);
+  post('/api/settings/queue_mode', { mode: 'device' });
   post('/api/player/play', { album_id: 2, index: 0 });
   post('/api/player/pause');
   const queued = get('/api/player').queue_length;

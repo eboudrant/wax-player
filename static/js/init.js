@@ -109,6 +109,7 @@ document.addEventListener('visibilitychange', () => {
 
 (async function init() {
   const startHash = startPlace(location.hash);  // navigateTo() rewrites the hash; keep an #album/<id> link for after loading
+  const room = Rooms.asOpened();  // asked while the library loads
   navigateTo('library');
   const shownHash = location.hash;
   try {
@@ -126,6 +127,7 @@ document.addEventListener('visibilitychange', () => {
   AlbumSets.init();
   AlbumEdit.init();
   Selection.init();
+  await room;
   await pollPlayer();  // before opening an album, so it knows the selected device
   await maybeShowSetup();  // first launch: the setup wizard covers the page until it is done
   // after the list is loaded, so an #album/<id> link can page through it; a place opened while it loaded is kept

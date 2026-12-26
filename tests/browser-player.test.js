@@ -12,7 +12,7 @@ const A = '/media/1.flac?e=1';
 
 function page() {
   const made = [];
-  const p = { up: true, status: 206, sent: [], toasts: [], said: null };
+  const p = { noted: 0, up: true, status: 206, sent: [], toasts: [], said: null };
   let due = null;
   let answer = { active: true, cmd: 1, uri: A, load: 1, position: 0, next_uri: '/media/2.flac?e=2', want: 'PLAYING', seek: { seq: 0, to: 0 }, volume: null };
   class Audio {
@@ -27,7 +27,7 @@ function page() {
   const store = { getItem: () => 'client-0123456789', setItem() {} };
   const listen = { addEventListener() {} };
   vm.runInNewContext(code, {
-    Audio, PcmPlayer: class { static unlock() {} }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => 'browser:client-0123456789' }, waxHeaders: h => h,
+    Audio, PcmPlayer: class { static unlock() {} }, Rooms: { playedHere: () => { p.noted += 1; } }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => 'browser:client-0123456789' }, waxHeaders: h => h,
     localStorage: store, sessionStorage: store, navigator: { userAgent: 'Chrome/1 Linux', maxTouchPoints: 0 }, crypto, AbortController, Uint8Array, Number, Math, JSON,
     Date, MediaError: { MEDIA_ERR_NETWORK: NETWORK, MEDIA_ERR_SRC_NOT_SUPPORTED: UNSUPPORTED }, window: listen, document: { ...listen, hidden: false },
     toast: text => p.toasts.push(text), playerState: { has_next: true }, playerCommand: cmd => p.sent.push(cmd),
@@ -98,4 +98,15 @@ test('a format the browser does not play is skipped', async () => {
   await p.breaks(UNSUPPORTED, 0);
   assert.deepEqual(p.sent, ['next']);
   assert.match(p.toasts.join(), /FLAC does not play in this browser: skipped/);
+});
+
+test('that music plays here is noted, for the next time the page opens (rooms.js); paused, it is not', async () => {
+  const p = page();
+  await p.sync();
+  await p.sync();
+  assert.ok(p.noted > 0);
+  await p.sync({ want: 'PAUSED_PLAYBACK' });
+  const before = p.noted;
+  await p.sync();
+  assert.equal(p.noted, before);
 });

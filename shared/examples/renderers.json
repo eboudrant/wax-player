@@ -85,6 +85,7 @@
  ],
  "selected": "uuid:fake-1",
  "queue_mode": "device",
+ "queue_auto": false,
  "searching": false,
  "last_search": 1796126400,
  "filter": "",
