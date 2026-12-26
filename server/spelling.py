@@ -14,10 +14,15 @@ from __future__ import annotations
 import json
 import unicodedata
 
-from server import database
+from server import database, userdata
 
 # (table, column, extra condition): constants, never input
-TRACK_COLUMNS = (("plays", "track_path", ""), ("listens", "track_path", ""), ("likes", "key", " AND kind = 'track'"))
+TRACK_COLUMNS = (
+    ("plays", "track_path", ""),
+    ("listens", "track_path", ""),
+    ("likes", "key", " AND kind = 'track'"),
+    ("last_changes", "key", " AND what = 'track'"),
+)
 ALBUM_COLUMNS = (
     ("plays", "album_key", ""),
     ("listens", "album_key", ""),
@@ -28,6 +33,7 @@ ALBUM_COLUMNS = (
     ("album_loudness", "album_key", ""),
     ("album_discogs", "album_key", ""),
     ("album_edits", "album_key", ""),
+    ("last_changes", "key", " AND what != 'track'"),
 )
 SET_COLUMNS = (("album_set_discs", "disc_key", ""), ("album_sets", "cover", ""))
 
@@ -59,6 +65,10 @@ def _follow(c, columns: tuple, have: set[str]) -> int:
         # SQL is safe here: the names come from the constants above, values are bound parameters
         wanted = {r[0] for r in c.execute(f"SELECT DISTINCT {column} FROM u.{table} WHERE 1{also}")}  # nosec B608
         for old, new in respelled(wanted, have).items():
+            if table == "last_changes":  # the later of the two stays
+                userdata.move_changes(c, "track" if columns is TRACK_COLUMNS else "album", old, [new])
+                n += 1
+                continue
             # OR IGNORE: what the library's spelling already has wins; the other row stays, nothing is deleted
             n += c.execute(f"UPDATE OR IGNORE u.{table} SET {column} = ? WHERE {column} = ?{also}", (new, old)).rowcount  # nosec B608
     return n

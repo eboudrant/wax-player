@@ -39,7 +39,7 @@ PIN_RE = re.compile(r"[0-9]{4,12}")
 
 _ANYONE = re.compile(
     r"/api/(?:"
-    r"player/.+|browser/(?:select|sync|bye)|history/\d+/play|like|scan"
+    r"player/.+|browser/(?:select|sync|bye)|history/\d+/play|like|outbox|scan"
     r"|albums/\d+/(?:tags|details|info/refresh|cover(?:/reset|/upload)?)|sets(?:/.+)?"
     r"|renderers/(?:search|select|power|volume_again)|settings/theme"
     r"|admin/(?:pin|unlock|lock)"

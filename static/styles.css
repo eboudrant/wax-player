@@ -647,6 +647,7 @@ body.selecting .album-play { display: none; }
   .track-row.whole > :nth-child(2), .track-row.whole > :nth-child(3) { grid-column: 2 / -1; }
   .track-row.whole > :nth-child(3) { justify-self: end; }
 }
+@container (max-width: 480px) { [data-theme="pixel"] .track-length { font-size: var(--wx-text-xs); } }  /* its wide letters would cut the titles */
 /* one title at a time slides to its end, where there is room for one line only */
 .sliding { text-overflow: clip; }
 .slide-line { display: inline-block; white-space: nowrap; will-change: transform; }

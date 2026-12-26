@@ -210,6 +210,10 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server import profiles
 
         profiles.setup(_conn)  # the one migration of profiles, and wax_profile() for the queries below
+        history.setup_began(_conn)
+        from server.outbox import OUTBOX_SCHEMA
+
+        _conn.executescript(OUTBOX_SCHEMA)
         from server.metadata import INFO_SCHEMA
 
         _conn.executescript(INFO_SCHEMA)

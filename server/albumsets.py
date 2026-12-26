@@ -508,6 +508,89 @@ def _take_in(c, sid: str, disc_keys: list[str], inherited: dict) -> dict:
     return {"tags": list(tags.values()), "liked": sorted(_liked_by(inherited) | likers)}
 
 
+def set_of_disc(c, disc_key: str):
+    """The set this album is a disc of: its id, when it was made and what it took over from its discs; None without one."""
+    return c.execute(
+        "SELECT s.id, s.created, s.inherited FROM u.album_set_discs d JOIN u.album_sets s ON s.id = d.set_id WHERE d.disc_key = ? AND s.ungrouped = 0",
+        (disc_key,),
+    ).fetchone()
+
+
+def set_apart(c, key: str):
+    """The set of this key, if it was taken apart since: its id, when, and what it took over from its discs; None otherwise."""
+    return c.execute("SELECT id, ungrouped, inherited FROM u.album_sets WHERE id = ? AND ungrouped > 0", (set_id_of(key),)).fetchone()
+
+
+def discs_of(c, s) -> list[str]:
+    return [r[0] for r in c.execute("SELECT disc_key FROM u.album_set_discs WHERE set_id = ? ORDER BY position", (s["id"],))]
+
+
+def apart_changed(c, s, who: str, on: bool, tag: str = "") -> list[str]:
+    """A like or a tag of the set `s` from before it was taken apart, told only now and written on the set: its discs become what
+    they would be, had it been known then (`_give_back`). What a disc had of its own stays, and what was done to a disc since.
+    The discs that changed. With the database's lock held."""
+    from server import userdata
+
+    inherited, what, when = json.loads(s["inherited"]), tag.casefold(), s["ungrouped"] + 0.001
+    if what in {t.casefold() for t in inherited.get("tags", [])} if tag else who in _liked_by(inherited):
+        return []  # it came from a disc, and stayed there
+    out = []
+    for d in discs_of(c, s):
+        if not on:  # only what it was given then
+            sql = (
+                "SELECT tag AS t, created FROM u.album_tags WHERE album_key = ?"
+                if tag
+                else "SELECT profile AS t, created FROM u.likes WHERE kind = 'album' AND key = ?"
+            )
+            given = [r for r in c.execute(sql, (d,)) if (r["t"].casefold() == what if tag else r["t"] == who) and abs(r["created"] - s["ungrouped"]) < 1]
+            if not given:
+                continue
+        # the set itself refused what is older, so this line is the newest: just after the one written here before it
+        last = userdata._last_change(c, "tag" if tag else "album", "" if tag else who, d, tag)
+        at = last + 0.0001 if when <= last < s["ungrouped"] + 1 else when
+        if userdata.tag_at(c, who, d, tag, on, at) if tag else userdata.like_at(c, who, "album", d, on, at):
+            out.append(d)
+    return out
+
+
+def disc_changed(c, s, who: str, on: bool, tag: str = "") -> bool:
+    """A disc's like or tag from before the set `s` was made, told only now (server/outbox.py) and written on the disc: the set
+    becomes what it would be, had it been known when the set was made (`_take_in`). What was done to the set itself since stays.
+    True when the set changed. With the database's lock held."""
+    key, inherited, what = set_key(s["id"]), json.loads(s["inherited"]), tag.casefold()
+    discs = discs_of(c, s)
+    tags, liked = {t.casefold(): t for t in inherited.get("tags", [])}, _liked_by(inherited)
+    if tag:
+        still, theirs = any(what == t.casefold() for d in discs for t, _ in _tags(c, d)), what in tags
+        shown = [t for t, _ in _tags(c, key) if t.casefold() == what]
+    else:
+        still, theirs, shown = any(who in _likers(c, d) for d in discs), who in liked, who in _likers(c, key)
+    if on:
+        tags.update({what: tags.get(what, tag)} if tag else {})
+        liked |= set() if tag else {who}
+    elif not still:
+        tags.pop(what, None)
+        liked -= set() if tag else {who}
+    c.execute(
+        "UPDATE u.album_sets SET inherited = ? WHERE id = ?",
+        (json.dumps({"tags": list(tags.values()), "liked": sorted(liked)}, ensure_ascii=False), s["id"]),
+    )
+    since = c.execute(
+        "SELECT 1 FROM u.last_changes WHERE what = ? AND profile = ? AND key = ? AND tag = ?", ("tag" if tag else "album", "" if tag else who, key, what)
+    ).fetchone()
+    if since or bool(shown) == on or (not on and (still or not theirs)):
+        return False
+    if tag and on:
+        c.execute("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)", (key, tag, s["created"], who))
+    elif tag:
+        c.executemany("DELETE FROM u.album_tags WHERE album_key = ? AND tag = ?", [(key, t) for t in shown])
+    elif on:
+        c.execute("INSERT INTO u.likes (profile, kind, key, created) VALUES (?, 'album', ?, ?)", (who, key, s["created"]))
+    else:
+        c.execute("DELETE FROM u.likes WHERE profile = ? AND kind = 'album' AND key = ?", (who, key))
+    return True
+
+
 def _give_back(c, sid: str, disc_keys: list[str], inherited: dict) -> None:
     """Discs leaving a set: what the owner added to the set goes with them (their own data never left them). A person
     who liked the set without it coming from a disc gives that like to the discs."""
