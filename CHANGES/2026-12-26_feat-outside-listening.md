@@ -9,9 +9,11 @@ The fourth step towards wax-player from outside: whoever is signed in finds the 
   it is written on the list in `server/door.py`.
 - **They play in their own browser**, whatever device a request names. Another person's browser, or one at home, is not theirs to hear or to stop.
 - **Nothing of the house is told:** no folder's place on the disk, no device, no other person. An error says only that there was one.
-- **Home comes first.** What reads a lot of the library is made for one visitor at a time, since home reads it through the same door.
+- **Home comes first.** What reads a lot of the library is made for one visitor at a time, since home reads it through the same door: what a
+  client tells later as well.
 - **Home's port is for home.** Once outside has a port of its own, the name that leads there, and names nobody gave, do not open home's port any more: an old
-  proxy may not say who asks. A name used at home over https goes into `ALLOWED_HOSTS` then.
+  proxy may not say who asks. A name used at home over https goes into `ALLOWED_HOSTS` then. The switch does not turn on from a page opened by
+  a name that would no longer open it, and says what to do.
 - **Little is kept of strangers:** 32 KB of a request's headers, and 60 lines a minute in the log.
 - **A queue is its person's,** also after a restart, and the last ten browsers of each keep theirs.
 - **A share for each:** so many answers, tracks, copies and browsers at once for each person, a limit for those who are not known yet, and a request that takes too long to

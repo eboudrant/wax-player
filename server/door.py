@@ -89,6 +89,8 @@ MOST_FILES = 8  # of those that are music
 MOST_HEAVY = 12  # of those that read a lot of the library, being made or waiting for their turn
 HEAVY = re.compile(r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue)")
 HEAVY_WAIT = 20.0  # seconds for such a turn
+DRAWN = re.compile(r"/api/tracks/\d+/(?:waveform|meters)")
+MOST_DRAWN = 8  # of those, for one person: they are made one at a time for all of outside
 MOST_LISTENING = 6  # of those that say what plays (/api/events)
 
 _server: DoorServer | None = None
@@ -176,7 +178,7 @@ class Each:
                 del self._now[who]
 
 
-_answers, _files, _listening, _heavy = Each(MOST_EACH), Each(MOST_FILES), Each(MOST_LISTENING), Each(MOST_HEAVY)
+_answers, _files, _listening, _heavy, _drawing = (Each(n) for n in (MOST_EACH, MOST_FILES, MOST_LISTENING, MOST_HEAVY, MOST_DRAWN))
 _reading = threading.Semaphore(1)  # one heavy answer at a time for all of outside: they and home read the library through one door
 
 
@@ -490,14 +492,29 @@ class DoorHandler(Handler):
             return self.send_json({**profiles.answer(), "profiles": self._own_profile(), "admin": NOBODY})
         if p == "/api/playing":
             return self.send_json({"queue_auto": False, "known": True, "devices": []})
-        if not HEAVY.fullmatch(p):
+        if HEAVY.fullmatch(p):
+            return self._in_turn(super()._get)
+        if not DRAWN.fullmatch(p):
             return super()._get()
+        who = self._person()
+        if not _drawing.enter(who):
+            return self._later()
+        try:
+            return super()._get()
+        finally:
+            _drawing.leave(who)
+
+    def _outbox(self, body: dict):
+        """A name that is not known here is looked for in the whole library."""
+        return self._in_turn(lambda: super(DoorHandler, self)._outbox(body))
+
+    def _in_turn(self, answer):
         who = self._person()
         if not _heavy.enter(who):
             return self._later()
         try:
             self._reads = _reading.acquire(timeout=HEAVY_WAIT)
-            return super()._get() if self._reads else self._later()
+            return answer() if self._reads else self._later()
         finally:
             self._read()
             _heavy.leave(who)
@@ -630,6 +647,8 @@ def follow() -> None:
         wanted = config.OUTSIDE and signin.is_on()
         access.own_door = config.OUTSIDE and signin.was_on()  # also closed, or when it cannot be opened: outside comes this way or not at all
         access.own_name = signin.host()
+        if access.own_door and access.own_name == access.host_name(config.PUBLIC_HOST):
+            print(f"  PUBLIC_HOST is the name for outside, {access.own_name}: the players at home get no music by it. Give one of them another name")
         if wanted and not _server:
             _open()
         elif not wanted and _server:
