@@ -149,8 +149,7 @@ as a fallback for renderers without SetNext.
 - `network_mode: host`, `/volume1/music:/music:ro`, `/volume1/docker/wax-player:/data`
 - Port 8780 (avoid DSM 5000/5001 and Media Server DLNA ports)
 - CI publishes the image (Docker Hub or GHCR)
-- Remote: Cloudflare Tunnel ingress `player.example.com -> http://<nas-ip>:8780`.
-  Requests then come from the tunnel host, so the LAN bypass must use Cloudflare headers.
+- Remote: through a proxy or a tunnel to port 8782, with a Google sign-in, never to 8780 (`docs/listen-from-outside.md`; still off).
 
 ### Personal data  <- first version done
 - [x] Album tags (free text, autocomplete), likes on albums and tracks, filter chips (Liked, tags), liked tracks list
