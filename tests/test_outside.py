@@ -410,7 +410,13 @@ class OutsideTest(test_door.Doors):
             for s in slow:
                 self._end(s)
             self.assertLess(time.monotonic() - began, 5, "also the one that sends a letter now and then")
-            self.assertEqual(self.ask(where, "GET", "/auth/")[0], 200, "room again")
+            self.settles(lambda: self._status(where), 200, "room again, a moment after they were cut")
+
+    def _status(self, where):
+        try:
+            return self.ask(where, "GET", "/auth/")[0]
+        except OSError:
+            return 0
 
     @staticmethod
     def _end(s):
