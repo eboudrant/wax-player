@@ -17,7 +17,7 @@ function _renderStatus(s) {
     bar.classList.remove('hidden');
     bar.firstElementChild.style.width = `${pct}%`;
   } else {
-    badge.textContent = `${s.albums} albums`;
+    badge.textContent = `${s.albums} album${s.albums === 1 ? '' : 's'}`;
     bar.classList.add('hidden');
   }
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
@@ -25,7 +25,7 @@ function _renderStatus(s) {
   if (sub) {
     sub.textContent = scan.error
       ? `Scan failed: ${scan.error}`
-      : scan.running ? 'Scanning your music folder…' : leftOutText(scan) || `Nothing found in ${s.music_dir}`;
+      : scan.running ? 'Scanning your music folder…' : leftOutText(scan) ? `${leftOutText(scan)}\nwax-player reads FLAC, MP3, WAV and AIFF.` : `Nothing found in ${s.music_dir}`;
   }
 }
 

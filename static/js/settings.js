@@ -461,13 +461,18 @@ async function setScanCheck(select) {
   }
 }
 
-/** Music that the last scan did not read, by kind, the most first: "212 music files were left out: 200 M4A, 12 OGG. ..."; "" when there is none. */
+/** Music that the last scan did not read, by kind, the most first: "212 music files were left out: 200 M4A, 12 OGG."; "" when there is none.
+ *  Of more than four kinds the first three, then the files of the others. */
 function leftOutText(scan) {
   const kinds = Object.entries(scan?.changes?.left_out || {}).sort((a, b) => b[1] - a[1]);
   if (!kinds.length) return '';
-  const total = kinds.reduce((n, [, files]) => n + files, 0);
-  return `${total.toLocaleString()} music file${total === 1 ? ' was' : 's were'} left out: ${kinds.map(([kind, files]) => `${files.toLocaleString()} ${kind}`).join(', ')}. `
-    + 'wax-player reads FLAC, MP3, WAV and AIFF.';
+  const sum = list => list.reduce((n, [, files]) => n + files, 0);
+  const total = sum(kinds);
+  if (total === 1) return `1 music file was left out (${kinds[0][0]}).`;
+  const named = kinds.length > 4 ? kinds.slice(0, 3) : kinds;
+  const others = sum(kinds.slice(named.length));
+  return `${total.toLocaleString()} music files were left out: ${named.map(([kind, files]) => `${files.toLocaleString()} ${kind}`).join(', ')}`
+    + `${others ? ` and ${others.toLocaleString()} other${others === 1 ? '' : 's'}` : ''}.`;
 }
 
 function _renderScanSummary(scan) {
@@ -486,7 +491,7 @@ function _renderScanSummary(scan) {
     el.textContent = `Scanning: ${scan.phase}${scan.total ? ` ${scan.done}/${scan.total}` : ''}…`;
   } else if (scan.finished_at) {
     const c = scan.changes || {};
-    el.textContent = `Last scan ${new Date(scan.finished_at * 1000).toLocaleString()}: ${c.files ?? '?'} files, ${c.albums ?? '?'} albums` +
+    el.textContent = `Last scan ${new Date(scan.finished_at * 1000).toLocaleString()}: ${_count(c.files ?? '?', 'file')}, ${_count(c.albums ?? '?', 'album')}` +
       (scan.error ? `. ${scan.error}` : '.');
   } else {
     el.textContent = '';
