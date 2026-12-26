@@ -265,6 +265,13 @@ class OutsideTest(test_door.Doors):
 
     # ── nobody uses up the server ──
 
+    def settles(self, look, to, said):
+        """The answer is here a moment before its place is free."""
+        until = time.monotonic() + 5
+        while look() != to and time.monotonic() < until:
+            time.sleep(0.01)
+        self.assertEqual(look(), to, said)
+
     def test_browsers_for_each(self):
         for n in range(player.EACH_BROWSERS):
             self.assertEqual(self.sync("kim", f"browser-of-kim-{n}")[0], 200)
@@ -286,7 +293,7 @@ class OutsideTest(test_door.Doors):
                 self.assertEqual(self.out("sam", "GET", path)[0], 200, path)
             for _ in range(most):
                 share.leave(KIM)
-            self.assertFalse(share._now, "all given back")
+            self.settles(lambda s=share: dict(s._now), {}, "all given back")
         self.assertEqual(self.out("kim", "GET", "/media/1")[0], 200)
 
     def test_heavy_answers_take_turns(self):
@@ -309,8 +316,9 @@ class OutsideTest(test_door.Doors):
             asking = [threading.Thread(target=ask, args=(who,)) for who in ["kim"] * (door.MOST_HEAVY + 3) + ["sam"] * 2]
             for t in asking:
                 t.start()
-            time.sleep(0.4)
-            self.assertEqual(got, [503] * 3, "more of them do not even wait")
+            self.settles(lambda: got, [503] * 3, "more of them do not even wait")
+            time.sleep(0.2)
+            self.assertEqual(got, [503] * 3, "and the others do")
             self.assertEqual(self.out("kim", "GET", "/api/hello")[0], 200, "what is light goes on")
             hold.set()
             for t in asking:
@@ -321,7 +329,7 @@ class OutsideTest(test_door.Doors):
         with mock.patch.object(database, "list_albums", side_effect=ValueError):
             for _ in range(3):
                 self.out("kim", "GET", "/api/albums")
-        self.assertEqual((door._reading._value, dict(door._heavy._now)), (1, {}), "every turn given back")
+        self.settles(lambda: (door._reading._value, dict(door._heavy._now)), (1, {}), "every turn given back")
 
     def test_a_reader_that_dawdles_holds_no_turn(self):
         h = door.DoorHandler.__new__(door.DoorHandler)
