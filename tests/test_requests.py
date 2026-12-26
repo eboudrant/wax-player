@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, player, renderers, scanner, userdata
+from server import browser, config, database, player, renderers, scanner, userdata
 from server.handler import MAX_BODY_BYTES, Handler
 
 
@@ -63,6 +63,30 @@ class RequestsTest(unittest.TestCase):
         return r.status, r.headers, data
 
     # ── bodies ──
+
+    def test_a_change_that_failed_half_way_is_taken_back(self):
+        """Left open, the next change of anybody kept it: the album's tags were gone."""
+        userdata.set_album_tags(1, ["jazz"])
+        with mock.patch.object(userdata, "changed", side_effect=ValueError("no")):
+            self.assertEqual(self.ask("POST", "/api/albums/1/tags", {"tags": ["soul"]})[0], 400)
+        self.assertFalse(database.conn().in_transaction)
+        database.conn().commit()  # the next change
+        self.assertEqual([t["tag"] for t in userdata.all_tags()], ["jazz"])
+        userdata.set_album_tags(1, [])
+
+    def test_only_what_failed_is_taken_back(self):
+        with database.lock():
+            database.conn().execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES ('x', 'before', 1)")
+        with self.assertRaises(ValueError), database.lock():  # somebody else's work, not yet kept, is not theirs to undo
+            raise ValueError
+        self.assertTrue(database.conn().in_transaction)
+        database.conn().rollback()
+
+    def test_half_a_character_is_left_out(self):
+        self.assertEqual(self.ask("POST", "/api/albums/1/tags", b'{"tags": ["so\\ud800ul", "\\ud800"]}')[0], 200)
+        self.assertEqual([t["tag"] for t in userdata.all_tags()], ["soul"])
+        self.assertEqual(browser._clean_name("Pho\ud800ne"), "Phone")
+        userdata.set_album_tags(1, [])
 
     def test_a_body_cut_short_changes_nothing(self):
         """Taken as empty, it emptied the album's tags."""
