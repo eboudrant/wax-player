@@ -47,7 +47,7 @@ const Outside = (() => {
     pin: 'It closed by itself, because there was no admin PIN any more.',
     update: 'An update left it closed. The switch alone opens it now: turn it on if you want it open.',
   };
-  const _why = () => (!state.on && WHY[state.why] ? `<p id="outside-why" class="text-xs text-amber mt-2"><i class="bi bi-exclamation-triangle"></i> ${WHY[state.why]}</p>` : '');
+  const _why = () => (WHY[state.why] ? `<p id="outside-why" class="text-xs text-amber mt-2"><i class="bi bi-exclamation-triangle"></i> ${WHY[state.why]}</p>` : '');
 
   /** Without an admin PIN there is nothing else here (server/handler.py _door_state). */
   const _pinFirst = () => `
