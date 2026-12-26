@@ -333,7 +333,7 @@ class DoorHandler(Handler):
         if self._who:
             self.send_json({"error": "this is only there at home"}, 403)
         elif self.command == "GET" and self.path_only() == "/":
-            self._go("/auth/")
+            self._go(f"https://{signin.host()}/auth/")  # whole: whoever came by plain http goes on with https, where the sign-in holds
         else:
             self.send_json({"error": "sign in first", "sign_in": True}, 401)
 
@@ -430,6 +430,7 @@ class DoorHandler(Handler):
             "words": html.escape(words).replace("&lt;who&gt;", f"<b>{html.escape(who)}</b>" if who else "somebody else"),
             "note": f'<p class="note" role="status">{html.escape(note)}</p>' if note else "",
             "button": html.escape(button),
+            "home": html.escape(f"https://{signin.host()}"),  # not by plain http, should the page be read that way
             "kind": "google" if button == GOOGLE else "plain" if button else "none",
         }
         body = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m[1]], page).encode()  # in one go: nothing that is put in is looked at again

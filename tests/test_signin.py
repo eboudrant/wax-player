@@ -131,7 +131,8 @@ class SignInTest(test_door.Doors):
         return json.loads(said) if status == 200 else status
 
     def test_in_and_out(self):
-        self.assertEqual(self.b.ask("GET", "/")[1]["Location"], "/auth/")
+        self.assertEqual(self.b.ask("GET", "/")[1]["Location"], f"https://{NAME}/auth/")
+        self.assertIn(f'<a href="https://{NAME}/auth/google">'.encode(), self.b.ask("GET", "/auth/")[2], "whoever came by plain http goes on with https")
         self.assertEqual(self.me(), 401)
         asked = self.b.to_google()
         self.assertEqual((asked["redirect_uri"], asked["scope"]), (f"https://{NAME}/auth/callback", "openid email"))
