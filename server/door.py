@@ -647,7 +647,7 @@ def follow() -> None:
         wanted = config.OUTSIDE and signin.is_on()
         access.own_door = config.OUTSIDE and signin.was_on()  # also closed, or when it cannot be opened: outside comes this way or not at all
         access.own_name = signin.host()
-        if access.own_door and access.own_name == access.host_name(config.PUBLIC_HOST):
+        if access.own_door and access.own_name and access.own_name == access.host_name(config.PUBLIC_HOST):
             print(f"  PUBLIC_HOST is the name for outside, {access.own_name}: the players at home get no music by it. Give one of them another name")
         if wanted and not _server:
             _open()

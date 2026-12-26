@@ -881,7 +881,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._only_at_home("who comes in from outside")
         try:
             if p == "/api/outside/address":
-                signin.set_address(body.get("host"))
+                signin.set_address(body.get("host"), but=lambda name: access.own_door and access.opened_by(self.headers, name))
             elif p == "/api/outside/client":
                 signin.set_client(body.get("client_id"), body.get("client_secret"))
             elif p == "/api/outside/switch":

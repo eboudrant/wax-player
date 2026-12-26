@@ -240,6 +240,7 @@ class HomeTest(Doors):
             for h in ({"Origin": "https://music.example.com"}, {"Referer": "https://music.example.com/x"}):  # a proxy that says nothing at all
                 self.assertEqual(asks("192.168.1.9:8780", **h), 403, h)
             self.assertEqual(asks("192.168.1.9:8780", Origin="http://192.168.1.9:8780", Referer="http://192.168.1.9:8780/"), 200)
+            self.assertEqual(asks("192.168.1.9:8780", Origin="null", Referer="http://[bad/"), 200, "no address at all")
             self.assertEqual(asks("8.8.8.8:8780"), 421, "a port that was opened once")
             for lines in ("Host: 192.168.1.9\r\nno header\r\nX-Forwarded-For: 8.8.8.8", "Host: 192.168.1.9\r\nHost: music.example.com",
                           "Host: 192.168.1.9\r\nX-A: a\r\rb\r\nX-Forwarded-For: 8.8.8.8"):  # fmt: skip

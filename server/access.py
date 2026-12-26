@@ -12,6 +12,7 @@ There is no login: wax-player answers its home network, and what comes through a
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import threading
 from email.errors import MissingHeaderBodySeparatorDefect
@@ -98,7 +99,16 @@ def _leads_home(name: str) -> bool:
 
 def left_out(headers, outside: str) -> str:
     """The name this page was opened by, when home's port will not answer to it any more once `outside` leads to a port of its own."""
-    return next((name for name in _names(headers) if name == outside or not _leads_home(name)), "")
+    return outside if opened_by(headers, outside) else next((name for name in _names(headers) if not _leads_home(name)), "")
+
+
+def opened_by(headers, name: str) -> bool:
+    """Whether the page was opened by this name. A proxy may write another one as the Host: the browser says it too."""
+    found = _names(headers)
+    for h in ("Origin", "Referer"):
+        with contextlib.suppress(ValueError):  # no address at all
+            found.append(host_name(urlsplit(headers.get(h) or "").netloc))
+    return bool(name) and name in found
 
 
 def elsewhere(headers) -> bool:
@@ -110,8 +120,7 @@ def elsewhere(headers) -> bool:
         return True  # the headers ended early: what a proxy wrote below that line is lost
     if from_outside(headers):
         return True
-    page = [host_name(urlsplit(headers.get(h) or "").netloc) for h in ("Origin", "Referer")]  # a proxy may write another Host: the browser says it too
-    return bool(own_name) and own_name in (*_names(headers), *page)
+    return opened_by(headers, own_name)
 
 
 def _told(headers, what: str, *others: str) -> list[str]:
