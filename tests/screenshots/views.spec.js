@@ -2095,6 +2095,16 @@ test.describe('Now Playing screen', () => {
     await expect(page).toHaveScreenshot('now-playing.png');
   });
 
+  test('the levels are asked for again when the server had too much to do, and then no more', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0;
+    await page.route('**/api/tracks/*/meters', route => (++asked === 1 ? route.fulfill({ status: 503, json: { error: 'too much at once' } }) : route.fallback()));
+    await page.locator('#np-title').click();
+    await expect.poll(() => asked).toBe(2);
+    await page.waitForTimeout(2300);
+    expect(asked).toBe(2);
+  });
+
   test('the waveform is drawn again only when its played part moves, not on every frame', async ({ page }) => {
     await openScreen(page);
     await page.mouse.move(0, 0);

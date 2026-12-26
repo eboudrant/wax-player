@@ -41,13 +41,16 @@ const NowPlaying = (() => {
   async function _loadLevels(trackId) {
     if (loadingId === trackId || levels?.trackId === trackId) return;
     loadingId = trackId;
-    let data = null;
+    let data = null, later = false;
     try {
       const r = await fetch(`/api/tracks/${trackId}/meters`);
       if (r.ok) data = await r.json();
+      later = r.status === 503;  // too much at once, from outside: asked again
     } catch (e) { /* the needles stay down */ }
+    if (later) await new Promise(done => setTimeout(done, 2000));
     if (loadingId !== trackId) return;  // another track meanwhile
     loadingId = null;
+    if (later) { _loadLevels(trackId); return; }
     if (!data?.levels) { levels = { trackId, bytes: null }; return; }  // remembered: not asked again for this track
     const bin = atob(data.levels);
     const bytes = new Uint8Array(bin.length);
