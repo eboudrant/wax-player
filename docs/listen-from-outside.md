@@ -147,23 +147,21 @@ server {
 <details>
 <summary><b>Cloudflare Tunnel</b></summary>
 
-No port on the router has to be opened. **Turn the switch of step 5 on first, then start the tunnel:** from then on port 8780 refuses who comes from outside, should the
-tunnel lead there by a slip.
+No port on the router has to be opened. **First turn on the switch of step 5, then add the route or start the tunnel:** from then on port 8780 refuses who comes from outside,
+should the tunnel lead there by a slip. The switch will say that the address could not be checked: press **Check the address** once the tunnel runs.
 
-In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Published application**. Hostname
-`music.example.com`, Service URL `http://192.168.1.20:8782`. Whoever gets into your
-Cloudflare account can lead such a tunnel anywhere in your home: turn on two-factor authentication there.
+In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Published application**. Hostname `music.example.com`, Service URL
+`http://192.168.1.20:8782`. Whoever gets into your Cloudflare account can lead such a tunnel anywhere in your home: turn on two-factor authentication there.
 
 **With the tunnel on another machine**, such as a small computer that is always on, the internet has no direct way to the NAS: no port of the router is open, and
 the tunnel leads to one port of the NAS only. What strangers send to the sign-in page is still answered by wax-player on the NAS, so keep it up to date. That machine
-has to be on and awake when you listen, and on the NAS only it may reach `8782` (the firewall, below).
+has to be on and awake when you listen. Let only that machine reach port `8782` of the NAS (the firewall, below).
 
-A tunnel can also be led by a file on that machine, in place of Cloudflare's pages. If one runs there already for something else, make another one and leave that one as it is:
+**A tunnel led by a file.** It needs no route in Cloudflare's pages. If a tunnel runs on that machine already for something else, make another one and leave that one as it is:
 
 ```
 cloudflared tunnel login
 cloudflared tunnel create wax-player
-cloudflared tunnel route dns wax-player music.example.com
 ```
 
 `login` is not needed where it was done before. It writes a file `cert.pem`, which can change all the tunnels of your account: show it to nobody, and keep it somewhere else
@@ -179,9 +177,17 @@ ingress:
   - service: http_status:404
 ```
 
-`cloudflared tunnel --config wax-player.yml run` starts it, until the window is closed or the machine starts again. To keep it running, have the system start that line (launchd on a
-Mac, systemd on Linux). Not with `cloudflared service install` where another tunnel runs: it may take that one's place. The file's last line refuses every other name. If wax-player runs on the same machine as the tunnel, write
-`http://127.0.0.1:8782`. With the switch off, the address shows an error page (502): that is right.
+If wax-player runs on the same machine as the tunnel, write `http://127.0.0.1:8782`. The last line refuses every other name. Then give the tunnel its name, and start it:
+
+```
+cloudflared tunnel --config wax-player.yml route dns the-number-of-the-tunnel music.example.com
+cloudflared tunnel --config wax-player.yml run
+```
+
+It runs until the window is closed or the machine starts again. To keep it running, have the system start that last line (launchd on a Mac, systemd on Linux). Not with
+`cloudflared service install` where another tunnel runs: it may take that one's place.
+
+With the switch off, the address shows an error page (502): that is right.
 
 Cloudflare can read what passes through. Its terms also say that it may limit an account that sends a lot of audio or other large files
 [without a paid service for that](https://www.cloudflare.com/service-specific-terms-application-services/).
@@ -243,6 +249,7 @@ loaded already may play on to its end.
 
 1. Turn the switch off.
 2. Take away the proxy's rule, or the tunnel's route, and close the ports on the router that nothing else needs.
+   A tunnel led by a file: stop it, and what starts it. Delete the name's DNS record in Cloudflare, then the tunnel (`cloudflared tunnel delete`, with its number), then the file with its credentials.
 3. At Google, delete the client.
 4. Only then take the line `OUTSIDE=1` out of the project's file. Once the switch has been used, and as long as the line is there, port 8780 also refuses whoever shows that they come from outside.
 
