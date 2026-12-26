@@ -105,9 +105,12 @@ async function _refreshRendererList() {
     }
     const btn = document.getElementById('renderer-search');
     btn.disabled = s.searching;
-    btn.innerHTML = s.searching
-      ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…'
-      : '<i class="bi bi-arrow-repeat"></i> Search again';
+    if (btn.dataset.searching !== String(s.searching)) {  // the same for this button
+      btn.dataset.searching = s.searching;
+      btn.innerHTML = s.searching
+        ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…'
+        : '<i class="bi bi-arrow-repeat"></i> Search again';
+    }
     again(s.searching ? 1000 : 4000);
   } catch (e) {
     list.dataset.html = '';  // the next answer is drawn, also when it is the one from before

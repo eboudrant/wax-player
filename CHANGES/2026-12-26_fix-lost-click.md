@@ -8,13 +8,14 @@ Now and then a click on Play or Pause did nothing.
 While music plays the page hears from the server each second, and drew the icon of the Play button again each time, the same one. When that fell between the press and
 the release of the mouse, the two were on different icons, and the browser made no click of them. The icon is drawn only when it changes, as the heart beside it was already.
 
-Every other part of the page was looked at too, by giving it the same state twice: only texts are written again, which loses no click.
+Everything else that the player's state draws was looked at too, by giving it the same state twice: only texts are written again, which loses no click.
+"Search again" in the choice of a device had the same fault, every 4 seconds while it is open.
 
 ## Changes
-- `static/js/player.js`: `playIcon`, for the bar. `static/js/nowplaying.js`: the same for the Now Playing screen.
+- `static/js/player.js`: `playIcon`, for the bar; `_refreshRendererList`. `static/js/nowplaying.js`: the same for the Now Playing screen.
 
 ## Verification
-- A page test for each of the two buttons: the mouse goes down, the state comes, the mouse goes up, and the pause is sent. Both fail with the code of before.
+- A page test for each of the two buttons: the mouse goes down, the state comes, the mouse goes up, and the pause is sent. The same for "Search again". All three fail with the code of before.
 - All the page tests, with the pictures of before.
 
 ## Files modified
