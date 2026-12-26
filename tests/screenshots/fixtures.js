@@ -127,6 +127,7 @@ async function mockApi(page, opts = {}) {
     }
     if (p === '/api/update/notes') return json(route, { releases: opts.notes || [] });
     if (p === '/api/update' || p.startsWith('/api/update/')) return json(route, updateState(opts.update));
+    if (p === '/api/outside') return opts.outside ? json(route, opts.outside) : json(route, { error: 'not found' }, 404);  // server/signin.py
     if (p.startsWith('/api/discogs')) return json(route, { configured: true, username: 'example_listener', error: '', online: true, search: { running: false, done: 8, total: 8, found: 6 }, local: true, ...opts.discogs });
     if (p === '/api/history/usage') return json(route, { listens: 18240, bytes: 18240 * 360, first: NOW - 400 * 86400, limit_mb: 0, limits_mb: [0, 10, 25, 50, 100, 250] });
     if (p === '/api/setup') {

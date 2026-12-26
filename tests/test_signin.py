@@ -9,14 +9,16 @@ import threading
 import time
 import unittest
 import urllib.parse
+import zipfile
 from unittest import mock
 
 import test_door
 
-from server import config, door, handler, profiles, signin
+from server import backup, config, door, handler, profiles, signin
 
 NAME = "music.example.com"
-CLIENT = {"host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
+SERVER = "Server"
+CLIENT = {"on": True, "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
 KIM = {"address": "kim@example.com", "profile": "main"}
 
 
@@ -288,7 +290,10 @@ class SignInTest(test_door.Doors):
             k = signin._hash(self.b.jar[door.SESSION])
             signin._save("signed-in.json", {"sessions": {k: {**signin._sessions()[k], "used": time.time() - signin.DAYS * 86400 - 1}}})
 
-        for end in (gone, a_new_list, no_profile, removed, file_away, long_ago):
+        def closed():
+            self.settings(people=signin._people(), on=False)
+
+        for end in (closed, gone, a_new_list, no_profile, removed, file_away, long_ago):
             with self.subTest(end=end.__name__):
                 self.settings(people=[KIM])
                 self.assertEqual(self.b.sign_in(), "/")
@@ -544,6 +549,154 @@ class SignInTest(test_door.Doors):
         self.assertIn("private", headers["Cache-Control"])
         self.assertNotIn("public", headers["Cache-Control"])
         self.assertIn("private", self.b.ask("GET", "/auth/me")[1]["Cache-Control"])
+
+    # ── what the owner sets, at home ──
+
+    def set(self, what, body, where=None, **h):
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "follow"):
+            status, _, said = self.ask(where or self.home, "POST", f"/api/outside/{what}", json.dumps(body), Content_Type="application/json", **h)
+            return status, json.loads(said)
+
+    def test_from_nothing_to_somebody_who_listens(self):
+        (self.root / "google-signin.json").unlink()
+        sam = profiles.add("Sam", None, False)
+        self.assertEqual(self.set("switch", {"on": True})[0], 400, "not before it is set up")
+        self.assertEqual(self.set("address", {"host": f"https://{NAME.upper()}/"})[0], 200)
+        self.assertEqual(self.set("client", {"client_id": CLIENT["client_id"], "client_secret": "s3cret"})[0], 200)
+        self.assertEqual(self.set("switch", {"on": True})[0], 400, "nobody could come in")
+        status, said = self.set("people", {"address": " Kim@Example.com ", "profile": sam})
+        self.assertEqual(self.b.ask("GET", "/auth/google")[1]["Location"], "/auth/?why=not_ready", "still off")
+        self.assertEqual(self.set("switch", {"on": True})[0], 200)
+        self.assertEqual(self.b.sign_in(), "/")
+        self.assertEqual(self.me(), {"address": "kim@example.com", "profile": sam})
+        status, said = self.set("people", {"address": "kim@example.com", "profile": "main"})
+        self.assertEqual(self.me()["profile"], "main", "another profile, from the next thing they do")
+        self.assertEqual(
+            (said["people"], said["way_back"]), ([{"address": "kim@example.com", "profile": "main", "came": True}], f"https://{NAME}/auth/callback")
+        )
+        [b] = said["browsers"]
+        self.assertEqual((b["address"], b["browser"]), ("kim@example.com", "Safari on iPhone"))
+        self.assertNotIn("s3cret", str(said))
+        self.assertNotIn(self.b.jar[door.SESSION], str(said))
+        self.assertNotIn(signin._hash(self.b.jar[door.SESSION]), str(said))
+        self.set("browsers/remove", {"id": b["id"]})
+        self.assertEqual(self.me(), 401)
+        self.b.sign_in()
+        self.set("people/remove", {"address": "KIM@example.com"})
+        self.assertEqual((self.me(), signin._sessions(), signin._people()), (401, {}, []))
+
+    def test_what_is_not_taken(self):
+        for bad in ("", None, 5, "192.168.1.5", "nas.local", "nas", f"{NAME}:8443", f"{NAME}/x", "a b.com", f"{NAME}\r\nX: y", f"http://{NAME}"):
+            self.assertEqual(self.set("address", {"host": bad})[0], 400, bad)
+        good = {"client_id": CLIENT["client_id"], "client_secret": "x"}
+        for bad in ({"client_id": "123"}, {"client_id": "9.apps.googleusercontent.com", "client_secret": ""}, {"client_secret": "a b"}, {"client_id": None}):
+            self.assertEqual(self.set("client", {**good, **bad})[0], 400, bad)
+        for bad in (
+            {"address": "kim"},
+            {"address": "a@b"},
+            {"address": "<x>@example.com"},
+            {"address": "a@example.com, b@example.com"},
+            {"profile": "gone"},
+            {"profile": None},
+        ):
+            self.assertEqual(self.set("people", {**KIM, **bad})[0], 400, bad)
+        self.assertEqual(signin._settings()["client_secret"], "s3cret", "as it was")
+        self.assertEqual(self.set("client", {**good, "client_secret": ""})[0], 200)
+        self.assertEqual(signin._settings()["client_secret"], "s3cret", "kept")
+        with mock.patch.object(signin, "MOST_PEOPLE", 1):
+            self.assertEqual(self.set("people", {**KIM, "address": "more@example.com"})[0], 400)
+        self.assertEqual(self.set("nothing", {})[0], 404)
+
+    def test_only_at_home_and_only_when_there_is_such_a_port(self):
+        self.b.sign_in()
+        out = {"X_Forwarded_For": "8.8.8.8"}
+        self.assertEqual(self.set("switch", {"on": False}, **out)[0], 403)
+        self.assertEqual(self.b.ask("POST", "/api/outside/switch", '{"on": false}', Content_Type="application/json")[0], 403)
+        self.assertEqual(self.b.ask("GET", "/api/outside")[0], 403)
+        with mock.patch.object(config, "OUTSIDE", True):
+            self.assertEqual(self.ask(self.home, "GET", "/api/outside", **out)[0], 403)
+            status, _, said = self.ask(self.home, "GET", "/api/outside")
+            self.assertEqual((status, json.loads(said)["on"], json.loads(said)["pin"]), (200, True, False))
+        self.assertEqual(self.ask(self.home, "GET", "/api/outside")[0], 404)
+        self.assertEqual(self.ask(self.home, "POST", "/api/outside/switch", "{}", Content_Type="application/json")[0], 404)
+
+    def test_the_switch_opens_and_closes_the_port(self):
+        signin._save("google-signin.json", {**{k: v for k, v in CLIENT.items() if k != "on"}, "people": [KIM]})  # never switched
+        servers = []
+
+        class Pretend:
+            def __init__(self, *_):
+                servers.append(self)
+                self.there = True
+
+            def serve_forever(self):
+                pass
+
+            shutdown = serve_forever
+
+            def server_close(self):
+                self.there = False
+
+        out = {"X_Forwarded_For": "8.8.8.8"}
+        turn = lambda on: self.ask(self.home, "POST", "/api/outside/switch", json.dumps({"on": on}), Content_Type="application/json")  # noqa: E731
+        self.addCleanup(door.stop)
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, SERVER, Pretend):
+            door.follow()
+            self.assertEqual((door.is_open(), signin.access.own_door), (False, False), "home is as it was until the first time")
+            self.assertEqual(json.loads(turn(True)[2])["open"], True)
+            self.assertEqual((len(servers), servers[0].there), (1, True))
+            self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403)
+            self.assertEqual(json.loads(turn(False)[2])["open"], False)
+            self.assertFalse(servers[0].there)
+            self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403, "closed for everybody: home's port does not take its place")
+            self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
+
+    def test_a_full_disk_is_said(self):
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):
+            status, _, said = self.ask(self.home, "POST", "/api/outside/address", '{"host": "new.example.com"}', Content_Type="application/json")
+        self.assertEqual((status, "disk" in json.loads(said)["error"], signin.host()), (500, True, NAME))
+
+    def test_the_name_players_use_is_not_the_one_for_outside(self):
+        with mock.patch.object(config, "PUBLIC_HOST", "Music.example.org"), self.assertRaises(signin.SetupError):
+            signin.set_address("https://music.example.org/")
+        signin.set_address("https://music.example.org/")
+
+    def test_settings_that_cannot_be_read_open_nothing(self):
+        out = {"X_Forwarded_For": "8.8.8.8"}
+        self.addCleanup(setattr, signin.access, "own_door", False)
+        self.addCleanup(door.stop)
+        with mock.patch.object(config, "OUTSIDE", True):
+            for text in ('{"on": tr', "[]"):
+                (self.root / "google-signin.json").write_text(text)
+                door.follow()
+                self.assertEqual((door.is_open(), self.ask(self.home, "GET", "/api/status", **out)[0]), (False, 403), text)
+            self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
+
+    def test_a_list_that_cannot_be_read_is_not_begun_anew(self):
+        (self.root / "google-signin.json").write_text("{ broken")
+        for change in (
+            lambda: signin.set_address("new.example.com"),
+            lambda: signin.remove_person("x@example.com"),
+            lambda: signin.put_person("x@example.com", "main"),
+        ):
+            with self.assertRaises(OSError):
+                change()
+        self.assertEqual((self.root / "google-signin.json").read_text(), "{ broken")
+
+    def test_somebody_who_was_there_twice(self):
+        self.settings(people=[KIM, KIM])
+        self.assertIsNone(signin._person(KIM["address"]))
+        signin.put_person(KIM["address"], "main")
+        self.assertEqual([p["address"] for p in signin._people()], [KIM["address"]])
+
+    def test_nothing_of_it_in_a_backup(self):
+        self.b.sign_in()
+        made = self.root / "b.zip"
+        backup._write_zip(made, None, config.USER_DB_FILE)
+        with zipfile.ZipFile(made) as z:
+            self.assertFalse([n for n in z.namelist() if "sign" in n], z.namelist())
+            for n in z.namelist():
+                self.assertNotIn(b"kim@example.com", z.read(n), n)
 
 
 if __name__ == "__main__":

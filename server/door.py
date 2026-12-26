@@ -62,6 +62,7 @@ PAGE_MAY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form
 LOOK_AGAIN = 2.0  # seconds: somebody who is removed hears music no longer than this and what their browser has already
 
 _server: Server | None = None
+_following = threading.Lock()
 
 
 def _plain(text: str) -> str:
@@ -311,12 +312,26 @@ class DoorHandler(Handler):
         pass  # it repeats what was sent; the answer to it has its line
 
 
-def start() -> None:
-    """Opens the port, when it is wanted. A port that is taken is said, and home goes on without it."""
+def is_open() -> bool:
+    return _server is not None
+
+
+def follow() -> None:
+    """Opens or closes the port, as the owner has it now (Settings > Outside). A port that is taken is said, and home goes on without it."""
+    with _following:
+        wanted = config.OUTSIDE and signin.is_on()
+        access.own_door = config.OUTSIDE and signin.was_on()  # also closed, or when it cannot be opened: outside comes this way or not at all
+        if wanted and not _server:
+            _open()
+        elif not wanted and _server:
+            _close()
+
+
+def _open() -> None:
     global _server
-    if not config.OUTSIDE or _server:
+    if config.OUTSIDE_PORT == config.HTTP_PORT:
+        print("  the port for outside has to be another one than home's (OUTSIDE_PORT)")
         return
-    access.own_door = True  # also when it cannot be opened: outside is to come this way or not at all
     try:
         _server = Server(("0.0.0.0", config.OUTSIDE_PORT), DoorHandler)
     except OSError as e:
@@ -325,10 +340,15 @@ def start() -> None:
     threading.Thread(target=_server.serve_forever, name="door", daemon=True).start()
 
 
-def stop() -> None:
+def _close() -> None:
     global _server
-    if _server:
-        _server.shutdown()
-        _server.server_close()
-        _server = None
-    access.own_door = False
+    server, _server = _server, None
+    server.shutdown()
+    server.server_close()
+
+
+def stop() -> None:
+    with _following:
+        access.own_door = False
+        if _server:
+            _close()

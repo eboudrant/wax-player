@@ -1295,6 +1295,7 @@
         if (path === '/api/update') return ok(updateState());
         if (path === '/api/update/notes') return ok({ releases: D.releaseNotes || [] });
         if (path === '/api/discogs') return ok({ configured: false, username: '', error: '', online: true, search: { running: false, done: 0, total: 0, found: 0 }, local: true });
+        if (path === '/api/outside') return err(404, 'not found');  // the demo has no port for outside
         if (path === '/api/backup') return ok(backupState());
         if (path === '/api/libraries') return ok({ ...D.LIBRARIES, scan: scanState() });
         if (path === '/api/fs') return ok({ path: '/music', parent: '/', folders: ['Fake Music', 'Vinyl Rips'] });

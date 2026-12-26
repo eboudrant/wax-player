@@ -1,0 +1,222 @@
+// ─────────────────────────────────────────────────────────────────
+//  OUTSIDE (Settings > Outside, server/signin.py, server/door.py): the port where everybody signs in with Google, who may come in and as whom,
+//  and the browsers that are signed in. At home only, an admin's. The page is there only when the server has it (OUTSIDE=1, not finished yet).
+// ─────────────────────────────────────────────────────────────────
+const Outside = (() => {
+  const $ = id => document.getElementById(id);
+  const FIELD = 'bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1.5 px-3';
+  const BOX = 'bg-surface-low rounded-lg px-4 py-3';
+  const GROUP = 'font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim mt-6 mb-2';
+  let state = null;
+  let changing = false;  // the address and Google again, over saved ones
+  let adding = false;    // the form for one more person
+
+  async function render() {
+    try {
+      state = await apiGet('/api/outside');
+    } catch (e) {
+      if (e.status === 404 || e.status === 403) state = null;  // this server has no such port, or this is not home
+      else if (state) $('outside-settings').innerHTML = '<p class="text-danger text-sm">Could not load who comes in from outside.</p>';
+      SettingsNav.has('outside', !!state);
+      return;
+    }
+    SettingsNav.has('outside', true);
+    _draw();
+  }
+
+  // ── its parts ────────────────────────────────────────────
+
+  const _profiles = chosen => Profiles.list().map(p => `<option value="${esc(p.id)}" ${p.id === chosen ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  const _who = address => {
+    const p = state.people.find(x => x.address === address);
+    return Profiles.list().find(x => x.id === p?.profile)?.name || address;
+  };
+
+  function _when(t) {
+    const d = new Date(t * 1000), now = new Date();
+    if (d.toDateString() === now.toDateString()) return `today, ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+    return `on ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })}`;
+  }
+
+  const _step = (n, done) => `<span class="outside-step ${done ? 'done' : ''}">${done ? '<i class="bi bi-check-lg" aria-label="Done"></i>' : n}</span>`;
+
+  function _switch(ready) {
+    const s = state;
+    const says = s.on ? `At ${esc(s.host)}. Off: closed at once for everybody, music that plays there stops too.`
+      : ready ? `Closed. On opens port ${s.port} of this server, where everybody signs in.` : 'Closed. The steps below come first.';
+    return `
+      <div id="outside-switch" class="${BOX}">
+        <label class="flex items-center gap-4">
+          <span class="flex-1 text-sm text-on-surface">Open to the outside<span class="block text-xs text-outline mt-0.5">${says}</span></span>
+          <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${ready || s.on ? '' : 'disabled'} onchange="Outside.turn(this)">
+        </label>
+        ${s.on && !s.open ? `<p class="text-xs text-danger mt-2"><i class="bi bi-exclamation-triangle"></i> Port ${s.port} could not be opened: another program may have it.</p>` : ''}
+        ${s.pin ? '' : '<p class="text-xs text-amber mt-2">There is no admin PIN: anyone at home can change this page. Set one in Settings > Profiles.</p>'}
+      </div>`;
+  }
+
+  const _addressForm = () => `
+    <form class="flex flex-wrap items-end gap-2 mt-3" onsubmit="event.preventDefault(); Outside.saveAddress(this)">
+      <label class="flex-1 min-w-[12rem] text-xs text-outline">Address
+        <input id="outside-host" value="${state.host ? `https://${esc(state.host)}` : ''}" placeholder="https://music.example.com" inputmode="url" autocomplete="off"
+               autocapitalize="off" spellcheck="false" class="${FIELD} block w-full mt-1"></label>
+      <button class="btn-ghost-new" type="submit">Save</button>
+    </form>`;
+
+  const _clientForm = () => `
+    <form class="space-y-3 mt-3" onsubmit="event.preventDefault(); Outside.saveClient(this)">
+      <div class="text-xs text-outline">Give Google this line
+        ${state.way_back ? `<div class="flex items-center gap-2 mt-1"><span id="outside-way-back" class="flex-1 text-sm text-on-surface break-all select-all">${esc(state.way_back)}</span>
+          <button type="button" class="btn-ghost-new" aria-label="Copy the line for Google" onclick="Outside.copy()"><i class="bi bi-clipboard"></i></button></div>`
+    : '<span class="block mt-1">It is shown here once the address is saved.</span>'}</div>
+      <label class="block text-xs text-outline">Client ID, from Google
+        <input id="outside-client" value="${esc(state.client_id)}" placeholder="Paste it here" autocomplete="off" autocapitalize="off" spellcheck="false" class="${FIELD} block w-full mt-1"></label>
+      <label class="block text-xs text-outline">Client secret, from Google
+        <input id="outside-secret" type="password" placeholder="${state.has_secret ? 'Saved. Paste another one to replace it.' : 'Paste it here. It is not shown again.'}" autocomplete="off"
+               class="${FIELD} block w-full mt-1"></label>
+      <button class="btn-ghost-new" type="submit">Save</button>
+    </form>`;
+
+  const _addForm = first => (adding ? `
+    <form id="outside-add" class="flex flex-wrap items-center gap-2 mt-3" onsubmit="event.preventDefault(); Outside.add(this)">
+      <input id="outside-address" type="email" required placeholder="E-mail address at Google" aria-label="E-mail address at Google" autocomplete="off" spellcheck="false"
+             class="${FIELD} flex-1 min-w-[12rem]">
+      <select id="outside-profile" aria-label="Listens as" class="${FIELD} pr-8">${_profiles(first ? Profiles.me()?.id : '')}</select>
+      <button class="btn-ghost-new" type="submit">Add</button>
+    </form>` : `<button id="outside-add" class="btn-ghost-new mt-3" onclick="Outside.more()"><i class="bi bi-plus-lg"></i> ${first ? 'Add yourself' : 'Add a person'}</button>`);
+
+  function _people() {
+    return `<ul class="divide-y divide-outline-v/20">${state.people.map(p => {
+      const gone = !Profiles.list().some(x => x.id === p.profile);
+      const n = state.browsers.filter(b => b.address === p.address).length;
+      const says = gone ? '<span class="text-amber">The profile is gone: choose another one, nobody gets in without.</span>'
+        : n ? `Signed in on ${_count(n, 'device')}.` : p.came ? 'Signed in nowhere now.' : 'Has not signed in yet.';
+      return `
+      <li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
+        <span class="basis-full sm:flex-1 sm:basis-0 min-w-0 text-sm text-on-surface break-all">${esc(p.address)}<span class="block text-xs text-outline mt-0.5">${says}</span></span>
+        <select class="${FIELD} pr-8" aria-label="Profile of ${esc(p.address)}" data-address="${esc(p.address)}" onchange="Outside.put(this.dataset.address, this.value)">
+          ${gone ? '<option value="" selected>No profile</option>' : ''}${_profiles(p.profile)}</select>
+        <button class="btn-ghost-new btn-danger" aria-label="Remove ${esc(p.address)}" data-address="${esc(p.address)}" onclick="Outside.away(this.dataset.address)">Remove</button>
+      </li>`;
+    }).join('')}</ul>`;
+  }
+
+  function _browsers() {
+    const icon = b => (/iPhone|Android/.test(b.browser) ? 'bi-phone' : /iPad/.test(b.browser) ? 'bi-tablet' : 'bi-laptop');
+    return `<ul class="divide-y divide-outline-v/20">${state.browsers.map(b => `
+      <li class="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+        <i class="bi ${icon(b)} text-xl text-primary"></i>
+        <span class="flex-1 min-w-0 text-sm text-on-surface">${esc(b.browser || 'A browser')}
+          <span class="block text-xs text-outline mt-0.5">${esc(_who(b.address))}. Last used ${_when(b.used)}</span></span>
+        <button class="btn-ghost-new btn-danger" aria-label="Sign out ${esc(b.browser)}" data-id="${esc(b.id)}" onclick="Outside.out(this.dataset.id)">Remove</button>
+      </li>`).join('')}</ul>`;
+  }
+
+  /** Before it is set up: what to do, in order. */
+  function _steps(address, client, people) {
+    const step = (id, n, done, title, says, more) => `
+      <div ${id ? `id="${id}"` : ''} class="${BOX} flex items-start gap-3">
+        ${_step(n, done)}
+        <div class="flex-1 min-w-0"><p class="text-sm text-on-surface">${title}</p><p class="text-xs text-outline mt-0.5">${says}</p>${more}</div>
+      </div>`;
+    return `<div class="space-y-2 mt-5">
+      ${step('outside-setup', 1, address, 'The address for outside', 'A name of your own that leads to your home. It begins with https.', _addressForm())}
+      ${step('', 2, client, 'Google', 'Make a sign-in for this server at Google.', _clientForm())}
+      ${step('outside-people', 3, people, 'Who may come in', 'Add yourself: the e-mail address of your Google account, and your profile. Without a list nobody gets in.',
+    (people ? `<div class="mt-3">${_people()}</div>` : '') + _addForm(!people))}
+      ${step('', 4, false, 'Your router and proxy', `Send the address to port ${state.port} of this server. Never to ${location.port || 'the one you use at home'}: that is the door for home, without a sign-in. If something leads there from before, take it away first.`, '')}
+    </div>`;
+  }
+
+  function _draw(saved = null) {
+    const s = state;
+    const address = !!s.host, client = !!(s.client_id && s.has_secret), people = s.people.length > 0;
+    const ready = address && client && people;
+    SettingsNav.summary('outside', !s.on ? 'Closed' : s.open ? `Open, ${s.browsers.length} signed in` : 'Could not be opened',
+      s.on && !s.open ? '<span class="settings-badge">error</span>' : '');
+    // what is being typed elsewhere on the page stays
+    const typed = [...$('outside-settings').querySelectorAll('input:not([type=checkbox])')].filter(i => i.value !== i.defaultValue && !saved?.contains(i)).map(i => [i.id, i.value]);
+    $('outside-settings').innerHTML = _switch(ready) + (!ready && !s.on ? _steps(address, client, people) : `
+      <p class="${GROUP}">Who may come in</p>
+      <div id="outside-people">
+        <div class="${BOX}">${people ? _people() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
+        ${_addForm(false)}
+      </div>
+      <p class="${GROUP}">Signed in now</p>
+      <div id="outside-browsers">
+        <div class="${BOX}">${s.browsers.length ? _browsers() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
+        ${s.browsers.length ? '<p class="text-xs text-outline mt-2">Something here that nobody knows? Remove it, then look at your Google account too.</p>' : ''}
+      </div>
+      <p class="${GROUP}">Set-up</p>
+      <div id="outside-setup" class="${BOX}">
+        <div class="flex items-center gap-3">
+          <p class="flex-1 min-w-0 text-sm text-on-surface">Address and Google<span class="block text-xs text-outline mt-0.5 break-words">${esc(s.host)}. The client secret is saved and never shown.</span></p>
+          <button class="btn-ghost-new" aria-expanded="${changing}" onclick="Outside.change()">${changing ? 'Close' : 'Change'}</button>
+        </div>
+        ${changing ? _addressForm() + _clientForm() : ''}
+      </div>`);
+    for (const [id, value] of typed) if ($(id)) $(id).value = value;
+  }
+
+  // ── what is done here ────────────────────────────────────
+
+  /** A change, then the page as things are now. Whether it was done. `form`: where it was typed. */
+  async function _tell(what, body, done = '', form = null) {
+    try {
+      state = await _filesPost(`/api/outside/${what}`, body);
+    } catch (e) {
+      toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');  // TypeError: no answer at all
+      return false;
+    }
+    if (done) toast(done, 'success');
+    _draw(form);
+    return true;
+  }
+
+  async function turn(box) {
+    const on = box.checked;
+    if (!await _tell('switch', { on })) box.checked = !on;
+  }
+
+  async function add(form) {
+    const address = $('outside-address').value, profile = $('outside-profile').value;
+    adding = false;
+    if (!await _tell('people', { address, profile }, 'Added', form)) adding = true;
+  }
+
+  async function put(address, profile) {
+    if (!await _tell('people', { address, profile })) _draw();  // the choice before
+  }
+
+  function more() {
+    adding = true;
+    _draw();
+    $('outside-address').focus();
+  }
+
+  function change() {
+    changing = !changing;
+    _draw();
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(state.way_back);
+      toast('Copied', 'success');
+    } catch (e) {  // only with https or on localhost
+      getSelection().selectAllChildren($('outside-way-back'));
+      toast('Selected: copy it');
+    }
+  }
+
+  function out(id) {
+    const b = state.browsers.find(x => x.id === id);
+    if (b && confirm(`Sign out ${b.browser || 'this browser'}? ${_who(b.address)} can sign in again.`)) _tell('browsers/remove', { id });
+  }
+
+  const saveAddress = form => _tell('address', { host: $('outside-host').value }, 'Saved', form);
+  const saveClient = form => _tell('client', { client_id: $('outside-client').value, client_secret: $('outside-secret').value }, 'Saved', form);
+  const away = address => confirm(`Remove ${address}? They are signed out everywhere at once.`) && _tell('people/remove', { address });
+
+  return { render, turn, saveAddress, saveClient, add, put, more, change, copy, away, out };
+})();

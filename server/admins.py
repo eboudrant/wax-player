@@ -45,7 +45,7 @@ _ANYONE = re.compile(
     r"|admin/(?:pin|unlock|lock)"
     r")"
 )
-ADMIN_READS = re.compile(r"/api/(?:fs|discogs|backup(?:/.*)?)")
+ADMIN_READS = re.compile(r"/api/(?:fs|discogs|outside|backup(?:/.*)?)")
 
 
 class AdminError(ValueError):

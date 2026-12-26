@@ -218,6 +218,9 @@
           <span class="settings-cat-text"><span class="settings-cat-name">Services</span><span class="settings-cat-sum" data-settings-sum="services"></span></span>
           <span data-settings-badge="services"></span><i class="bi bi-chevron-right settings-chev"></i></a>
         <p class="settings-group">wax-player</p>
+        <a href="#settings/outside" class="settings-cat hidden" data-settings-cat="outside"><i class="bi bi-door-open"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Outside</span><span class="settings-cat-sum" data-settings-sum="outside"></span></span>
+          <span data-settings-badge="outside"></span><i class="bi bi-chevron-right settings-chev"></i></a>
         <!-- the version that runs, the latest release, the update from the page (updates.js, docs/self-update.md) -->
         <a href="#settings/updates" class="settings-cat" data-settings-cat="updates"><i class="bi bi-arrow-repeat"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Updates</span><span class="settings-cat-sum" data-settings-sum="updates"></span></span>
@@ -414,6 +417,14 @@
         <p class="text-sm text-outline mb-3">With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz
           has no Discogs link for are looked up by artist and title.</p>
         <div id="discogs-settings"></div>
+      </section>
+
+      <!-- the port for outside (server/door.py, outside.js): hidden while the server has none -->
+      <section class="settings-page" data-settings-page="outside">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Outside</h2>
+        <p class="text-sm text-outline mb-5">Listen when you are away. People sign in with Google, and only those on your list get in. At home nothing changes.</p>
+        <div id="outside-settings"></div>
       </section>
 
       <section class="settings-page" data-settings-page="updates">
@@ -899,6 +910,7 @@
 <script src="/static/js/settings.js"></script>
 <script src="/static/js/backup.js"></script>
 <script src="/static/js/discogs.js"></script>
+<script src="/static/js/outside.js"></script>
 <script src="/static/js/release-notes.js"></script>
 <script src="/static/js/updates.js"></script>
 <script src="/static/js/calibrate.js"></script>
