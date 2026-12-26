@@ -54,6 +54,7 @@ POLL_SECONDS = 1.0
 OTHERS = -2  # the place in the queue of a track of another server (server/otherserver.py): it has none in ours
 ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
 REPEAT_MODES = ("off", "all", "one")
+NAMED = 10.0  # seconds after our track paused in which its name in the device's own API says that it is our music
 SETTLES = 3.0  # seconds after a Pause or a Play of ours in which the device's two APIs may disagree
 LOOK_AGAIN = (0.0, 0.3, 0.7)  # seconds before each look at a device that refused a command, and no more looks after LOOK_SECONDS
 LOOK_SECONDS = 2.0
@@ -181,6 +182,10 @@ class Player:
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.times = PauseTimes()
+        self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
+        self._numbers = threading.Lock()
+        self._sending = threading.Lock()  # one pause or play at a time is sent and judged. Taken before self.lock, never after
+        self._still_since: float | None = None  # when the device was first seen not playing
         self._said = "", 0.0  # the last pause or play that the device took, and when
         self._switched_at = self._started_at = 0.0  # when we last told it to pause or play what came by UPnP, and started a track
         self._over = False  # another source is on over a paused file
@@ -513,6 +518,7 @@ class Player:
     def play_tracks(self, track_ids: list[int], start: int = 0) -> dict:
         if not track_ids:
             raise UpnpError("nothing to play")
+        self._new_command()
         self.wake()
         with self.lock, self._or_as_before():
             self.queue = _entries(track_ids)
@@ -545,10 +551,10 @@ class Player:
         album = self._album_of(pos)
         if album is not None and album != self.lev.album_key:
             self.lev.album_starts(album)  # before Play: the album starts at its level
-        self.times.step("sent")
+        self.times.step("sent", "play")
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
-        self.times.step("taken")
+        self.times.step("taken", "play")
         self._said, self._started_at = ("play", time.time()), time.time()
         # the renderer took the new track: the previous listen ends (skipped, or finished when it was at the end)
         self._close_listen("skipped")
@@ -700,6 +706,7 @@ class Player:
 
     def jump(self, pos: int) -> dict:
         self.wake()
+        self._new_command()
         with self.lock:
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
@@ -742,9 +749,10 @@ class Player:
             elsewhere = self.other if self.external else None
             if not elsewhere or command in ("play", "volume"):  # play: our own music takes the device
                 return None
-        self.times.step("sent on to the other server")
+        self._new_command()
+        self.times.step("sent on to the other server", command)
         otherserver.tell(elsewhere, command, body)
-        self.times.step("taken")
+        self.times.step("taken", command)
         with self.lock:
             self._told += 1
             if command in ("pause", "resume"):
@@ -757,23 +765,26 @@ class Player:
                 self._seek_hold = SeekHold(self.position, now, OTHERS, now)
         return self._refresh()
 
-    def _device_control(self, action: str) -> dict | None:
+    def _device_control(self, action: str, number: int = 0) -> dict | None:
         """Another source plays (radio, Spotify...): drive the device itself when it allows it."""
         if not (self.external and streammagic.supported(self.device)):
             return None
         if action in ("pause", "play"):
             # a wax-player's file, no longer in the queue or another server's: it came by UPnP, and is driven by it
             tell, state = (self._tell_file, self._file_state) if self._file_on else (self._tell_other, self._other_state)
-            self._command(action, tell, state)
+            self._command(action, tell, state, number)
         else:
             streammagic.control(self._dev(), action)
         self._told += 1
         return self._refresh()
 
-    @staticmethod
-    def _names(other: dict, track: dict | None) -> bool:
-        """The device's own API names this very track: it is the music it got by UPnP, whatever it says of its state."""
-        return bool(track and other["title"]) and other["title"].casefold() == str(track["title"]).casefold()
+    def _names(self, other: dict, track: dict | None) -> bool:
+        """The device's own API names this very track, just paused: it is the music it got by UPnP, whatever it says of its state. Not
+        for longer than NAMED: a stream can play the same song."""
+        if not track or self._still_since is None or time.time() - self._still_since > NAMED:
+            return False
+        same = [str(other[k]).casefold() == str(track.get(k) or "").casefold() for k in ("title", "artist") if other[k] and (k == "title" or track.get(k))]
+        return bool(other["title"]) and all(same)
 
     def _tell_file(self, action: str) -> None:
         if action == "play":
@@ -782,9 +793,9 @@ class Player:
             self._tell(self._dev(), "Pause")
 
     def _tell_other(self, action: str) -> None:
-        self.times.step("sent")
+        self.times.step("sent", action)
         streammagic.control(self._dev(), action)
-        self.times.step("taken")
+        self.times.step("taken", action)
         self._said = action, time.time()
 
     def _file_state(self) -> str:
@@ -793,39 +804,48 @@ class Player:
     def _other_state(self) -> str:
         return (streammagic.now_playing(self._dev()) or {}).get("state", "")
 
-    def _command(self, action: str, tell, state) -> str:
+    def _new_command(self) -> int:
+        with self._numbers:
+            self._commands += 1
+            return self._commands
+
+    def _command(self, action: str, tell, state, number: int) -> str | None:
         """Say pause or play, until the device takes it. Right after the opposite command some refuse it, still busy with that one: said
-        again every TRY_AGAIN seconds while that can be (SETTLES), unless another command came meanwhile. "" when it was taken, or how
-        the device is when that is as wanted already. No lock held while it waits."""
+        again every TRY_AGAIN seconds while that can be (SETTLES). "" when it was taken, how the device is when it is as wanted already,
+        None when a later command came: that one is the last word. self.lock is not held while it waits."""
         tries = 0
         while True:
-            before, tries = (self._told, self._started), tries + 1
-            try:
-                tell(action)
-                return ""
-            except UpnpError as e:
-                self.times.refused()
-                if so := self._so_already(action, e, state):
-                    self.times.step("taken")
-                    return so
-                said, at = self._said
-                if not (e.code or e.status) or said == action or time.time() - at >= SETTLES or tries * TRY_AGAIN >= SETTLES:
-                    raise
+            tries += 1
+            with self._sending:
+                if number != self._commands:
+                    return None
+                try:
+                    tell(action)
+                    return ""
+                except UpnpError as e:
+                    if e.code or e.status:
+                        self.times.refused(action)
+                    if so := self._so_already(action, e, state, number):
+                        self.times.step("taken", action)
+                        return so
+                    said, at = self._said
+                    if not (e.code or e.status) or said == action or time.time() - at >= SETTLES or tries * TRY_AGAIN >= SETTLES:
+                        raise
             time.sleep(TRY_AGAIN)
-            if (self._told, self._started) != before:
-                return ""  # somebody else's command is the last word
 
-    def _so_already(self, action: str, refused: UpnpError, state) -> str:
+    def _so_already(self, action: str, refused: UpnpError, state, number: int) -> str:
         """The device refused a "pause" or a "play": no error when it is so already (its state is the answer, "" when it is not). A
         client whose page is late, or a second tap, says it twice, and some devices refuse that. A command is always sent, never left
         out because we think it is so: what we know can be old, and what the device says can be late too. So right after the opposite
-        command its word is not enough. No lock held: a slow device is asked up to three times."""
+        command its word is not enough. self.lock is not held: a slow device is asked up to three times."""
         said, at = self._said
         began = time.time()
         if not (refused.code or refused.status) or (said != action and began - at < SETTLES):  # without a code it did not answer
             return ""
         for wait in LOOK_AGAIN:
             time.sleep(wait)
+            if number != self._commands:
+                break
             try:
                 now = state()
             except UpnpError:
@@ -839,23 +859,34 @@ class Player:
 
     def _tell(self, dev: Device, action: str, **args):
         """A command that changes whether the device plays. A poll that asked before it is out of date: its answer may come after."""
-        self.times.step("sent")
-        dev.call(AVT, action, InstanceID=0, **args)
-        self.times.step("taken")
+        before = self._switched_at
+        self.times.step("sent", action.lower())
+        if action in ("Pause", "Play"):
+            self._switched_at = time.time()  # a poll can see it before its answer is here
+        try:
+            dev.call(AVT, action, InstanceID=0, **args)
+        except UpnpError:
+            self._switched_at = before
+            raise
+        self.times.step("taken", action.lower())
         self._told += 1
         if action in ("Pause", "Play"):
             self._switched_at = time.time()
             self._said = action.lower(), self._switched_at
 
     def pause(self) -> dict:
-        if (done := self._device_control("pause")) is not None:
+        number = self._new_command()
+        if (done := self._device_control("pause", number)) is not None:
             return done
         started = self._started
-        refused = self._command("pause", self._tell_file, self._file_state)
+        so = self._command("pause", self._tell_file, self._file_state, number)
+        if so and self._started != started:  # the next track started by itself just then: the pause is for that one
+            started = self._started
+            so = self._command("pause", self._tell_file, self._file_state, number)
         with self.lock:
-            if refused == "STOPPED" and self._started == started:  # between two tracks: the next one does not start, somebody said pause
+            if so == "STOPPED" and self._started == started:  # between two tracks: the next one does not start, somebody said pause
                 self.user_stopped = True
-            if not refused and self.transport == "PLAYING" and not self.external and self._started == started:
+            if so == "" and number == self._commands and self.transport == "PLAYING" and not self.external and self._started == started:
                 # said at once: a poll asks the device up to six things, one after the other, and a button that changes seconds late
                 # is pressed again. The poll comes right after: it saves the listen, and puts this right when the device says otherwise
                 at = self.clock.position(time.time())
@@ -869,8 +900,9 @@ class Player:
         return self._refresh()
 
     def resume(self) -> dict:
+        number = self._new_command()
         woken = self.wake()  # then our music, not the input the device woke up on
-        if not (woken and self._slept) and (done := self._device_control("play")) is not None:
+        if not (woken and self._slept) and (done := self._device_control("play", number)) is not None:
             return done
         with self.lock:
             if self._slept and 0 <= self.index < len(self.queue) and self.queue[self.index].entry == self._slept[0]:
@@ -900,8 +932,8 @@ class Player:
             with self.lock, self._theirs(max(self.index, 0)):
                 self._tell_file(action)
 
-        self._command("play", tell, self._file_state)
-        self.user_stopped = False
+        if self._command("play", tell, self._file_state, number) is not None:
+            self.user_stopped = False
         return self._refresh()
 
     def _play_on(self, pos: int) -> dict:
@@ -946,6 +978,7 @@ class Player:
         self.version += 1  # saved with the queue
 
     def stop(self) -> dict:
+        self._new_command()
         with self.lock:
             self.user_stopped = True
         self._tell(self._dev(), "Stop")
@@ -953,6 +986,7 @@ class Player:
 
     def next(self, skipped: bool = False) -> dict:
         """`skipped`: by the page itself, a track it cannot play. Nobody picked the next one: it stays with who queued it."""
+        self._new_command()
         self.wake()
         if (done := self._device_control("next")) is not None:
             return done
@@ -965,6 +999,7 @@ class Player:
             raise UpnpError("end of the queue")
 
     def previous(self) -> dict:
+        self._new_command()
         self.wake()
         if (done := self._device_control("previous")) is not None:
             return done
@@ -993,6 +1028,7 @@ class Player:
         r = history.get(listen_id)
         if not r or not r["track_id"]:
             raise UpnpError("this track is no longer in the library")
+        self._new_command()
         self.wake()
         with self.lock, self._or_as_before():
             at = self.index + 1 if 0 <= self.index < len(self.queue) else 0
@@ -1221,6 +1257,7 @@ class Player:
         ours_loaded = self._queue_pos(uri) is not None and self._is_our_host(uri)
         idle = info.get("CurrentTransportState", "") not in ("PLAYING", "TRANSITIONING")
         other_asked = time.time()
+        self._still_since = (self._still_since or other_asked) if idle else None
         other = streammagic.now_playing(dev) if not ours_loaded or idle else None
         loaded = info.get("CurrentTransportState", "") in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK")
         elsewhere = otherserver.follow(dev.udn, uri, self.other) if loaded and not self._is_our_host(uri) else None
@@ -1293,7 +1330,7 @@ class Player:
                 self.now = None
             if ours and qpos != self.index:
                 finished = 0 <= self.index < len(self.queue) and (self.duration <= 0 or self.last_playing_position >= self.duration - END_MARGIN)
-                if finished and qpos != self._next_pos() and not self.user_stopped:
+                if finished and qpos != self._next_pos() and not self.user_stopped and self.transport != "PAUSED_PLAYBACK":
                     # the track ended and the renderer went on with a leftover of its own queue (the Evo keeps every
                     # track it was given next): our queue decides, the next of ours or, at its end, the music stops
                     nxt = self._next_pos()

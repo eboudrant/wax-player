@@ -67,6 +67,7 @@ Phase 2 player engine works (renderer picker, play from the web UI, gapless); se
 Phase 1 leftovers: search (FTS5), artist view, Home view. Code map: `server/renderers.py` (discovery),
 `server/player.py` (queue, gapless, polling, play counting; one player per device ("zones"), chosen per page with the
 X-Wax-Client / X-Wax-Zone headers, queue mode "device" (a queue each) or "shared" (one for all)), `server/upnp/` (SSDP, SOAP, DIDL),
+`server/pausetimes.py` (one line in the log for each pause and play of a client: when it came, was sent, was taken, and was so; no title),
 `server/sonos.py` (Sonos groups, only for a device with ZoneGroupTopology: a group is one line and plays through its leader, `renderers.plays_for`;
 the group's volume; the queue follows a new leader, `player._music_moved`; `tests/fake_sonos.py` is a pretend home, never tried on a real one),
 `server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),

@@ -792,7 +792,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.send_json(self._player_command(pl, command, body) if told is None else told)
                 except UpnpError:
                     if command in ("pause", "resume"):
-                        pl.times.failed()
+                        pl.times.failed(command)
                     raise
         except UpnpError as e:
             return self.send_json({**self._zone().state(), "error": str(e)}, 409)  # after the state, which has an "error" of its own

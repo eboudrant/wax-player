@@ -32,10 +32,10 @@ class LineTest(unittest.TestCase):
         def do():
             self.t.came("pause", self.now, 0.4)
             self.now += 0.4
-            self.t.step("sent")
+            self.t.step("sent", "pause")
             self.t.seen(False, self.now)  # a poll from before the device took it
             self.now += 0.3
-            self.t.step("taken")
+            self.t.step("taken", "pause")
             self.now += 0.5
             self.t.seen(True, self.now)
             self.now += 1
@@ -47,16 +47,19 @@ class LineTest(unittest.TestCase):
     def test_refused_first_replaced_failed_and_never_said(self):
         def do():
             self.t.came("resume", self.now, 0)
-            self.t.step("sent")
-            self.t.refused()
-            self.t.refused()
-            self.t.step("sent")
-            self.t.step("taken")
+            self.t.step("sent", "play")
+            self.t.refused("play")
+            self.t.refused("play")
+            self.t.step("sent", "play")
+            self.t.step("taken", "play")
             self.t.came("pause", self.now, 0)
-            self.t.failed()
-            self.t.failed()
+            self.t.failed("pause")
+            self.t.failed("pause")
             self.t.came("pause", self.now, 0)
-            self.t.step("taken")
+            self.t.step("taken", "play")
+            self.t.refused("play")
+            self.t.failed("resume")
+            self.t.step("taken", "pause")
             self.now += pausetimes.GIVE_UP + 1
             self.t.seen(True, self.now)
 
@@ -130,9 +133,9 @@ class PlayerLineTest(base.PausePlayTest):
             self.pl.command_came("pause")
             with mock.patch.object(self.dev, "call", side_effect=UpnpError("gone")), self.assertRaises(UpnpError):
                 self.pl.pause()
-            self.pl.times.failed()
+            self.pl.times.failed("pause")
 
-        self.assertRegex(self.told_log(do), r"pause: sent at .*, refused 1 times, not done")
+        self.assertRegex(self.told_log(do), r"pause: sent at .*, not done")
 
 
 for _name in dir(base.PausePlayTest):  # its pretend device is used here, not its tests
