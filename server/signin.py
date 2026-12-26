@@ -145,8 +145,12 @@ def is_on() -> bool:
 
 
 def was_on() -> bool:
-    """The switch was used, whichever way it is now. Home's port refuses who comes from outside from then on: closed is closed for everybody."""
-    return "on" in _settings()
+    """The switch was used, whichever way it is now. Home's port refuses who comes from outside from then on: closed is closed for everybody.
+    Settings that cannot be read say nothing about it, so it stays closed then too."""
+    try:
+        return "on" in _settings(True)
+    except Unreadable:
+        return True
 
 
 def configured() -> bool:

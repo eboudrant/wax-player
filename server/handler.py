@@ -430,7 +430,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path_only()
         if p in ("/", "/index.html"):
             return self._send_static(config.STATIC_DIR / "index.html")
-        if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers) and not admins.opens(p, self._query("key")):
+        if (
+            admins.ADMIN_READS.fullmatch(p)
+            and (config.OUTSIDE or p != "/api/outside")
+            and not admins.may(self.headers)
+            and not admins.opens(p, self._query("key"))
+        ):
             return self._only_an_admin()
         if p.startswith("/static/"):
             rel = p[len("/static/") :]
