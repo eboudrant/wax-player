@@ -489,7 +489,7 @@ class SignInTest(test_door.Doors):
 
     def test_no_headers_no_answer(self):
         with mock.patch.object(door.Server, "handle_error") as error, socket.create_connection(self.door, timeout=5) as s:
-            s.sendall(b"GET /auth/\r\n")
+            s.sendall(b"GET /auth/\r\n\r\n")  # Python 3.12 waits for the empty line
             self.assertEqual(s.recv(100), b"")
         self.assertFalse(error.called)
         self.assertEqual(self.ask(self.door, "GET", "/auth/")[0], 200)
