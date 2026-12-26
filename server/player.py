@@ -2313,7 +2313,10 @@ def _played_by_hand(pl: Player, uri: str, position: float) -> bool:
         moved = chosen._hand_over(stop=chosen.connected and not chosen.standby)
         if chosen._commands == commands + 1:  # else somebody presses a button for the chosen one just now: the pages stay with it
             _moved_to.pop(pl.zone_udn(), None)
-            renderers.save_settings(renderer_udn=pl.device.udn, renderer_location=pl.device.location)
+            try:
+                renderers.save_settings(renderer_udn=pl.device.udn, renderer_location=pl.device.location)
+            except OSError as e:  # a full disk: the queue is on its way all the same
+                print(f"  the device chosen could not be saved: {e.strerror or e}")
     finally:
         chosen.lock.release()
     with pl.lock:

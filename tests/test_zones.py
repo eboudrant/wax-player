@@ -218,6 +218,14 @@ class ZonesTest(unittest.TestCase):
             self._remote(evo, self.had[0], 43)
         self.assertEqual(player.default_udn(), browser.udn_of(PHONE))
 
+    def test_a_full_disk_loses_no_queue(self):
+        evo, phone = self._given_away()
+        full = mock.patch.object(renderers, "save_settings", side_effect=OSError(28, "No space left on device"))
+        with mock.patch.object(player, "BY_HAND", 0), full, mock.patch("builtins.print") as said:
+            self._remote(evo, self.had[0], 43)
+        self.assertEqual((len(phone.queue), len(evo.queue)), (0, 3))
+        self.assertIn("No space left", str(said.call_args_list))
+
     def test_a_speaker_that_once_left_its_group(self):
         evo, _ = self._given_away()
         player._moved_to[self.evo.udn] = "uuid:elsewhere"

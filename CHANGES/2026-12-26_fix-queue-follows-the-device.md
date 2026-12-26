@@ -18,7 +18,7 @@ nothing is played anew. When the chosen player plays, nothing moves; other music
 - `server/player.py`: `_played_by_hand`, asked at the end of a poll; `Player._plays_already`, which the Sonos case uses too; `Player._entry_pos`.
 
 ## Verification
-- Ten new tests with pretend devices; those of the move fail without the change, with the phone shown as stopped. All Python tests.
+- Eleven new tests with pretend devices; those of the move fail without the change, with the phone shown as stopped. All Python tests.
 - Not tried on a real device.
 
 ## Files modified
