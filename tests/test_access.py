@@ -58,11 +58,27 @@ class NamesTest(unittest.TestCase):
             headers(X_Forwarded_For="8.8.8.8, 192.168.1.2"),
             headers(X_Forwarded_For="unknown"),
             headers(X_Real_Ip="8.8.8.8"),
+            headers(X_Real_Ip="2002:808:808::1"),
+            headers(X_Forwarded_For="2001:0:4136:e378:8000:63bf:3fff:fdd2"),
+            headers(X_Forwarded_For="::ffff:8.8.8.8"),
             headers(Forwarded='for="[2606:4700::1]:443";proto=https, for=10.0.0.1'),
         ):
             with self.subTest(h=h.items()):
                 self.assertTrue(access.from_outside(h))
-        for h in (headers(), headers(X_Forwarded_For="192.168.1.9"), headers(X_Forwarded_For="100.101.1.2"), headers(Forwarded="for=10.0.0.1;proto=https")):
+        at_home = (
+            "192.168.1.9",
+            "100.101.1.2",
+            "10.0.0.1",
+            "172.31.0.9",
+            "169.254.3.4",
+            "127.0.0.1",
+            "::1",
+            "fe80::1",
+            "fe80::1%en0",
+            "fd12::9",
+            "::ffff:192.168.1.9",
+        )
+        for h in (headers(), headers(Forwarded="for=10.0.0.1;proto=https"), *(headers(X_Forwarded_For=a) for a in at_home)):
             with self.subTest(h=h.items()):
                 self.assertFalse(access.from_outside(h))
 

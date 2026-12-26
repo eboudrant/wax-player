@@ -18,6 +18,10 @@ import threading
 from server import config
 
 LOCAL_NAMES = (".local", ".localhost", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".ts.net")
+HOME = [  # the addresses a home gives out itself, a VPN such as Tailscale among them; every other one is elsewhere
+    ipaddress.ip_network(n)
+    for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "::1/128", "fe80::/10", "fc00::/7")
+]
 CLOUDFLARE_HEADERS = ("Cf-Connecting-Ip", "Cf-Ray", "Cf-Visitor", "Cf-Ipcountry")
 
 
@@ -37,10 +41,16 @@ def _is_address(name: str) -> bool:
     return True
 
 
+def _elsewhere(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip  # "::ffff:192.168.1.5"
+    return not any(ip.version == n.version and ip in n for n in HOME)
+
+
 def came_from(headers, address: str) -> None:
     """The connection's own address, written where a proxy would write it: `from_outside` then knows it too, wherever it is asked.
-    Only a public one: the others are home, or a proxy's."""
-    if _is_address(address) and ipaddress.ip_address(address).is_global:
+    Only one from elsewhere: the others are home, or a proxy's."""
+    if _is_address(address) and _elsewhere(address):
         headers["X-Forwarded-For"] = address  # one more, next to those that are there
 
 
@@ -85,4 +95,4 @@ def from_outside(headers) -> bool:
     """Through Cloudflare, or through another proxy for someone on another network."""
     if any(headers.get(h) for h in CLOUDFLARE_HEADERS):
         return True
-    return any(not _is_address(a) or ipaddress.ip_address(a).is_global for a in _forwarded_for(headers))
+    return any(not _is_address(a) or _elsewhere(a) for a in _forwarded_for(headers))
