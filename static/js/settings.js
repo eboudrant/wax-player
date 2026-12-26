@@ -1057,7 +1057,7 @@ async function _refreshAfterRescan() {
 //  (docs/history/settings-rework.md). On a phone the list, then a page (#view-settings.settings-open); on a desktop the list beside the page.
 // ─────────────────────────────────────────────────────────────────
 
-const _count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const _count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
 const SettingsNav = (() => {
   const PAGES = { devices: 'Devices', profiles: 'Profiles', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',

@@ -23,9 +23,10 @@ function _renderStatus(s) {
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
-    sub.textContent = scan.error
-      ? `Scan failed: ${scan.error}`
-      : scan.running ? 'Scanning your music folder…' : leftOutText(scan) ? `${leftOutText(scan)}\nwax-player reads FLAC, MP3, WAV and AIFF.` : `Nothing found in ${s.music_dir}`;
+    const left = leftOutText(scan);
+    if (scan.phase === 'error') sub.textContent = `Scan failed: ${scan.error}`;
+    else if (scan.running) sub.textContent = 'Scanning your music folder…';
+    else sub.textContent = [left ? `${left}\nwax-player reads FLAC, MP3, WAV and AIFF.` : `Nothing found in ${s.music_dir}`, scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
   }
 }
 

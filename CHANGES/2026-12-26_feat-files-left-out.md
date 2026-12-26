@@ -12,6 +12,7 @@ wax-player reads FLAC, MP3, WAV and AIFF, and passed over other music without a 
 
 ## Changes
 - `scan.changes.left_out` in the server's answers: files by kind. Only there when there are some; nothing else changed.
+- An empty library said "Scan failed" for any remark of a scan that ended well, such as one damaged file. Now only for one that failed; a remark stands on a line of its own.
 - "1 album" and "1 file" instead of "1 albums" and "1 files", in the top bar and in "Last scan".
 
 ## Verification

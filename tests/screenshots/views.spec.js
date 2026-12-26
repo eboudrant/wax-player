@@ -3539,6 +3539,12 @@ test.describe('Pages', () => {
     await page.goto('/#library');
     await expect(page.locator('#library-empty')).toBeVisible();
     await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. wax-player reads FLAC, MP3, WAV and AIFF.');
+    scan.error = '1 file could not be read';  // something to say, with a scan that ended well
+    await page.reload();
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. wax-player reads FLAC, MP3, WAV and AIFF. 1 file could not be read');
+    scan.phase = 'error';
+    await page.reload();
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('Scan failed: 1 file could not be read');
   });
 
   test('a dialog: it has a name, Tab stays in it, and the focus goes back where it was', async ({ page }) => {
