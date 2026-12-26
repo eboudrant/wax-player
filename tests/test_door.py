@@ -150,20 +150,30 @@ class HomeTest(Doors):
                 self.assertEqual(self.ask(self.home, "POST", "/api/player/pause", "{}", Content_Type="application/json", **h)[0], 403)
 
     def test_it_opens_only_when_wanted(self):
-        door.start()
+        door.follow()
         self.assertEqual((door._server, access.own_door), (None, False))
         self.addCleanup(door.stop)
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "OUTSIDE_PORT", 0):
-            door.start()
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "OUTSIDE_PORT", 0), mock.patch.object(signin, "is_on", lambda: True):
+            door.follow()
             self.assertTrue(access.own_door)
             self.assertEqual(self.ask(("127.0.0.1", door._server.server_address[1]), "GET", "/api/status")[0], 401)
             door.stop()
         self.assertEqual((door._server, access.own_door), (None, False))
 
     def test_a_port_that_is_taken_leaves_home_as_it_is(self):
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "OUTSIDE_PORT", self.home[1]), mock.patch("builtins.print"):
+        with (
+            mock.patch.object(config, "OUTSIDE", True),
+            mock.patch.object(config, "OUTSIDE_PORT", self.home[1]),
+            mock.patch("builtins.print"),
+            mock.patch.object(signin, "is_on", lambda: True),
+        ):
             with mock.patch.object(door, "Server", side_effect=OSError(48, "Address already in use")):
-                door.start()
+                door.follow()
+                self.assertEqual((door.is_open(), access.own_door), (False, True), "and outside does not go through the one of home instead")
+            with mock.patch.object(config, "HTTP_PORT", self.home[1]):
+                door.follow()  # the same number twice is a slip
+            self.assertFalse(door.is_open())
+        door.stop()
         self.assertEqual((door._server, access.own_door), (None, False))
 
 

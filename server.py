@@ -112,7 +112,7 @@ def main(argv=None):
     print(f"    web UI:  http://localhost:{config.HTTP_PORT}" + (f"  (on your network: http://{ip}:{config.HTTP_PORT})" if ip else ""))
     print()
     signal.signal(signal.SIGTERM, _stop)  # Docker's and launchd's stop: at once, not killed after 10 s
-    door.start()  # the port for outside, when it is wanted
+    door.follow()  # the port for outside, when it is wanted
     bonjour.start()  # clients on the same network list this server
     launch.ready()  # in the image: the launcher may have this version on trial
     try:

@@ -65,6 +65,8 @@ POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on,
      /drive/connect (a code for google.com/device); /drive/disconnect (LAN only)
 GET  /api/discogs           whether a Discogs token is set, the account, the search for links (server/discogs.py);
      POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
+GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only, OUTSIDE=1);
+     POST /api/outside/setup {host, client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address}, /browsers/remove {id}
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
 GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
 POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
@@ -160,6 +162,7 @@ from server import (
     seektime,
     settingslist,
     setup,
+    signin,
     smaller,
     testsounds,
     trash,
@@ -549,6 +552,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, e.status)
         if p == "/api/library/trash":
             return self.send_json({**trash.status(), "local": not trash.through_tunnel(self.headers)})
+        if p == "/api/outside" and config.OUTSIDE:
+            return self._only_at_home("who comes in from outside") if self._outside() else self.send_json(self._door_state())
         if p == "/api/discogs":
             return self.send_json(self._discogs_state())
         if p == "/api/update":
@@ -658,6 +663,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return done
         if p.startswith("/api/backup/"):
             return self._backup_post(p, body)
+        if p.startswith("/api/outside/") and config.OUTSIDE:
+            return self._door_post(p, body)
         if p.startswith("/api/discogs/"):
             return self._discogs_post(p, body)
         if p == "/api/update" or p.startswith("/api/update/"):
@@ -843,6 +850,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _query(self, key: str) -> str:
         return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
+
+    def _door_state(self) -> dict:
+        from server import door  # it is made of this module
+
+        return {**signin.public(), "open": door.is_open(), "port": config.OUTSIDE_PORT, "pin": admins.locked()}
+
+    def _door_post(self, p: str, body: dict):
+        """The port for outside and who comes in there (server/signin.py): an admin's, at home only."""
+        from server import door
+
+        if self._outside():
+            return self._only_at_home("who comes in from outside")
+        try:
+            if p == "/api/outside/setup":
+                signin.set_up(body.get("host"), body.get("client_id"), body.get("client_secret"))
+            elif p == "/api/outside/switch":
+                signin.switch(body.get("on") is True)
+            elif p == "/api/outside/people":
+                signin.put_person(body.get("address"), body.get("profile"))
+            elif p == "/api/outside/people/remove":
+                signin.remove_person(body.get("address"))
+            elif p == "/api/outside/browsers/remove":
+                signin.remove_browser(body.get("id"))
+            else:
+                return self._404()
+        except signin.SetupError as e:
+            return self.send_json({"error": str(e)}, 400)
+        door.follow()
+        return self.send_json(self._door_state())
 
     def _discogs_state(self) -> dict:
         return {**discogs.state(), "local": not trash.through_tunnel(self.headers)}

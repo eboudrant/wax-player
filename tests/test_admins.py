@@ -26,7 +26,8 @@ CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/sett
 /api/backup/now /api/backup/link /api/backup/restore /api/backup/drive/client /api/backup/drive/connect /api/backup/drive/disconnect /api/discogs/token
 /api/discogs/forget /api/update /api/update/back /api/update/check /api/update/settings /api/update/auto /api/update/auto/not
 /api/library/remove /api/library/remove/plan /api/library/remove/batch /api/library/remove/batch/plan /api/library/trash/empty /api/profiles
-/api/profiles/main /api/profiles/abc/remove""".split()
+/api/profiles/main /api/profiles/abc/remove /api/outside/setup /api/outside/switch /api/outside/people /api/outside/people/remove
+/api/outside/browsers/remove""".split()
 OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser/sync /api/browser/select /api/browser/bye /api/history/12/play
 /api/like /api/outbox /api/scan /api/albums/3/tags /api/albums/3/details /api/albums/3/info/refresh /api/albums/3/cover /api/albums/3/cover/reset
 /api/albums/3/cover/upload /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
@@ -97,7 +98,7 @@ class AdminsTest(unittest.TestCase):
         for path in CLOSED:
             status, answer, _ = self.ask(path, {})
             self.assertEqual((status, answer.get("admin")), (403, True), path)
-        for path in ("/api/fs", "/api/backup", "/api/backup/", "/api/backup/download/x.zip", "/api/discogs"):
+        for path in ("/api/fs", "/api/backup", "/api/backup/", "/api/backup/download/x.zip", "/api/discogs", "/api/outside"):
             self.assertEqual(self.ask(path)[0], 403, path)
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token)[0], 200)
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token, profile=self.sam)[0], 403)  # the device knows it, Sam is no admin

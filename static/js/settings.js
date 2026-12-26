@@ -37,6 +37,7 @@ async function renderSettings() {
   renderDeviceSettings();
   renderHistorySettings();
   renderDiscogsSettings();
+  Outside.render();
   renderBackupSettings();
   renderDuplicates();
   renderMoved();
@@ -1044,9 +1045,9 @@ const _count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const SettingsNav = (() => {
   const PAGES = { devices: 'Devices', profiles: 'Profiles', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
-    history: 'Listening history', backup: 'Backup', services: 'Services', updates: 'Updates' };
+    history: 'Listening history', backup: 'Backup', services: 'Services', outside: 'Outside', updates: 'Updates' };
   const ICONS = { devices: 'bi-speaker', profiles: 'bi-people', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
-    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', updates: 'bi-arrow-repeat' };
+    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', outside: 'bi-door-open', updates: 'bi-arrow-repeat' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
   const INDEX = [
     ['Queue: one per device or one for all', 'devices', '#settings-queue', 'automatic spotify zones shared'],
@@ -1081,6 +1082,10 @@ const SettingsNav = (() => {
     ['Google Drive backups', 'backup', '#backup-drive', 'cloud upload api client token'],
     ['Restore a backup', 'backup', '#backup-restore', 'undo zip download'],
     ['Discogs token', 'services', '#discogs-settings', 'covers links secret account discogs'],
+    ['Let people in from outside', 'outside', '#outside-switch', 'remote internet away port tunnel proxy open close'],
+    ['Who may come in from outside', 'outside', '#outside-people', 'google account address person profile sign in login'],
+    ['Browsers signed in from outside', 'outside', '#outside-browsers', 'sign out sessions devices remove log out'],
+    ['Sign in with Google', 'outside', '#outside-setup', 'client id secret name domain login'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
     ['App', 'updates', '#updates-version', 'version update release about running number'],
     ['Latest release', 'updates', '#updates-latest', 'new version release notes whats new github'],
@@ -1093,8 +1098,8 @@ const SettingsNav = (() => {
   const $ = id => document.getElementById(id);
   const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const tidyState = { sets: 0, errors: 0, warnings: 0, trash: 0 };
-  const ALL = Object.keys(PAGES);
-  const _pages = () => (Admins.ok() ? ALL : ['appearance']);  // the pages of who is no admin (admins.js)
+  const missing = new Set(['outside']);  // pages that this server does not have, until it says so
+  const _pages = () => (Admins.ok() ? Object.keys(PAGES).filter(p => !missing.has(p)) : ['appearance']);  // the pages of who is no admin (admins.js)
   let asked = '';
   let current = 'devices';  // the page shown; on a desktop, Devices when the address names none
   let hits = [];
@@ -1123,6 +1128,15 @@ const SettingsNav = (() => {
     if (el) el.textContent = text;
     const b = document.querySelector(`[data-settings-badge="${page}"]`);
     if (b) b.innerHTML = badge;
+  }
+
+  /** Whether this server has this page (Outside: outside.js). */
+  function has(page, there) {
+    if (there !== missing.has(page)) return;
+    if (there) missing.delete(page);
+    else missing.add(page);
+    document.querySelector(`[data-settings-cat="${page}"]`).classList.toggle('hidden', !there);
+    if (asked === page || current === page) show(asked);
   }
 
   /** What Tidy up holds, from three places (sets, duplicates, the trash): its summary and its badge. */
@@ -1259,5 +1273,5 @@ const SettingsNav = (() => {
   /** The PIN was typed, or is asked for again: the page that was asked for, or the one there is. */
   const again = () => show(asked);
 
-  return { show, again, summary, tidy, find, findKey, clear, open, reveal };
+  return { show, again, has, summary, tidy, find, findKey, clear, open, reveal };
 })();

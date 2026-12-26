@@ -8,14 +8,15 @@ import threading
 import time
 import unittest
 import urllib.parse
+import zipfile
 from unittest import mock
 
 import test_door
 
-from server import config, door, handler, profiles, signin
+from server import backup, config, door, handler, profiles, signin
 
 NAME = "music.example.com"
-CLIENT = {"host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
+CLIENT = {"on": True, "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
 KIM = {"address": "kim@example.com", "profile": "main"}
 
 
@@ -281,7 +282,10 @@ class SignInTest(test_door.Doors):
             k = signin._hash(self.b.jar[door.SESSION])
             signin._save("signed-in.json", {"sessions": {k: {**signin._sessions()[k], "used": time.time() - signin.DAYS * 86400 - 1}}})
 
-        for end in (gone, a_new_list, no_profile, removed, file_away, long_ago):
+        def closed():
+            self.settings(people=signin._people(), on=False)
+
+        for end in (closed, gone, a_new_list, no_profile, removed, file_away, long_ago):
             with self.subTest(end=end.__name__):
                 self.settings(people=[KIM])
                 self.assertEqual(self.b.sign_in(), "/")
@@ -367,6 +371,84 @@ class SignInTest(test_door.Doors):
             _, headers, _ = self.b.ask("GET", f"/static/{name.relative_to(config.STATIC_DIR)}")
         self.assertIn("private", headers["Cache-Control"])
         self.assertNotIn("public", headers["Cache-Control"])
+
+    # ── what the owner sets, at home ──
+
+    def set(self, what, body, where=None, **h):
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "follow"):
+            status, _, said = self.ask(where or self.home, "POST", f"/api/outside/{what}", json.dumps(body), Content_Type="application/json", **h)
+            return status, json.loads(said)
+
+    def test_from_nothing_to_somebody_who_listens(self):
+        (self.root / "google-signin.json").unlink()
+        sam = profiles.add("Sam", None, False)
+        self.assertEqual(self.set("switch", {"on": True})[0], 400, "not before it is set up")
+        self.assertEqual(self.set("setup", {"host": f"https://{NAME.upper()}/", "client_id": CLIENT["client_id"], "client_secret": "s3cret"})[0], 200)
+        status, said = self.set("people", {"address": " Kim@Example.com ", "profile": sam})
+        self.assertEqual(self.b.ask("GET", "/auth/google")[1]["Location"], "/auth/?why=not_ready", "still off")
+        self.assertEqual(self.set("switch", {"on": True})[0], 200)
+        self.assertEqual(self.b.sign_in(), "/")
+        self.assertEqual(self.me(), {"address": "kim@example.com", "profile": sam})
+        status, said = self.set("people", {"address": "kim@example.com", "profile": "main"})
+        self.assertEqual(self.me()["profile"], "main", "another profile, from the next thing they do")
+        self.assertEqual(
+            (said["people"], said["way_back"]), ([{"address": "kim@example.com", "profile": "main", "came": True}], f"https://{NAME}/auth/callback")
+        )
+        [b] = said["browsers"]
+        self.assertEqual((b["address"], b["browser"]), ("kim@example.com", "Safari on iPhone"))
+        self.assertNotIn("s3cret", str(said))
+        self.assertNotIn(self.b.jar[door.SESSION], str(said))
+        self.assertNotIn(signin._hash(self.b.jar[door.SESSION]), str(said))
+        self.set("browsers/remove", {"id": b["id"]})
+        self.assertEqual(self.me(), 401)
+        self.b.sign_in()
+        self.set("people/remove", {"address": "KIM@example.com"})
+        self.assertEqual((self.me(), signin._sessions(), signin._people()), (401, {}, []))
+
+    def test_what_is_not_taken(self):
+        good = {"host": NAME, "client_id": CLIENT["client_id"], "client_secret": "x"}
+        for bad in (
+            {"host": ""}, {"host": "192.168.1.5"}, {"host": "nas.local"}, {"host": "nas"}, {"host": f"{NAME}:8443"}, {"host": f"{NAME}/x"}, {"host": "a b.com"},
+            {"host": f"{NAME}\r\nX: y"}, {"client_id": "123"}, {"client_id": "9.apps.googleusercontent.com", "client_secret": ""}, {"client_secret": "a b"}, {"host": 5},
+        ):  # fmt: skip
+            self.assertEqual(self.set("setup", {**good, **bad})[0], 400, bad)
+        for bad in (
+            {"address": "kim"},
+            {"address": "a@b"},
+            {"address": "<x>@example.com"},
+            {"address": "a@example.com, b@example.com"},
+            {"profile": "gone"},
+            {"profile": None},
+        ):
+            self.assertEqual(self.set("people", {**KIM, **bad})[0], 400, bad)
+        self.assertEqual(signin._settings()["client_secret"], "s3cret", "as it was")
+        self.assertEqual(self.set("setup", {**good, "client_secret": ""})[0], 200)
+        self.assertEqual(signin._settings()["client_secret"], "s3cret", "kept")
+        with mock.patch.object(signin, "MOST_PEOPLE", 1):
+            self.assertEqual(self.set("people", {**KIM, "address": "more@example.com"})[0], 400)
+        self.assertEqual(self.set("nothing", {})[0], 404)
+
+    def test_only_at_home_and_only_when_there_is_such_a_port(self):
+        self.b.sign_in()
+        out = {"X_Forwarded_For": "8.8.8.8"}
+        self.assertEqual(self.set("switch", {"on": False}, **out)[0], 403)
+        self.assertEqual(self.b.ask("POST", "/api/outside/switch", '{"on": false}', Content_Type="application/json")[0], 403)
+        self.assertEqual(self.b.ask("GET", "/api/outside")[0], 403)
+        with mock.patch.object(config, "OUTSIDE", True):
+            self.assertEqual(self.ask(self.home, "GET", "/api/outside", **out)[0], 403)
+            status, _, said = self.ask(self.home, "GET", "/api/outside")
+            self.assertEqual((status, json.loads(said)["on"], json.loads(said)["pin"]), (200, True, False))
+        self.assertEqual(self.ask(self.home, "GET", "/api/outside")[0], 404)
+        self.assertEqual(self.ask(self.home, "POST", "/api/outside/switch", "{}", Content_Type="application/json")[0], 404)
+
+    def test_nothing_of_it_in_a_backup(self):
+        self.b.sign_in()
+        made = self.root / "b.zip"
+        backup._write_zip(made, None, config.USER_DB_FILE)
+        with zipfile.ZipFile(made) as z:
+            self.assertFalse([n for n in z.namelist() if "sign" in n], z.namelist())
+            for n in z.namelist():
+                self.assertNotIn(b"kim@example.com", z.read(n), n)
 
 
 if __name__ == "__main__":
