@@ -26,6 +26,7 @@ class ScriptedRenderer(Device):
         super().__init__(f"http://{host}:8050/desc.xml", udn, "Scripted", "Test", "Renderer", "", svc)
         self.transport, self.uri, self.rel, self.dur = "STOPPED", "", 0, 0
         self.calls: list[str] = []
+        self.level = 30
 
     def call(self, service_type, action, **args):
         self.calls.append(action)
@@ -44,7 +45,7 @@ class ScriptedRenderer(Device):
                 "TrackDuration": f"0:{self.dur // 60:02d}:{self.dur % 60:02d}",
             }
         if action == "GetVolume":
-            return {"CurrentVolume": "30"}
+            return {"CurrentVolume": str(self.level)}
         return {}
 
 
@@ -263,6 +264,57 @@ class PlayerLogicTest(unittest.TestCase):
             t.join()
             self.dev.call = real
         self.assertEqual(self.pl.glance()["track"]["title"], "Song 1")
+
+    def held(self):
+        """A command holds the lock, as one on its way to a slow device does."""
+        there, go = threading.Event(), threading.Event()
+
+        def hold():
+            with self.pl.lock:
+                there.set()
+                go.wait(10)
+
+        t = threading.Thread(target=hold)
+        t.start()
+        there.wait(5)
+        self.addCleanup(t.join)
+        self.addCleanup(go.set)
+
+    def test_the_volume_is_the_last_known_one_also_while_a_command_is_on_its_way(self):
+        self.poll("PLAYING", 100)
+        self.assertEqual(self.pl.glance()["volume"], 30)
+        self.dev.level = 45  # and nobody looks
+        self.pl.set_volume(45)
+        self.held()
+        self.assertEqual(self.pl.glance()["volume"], 45)
+
+    def test_what_was_known_long_ago_is_not_what_was_known_just_before(self):
+        self.poll("PLAYING", 100)
+        self.pl.glance()
+        self.pl.poll_once()
+        self.assertEqual(len(self.pl._last_state), 1)
+        with mock.patch.object(player, "KNOWN_FOR", 0):
+            self.pl.poll_once()
+        self.assertEqual(self.pl._last_state, {}, "who looks next waits for the lock, as at the first look")
+
+    def test_a_reading_from_before_a_change_of_the_volume_is_dropped(self):
+        self.poll("PLAYING", 100)
+        real, changed = self.dev.call, []
+
+        def slow_answer(service_type, action, **args):
+            out = real(service_type, action, **args)
+            if action == "GetVolume" and not changed:
+                changed.append(1)
+                self.dev.level = 45
+                self.pl.set_volume(45)  # while this poll waits for the device, which said 30
+            return out
+
+        with mock.patch.object(self.dev, "call", slow_answer):
+            self.pl.poll_once()
+        self.assertEqual(self.pl.state()["volume"], 45)
+        self.dev.level = 20  # the knob
+        self.pl.poll_once()
+        self.assertEqual(self.pl.state()["volume"], 20)
 
     def test_a_poll_from_before_a_track_change_is_dropped(self):
         self.poll("PLAYING", 197)
