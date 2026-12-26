@@ -67,7 +67,7 @@ GET  /api/discogs           whether a Discogs token is set, the account, the sea
      POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
 GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only, OUTSIDE=1);
      POST /api/outside/address {host}, /client {client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address},
-     /browsers/remove {id}
+     /browsers/remove {id}, /check (where that name leads: server/outsidecheck.py)
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
 GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
 POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
@@ -156,6 +156,7 @@ from server import (
     moved,
     otherserver,
     outbox,
+    outsidecheck,
     player,
     profiles,
     renderers,
@@ -386,6 +387,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.do_GET()
 
     def do_GET(self):
+        if not self.at_door:
+            outsidecheck.seen(self.path, "home")
         self._safely(self._get)
 
     def do_POST(self):
@@ -871,7 +874,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _door_state(self) -> dict:
         from server import door  # it is made of this module
 
-        return {**signin.public(), "open": door.is_open(), "port": config.OUTSIDE_PORT, "pin": admins.locked()}
+        return {
+            **signin.public(),
+            "open": door.is_open(),
+            "port": config.OUTSIDE_PORT,
+            "home_port": config.HTTP_PORT,
+            "pin": admins.locked(),
+            "check": self._door_check(),
+        }
+
+    def _door_check(self) -> dict | None:
+        """Where the address was seen to lead, for as long as it is this one and the port is open."""
+        found = dict(outsidecheck.last)
+        return found if signin.is_on() and found.get("host") == signin.host() else None
 
     def _door_post(self, p: str, body: dict):
         """The port for outside and who comes in there (server/signin.py): an admin's, at home only."""
@@ -894,6 +909,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         f"this page will not open by {name} any more: add that name to ALLOWED_HOSTS, or open the page by the server's IP address"
                     )
                 signin.switch(body.get("on") is True)
+            elif p == "/api/outside/check":
+                if not signin.is_on():
+                    raise signin.SetupError("turn it on first: then this server can see where the address leads")
+                outsidecheck.look(signin.host())
             elif p == "/api/outside/people":
                 signin.put_person(body.get("address"), body.get("profile"))
             elif p == "/api/outside/people/remove":
@@ -902,7 +921,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 signin.remove_browser(body.get("id"))
             else:
                 return self._404()
-        except signin.SetupError as e:
+        except (signin.SetupError, outsidecheck.Busy) as e:
             return self.send_json({"error": str(e)}, 400)
         except OSError as e:
             print(f"  outside: it could not be written down ({e})")

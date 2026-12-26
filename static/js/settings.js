@@ -1082,7 +1082,7 @@ const SettingsNav = (() => {
     ['Google Drive backups', 'backup', '#backup-drive', 'cloud upload api client token'],
     ['Restore a backup', 'backup', '#backup-restore', 'undo zip download'],
     ['Discogs token', 'services', '#discogs-settings', 'covers links secret account discogs'],
-    ['Open to the outside', 'outside', '#outside-switch', 'remote internet away port tunnel proxy let people in close'],
+    ['Open to the outside', 'outside', '#outside-switch', 'remote internet away port tunnel proxy let people in close check address leads'],
     ['Who may come in from outside', 'outside', '#outside-people', 'google account address person profile sign in login'],
     ['Browsers signed in from outside', 'outside', '#outside-browsers', 'sign out sessions devices remove log out'],
     ['The address for outside, and Google', 'outside', '#outside-setup', 'sign in client id secret name domain login'],

@@ -163,7 +163,15 @@ network only. With the proxy on another machine, allow `8782` from that machine 
 here. If you use a name of your own at home, write it down first, or it stops working when the switch goes on (and from a page opened by that name, the switch refuses): a line `- ALLOWED_HOSTS=home.example.com` in the project's
 file. It has to be another name than the one for outside.
 
-In **Settings > Outside**, turn on **Open to the outside**. Then take a phone and **turn its Wi-Fi off**, so that it really comes from outside.
+In **Settings > Outside**, turn on **Open to the outside**. wax-player then asks its own address, and says under the switch where it leads:
+
+| It says | What to do |
+|---|---|
+| *leads to port 8782, as it should* | Go on with the phone |
+| *leads to port 8780*, or *Port 8780 answers* | **Turn to the router and the proxy now**, before anything else: step 4, and *Before you begin*. Then **Check the address** |
+| *Could not be checked* | No fault, and no all-clear: many homes cannot see themselves from outside. The phone tells |
+
+It sees the way from inside your home only, so the phone comes in every case. Take one and **turn its Wi-Fi off**, so that it really comes from outside.
 
 | Try this | It has to say |
 |---|---|
@@ -175,7 +183,7 @@ In **Settings > Outside**, turn on **Open to the outside**. Then take a phone an
 | Open `http://203.0.113.7:8780`, with your home's public number in its place (at home, a "what is my IP" page shows it), then `http://music.example.com:8780` | the browser cannot connect, both times. **If wax-player answers, even with a refusal,** something still leads to port 8780: take that away now |
 | Open every other name or address that ever led to wax-player | the same: nothing answers |
 
-Do this again whenever you change something on the router or the proxy.
+Do this again whenever you change something on the router or the proxy, and press **Check the address** in Settings > Outside too.
 
 ## From day to day
 
