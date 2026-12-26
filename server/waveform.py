@@ -180,7 +180,7 @@ def _work() -> None:
             key = next((k for k, w in _soon.items() if not w[2]), None) or next(iter(_soon), None)
             if not key:
                 _soon_now = None
-                break
+                return
             outside = _soon[key][2]
             wait = outside and not turn
             _soon_now = "" if wait else key
@@ -188,9 +188,6 @@ def _work() -> None:
         if wait:
             turn = _away.acquire(timeout=0.2)
             continue
-        if turn and not outside:
-            _away.release()
-            turn = False
         try:
             if get(path, duration) is None and _key(path) == key:  # not a file that went or changed meanwhile
                 with _soon_guard:
@@ -202,8 +199,6 @@ def _work() -> None:
         if turn:
             _away.release()
             turn = False
-    if turn:
-        _away.release()
 
 
 def prune(limit_mb: int | None = None) -> int:
