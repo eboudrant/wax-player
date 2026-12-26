@@ -37,19 +37,21 @@ You cannot ask the owner yourself when another session called you: when a decisi
 | You add | Also |
 |---|---|
 | A route or a field | the list at the top of `handler.py`, `shared/api.json`, `demo/fake-api.js`, `node tools/shared_files.js`, and the page tests' answers (`tests/screenshots/fixtures.js`) when the page reads it |
-| A `POST` that everybody may use | `_ANYONE` in `server/admins.py`, both lists in `tests/test_admins.py`, `ANYONE` in the demo. Without it, it is an admin's |
-| A table or column in `user.db` | an older `user.db` gets it at the start, without loss, with a test that begins with the old one. Keyed by a path or an album key: `_OWN` in `moved.py`, the lists of `spelling.py`, `move_album_keys` and `move_tracks` in `userdata.py` |
+| A `POST` | For everybody: `_ANYONE` in `server/admins.py`, `OPEN` in `tests/test_admins.py`, `ANYONE` in `demo/fake-api.js`. Else it is an admin's: `CLOSED` in `tests/test_admins.py` |
+| A `GET` that only an admin may read | `ADMIN_READS` in `server/admins.py`: no test reminds you |
+| A table or column in `user.db` | an older `user.db` gets it at the start, without loss, with a test that begins with the old one. Keyed by an album key: `_OWN` in `moved.py`, `ALBUM_COLUMNS` in `spelling.py`, `move_album_keys` in `userdata.py`. Keyed by a track's path: `_has_own` in `moved.py`, `TRACK_COLUMNS` in `spelling.py`, `move_tracks` in `userdata.py` |
 | A query on likes, plays or listens | it names the profile, or says `/* every profile */` |
-| A setting | `INDEX` in `static/js/settings.js`, `server/settingslist.json` and its value in `settingslist.py` when it is a simple one |
+| A setting | `INDEX` in `static/js/settings.js`, and when it is a simple one: `server/settingslist.json`, its value in `settingslist.py` and in `tools/fake_settings.js` (left out there, it is missing from the examples and no test says so), then `node tools/shared_files.js` |
 | A class of Tailwind's that comes with the player or an album | `waxLaterClasses` in `static/index.html` |
 | A `tests/*.test.js` | its name in the JavaScript check of `.github/workflows/ci.yml`: GitHub runs only those listed there |
 
-A thread, a request and the player may all be in the database at once: write inside `database.lock()`, and never ask a device or the internet with a lock held.
+A thread, a request and the player may all be in the database at once, on one connection. Read with `database.query()`, write inside `with database.lock():` and `commit()` before you leave it.
+Never ask a device or the internet with a lock held.
 
 ## Test
 
 ```bash
-python3 tools/run_tests.py userdata history    # while writing: the files whose names have these words
+python3 tools/run_tests.py userdata history    # while writing: the tests whose file, class or name has one of these words
 node --test tests/shared.test.js               # and the other tests/*.test.js of what changed
 ```
 
@@ -75,10 +77,10 @@ for n in 1 2 3; do ffmpeg -loglevel error -f lavfi -i "sine=frequency=$((220*n))
   -metadata track=$n "$work/music/Artist - Album/0$n.flac"; done
 touch -t 202601010000 "$work/music/Artist - Album/"*.flac
 RENDERER_FILTER=none BONJOUR=0 UPDATE_CHECK=0 python3 -u server.py --offline --port 8790 --music "$work/music" --data "$work/data" > "$work/log" 2>&1 &
-echo "server $!, files in $work"; sleep 3; cat "$work/log"; curl -s localhost:8790/api/albums
+echo "server $!, files in $work"; sleep 3; cat "$work/log"; kill -0 $! && curl -s localhost:8790/api/albums
 ```
 
-The last line shows the album. An empty list: read the log.
+The last line shows the album. If not, read the log. "Cannot listen on port 8790": another session has it. Take another port, in both places, or you look at that session's server.
 
 - The `touch` matters. A file less than 10 seconds old is taken for a copy still going on (`FILE_QUIET` in `server/scanner.py`): without it the library is empty
   for the first 10 to 20 seconds, the page opens on the setup wizard, and the album is "still being copied" for half a minute more.
@@ -95,7 +97,7 @@ The last line shows the album. An empty list: read the log.
 
 ## Never
 
-- A push to `main`, a force-push, a merge or a release without the owner's yes.
+- A push to `main` or a force-push. A merge or a release without the owner's yes.
 - Work in the folder or on the data of the server in use, or a command, a sound or a volume sent to a real device without the owner's yes.
 - Names, addresses, devices or music of a real house in the repository: it is public.
 - A security weakness in an issue, a pull request, a commit or a note: tell the owner directly, or in your report to the session that called you.

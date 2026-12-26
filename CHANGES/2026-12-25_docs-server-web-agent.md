@@ -17,6 +17,8 @@
 - The recipe, taken from the file and run as it is: the album is there 3 seconds after the start, complete, with no setup wizard, and "This browser" is the only
   device in the picker. Without the older date: an empty list for more than 8 seconds, then the album by itself.
 - The files, functions and lists that it names were looked up in the code.
+- With the port taken by another server, the recipe says so and does not show that server's album.
+- An agent that did not write it reviewed it: the places that go with a `POST`, a setting and a table in `user.db` were corrected.
 - The Python and JavaScript tests, ruff and bandit.
 
 ## Files modified
