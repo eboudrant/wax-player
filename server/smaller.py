@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 DIR = config.DATA_DIR / "smaller"
 BYTES = 32_000  # a second: 256 kbit/s
-WAIT = 90  # seconds that a client is let wait: a tunnel cuts the line after 100. It asks again, and the copy goes on being made
+WAIT = 50  # seconds that a client is let wait: a proxy often cuts the line after 60, a tunnel after 100. It asks again, and the copy goes on being made
 KEEP = 3600  # seconds after it was last sent
 MOST = 2_000_000_000  # bytes, all of them
 SPARE = 500_000_000  # bytes that stay free on the disk

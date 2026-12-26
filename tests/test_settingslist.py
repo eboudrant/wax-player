@@ -61,7 +61,9 @@ class SettingsListTest(test_shared.SharedTest):
 
     def test_away_from_home(self):
         away, home = listed(self.answer(at_home=False)), listed(self.answer())
-        self.assertEqual({i for i in away if away[i]["off"] == settingslist.NOT_HOME}, {i for i in home if i.startswith("backup_")})
+        self.assertEqual(
+            {i for i in away if away[i]["off"] == settingslist.NOT_HOME}, {"history_limit", "max_volume"} | {i for i in home if i.startswith("backup_")}
+        )
         c = http.client.HTTPConnection(*self.httpd.server_address, timeout=10)
         c.request("GET", "/api/settings", headers={"Cf-Ray": "1"})
         self.assertFalse(json.loads(c.getresponse().read())["at_home"])

@@ -228,6 +228,7 @@ class Player:
         self._told = 0  # bumped after each command to the device (pause, play, stop): the same
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
+        self.outside = False  # of a browser that is not at home (server/access.py)
         self.testing = False  # a device test has it (server/devicetest.py): no command either. `calibrating` is on too
         self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
         self._last_state: dict[str, dict] = {}  # each profile's, for pages that look while a command is on its way (glance)
@@ -1982,19 +1983,24 @@ def _syncs(udn: str) -> bool:
     return browser.is_browser(dev) and dev.alive
 
 
-def browser_zone(udn: str) -> Player | None:
-    """The player of a browser, made when there is room. None: MAX_BROWSERS of them have their page open."""
+def browser_zone(udn: str, outside: bool = False) -> Player | None:
+    """The player of a browser, made when there is room. None: MAX_BROWSERS of them have their page open, or half of that from outside
+    (server/access.py)."""
     gone = None
     with _zones_lock:
         if udn not in _zones:
             others = [pl for u, pl in _zones.items() if u.startswith("browser:")]
-            if len(others) >= MAX_BROWSERS:
+            theirs = [pl for pl in others if pl.outside]
+            if full := outside and len(theirs) >= MAX_BROWSERS // 2:
+                others = theirs
+            if full or len(others) >= MAX_BROWSERS:
                 kept = renderers.load_settings().get("renderer_udn")
                 silent = [pl for pl in others if pl.udn != kept and not _syncs(pl.udn)]
                 if not silent:
                     return None
                 gone = _zones.pop(min(silent, key=lambda pl: pl.silent_from()).udn)
         pl = zone(udn)
+        pl.outside = outside
     if gone:
         end_browser(gone)
     return pl
@@ -2087,14 +2093,14 @@ def _plays_for(udn: str) -> str:
     return renderers.plays_for(_moved_to.get(udn, udn))
 
 
-def zone_for(client: str, wanted: str) -> Player:
+def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
     """The player a request is about: the device its page chose (X-Wax-Zone), if it may use it."""
     if player is not None and not wanted:
         return player
     if queue_mode() == "shared" or not wanted:
         return zone(default_udn(client))
     if wanted.startswith("browser:"):
-        own = browser_zone(wanted) if client and wanted == browser.udn_of(client) else None  # a browser plays only for itself
+        own = browser_zone(wanted, outside) if client and wanted == browser.udn_of(client) else None  # a browser plays only for itself
         return own or zone(default_udn(client))
     ok = _known(wanted)
     wanted = _plays_for(wanted)

@@ -209,7 +209,8 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 ### Away from home
 
 Never open port 8780 to the internet: there is no login. Use Tailscale, a VPN, or a Cloudflare Tunnel with Cloudflare Access.
-From outside, wax-player refuses to change the music folders, remove files, change or restore backups, and install updates.
+From outside, wax-player refuses to change the music folders, remove files, list, change or restore backups, install updates,
+and change the size of the history or a device's highest volume.
 
 A name of your own works over https. Over plain http, use the IP address or a local name (`nas.local`), or set `ALLOWED_HOSTS`.
 

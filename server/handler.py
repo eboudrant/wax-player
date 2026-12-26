@@ -190,6 +190,9 @@ MAX_BODY_BYTES = 64 * 1024
 MAX_QUEUE_BYTES = 1024 * 1024  # tracks to play, each by its number: some 150,000
 MAX_ART_BYTES = 5 * 1024 * 1024
 _art_cache: dict[str, tuple[str, bytes]] = {}
+STANDS_STILL = 600  # seconds for a part of an answer to be taken from outside: a line that went dead there does not stay for good
+_files_outside = access.Share(32)  # music sent there at once
+_events_outside = access.Share(events.MOST // 2)
 GZIP_FROM = 1400  # bytes: below, the answer is one packet anyway
 _TEXT = ("text/", "application/javascript", "application/json", "application/manifest+json", "image/svg+xml")
 _packed: dict[str, tuple[str, bytes]] = {}  # a static file -> its ETag and itself, compressed
@@ -210,7 +213,7 @@ class Server(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "wax-player"
-    timeout = 60  # seconds for each part of a request to arrive; none for the answer (send_response): a paused player reads on later
+    timeout = 60  # seconds for each part of a request to arrive; none for the answer at home (send_response): a paused player reads on later
 
     def log_message(self, fmt, *args):
         status = args[1] if len(args) > 1 else "?"
@@ -230,7 +233,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def send_response(self, code, message=None):
         self._began = True
-        self.connection.settimeout(None)
+        self.connection.settimeout(STANDS_STILL if self._outside() else None)
         super().send_response(code, message)
         self.send_header("X-Content-Type-Options", "nosniff")
 
@@ -340,8 +343,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise BadBody("the request is not a JSON object")
         return data
 
-    def _only_at_home(self):
-        self.send_json({"error": "the music folders can only be changed from the local network"}, 403)
+    def _outside(self) -> bool:
+        headers = getattr(self, "headers", None)  # none yet: a request that cannot be read
+        return headers is not None and access.from_outside(headers)
+
+    def _only_at_home(self, what: str = "the music folders"):
+        self.send_json({"error": f"{what} can only be changed from the local network"}, 403)
 
     def _only_an_admin(self):
         self.send_json({"error": admins.REFUSED, "admin": True}, 403)
@@ -389,6 +396,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _safely(self, route):
         """Answer 500 with a message instead of dropping the connection when a route raises. The route answers as the
         profile the page chose."""
+        access.came_from(self.headers, self.client_address[0])
         if not access.known_host(self.headers):
             return self.send_json({"error": "wax-player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
         try:
@@ -606,9 +614,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 }
             )
         if p.startswith("/media/"):
-            return self._media(p)
+            return self._shared(lambda: self._media(p))
         if p.startswith("/api/files/"):
-            return self._file(p, "small=1" in urllib.parse.urlparse(self.path).query.split("&"))
+            return self._shared(lambda: self._file(p, "small=1" in urllib.parse.urlparse(self.path).query.split("&")))
         if p == "/calibration/clicks.wav":
             return self._send_audio(calibrate.click_file())
         if p.startswith("/devicetest/"):
@@ -708,6 +716,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except outbox.OutboxError as e:
                 return self.send_json({"error": str(e)}, e.status)
         if p == "/api/history/limit":
+            if self._outside():  # a smaller one takes listens away for good
+                return self._only_at_home("the size of the history")
             try:
                 return self.send_json(history.set_limit_mb(int(body.get("mb", 0))))
             except (TypeError, ValueError) as e:
@@ -758,6 +768,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if p in ("/api/browser/sync", "/api/browser/select"):
                 return self.send_json(self._browser(p.endswith("/select"), body))
             if p == "/api/renderers/max_volume":
+                if self._outside():
+                    return self._only_at_home("a device's highest volume")
                 renderers.set_max_volume(str(body["udn"]), body["max_volume"])
                 return self.send_json(self._renderers())
             if p == "/api/renderers/volume_again":
@@ -881,7 +893,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         token = ""
         try:
             if p == "/api/admin/unlock":
-                token = admins.unlock(body.get("pin"))
+                token = admins.unlock(body.get("pin"), self._outside())
             elif p == "/api/admin/lock":
                 admins.forget(self.headers)
             elif access.from_outside(self.headers):
@@ -899,15 +911,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.send_json({"admin": state}, headers={"Set-Cookie": admins.cookie(token)})
 
     def _backup_state(self) -> dict:
-        drive, drive_error = backup.list_drive()
+        at_home = not self._outside()
+        drive, drive_error = backup.list_drive() if at_home else ([], "")
         return {
             "settings": backup.settings(),
-            "folder": str(backup.local_dir()),
+            "folder": str(backup.local_dir()) if at_home else "",
             "status": backup.status(),
-            "backups": backup.list_local(),
-            "drive": {**gdrive.state(), "backups": drive, "error": drive_error},
+            "backups": backup.list_local() if at_home else [],
+            "drive": {**gdrive.state(at_home), "backups": drive, "error": drive_error},
             "keep_choices": list(backup.KEEP_CHOICES),
-            "local": not trash.through_tunnel(self.headers),
+            "local": at_home,
         }
 
     def _update_state(self) -> dict:
@@ -1016,10 +1029,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return client if browser.CLIENT_RE.fullmatch(client or "") else ""
 
     def _zone(self) -> player.Player:
-        return player.zone_for(self._client(), (self.headers.get("X-Wax-Zone") or self._query("zone"))[:200])
+        return player.zone_for(self._client(), (self.headers.get("X-Wax-Zone") or self._query("zone"))[:200], self._outside())
 
     def _events(self):
         """What plays, sent until the client hangs up (server/events.py)."""
+        outside = self._outside()
+        if outside and not _events_outside.enter():
+            return self.send_json({"error": "too many clients listen already"}, 503)
+        try:
+            self._listen()
+        finally:
+            if outside:
+                _events_outside.leave()
+
+    def _listen(self):
         if not events.enter():
             return self.send_json({"error": "too many clients listen already"}, 503)
         try:
@@ -1063,7 +1086,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         client = str(body.get("client", ""))
         if not browser.CLIENT_RE.fullmatch(client):
             raise ValueError("bad browser id")
-        if player.browser_zone(browser.udn_of(client)) is None:  # its player follows it (and gets back its queue after a restart)
+        if player.browser_zone(browser.udn_of(client), self._outside()) is None:  # its player follows it (and gets back its queue after a restart)
             raise UpnpError("too many browsers are playing: close wax-player in one of them, or choose another device")
         dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")))
         desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
@@ -1205,6 +1228,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     # ── media ─────────────────────────────────────────────────
+
+    def _shared(self, send):
+        """A music file, when not too many are on their way out of the house already."""
+        if not self._outside():
+            return send()
+        if not _files_outside.enter():
+            return self._empty(503)
+        try:
+            return send()
+        finally:
+            _files_outside.leave()
 
     def _media(self, p: str):
         m = re.fullmatch(r"/media/([0-9]{1,18})(\.\w+)?", p)

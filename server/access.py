@@ -5,12 +5,14 @@ There is no login: wax-player answers its home network, and what comes through a
   taken for wax-player's page. So a name counts only when nobody outside can own it, when the owner gave it (ALLOWED_HOSTS,
   PUBLIC_HOST), or when the page came by https: wax-player itself has no certificate, so a proxy of the owner's answered. Browsers
   say so with Sec-Fetch-Site, which they send only then and which a page cannot set.
-- from_outside: through a tunnel or a proxy, from another network. Refused there: anything that touches files, backups, updates.
+- from_outside: from another network, straight or through a tunnel or a proxy. Refused there: anything that touches files, backups, updates,
+  and what cannot be undone. The rest has a share of what wax-player can do at once, so that home always has its own.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import threading
 
 from server import config
 
@@ -32,6 +34,31 @@ def _is_address(name: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def came_from(headers, address: str) -> None:
+    """The connection's own address, written where a proxy would write it: `from_outside` then knows it too, wherever it is asked.
+    Only a public one: the others are home, or a proxy's."""
+    if _is_address(address) and ipaddress.ip_address(address).is_global:
+        headers["X-Forwarded-For"] = address  # one more, next to those that are there
+
+
+class Share:
+    """How many requests from outside may do something long at once."""
+
+    def __init__(self, most: int):
+        self.most, self.now, self._lock = most, 0, threading.Lock()
+
+    def enter(self) -> bool:
+        with self._lock:
+            if self.now >= self.most:
+                return False
+            self.now += 1
+            return True
+
+    def leave(self) -> None:
+        with self._lock:
+            self.now -= 1
 
 
 def known_host(headers) -> bool:

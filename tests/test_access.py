@@ -13,7 +13,7 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from server import access, config, covers, player, renderers
+from server import access, backup, config, covers, events, gdrive, handler, player, renderers
 from server.handler import Handler
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
@@ -117,6 +117,76 @@ class HandlerTest(unittest.TestCase):
             for h in ({"Cf_Ray": "1"}, {"X_Forwarded_For": "8.8.8.8"}):
                 with self.subTest(path=path, h=h):
                     self.assertEqual(self.ask(method, path, body, **h)[0], 403)
+
+    def test_a_public_address_is_outside_whatever_it_says(self):
+        for address, outside in (("8.8.8.8", True), ("192.168.1.9", False), ("127.0.0.1", False), ("100.101.1.2", False), ("", False)):
+            for h in (headers(), headers(X_Forwarded_For="192.168.1.5")):
+                with self.subTest(address=address, h=h.items()):
+                    access.came_from(h, address)
+                    self.assertEqual(access.from_outside(h), outside)
+        with mock.patch.object(Handler, "setup", self._setup()):
+            self.assertEqual(self.ask("GET", "/api/fs")[0], 403)
+
+    @staticmethod
+    def _setup():
+        was = Handler.setup
+
+        def setup(h):
+            was(h)
+            h.client_address = ("8.8.8.8", 4711)
+
+        return setup
+
+    def test_what_cannot_be_undone_or_hurts_only_from_home(self):
+        renderers.save_settings(history_limit_mb=0)
+        for path, body in (("/api/history/limit", {"mb": 10}), ("/api/renderers/max_volume", {"udn": "uuid:x", "max_volume": 100})):
+            with self.subTest(path=path):
+                got, _, said = self.ask("POST", path, body, X_Forwarded_For="8.8.8.8")
+                self.assertEqual(got, 403)
+                self.assertIn("local network", json.loads(said)["error"])
+        self.assertEqual(renderers.load_settings(), {"history_limit_mb": 0})
+
+    def test_the_backups_are_listed_at_home_only(self):
+        pending = {"user_code": "ABCD", "verification_url": "https://example.com", "expires": time.time() + 60}
+        with (
+            mock.patch.object(gdrive, "_pending", pending),
+            mock.patch.object(gdrive, "_load", lambda: {"client_id": "c", "client_secret": "s", "email": "a@example.com"}),
+            mock.patch.object(backup, "list_local", lambda: [{"name": "x.zip"}]),
+        ):
+            home, away = (json.loads(self.ask("GET", "/api/backup", **h)[2]) for h in ({}, {"X_Forwarded_For": "8.8.8.8"}))
+        self.assertEqual((home["drive"]["pending"]["user_code"], home["drive"]["account"], len(home["backups"])), ("ABCD", "a@example.com", 1))
+        self.assertEqual((home.keys(), home["drive"].keys()), (away.keys(), away["drive"].keys()), "the same answer, emptied")
+        self.assertEqual((away["local"], away["folder"], away["backups"]), (False, "", []))
+        self.assertEqual(away["drive"], {"configured": True, "client_id": "", "connected": False, "account": "", "pending": None, "backups": [], "error": ""})
+
+    def test_home_keeps_its_share(self):
+        away = {"X_Forwarded_For": "8.8.8.8"}
+        with mock.patch.object(handler, "_events_outside", access.Share(0)), mock.patch.object(handler, "_files_outside", access.Share(0)):
+            for path in ("/api/events", "/media/1.flac", "/api/files/1.flac"):
+                self.assertEqual(self.ask("GET", path, **away)[0], 503, path)
+            with mock.patch.object(events, "stream", lambda *_: None):
+                self.assertEqual(self.ask("GET", "/api/events")[0], 200)
+        share = access.Share(1)
+        self.assertEqual((share.enter(), share.enter()), (True, False))
+        share.leave()
+        self.assertTrue(share.enter())
+
+    def test_a_line_that_stands_still(self):
+        seen = []
+        with mock.patch.object(handler, "STANDS_STILL", 7), mock.patch.object(Handler, "end_headers", self._waits(seen)):
+            self.ask("GET", "/api/hello")
+            self.ask("GET", "/api/hello", X_Forwarded_For="8.8.8.8")
+        self.assertEqual(seen, [None, 7])
+
+    @staticmethod
+    def _waits(seen):
+        was = Handler.end_headers
+
+        def end_headers(h):
+            seen.append(h.connection.gettimeout())
+            was(h)
+
+        return end_headers
 
     def online(self, data, ctype):
         r = io.BytesIO(data)
