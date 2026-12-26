@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import access, config, database, door, handler, otherserver
+from server import access, config, database, door, handler, otherserver, signin
 from server.handler import Handler, Server
 
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "ANYTHING")
@@ -62,9 +62,11 @@ class NobodyGetsIn(Doors):
         found = routes()
         self.assertGreater(len(found), 60)
         self.assertIn("/api/albums", found)
-        with mock.patch.multiple(Handler, do_GET=never, do_HEAD=never, do_POST=never, do_PUT=never, create=True):
+        with mock.patch.multiple(door.DoorHandler, do_GET=never, do_HEAD=never, do_POST=never, do_PUT=never, create=True):
             for path in sorted(found):
                 for method in METHODS:
+                    if (method, path) == ("GET", "/"):  # the page: on to the sign-in
+                        continue
                     status, _, said = self.ask(self.door, method, path, "{}", Content_Type="application/json")
                     self.assertEqual(status, 401, f"{method} {path}")
                     if method != "HEAD":
@@ -122,7 +124,7 @@ class NobodyGetsIn(Doors):
             self.raw("A" * 60000 + " / HTTP/1.1\r\nHost: x\r\n\r\n")
             self.raw("GET /" + "a" * 70000 + " HTTP/1.1\r\nHost: x\r\n\r\n")
         lines = [str(c.args[0]) for c in said.call_args_list]
-        self.assertIn("/auth/callback  ->  401", lines[0])
+        self.assertIn("/auth/callback  ->  303", lines[0])
         for line in lines:
             self.assertNotIn("secret", line)
             self.assertTrue(line.isprintable() and len(line) < 300, line[:300])
@@ -138,9 +140,9 @@ class NobodyGetsIn(Doors):
         with mock.patch.object(door, "OPEN", hello), mock.patch.object(door, "INSIDE", status):
             self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/hello", "/api/hello/more", "/api/status")], [200, 401, 401])
             self.assertEqual(self.ask(self.door, "POST", "/api/hello", "{}", Content_Type="application/json")[0], 401)
-            with mock.patch.object(door.DoorHandler, "_signed_in", lambda _: True):
+            with mock.patch.object(signin, "by_key", lambda _: {"session": "s", "address": "a@example.com", "profile": "main"}):
                 with mock.patch.object(access, "own_door", True):  # as it is once the port is open
-                    self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/status", "/api/albums", "/api/backup")], [200, 401, 401])
+                    self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/status", "/api/albums", "/api/backup")], [200, 403, 403])
 
     def test_it_is_never_home(self):
         """Wherever it is asked: by the handler, or by a part that looks at the headers itself."""
@@ -174,7 +176,7 @@ class HomeTest(Doors):
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "OUTSIDE_PORT", 0):
             door.start()
             self.assertTrue(access.own_door)
-            self.assertEqual(self.ask(("127.0.0.1", door._server.server_address[1]), "GET", "/")[0], 401)
+            self.assertEqual(self.ask(("127.0.0.1", door._server.server_address[1]), "GET", "/api/status")[0], 401)
             door.stop()
         self.assertEqual((door._server, access.own_door), (None, False))
 

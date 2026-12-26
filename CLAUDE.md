@@ -94,6 +94,8 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 `static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are never converted),
 `server/door.py` (a second port for outside, `OUTSIDE=1`, not finished and off: everything is refused there before a route is looked for, but for what `OPEN` and `INSIDE`
 name; a new endpoint stays closed there until it is written down; port 8780 stays home's, without a sign-in), `tests/test_door.py`,
+`server/signin.py` (signing in with Google at that port: the people on the list, each with one profile, and their sessions; `data/google-signin.json`, `data/signed-in.json`, 0600,
+never in a backup or a page; `static/sign-in.html`), `tests/test_signin.py` against a pretend Google,
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
 `static/js/settings.js` `SettingsNav` (Settings is a list of categories (`PAGES`) and a page each, `#settings/<page>`: on a phone the list then a page,

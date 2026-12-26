@@ -139,11 +139,15 @@ def cookie_name() -> str:
 def token_of(headers) -> str:
     if headers.get(HEADER):
         return headers[HEADER]
-    # by hand: SimpleCookie gives up on all of them for one it cannot read, and other programs of this machine have theirs here too
-    for part in headers.get("Cookie", "").split(";"):
+    return cookie_of(headers, cookie_name())
+
+
+def cookie_of(headers, wanted: str) -> str:
+    """By hand: SimpleCookie gives up on all of them for one it cannot read, and other programs of this machine have theirs here too."""
+    for part in (headers.get("Cookie") or "").split(";"):
         name, _, value = part.partition("=")
-        if name.strip() == cookie_name():
-            return value.strip()
+        if name.strip(" \t") == wanted:  # no other blank: a browser takes "__Host-..." after one for another name, which any site of the domain can set
+            return value.strip(" \t")
     return ""
 
 
