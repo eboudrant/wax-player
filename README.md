@@ -133,8 +133,8 @@ wax-player only reads your music files. The one exception is a duplicate copy yo
 - **Playlists**: there are none, neither its own nor from `.m3u` files. There is a queue for each player, and likes and tags.
 - **The same music in several rooms**: wax-player does not group players. Different players can play different music, but not
   the same music in step. Speakers that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
-- **A login**: there is none, so it is for your home network, and never open to the internet ([Away from home](#away-from-home) says what to
-  use instead). Profiles keep people's likes apart, and an admin's PIN
+- **A login at home**: there is none, so port 8780 is for your home network, and never open to the internet ([Away from home](#away-from-home) says
+  what to use instead). Profiles keep people's likes apart, and an admin's PIN
   protects settings, but neither keeps anybody out.
 
 ## Help
@@ -233,8 +233,13 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 
 ### Away from home
 
-Never open port 8780 to the internet: there is no login. Use Tailscale, a VPN, or a Cloudflare Tunnel with Cloudflare Access.
-From outside, wax-player refuses to change the music folders, remove files, list, change or restore backups, install updates,
+Never open port 8780 to the internet: it has no login. Two ways instead:
+
+- **Only you listen away from home:** Tailscale or a VPN, with nothing open. Or a Cloudflare Tunnel with Cloudflare Access.
+- **Others too, or any browser:** Settings > Outside opens a second port, 8782, where everybody signs in with Google, and only people on your list get in.
+  It is off until an admin with a PIN turns it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
+
+At port 8780, from outside, wax-player refuses to change the music folders, remove files, list, change or restore backups, install updates,
 and change the size of the history or a device's highest volume.
 
 A name of your own works over https. Over plain http, use the IP address or a local name (`nas.local`), or set `ALLOWED_HOSTS`.

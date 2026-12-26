@@ -4092,6 +4092,7 @@ test.describe('Pages', () => {
     await mockApi(page, { outside });
     await page.goto('/#settings/outside');
     const box = page.locator('#outside-pin');
+    await expect(page.locator('#outside-guide')).toHaveAttribute('href', /listen-from-outside\.md$/);
     await expect(box).toContainText('It closed by itself, because there was no admin PIN any more.');
     await expect(page.locator('#outside-switch, #outside-people, #outside-setup')).toHaveCount(0);
     await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Closed');
