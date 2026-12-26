@@ -17,4 +17,4 @@ On a phone, while no device was chosen, "Choose a device" took the room in the t
 - A page test for 360 and 390 wide, in every theme, with the default and the largest text.
 
 ## Files modified
-`static/styles.css`, `README.md`, `tests/screenshots/views.spec.js` and four phone pictures
+`static/styles.css`, `README.md`, `tests/screenshots/views.spec.js` and six phone pictures
