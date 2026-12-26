@@ -12,16 +12,14 @@ disagree for a moment. The server then took its own paused track for another sou
 - Pause for what is paused and Play for what plays: nothing is sent. Only when the device, asked at that moment, says so itself: what the server saw last can be old.
 - A command that the device refuses is no error when the device is as wanted all the same.
 - A refusal by another source is said in plain words.
-- A pause of our music is answered as soon as the device took it. Before, the answer waited for the questions of a whole poll: on a pretend device that takes half a second
-  for each answer, 3 seconds. The poll comes right after, and puts the state right when the device says otherwise.
 
 What was seen is the error. That a real device disagrees with itself for a moment, and refuses for that, comes from reading the code and a pretend device.
 
 ## Changes
-- `server/player.py`: `pause`, `_unless_so`, `TAKES_OVER`, `_file_loaded`. `server/streammagic.py`: the words. `server/otherserver.py`: `is_file`.
+- `server/player.py`: `_unless_so`, `TAKES_OVER`, `_file_loaded`. `server/streammagic.py`: the words. `server/otherserver.py`: `is_file`.
 
 ## Verification
-- `tests/test_pause_play.py`: a pretend device that refuses what makes no sense, on both APIs. Eleven of its tests fail without the fix; the others hold what must stay, such as a pause
+- `tests/test_pause_play.py`: a pretend device that refuses what makes no sense, on both APIs. Ten of its tests fail without the fix; the others hold what must stay, such as a pause
   that is needed because somebody pressed Play on the device.
 - All the Python tests, ruff and bandit. Not tried on a real device.
 

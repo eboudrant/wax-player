@@ -789,16 +789,6 @@ class Player:
         if (done := self._device_control("pause")) is not None:
             return done
         self._unless_so("pause", lambda dev: self._tell(dev, "Pause"), self._file_plays)
-        with self.lock:
-            if not self.now and self.transport in ("PLAYING", "TRANSITIONING"):
-                # said at once: a poll asks the device up to six things, one after the other, and a button that changes seconds late
-                # is pressed again. The poll comes right after: it closes the listen, and puts this right when the device says otherwise
-                at = self.clock.position(time.time())
-                if at is not None:
-                    self.position = max(0.0, min(at, self.duration) if self.duration else at)
-                self.transport = "PAUSED_PLAYBACK"
-                self._wake.set()
-                return self.state()
         return self._refresh()
 
     def resume(self) -> dict:
