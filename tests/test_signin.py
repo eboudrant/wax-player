@@ -17,6 +17,7 @@ import test_door
 from server import backup, config, door, handler, profiles, signin
 
 NAME = "music.example.com"
+SERVER = "Server"
 CLIENT = {"on": True, "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
 KIM = {"address": "kim@example.com", "profile": "main"}
 
@@ -618,6 +619,37 @@ class SignInTest(test_door.Doors):
             self.assertEqual((status, json.loads(said)["on"], json.loads(said)["pin"]), (200, True, False))
         self.assertEqual(self.ask(self.home, "GET", "/api/outside")[0], 404)
         self.assertEqual(self.ask(self.home, "POST", "/api/outside/switch", "{}", Content_Type="application/json")[0], 404)
+
+    def test_the_switch_opens_and_closes_the_port(self):
+        signin._save("google-signin.json", {**{k: v for k, v in CLIENT.items() if k != "on"}, "people": [KIM]})  # never switched
+        servers = []
+
+        class Pretend:
+            def __init__(self, *_):
+                servers.append(self)
+                self.there = True
+
+            def serve_forever(self):
+                pass
+
+            shutdown = serve_forever
+
+            def server_close(self):
+                self.there = False
+
+        out = {"X_Forwarded_For": "203.0.113.9"}
+        turn = lambda on: self.ask(self.home, "POST", "/api/outside/switch", json.dumps({"on": on}), Content_Type="application/json")  # noqa: E731
+        self.addCleanup(door.stop)
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, SERVER, Pretend):
+            door.follow()
+            self.assertEqual((door.is_open(), signin.access.own_door), (False, False), "home is as it was until the first time")
+            self.assertEqual(json.loads(turn(True)[2])["open"], True)
+            self.assertEqual((len(servers), servers[0].there), (1, True))
+            self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403)
+            self.assertEqual(json.loads(turn(False)[2])["open"], False)
+            self.assertFalse(servers[0].there)
+            self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403, "closed for everybody: home's port does not take its place")
+            self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
 
     def test_a_full_disk_is_said(self):
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):

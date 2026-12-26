@@ -173,7 +173,11 @@ class HomeTest(Doors):
         door.follow()
         self.assertEqual((door._server, access.own_door), (None, False))
         self.addCleanup(door.stop)
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "OUTSIDE_PORT", 0), mock.patch.object(signin, "is_on", lambda: True):
+        with (
+            mock.patch.object(config, "OUTSIDE", True),
+            mock.patch.object(config, "OUTSIDE_PORT", 0),
+            mock.patch.multiple(signin, is_on=lambda: True, was_on=lambda: True),
+        ):
             door.follow()
             self.assertTrue(access.own_door)
             self.assertEqual(self.ask(("127.0.0.1", door._server.server_address[1]), "GET", "/api/status")[0], 401)
@@ -185,7 +189,7 @@ class HomeTest(Doors):
             mock.patch.object(config, "OUTSIDE", True),
             mock.patch.object(config, "OUTSIDE_PORT", self.home[1]),
             mock.patch("builtins.print"),
-            mock.patch.object(signin, "is_on", lambda: True),
+            mock.patch.multiple(signin, is_on=lambda: True, was_on=lambda: True),
         ):
             with mock.patch.object(door, "DoorServer", side_effect=OSError(48, "Address already in use")):
                 door.follow()

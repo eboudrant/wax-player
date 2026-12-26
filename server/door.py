@@ -70,7 +70,7 @@ PAGES = {
         "Try again",
     ),
     "busy": ("Too many tries", "Wait a few minutes, then try again.", "", ""),
-    "not_ready": ("Not set up yet", "Nobody can sign in here yet. Ask the person whose music this is.", "", ""),
+    "not_ready": ("Closed at the moment", "Nobody can sign in here now. Ask the person whose music this is.", "", ""),
     "trouble": ("The sign-in does not work now", "Something has to be put right at home. Tell the person whose music this is.", "", "Try again"),
 }
 PAGE_MAY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"  # the sign-in page
@@ -540,7 +540,7 @@ def follow() -> None:
     """Opens or closes the port, as the owner has it now (Settings > Outside). A port that is taken is said, and home goes on without it."""
     with _following:
         wanted = config.OUTSIDE and signin.is_on()
-        access.own_door = wanted  # also when it cannot be opened: outside is to come this way or not at all
+        access.own_door = config.OUTSIDE and signin.was_on()  # also closed, or when it cannot be opened: outside comes this way or not at all
         if wanted and not _server:
             _open()
         elif not wanted and _server:
