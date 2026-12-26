@@ -4461,6 +4461,7 @@ test.describe('new versions (updates.js)', () => {
     await page.evaluate(() => { window.before = true; Updates.seen('1.2.3'); });
     expect(await page.evaluate(() => window.before)).toBe(true);
     await page.locator('#filter-input').fill('paper');
+    await page.clock.setFixedTime(new Date((NOW + 11 * 60) * 1000));  // nobody touched it for a while: only the cursor in the box holds it
     await page.evaluate(() => Updates.seen('1.3.0'));
     expect(await page.evaluate(() => window.before)).toBe(true);
     await page.locator('#filter-input').blur();
