@@ -27,6 +27,10 @@ class WorkflowsTest(unittest.TestCase):
         for tool in ("ruff", "bandit"):
             self.assertRegex(ci, rf"pip install {tool}==\d")
 
+    def test_one_release_at_a_time(self):
+        release = (GITHUB / "workflows" / "release.yml").read_text()
+        self.assertRegex(release, r"(?m)^concurrency:\n  group: release\n  cancel-in-progress: false$", "a second one waits, and stops nothing")
+
     def test_every_javascript_test_is_run(self):
         """All of them by a pattern: in a list of names, a new one was forgotten."""
         self.assertIn("run: node --test tests/*.test.js\n", (GITHUB / "workflows" / "ci.yml").read_text())

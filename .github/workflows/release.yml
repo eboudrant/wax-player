@@ -26,6 +26,11 @@ on:
         type: boolean
         default: false
 
+# One at a time, dry runs too: a second one waits until the first has ended, and never stops it half way
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
