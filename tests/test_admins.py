@@ -98,8 +98,11 @@ class AdminsTest(unittest.TestCase):
         for path in CLOSED:
             status, answer, _ = self.ask(path, {})
             self.assertEqual((status, answer.get("admin")), (403, True), path)
-        for path in ("/api/fs", "/api/backup", "/api/backup/", "/api/backup/download/x.zip", "/api/discogs", "/api/outside"):
+        for path in ("/api/fs", "/api/backup", "/api/backup/", "/api/backup/download/x.zip", "/api/discogs"):
             self.assertEqual(self.ask(path)[0], 403, path)
+        self.assertEqual(self.ask("/api/outside")[0], 404, "not there")
+        with mock.patch.object(config, "OUTSIDE", True):
+            self.assertEqual(self.ask("/api/outside")[0], 403)
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token)[0], 200)
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token, profile=self.sam)[0], 403)  # the device knows it, Sam is no admin
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token="made-up")[0], 403)

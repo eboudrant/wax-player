@@ -656,6 +656,17 @@ class SignInTest(test_door.Doors):
             status, _, said = self.ask(self.home, "POST", "/api/outside/address", '{"host": "new.example.com"}', Content_Type="application/json")
         self.assertEqual((status, "disk" in json.loads(said)["error"], signin.host()), (500, True, NAME))
 
+    def test_settings_that_cannot_be_read_open_nothing(self):
+        out = {"X_Forwarded_For": "8.8.8.8"}
+        self.addCleanup(setattr, signin.access, "own_door", False)
+        self.addCleanup(door.stop)
+        with mock.patch.object(config, "OUTSIDE", True):
+            for text in ('{"on": tr', "[]"):
+                (self.root / "google-signin.json").write_text(text)
+                door.follow()
+                self.assertEqual((door.is_open(), self.ask(self.home, "GET", "/api/status", **out)[0]), (False, 403), text)
+            self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
+
     def test_a_list_that_cannot_be_read_is_not_begun_anew(self):
         (self.root / "google-signin.json").write_text("{ broken")
         for change in (

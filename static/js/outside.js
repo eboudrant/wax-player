@@ -124,7 +124,7 @@ const Outside = (() => {
       ${step('', 2, client, 'Google', 'Make a sign-in for this server at Google.', _clientForm())}
       ${step('outside-people', 3, people, 'Who may come in', 'Add yourself: the e-mail address of your Google account, and your profile. Without a list nobody gets in.',
     (people ? `<div class="mt-3">${_people()}</div>` : '') + _addForm(!people))}
-      ${step('', 4, false, 'Your router and proxy', `Send the address to port ${state.port} of this server. Never to ${location.port || 'the one you use at home'}: that is the door for home, without a sign-in.`, '')}
+      ${step('', 4, false, 'Your router and proxy', `Send the address to port ${state.port} of this server. Never to ${location.port || 'the one you use at home'}: that is the door for home, without a sign-in. If something leads there from before, take it away first.`, '')}
     </div>`;
   }
 
