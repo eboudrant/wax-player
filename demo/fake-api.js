@@ -216,7 +216,7 @@
     const others = () => s.others || (s.others = []);  // a visit saved before there were profiles has none
     const chosen = id => (others().some(o => o.id === id) ? id : MAIN);
     const mine = (id = who) => others().find(o => o.id === id) || s;
-    const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: true }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))];
+    const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: s.profile?.admin !== false }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))];
     const isAdmin = () => profiles().find(p => p.id === who).admin;
     const admin = () => ({ pin: !!s.pin, device: !!s.pin && !!s.pinKnown, may: !s.pin || (!!s.pinKnown && isAdmin()) });
     const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id));
@@ -254,8 +254,10 @@
       if (!m) return bad(404, 'not found');
       const list = profiles(), id = m[1];
       if (id && !list.some(p => p.id === id)) return bad(404, 'no such profile');
+      const onlyAdmin = id => !list.some(p => p.admin && p.id !== id);
       if (m[2]) {
         if (id === MAIN) return bad(409, 'the first profile stays: it can have another name');
+        if (onlyAdmin(id)) return bad(409, 'one admin has to stay: make somebody else one first');
         if (hasData(mine(id))) return bad(409, 'this profile has likes or listens: it stays');
         s.others = others().filter(o => o.id !== id);
         changed();
@@ -273,7 +275,7 @@
         next.color = body.color;
       }
       if ('admin' in body) {
-        if (id === MAIN && !body.admin) return bad(409, 'the first profile is always an admin');
+        if (id && !body.admin && onlyAdmin(id)) return bad(409, 'one admin has to stay: make somebody else one first');
         next.admin = !!body.admin;
       }
       changed();
