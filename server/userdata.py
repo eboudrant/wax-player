@@ -232,6 +232,39 @@ def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
     return clean
 
 
+def _tags_of(c, key: str) -> dict[str, list]:
+    """casefold -> the rows of an album's tags that are the same tag"""
+    out: dict[str, list] = {}
+    for r in c.execute("SELECT tag, created FROM u.album_tags WHERE album_key = ?", (key,)):
+        out.setdefault(r["tag"].casefold(), []).append(r)
+    return out
+
+
+def _tag_changed(c, key: str, tag: str, same: list) -> float:
+    return max([_last_change(c, "tag", "", key, tag), *(r["created"] for r in same)])
+
+
+def tag_fits(c, key: str, tag: str, at: float) -> bool:
+    """Whether this tag can be added: it is there, there is room, or it changes nothing any more."""
+    tags = _tags_of(c, key)
+    same = tags.get(tag.casefold(), [])
+    return bool(same) or len(tags) < MAX_TAGS_PER_ALBUM or at <= _tag_changed(c, key, tag, same)
+
+
+def tag_at(c, who: str, key: str, tag: str, on: bool, at: float) -> bool:
+    """A tag added or taken away at that time and told later: False when something later was done about it already, or
+    there is no room. Inside the caller's lock."""
+    same = _tags_of(c, key).get(tag.casefold(), [])
+    if at <= _tag_changed(c, key, tag, same) or (on and not tag_fits(c, key, tag, at)):
+        return False
+    changed(c, "tag", "", key, at, tag)
+    if on and not same:
+        c.execute("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)", (key, tag, at, who))
+    if not on:
+        c.executemany("DELETE FROM u.album_tags WHERE album_key = ? AND tag = ?", [(key, r["tag"]) for r in same])
+    return True
+
+
 def all_tags() -> list[dict]:
     """Tags in use, with how many albums of the current library carry them (most used first)."""
     return database.query(
@@ -258,6 +291,33 @@ def _say(who: str, kind: str, item_id: int, liked: bool) -> None:
 def likes_said(who: str) -> list[dict]:
     """The last likes of this person, the newest last: /api/player carries them, so that each screen shows a like made on another."""
     return _said.get(who, [])
+
+
+def say(c, who: str, kind: str, key: str, liked: bool) -> None:
+    """A like that came by its key, for the open pages, if it is in the library. With the database's lock held."""
+    sql = "SELECT id FROM albums WHERE key = ?" if kind == "album" else "SELECT id FROM tracks WHERE path = ?"
+    r = c.execute(sql, (key,)).fetchone()
+    if r:
+        _say(who, kind, r["id"], liked)
+
+
+def _last_change(c, what: str, profile: str, key: str, tag: str = "") -> float:
+    r = c.execute("SELECT at FROM u.last_changes WHERE what = ? AND profile = ? AND key = ? AND tag = ?", (what, profile, key, tag.casefold())).fetchone()
+    return r["at"] if r else 0.0
+
+
+def like_at(c, who: str, kind: str, key: str, liked: bool, at: float) -> bool:
+    """A like or an unlike made at that time and told later: False when something later was done about it already.
+    Inside the caller's lock."""
+    r = c.execute("SELECT created FROM u.likes WHERE profile = ? AND kind = ? AND key = ?", (who, kind, key)).fetchone()
+    if at <= max(_last_change(c, kind, who, key), r["created"] if r else 0.0):
+        return False
+    changed(c, kind, who, key, at)
+    if liked:
+        c.execute("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, ?, ?, ?)", (who, kind, key, at))
+    else:
+        c.execute("DELETE FROM u.likes WHERE profile = ? AND kind = ? AND key = ?", (who, kind, key))
+    return True
 
 
 def set_like(kind: str, item_id: int, liked: bool) -> bool:

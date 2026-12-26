@@ -199,7 +199,9 @@ the app's code need the new image? Then raise `runtime` in `launcher/runtime.jso
 Other clients of the API: `shared/` (`examples/` and `themes.json`, made by `node tools/shared_files.js`: run it after a change to wax-design or
 `demo/fake-*.js`; `api.json`, the answers' shapes; `cases/`, tests of the rules every client follows, run by the page's code; `queue.json`, the queue's, by the server's: `tests/test_queue_cases.py`), `server/settingslist.py` +
 `settingslist.json` (`/api/settings`: the simple settings as a list: a new setting of the page gets a line there too), `server/hello.py` (`/api/hello`: the API
-only gets additions), `server/events.py` (`/api/events`: what plays, sent when it changes).
+only gets additions), `server/events.py` (`/api/events`: what plays, sent when it changes),
+`server/outbox.py` (`POST /api/outbox`: likes, tags and listens that a client tells later, each line once by its id (`u.outbox_seen`, never thrown away, written with what
+the line changes); the last word wins by time; names given up lead to the new ones; a new kind of line goes in `_Batch.line`; `tests/test_outbox.py`).
 Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues
 (library.db if asked), into a local folder (`BACKUP_DIR`, or Settings) daily and on demand, the last N kept; restore typed RESTORE,
 LAN only, the current data backed up first, applied at the next start (`apply_pending`, before the database opens) after `_restart` (os.execv).
