@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import time
 
-from server import database, profiles, renderers
+from server import database, profiles, renderers, userdata
 
 # As it was before profiles: server/profiles.py adds the profile column once (u.user_version 2)
 LISTENS_SCHEMA = """
@@ -140,6 +140,37 @@ def open_listen(track_id: int, position: float, renderer: str, profile: str = pr
         )  # fmt: skip
         c.commit()
         return cur.lastrowid
+
+
+def add_listen(c, told: dict, who: str, began: float, ended: float, start: float, position: float, heard: float, outcome: str, device: str) -> None:
+    """A listen that is over, told later by a client (server/outbox.py), and the play it may be. `told`: the track's path, and
+    its texts for one that is no longer in the library. Inside the caller's lock."""
+    r = c.execute(
+        f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
+        f" {database.HOME_KEY} AS key, COALESCE(d.title, a.title) AS album, a.genre AS album_genre, a.year AS album_year"  # nosec B608 - a constant
+        " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.path = ?",
+        (told["path"],),
+    ).fetchone()
+    t = {"genre": "", "album_genre": "", "year": 0, "album_year": 0, "codec": "", "sample_rate": 0, "bits": 0, **told, **(dict(r) if r else {})}
+    duration = t["duration"] or told["duration"]
+    counted = userdata.counts_as_play(heard, duration)
+    if outcome == "skipped" and heard < PASS_THROUGH and not counted:
+        return  # only passed through
+    cur = c.execute(
+        "INSERT INTO u.listens (track_path, album_key, title, artist, album, genre, year, codec, sample_rate, bits, duration, started_at,"
+        " ended_at, position, listened, outcome, counted, renderer, profile, began) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            t["path"], t["key"], t["title"], t["artist"], t["album"], t["genre"] or t["album_genre"] or "", t["year"] or t["album_year"] or 0,
+            t["codec"] or "", t["sample_rate"] or 0, t["bits"] or 0, duration, began - start, ended, position, heard, outcome, int(counted), device, who, began,
+        ),
+    )  # fmt: skip
+    if counted:
+        at = min(ended, began + min(duration / 2 if duration else 240, 240))  # when it became one
+        c.execute(
+            "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at, renderer, profile, listen_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (t["path"], t["key"], t["title"], t["artist"], t["album"], duration, at, device, who, cur.lastrowid),
+        )
 
 
 def update_listen(listen_id: int, position: float, listened: float, counted: bool, outcome: str = "playing") -> None:
