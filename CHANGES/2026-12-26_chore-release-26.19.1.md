@@ -13,7 +13,7 @@ The page that no longer loads again under a finger, and home that always keeps i
 - The release notes and the plugin's version. The list of certified devices was looked at again: nothing changed.
 
 ## Verification
-- All the Python tests. Nothing that keeps or reads the data changed since 26.19.0, so the way there and back was not tried again. The dry run of `release.yml` comes after the merge, before the release.
+- All the Python tests. How the data is written did not change since 26.19.0, only that a change that fails is taken back, so the way there and back was not tried again. The dry run of `release.yml` comes after the merge, before the release.
 
 ## Files modified
 - `server/releases/26.19.1.md`, `.claude-plugin/plugin.json`
