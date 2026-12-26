@@ -23,6 +23,8 @@ TIMEOUT = 2.0
 POWER_TAKES = 12.0  # seconds a device has to wake up or go to standby
 ACTIONS = {"pause", "play", "next", "previous", "stop", "toggle"}
 
+WORDS = {"next": "the next track", "previous": "the previous track"}  # an action, as people say it
+
 _known: dict[str, bool] = {}  # udn -> answers StreamMagic
 _volume_off: dict[str, bool] = {}  # udn -> its own settings keep the volume off, when zone/state was last read
 _ask_again: dict[str, float] = {}  # udn -> when, for a device that did not answer: it may be waking up
@@ -193,6 +195,8 @@ def control(dev: Device, action: str) -> None:
     q = urllib.parse.urlencode({"action": action})
     try:
         http_get(f"{_base(dev)}/smoip/zone/play_control?{q}", timeout=TIMEOUT)
+    except urllib.error.HTTPError as e:  # it answered, and said no
+        raise UpnpError(f"{dev.name} refused {WORDS.get(action, action)} for what it plays now", str(e.code)) from None
     except OSError as e:
         raise UpnpError(f"{dev.name} did not take {action}: {e}") from None
 

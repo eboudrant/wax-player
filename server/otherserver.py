@@ -117,6 +117,11 @@ def _read(uri: str) -> tuple[str, int, int] | None:
         return None
 
 
+def is_file(uri: str) -> bool:
+    """The address of a file of a wax-player, whichever it is."""
+    return _read(uri) is not None
+
+
 def _request(base: str, path: str, udn: str = "", body: dict | None = None, timeout: float = TIMEOUT) -> bytes:
     headers = {"User-Agent": "wax-player", FROM: "1"}
     if udn:
