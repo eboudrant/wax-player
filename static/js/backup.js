@@ -41,7 +41,7 @@ async function renderBackupSettings() {
           <i class="bi ${x.where === 'drive' ? 'bi-cloud' : 'bi-hdd'} text-outline mr-1" title="${x.where === 'drive' ? 'Google Drive' : 'Local folder'}"></i>
           ${_backupWhen(x.created)}${x.safety ? ` <span class="text-xs text-outline">· before ${x.name.includes('-before-update-') ? 'a new version' : 'a restore'}</span>` : ''}</span>
         <span class="text-xs text-outline">${fmtSize(x.size)}</span>
-        ${x.where === 'drive' ? '' : `<a class="btn-ghost-new ${lan ? '' : 'pointer-events-none opacity-40'}" href="/api/backup/download/${encodeURIComponent(x.name)}" download><i class="bi bi-download"></i> Download</a>`}
+        ${x.where === 'drive' ? '' : `<a class="btn-ghost-new ${lan ? '' : 'pointer-events-none opacity-40'}" href="/api/backup/download/${encodeURIComponent(x.name)}?profile=${encodeURIComponent(WaxProfile.get())}" download><i class="bi bi-download"></i> Download</a>`}
         <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" onclick="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
       </li>`).join('')
     : `<li class="py-2 text-sm text-outline">${lan ? 'None yet.' : 'Listed on your local network only.'}</li>`;
@@ -270,7 +270,7 @@ function _reloadWhenBack() {
   const wait = async () => {
     await new Promise(r => setTimeout(r, 2000));
     try {
-      const r = await fetch('/api/backup', { cache: 'no-store' });
+      const r = await fetch('/api/status', { cache: 'no-store' });  // for everybody: what was restored may have other admins
       if (r.ok && (down || tries >= 4)) return location.reload();
     } catch (e) { down = true; }
     if (++tries < 60) wait();

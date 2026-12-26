@@ -95,6 +95,17 @@ class SmallerTest(Copies):
         r, whole = self.small(Range="bytes=5000-", If_Range='"another"')
         self.assertEqual((r.status, whole), (200, body))
 
+    def test_the_outline_is_made_meanwhile(self):
+        self.sound()
+        seen = []
+        with mock.patch.object(smaller, "get", side_effect=lambda *_: seen.append(self.outline.call_count) or (_ for _ in ()).throw(TimeoutError)):
+            self.assertEqual(self.small()[0].status, 503)
+        self.assertEqual(seen, [1], "asked for before the copy is there")
+        self.outline.assert_called_once_with(self.file, 2.0, False)
+        self.outline.reset_mock()
+        self.assertEqual(self.small()[0].status, 200)
+        self.outline.assert_called_once()  # not once more for the copy: `soon` sees to it that it is made once
+
     def test_a_file_that_changed(self):
         self.sound()
         with mock.patch.object(smaller, "get") as made:

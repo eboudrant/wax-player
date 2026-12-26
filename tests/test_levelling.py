@@ -5,6 +5,7 @@ server/levelling.py)."""
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -128,6 +129,18 @@ class VolumeRenderer(ScriptedRenderer):
         return self.step - 70.0
 
 
+class HeldTimer(threading.Timer):
+    """A timer whose time comes when the test says so."""
+
+    def start(self):
+        pass
+
+    def ends(self):
+        self.interval = 0
+        super().start()
+        self.join(10)
+
+
 class LevellerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -206,37 +219,54 @@ class LevellerTest(unittest.TestCase):
         self.assertEqual(self.dev.step, 26)
         return self.pl.queue[1].entry
 
+    def held(self, entry: int, at: float) -> "HeldTimer":
+        """What `schedule` set for the end of the album, which comes when the test says so."""
+        with mock.patch.object(threading, "Timer", HeldTimer):
+            self.lev.schedule(entry, A2, at=at)
+        return self.lev._timer
+
     def test_a_gapless_change_is_timed(self):
+        """With a real timer; the others hold it, so that a slow machine changes nothing."""
         entry = self.playing_before_album_2()
         self.lev.schedule(entry, A2, at=time.time() + 0.05)
-        self.lev.schedule(entry, A2, at=time.time() + 0.05)  # once per entry
-        time.sleep(0.3)
+        until = time.monotonic() + 10
+        while self.dev.step != 36 and time.monotonic() < until:
+            time.sleep(0.01)
         self.assertEqual(self.dev.step, 36, "-40 dB + 6 dB at the end of the previous album")
+
+    def test_an_end_is_timed_once(self):
+        entry, at = self.playing_before_album_2(), time.time() + 20
+        first = self.held(entry, at)
+        self.assertAlmostEqual(first.interval, 20, delta=10)
+        self.assertIs(self.held(entry, at), first, "once per entry")
+        first.ends()
+        self.assertEqual(self.dev.step, 36)
+        self.assertIsNone(self.held(entry, at), "done already")
 
     def test_an_end_that_moved_is_timed_again(self):
         """The listener went back in the album's last track: the volume of the next album waits for the new end."""
-        entry = self.playing_before_album_2()
-        self.lev.schedule(entry, A2, at=time.time() + 0.1)
-        self.lev.schedule(entry, A2, at=time.time() + 60)
-        time.sleep(0.3)
+        entry, now = self.playing_before_album_2(), time.time()
+        first, second = self.held(entry, now + 20), self.held(entry, now + 80)
+        self.assertTrue(first.finished.is_set(), "called off")
+        first.function(*first.args)  # it had begun just then
         self.assertEqual(self.dev.step, 26, "not at the time that was planned first")
-        self.lev.schedule(entry, A2, at=time.time() + 0.05)  # and forward again
-        time.sleep(0.3)
+        third = self.held(entry, now + 20)  # and forward again
+        second.ends()
+        self.assertEqual(self.dev.step, 26)
+        third.ends()
         self.assertEqual(self.dev.step, 36)
 
     def test_the_volume_of_another_source_is_left_alone(self):
-        entry = self.playing_before_album_2()
-        self.lev.schedule(entry, A2, at=time.time() + 0.05)
+        timer = self.held(self.playing_before_album_2(), time.time() + 20)
         self.pl.external = True  # the radio, meanwhile
-        time.sleep(0.3)
+        timer.ends()
         self.assertEqual(self.dev.step, 26)
         self.assertIsNone(self.lev.timer_for)
 
     def test_an_album_taken_out_of_the_queue_is_not_levelled_for(self):
-        entry = self.playing_before_album_2()
-        self.lev.schedule(entry, A2, at=time.time() + 0.05)
+        timer = self.held(self.playing_before_album_2(), time.time() + 20)
         self.pl.clear_upcoming()
-        time.sleep(0.3)
+        timer.ends()
         self.assertEqual(self.dev.step, 26)
 
     def test_a_restart_keeps_the_gain_of_the_album_playing(self):
@@ -254,8 +284,7 @@ class LevellerTest(unittest.TestCase):
 
     def test_a_pause_before_the_end_of_an_album_waits(self):
         self.pl.transport = "PAUSED_PLAYBACK"
-        self.lev.schedule(entry=7, album_key=A2, at=time.time() + 0.05)
-        time.sleep(0.3)
+        self.held(7, time.time() + 20).ends()
         self.assertEqual(self.dev.step, 30, "paused: the volume does not move")
         self.assertIsNone(self.lev.timer_for, "after Play the next poll times it again")
 
