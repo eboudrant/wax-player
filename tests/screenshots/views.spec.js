@@ -4050,7 +4050,7 @@ test.describe('Pages', () => {
       [{ found: 'nothing' }, 'Could not be checked: nobody answers at music.example.com from here.'],
       [{ found: 'inside' }, 'Could not be checked: here at home, music.example.com leads straight into the house.'],
       [{ found: 'other', status: 404 }, 'Could not be checked: something else answers at music.example.com from here (404).'],
-      [{ found: 'no_name' }, 'Could not be checked: this server does not find the name music.example.com.'],
+      [{ found: 'no_name' }, 'Could not be checked: this server does not find the name music.example.com yet. A new name can take an hour'],
       [{ found: 'partly' }, 'another could not be looked at from here'],
       [{ found: 'partly', port: 8780 }, 'something answers at its port 8780 too'],
       [{ found: 'home', port: 80 }, 'http://music.example.com, without the s of https, leads to port 8780'],
