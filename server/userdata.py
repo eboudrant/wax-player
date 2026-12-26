@@ -78,7 +78,7 @@ OLD_NAMES_DAYS = 365
 
 
 def clean_tag(tag: str) -> str:
-    return " ".join(str(tag).split())[:MAX_TAG_LENGTH]
+    return " ".join(str(tag).encode("utf-8", "ignore").decode().split())[:MAX_TAG_LENGTH]  # half a character is none
 
 
 def changed(c, what: str, profile: str, key: str, at: float, tag: str = "") -> None:
