@@ -1348,28 +1348,48 @@ class Player:
 
     def _heard_since(self, now: float) -> float:
         """Seconds of music since the last look, if it plays. A page or a client that plays may have gone silent: the server
-        still takes it as playing for a while (browser.STALE), but what it did not say is not heard. After a silence, no more
-        than its position has moved on."""
+        still takes it as playing for a while (browser.STALE), but only time that it spoke for counts. More than POLL_COUNTS
+        after a silence: then its position says how much of it was heard (`_count_listening`)."""
         if not browser.is_browser(self.device):
             return max(0.0, min(now - self._last_poll, POLL_COUNTS))  # a stalled poll, or the clock set back, must not count
         word, before = self.device.reported_at, self._last_word
         self._last_word = word
-        since = max(0.0, word - before)
-        if since > POLL_COUNTS:
-            since = min(since, max(0.0, self.position - self.listen_pos)) if self.listen_id is not None else 0.0
-        return since
+        return max(0.0, word - before)
+
+    def _heard(self, seconds: float, entry) -> None:
+        """Seconds of the current listen; past half the track or 4 minutes it is a play."""
+        self.listened += seconds
+        self.listen_heard += seconds
+        if self.counted or not entry:
+            return
+        t = database.get_track(entry.track)
+        if t and userdata.counts_as_play(self.listened, t["duration"]):
+            self.counted = True
+            userdata.record_play(entry.track, self.device.name if self.device else "", profiles.chosen(entry.by), self.listen_id)
+            self._listen_saved = 0.0  # save the row now, with counted set
 
     def _count_listening(self, playing: bool):
         """Follow the current listen: seconds heard (one play past half the track or 4 min, as before) and its row in
         the history (opened when it starts playing, saved every 30 s, closed when it ends, is skipped or stops)."""
         now = time.time()
         elapsed = self._heard_since(now)
+        silent = elapsed > POLL_COUNTS
         self._last_poll = now
         entry = self.queue[self.index] if 0 <= self.index < len(self.queue) and not self.external else None
         if (entry.entry if entry else None) != self.listen_entry:
+            if silent:  # it went on to this track meanwhile: up to its position is this one's, before that the end of the other
+                by_itself = entry and self.listen_id is not None  # a command closes the listen first
+                here = min(elapsed, self.position) if by_itself else 0.0
+                rest = min(elapsed - here, max(0.0, self.listen_dur - self.listen_pos)) if by_itself else 0.0
+                if rest:
+                    self.listen_pos += rest
+                    self._heard(rest, next((e for e in self.queue if e.entry == self.listen_entry), None))
+                elapsed, silent = here, False
             self._close_listen("stopped")  # the renderer moved on by itself (finished), or another source took over
             self.listen_entry, self.listened, self.counted = (entry.entry if entry else None), 0.0, False
             self._quiet_entry = None
+        if silent:  # no more than its position has moved on
+            elapsed = min(elapsed, max(0.0, self.position - self.listen_pos)) if self.listen_id is not None else 0.0
         if not entry:
             return
         by = profiles.chosen(entry.by)  # a profile removed since: the first one
@@ -1379,6 +1399,10 @@ class Player:
             return
         if not playing:
             if self.listen_id is not None:
+                if silent and elapsed:  # it played on before it paused
+                    self.listen_pos = self.position
+                    self._heard(elapsed, entry)
+                    self._paused_since = None  # saved below
                 if self._paused_since is None:  # just paused: save where, so a restart resumes from here
                     self._paused_since = now
                     history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted)
@@ -1386,8 +1410,6 @@ class Player:
                     self._close_listen("stopped")
             return
         self._paused_since = None
-        self.listened += elapsed
-        t = None
         if self.listen_id is None and self.listen_entry != getattr(self, "_listen_missing", None):
             t = database.get_track(entry.track)
             self.listen_id = history.open_listen(entry.track, self.position, self.device.name if self.device else "", by)
@@ -1395,16 +1417,10 @@ class Player:
                 self._listen_missing = self.listen_entry  # no longer in the library: do not look it up every second
             self.listen_dur = self.duration or (t["duration"] if t else 0)
             self.listen_heard, self._listen_saved = 0.0, now
-        self.listen_heard += elapsed
         self.listen_pos = self.position
         if self.duration:
             self.listen_dur = self.duration
-        if not self.counted:
-            t = t or database.get_track(entry.track)
-            if t and userdata.counts_as_play(self.listened, t["duration"]):
-                self.counted = True
-                userdata.record_play(entry.track, self.device.name if self.device else "", by, self.listen_id)
-                self._listen_saved = 0.0  # save the row now, with counted set
+        self._heard(elapsed, entry)
         if self.listen_id is not None and now - self._listen_saved >= history.SAVE_EVERY:
             history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted)
             self._listen_saved = now

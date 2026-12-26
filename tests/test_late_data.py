@@ -127,20 +127,26 @@ class OlderFileTest(Home):
     def test_back_to_the_older_version_and_forward_again(self):
         n = self.fill()
         c = database.conn()
-        # as that version writes: it does not know the column
+        order = self.ids()
+        # as that version writes: it does not know the column. Resumed at minute 30, and the next one
         c.execute(
             "INSERT INTO u.listens (track_path, album_key, title, artist, album, started_at, ended_at, profile)"
             " VALUES ('F1/01.flac', ?, '', '', '', ?, ?, 'main')",
-            (key(1), self.now + 10, self.now + 20),
+            (key(1), self.now - 1790, self.now + 20),
+        )
+        c.execute(
+            "INSERT INTO u.listens (track_path, album_key, title, artist, album, started_at, ended_at, profile)"
+            " VALUES ('F1/02.flac', ?, '', '', '', ?, ?, 'main')",
+            (key(1), self.now + 20, self.now + 30),
         )
         c.commit()
         kept = {r["id"]: r["began"] for r in database.query("SELECT id, began FROM u.listens /* every profile */")}
-        last = max(kept)
-        self.assertIsNone(kept.pop(last))
+        two, one = sorted(kept)[:-3:-1]
+        self.assertEqual((kept.pop(one), kept.pop(two)), (None, None))
         self.open()
         now = {r["id"]: r["began"] for r in database.query("SELECT id, began FROM u.listens /* every profile */")}
-        self.assertEqual(now.pop(last), self.now + 10)
-        self.assertEqual(now, kept, "the others keep theirs")
+        self.assertEqual({k: v for k, v in now.items() if k in kept}, kept, "the others keep theirs")
+        self.assertEqual(self.ids(), [two, one, *order])
         self.assertEqual(len(kept), len(n))
 
     def test_stopped_half_way_the_file_is_as_it_was(self):
@@ -156,6 +162,9 @@ class OlderFileTest(Home):
                 if sql.startswith("CREATE INDEX"):
                     raise KeyboardInterrupt
                 return self.c.execute(sql, *args)
+
+            def executemany(self, sql, rows):
+                return self.c.executemany(sql, rows)
 
         c = sqlite3.connect(self.root / "library.db")
         c.execute("ATTACH DATABASE ? AS u", (str(self.root / "user.db"),))
@@ -176,7 +185,12 @@ class HistoryOrderTest(Home):
         self.assertEqual(self.ids(), [between, second, first, older])
 
     def test_the_pages_of_the_history_leave_nothing_out(self):
-        n = [self.listen(11) for _ in range(5)]
+        for more in ([], [21]):  # two at the same time, on one page and over the edge of it
+            self.setUp()
+            self.pages(more)
+
+    def pages(self, more):
+        n = [self.listen(11) for _ in range(5)] + [self.listen(t) for t in more]
         n += [self.late(12, self.now - 250), self.late(13, self.now - 250), self.late(21, self.now - 9000)]
         seen, before = [], None
         while True:
@@ -203,6 +217,30 @@ class HistoryOrderTest(Home):
         self.assertEqual(history.previous_playable(None)["id"], last)
         self.late(11, self.now + 10, position=90)
         self.assertEqual(history.resume_point(11), 90, "the latest one does")
+
+    def test_a_clock_that_runs_ahead_or_back_does_not_change_the_order(self):
+        for off in (30 * 86400, -self.now + 60):
+            n = self.ids()[::-1] + [self.listen(11, heard=60)]
+            self.now += off
+            n.append(self.listen(12))
+            self.now -= off
+            n += [self.listen(12, position=50, heard=30), self.listen(13)]
+            self.assertEqual(self.ids(), n[::-1], off)
+            self.assertEqual(history.resume_point(12), 80, off)
+            self.assertEqual(history.previous_playable(n[-1])["id"], n[-2], off)
+
+    def test_the_limit_does_not_take_the_listen_just_made(self):
+        n = [self.listen(11) for _ in range(3)]
+        self.now = 60  # a machine that starts before it has the time
+        with mock.patch.object(history, "limit_mb", return_value=3 * history.ROW_BYTES / 1e6):
+            last = self.listen(12)
+        self.assertEqual(self.ids(), [last, *n[:0:-1]])
+
+    def test_where_a_track_goes_on_is_found_by_the_track(self):
+        with mock.patch.object(database, "query", return_value=[]) as query:
+            history.resume_point(11)
+        plan = " ".join(r["detail"] for r in database.query("EXPLAIN QUERY PLAN " + query.call_args.args[0], query.call_args.args[1]))
+        self.assertIn("listens_track", plan)
 
     def test_a_resumed_track_is_where_it_was_heard(self):
         a = self.listen(11)
@@ -309,6 +347,23 @@ class OldNamesTest(Home):
         spelling.follow_files()
         self.assertEqual({k[2] for k in self.changes()}, {"F1/e\u0301.flac"})
 
+    def test_an_albums_accents_too_and_the_later_time_stays(self):
+        c, one, other = database.conn(), "\u00e9", "e\u0301"
+        for k in (other, one):
+            self.now += 10
+            c.execute("UPDATE albums SET key = ? WHERE id = 1", (k,))
+            userdata.set_like("album", 1, False)
+        c.execute("UPDATE albums SET key = ? WHERE id = 1", (other,))
+        spelling.follow_albums()
+        self.assertEqual(self.changes(), {("album", "main", other, ""): self.now})
+
+    def test_an_album_that_a_track_left_keeps_its_own(self):
+        userdata.set_like("album", 1, True)
+        with database.lock():
+            userdata.move_album_keys(database.conn(), {key(1): {"X"}}, {"F1/01.flac": "X"}, alive={key(1)})
+            database.conn().commit()
+        self.assertEqual(({k[2] for k in self.changes()}, self.old_names()), ({key(1)}, set()))
+
 
 class SilentClientTest(logic.PlayerLogicTest):
     """A page or a client that plays goes silent: for two minutes the server takes it as playing, but nothing more of it is heard."""
@@ -366,6 +421,68 @@ class SilentClientTest(logic.PlayerLogicTest):
             self.second()
         self.second(31)
         self.assertEqual(self.heard()["listened"], 31)
+
+    def test_it_went_on_to_the_next_track_meanwhile(self):
+        for s in range(96):
+            self.second(s)
+        self.assertEqual(self.plays(), 0)
+        going_on = self.dev.next_uri
+        self.assertTrue(going_on)
+        for _ in range(114):
+            self.second()
+        self.now += 1  # 115 seconds: 105 to the end, 10 of the next
+        self.dev.sync("t", {"cmd": self.dev.cmd, "uri": going_on, "state": "PLAYING", "position": 10, "duration": 200})
+        self.pl._poll()
+        self.assertEqual(self.plays(), 1, "the first was heard to its end")
+        self.pl._close_listen("stopped")
+        rows = database.query("SELECT listened, position, outcome FROM u.listens /* every profile */ ORDER BY id")
+        self.assertEqual([tuple(r.values()) for r in rows], [(200, 200, "finished"), (10, 10, "stopped")])
+
+    def test_it_paused_at_the_end_of_the_silence(self):
+        for s in range(56):
+            self.second(s)
+        for _ in range(59):
+            self.second()
+        self.second(115, "PAUSED_PLAYBACK")
+        self.assertEqual(self.plays(), 1)
+        for _ in range(5):
+            self.second(115, "PAUSED_PLAYBACK")
+        self.assertEqual(self.heard(), {"listened": 115, "position": 115})
+
+    def test_the_last_track_ended_in_the_silence(self):
+        for s in range(96):
+            self.second(s)
+        for _ in range(104):
+            self.second()
+        self.second(200, "ENDED")
+        self.assertEqual(self.plays(), 1)
+        self.assertEqual(database.query("SELECT outcome, listened FROM u.listens /* every profile */")[0], {"outcome": "finished", "listened": 200})
+
+    def test_a_page_that_speaks_once_a_minute_loses_nothing(self):
+        at, uri = 0.0, self.dev.uri
+        for s in range(1, 451):
+            self.now += 1
+            at += 1
+            if at >= 200 and self.dev.next_uri and self.dev.next_uri != uri:
+                at, uri = 0.0, self.dev.next_uri
+            if s % 60 == 0 or s < 5 or at == 0:
+                self.dev.sync("t", {"cmd": self.dev.cmd, "uri": uri, "state": "PLAYING", "position": at, "duration": 200})
+            self.pl._poll()
+        self.assertEqual(self.plays(), 2)
+        self.pl._close_listen("stopped")
+        heard = [r["listened"] for r in database.query("SELECT listened FROM u.listens /* every profile */ ORDER BY id")]
+        self.assertAlmostEqual(sum(heard), 420, delta=1, msg=str(heard))
+
+    def test_a_track_that_goes_on_part_way_after_a_silence(self):
+        for s in range(6):
+            self.second(s)
+        self.pl.stop()
+        self.now += 100
+        self.pl.play_tracks([3], 0)
+        self.pl.seek(150)
+        self.dev.sync("t", {"cmd": self.dev.cmd, "uri": self.dev.uri, "state": "PLAYING", "position": 150, "duration": 200})
+        self.pl._poll()
+        self.assertEqual(self.plays(), 0, "nobody heard the first 150 seconds")
 
     def test_a_pause_is_not_heard(self):
         for s in range(31):

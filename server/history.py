@@ -76,23 +76,40 @@ def setup(c) -> None:
 
 def setup_began(c) -> None:
     """At every start: rows without `began`, all of them the first time, and those an older version wrote after "Go back".
-    They get a time that keeps them in the order they were written in: the latest start up to that row, but no later than
-    the earliest end from it on. Both only grow from row to row, also over a clock that was wrong for a while. In one
-    transaction: stopped half way, the file is left as it was."""
+    In one transaction: stopped half way, the file is left as it was."""
     try:
         c.execute("BEGIN")
         if "began" not in {r[1] for r in c.execute("PRAGMA u.table_info(listens)")}:
             c.execute("ALTER TABLE u.listens ADD COLUMN began REAL")
-        c.execute(
-            "UPDATE u.listens /* every profile */ SET began = o.began FROM (SELECT id, MIN(MAX(started_at) OVER (ORDER BY id),"
-            " MIN(ended_at) OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)) AS began"
-            " FROM u.listens /* every profile */ WHERE began IS NULL) AS o WHERE listens.id = o.id"
-        )
+        if c.execute("SELECT 1 FROM u.listens /* every profile */ WHERE began IS NULL LIMIT 1").fetchone():
+            rows = c.execute("SELECT id, profile, began, started_at, ended_at FROM u.listens /* every profile */ ORDER BY id").fetchall()
+            c.executemany("UPDATE u.listens /* every profile: by id */ SET began = ? WHERE id = ?", _in_order([tuple(r) for r in rows]))
         c.execute("CREATE INDEX IF NOT EXISTS u.listens_profile_began ON listens(profile, began)")
         c.execute("COMMIT")
     except BaseException:
         c.execute("ROLLBACK")
         raise
+
+
+def _in_order(rows: list[tuple]) -> list[tuple[float, int]]:
+    """(began, id) for the rows (id, profile, began, started_at, ended_at) that have none: times that keep each profile's
+    rows in the order they were written in. The latest start up to that row, but no later than the earliest end from it
+    on: both only grow from row to row, also over a clock that was wrong for a while. And never before a row that has its
+    time already."""
+    end_from: dict[int, float] = {}
+    ends: dict[str, float] = {}
+    for n, who, began, _started, ended in reversed(rows):
+        if began is None:
+            ends[who] = end_from[n] = min(ended, ends.get(who, ended))
+    out, start, had = [], {}, {}
+    for n, who, began, started, _ended in rows:
+        if began is None:
+            start[who] = max(started, start.get(who, started))
+            t = min(start[who], end_from[n])
+            out.append((max(t, had.get(who, t)), n))
+        else:
+            had[who] = max(began, had.get(who, began))
+    return out
 
 
 def open_listen(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> int | None:
@@ -110,12 +127,15 @@ def open_listen(track_id: int, position: float, renderer: str, profile: str = pr
     with database.lock():
         c = database.conn()
         profile = profiles.chosen(profile)  # with the lock held: it may have been removed meanwhile
+        # never before the listens already there: a clock set back or wrong for a while does not change their order
+        latest = c.execute("SELECT MAX(began) FROM u.listens WHERE profile = ?", (profile,)).fetchone()[0]
+        began = max(now, latest or now)
         cur = c.execute(
             "INSERT INTO u.listens (track_path, album_key, title, artist, album, genre, year, codec, sample_rate, bits, duration,"
             " started_at, ended_at, position, renderer, profile, began) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 r["path"], r["key"], r["title"], r["artist"], r["album"], r["genre"] or r["album_genre"] or "", r["year"] or r["album_year"] or 0,
-                r["codec"] or "", r["sample_rate"] or 0, r["bits"] or 0, r["duration"] or 0, now - position, now, position, renderer, profile, now,
+                r["codec"] or "", r["sample_rate"] or 0, r["bits"] or 0, r["duration"] or 0, now - position, now, position, renderer, profile, began,
             ),
         )  # fmt: skip
         c.commit()
@@ -189,9 +209,10 @@ def previous_playable(before_id: int | None, skip_track: int | None = None) -> d
 
 def resume_point(track_id: int, profile: str = profiles.MAIN) -> float:
     """Where `profile`'s last listen of this track stopped, if it stopped part way (0 when it finished or never played)."""
+    # "+": by the index of the track; else SQLite reads the profile's whole history, newest first, until it finds one
     rows = database.query(
         "SELECT l.position, l.duration, l.outcome FROM u.listens l JOIN tracks t ON t.path = l.track_path"
-        " WHERE l.profile = ? AND t.id = ? ORDER BY l.began DESC, l.id DESC LIMIT 1",
+        " WHERE l.profile = ? AND t.id = ? ORDER BY +l.began DESC, l.id DESC LIMIT 1",
         (profile, track_id),
     )
     if not rows or rows[0]["outcome"] not in ("stopped", "playing"):

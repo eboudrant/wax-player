@@ -105,7 +105,7 @@ def _new_names(c, kind: str, moves: list[tuple[str, str]]) -> None:
     c.executemany("DELETE FROM u.old_names WHERE kind = ? AND old = ?", [(kind, new) for _old, new in moves])
 
 
-def _move_changes(c, kind: str, old: str, news: list[str]) -> None:
+def move_changes(c, kind: str, old: str, news: list[str]) -> None:
     """The dates of the likes and tags go along; the later one stays."""
     which = "what = 'track'" if kind == "track" else "what != 'track'"
     for new in news:
@@ -140,7 +140,7 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
         if old in alive:
             continue
         _new_names(c, "album", [(old, new) for new in news])
-        _move_changes(c, "album", old, news)
+        move_changes(c, "album", old, news)
         c.execute("UPDATE u.plays /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
         c.execute("UPDATE u.listens /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
         for new in news:
@@ -188,7 +188,7 @@ def move_tracks(c, moves: dict[str, str]) -> None:
             "INSERT OR IGNORE INTO u.likes (profile, kind, key, created) SELECT profile, kind, ?, created FROM u.likes WHERE kind = 'track' AND key = ?",
             (new, old),
         )
-        _move_changes(c, "track", old, [new])
+        move_changes(c, "track", old, [new])
         c.execute("DELETE FROM u.likes /* every profile */ WHERE kind = 'track' AND key = ?", (old,))
         c.execute("UPDATE u.plays /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
         c.execute("UPDATE u.listens /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
