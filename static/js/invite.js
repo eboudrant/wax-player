@@ -138,7 +138,7 @@ const Invite = (() => {
     _forget();
     device = { id: d.id, name: Outside.deviceName(d, who) };
     _show(`${device.name} ${d.waits ? 'has it' : 'is in'}`, `<div class="invite-in">${Profiles.mark(who)}<i class="bi bi-check-lg" aria-hidden="true"></i></div>`,
-      d.waits ? `It works away from home when it is opened there once, until ${Outside.day(d.waits)}.` : `It listens as ${who.name}, away from home too.`,
+      d.waits ? `Open it away from home once, before ${Outside.day(d.waits)}. From then on it works there.` : `It listens as ${who.name}, away from home too.`,
       'Is it the wrong one? Remove it.',
       '<button class="btn-primary-new" data-dismiss="modal">Done</button><button class="btn-ghost-new btn-danger" onclick="Invite.remove()">Remove</button>');
   }

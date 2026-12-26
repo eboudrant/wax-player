@@ -4118,7 +4118,7 @@ test.describe('Pages', () => {
     outside.devices = [{ id: 'd1', name: 'A device', profile: 'b2', made: at, used: at, waits: at + 30 * 86400 }];
     outside.invitation.device = 'd1';
     await expect(page.locator('#invite-title')).toHaveText('Kim’s device has it');
-    await expect(page.locator('#invite-says')).toHaveText('It works away from home when it is opened there once, until December 30.');
+    await expect(page.locator('#invite-says')).toHaveText('Open it away from home once, before December 30. From then on it works there.');
     await expect(page.locator('#invite-modal')).toHaveScreenshot('invite-waits.png');
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('#outside-browsers li')).toContainText(['Kim. Waits for its first time outside, until December 30']);

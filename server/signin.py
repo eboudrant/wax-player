@@ -140,15 +140,20 @@ def host() -> str:
     return str(_settings().get("host") or "").strip().lower()
 
 
-def is_on() -> bool:
+def opened(d: dict) -> str:
+    """Another one each time the door is opened anew or gets another name: what was given out before that is over, also when nobody could note it."""
+    return f"{d.get('opened') or ''} {d.get('host') or ''}"
+
+
+def is_on(d: dict | None = None) -> bool:
     """The port for outside may be open: an admin turned it on, there is an admin PIN, and the project's file does not forbid it. Otherwise nobody
-    is signed in there, whatever they were a moment ago."""
-    return is_switched_on() and configured() and admins.locked() and not config.OUTSIDE_NEVER
+    is signed in there, whatever they were a moment ago. `d`: the settings, when they were read already."""
+    return is_switched_on(d) and configured(d) and admins.locked() and not config.OUTSIDE_NEVER
 
 
-def is_switched_on() -> bool:
+def is_switched_on(d: dict | None = None) -> bool:
     """The switch, as it was left. One that an older version saved says nothing before `carry_over` looked at it."""
-    d = _settings()
+    d = _settings() if d is None else d
     return d.get("on") is True and d.get("by") == BY[True]
 
 
@@ -201,8 +206,8 @@ def was_on() -> bool:
         return True
 
 
-def configured() -> bool:
-    d = _settings()
+def configured(d: dict | None = None) -> bool:
+    d = _settings() if d is None else d
     return all(isinstance(d.get(k), str) and d[k] for k in ("host", "client_id", "client_secret"))
 
 
@@ -315,7 +320,8 @@ def set_address(name, but=lambda name: False) -> None:
     if but(name):
         raise SetupError("you opened this page by that name, and it would shut you out: open it by the server's IP address, or use another name for outside")
     with _lock:
-        _save("google-signin.json", {**_settings(True), "host": name})
+        d = _settings(True)
+        _save("google-signin.json", {**d, "host": name, "opened": d.get("opened") if d.get("host") == name else secrets.token_hex(8)})
 
 
 def set_client(client_id, secret) -> None:
@@ -344,7 +350,8 @@ def switch(on: bool) -> None:
             raise SetupError(PIN_FIRST)
         if on and not (configured() and _people()):
             raise SetupError("first the address, Google, and who may come in")
-        _save("google-signin.json", {**{k: v for k, v in d.items() if k != "why"}, "on": on, "by": BY[on]})
+        anew = {"opened": secrets.token_hex(8)} if on and not (d.get("on") is True and d.get("by") == BY[True]) else {}
+        _save("google-signin.json", {**{k: v for k, v in d.items() if k != "why"}, "on": on, "by": BY[on], **anew})
 
 
 def put_person(address, profile) -> None:

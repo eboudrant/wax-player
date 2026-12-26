@@ -16,7 +16,7 @@ address for outside, with a key that it made itself. From then on that key is wh
 
 data/devices.json (0600), in no backup, and nothing of a key goes to a page:
 {"devices": {hash of the key: {"id", "name", "profile", "made", "used", "late"}},
- "waiting": {hash of the key: {"id", "name", "profile", "made", "invitation": the hash of its secret, "host", "ends"}}}
+ "waiting": {hash of the key: {"id", "name", "profile", "made", "invitation": the hash of its secret, "opened", "ends"}}}
 A file of its own: a version from before that is gone back to writes signed-in.json without what it does not know.
 """
 
@@ -55,7 +55,7 @@ WHY = {  # what a device is told, and with which status. The sentences are for p
 }
 
 _lock = threading.RLock()  # one change at a time
-_open: dict | None = None  # the invitation there is: {"id", "hash", "profile", "host", "until", "ends", "device"}
+_open: dict | None = None  # the invitation there is: {"id", "hash", "profile", "opened", "until", "ends", "device"}
 _over: collections.deque[tuple[str, str]] = collections.deque(maxlen=50)  # (hash, why) of those before
 _ended: set[str] = set()  # keys that were removed, also when that could not be written down
 _noted: dict[str, float] = {}
@@ -112,7 +112,7 @@ def _devices() -> dict[str, dict]:
 
 def _waiting() -> dict[str, dict]:
     """Those that took their invitation at home and were not in yet, over or not (`_over_for`). OSError as above."""
-    return _kept("waiting", "ends", "invitation", "host")
+    return _kept("waiting", "ends", "invitation", "opened")
 
 
 def _kept(what: str, when: str, *more: str) -> dict[str, dict]:
@@ -126,11 +126,17 @@ def _kept(what: str, when: str, *more: str) -> dict[str, dict]:
 
 
 def _save(devices: dict[str, dict], waiting: dict[str, dict] | None = None) -> None:
-    signin._save(FILE, {"devices": devices, "waiting": _waiting() if waiting is None else waiting})
+    """Whole, without those that were removed when that could not be written down."""
+    kept = {"devices": devices, "waiting": _waiting() if waiting is None else waiting}
+    signin._save(FILE, {what: {k: d for k, d in listed.items() if k not in _ended} for what, listed in kept.items()})
 
 
 def _many(devices: dict) -> bool:
     return sum(map(_alive, devices.values())) >= MOST_DEVICES
+
+
+def _many_wait(waiting: dict) -> bool:
+    return sum(k not in _ended and not _over_for(w) for k, w in waiting.items()) >= MOST_WAITING
 
 
 def device_name(v) -> str:
@@ -152,10 +158,12 @@ def invite(profile, headers) -> dict:
     with _lock:
         if _many(_devices()):
             raise signin.SetupError(f"there is room for {MOST_DEVICES} devices: remove one first")
+        if _many_wait(_waiting()):
+            raise signin.SetupError(f"{MOST_WAITING} devices wait for their first time outside: remove one first")
         end()
         secret = secrets.token_urlsafe(32)
         _open = {
-            "id": secrets.token_hex(8), "hash": signin._hash(secret), "profile": profile, "host": signin.host(),
+            "id": secrets.token_hex(8), "hash": signin._hash(secret), "profile": profile, "opened": signin.opened(signin._settings(True)),
             "until": time.monotonic() + GOOD, "ends": int(time.time() + GOOD),
         }  # fmt: skip
         return {"text": text(signin.host(), secret, home_address(headers), database.server_id()), "id": _open["id"], "ends": _open["ends"], "good": GOOD}
@@ -240,11 +248,11 @@ def reserve(given, k, name) -> dict:
                 raise Refused("unclear")
             if not _still_for(ours):
                 raise Refused("unknown")
-            if _many(devices) or sum(not _over_for(w) for w in waiting.values()) >= MOST_WAITING:
+            if _many(devices) or _many_wait(waiting):
                 raise Refused("later")
             now = int(time.time())
             w = {
-                "id": secrets.token_hex(8), "name": device_name(name), "profile": ours["profile"], "made": now, "invitation": given, "host": ours["host"],
+                "id": secrets.token_hex(8), "name": device_name(name), "profile": ours["profile"], "made": now, "invitation": given, "opened": ours["opened"],
                 "ends": now + RESERVED,
             }  # fmt: skip
             _save(devices, {**waiting, k: w})
@@ -261,7 +269,8 @@ def _reserved(w: dict) -> dict:
 
 
 def _still_for(o: dict) -> bool:
-    return profiles.exists(o["profile"]) and signin.host() == o["host"]
+    """For the same opening of the same door, and a profile that is there. OSError: that cannot be told now."""
+    return profiles.exists(o["profile"]) and signin.opened(signin._settings(True)) == o["opened"]
 
 
 def _over_for(w: dict) -> str:
@@ -270,16 +279,17 @@ def _over_for(w: dict) -> str:
 
 
 def tidy() -> None:
-    """After each change of what is outside (door.follow): who took an invitation at home and was not in yet has it no longer, once the switch or
-    the PIN is off, or the name or the profile is another. Not when that cannot be read just now."""
+    """After each change of what is outside (door.follow): takes out of the file who took an invitation at home and can never come in with it, as the
+    switch or the PIN is off, or the name or the profile is another. Not for their age: a clock may be wrong. Nor when something cannot be read."""
     try:
         with _lock:
-            settings, waiting = signin._settings(True), _waiting()
-            if waiting and "on" in settings:
-                on = signin.is_on()
-                gone = [k for k, w in waiting.items() if not on or not _still_for(w) or time.time() >= w["ends"] + LATE]
-                if gone:
-                    leave(*gone)
+            settings = signin._settings(True)
+            if "on" not in settings:  # it never was, or the data folder is away
+                return
+            on, mark = signin.is_on(settings), signin.opened(settings)
+            gone = [k for k, w in _waiting().items() if not on or k in _ended or w["opened"] != mark or not profiles.exists(w["profile"])]
+            if gone:
+                leave(*gone)
     except OSError as e:
         print(f"  outside: an invitation that a device took at home could not be ended in its file ({e})")
 
@@ -313,11 +323,12 @@ def by_session(k: str) -> dict:
     if not signin.is_on():  # it is about to close, or its files are away
         raise Refused("trouble")
     try:
+        w = _waiting().get(k)  # before the devices: while it comes in it goes from here to there
         d = _devices().get(k)
-        early = not d and k not in _ended and k in _waiting()
+        early = not d and w and k not in _ended and _over_for(w) != "unknown"
     except OSError:
         raise Refused("trouble") from None
-    if early:  # its invitation is not redeemed yet: no reason to forget the key
+    if early:  # its invitation is not redeemed yet, or its days are over, if the clock is right: no reason to forget the key
         raise Refused("trouble")
     if not d or k in _ended or not profiles.exists(d["profile"]):
         raise Refused("signed_out")
@@ -412,8 +423,9 @@ def change(which, profile=None, name=None) -> None:
 def public() -> dict:
     """For the settings page: never a key, a hash or the text. `waits`: until when a device that was not in yet can come, else 0."""
     try:
+        kept = _waiting()  # before the devices, as in by_session
         devices = [d for k, d in _devices().items() if k not in _ended and _alive(d)]  # as the browsers: who was away for so long is in no more
-        devices += [{**w, "used": w["made"], "waits": w["ends"]} for k, w in _waiting().items() if k not in _ended and not _over_for(w)]
+        devices += [{**w, "used": w["made"], "waits": w["ends"]} for k, w in kept.items() if k not in _ended and not _over_for(w)]
     except OSError:
         devices = []
     with _lock:

@@ -950,7 +950,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise signin.SetupError(
                         f"this page will not open by {name} any more: add that name to ALLOWED_HOSTS, or open the page by the server's IP address"
                     )
-                invitation.tidy()  # what it was off for, the PIN too, has ended what waited, also when no port was open to see it
                 signin.switch(body.get("on") is True)
             elif p == "/api/outside/check":
                 if not signin.is_on():
