@@ -84,28 +84,7 @@ DEBUG_MEDIA = os.environ.get("DEBUG_MEDIA", "").lower() in ("1", "true", "yes", 
 
 AUDIO_EXTENSIONS = {".flac", ".mp3", ".wav", ".aif", ".aiff"}
 # music that is not read: a scan counts these, so that the page can say why an album is not there (server/scanner.py)
-OTHER_AUDIO = {
-    ".m4a",
-    ".m4b",
-    ".m4p",
-    ".aac",
-    ".alac",
-    ".ogg",
-    ".oga",
-    ".opus",
-    ".wma",
-    ".dsf",
-    ".dff",
-    ".ape",
-    ".wv",
-    ".mpc",
-    ".tta",
-    ".tak",
-    ".aifc",
-    ".mp2",
-    ".mka",
-    ".caf",
-}
+OTHER_AUDIO = frozenset(".m4a .m4b .m4p .aac .alac .ogg .oga .opus .wma .dsf .dff .ape .wv .mpc .tta .tak .aifc .mp2 .mka .caf".split())
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 # Synology and macOS housekeeping folders
 SKIP_DIRS = {"#recycle", "@eaDir", "#snapshot", ".AppleDouble", ".Trashes", ".Spotlight-V100", ".fseventsd"}

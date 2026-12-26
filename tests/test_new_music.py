@@ -58,7 +58,6 @@ class NewMusicTest(unittest.TestCase):
         config.MUSIC_DIR, config.ART_DIR, config.MUSIC_DIR_DISPLAY, config.METADATA_ONLINE, renderers.SETTINGS_FILE = self.saved
         self.tmp.cleanup()
 
-    @staticmethod
     def test_music_that_is_not_read_is_counted_by_kind(self):
         folder = self.music / "Kim" / "Two"
         folder.mkdir(parents=True)
@@ -74,6 +73,7 @@ class NewMusicTest(unittest.TestCase):
             f.unlink()
         self.assertNotIn("left_out", scanner.scan(), "nothing is said when there are none")
 
+    @staticmethod
     def clear():
         scanner._seen.clear()
         scanner._arriving.clear()
