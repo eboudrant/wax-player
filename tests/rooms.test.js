@@ -39,14 +39,14 @@ test('music of its own keeps this browser on itself for 15 minutes', () => {
 });
 
 /** A tab of the browser whose localStorage is `store`. */
-function tab(store, over = {}) {
+function tab(store, over = {}, said = {}) {
   const box = {
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
     crypto, Uint8Array, Date, Math, Number, Promise, setTimeout: (fn, ms, v) => setTimeout(fn, Math.min(ms, 50), v),
     BrowserPlayer: { started: Promise.resolve(), playing: () => false }, ...over,
   };
   const js = f => fs.readFileSync(path.join(__dirname, '../static/js', f), 'utf8');
-  vm.runInNewContext(`${js('api.js')}\napiGet = async () => (${JSON.stringify(answer([KITCHEN]))});\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
+  vm.runInNewContext(`${js('api.js')}\napiGet = async () => (${JSON.stringify(answer([KITCHEN], said))});\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
   return box;
 }
 
@@ -83,4 +83,10 @@ test('a device chosen while the question is out stays, and a full storage stops 
   full.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
   await full.rooms.asOpened();
   assert.equal(full.zone.get(), LIVING);
+});
+
+test('with another setting the page waits for nothing else', async () => {
+  const page = tab({ 'wp.zone': LIVING }, { BrowserPlayer: { started: new Promise(() => {}), playing: () => false }, setTimeout() {} }, { queue_auto: false });
+  await page.rooms.asOpened();  // no time limit here: it would never end
+  assert.equal(page.zone.get(), LIVING);
 });

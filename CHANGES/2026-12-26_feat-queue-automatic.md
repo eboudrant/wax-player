@@ -11,7 +11,8 @@ The setting is chosen by hand: nothing changes for who does not choose it. As th
 - this browser plays, or was paused less than 15 minutes ago: the page stays where it was. Also when its music, cut by closing the page, goes on as it opens
 - nothing plays, or no answer within a second: it stays where it was
 
-Only as the page opens, never later under a finger: a tab that is open already keeps its room when another one opens. Showing a room is only looking at it: nothing starts, stops or moves there.
+Only as the page opens, never later under a finger: a tab that is open already keeps its room when another one opens. Loaded again, a tab
+starts from the room last shown in this browser. Showing a room is only looking at it: nothing starts, stops or moves there.
 
 For the server, Automatic is a queue per device. `/api/renderers` goes on saying `queue_mode: "device"`, with `queue_auto: true` beside it, so a client that does not know the choice
 works as before. Version 26.18.0 and older read the unknown value in the settings file as "a queue per device".

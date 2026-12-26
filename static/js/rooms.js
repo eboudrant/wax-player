@@ -26,7 +26,7 @@ const Rooms = (() => {
     const played = Number(localStorage.getItem(PLAYED)) || 0;
     // the browser's own first sync too: music that was cut by closing the page goes on here, however long ago that was
     const answer = await Promise.race([
-      Promise.all([apiGet('/api/playing'), BrowserPlayer.started]).then(([a]) => a).catch(() => null),
+      apiGet('/api/playing').then(a => (a.queue_auto ? BrowserPlayer.started.then(() => a) : null)).catch(() => null),
       new Promise(done => setTimeout(done, WAIT, null)),
     ]);
     if (!answer || BrowserPlayer.playing()) return;
