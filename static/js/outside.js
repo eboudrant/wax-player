@@ -95,7 +95,9 @@ const Outside = (() => {
 
   const _clientForm = () => `
     <form class="space-y-3 mt-3" onsubmit="event.preventDefault(); Outside.saveClient(this)">
-      <div class="text-xs text-outline">Give Google this line
+      <p class="text-xs text-outline">On <a class="text-primary underline" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google's page for sign-ins</a>,
+        choose Create client, then Web application. The first time, Google asks for a project and a few details.</p>
+      <div class="text-xs text-outline">Give Google this line, as an Authorized redirect URI
         ${state.way_back ? `<div class="flex items-center gap-2 mt-1"><span id="outside-way-back" class="flex-1 text-sm text-on-surface break-all select-all">${esc(state.way_back)}</span>
           <button type="button" class="btn-ghost-new" aria-label="Copy the line for Google" onclick="Outside.copy()"><i class="bi bi-clipboard"></i></button></div>`
     : '<span class="block mt-1">It is shown here once the address is saved.</span>'}</div>
