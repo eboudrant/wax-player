@@ -56,6 +56,7 @@ REPEAT_MODES = ("off", "all", "one")
 SETTLES = 3.0  # seconds after a Pause or a Play of ours in which the device's two APIs may disagree
 LOOK_AGAIN = (0.0, 0.3, 0.7)  # seconds before each look at a device that refused a command, and no more looks after LOOK_SECONDS
 LOOK_SECONDS = 2.0
+TRY_AGAIN = 0.3  # seconds between two tries of a command that the device refuses right after the opposite one
 SO_ALREADY = {"pause": ("PAUSED_PLAYBACK", "STOPPED", "NO_MEDIA_PRESENT", "pause", "stop"), "play": ("PLAYING", "play")}
 END_MARGIN = 5.0  # seconds before the end of a track where a STOPPED renderer is taken as "finished the track"
 PAUSE_ENDS_LISTEN = 30 * 60  # a pause longer than this closes the listen in the history (stopped)
@@ -731,6 +732,9 @@ class Player:
         otherserver.tell(elsewhere, command, body)
         with self.lock:
             self._told += 1
+            if command in ("pause", "resume"):
+                self._switched_at = time.time()
+                self._said = "pause" if command == "pause" else "play", self._switched_at
             self._seek_hold = None
             if command == "seek":
                 self.clock.reset()
@@ -745,15 +749,16 @@ class Player:
         if action in ("pause", "play"):
             # a wax-player's file, no longer in the queue or another server's: it came by UPnP, and is driven by it
             tell, state = (self._tell_file, self._file_state) if self._file_on else (self._tell_other, self._other_state)
-            try:
-                tell(action)
-            except UpnpError as e:
-                if not self._so_already(action, e, state):
-                    raise
+            self._command(action, tell, state)
         else:
             streammagic.control(self._dev(), action)
         self._told += 1
         return self._refresh()
+
+    @staticmethod
+    def _names(other: dict, track: dict | None) -> bool:
+        """The device's own API names this very track: it is the music it got by UPnP, whatever it says of its state."""
+        return bool(track and other["title"]) and other["title"].casefold() == str(track["title"]).casefold()
 
     def _tell_file(self, action: str) -> None:
         if action == "play":
@@ -771,6 +776,26 @@ class Player:
     def _other_state(self) -> str:
         return (streammagic.now_playing(self._dev()) or {}).get("state", "")
 
+    def _command(self, action: str, tell, state) -> str:
+        """Say pause or play, until the device takes it. Right after the opposite command some refuse it, still busy with that one: said
+        again every TRY_AGAIN seconds while that can be (SETTLES), unless another command came meanwhile. "" when it was taken, or how
+        the device is when that is as wanted already. No lock held while it waits."""
+        tries = 0
+        while True:
+            before, tries = (self._told, self._started), tries + 1
+            try:
+                tell(action)
+                return ""
+            except UpnpError as e:
+                if so := self._so_already(action, e, state):
+                    return so
+                said, at = self._said
+                if not (e.code or e.status) or said == action or time.time() - at >= SETTLES or tries * TRY_AGAIN >= SETTLES:
+                    raise
+            time.sleep(TRY_AGAIN)
+            if (self._told, self._started) != before:
+                return ""  # somebody else's command is the last word
+
     def _so_already(self, action: str, refused: UpnpError, state) -> str:
         """The device refused a "pause" or a "play": no error when it is so already (its state is the answer, "" when it is not). A
         client whose page is late, or a second tap, says it twice, and some devices refuse that. A command is always sent, never left
@@ -778,7 +803,7 @@ class Player:
         command its word is not enough. No lock held: a slow device is asked up to three times."""
         said, at = self._said
         began = time.time()
-        if not refused.code or (said != action and began - at < SETTLES):  # without a code it did not answer
+        if not (refused.code or refused.status) or (said != action and began - at < SETTLES):  # without a code it did not answer
             return ""
         for wait in LOOK_AGAIN:
             time.sleep(wait)
@@ -795,24 +820,20 @@ class Player:
 
     def _tell(self, dev: Device, action: str, **args):
         """A command that changes whether the device plays. A poll that asked before it is out of date: its answer may come after."""
-        if action in ("Pause", "Play"):
-            self._switched_at = time.time()
         dev.call(AVT, action, InstanceID=0, **args)
         self._told += 1
         if action in ("Pause", "Play"):
-            self._said = action.lower(), time.time()
+            self._switched_at = time.time()
+            self._said = action.lower(), self._switched_at
 
     def pause(self) -> dict:
         if (done := self._device_control("pause")) is not None:
             return done
-        try:
-            self._tell_file("pause")
-        except UpnpError as e:
-            so = self._so_already("pause", e, self._file_state)
-            if not so:
-                raise
-            if so == "STOPPED":
-                self.user_stopped = True  # between two tracks: the next one does not start, somebody said pause
+        started = self._started
+        if self._command("pause", self._tell_file, self._file_state) == "STOPPED":
+            with self.lock:
+                if self._started == started:  # between two tracks: the next one does not start, somebody said pause
+                    self.user_stopped = True
         return self._refresh()
 
     def resume(self) -> dict:
@@ -842,12 +863,12 @@ class Player:
                 if at:
                     self._seek_once_playing(at)
                 return state
-        try:
+
+        def tell(action):
             with self.lock, self._theirs(max(self.index, 0)):
-                self._tell_file("play")
-        except UpnpError as e:
-            if not self._so_already("play", e, self._file_state):
-                raise
+                self._tell_file(action)
+
+        self._command("play", tell, self._file_state)
         self.user_stopped = False
         return self._refresh()
 
@@ -1167,10 +1188,11 @@ class Player:
         # A device switched to another input (the Evo on Aux) keeps our paused track loaded: its UPnP side says nothing.
         ours_loaded = self._queue_pos(uri) is not None and self._is_our_host(uri)
         idle = info.get("CurrentTransportState", "") not in ("PLAYING", "TRANSITIONING")
+        other_asked = time.time()
         other = streammagic.now_playing(dev) if not ours_loaded or idle else None
         loaded = info.get("CurrentTransportState", "") in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK")
         elsewhere = otherserver.follow(dev.udn, uri, self.other) if loaded and not self._is_our_host(uri) else None
-        if elsewhere and idle and other is not None and other["state"] == "play":
+        if elsewhere and idle and other is not None and other["state"] == "play" and not self._names(other, elsewhere.track):
             elsewhere = None  # paused there, and the device plays something else since
         zone = streammagic.zone(dev)
         standby = zone["standby"]
@@ -1213,7 +1235,7 @@ class Player:
             over = other is not None and other["state"] == "play" and self.transport not in ("PLAYING", "TRANSITIONING")
             # we just paused or started it: one of the two APIs is late, it is no other source
             since = self._switched_at if self.transport == "PAUSED_PLAYBACK" else 0.0 if self.was_playing else max(self._switched_at, self._started_at)
-            if over and not self._over and time.time() - since < SETTLES:
+            if over and (other_asked - since < SETTLES and not self._over or ours and self._names(other, database.get_track(self.queue[qpos].track))):
                 over = False
             self._over = over
             taken_over = ours and over
