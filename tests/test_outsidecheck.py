@@ -52,14 +52,17 @@ class Proxy(http.server.BaseHTTPRequestHandler):
 class OutsideCheckTest(test_door.Doors):
     def setUp(self):
         super().setUp()
+        self.pin()
         people = [{"address": "kim@example.com", "profile": "main"}]
-        signin._save("google-signin.json", {"on": True, "host": NAME, "client_id": "1.apps.googleusercontent.com", "client_secret": "x", "people": people})
+        signin._save(
+            "google-signin.json",
+            {"on": True, "by": signin.BY, "host": NAME, "client_id": "1.apps.googleusercontent.com", "client_secret": "x", "people": people},
+        )
         with socket.socket() as s:  # nobody listens there
             s.bind(("127.0.0.1", 0))
             self.nowhere = s.getsockname()[1]
         for p in (
             mock.patch("builtins.print"),
-            mock.patch.object(config, "OUTSIDE", True),
             mock.patch.object(config, "HTTP_PORT", self.nowhere),
             mock.patch.object(outsidecheck, "HTTP", self.nowhere),
             mock.patch.object(outsidecheck, "_secured", lambda s, host, strict: s),

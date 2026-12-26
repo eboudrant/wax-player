@@ -28,6 +28,7 @@ class OutsideGuideTest(unittest.TestCase):
             "Could not be opened",
             "Signed in now",
             "Address and Google",
+            "It closed by itself",
         ):
             self.assertIn(word, page)
             self.assertIn(word, GUIDE)
@@ -57,7 +58,8 @@ class OutsideGuideTest(unittest.TestCase):
         ):
             text = (ROOT / path).read_text()
             self.assertNotIn("listen-from-outside", text, path)
-            self.assertNotIn("OUTSIDE=1", text, path)
+            self.assertNotIn("OUTSIDE", text, path)
+        self.assertNotIn("OUTSIDE=1", GUIDE, "the switch opens it")
 
 
 if __name__ == "__main__":

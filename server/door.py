@@ -1,8 +1,8 @@
 """
 wax-player: a second port, for outside only (OUTSIDE_PORT)
-Not finished, and off: it opens only with OUTSIDE=1. Whoever signs in (server/signin.py) finds the music, their own likes, history and
-statistics, and plays in their own browser. No settings, no way into files or folders, no device of the house: that is home's. A track is
-named by its path inside the library, as everywhere.
+Off, until an admin turns it on (Settings > Outside), and only with an admin PIN. Whoever signs in (server/signin.py) finds the music, their
+own likes, history and statistics, and plays in their own browser. No settings, no way into files or folders, no device of the house: that is
+home's. A track is named by its path inside the library, as everywhere.
 
 Port 8780 is home's, without a sign-in, and is never forwarded. This one asks everybody who they are, from home too: which door somebody came
 through is known for sure.
@@ -97,6 +97,7 @@ MOST_LISTENING = 6  # of those that say what plays (/api/events)
 
 _server: DoorServer | None = None
 _following = threading.Lock()
+LOOK = 2  # seconds between two looks whether it may still be open
 
 
 class _Headers:
@@ -664,18 +665,40 @@ def is_open() -> bool:
     return _server is not None
 
 
+def start() -> None:
+    """With the server, before anybody is answered."""
+    try:
+        signin.carry_over()
+    except OSError as e:
+        print(f"  outside: closed, the switch could not be looked at ({e})")
+    follow()
+
+
 def follow() -> None:
     """Opens or closes the port, as the owner has it now (Settings > Outside). A port that is taken is said, and home goes on without it."""
     with _following:
-        wanted = config.OUTSIDE and signin.is_on()
-        access.own_door = config.OUTSIDE and signin.was_on()  # also closed, or when it cannot be opened: outside comes this way or not at all
-        access.own_name = signin.host()
+        try:
+            signin.without_a_pin()
+        except OSError as e:
+            print(f"  outside: closed, but the switch could not be written down ({e})")
+        wanted = signin.is_on()
+        # Also closed, or when it cannot be opened: outside comes this way or not at all. For as long as the server runs, also when the data is away
+        access.own_door = access.own_door or signin.was_on()
+        access.own_name = signin.host() or access.own_name
         if access.own_door and access.own_name and access.own_name == access.host_name(config.PUBLIC_HOST):
             print(f"  PUBLIC_HOST is the name for outside, {access.own_name}: the players at home get no music by it. Give one of them another name")
         if wanted and not _server:
             _open()
         elif not wanted and _server:
             _close()
+
+
+def _look(server) -> None:
+    """While it is open: the PIN's file may be deleted by hand. Nobody is signed in from that moment (signin.is_on); this closes the port."""
+    while _server is server:
+        if signin.is_over():
+            follow()
+        time.sleep(LOOK)
 
 
 def _open() -> None:
@@ -689,6 +712,7 @@ def _open() -> None:
         print(f"  the port for outside, {config.OUTSIDE_PORT}, cannot be opened: {e.strerror}")
         return
     threading.Thread(target=_server.serve_forever, name="door", daemon=True).start()
+    threading.Thread(target=_look, args=(_server,), name="door-look", daemon=True).start()
 
 
 def _close() -> None:

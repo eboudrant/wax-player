@@ -44,7 +44,9 @@ VERSION = os.environ.get("WAX_VERSION") or "dev"
 
 HTTP_PORT = int(os.environ.get("HTTP_PORT", 8780))
 # A second port for outside, where everybody signs in (server/door.py). Not finished: off, and in no guide yet
-OUTSIDE = os.environ.get("OUTSIDE", "").lower() in ("1", "true", "yes", "on")
+_outside = os.environ.get("OUTSIDE", "").strip().lower()
+OUTSIDE_ASKED = _outside in ("1", "true", "yes", "on")  # what opened the port before Settings > Outside did: read once, signin.carry_over
+OUTSIDE_NEVER = bool(_outside) and not OUTSIDE_ASKED  # OUTSIDE=0, or a word that is no yes: that port never opens, whatever the switch says
 _port = os.environ.get("OUTSIDE_PORT", "").strip()
 OUTSIDE_PORT = int(_port) if _port.isdecimal() and 0 < int(_port[:9]) < 65536 else 8782  # a slip here never keeps home from starting
 

@@ -30,8 +30,9 @@ account gets in here too. If only you listen away from home, Tailscale does it w
 1. **Take the old way away.** Nothing may lead from the internet to port 8780. Look on the router for a rule for that port, for a "DMZ" or "exposed host"
    that points at the NAS, and for ports opened by themselves (UPnP). Then look at your proxy's rules and your tunnel. Remove what you find. That door has no
    sign-in: until the switch in step 5 is turned on, wax-player lets in whoever comes this way, and even after that it cannot always tell.
-2. **Set an admin PIN** in Settings > Profiles. Without one, anyone at home can change who may come in. If you
-   ever forget it: delete `admin.json` in wax-player's data folder, then set a new one.
+2. **Set an admin PIN** in Settings > Profiles. Whoever has it decides who comes in, so without one the second door cannot be opened. If you
+   ever forget it: delete `admin.json` in wax-player's data folder. That closes the door within seconds. Set a new PIN, then turn the switch on again. The same closes it
+   when that file is damaged and no PIN is taken any more.
 3. **Turn on 2-Step Verification** for your Google account: [myaccount.google.com/security](https://myaccount.google.com/security).
 4. **Have a name that leads to your home.** A domain of yours, or a free one from the NAS: **Control Panel > External Access > DDNS**. A number such
    as `203.0.113.7` does not work: Google wants a name and https.
@@ -41,17 +42,9 @@ account gets in here too. If only you listen away from home, Tailscale does it w
 
 The name is no secret. Certificates are listed in public, so strangers will find it. The list of people is what keeps them out.
 
-## 1. Turn the second door on
+## 1. Give wax-player the address
 
-In the project's file, add one line under `environment`:
-
-```yaml
-      - OUTSIDE=1
-```
-
-On a Synology: **Container Manager > Project > wax-player**, **Stop**, **YAML Configurations**, add the line, **Save**, *Build and start the project*.
-
-**Settings** now has a page **Outside**. Nothing is open yet: the switch on it stays off until steps 2 and 3 are done.
+Nothing is open yet: the switch in **Settings > Outside** stays off until steps 2 and 3 are done. That page is an admin's, and there at home only.
 
 In **Settings > Outside**, under *The address for outside*, type `https://music.example.com` and **Save**. Under *Google* appears a line like
 `https://music.example.com/auth/callback`. You need it in the next step.
@@ -251,7 +244,11 @@ loaded already may play on to its end.
 2. Take away the proxy's rule, or the tunnel's route, and close the ports on the router that nothing else needs.
    A tunnel led by a file: stop it, and what starts it. Delete the name's DNS record in Cloudflare, then the tunnel (`cloudflared tunnel delete`, with its number), then the file with its credentials.
 3. At Google, delete the client.
-4. Only then take the line `OUTSIDE=1` out of the project's file. Once the switch has been used, and as long as the line is there, port 8780 also refuses whoever shows that they come from outside.
+4. If nobody may ever open it again, not even an admin: a line `- OUTSIDE=0` in the project's file.
+
+Once the switch has been used, port 8780 refuses whoever shows that they come from outside, also when the switch is off again. To have it as before, delete `google-signin.json` in
+wax-player's data folder and start wax-player again. **Do that only when nothing leads from the internet to your home any more:** if a tunnel or a proxy still leads to port 8780,
+everybody who knows the address is in then, without a sign-in.
 
 ## Never show these to anybody
 
@@ -276,6 +273,7 @@ Not in a chat, a forum, an issue or a picture:
 | *Too many tries* | Wait a few minutes. Strangers can cause it too; who is signed in goes on listening |
 | Settings > Outside says *Could not be opened* | Something else uses port 8782. Add `- OUTSIDE_PORT=8783` to the file, and send the proxy there |
 | The browser warns about the certificate | The proxy uses another one: on a Synology, *Bring them together* in step 4 |
+| Settings > Outside says *It closed by itself* | The file with the admin PIN was gone. Set a PIN, look at who may come in, then turn the switch on again |
 | An error page of the proxy, 502 or 504 | It does not reach wax-player. Is the switch on? Is the port 8782, the address right, the firewall open? |
 | At home: *from outside, open wax-player by the address made for that* | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
 | At home: *wax-player does not know this address* | A name of your own that you use at home has to be written down once this is on: `- ALLOWED_HOSTS=home.example.com` |

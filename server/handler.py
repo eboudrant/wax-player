@@ -65,7 +65,8 @@ POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on,
      /drive/connect (a code for google.com/device); /drive/disconnect (LAN only)
 GET  /api/discogs           whether a Discogs token is set, the account, the search for links (server/discogs.py);
      POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
-GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only, OUTSIDE=1);
+GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only,
+     and without an admin PIN no more than {on, pin, forbidden, why});
      POST /api/outside/address {host}, /client {client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address},
      /browsers/remove {id}, /check (where that name leads: server/outsidecheck.py)
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
@@ -433,12 +434,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path_only()
         if p in ("/", "/index.html"):
             return self._send_static(config.STATIC_DIR / "index.html")
-        if (
-            admins.ADMIN_READS.fullmatch(p)
-            and (config.OUTSIDE or p != "/api/outside")
-            and not admins.may(self.headers)
-            and not admins.opens(p, self._query("key"))
-        ):
+        if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers) and not admins.opens(p, self._query("key")):
             return self._only_an_admin()
         if p.startswith("/static/"):
             rel = p[len("/static/") :]
@@ -561,7 +557,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, e.status)
         if p == "/api/library/trash":
             return self.send_json({**trash.status(), "local": not trash.through_tunnel(self.headers)})
-        if p == "/api/outside" and config.OUTSIDE:
+        if p == "/api/outside":
             return self._only_at_home("who comes in from outside") if self._outside() else self.send_json(self._door_state())
         if p == "/api/discogs":
             return self.send_json(self._discogs_state())
@@ -675,7 +671,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return done
         if p.startswith("/api/backup/"):
             return self._backup_post(p, body)
-        if p.startswith("/api/outside/") and config.OUTSIDE:
+        if p.startswith("/api/outside/"):
             return self._door_post(p, body)
         if p.startswith("/api/discogs/"):
             return self._discogs_post(p, body)
@@ -874,12 +870,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _door_state(self) -> dict:
         from server import door  # it is made of this module
 
+        first = {"on": signin.is_switched_on(), "pin": admins.locked(), "forbidden": config.OUTSIDE_NEVER, "why": signin.why_off()}
+        if not first["pin"]:  # everybody at home may read this then: nobody's address, and nothing of Google's
+            return first
         return {
             **signin.public(),
+            **first,
             "open": door.is_open(),
             "port": config.OUTSIDE_PORT,
             "home_port": config.HTTP_PORT,
-            "pin": admins.locked(),
             "check": self._door_check(),
         }
 
@@ -894,6 +893,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if self._outside():
             return self._only_at_home("who comes in from outside")
+        if not admins.locked() and (p != "/api/outside/switch" or body.get("on") is True):  # closing it always works
+            return self.send_json({"error": signin.PIN_FIRST}, 409)
         try:
             if p == "/api/outside/address":
                 signin.set_address(body.get("host"), but=lambda name: access.own_door and access.opened_by(self.headers, name))

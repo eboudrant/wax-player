@@ -92,11 +92,11 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 `server/listenstats.py` (detailed listening stats from `u.listens`, by the listener's time zone (its name), mirrored in `demo/fake-api.js` listeningStats),
 `server/browser.py` (the browser as a renderer: `BrowserDevice` answers the player's UPnP calls from the page's syncs),
 `static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are never converted),
-`server/door.py` (a second port for outside, `OUTSIDE=1`, not finished and off: everything is refused there before a route is looked for, but for what `OPEN` and `INSIDE`
+`server/door.py` (a second port for outside, off until an admin turns it on, and never open without an admin PIN: everything is refused there before a route is looked for, but for what `OPEN` and `INSIDE`
 name; a new endpoint stays closed there until it is written down; port 8780 stays home's, without a sign-in), `tests/test_door.py`,
 `server/signin.py` (signing in with Google at that port: the people on the list, each with one profile, and their sessions; `data/google-signin.json`, `data/signed-in.json`, 0600,
 never in a backup, the secret never in a page; `static/sign-in.html`; set at home in Settings > Outside, `static/js/outside.js`, `/api/outside`, whose switch opens and
-closes the port, `door.follow`), `tests/test_signin.py` against a pretend Google,
+closes the port, `door.follow`: `signin.is_on` is the one question whether it may be open; `OUTSIDE=0` forbids it; `tests/test_outside_switch.py`), `tests/test_signin.py` against a pretend Google,
 from outside (`tests/test_outside.py`): each as their own profile, playing in their own browser only (`player.browser_zone`, `Player.whose`), nothing of the house in an answer (no folder's
 place, no device, nobody else), and a share each of answers, music and copies (`door.Each`, `DoorServer`). In the page `OUTSIDE` (`static/js/api.js`) and `data-home` on what is for home only: a new
 button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from nowhere until it is tried; `server/outsidecheck.py` asks that address with a number of its own and looks at which port it arrives, home or outside, never "all is well" when it could not see,
