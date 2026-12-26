@@ -46,6 +46,7 @@ function _setupButtons(nextLabel, nextEnabled, hint = '') {
 
 function _setupFolderStep() {
   const folders = _setupFolders();
+  document.getElementById('setup-step').dataset.html = '';  // the device step draws itself again after Back
   document.getElementById('setup-step').innerHTML = `
     <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Where is your music?</h2>
     <p class="text-sm text-on-surface-v mb-8">Choose the folder that holds your FLAC, MP3, WAV and AIFF files. wax-player only reads it:
@@ -129,7 +130,7 @@ async function _setupDeviceStep() {
       some speakers and TVs. The music goes straight from wax-player to the device, without transcoding.</p>
     <div class="space-y-2">${list || `<p class="text-sm text-outline bg-surface-low rounded-lg px-4 py-4">
       ${r.searching ? 'Searching your network…' : `No device found yet. Check that it is on and on the same network as wax-player.
-        <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: skip this step, then choose “This browser” with the speaker button at the top.</span>`}</p>`}</div>
+        <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: finish these steps, then choose “This browser” with the speaker button at the top.</span>`}</p>`}</div>
     <div class="flex justify-center pt-4">
       <button class="btn-ghost-new" onclick="setupSearchDevices()" ${r.searching ? 'disabled' : ''}>
         ${r.searching ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…'

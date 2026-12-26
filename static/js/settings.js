@@ -1240,6 +1240,10 @@ const SettingsNav = (() => {
   }
 
   function _go(h) {
+    if (!h.page && $('settings-find').value) {  // it is in the list itself, which the search hides
+      $('settings-find').value = '';
+      find('');
+    }
     if (h.page) {
       const hash = `#settings/${h.page}`;
       if (location.hash !== hash) history.pushState(null, '', hash);

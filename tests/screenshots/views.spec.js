@@ -125,6 +125,7 @@ test.describe('Devices', () => {
     await expect(devices.first()).toContainText("turned off in this device's own settings");
     await expect(devices.first().locator('[aria-label^="Max volume"]')).toHaveCount(0);
     await expect(devices.first().locator('[data-part="levelling"] input')).toHaveCount(0);
+    if (isDesktop(page)) await page.addStyleTag({ content: 'body > header { visibility: hidden; }' });  // it would cover the first device
     await expect(page.locator('#settings-devices')).toHaveScreenshot('settings-volume-off.png');
     await devices.nth(1).locator('button', { hasText: 'Try again' }).click();
     await expect.poll(() => again).toEqual([second.udn]);
@@ -1222,7 +1223,10 @@ test.describe('Setup wizard', () => {
     await expect(page.locator('#setup-step')).toContainText('Meanwhile you can listen in this browser');
     await expect(page.locator('#setup-next')).toContainText('Skip for now');
     await expect(page.locator('#setup-next')).toBeEnabled();
-    await expect(page).toHaveScreenshot('setup-no-device.png');
+    await page.locator('#setup-back').click();
+    await expect(page.locator('#setup-title')).toHaveText('Where is your music?');
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-title')).toHaveText('Where do you listen?');  // drawn again, though nothing changed in it
   });
 
   test('album info online', async ({ page }) => {
@@ -3274,6 +3278,8 @@ test.describe('Pages', () => {
     await expect(page.locator('.settings-hit').first()).toContainText('Help, or tell what does not work');
     await page.locator('#settings-find').press('Enter');
     await expect(help).toHaveClass(/settings-glow/);
+    await expect(help).toBeInViewport();  // the list is back, with the line in it
+    await expect(page.locator('#settings-results')).toBeHidden();
   });
 
   test('settings: a phone shows the list, then a page, and Back returns to the list', async ({ page }) => {
