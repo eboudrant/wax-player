@@ -462,8 +462,37 @@ class NamesTest(Outbox):
         lines = self.like(set_key), self.tag("Rain", album=set_key)
         self.apart(set_key)
         self.assertEqual(self.said(*lines), ["taken"] * 2)
-        self.assertEqual(self.likes(), {("main", "album", key(1)), ("main", "album", key(2))})
+        self.assertEqual(self.likes() - {("main", "album", set_key)}, {("main", "album", key(1)), ("main", "album", key(2))})
         self.assertEqual((self.tags(key(1)), self.tags(key(2))), ({"Rain"}, {"Rain"}))
+
+    def test_what_was_a_discs_own_stays_with_it(self):
+        """Taken off the set, told after the set was taken apart; and liked again on the set, when it was a disc's like."""
+        userdata.set_like("album", 2, True)
+        userdata.set_album_tags(2, ["Rain"])
+        self.now += 5
+        _, set_key = self.box()
+        lines = self.tag("rain", on=False, album=set_key), self.like(set_key, on=False)
+        self.assertEqual(self.apart(set_key), {key(1): (False, set()), key(2): (True, {"Rain"})})
+        self.assertEqual(self.said(*lines), ["taken"] * 2)
+        self.now += 5
+        self.assertEqual(
+            {k: (("main", "album", k) in self.likes(), self.tags(k)) for k in (key(1), key(2))}, {key(1): (False, set()), key(2): (True, {"Rain"})}
+        )
+
+    def test_a_set_that_was_no_longer_liked_when_it_was_taken_apart(self):
+        set_id, set_key = self.box()
+        userdata.set_like("album", set_id, True)
+        userdata.set_album_tags(set_id, ["Rain"])
+        self.now += 5
+        lines = self.like(set_key, on=False), self.tag("Rain", on=False, album=set_key)
+        self.assertEqual(self.apart(set_key), {key(1): (True, {"Rain"}), key(2): (True, {"Rain"})})
+        self.now += 5
+        userdata.set_like("album", 2, True)
+        userdata.set_like("album", 2, False)
+        userdata.set_like("album", 2, True)  # and since then for itself
+        self.assertEqual(self.said(*lines), ["taken"] * 2)
+        self.assertEqual(self.likes() - {("main", "album", set_key)}, {("main", "album", key(2))})
+        self.assertEqual((self.tags(key(1)), self.tags(key(2))), (set(), set()))
 
     def test_a_disc_of_a_set_is_shown_as_the_set(self):
         before = self.now - 50

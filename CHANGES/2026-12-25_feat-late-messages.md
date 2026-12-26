@@ -14,7 +14,8 @@ at once: in the history, the plays, the likes and the tags. This is the second o
 - A client's clock is corrected by the difference with the server's, and nothing is later than now. Lines whose times cannot be right keep the order they were sent in.
 - An album or a track that has moved is found by the name it had, and the client hears the new one,
   also when something else has the old name now. An album that has become a disc of a set:
-  what was said before the set was made is the disc's, and the set takes it over as it did when it was made; what was said since is the set's.
+  what was said before the set was made is the disc's, and the set takes it over as it did when it was made; what was said since is the set's. The same the other way round for a set taken apart. Not told apart: a disc that
+  joined a set later than the set was made, and a set taken apart and then brought back; there a late like may go to the whole set.
 - The server decides what counts as a play, with the same rule as for what it plays itself.
 - What a removed person did is refused, never given to another.
 - If the server's own clock was ahead for a while, late listens stand below what was played then, until that time has passed.

@@ -516,10 +516,38 @@ def set_of_disc(c, disc_key: str):
     ).fetchone()
 
 
-def discs_of(c, key: str) -> list[str]:
-    """The albums of a set that was taken apart, by the set's key: [] for any other key."""
-    sql = "SELECT d.disc_key FROM u.album_set_discs d JOIN u.album_sets s ON s.id = d.set_id WHERE s.id = ? AND s.ungrouped > 0 ORDER BY d.position"
-    return [r[0] for r in c.execute(sql, (set_id_of(key),))]
+def set_apart(c, key: str):
+    """The set of this key, if it was taken apart since: its id, when, and what it took over from its discs; None otherwise."""
+    return c.execute("SELECT id, ungrouped, inherited FROM u.album_sets WHERE id = ? AND ungrouped > 0", (set_id_of(key),)).fetchone()
+
+
+def discs_of(c, s) -> list[str]:
+    return [r[0] for r in c.execute("SELECT disc_key FROM u.album_set_discs WHERE set_id = ? ORDER BY position", (s["id"],))]
+
+
+def apart_changed(c, s, who: str, on: bool, tag: str = "") -> list[str]:
+    """A like or a tag of the set `s` from before it was taken apart, told only now and written on the set: its discs become what
+    they would be, had it been known then (`_give_back`). What a disc had of its own stays, and what was done to a disc since.
+    The discs that changed. With the database's lock held."""
+    from server import userdata
+
+    inherited, what, when = json.loads(s["inherited"]), tag.casefold(), s["ungrouped"] + 0.001
+    if what in {t.casefold() for t in inherited.get("tags", [])} if tag else who in _liked_by(inherited):
+        return []  # it came from a disc, and stayed there
+    out = []
+    for d in discs_of(c, s):
+        if not on:  # only what it was given then
+            sql = (
+                "SELECT tag AS t, created FROM u.album_tags WHERE album_key = ?"
+                if tag
+                else "SELECT profile AS t, created FROM u.likes WHERE kind = 'album' AND key = ?"
+            )
+            given = [r for r in c.execute(sql, (d,)) if (r["t"].casefold() == what if tag else r["t"] == who) and abs(r["created"] - s["ungrouped"]) < 1]
+            if not given:
+                continue
+        if userdata.tag_at(c, who, d, tag, on, when) if tag else userdata.like_at(c, who, "album", d, on, when):
+            out.append(d)
+    return out
 
 
 def disc_changed(c, s, who: str, on: bool, tag: str = "") -> bool:
@@ -527,7 +555,7 @@ def disc_changed(c, s, who: str, on: bool, tag: str = "") -> bool:
     becomes what it would be, had it been known when the set was made (`_take_in`). What was done to the set itself since stays.
     True when the set changed. With the database's lock held."""
     key, inherited, what = set_key(s["id"]), json.loads(s["inherited"]), tag.casefold()
-    discs = [r[0] for r in c.execute("SELECT disc_key FROM u.album_set_discs WHERE set_id = ?", (s["id"],))]
+    discs = discs_of(c, s)
     tags, liked = {t.casefold(): t for t in inherited.get("tags", [])}, _liked_by(inherited)
     if tag:
         still, theirs = any(what == t.casefold() for d in discs for t, _ in _tags(c, d)), what in tags

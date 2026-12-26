@@ -30,6 +30,7 @@ from __future__ import annotations
 import math
 import re
 import time
+from functools import partial
 
 from server import albumsets, database, history, profiles, spelling, userdata
 
@@ -188,12 +189,11 @@ class _Batch:
             return bool(taken), key, names
         taken = False
         albums = self._albums(c, key, at)
-        for name, shown, made_later in albums:
+        for name, shown, follow in albums:
             if userdata.like_at(c, who, kind, name, on, at):
                 taken = True
-                if not made_later or albumsets.disc_changed(c, made_later, who, on):
-                    self.said.append((who, kind, shown, on))
-        return taken, key, _once(shown for _name, shown, _set in albums)
+                self.said += [(who, kind, k, on) for k in (follow(who, on, "") if follow else shown)]
+        return taken, key, _once(k for _name, shown, _follow in albums for k in shown)
 
     def _tag(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         _need_number(line.get("at"))
@@ -202,15 +202,15 @@ class _Batch:
         if not tag or not isinstance(on, bool):
             raise _Refused("line")
         albums = self._albums(c, key, at)
-        if on and not any(userdata.tag_fits(c, name, tag, at) for name, _shown, _set in albums):
+        if on and not any(userdata.tag_fits(c, name, tag, at) for name, _shown, _follow in albums):
             raise _Refused("full")
         taken = False
-        for name, _shown, made_later in albums:
+        for name, _shown, follow in albums:
             if userdata.tag_at(c, who, name, tag, on, at):
                 taken = True
-                if made_later:
-                    albumsets.disc_changed(c, made_later, who, on, tag)
-        return taken, key, _once(shown for _name, shown, _set in albums)
+                if follow:
+                    follow(who, on, tag)
+        return taken, key, _once(k for _name, shown, _follow in albums for k in shown)
 
     def _listen(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         path, outcome = _name(line.get("track")), line.get("outcome")
@@ -260,15 +260,23 @@ class _Batch:
         return c.execute("SELECT 1 FROM albums WHERE key = ? UNION ALL SELECT 1 FROM tracks WHERE home_key = ? LIMIT 1", (name, name)).fetchone() is not None
 
     def _albums(self, c, key: str, at: float) -> list[tuple]:
-        """The albums that a like or a tag of `key` is for: (its key, the key the page shows it under, the set). A disc of a set the
-        owner made is shown as the set, which has a like and tags of its own: said after the set was made, it is for the set; said
-        before, it is for the disc, and the set takes it over from there (the third is given then). A set taken apart is its discs."""
+        """The albums that a like or a tag of `key` is written on: (the key, the ones the page shows for it, what has to follow). A disc
+        of a set the owner made is shown as the set, which has a like and tags of its own: said after the set was made, it is for the
+        set; said before, it is the disc's, and the set follows. The other way round for a set that was taken apart since."""
         out = []
-        for name in _once(d for n in self._names(c, "album", key, at) for d in albumsets.discs_of(c, n) or [n]):
-            r = c.execute("SELECT a.key FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.home_key = ? LIMIT 1", (name,)).fetchone()
-            shown = r["key"] if r else name
-            made = albumsets.set_of_disc(c, name) if shown != name else None
-            out.append((name, shown, made) if made and at < made["created"] else (shown, shown, None))
+        for name in self._names(c, "album", key, at):
+            apart = albumsets.set_apart(c, name)
+            if apart and at < apart["ungrouped"]:
+                out.append((name, albumsets.discs_of(c, apart), partial(albumsets.apart_changed, c, apart)))
+                continue
+            for album in albumsets.discs_of(c, apart) if apart else [name]:
+                r = c.execute("SELECT a.key FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.home_key = ? LIMIT 1", (album,)).fetchone()
+                shown = r["key"] if r else album
+                made = albumsets.set_of_disc(c, album) if shown != album else None
+                if made and at < made["created"]:
+                    out.append((album, [shown], lambda who, on, tag, made=made, shown=shown: [shown] if albumsets.disc_changed(c, made, who, on, tag) else []))
+                else:
+                    out.append((shown, [shown], None))
         return out
 
     def _spelled(self, c, kind: str, name: str) -> str:
