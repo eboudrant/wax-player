@@ -155,6 +155,40 @@ class PausePlayTest(logic.PlayerLogicTest):
             self.pl.resume()
         self.assertEqual(self.dev.told, ["Pause", "Play"])
 
+    def test_the_answer_does_not_wait_for_the_questions(self):
+        asked = []
+        real = self.dev.call
+
+        def call(service_type, action, **args):
+            asked.append(action)
+            return real(service_type, action, **args)
+
+        with mock.patch.object(self.dev, "call", call):
+            s = self.pl.pause()
+        self.assertEqual((asked, s["playing"], s["transport"]), (["Pause"], False, "PAUSED_PLAYBACK"))
+        self.assertTrue(self.pl._wake.is_set(), "the poll comes right after")
+        self.assertAlmostEqual(s["position"], 20, delta=2)
+
+    def test_put_right_when_the_device_says_otherwise(self):
+        self.pl.pause()
+        self.dev.transport = "PLAYING"
+        self.pl._poll()
+        self.assertTrue(self.pl.state()["playing"])
+
+    def test_a_poll_from_before_the_pause_does_not_undo_it(self):
+        real, late = self.dev.call, []
+
+        def call(service_type, action, **args):
+            answer = real(service_type, action, **args)
+            if action == "GetTransportInfo" and not late:
+                late.append(True)
+                self.pl.pause()
+            return answer
+
+        with mock.patch.object(self.dev, "call", call):
+            self.pl._poll()
+        self.assertFalse(self.pl.state()["playing"])
+
     # ── another source ──
 
     def radio(self, state):
