@@ -1715,6 +1715,12 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 #settings-admin { display: none; }
 #view-settings.settings-own #settings-admin { display: block; }
 #view-settings.settings-own :is(.settings-group, .settings-cat:not([data-settings-cat="appearance"])) { display: none; }
+.settings-help { display: flex; align-items: center; gap: 0.75rem; margin-top: 1rem; padding: 0.5rem 0.75rem; border-radius: var(--wx-radius-lg);
+  font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.settings-help span { flex: 1; min-width: 0; }
+.settings-help:hover { color: rgb(var(--wx-primary)); }
+.settings-help > .bi:first-child { width: 1.4rem; text-align: center; font-size: var(--wx-text-lg); }
+.settings-help > .bi:last-child { font-size: var(--wx-text-xs); color: rgb(var(--wx-outline)); }
 .settings-cat-text { flex: 1; min-width: 0; }
 .settings-cat-name { display: block; font-size: var(--wx-text-sm); font-weight: 600; }
 .settings-cat-sum { display: block; font-size: var(--wx-text-xs); color: rgb(var(--wx-outline)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
