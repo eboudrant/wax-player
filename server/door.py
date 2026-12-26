@@ -82,7 +82,7 @@ MOST_COMING = 40  # of those at once
 MOST_OPEN = 200  # connections at once, all of them. Home has its own, and what the system has left
 MOST_EACH = 120  # answers at once for one person: a page asks for each cover by itself
 MOST_FILES = 8  # of those that are music
-MOST_HEAVY = 6  # of those that read a lot of the library, being made or waiting for their turn
+MOST_HEAVY = 12  # of those that read a lot of the library, being made or waiting for their turn
 HEAVY = re.compile(r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue)")
 HEAVY_WAIT = 20.0  # seconds for such a turn
 MOST_LISTENING = 6  # of those that say what plays (/api/events)
@@ -139,7 +139,7 @@ class Each:
 
 
 _answers, _files, _listening, _heavy = Each(MOST_EACH), Each(MOST_FILES), Each(MOST_LISTENING), Each(MOST_HEAVY)
-_reading = threading.Semaphore(2)  # heavy answers made at once for all of outside: they and home read the library through one door
+_reading = threading.Semaphore(1)  # one heavy answer at a time for all of outside: they and home read the library through one door
 
 
 def room() -> int:

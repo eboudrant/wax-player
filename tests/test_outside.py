@@ -79,6 +79,7 @@ class OutsideTest(test_door.Doors):
             mock.patch.object(database, "get_album", lambda *a, **k: {**album(*a, **k), **in_two}),
             mock.patch.object(player, "now_playing", lambda: {"devices": [{"name": "The living room"}]}),
         ):
+            self.assertEqual(self.out("kim", "GET", "/api/status")[1]["scan"]["arriving"]["folders"], 0)
             for path in self.GETS:
                 status, said = self.out("kim", "GET", path, client=C1)
                 self.assertEqual(status, 200, path)
@@ -86,7 +87,6 @@ class OutsideTest(test_door.Doors):
                 for word in ("secret-music", str(self.root), "living", "192.0.2.7", "Sam the second", self.sam):
                     self.assertNotIn(word, said, path)
         self.assertEqual(self.out("kim", "GET", "/api/status")[1]["admin"], {"pin": True, "device": False, "may": False})
-        self.assertEqual(self.out("kim", "GET", "/api/status")[1]["scan"]["arriving"]["folders"], 0)
         self.assertEqual([i["track_id"] for i in self.out("kim", "GET", "/api/history")[1]["items"]], [1], "their own, all the same")
         self.assertIn("The living room", str(self.ask(self.home, "GET", "/api/history")[2]))
         self.assertIn("secret-music", str(json.loads(self.ask(self.home, "GET", "/api/albums/1")[2])), "at home it is there")
@@ -256,7 +256,7 @@ class OutsideTest(test_door.Doors):
         self.assertEqual(self.out("kim", "GET", "/media/1")[0], 200)
 
     def test_heavy_answers_take_turns(self):
-        """Home reads the library through the same door: a few at a time, whoever asks and however often."""
+        """Home reads the library through the same door: one at a time, whoever asks and however often."""
         now, most, lock, hold = [], [], threading.Lock(), threading.Event()
         albums = database.list_albums
 
@@ -281,13 +281,13 @@ class OutsideTest(test_door.Doors):
             hold.set()
             for t in asking:
                 t.join(10)
-        self.assertEqual((max(most), got.count(200)), (2, door.MOST_HEAVY + 2))
-        with mock.patch.object(door, "HEAVY_WAIT", 0.05), door._reading, door._reading:
+        self.assertEqual((max(most), got.count(200)), (1, door.MOST_HEAVY + 2))
+        with mock.patch.object(door, "HEAVY_WAIT", 0.05), door._reading:
             self.assertEqual(self.out("kim", "GET", "/api/albums")[0], 503)
         with mock.patch.object(database, "list_albums", side_effect=ValueError):
             for _ in range(3):
                 self.out("kim", "GET", "/api/albums")
-        self.assertEqual((door._reading._value, dict(door._heavy._now)), (2, {}), "every turn given back")
+        self.assertEqual((door._reading._value, dict(door._heavy._now)), (1, {}), "every turn given back")
 
     def test_a_reader_that_dawdles_holds_no_turn(self):
         h = door.DoorHandler.__new__(door.DoorHandler)
@@ -295,7 +295,7 @@ class OutsideTest(test_door.Doors):
         h._reads = True
         h._read()
         h._read()
-        self.assertEqual(door._reading._value, 2)
+        self.assertEqual(door._reading._value, 1)
 
     def test_only_their_own_browsers_make_room(self):
         self.sync("sam", C2)
@@ -331,6 +331,7 @@ class OutsideTest(test_door.Doors):
             one_more = socket.create_connection(where, timeout=10)
             self.addCleanup(one_more.close)
             self.assertEqual(self._end(one_more), b"", "no room for more of them")
+            self.assertLess(time.monotonic() - began, 0.4, "at once")
             drip = threading.Thread(target=self._drip, args=(slow[0],), daemon=True)
             drip.start()
             for s in slow:
@@ -364,8 +365,10 @@ class OutsideTest(test_door.Doors):
                 for who in ("kim", "kim", "sam", "sam"):
                     threading.Thread(target=self.ask, args=(where, "GET", "/api/hello"), kwargs={"Cookie": f"{door.SESSION}={who}"}, daemon=True).start()
                     self.assertTrue(began.acquire(timeout=5))
-                with socket.create_connection(where, timeout=5) as s:
+                since = time.monotonic()
+                with socket.create_connection(where, timeout=4) as s:
                     self.assertEqual(self._end(s), b"", "all taken")
+                self.assertLess(time.monotonic() - since, 2, "at once")
                 go.set()
 
     def test_one_person_never_fills_it(self):

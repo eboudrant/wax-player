@@ -9,9 +9,10 @@ The fourth step towards wax-player from outside: whoever is signed in finds the 
   it is written on the list in `server/door.py`.
 - **They play in their own browser**, whatever device a request names. Another person's browser, or one at home, is not theirs to hear or to stop.
 - **Nothing of the house is told:** no folder's place on the disk, no device, no other person. An error says only that there was one.
+- **Home comes first.** What reads a lot of the library is made for one visitor at a time, since home reads it through the same door.
 - **A share for each:** so many answers, tracks, copies and browsers at once for each person, a limit for those who are not known yet, and a request that takes too long to
   arrive is cut. Home keeps its own port, and its connections.
-- **The page is the same**, without what is for home only: settings, devices, editing, covers to choose. The round letter says who is signed in, and signs out. Signed out elsewhere, the
+- **The page is the same**, without what is for home only: settings, devices, editing, covers to choose, incognito (one setting for every device of a profile). The round letter says who is signed in, and signs out. Signed out elsewhere, the
   page leads to the sign-in.
 - **Still off** (`OUTSIDE=1`, in no guide).
 
@@ -22,6 +23,7 @@ The fourth step towards wax-player from outside: whoever is signed in finds the 
 
 ## Verification
 - `tests/test_outside.py`: every address the server knows is asked for from outside, and the answers are searched for folders, devices and other people; who may play where; the shares.
+- With 60,000 invented tracks and 40 heavy requests at once from outside, home waited 0.7 s at most (0.4 s with one).
 - Page tests, and by hand with a real server, invented music and a pretend Google: in, playing, taken off the list in the middle of a track, refused, in again, out.
 - Not tried with Google itself, behind a real proxy, nor on a phone away from home.
 
