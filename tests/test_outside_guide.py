@@ -47,16 +47,13 @@ class OutsideGuideTest(unittest.TestCase):
         for name in ("google-signin.json", "signed-in.json", "admin.json"):
             self.assertIn(f"`{name}`", GUIDE)
 
-    def test_nothing_that_is_published_leads_there_yet(self):
-        """Until the owner wants it there. The guide says how far it was tried."""
+    def test_who_opens_it_finds_the_guide(self):
+        """The page and the README lead there; the README and the guide say how far it was tried. The guides for an installation speak of home only."""
         self.assertIn("**New, and tried in one way so far:**", GUIDE)
-        for path in (
-            "README.md",
-            "docs/install-synology.md",
-            "skills/install-wax-player/SKILL.md",
-            "skills/install-on-synology/SKILL.md",
-            "docker-compose.synology.yml",
-        ):
+        self.assertIn('id="outside-guide"', (ROOT / "static" / "index.html").read_text())
+        self.assertIn("/blob/main/docs/listen-from-outside.md", (ROOT / "static" / "index.html").read_text())
+        self.assertIn("tried in one way so far: [read the guide first](docs/listen-from-outside.md)", (ROOT / "README.md").read_text())
+        for path in ("docs/install-synology.md", "skills/install-wax-player/SKILL.md", "skills/install-on-synology/SKILL.md", "docker-compose.synology.yml"):
             text = (ROOT / path).read_text()
             self.assertNotIn("listen-from-outside", text, path)
             self.assertNotIn("OUTSIDE", text, path)

@@ -106,7 +106,7 @@ Open `http://<address>:8780`. A short wizard asks for your music folder, your pl
 information and missing covers online (album titles and artists are then sent to MusicBrainz, Wikipedia, Apple and Deezer).
 Albums appear while the first scan reads them.
 
-**There is no login.** Keep wax-player on your home network; see [Away from home](#away-from-home).
+**There is no login at home.** Keep wax-player on your home network; see [Away from home](#away-from-home).
 
 ## What it does
 
@@ -133,8 +133,8 @@ wax-player only reads your music files. The one exception is a duplicate copy yo
 - **Playlists**: there are none, neither its own nor from `.m3u` files. There is a queue for each player, and likes and tags.
 - **The same music in several rooms**: wax-player does not group players. Different players can play different music, but not
   the same music in step. Speakers that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
-- **A login**: there is none, so it is for your home network, and never open to the internet ([Away from home](#away-from-home) says what to
-  use instead). Profiles keep people's likes apart, and an admin's PIN
+- **A login at home**: there is none, so port 8780 is for your home network, and never open to the internet ([Away from home](#away-from-home) says
+  what to use instead). Profiles keep people's likes apart, and an admin's PIN
   protects settings, but neither keeps anybody out.
 
 ## Help
@@ -233,11 +233,18 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 
 ### Away from home
 
-Never open port 8780 to the internet: there is no login. Use Tailscale, a VPN, or a Cloudflare Tunnel with Cloudflare Access.
-From outside, wax-player refuses to change the music folders, remove files, list, change or restore backups, install updates,
-and change the size of the history or a device's highest volume.
+Never open port 8780 to the internet: it has no login. Two ways instead:
 
-A name of your own works over https. Over plain http, use the IP address or a local name (`nas.local`), or set `ALLOWED_HOSTS`.
+- **Only you listen away from home:** Tailscale or a VPN, with nothing open.
+- **Others too, or any browser:** Settings > Outside opens a second port, 8782, for a proxy or a tunnel with https. Everybody signs in with Google there, and
+  only people on your list get in. It is off until an admin with a PIN turns it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
+
+Should somebody reach port 8780 from outside all the same, they can see your library and play. wax-player then refuses only to change the music folders,
+remove files, list, change or restore backups, install updates, and change the size of the history or a device's highest volume, and only when it can tell
+where they come from. Once the second port has been used, it refuses them altogether, again when it can tell.
+
+A name of your own works at home over https. Over plain http, use the IP address or a local name (`nas.local`), or set `ALLOWED_HOSTS`.
+Once Settings > Outside has been turned on, a name of your own has to be in `ALLOWED_HOSTS` over https too.
 
 ## Configuration
 
@@ -265,7 +272,7 @@ The wizard and Settings cover the usual choices. For the rest, set environment v
 | `RENDERER_FILTER` | | List only the players whose maker, model or name contains this; empty lists every one |
 | `RENDERER_HOSTS` | | Addresses of Cambridge StreamMagic players to ask directly, comma separated. Other players have to answer discovery |
 | `BONJOUR` | `1` | Say on the local network where this server is, for clients on it to list it. `0`: say nothing |
-| `ALLOWED_HOSTS` | | Names of your own that open wax-player over plain http, comma separated (`music.example.com`). Addresses, local names and https need nothing |
+| `ALLOWED_HOSTS` | | Names of your own that open wax-player over plain http, comma separated (`music.example.com`). Addresses, local names and https need nothing; https does once Settings > Outside has been turned on |
 | `PUBLIC_HOST` | auto | The address players fetch music and covers from (default: this machine's address on the network) |
 | `FFPROBE` / `FFMPEG` | on the `PATH` | Where ffmpeg's tools are |
 
