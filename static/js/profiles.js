@@ -46,7 +46,7 @@ const Profiles = (() => {
     if (p) {
       b.innerHTML = mark(p);
       b.title = `${p.name} is listening here`;
-      b.setAttribute('aria-label', `${p.name} is listening here. Change who listens`);
+      b.setAttribute('aria-label', `${p.name} is listening here. ${OUTSIDE ? 'Sign out' : 'Change who listens'}`);
     }
     if (queueIsOpen()) loadDrawerTab();
     if (currentView !== 'settings') return;

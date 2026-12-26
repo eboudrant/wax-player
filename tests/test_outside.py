@@ -106,11 +106,8 @@ class OutsideTest(test_door.Doors):
             ("POST", p) for p in ("/api/settings/theme", "/api/admin/unlock", "/api/scan", "/api/library/trash/empty", "/api/profiles", "/api/history/limit")
         ]
         for method, path in asked:
-            if (method, path.rstrip("/")) in there or (method, path) in (
-                ("GET", "/static/"),
-                ("GET", "/api/files/1.1"),
-                ("GET", "/art/1-1.jpg"),
-            ):  # the same address; the folder itself is a 404
+            by_name = ("GET", path) if path in ("/static/", "/static/...", "/api/files/1.1", "/media/1.1", "/art/1-1.jpg") else None
+            if (method, path.rstrip("/")) in there or (method, path) == by_name:  # music, pictures and the page's files: these are there
                 continue
             status, said = self.out("kim", method, path, {} if method == "POST" else None, client=C1)
             if (method, path) in self.COMMANDS:
