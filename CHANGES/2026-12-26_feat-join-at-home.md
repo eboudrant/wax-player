@@ -21,6 +21,7 @@ could not use the code it had just scanned.
 - `server/invitation.py`: `reserve`, `tidy`, and `redeem` for a device that waited. `server/handler.py`, `server/admins.py`, `server/door.py`.
 - `static/js/invite.js`, `static/js/outside.js`: the window and the line in the list.
 - `shared/README.md`, `shared/cases/invitation.json` (`hash`): for whoever writes a client.
+- `server.py`: a second stop signal while the last answers go out ends it without a traceback. `tests/test_stop.py` starts no search for players.
 
 ## Verification
 - `tests/test_invitation.py` (`AtHomeTest`): taken at home and in outside, the same again, another device, after a restart, everything that ends it,
@@ -29,4 +30,4 @@ could not use the code it had just scanned.
 
 ## Files modified
 - `server/invitation.py`, `server/handler.py`, `server/admins.py`, `server/door.py`, `static/js/invite.js`, `static/js/outside.js`, `shared/README.md`,
-  `shared/cases/invitation.json`, `demo/fake-api.js`, `CLAUDE.md`, `tests/test_invitation.py`, `tests/test_admins.py`, `tests/screenshots/`
+  `shared/cases/invitation.json`, `demo/fake-api.js`, `CLAUDE.md`, `tests/test_invitation.py`, `tests/test_admins.py`, `tests/screenshots/`, `server.py`, `tests/test_stop.py`
