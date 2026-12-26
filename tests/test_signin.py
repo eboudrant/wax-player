@@ -671,13 +671,14 @@ class SignInTest(test_door.Doors):
             self.assertEqual(turn(Host="192.168.1.9:8780")[0], 200)
 
     def test_the_name_this_page_was_opened_by_does_not_become_the_one_for_outside(self):
-        def name(new):
-            body = json.dumps({"host": new})
-            return self.ask(self.home, "POST", "/api/outside/address", body, Content_Type="application/json", Host="wax.example.net")[0]
+        def name(new, **h):
+            body, h = json.dumps({"host": new}), h or {"Host": "wax.example.net"}
+            return self.ask(self.home, "POST", "/api/outside/address", body, Content_Type="application/json", **h)[0]
 
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "ALLOWED_HOSTS", "wax.example.net"), mock.patch.object(door, "follow"):
             with mock.patch.object(signin.access, "own_door", True):
                 self.assertEqual((name("wax.example.net"), signin.host()), (400, NAME))
+                self.assertEqual(name("wax.example.net", Host="192.168.1.9:8780", Origin="https://wax.example.net"), 400, "a proxy that writes another Host")
                 self.assertEqual((name("new.example.net"), signin.host()), (200, "new.example.net"))
             self.assertEqual(name("wax.example.net"), 200, "nothing is shut out yet: the switch says it")
 

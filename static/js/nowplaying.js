@@ -23,7 +23,7 @@ const NowPlaying = (() => {
 
   let open = false;
   let levels = null;           // { trackId, rate, bytes, db: [left, right] }; bytes null: this track has none (another file type, an error)
-  let loadingId = null;
+  let loading = null;
   let needles = [{ x: 0, v: 0, lamp: 0 }, { x: 0, v: 0, lamp: 0 }];
   let light = 0;               // the meters' lamps: on while playing, dim when paused
   let lastFrame = 0;
@@ -39,18 +39,18 @@ const NowPlaying = (() => {
   // ── levels ──────────────────────────────────────────────
 
   async function _loadLevels(trackId) {
-    if (loadingId === trackId || levels?.trackId === trackId) return;
-    loadingId = trackId;
+    if (loading?.trackId === trackId || levels?.trackId === trackId) return;
+    const mine = loading = { trackId };
     let data = null, later = false;
     try {
       const r = await fetch(`/api/tracks/${trackId}/meters`);
       if (r.ok) data = await r.json();
       later = r.status === 503;  // too much at once, from outside: asked again
     } catch (e) { /* the needles stay down */ }
-    if (later) await new Promise(done => setTimeout(done, 2000));
-    if (loadingId !== trackId) return;  // another track meanwhile
-    loadingId = null;
-    if (later) { _loadLevels(trackId); return; }
+    if (later) await new Promise(done => setTimeout(done, 2000));  // then `update` asks again, for the track that plays by then
+    if (loading !== mine) return;  // another track meanwhile
+    loading = null;
+    if (later) return;
     if (!data?.levels) { levels = { trackId, bytes: null }; return; }  // remembered: not asked again for this track
     const bin = atob(data.levels);
     const bytes = new Uint8Array(bin.length);
