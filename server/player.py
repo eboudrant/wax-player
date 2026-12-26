@@ -44,6 +44,7 @@ from server import (
     userdata,
     waveform,
 )
+from server.pausetimes import PauseTimes
 from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
@@ -181,6 +182,7 @@ class Player:
         self.standby = False  # the device says it is in standby (StreamMagic devices)
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
+        self.times = PauseTimes()
         self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
         self._pausing = -1  # the number of the pause that is being sent
         self._numbers = threading.Lock()
@@ -554,8 +556,10 @@ class Player:
         album = self._album_of(pos)
         if album is not None and album != self.lev.album_key:
             self.lev.album_starts(album)  # before Play: the album starts at its level
+        self.times.step("sent")
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
+        self.times.step("taken")
         self._said, self._started_at = ("play", time.time()), time.time()
         # the renderer took the new track: the previous listen ends (skipped, or finished when it was at the end)
         self._close_listen("skipped")
@@ -738,11 +742,14 @@ class Player:
     def tell_other(self, command: str, body: dict) -> dict | None:
         """A button, while the music of another wax-player plays: that server does it. None: it is for this one."""
         with self.lock:
+            self.times.waited()
             elsewhere = self.other if self.external else None
             if not elsewhere or command in ("play", "volume"):  # play: our own music takes the device
                 return None
         self._new_command()
+        self.times.step("sent on to the other server")
         otherserver.tell(elsewhere, command, body)
+        self.times.step("taken")
         with self.lock:
             self._told += 1
             if command in ("pause", "resume"):
@@ -783,7 +790,9 @@ class Player:
             self._tell(self._dev(), "Pause")
 
     def _tell_other(self, action: str) -> None:
+        self.times.step("sent")
         streammagic.control(self._dev(), action)
+        self.times.step("taken")
         self._said = action, time.time()
 
     def _file_state(self) -> str:
@@ -795,6 +804,7 @@ class Player:
     def _new_command(self) -> int:
         with self._numbers:
             self._commands += 1
+            self.times.command(self._commands)
             return self._commands
 
     def _command(self, action: str, tell, state, number: int) -> str | None:
@@ -810,7 +820,10 @@ class Player:
                 try:
                     return None if tell(action) is False else ""  # False: a later command came while it waited for the player
                 except UpnpError as e:
+                    if e.code or e.status:
+                        self.times.refused()
                     if so := self._so_already(action, e, state, number):
+                        self.times.step("taken")
                         return so
                     if number != self._commands:
                         return None
@@ -846,6 +859,7 @@ class Player:
     def _tell(self, dev: Device, action: str, **args):
         """A command that changes whether the device plays. A poll that asked before it is out of date: its answer may come after."""
         before = self._switched_at
+        self.times.step("sent")
         if action in ("Pause", "Play"):
             self._switched_at = time.time()  # a poll can see it before its answer is here
         try:
@@ -853,6 +867,7 @@ class Player:
         except UpnpError:
             self._switched_at = before
             raise
+        self.times.step("taken")
         self._told += 1
         if action in ("Pause", "Play"):
             self._switched_at = time.time()
@@ -1248,7 +1263,7 @@ class Player:
         started, told = self._started, self._told
         began = time.time()
         info = dev.call(AVT, "GetTransportInfo", InstanceID=0)
-        asked = time.time()
+        asked, said_at = time.time(), time.monotonic()
         pos = dev.call(AVT, "GetPositionInfo", InstanceID=0)
         answered = time.time()
         uri = pos.get("TrackURI", "")
@@ -1355,6 +1370,8 @@ class Player:
                 if self.duration <= 0 and 0 <= self.index < len(self.queue):
                     t = database.get_track(self.queue[self.index].track)
                     self.duration = t["duration"] if t else 0  # the Evo reports 0:00:00 for WAV
+            if self.transport != "TRANSITIONING" or self.now:
+                self.times.seen(self.now["state"] == "play" if self.now else self.transport == "PLAYING", said_at)
             playing = self.transport == "PLAYING" and ours
             if playing and held is None:  # a held seek target is not a reading: the precise clock waits for real ones
                 self.clock.observe((self.index, uri), self.position, (asked + answered) / 2, (answered - asked) / 2)

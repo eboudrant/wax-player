@@ -792,9 +792,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(self._zone().play_history(int(m.group(1)), bool(body.get("resume"))))
             if p.startswith("/api/player/"):
                 pl, command = self._zone(), p[len("/api/player/") :]
-                # asked by another server for its pages: about our own music only, never passed on
-                told = None if pl.testing or self.headers.get(otherserver.FROM) else pl.tell_other(command, body)
-                return self.send_json(self._player_command(pl, command, body) if told is None else told)
+                with pl.times.client(command):
+                    # asked by another server for its pages: about our own music only, never passed on
+                    told = None if pl.testing or self.headers.get(otherserver.FROM) else pl.tell_other(command, body)
+                    told = self._player_command(pl, command, body) if told is None else told
+                return self.send_json(told)  # outside: a client that hung up does not make it "not done"
         except UpnpError as e:
             return self.send_json({**self._zone().state(), "error": str(e)}, 409)  # after the state, which has an "error" of its own
         except (TypeError, ValueError, KeyError) as e:
