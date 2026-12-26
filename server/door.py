@@ -1,7 +1,8 @@
 """
 wax-player: a second port, for outside only (OUTSIDE_PORT)
 Not finished, and off: it opens only with OUTSIDE=1. Whoever signs in (server/signin.py) finds the music, their own likes, history and
-statistics, and plays in their own browser. No settings, no files or folders, no device of the house: that is home's.
+statistics, and plays in their own browser. No settings, no way into files or folders, no device of the house: that is home's. A track is
+named by its path inside the library, as everywhere.
 
 Port 8780 is home's, without a sign-in, and is never forwarded. This one asks everybody who they are, from home too: which door somebody came
 through is known for sure.
@@ -79,6 +80,7 @@ PAGE_MAY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form
 NOBODY = {"pin": True, "device": False, "may": False}  # there is nothing for an admin here
 LOOK_AGAIN = 2.0  # seconds: somebody who is removed hears music no longer than this and what their browser has already
 
+REST = 1.0  # seconds for what a stranger sends along with a request that is refused
 COMING = 20.0  # seconds for a request to arrive whole and be known as somebody's: it is a stranger's until then
 MOST_COMING = 40  # of those at once
 MOST_OPEN = 200  # connections at once, all of them. Home has its own, and what the system has left
@@ -260,6 +262,7 @@ class DoorHandler(Handler):
     _renew = ""  # the session's key, when its cookie gets new days with this answer
     _reads = False  # it holds one of the turns of _reading
     _counted = ""  # the person this answer is counted for
+    _kept = False  # this answer says who may keep it
     sys_version = ""  # strangers are not told which Python answers
 
     def parse_request(self) -> bool:
@@ -341,8 +344,14 @@ class DoorHandler(Handler):
         """What was sent along, unread, would cut our answer off. A small one only, and not for long."""
         size = self.headers.get("Content-Length") or ""
         if size.isdecimal() and 0 < int(size[:9]) <= MAX_BODY_BYTES:
+            left, until = int(size), time.monotonic() + (5 if self._who else REST)
+            with contextlib.suppress(TimeoutError):  # they get their answer all the same
+                while left > 0 and (wait := until - time.monotonic()) > 0:
+                    self.connection.settimeout(wait)
+                    if not (part := self.rfile.read1(min(left, 65536))):
+                        break
+                    left -= len(part)
             self.connection.settimeout(5)
-            self.rfile.read(int(size))
 
     # ── signing in and out ──
 
@@ -465,10 +474,14 @@ class DoorHandler(Handler):
             value = value.replace("public", "private")  # a proxy or a network in between keeps nothing for somebody else
             if "private" not in value and "no-store" not in value:
                 value = f"private, {value}"
+            self._kept = True
         super().send_header(keyword, value)
 
     def end_headers(self):
         self._read()
+        if not self._kept:
+            self.send_header("Cache-Control", "private")
+        self._kept = False
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Robots-Tag", "noindex")
