@@ -80,7 +80,7 @@ the request's profile from `X-Wax-Profile`, read in SQL as `wax_profile()`: ever
 `tests/test_profiles.py` checks; `player.Entry.by`: a track counts for whoever queued it, until another person presses Play once the music is over, or picks a track in a queue that one person made (`Player._theirs`);
 each browser remembers who listens (`wp.profile`) and is asked once there are two; `apiGet` asks again when the person changed meanwhile, `_everythingAgain` reads the page anew:
 something new that is personal goes there; `state.profile` says who an answer is about; only a profile with nothing in it can be removed; never call it a lock or private;
-`server/admins.py` + `static/js/admins.js`: the admins' PIN (`u.profiles.can_edit`; the first profile always is one). Once there is a PIN, a POST is an admin's
+`server/admins.py` + `static/js/admins.js`: the admins' PIN (`u.profiles.can_edit`; the first profile is one until another is and it is taken away: there always is one). Once there is a PIN, a POST is an admin's
 unless `_ANYONE` lists it: a new endpoint that everybody may use goes there (`tests/test_admins.py` has both lists, `demo/fake-api.js` its own `ANYONE`).
 `data/admin.json` (0600, hashes) is in no backup; deleting it is the way back from a forgotten PIN. The page's token is a cookie, `Admins.ok()` says what to show;
 to come: devices for each person, moving listens, deleting a profile),
