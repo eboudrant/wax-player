@@ -537,7 +537,7 @@ function renderSyncProgress(s) {
 
 async function _folderCommand(op, body) {
   try {
-    const r = await fetch(`/api/libraries/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(`/api/libraries/${op}`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
     const s = await r.json();
     if (!r.ok) throw Object.assign(new Error(s.error || 'Could not change the folders'), { said: true });
   } catch (e) {
@@ -572,7 +572,7 @@ async function browseFolders(path) {
   box.classList.remove('hidden');
   let r;
   try {
-    const res = await fetch(`/api/fs?path=${encodeURIComponent(path || document.getElementById('folder-input').value || '')}`);
+    const res = await fetch(`/api/fs?path=${encodeURIComponent(path || document.getElementById('folder-input').value || '')}`, { headers: waxHeaders() });
     r = await res.json();
     if (!res.ok) throw new Error(r.error);
   } catch (e) {
