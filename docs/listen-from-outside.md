@@ -67,7 +67,8 @@ Free, and made once. Google changes these pages now and then, so a word may diff
      cannot be changed later: for others you would make a new project.
 3. **Clients > Create client**, type **Web application**. As the **authorized redirect URI**, paste the line from Settings > Outside, exactly as it is.
 4. **Create**. Google shows a **client ID** and a **client secret**. The secret is shown **this once only**: leave the page open until it is saved.
-5. In **Settings > Outside**, paste both and **Save**.
+5. In **Settings > Outside**, paste both and **Save**. Or press **Download JSON** at Google and choose that file there: it fills in both, and tells you if Google
+   does not have the line of step 3. The secret is in the file, so delete it from your downloads afterwards.
 
 You need no scopes, no logo and no verification. wax-player asks Google for the e-mail address and nothing else. An app that asks for no more
 than that also lets in accounts that are not among Google's "test users": **the list in wax-player is what counts, not the one at Google.**
