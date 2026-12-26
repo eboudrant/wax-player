@@ -3878,6 +3878,7 @@ test.describe('Pages', () => {
     await page.locator('#outside-host').press('Enter');
     await expect(page.locator('#outside-way-back')).toHaveText('https://music.example.com/auth/callback');
     await expect(page.locator('#outside-client')).toHaveValue('123.apps.googleusercontent.com');  // typed before, not saved yet
+    await expect(page.locator('#outside-settings').getByRole('link', { name: 'Google\'s page for sign-ins' })).toHaveAttribute('href', 'https://console.cloud.google.com/auth/clients');
     await expect(page).toHaveScreenshot('settings-outside-steps.png', { fullPage: true });
     await page.fill('#outside-secret', 'pretend');
     no = 'refused';

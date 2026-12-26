@@ -61,7 +61,7 @@ In **Settings > Outside**, under *The address for outside*, type `https://music.
 Free, and made once. Google changes these pages now and then, so a word may differ.
 
 1. Open [console.cloud.google.com](https://console.cloud.google.com) and make a new project. Any name.
-2. Open **Google Auth Platform**. The first time it asks for an app name (any), your e-mail address, and the audience:
+2. Open **Google Auth Platform**, at [console.cloud.google.com/auth/clients](https://console.cloud.google.com/auth/clients) (Settings > Outside leads there too). The first time it asks for an app name (any), your e-mail address, and the audience:
    - **External**: you, and later others from your list.
    - **Personal**, if Google offers it: only the account that makes this can ever sign in. That is one more lock if nobody else will listen, but it
      cannot be changed later: for others you would make a new project.
