@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS u.profiles (
     id       TEXT PRIMARY KEY,
     name     TEXT NOT NULL,
     color    TEXT NOT NULL DEFAULT '',
-    can_edit INTEGER NOT NULL DEFAULT 0,  -- an admin (server/admins.py); the first profile always is
+    can_edit INTEGER NOT NULL DEFAULT 0,  -- an admin (server/admins.py); the first profile is one at first, and there always is one
     created  REAL NOT NULL
 );
 """
@@ -172,8 +172,8 @@ def change(profile: str, body: dict) -> None:
             changes["color"] = _color(body["color"])
         if "admin" in body:
             changes["can_edit"] = _admin(body["admin"])
-            if profile == MAIN and not body["admin"]:
-                raise ProfileError("the first profile is always an admin", 409)
+            if not body["admin"]:
+                _another_admin(profile)
         with database.lock():
             c = database.conn()
             for column, value in changes.items():
@@ -181,6 +181,12 @@ def change(profile: str, body: dict) -> None:
             c.commit()
             if "can_edit" in changes:
                 (_admins.add if changes["can_edit"] else _admins.discard)(profile)
+
+
+def _another_admin(profile: str) -> None:
+    """Without an admin nobody could change the settings, once there is a PIN."""
+    if _admins == {profile}:
+        raise ProfileError("one admin has to stay: make somebody else one first", 409)
 
 
 def _has_data(profile: str) -> bool:
@@ -201,6 +207,7 @@ def remove(profile: str) -> None:
             raise ProfileError("no such profile", 404)
         if profile == MAIN:
             raise ProfileError("the first profile stays: it can have another name", 409)
+        _another_admin(profile)
         with database.lock():
             if _has_data(profile):
                 raise ProfileError("this profile has likes or listens: it stays", 409)
@@ -252,7 +259,7 @@ _settings = threading.Lock()
 def _reload(c) -> None:
     global _known, _admins
     _known = {r[0] for r in c.execute("SELECT id FROM u.profiles")} | {MAIN}
-    _admins = {r[0] for r in c.execute("SELECT id FROM u.profiles WHERE can_edit")} | {MAIN}
+    _admins = {r[0] for r in c.execute("SELECT id FROM u.profiles WHERE can_edit")}
 
 
 def setup(c) -> None:
@@ -271,7 +278,7 @@ def setup(c) -> None:
             c.execute("ROLLBACK")
             raise
     c.execute("INSERT OR IGNORE INTO u.profiles (id, name, can_edit, created) VALUES (?, 'Me', 1, ?)", (MAIN, time.time()))
-    c.execute("UPDATE u.profiles SET can_edit = 1 WHERE id = ?", (MAIN,))
+    c.execute("UPDATE u.profiles SET can_edit = 1 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM u.profiles WHERE can_edit)", (MAIN,))
     c.commit()
     _reload(c)
 
