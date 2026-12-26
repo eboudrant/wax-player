@@ -391,6 +391,7 @@ class Player:
         """(lock held) Give the queue away to another device: our track stops here (another source is left alone; `stop`
         False: nothing is sent, the music has gone there by itself), what was heard stays in the history, and this player
         is left empty. Returns what goes on elsewhere."""
+        self._new_command()  # a Play still being tried again was for this device
         ours = not self.external and 0 <= self.index < len(self.queue)
         mode = ""
         if ours and self.transport in ("PLAYING", "TRANSITIONING"):
@@ -701,8 +702,8 @@ class Player:
             return self._edited()
 
     def jump(self, pos: int) -> dict:
-        self.wake()
         self._new_command()
+        self.wake()
         with self.lock:
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
@@ -803,11 +804,12 @@ class Player:
                 if number != self._commands:
                     return None
                 try:
-                    tell(action)
-                    return ""
+                    return None if tell(action) is False else ""  # False: a later command came while it waited for the player
                 except UpnpError as e:
                     if so := self._so_already(action, e, state, number):
                         return so
+                    if number != self._commands:
+                        return None
                     said, at = self._said
                     if not (e.code or e.status) or said == action or time.time() - at >= SETTLES or tries * TRY_AGAIN >= SETTLES:
                         raise
@@ -856,11 +858,16 @@ class Player:
         number = self._new_command()
         if (done := self._device_control("pause", number)) is not None:
             return done
+
+        def tell(action):
+            with self.lock:  # not between the two requests that start a track: the pause would be lost
+                self._tell_file(action)
+
         started = self._started
-        so = self._command("pause", self._tell_file, self._file_state, number)
+        so = self._command("pause", tell, self._file_state, number)
         if so and self._started != started:  # the next track started by itself just then: the pause is for that one
             started = self._started
-            so = self._command("pause", self._tell_file, self._file_state, number)
+            so = self._command("pause", tell, self._file_state, number)
         if so == "STOPPED":
             with self.lock:
                 if self._started == started:  # between two tracks: the next one does not start, somebody said pause
@@ -897,8 +904,12 @@ class Player:
                 return state
 
         def tell(action):
-            with self.lock, self._theirs(max(self.index, 0)):
-                self._tell_file(action)
+            with self.lock:
+                if number != self._commands:
+                    return False
+                with self._theirs(max(self.index, 0)):
+                    self._tell_file(action)
+            return True
 
         if self._command("play", tell, self._file_state, number) is not None:
             self.user_stopped = False
@@ -1131,6 +1142,7 @@ class Player:
 
     def go_to_sleep(self) -> dict:
         """Our music pauses, its place kept, and the device goes to its standby if it has one."""
+        self._new_command()  # a Play that is still being tried again does not start the music after it
         dev = self._dev()
         with self.lock:
             ours = 0 <= self.index < len(self.queue) and not self.external

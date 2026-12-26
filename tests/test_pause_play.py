@@ -74,6 +74,8 @@ class PausePlayTest(logic.PlayerLogicTest):
             mock.patch.dict(streammagic._known, {self.dev.udn: True}),
             mock.patch.object(streammagic, "now_playing", self.dev.now),
             mock.patch.object(streammagic, "control", self.dev.control),
+            mock.patch.object(streammagic, "set_power"),
+            mock.patch.object(streammagic, "http_get", side_effect=AssertionError("a pretend device is not asked over the network")),
             mock.patch.object(streammagic, "zone", return_value={"standby": False, "volume_db": None, "volume_percent": None}),
             mock.patch.object(player, "LOOK_AGAIN", (0, 0)),
             mock.patch.object(player, "TRY_AGAIN", 0.01),
@@ -337,6 +339,62 @@ class PausePlayTest(logic.PlayerLogicTest):
 
         self.assertEqual(self.pl._so_already("pause", UpnpError("no", "701"), look, self.pl._commands), "")
         self.assertEqual(len(looks), 1)
+
+    def test_a_pause_while_a_track_is_being_started(self):
+        """Not between the two requests of a start: the device would take it before the Play."""
+        real, threads = self.dev.call, []
+
+        def call(service_type, action, **args):
+            answer = real(service_type, action, **args)
+            if action == "SetAVTransportURI":
+                self.dev.transport = "STOPPED"
+                threads.append(threading.Thread(target=self.quietly(self.pl.pause)))
+                threads[0].start()
+                time.sleep(0.05)
+            return answer
+
+        with mock.patch.object(self.dev, "call", call):
+            self.pl.play_tracks([1, 2, 3], 1)
+            threads[0].join()
+        self.assertEqual(self.dev.transport, "PAUSED_PLAYBACK")
+
+    def test_sleep_another_device_and_a_tap_on_a_track_are_later_commands_too(self):
+        with mock.patch.object(self.pl, "_refresh"), mock.patch.object(self.pl, "_play_at", return_value={}):
+            for do in (self.pl.go_to_sleep, self.pl._hand_over):
+                before = self.pl._commands
+                do()
+                self.assertGreater(self.pl._commands, before)
+            self.pl.play_tracks([1, 2, 3], 0)
+            numbers = []
+            with mock.patch.object(self.pl, "wake", side_effect=lambda: numbers.append(self.pl._commands)):
+                before = self.pl._commands
+                self.pl.jump(1)
+            self.assertEqual(numbers, [before + 1], "numbered as it comes, not after the device woke up")
+
+    def test_a_command_that_gave_way_tells_no_error(self):
+        def refuse(action):
+            self.pl._new_command()
+            raise UpnpError("no", "701")
+
+        self.settled()  # long after the opposite one: else it would be tried again
+        self.dev.transport = "PLAYING"
+        self.assertIsNone(self.pl._command("pause", refuse, self.pl._file_state, self.pl._commands))
+
+    def test_a_stop_while_the_play_waits_for_the_player(self):
+        self.pl.pause()
+        self.dev.told.clear()
+        real = self.pl._command
+
+        def command(action, tell, state, number):
+            def late(a):
+                self.pl._new_command()  # it comes just before the play has the player
+                return tell(a)
+
+            return real(action, late, state, number)
+
+        with mock.patch.object(self.pl, "_command", command):
+            self.pl.resume()
+        self.assertEqual(self.dev.told, [])
 
     @staticmethod
     def quietly(do):
