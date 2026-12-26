@@ -45,7 +45,8 @@ VERSION = os.environ.get("WAX_VERSION") or "dev"
 HTTP_PORT = int(os.environ.get("HTTP_PORT", 8780))
 # A second port for outside, where everybody signs in (server/door.py). Not finished: off, and in no guide yet
 OUTSIDE = os.environ.get("OUTSIDE", "").lower() in ("1", "true", "yes", "on")
-OUTSIDE_PORT = int(os.environ.get("OUTSIDE_PORT", 8782))
+_port = os.environ.get("OUTSIDE_PORT", "").strip()
+OUTSIDE_PORT = int(_port) if _port.isdecimal() and 0 < int(_port[:9]) < 65536 else 8782  # a slip here never keeps home from starting
 
 # ffprobe/ffmpeg read tags, durations and cover art (no Python audio libraries, like More'Wax's image path)
 FFPROBE = os.environ.get("FFPROBE") or shutil.which("ffprobe") or "ffprobe"

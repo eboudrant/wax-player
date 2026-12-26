@@ -409,7 +409,8 @@ class SignInTest(test_door.Doors):
         good = {"host": NAME, "client_id": CLIENT["client_id"], "client_secret": "x"}
         for bad in (
             {"host": ""}, {"host": "192.168.1.5"}, {"host": "nas.local"}, {"host": "nas"}, {"host": f"{NAME}:8443"}, {"host": f"{NAME}/x"}, {"host": "a b.com"},
-            {"host": f"{NAME}\r\nX: y"}, {"client_id": "123"}, {"client_id": "9.apps.googleusercontent.com", "client_secret": ""}, {"client_secret": "a b"}, {"host": 5},
+            {"host": f"{NAME}\r\nX: y"}, {"client_id": "123"}, {"client_id": "9.apps.googleusercontent.com", "client_secret": ""}, {"client_secret": "a b"},
+            {"host": 5},
         ):  # fmt: skip
             self.assertEqual(self.set("setup", {**good, **bad})[0], 400, bad)
         for bad in (

@@ -3,13 +3,13 @@ wax-player: a second port, for outside only (OUTSIDE_PORT)
 Not finished, and off: it opens only with OUTSIDE=1. Whoever signs in (server/signin.py) finds nothing but the door yet.
 
 Port 8780 is home's, without a sign-in, and is never forwarded. This one asks everybody who they are, from home too: which door somebody came
-through is known for sure, while an address and a header are only what somebody says.
+through is known for sure.
 
 One check comes before everything else (`parse_request`): before a route is looked for, and whatever the method. What it does not name it
 refuses, so a function that is added to wax-player later is closed here until somebody writes it down:
 - OPEN: what answers without a sign-in;
 - INSIDE: what answers whoever is signed in.
-While this port is open, port 8780 refuses what shows that it comes from outside (server/access.py own_door, Handler._safely).
+While this port is wanted, port 8780 refuses what shows that it comes from outside (server/access.py own_door, Handler._safely).
 """
 
 from __future__ import annotations
@@ -45,6 +45,10 @@ LOOK_AGAIN = 2.0  # seconds: somebody who is removed hears music no longer than 
 
 _server: Server | None = None
 _following = threading.Lock()
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^\x21-\x7e]", "", text)
 
 
 def _named(asked: tuple, method: str, path: str) -> bool:
@@ -229,7 +233,16 @@ class DoorHandler(Handler):
 
     def _said_path(self) -> str:
         """For the log: without what comes after the path, which may be somebody's key."""
-        return re.sub(r"[^\x21-\x7e]", "", self.path.partition("?")[0])[:200]
+        return _plain(getattr(self, "path", "").partition("?")[0])[:200]
+
+    def log_message(self, fmt, *args):
+        """A line of ours for whatever came, never their own words as they are."""
+        print(
+            f"  {time.strftime('%H:%M:%S', time.gmtime())}  outside {_plain(self.command or '?')[:10]:6s} {self._said_path()}  ->  {_plain(str(args[1]))[:3]}"
+        )
+
+    def log_error(self, fmt, *args):
+        pass  # it repeats what was sent; the answer to it has its line
 
 
 def is_open() -> bool:
@@ -240,7 +253,7 @@ def follow() -> None:
     """Opens or closes the port, as the owner has it now (Settings > Outside). A port that is taken is said, and home goes on without it."""
     with _following:
         wanted = config.OUTSIDE and signin.is_on()
-        access.own_door = wanted  # also when it cannot be opened: outside was told to come this way
+        access.own_door = wanted  # also when it cannot be opened: outside is to come this way or not at all
         if wanted and not _server:
             _open()
         elif not wanted and _server:

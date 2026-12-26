@@ -3695,6 +3695,66 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');  // the error stays: one by one only
   });
 
+  test('outside: who may come in, and the browsers that are signed in', async ({ page }) => {
+    const outside = { on: false, open: false, port: 8782, pin: true, host: '', client_id: '', has_secret: false, way_back: '', people: [], browsers: [] };
+    await mockApi(page, { outside });
+    const sent = [];
+    let no = '';
+    await page.route('**/api/outside/**', r => {
+      const what = new URL(r.request().url()).pathname.replace('/api/outside/', ''), body = r.request().postDataJSON();
+      sent.push([what, body]);
+      if (no) return r.fulfill({ status: 400, json: { error: no } });
+      if (what === 'setup') Object.assign(outside, { host: body.host, client_id: body.client_id, has_secret: true, way_back: `https://${body.host}/auth/callback` });
+      if (what === 'people') outside.people = [{ ...body, came: false }, { address: 'sam@example.com', profile: 'gone', came: true }];
+      if (what === 'switch') {
+        outside.on = outside.open = body.on;
+        outside.browsers = [{ id: 'abcdef0123456789', address: 'sam@example.com', browser: 'Safari on iPhone', made: 1764000000, used: 1764500000 }];
+      }
+      if (what === 'browsers/remove') outside.browsers = [];
+      return r.fulfill({ json: outside });
+    });
+    page.on('dialog', d => d.accept());
+    await page.goto('/#settings/outside');
+    await expect(page.locator('#outside-switch input')).toBeDisabled();
+    await page.fill('#outside-host', 'music.example.com');
+    await page.fill('#outside-client', '123.apps.googleusercontent.com');
+    await page.fill('#outside-secret', 'pretend');
+    no = 'the client ID ends with .apps.googleusercontent.com';
+    await page.locator('#outside-secret').press('Enter');
+    await expect(page.locator('#outside-secret')).toHaveValue('pretend');  // refused: what was typed stays
+    no = '';
+    await page.locator('#outside-secret').press('Enter');
+    await expect(page.locator('#outside-setup')).toContainText('https://music.example.com/auth/callback');
+    await expect(page.locator('#outside-secret')).toHaveCount(0);
+    await page.fill('#outside-address', 'kim@example.com');
+    await page.locator('#outside-address').press('Enter');
+    await expect(page.locator('#outside-people')).toContainText('has not come in yet');
+    await expect(page.locator('#outside-people li').nth(1).locator('select')).toHaveValue('');  // its profile is gone: closed
+    await page.locator('#outside-switch input').check();
+    await expect(page.locator('#outside-browsers')).toContainText('Safari on iPhone');
+    await page.locator('#outside-switch input').blur();
+    await page.addStyleTag({ content: '#toast-container { display: none; }' });  // what was said on the way is in the way of the picture and the buttons
+    await expect(page).toHaveScreenshot('settings-outside.png', { fullPage: true });
+    await page.click('#outside-browsers button');
+    await expect(page.locator('#outside-browsers')).toContainText('Nobody.');
+    no = 'refused';
+    await page.locator('#outside-switch input').click();
+    await expect(page.locator('#outside-switch input')).toBeChecked();  // still open, and shown so
+    no = '';
+    await page.locator('#outside-people li button').first().click();
+    await expect.poll(() => sent.at(-1)).toEqual(['people/remove', { address: 'kim@example.com' }]);
+  });
+
+  test('outside: a server without such a port shows nothing of it', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/outside');
+    await expect(page.locator('[data-settings-page="outside"]')).toBeHidden();
+    await expect(page.locator('[data-settings-cat="outside"]')).toBeHidden();
+    await page.goto('/#settings');
+    await page.fill('#settings-find', 'google account');
+    await expect(page.locator('#settings-results')).not.toContainText('outside');
+  });
+
   test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {
     await mockApi(page, { discogs: { configured: false, username: '' } });
     await page.goto('/#settings/services');
