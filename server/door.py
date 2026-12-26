@@ -752,6 +752,7 @@ def follow() -> None:
             signin.without_a_pin()
         except OSError as e:
             print(f"  outside: closed, but the switch could not be written down ({e})")
+        invitation.tidy()
         wanted = signin.is_on()
         # Also closed, or when it cannot be opened: outside comes this way or not at all. For as long as the server runs, also when the data is away
         access.own_door = access.own_door or signin.was_on()

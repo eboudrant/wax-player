@@ -25,6 +25,9 @@ has `why`, and a line about something that has moved has `now_at`, its new name.
 <secret> <address at home> <the server's lasting name>`, the last two `-` when the server does not know them. `POST https://<name>/auth/join`
 `{"secret", "key", "device"}`: `key` is 32 random bytes that the device makes, as base64url without `=`, then sent as `X-Wax-Key` with every request but this one. A device keeps it
 unless the answer is 401 with `X-Wax-Why: signed_out`, and never sends it on to another address. `server/invitation.py` says the rest.
+At home that name may lead nowhere. Then, before the secret was sent anywhere, a device that knows the server at home by its lasting name takes the invitation there: `POST
+http://<address at home>/api/outside/reserve` `{"invitation", "key", "device"}`, the first two as hashes (SHA-256 over the 43 characters, as 64 small hex digits), never themselves.
+The answer, `{"ends", "profile"}`, says until when it can come in outside, by the same `/auth/join`; until then its key opens nothing.
 
 **Changing the API**: fields are added, never renamed or removed, because a client can be older than the server. When something new
 matters to a client, the server also names it in `can` (`GET /api/hello`).

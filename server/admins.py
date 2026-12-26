@@ -42,7 +42,7 @@ _ANYONE = re.compile(
     r"player/.+|browser/(?:select|sync|bye)|history/\d+/play|like|outbox|scan"
     r"|albums/\d+/(?:tags|details|info/refresh|cover(?:/reset|/upload)?)|sets(?:/.+)?"
     r"|renderers/(?:search|select|power|volume_again)|settings/theme"
-    r"|admin/(?:pin|unlock|lock)"
+    r"|admin/(?:pin|unlock|lock)|outside/reserve"  # who has an invitation is no admin
     r")"
 )
 ADMIN_READS = re.compile(r"/api/(?:fs|discogs|outside|backup(?:/.*)?)")

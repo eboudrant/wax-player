@@ -246,7 +246,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+)$/;
+    const ANYONE = /^\/api\/(player\/.+|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/reserve)$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });

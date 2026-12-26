@@ -421,8 +421,149 @@ class DeviceTest(test_outside.OutsideTest):
         )
 
 
+class AtHomeTest(DeviceTest):
+    """A device takes its invitation at home, and comes in with it outside, later."""
+
+    def reserve(self, secret, key=None, device="Kitchen tablet", **h):
+        said = {"invitation": signin._hash(secret), "key": signin._hash(key or self.key), "device": device}
+        status, headers, answer = self.ask(self.home, "POST", "/api/outside/reserve", json.dumps(said), Content_Type="application/json", **h)
+        answer = json.loads(answer)
+        self.assertEqual(headers.get("X-Wax-Why"), answer.get("why"))
+        return status, answer
+
+    def waits(self) -> list[dict]:
+        return [d for d in invitation.public()["devices"] if d["waits"]]
+
+    def restart(self):
+        invitation.forget()
+        signin._read.clear()
+
+    def test_taken_at_home_and_in_outside(self):
+        for c in CASES["hash"]["cases"]:
+            self.assertEqual(signin._hash(c["of"]), c["is"])
+        secret = self.invite()
+        status, said = self.reserve(secret)
+        self.assertEqual((status, set(said), said["profile"]["name"]), (200, {"ends", "profile"}, "Sam the second"))
+        self.assertAlmostEqual(said["ends"], time.time() + 30 * 86400, delta=5)
+        (d,) = self.waits()
+        self.assertEqual((d["name"], d["profile"], d["waits"]), ("Kitchen tablet", self.sam, said["ends"]))
+        self.assertEqual(invitation.public()["invitation"]["device"], d["id"], "the window sees it")
+        kept = (config.DATA_DIR / "devices.json").read_text()
+        self.assertFalse(secret in kept or self.key in kept)
+        self.assertEqual(self.dev_get("/api/albums")[1]["X-Wax-Why"], "trouble", "it opens nothing yet, and keeps its key")
+        self.assertEqual(self.reserve(secret), (200, said), "the answer got lost")
+        other = secrets.token_urlsafe(32)
+        self.assertEqual(self.reserve(secret, other)[1]["why"], "used")
+        self.assertEqual(self.join(secret, other)[1]["why"], "used")
+        self.at_home("/api/outside/invite", {"take_back": self.said["id"]})  # the window closes
+        self.restart()
+        self.assertEqual(self.reserve(secret), (200, said))
+        self.assertEqual(self.join(secret, other)[1]["why"], "used")
+        self.at_home("/api/outside/device", {"id": d["id"], "name": "Hall", "profile": "main"})  # an admin has another idea
+        status, came = self.join(secret, device="Something else")
+        self.assertEqual((status, came["profile"]["id"], came["device"]), (200, "main", d["id"]))
+        self.assertEqual(self.dev_get("/api/albums")[0], 200)
+        self.assertEqual([(x["name"], x["waits"]) for x in invitation.public()["devices"]], [("Hall", 0)])
+        self.assertEqual(self.join(secret), (200, came), "the answer got lost")
+        self.assertEqual(self.reserve(secret)[0], 410)
+        self.assertEqual(self.join(secret, other)[0], 410)
+
+    def test_only_at_home_and_only_with_an_invitation(self):
+        secret = self.invite()
+        self.assertEqual(self.ask(self.home, "POST", "/api/outside/reserve", "{}", Content_Type="application/json", X_Forwarded_For="8.8.8.8")[0], 403)
+        for h in ({}, {"X_Wax_Key": self.key}, {"Cookie": f"{door.SESSION}=kim"}):
+            self.assertIn(self.ask(self.door, "POST", "/api/outside/reserve", "{}", Content_Type="application/json", **h)[0], (401, 403))
+        good = signin._hash(secret), signin._hash(self.key)
+        for given, key in (
+            (secret, good[1]),
+            (good[0], self.key),
+            (good[0].upper(), good[1]),
+            (good[0], None),
+            ([good[0]], good[1]),
+            (good[0], good[0]),
+            (good[0] + "\n", good[1]),
+        ):
+            status, said = self.at_home("/api/outside/reserve", {"invitation": given, "key": key})
+            self.assertEqual((status, said["why"]), (400, "unclear"), (given, key))
+        self.assertEqual(self.reserve(secrets.token_urlsafe(32))[1]["why"], "unknown")
+        self.assertEqual(self.waits(), [])
+        self.assertEqual(self.join(secret)[0], 200)
+        self.assertEqual(self.reserve(secret, secrets.token_urlsafe(32))[1]["why"], "used")
+        second = self.invite()
+        self.assertEqual(self.reserve(second)[1]["why"], "unclear", "a key is made new for each invitation")
+        with mock.patch.object(invitation.time, "monotonic", return_value=time.monotonic() + 901):
+            self.assertEqual(self.reserve(second, secrets.token_urlsafe(32))[1]["why"], "old")
+
+    def test_what_ends_it(self):
+        def ends(how, why="unknown"):
+            self.key = secrets.token_urlsafe(32)
+            signin.switch(True)
+            door.follow()
+            secret = self.invite()
+            self.assertEqual(self.reserve(secret)[0], 200)
+            self.at_home("/api/outside/invite", {"take_back": self.said["id"]})  # the window closes
+            how()
+            signin.switch(True)
+            self.assertEqual(self.join(secret)[1]["why"], why)
+            self.restart()
+            self.assertEqual(self.join(secret)[1]["why"], why)
+            self.assertEqual(self.reserve(secret)[1]["why"], why)
+            self.assertEqual(self.waits(), [])
+            self.assertEqual(self.dev_get("/api/albums")[1]["X-Wax-Why"], "signed_out" if why == "unknown" else "trouble")
+
+        ends(lambda: self.at_home("/api/outside/device", {"id": self.waits()[0]["id"], "remove": True}))
+        ends(lambda: self.at_home("/api/outside/browsers/remove", {"all": True}))
+        ends(lambda: self.at_home("/api/outside/switch", {"on": False}))
+
+        def another_name_and_back():
+            name = signin.host()
+            for n in ("other.example.com", name):
+                self.assertEqual(self.at_home("/api/outside/address", {"host": n})[0], 200)
+
+        ends(another_name_and_back)
+        secret = self.invite()
+        self.key = secrets.token_urlsafe(32)
+        self.reserve(secret)
+        with mock.patch.object(profiles, "exists", return_value=False):
+            self.assertEqual(self.join(secret)[1]["why"], "unknown")
+            self.assertEqual(self.waits(), [])
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 31 * 86400):
+            self.assertEqual((self.join(secret)[1]["why"], self.reserve(secret)[1]["why"], self.waits()), ("old", "old", []))
+        self.assertEqual(self.join(secret)[0], 200, "the clock was wrong for a moment")
+
+    def test_it_is_not_ended_when_the_files_cannot_be_read(self):
+        secret = self.invite()
+        self.reserve(secret)
+        for name in ("google-signin.json", "devices.json"):
+            f = config.DATA_DIR / name
+            whole = f.read_text()
+            f.write_text("{")
+            signin._read.clear()
+            invitation.tidy()
+            self.assertEqual(self.reserve(secret)[1]["why"], "trouble")
+            f.write_text(whole)
+            signin._read.clear()
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual(self.join(secret)[1]["why"], "trouble")
+        self.assertEqual(self.join(secret)[0], 200)
+        secret, self.key = self.invite(), secrets.token_urlsafe(32)
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual(self.reserve(secret)[1]["why"], "trouble")
+        self.assertEqual(self.reserve(secret)[0], 200, "it is still good")
+
+    def test_so_many_wait(self):
+        with mock.patch.object(invitation, "MOST_WAITING", 1):
+            self.reserve(self.invite())
+            secret, key = self.invite(), secrets.token_urlsafe(32)
+            self.assertEqual(self.reserve(secret, key)[1]["why"], "later")
+            invitation.remove(self.waits()[0]["id"])
+            self.assertEqual(self.reserve(secret, key)[0], 200)
+
+
 for name in [n for n in dir(test_outside.OutsideTest) if n.startswith("test_")]:
     setattr(DeviceTest, name, None)  # those of the place it borrows
+for name in [n for n in vars(DeviceTest) if n.startswith("test_")]:
+    setattr(AtHomeTest, name, None)
 
 if __name__ == "__main__":
     unittest.main()

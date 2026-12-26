@@ -172,7 +172,9 @@ const Outside = (() => {
 
   // an older server has no devices
   const _devices = () => state.devices || [];
-  const _signedIn = () => state.browsers.length + _devices().length;
+  const _listed = () => state.browsers.length + _devices().length;
+  const _signedIn = () => _listed() - _devices().filter(d => d.waits).length;
+  const day = at => new Date(at * 1000).toLocaleDateString([], { day: 'numeric', month: 'long' });
 
   /** What it says itself, else whose it is. */
   const deviceName = (d, p) => (p && (d.name || 'A device') === 'A device' ? `${p.name}’s device` : d.name);
@@ -180,7 +182,7 @@ const Outside = (() => {
   function _device(d) {
     const p = Profiles.list().find(x => x.id === d.profile);
     return { ...d, icon: 'bi-qr-code', name: deviceName(d, p),
-      says: p ? `${esc(p.name)}. ${d.used > d.made ? `Last used ${_when(d.used)}` : `Invited ${_when(d.made)}`}` : '<span class="text-amber">The profile is gone: it does not get in.</span>' };
+      says: p ? `${esc(p.name)}. ${d.waits ? `Waits for its first time outside, until ${day(d.waits)}` : d.used > d.made ? `Last used ${_when(d.used)}` : `Invited ${_when(d.made)}`}` : '<span class="text-amber">The profile is gone: it does not get in.</span>' };
   }
 
   /** Browsers and devices together, the last used first. */
@@ -245,9 +247,9 @@ const Outside = (() => {
       </div>
       <p class="${GROUP}">Signed in now</p>
       <div id="outside-browsers">
-        <div class="${BOX}">${_signedIn() ? _list() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
-        ${_signedIn() ? `<p class="text-xs text-outline mt-2">Something here that nobody knows? Remove it${s.browsers.length ? ', then look at your Google account too' : ''}.</p>` : ''}
-        ${s.devices && _signedIn() > 1 ? '<button id="outside-all" class="btn-ghost-new btn-danger mt-3" onclick="Outside.allOut()">Remove all</button>' : ''}
+        <div class="${BOX}">${_listed() ? _list() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
+        ${_listed() ? `<p class="text-xs text-outline mt-2">Something here that nobody knows? Remove it${s.browsers.length ? ', then look at your Google account too' : ''}.</p>` : ''}
+        ${s.devices && _listed() > 1 ? '<button id="outside-all" class="btn-ghost-new btn-danger mt-3" onclick="Outside.allOut()">Remove all</button>' : ''}
       </div>
       <p class="${GROUP}">Set-up</p>
       <div id="outside-setup" class="${BOX}">
@@ -395,7 +397,7 @@ const Outside = (() => {
     if (d) removeDevice(id, _device(d).name);
   }
 
-  const allOut = () => confirm(`Remove all ${_signedIn()}? They are signed out at once. ${_devices().length ? 'Browsers can sign in again, devices need a new invitation.' : 'They can sign in again.'}`) && _tell('browsers/remove', { all: true });
+  const allOut = () => confirm(`Remove all ${_listed()}? They are signed out at once. ${_devices().length ? 'Browsers can sign in again, devices need a new invitation.' : 'They can sign in again.'}`) && _tell('browsers/remove', { all: true });
 
   const saveAddress = form => _tell('address', { host: $('outside-host').value }, 'Saved', form);
   async function saveClient(form) {
@@ -412,5 +414,5 @@ const Outside = (() => {
     return confirm(`Remove ${address}? They are signed out of every browser at once.${stay}`) && _tell('people/remove', { address });
   }
 
-  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, allOut, removeDevice, deviceName };
+  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, allOut, removeDevice, deviceName, day };
 })();
