@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS u.old_names (
     old  TEXT NOT NULL,
     new  TEXT NOT NULL,
     at   REAL NOT NULL,                -- when the old name was given up
-    PRIMARY KEY (kind, old, new)
+    PRIMARY KEY (kind, old, new, at)
 );
 CREATE INDEX IF NOT EXISTS u.old_names_new ON old_names(kind, new);
 """
@@ -106,7 +106,7 @@ def _new_names(c, kind: str, moves: list[tuple[str, str]]) -> None:
             rows += [(before, new, at) for new in news[old]]
     c.executemany("DELETE FROM u.old_names WHERE kind = ? AND new = ?", [(kind, old) for old in news])
     c.executemany(
-        "INSERT INTO u.old_names (kind, old, new, at) VALUES (?, ?, ?, ?) ON CONFLICT (kind, old, new) DO UPDATE SET at = MAX(at, excluded.at)",
+        "INSERT OR IGNORE INTO u.old_names (kind, old, new, at) VALUES (?, ?, ?, ?)",
         [(kind, *r) for r in rows],
     )
 

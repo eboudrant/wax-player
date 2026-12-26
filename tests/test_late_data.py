@@ -331,6 +331,14 @@ class OldNamesTest(Home):
         at = {(r["old"], r["new"]): r["at"] for r in database.query("SELECT * FROM u.old_names")}
         self.assertEqual(at, {("a", "b"): first, ("x", "y"): first + 10, ("a", "y"): self.now})
 
+    def test_a_name_given_up_twice_for_the_same_one(self):
+        first = self.now + 10
+        for moves in ({"a": "g"}, {"x": "a"}, {"a": "h"}, {"g": "a"}, {"a": "k"}):
+            self.now += 10
+            self.move(moves)
+        rows = {(r["new"], r["at"]) for r in database.query("SELECT * FROM u.old_names WHERE old = 'a'")}
+        self.assertEqual(rows, {("k", first), ("h", first + 20), ("k", first + 40)})
+
     def test_two_change_names_with_each_other(self):
         self.move({"a": "b", "b": "a"})
         self.assertEqual(self.old_names(), {("track", "a", "b"), ("track", "b", "a")})
