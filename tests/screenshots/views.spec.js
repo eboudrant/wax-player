@@ -158,6 +158,10 @@ test.describe('Devices', () => {
     await move('35');
     await expect(page.locator('.app-toast.error')).toContainText('Could not save the limit');
     await expect(limit).toHaveValue(kept);
+    await page.route('**/api/renderers/max_volume', r => r.fulfill({ status: 403, json: { error: 'only from the local network' } }), { times: 1 });
+    await move('35');
+    await expect(page.locator('.app-toast.error').last()).toContainText('only from the local network');
+    await expect(limit).toHaveValue(kept);
     up = true;
     await move('40');
     await expect.poll(() => limit.evaluate(el => el.defaultValue)).toBe('40');
