@@ -120,6 +120,7 @@ async function _refreshRendererList() {
 }
 
 function openRendererPicker() {
+  if (OUTSIDE) return;  // this browser is the only device
   AppModal.show('renderer-modal');
   Sleep.picker();
   _refreshRendererList();
@@ -176,6 +177,7 @@ function _wakingToast(cmd) {
 }
 
 async function playerCommand(cmd, body = {}) {
+  if (OUTSIDE && !playerState?.renderer && cmd === 'play' && !await BrowserPlayer.select()) return;
   if (!playerState?.renderer && cmd === 'play') {
     openRendererPicker();
     toast('Choose a device first');

@@ -52,7 +52,7 @@ function jumpToDisc(n) {
 
 /** The album's folder, or the folders of a set's discs when they are apart; each with a button to copy it. */
 function _pathsHtml(album) {
-  return (album.paths || [album.path]).map(p => `
+  return (album.paths || [album.path]).filter(Boolean).map(p => `
         <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
           <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
           <span class="album-path flex-1 min-w-0 font-mono text-xs text-on-surface-v break-all select-all">${esc(p)}</span>
@@ -103,9 +103,9 @@ function _renderAlbumBody(album) {
   const cover = artUrl(album, 800);
   const coverHtml = cover
     ? `<div class="album-cover relative group"><img src="${esc(cover)}" alt="" onerror="this.style.display='none'">
-        <button class="cover-edit-btn" onclick="openCoverPicker()" title="Choose another cover"><i class="bi bi-image"></i> Change cover</button></div>`
+        <button data-home class="cover-edit-btn" onclick="openCoverPicker()" title="Choose another cover"><i class="bi bi-image"></i> Change cover</button></div>`
     : `<div class="album-cover flex flex-col gap-3 items-center justify-center text-outline-v"><i class="bi bi-vinyl text-6xl"></i>
-        <button class="btn-ghost-new" onclick="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;
+        <button data-home class="btn-ghost-new" onclick="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;
   const prev = _detailIndex > 0;
   const next = _detailIndex < _detailList.length - 1;
   const discs = _discCount(album);
@@ -144,8 +144,8 @@ function _renderAlbumBody(album) {
           <button class="btn-primary-new btn-compact" onclick="playAlbum(${album.id}, 0)" aria-label="Play"><i class="bi bi-play-fill text-lg"></i><span>Play</span></button>
           <button class="btn-ghost-new btn-compact" onclick="queueAlbum(${album.id}, 'next')" title="Play after the current track" aria-label="Play next"><i class="bi bi-arrow-return-right"></i><span>Play next</span></button>
           <button class="btn-ghost-new btn-compact" onclick="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue" aria-label="Add to queue"><i class="bi bi-plus-lg"></i><span>Add to queue</span></button>
-          ${album.set ? `<button class="btn-ghost-new btn-compact" onclick="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup" aria-label="Edit set"><i class="bi bi-collection"></i><span>Edit set</span></button>`
-            : '<button class="btn-ghost-new btn-compact" onclick="AlbumEdit.open()" title="Title, artist, year, genres and cover" aria-label="Edit"><i class="bi bi-pencil"></i><span>Edit</span></button>'}
+          ${album.set ? `<button data-home class="btn-ghost-new btn-compact" onclick="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup" aria-label="Edit set"><i class="bi bi-collection"></i><span>Edit set</span></button>`
+            : '<button data-home class="btn-ghost-new btn-compact" onclick="AlbumEdit.open()" title="Title, artist, year, genres and cover" aria-label="Edit"><i class="bi bi-pencil"></i><span>Edit</span></button>'}
           ${heartButton('album', album.id, album.liked, 'text-xl')}
         </div>
         ${_tagEditorHtml(album)}
@@ -161,7 +161,7 @@ function _renderAlbumBody(album) {
       <div class="space-y-4 min-w-0">
         <div id="album-info">${_albumInfoHtml(album)}</div>
 ${_pathsHtml(album)}
-        ${album.set || album.arriving || album.set_hint ? '' : `<button class="set-link" onclick="AlbumSets.open([${album.id}])"><i class="bi bi-collection"></i> Group with other discs</button>`}
+        ${album.set || album.arriving || album.set_hint ? '' : `<button data-home class="set-link" onclick="AlbumSets.open([${album.id}])"><i class="bi bi-collection"></i> Group with other discs</button>`}
       </div>
     </div>`;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
@@ -177,7 +177,7 @@ function _paragraphs(text) {
 /** `discogs`: the Discogs link with the others; not where the chips above already have it. */
 function _albumInfoHtml(album, discogs = false) {
   const info = album.info;
-  const refresh = `<button class="text-xs text-outline hover:text-primary transition-colors" onclick="refreshAlbumInfo(${album.id}, this)" title="Look this album up again online">
+  const refresh = `<button data-home class="text-xs text-outline hover:text-primary transition-colors" onclick="refreshAlbumInfo(${album.id}, this)" title="Look this album up again online">
     <i class="bi bi-arrow-repeat"></i> Refresh info</button>`;
   if (!info) {
     return `<div class="flex items-center justify-between text-xs text-outline"><span><i class="bi bi-hourglass-split mr-1"></i>Album info not fetched yet.</span>${refresh}</div>`;

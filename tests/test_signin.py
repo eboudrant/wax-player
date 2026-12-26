@@ -139,7 +139,7 @@ class SignInTest(test_door.Doors):
         self.assertEqual(signin._people()[0]["number"], "1001", "noted")
         [s] = signin._sessions().values()
         self.assertEqual(s["browser"], "Safari on iPhone")
-        self.assertEqual(self.b.ask("GET", "/api/albums")[0], 403, "in, but this is on no list")
+        self.assertEqual([self.b.ask("GET", p)[0] for p in ("/api/albums", "/api/libraries")], [200, 403], "in, and only to what is on the list")
         was = dict(self.b.jar)
         self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")[0], 200)
         self.assertEqual((self.b.jar, signin._sessions()), ({}, {}))

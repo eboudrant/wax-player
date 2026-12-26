@@ -1,6 +1,7 @@
 """
 wax-player: a second port, for outside only (OUTSIDE_PORT)
-Not finished, and off: it opens only with OUTSIDE=1. Whoever signs in (server/signin.py) finds nothing but the door yet.
+Not finished, and off: it opens only with OUTSIDE=1. Whoever signs in (server/signin.py) finds the music, their own likes, history and
+statistics, and plays in their own browser. No settings, no files or folders, no device of the house: that is home's.
 
 Port 8780 is home's, without a sign-in, and is never forwarded. This one asks everybody who they are, from home too: which door somebody came
 through is known for sure.
@@ -14,16 +15,31 @@ While this port is wanted, port 8780 refuses what shows that it comes from outsi
 
 from __future__ import annotations
 
+import collections
+import contextlib
+import gzip
+import hashlib
 import html
 import re
+import socket
 import threading
 import time
 
-from server import access, admins, config, signin
+from server import access, admins, browser, capabilities, config, player, profiles, renderers, signin
 from server.handler import MAX_BODY_BYTES, Handler, Server
 
 OPEN: tuple[tuple[str, re.Pattern], ...] = (("GET", re.compile(r"/auth|/auth/(?:google|callback)")),)  # (method, the whole path)
-INSIDE: tuple[tuple[str, re.Pattern], ...] = (("GET", re.compile(r"/auth/me")), ("POST", re.compile(r"/auth/out")))
+# What there is for who signed in. A place of the page that asks for something else here shows it not (static/js/api.js OUTSIDE)
+INSIDE: tuple[tuple[str, re.Pattern], ...] = (
+    ("GET", re.compile(r"/|/index\.html|/auth/me|/static/(?!lab(?:/|$)).+|/art/[\w.-]+")),
+    ("GET", re.compile(r"/api/(?:hello|status|setup|profiles|albums|tracks|catalog|search|tags|liked/tracks|history|stats(?:/library|/listening)?)")),
+    ("GET", re.compile(r"/api/albums/\d{1,12}|/api/tracks/\d{1,12}/(?:waveform|meters)")),
+    ("GET", re.compile(r"/api/(?:playing|renderers|events|player|player/queue)")),
+    ("GET", re.compile(r"/(?:media|api/files)/\d{1,12}(?:\.\w+)?")),
+    ("POST", re.compile(r"/auth/out|/api/(?:like|outbox|browser/(?:sync|select|bye))|/api/albums/\d{1,12}/tags|/api/history/\d{1,12}/play")),
+    ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|volume|repeat|shuffle|incognito|sleep)")),
+    ("POST", re.compile(r"/api/player/queue/(?:add|remove|move|jump|clear)")),
+)
 
 # what a visitor may say here in a header of ours. Not who listens, that they are an admin, or that they are another server of the house
 THEIRS = ("x-wax-client", "x-wax-zone")
@@ -41,9 +57,17 @@ WHY = {  # what the sign-in page says after a try
     "out": "You are signed out.",
 }
 PAGE_MAY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"  # the sign-in page
+NOBODY = {"pin": True, "device": False, "may": False}  # there is nothing for an admin here
 LOOK_AGAIN = 2.0  # seconds: somebody who is removed hears music no longer than this and what their browser has already
 
-_server: Server | None = None
+COMING = 20.0  # seconds for a request to arrive whole and be known as somebody's: it is a stranger's until then
+MOST_COMING = 40  # of those at once
+MOST_OPEN = 200  # connections at once, all of them. Home has its own, and what the system has left
+MOST_EACH = 120  # answers at once for one person: a page asks for each cover by itself
+MOST_FILES = 8  # of those that are music
+MOST_LISTENING = 6  # of those that say what plays (/api/events)
+
+_server: DoorServer | None = None
 _following = threading.Lock()
 
 
@@ -53,6 +77,79 @@ def _plain(text: str) -> str:
 
 def _named(asked: tuple, method: str, path: str) -> bool:
     return any(method == m and pattern.fullmatch(path) for m, pattern in asked)
+
+
+class Each:
+    """How many at once, for each person."""
+
+    def __init__(self, most: int):
+        self.most, self._now, self._lock = most, collections.Counter(), threading.Lock()
+
+    def enter(self, who: str) -> bool:
+        with self._lock:
+            if self._now[who] >= self.most:
+                return False
+            self._now[who] += 1
+            return True
+
+    def leave(self, who: str) -> None:
+        with self._lock:
+            self._now[who] -= 1
+            if self._now[who] <= 0:
+                del self._now[who]
+
+
+_answers, _files, _listening = Each(MOST_EACH), Each(MOST_FILES), Each(MOST_LISTENING)
+
+
+def room() -> int:
+    """How many connections: never so many that the system has none left for home."""
+    try:
+        import resource  # not on Windows
+
+        there = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    except (ImportError, OSError, ValueError):
+        return MOST_OPEN
+    return MOST_OPEN if there == resource.RLIM_INFINITY else max(8, min(MOST_OPEN, there // 4))  # a connection may hold a file as well
+
+
+class DoorServer(Server):
+    """Strangers can reach it: so many connections at once and no more, and one that does not say soon who it is, is cut."""
+
+    def __init__(self, *args, **kw):
+        self._lock = threading.Lock()
+        self._open: dict = {}  # connection -> until when a stranger's may stay; None: somebody's
+        self.most = room()
+        super().__init__(*args, **kw)
+
+    def process_request(self, request, client_address):
+        with self._lock:
+            strangers = sum(until is not None for until in self._open.values())
+            full = len(self._open) >= self.most or strangers >= min(MOST_COMING, self.most // 2)
+            if not full:
+                self._open[request] = time.monotonic() + COMING
+        if full:
+            return self.shutdown_request(request)
+        return super().process_request(request, client_address)
+
+    def known(self, request) -> None:
+        with self._lock:
+            if request in self._open:
+                self._open[request] = None
+
+    def shutdown_request(self, request):
+        with self._lock:
+            self._open.pop(request, None)
+        super().shutdown_request(request)
+
+    def service_actions(self):
+        """Twice a second (serve_forever)."""
+        now = time.monotonic()
+        with self._lock:
+            late = [r for r, until in self._open.items() if until is not None and until < now]
+            for r in late:
+                with contextlib.suppress(OSError):
+                    r.shutdown(socket.SHUT_RDWR)  # what waits for it wakes up, and ends it
 
 
 class _WhileSignedIn:
@@ -76,6 +173,7 @@ class DoorHandler(Handler):
     at_door = True
     _who: dict | None = None
     _renew = ""  # the session's key, when its cookie gets new days with this answer
+    _counted = ""  # the person this answer is counted for
     sys_version = ""  # strangers are not told which Python answers
 
     def parse_request(self) -> bool:
@@ -95,6 +193,13 @@ class DoorHandler(Handler):
                 self.send_json({"error": "this did not come from wax-player's own page"}, 403)
             elif self._let_in(self.path_only()):
                 if self._who:
+                    if not _answers.enter(self._person()):
+                        self._take_body()
+                        self.send_json({"error": "too much at once: wait a moment"}, 503, headers={"Retry-After": "2"})
+                        return False
+                    self._counted = self._person()
+                    if isinstance(self.server, DoorServer):
+                        self.server.known(self.connection)
                     self.wfile = _WhileSignedIn(self.wfile, self._who["session"])
                     signin.used(self._who["session"])
                     if self.path_only() in ("/", "/auth/me"):  # answers that nothing keeps
@@ -143,6 +248,14 @@ class DoorHandler(Handler):
 
     def do_POST(self):
         return self._auth() if self.path_only().startswith("/auth") else super().do_POST()
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        finally:
+            if self._counted:
+                _answers.leave(self._counted)
+                self._counted = ""
 
     def _auth(self):
         try:
@@ -231,6 +344,114 @@ class DoorHandler(Handler):
     def _outside(self) -> bool:
         return True
 
+    # ── what somebody who signed in finds here: the music, what is theirs, and their own browser to play it in ──
+
+    def _person(self) -> str:
+        return str(self._who["address"]).lower() if self._who else ""
+
+    def _only_for(self) -> str:
+        return self._profile()
+
+    def _get(self):
+        p = self.path_only()
+        if p in ("/", "/index.html"):
+            return self._page()
+        if p == "/api/setup":
+            return self.send_json({"needed": False})
+        if p == "/api/profiles":
+            return self.send_json({**profiles.answer(), "profiles": self._own_profile(), "admin": NOBODY})
+        if p == "/api/playing":
+            return self.send_json({"queue_auto": False, "known": True, "devices": []})
+        return super()._get()
+
+    def _page(self):
+        """The page, told that it is outside and for whom, so that it shows what there is here (static/js/api.js OUTSIDE)."""
+        mark = hashlib.sha256(self._person().encode()).hexdigest()[:12]
+        text = (config.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        body = text.replace("<html ", f'<html data-outside="{mark}" ', 1).encode()
+        packed = self._takes_gzip()
+        body = gzip.compress(body, 6, mtime=0) if packed else body
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding, Cookie")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _own_profile(self) -> list[dict]:
+        return [{**p, "admin": False} for p in profiles.public() if p["id"] == self._profile()]
+
+    def _status(self) -> dict:
+        s = super()._status()
+        scan = {**s["scan"], "error": "", "arriving": {**s["scan"]["arriving"], "folders": 0}}
+        return {**s, "scan": scan, "music_dir": "", "profiles": self._own_profile(), "admin": NOBODY}
+
+    def send_json(self, data, status: int = 200, tagged: bool = False, headers: dict | None = None):
+        if isinstance(data, dict):
+            if status == 500:
+                data = {"error": "server error"}  # its own words may name a folder
+            elif "path" in data:  # an album: where it is on the disk, and what could be done with it
+                data = {**data, "path": "", "paths": [], "set_hint": None}
+            elif "folders" in data:  # the library's statistics
+                data = {**data, "folders": []}
+        return super().send_json(data, status, tagged, headers)
+
+    def _place(self, client: str) -> player.Player | None:
+        return player.browser_zone(browser.udn_of(client), True, self._person())
+
+    def _may_say_bye(self, client: str) -> bool:
+        pl = player.existing_zone(browser.udn_of(client))
+        return bool(pl) and pl.whose == self._person()
+
+    def _zone(self) -> player.Player:
+        """Their own browser's, whichever they name: no device of the house is played from here, or heard of."""
+        client = self._client()
+        if not client:
+            raise player.NoPlace("which browser is this? (X-Wax-Client)")
+        pl = self._place(client)
+        if not pl:
+            raise player.NoPlace("too many of your browsers are playing: close wax-player in one of them")
+        return pl
+
+    def _play_here(self, client: str, dev) -> dict:
+        return player.play_in(self._place(client), dev)
+
+    def _renderers(self) -> dict:
+        own = self._zone().zone_udn()
+        there = renderers.status(own, own, "device", False)
+        keep = {k: there[k] for k in ("selected", "queue_mode", "queue_auto")}
+        mine = [
+            {**r, "capabilities": capabilities.of(dev), "tested": None, "certified": None, "ask_test": False, "power": ""}
+            for r in there["renderers"]
+            if r["udn"] == own and (dev := renderers.get(own))
+        ]
+        return {**keep, "renderers": mine, "searching": False, "last_search": 0, "filter": "", "listener_error": ""}
+
+    def _shared(self, send):
+        who = self._person()
+        if not _files.enter(who):
+            return self._empty(503)
+        try:
+            return super()._shared(send)
+        finally:
+            _files.leave(who)
+
+    def _events(self):
+        who = self._person()
+        if not _listening.enter(who):
+            return self.send_json({"error": "too many clients listen already"}, 503)
+        try:
+            return super()._events()
+        finally:
+            _listening.leave(who)
+
+    def _corrected_start(self, f, track_id: int, start: int, duration: float) -> int:
+        return start  # that is for a device at home, which may be playing the same track
+
     def _said_path(self) -> str:
         """For the log: without what comes after the path, which may be somebody's key."""
         return _plain(getattr(self, "path", "").partition("?")[0])[:200]
@@ -266,7 +487,7 @@ def _open() -> None:
         print("  the port for outside has to be another one than home's (OUTSIDE_PORT)")
         return
     try:
-        _server = Server(("0.0.0.0", config.OUTSIDE_PORT), DoorHandler)
+        _server = DoorServer(("0.0.0.0", config.OUTSIDE_PORT), DoorHandler)
     except OSError as e:
         print(f"  the port for outside, {config.OUTSIDE_PORT}, cannot be opened: {e.strerror}")
         return

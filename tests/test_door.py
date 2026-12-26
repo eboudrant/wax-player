@@ -37,10 +37,10 @@ class Doors(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         database.connect()
-        self.home, self.door = self.serve(Handler), self.serve(door.DoorHandler)
+        self.home, self.door = self.serve(Handler), self.serve(door.DoorHandler, door.DoorServer)
 
-    def serve(self, cls):
-        httpd = Server(("127.0.0.1", 0), cls)
+    def serve(self, cls, server=Server):
+        httpd = server(("127.0.0.1", 0), cls)
         threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
@@ -187,7 +187,7 @@ class HomeTest(Doors):
             mock.patch("builtins.print"),
             mock.patch.object(signin, "is_on", lambda: True),
         ):
-            with mock.patch.object(door, "Server", side_effect=OSError(48, "Address already in use")):
+            with mock.patch.object(door, "DoorServer", side_effect=OSError(48, "Address already in use")):
                 door.follow()
                 self.assertEqual((door.is_open(), access.own_door), (False, True), "and outside does not go through the one of home instead")
             with mock.patch.object(config, "HTTP_PORT", self.home[1]):

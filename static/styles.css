@@ -1757,6 +1757,9 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .settings-sub { margin: 1.75rem 0 0.6rem; font-family: var(--wx-font-label); font-size: var(--wx-text-2xs); font-weight: 700; letter-spacing: 0.12em;
   text-transform: uppercase; color: rgb(var(--wx-primary-dim)); }
 /* what cannot be undone, set apart at the end of its page */
+/* what is only for home, seen from outside (api.js OUTSIDE) */
+[data-outside] [data-home] { display: none !important; }
+
 /* a switch: a checkbox drawn as one (outside.js) */
 .wx-switch { appearance: none; position: relative; flex: none; width: 2.75rem; height: 1.6rem; border: 0; border-radius: var(--wx-radius-full); cursor: pointer;
   background: rgb(var(--wx-surface-top)); transition: background 0.15s; }

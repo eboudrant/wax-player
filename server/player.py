@@ -229,6 +229,7 @@ class Player:
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
         self.outside = False  # of a browser that is not at home (server/access.py)
+        self.whose = ""  # of somebody who signed in there: nobody else is given it (server/door.py)
         self.testing = False  # a device test has it (server/devicetest.py): no command either. `calibrating` is on too
         self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
         self._last_state: dict[str, dict] = {}  # each profile's, for pages that look while a command is on its way (glance)
@@ -1920,6 +1921,7 @@ START_TAKES = 15.0  # seconds after a start in which a device that has a queue m
 POLL_ZONES = True  # tests drive the polls themselves
 _zones: dict[str, Player] = {}
 _zones_lock = threading.RLock()
+EACH_BROWSERS = 4  # of them, for one person who signed in from outside
 MAX_BROWSERS = 24  # players of browsers at once: each has a thread. The longest silent one makes room for a new one
 _moved_to: dict[str, str] = {}  # a Sonos speaker that left its group -> the one the music went on with, for the pages that were on it
 player: Player | None = None  # tests: the player of requests that name no device (else the saved device's zone)
@@ -1983,15 +1985,20 @@ def _syncs(udn: str) -> bool:
     return browser.is_browser(dev) and dev.alive
 
 
-def browser_zone(udn: str, outside: bool = False) -> Player | None:
+def browser_zone(udn: str, outside: bool = False, whose: str = "") -> Player | None:
     """The player of a browser, made when there is room. None: MAX_BROWSERS of them have their page open, or half of that from outside
-    (server/access.py)."""
+    (server/access.py). `whose`: who signed in there, who gets no one else's and not all of them."""
     gone = None
     with _zones_lock:
+        if whose and udn in _zones and _zones[udn].whose != whose:
+            return None
         if udn not in _zones:
             others = [pl for u, pl in _zones.items() if u.startswith("browser:")]
             theirs = [pl for pl in others if pl.outside]
-            if full := outside and len(theirs) >= MAX_BROWSERS // 2:
+            their_own = [pl for pl in others if pl.whose == whose]
+            if full := bool(whose) and len(their_own) >= EACH_BROWSERS:
+                others = their_own
+            elif full := outside and len(theirs) >= MAX_BROWSERS // 2:
                 others = theirs
             if full or len(others) >= MAX_BROWSERS:
                 kept = renderers.load_settings().get("renderer_udn")
@@ -2000,7 +2007,7 @@ def browser_zone(udn: str, outside: bool = False) -> Player | None:
                     return None
                 gone = _zones.pop(min(silent, key=lambda pl: pl.silent_from()).udn)
         pl = zone(udn)
-        pl.outside = outside
+        pl.outside, pl.whose = outside, whose
     if gone:
         end_browser(gone)
     return pl
@@ -2137,6 +2144,15 @@ def choose(client: str, current: Player, udn: str) -> dict:
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
     target._wake.set()
     return target.state()
+
+
+def play_in(pl: Player, dev: Device) -> dict:
+    """This browser is the device of its own player, and nothing else changes: no queue moves, and home's choice of a device stays."""
+    with pl.lock:
+        if pl.device is not dev:
+            pl.device, pl.connected = dev, False  # until its first poll
+    pl._wake.set()
+    return pl.state()
 
 
 def transfer(src: Player, dst: Player, everything: bool) -> bool:

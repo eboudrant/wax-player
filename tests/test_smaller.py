@@ -172,7 +172,7 @@ class SmallerTest(Copies):
             if not smaller._away and not smaller._away_now:
                 break
             time.sleep(0.02)
-        self.assertEqual((smaller._away, smaller._away_now), (set(), False))
+        self.assertEqual((smaller._away, smaller._away_now), ({}, False))
 
     def test_the_turn_is_given_back_before_the_answer(self):
         seen = []

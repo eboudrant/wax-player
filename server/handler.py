@@ -609,25 +609,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/hello":
             return self.send_json(hello.answer())
         if p == "/api/status":
-            return self.send_json(
-                {
-                    **database.counts(),
-                    "scan": scanner.state(),
-                    "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
-                    "album_info": metadata.state(),
-                    "covers": covers.auto_state(),
-                    "box_sets": boxsets.state(),
-                    "music_dir": str(config.MUSIC_DIR),
-                    "version": config.VERSION,
-                    "library": database.library_id(),  # a client sees here that the library is another one (server/hello.py)
-                    "profiles": profiles.public(),  # open pages hear of a new one, or a new name, here
-                    "profile": profiles.chosen(profiles.current()),  # who this answer is about
-                    "admin": admins.public(self.headers),  # whether there is a PIN, and what may be changed from here
-                    "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
-                    "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
-                    "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
-                }
-            )
+            return self.send_json(self._status())
         if p.startswith("/media/"):
             return self._shared(lambda: self._media(p))
         if p.startswith("/api/files/"):
@@ -647,6 +629,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 404)
         return self._404()
+
+    def _status(self) -> dict:
+        return {
+            **database.counts(),
+            "scan": scanner.state(),
+            "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
+            "album_info": metadata.state(),
+            "covers": covers.auto_state(),
+            "box_sets": boxsets.state(),
+            "music_dir": str(config.MUSIC_DIR),
+            "version": config.VERSION,
+            "library": database.library_id(),  # a client sees here that the library is another one (server/hello.py)
+            "profiles": profiles.public(),  # open pages hear of a new one, or a new name, here
+            "profile": profiles.chosen(profiles.current()),  # who this answer is about
+            "admin": admins.public(self.headers),  # whether there is a PIN, and what may be changed from here
+            "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
+            "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
+            "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
+        }
 
     def _post(self):
         p = self.path_only()
@@ -729,7 +730,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
         if p == "/api/outbox":
             try:
-                return self.send_json(outbox.take(body))
+                return self.send_json(outbox.take(body, self._only_for()))
             except outbox.OutboxError as e:
                 return self.send_json({"error": str(e)}, e.status)
         if p == "/api/history/limit":
@@ -780,7 +781,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 now = self._zone() if udn.startswith("browser:") else self._zone_or_none()
                 return self.send_json(player.choose(self._client(), now, udn))
             if p == "/api/browser/bye":
-                dev = renderers.get(browser.udn_of(str(body.get("client", ""))))
+                client = str(body.get("client", ""))
+                dev = renderers.get(browser.udn_of(client)) if self._may_say_bye(client) else None
                 if isinstance(dev, browser.BrowserDevice):
                     dev.bye(str(body.get("tab", "")))
                 return self.send_json({"ok": True})
@@ -1082,6 +1084,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         client = self.headers.get("X-Wax-Client") or self._query("client")
         return client if browser.CLIENT_RE.fullmatch(client or "") else ""
 
+    def _person(self) -> str:
+        """Who signed in; "" at home, where nobody does."""
+        return ""
+
+    def _only_for(self) -> str:
+        """The one profile that may be written for; "" at home: any."""
+        return ""
+
+    def _may_say_bye(self, client: str) -> bool:
+        return True
+
+    def _place(self, client: str) -> player.Player | None:
+        """The player of this browser. None: there is no room for it."""
+        return player.browser_zone(browser.udn_of(client), self._outside())
+
+    def _play_here(self, client: str, dev) -> dict:
+        return player.choose(client, self._zone(), dev.udn)
+
     def _zone(self) -> player.Player:
         return player.zone_for(self._client(), (self.headers.get("X-Wax-Zone") or self._query("zone"))[:200], self._outside())
 
@@ -1148,12 +1168,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         client = str(body.get("client", ""))
         if not browser.CLIENT_RE.fullmatch(client):
             raise ValueError("bad browser id")
-        if player.browser_zone(browser.udn_of(client), self._outside()) is None:  # its player follows it (and gets back its queue after a restart)
+        if self._place(client) is None:  # its player follows it (and gets back its queue after a restart)
             raise UpnpError("too many browsers are playing: close wax-player in one of them, or choose another device")
         dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")))
         desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
         if select:
-            return player.choose(client, self._zone(), dev.udn)
+            return self._play_here(client, dev)
         return desired
 
     def _test_sound(self, p: str):
@@ -1334,7 +1354,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._empty(410)  # there is no copy: the client then asks for the file as it is. 404: the file is not there now
                 if wanted is not None and not files.names(wanted, f'"{of}"'):
                     return self._empty(412)  # before anything is made
-                f = smaller.get(f, of, track["sample_rate"], self._outside())
+                f = smaller.get(f, of, track["sample_rate"], self._outside(), self._person())
                 if not f:
                     return self._empty(410)
                 wanted = None

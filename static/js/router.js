@@ -40,7 +40,7 @@ function routeFromHash(hash = location.hash) {
     openAlbumPage(Number(m[1]));
     return;
   }
-  const [view, mode, ...rest] = hash.replace('#', '').split('/');
+  const [view, mode, ...rest] = (OUTSIDE && hash.startsWith('#settings') ? '#library' : hash).replace('#', '').split('/');
   if (view === 'library') setBrowse(mode || 'albums', rest.length ? decodeURIComponent(rest.join('/')) : '');
   navigateTo(view || 'library');
   if (view === 'settings') {
