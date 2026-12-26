@@ -4,6 +4,8 @@
 // ─────────────────────────────────────────────────────────────────
 const Admins = (() => {
   const $ = id => document.getElementById(id);
+  // In a password field browsers offer to make up a password, or to keep one, whatever `autocomplete` says: so a plain field, with dots (.masked)
+  const HIDDEN = CSS.supports('-webkit-text-security', 'disc') ? 'text' : 'password';
   const DIGITS = 'pattern="[0-9]{4,12}" title="4 to 12 digits"';
   // what each dialog asks for, one field at a time
   const KINDS = {
@@ -59,7 +61,8 @@ const Admins = (() => {
     $('pin-error').textContent = '';
     $('pin-save').textContent = n < steps.length - 1 ? 'Next' : KINDS[kind].done;
     $('pin-fields').innerHTML = `<label class="block text-xs text-outline"><span class="block mb-1.5">${LABELS[name]}</span>
-      <input id="pin-field" class="set-field text-on-surface" type="password" inputmode="numeric" ${DIGITS} maxlength="12" required autocomplete="off"></label>`;
+      <input id="pin-field" class="set-field masked text-on-surface" type="${HIDDEN}" inputmode="numeric" ${DIGITS} maxlength="12" required autocomplete="off" autocorrect="off" spellcheck="false"
+             data-1p-ignore data-lpignore="true" data-bwignore></label>`;
     $('pin-field').focus();
   }
 

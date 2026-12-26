@@ -1035,6 +1035,8 @@ test.describe('Profiles: who is listening', () => {
     await type(page, '4821', '4822');
     await expect(page.locator('#pin-error')).toContainText('not the same');
     await expect(page.locator('#pin-modal')).toHaveScreenshot('pin-set.png');
+    await expect(page.locator('#pin-field')).toHaveAttribute('type', 'text');  // in a password field the browser offers to make up a password
+    await expect(page.locator('#pin-field')).toHaveCSS('-webkit-text-security', 'disc');  // and still nobody reads it over a shoulder
     await type(page, '4821', '4821');
     await expect(page.locator('#pin-modal')).toBeHidden();
     await expect(pin).toContainText('Only an admin can change the settings');
