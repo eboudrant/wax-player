@@ -5,6 +5,7 @@ import http.server
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -107,6 +108,12 @@ class SharedTest(unittest.TestCase):
                     if isinstance(answer, dict) and key in answer and "queue" not in route:
                         self.assertTrue(answer[key], route)  # an empty list has every shape
                 self.assertEqual(wrong(answer, about["answer"], route), [])
+
+    def test_what_a_client_tells_later_is_answered_in_its_shape(self):
+        line = {"id": "a-line-of-a-client-1", "what": "like", "at": time.time(), "profile": "main", "kind": "album", "key": "A\x1fa", "on": True}
+        answer = self.ask("POST", "/api/outbox", {"server": database.server_id(), "now": time.time(), "before": None, "lines": [line, {**line, "id": "?"}]})
+        self.assertEqual(wrong(answer, "OutboxAnswer", "outbox"), [])
+        self.assertEqual([a["is"] for a in answer["lines"]], ["taken", "refused"])
 
     def test_a_device_test_and_a_calibration_answer_in_their_shapes(self):
         run = devicetest.Run(None, None, {})

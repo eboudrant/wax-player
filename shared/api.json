@@ -180,6 +180,8 @@
       "pos": "number", "entry": "number", "id": "number", "title": "string", "artist": "string", "album": "string", "album_id": "number",
       "art_hash": "string", "duration": "number", "current": "boolean", "by": "string"
     },
+    "OutboxAnswer": { "now": "number", "again": "boolean", "lines": ["OutboxLine"] },
+    "OutboxLine": { "id": "string", "is": "string" },
     "Tag": { "tag": "string", "count": "number" }
   },
   "routes": {

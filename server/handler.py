@@ -24,6 +24,7 @@ POST /api/albums/<id>/cover/upload  a picture of the owner's (the body, Content-
 GET  /api/albums/<id>/details  what the edit form shows: per field the value, the files' and MusicBrainz's (?names=1 asks for its names)
 POST /api/albums/<id>/details  {"title", "artist", "year", "genre"}: corrects the album, null goes back to the files (server/albumedits.py)
 POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
+POST /api/outbox            {"server", "now", "before", "lines": [...]}: likes, tags and listens that a client tells later, each once (server/outbox.py)
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
 GET  /api/stats?days=n      listening statistics (all time without days)
@@ -149,6 +150,7 @@ from server import (
     meters,
     moved,
     otherserver,
+    outbox,
     player,
     profiles,
     renderers,
@@ -688,6 +690,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
+        if p == "/api/outbox":
+            try:
+                return self.send_json(outbox.take(body))
+            except outbox.OutboxError as e:
+                return self.send_json({"error": str(e)}, e.status)
         if p == "/api/history/limit":
             try:
                 return self.send_json(history.set_limit_mb(int(body.get("mb", 0))))

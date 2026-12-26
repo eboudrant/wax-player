@@ -63,6 +63,27 @@ test('the fake API answers in the shapes of api.json', () => {
   assert.deepEqual(wrong(demo, 'ServerUpdate', 'the demo'), []);
 });
 
+test('the pretend server takes what a client tells later, each line once', () => {
+  const api = fakeApi(), none = new URLSearchParams();
+  const { id, key, tracks } = api.handle('GET', '/api/catalog', none, {}).body.albums[0];
+  const line = (n, more) => ({ id: `a-line-of-a-client-${n}`, at: 1.8e9 + n, profile: 'main', ...more });
+  const send = (lines, more) => api.handle('POST', '/api/outbox', none, { server: 'demo', now: Date.now() / 1000, before: null, lines, ...more });
+  const lines = [
+    line(1, { what: 'like', kind: 'album', key, on: true }), line(3, { what: 'like', kind: 'track', key: tracks[0].path, on: true }), line(2, { what: 'like', kind: 'track', key: tracks[0].path, on: false }),
+    line(4, { what: 'tag', album: key, tag: 'Late night', on: true }), line(5, { what: 'listen', track: tracks[0].path }), line(6, { what: 'like', kind: 'album', key, on: true, profile: 'gone' }),
+    line(7, { what: 'star' }),
+  ];
+  const first = send(lines);
+  assert.deepEqual(wrong(first.body, 'OutboxAnswer', 'outbox'), []);
+  assert.deepEqual(first.body.lines.map(a => a.why || a.is), ['taken', 'taken', 'older', 'taken', 'taken', 'profile', 'unknown']);
+  assert.deepEqual(send(lines).body.lines.map(a => a.why || a.is), ['known', 'known', 'known', 'known', 'known', 'profile', 'unknown']);
+  const album = api.handle('GET', `/api/albums/${id}`, none, {}).body;
+  assert.equal(album.liked, true);
+  assert.ok(album.tags.includes('Late night'));
+  assert.equal(send([], { before: 'never-seen-by-this-server' }).body.again, true);
+  assert.equal(send([], { server: 'another' }).status, 409);
+});
+
 test('the pretend device test and calibration answer in the shapes of the server', () => {
   let time = 1e12;
   const api = withDeviceTest(fakeApi(), () => time);

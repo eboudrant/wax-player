@@ -206,6 +206,7 @@ def remove(profile: str) -> None:
                 raise ProfileError("this profile has likes or listens: it stays", 409)
             c = database.conn()
             c.execute("DELETE FROM u.profiles WHERE id = ?", (profile,))
+            c.execute("DELETE FROM u.last_changes WHERE profile = ?", (profile,))  # of likes it took back
             c.commit()
             _admins.discard(profile)
             _known.discard(profile)  # from here what its pages and its queue play is the first profile's (`chosen`)

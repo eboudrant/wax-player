@@ -71,8 +71,8 @@ X-Wax-Client / X-Wax-Zone headers, queue mode "device" (a queue each) or "shared
 `server/sonos.py` (Sonos groups, only for a device with ZoneGroupTopology: a group is one line and plays through its leader, `renderers.plays_for`;
 the group's volume; the queue follows a new leader, `player._music_moved`; `tests/fake_sonos.py` is a pretend home, never tried on a real one),
 `server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),
-`server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; resume points, Back into
-history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids),
+`server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; in the order of `began`, when the sound began, never of the ids; resume points, Back into
+history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids; `u.last_changes`, when each like and tag was last changed, `u.old_names`, what moved albums and tracks were called for a year: `tests/test_late_data.py`),
 `server/profiles.py` + `static/js/profiles.js` (profiles: likes, plays, listens, incognito, theme, meters' look and the cover's colours are each profile's (`setting`, `keep`: main's stay where they were
 in settings.json), tags shared with `added_by`; the one migration, `u.user_version` 2;
 the request's profile from `X-Wax-Profile`, read in SQL as `wax_profile()`: every query on those tables names it, `/* every profile */` when meant for all,
@@ -200,7 +200,9 @@ the app's code need the new image? Then raise `runtime` in `launcher/runtime.jso
 Other clients of the API: `shared/` (`examples/` and `themes.json`, made by `node tools/shared_files.js`: run it after a change to wax-design or
 `demo/fake-*.js`; `api.json`, the answers' shapes; `cases/`, tests of the rules every client follows, run by the page's code; `queue.json`, the queue's, by the server's: `tests/test_queue_cases.py`), `server/settingslist.py` +
 `settingslist.json` (`/api/settings`: the simple settings as a list: a new setting of the page gets a line there too), `server/hello.py` (`/api/hello`: the API
-only gets additions), `server/events.py` (`/api/events`: what plays, sent when it changes).
+only gets additions), `server/events.py` (`/api/events`: what plays, sent when it changes),
+`server/outbox.py` (`POST /api/outbox`: likes, tags and listens that a client tells later, each line once by its id (`u.outbox_seen`, never thrown away, written with what
+the line changes); the last word wins by time; names given up lead to the new ones; a new kind of line goes in `_Batch.line`; `tests/test_outbox.py`).
 Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues
 (library.db if asked), into a local folder (`BACKUP_DIR`, or Settings) daily and on demand, the last N kept; restore typed RESTORE,
 LAN only, the current data backed up first, applied at the next start (`apply_pending`, before the database opens) after `_restart` (os.execv).

@@ -246,7 +246,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|browser\/.+|history\/\d+\/play|like|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+)$/;
+    const ANYONE = /^\/api\/(player\/.+|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+)$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });
@@ -1183,6 +1183,43 @@
     const ok = body => ({ status: 200, body });
     const err = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
 
+    /** What a client tells later (server/outbox.py): each line once. The pretend history takes no listens, and `older` knows only of other lines. */
+    const told = new Map();  // the line's id -> true; and when each like and tag was last changed
+    function outbox(body) {
+      const { lines, server, before } = body, now = Date.now() / 1000;
+      if (!Array.isArray(lines) || typeof server !== 'string' || typeof body.now !== 'number') return { status: 400, body: { error: 'send server, now, before and lines' } };
+      if (lines.length > 100) return { status: 413, body: { error: '100 lines at most' } };
+      if (server !== 'demo') return { status: 409, body: { error: 'these lines are for another server' } };
+      const again = !!before && !told.has(before), { albums } = catalog(), asks = who;
+      const answer = lines.map(line => {
+        const { id, what, at, profile, on } = line || {};
+        if (typeof id !== 'string' || !/^[\w-]{16,64}$/.test(id)) return { id: String(id || ''), is: 'refused', why: 'line' };
+        if (told.has(id)) return { id, is: 'known' };
+        if (!['listen', 'like', 'tag'].includes(what)) return { id, is: 'refused', why: typeof what === 'string' ? 'unknown' : 'line' };
+        if (!profiles().some(p => p.id === profile)) return { id, is: 'refused', why: 'profile' };
+        told.set(id, true);
+        if (what === 'listen') return { id, is: 'taken' };
+        const name = JSON.stringify([what, what === 'like' ? profile : String(line.tag).toLowerCase(), line.key || line.album]);
+        if (at <= (told.get(name) || 0)) return { id, is: 'older' };
+        told.set(name, at);
+        const album = albums.find(a => a.key === (line.key || line.album));
+        if (what === 'tag' && album) {
+          const rest = (s.tags[album.id] || []).filter(t => t.toLowerCase() !== line.tag.toLowerCase());
+          s.tags[album.id] = on ? [...rest, line.tag] : rest;
+        } else if (what === 'like') {
+          who = profile;
+          const found = line.kind === 'album' ? album : albums.flatMap(a => a.tracks).find(t => t.path === line.key);
+          const list = line.kind === 'album' ? mine().likedAlbums : mine().likedTracks, i = found ? list.indexOf(found.id) : -1;
+          if (found && on && i < 0) list.push(found.id);
+          if (found && !on && i >= 0) list.splice(i, 1);
+        }
+        return { id, is: 'taken' };
+      });
+      who = asks;
+      changed();
+      return ok({ now, again, lines: answer });
+    }
+
     function handle(method, path, params, body = {}) {
       dirty = false;
       who = chosen(params.get('profile'));
@@ -1286,6 +1323,7 @@
       }
       if (path === '/api/sets' || path.startsWith('/api/sets/')) return setsPost(path, body);
       if (path === '/api/profiles' || path.startsWith('/api/profiles/')) return profilesPost(path, body);
+      if (path === '/api/outbox') return outbox(body);
       if (path === '/api/like') {
         const id = Number(body.id), list = body.kind === 'album' ? mine().likedAlbums : body.kind === 'track' ? mine().likedTracks : null;
         if (!list) return err(400, 'kind must be album or track');
