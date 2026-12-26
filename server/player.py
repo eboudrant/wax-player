@@ -1390,7 +1390,7 @@ class Player:
             self._quiet_entry = None
         if silent:  # no more than its position has moved on
             on = self.position - self.listen_pos
-            if on < 0 and self.repeat == "one":  # to the end, and again from the start
+            if on < 0 and self.repeat == "one" and elapsed >= on + self.listen_dur - POLL_COUNTS:  # to the end, and again from the start
                 on += self.listen_dur
             elapsed = min(elapsed, max(0.0, on)) if self.listen_id is not None else 0.0
         if not entry:

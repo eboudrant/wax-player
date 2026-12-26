@@ -92,8 +92,8 @@ def changed(c, what: str, profile: str, key: str, at: float, tag: str = "") -> N
 
 def _new_names(c, kind: str, moves: list[tuple[str, str]]) -> None:
     """These tracks or albums have another name now, all at once. Older names that led to the one given up lead to the new
-    one. A name that something else has now still leads on for what was said before it was given up; one that is back
-    where it was does not."""
+    one. A name that something else has now still leads on for what was said before it was given up, and one that is back
+    where it was leads to itself."""
     now = time.time()
     c.execute("DELETE FROM u.old_names WHERE at < ?", (now - OLD_NAMES_DAYS * 86400,))
     news: dict[str, list[str]] = {}
@@ -103,7 +103,7 @@ def _new_names(c, kind: str, moves: list[tuple[str, str]]) -> None:
     rows = [(old, new, now) for old in news for new in news[old]]
     for old in news:
         for before, at in c.execute("SELECT old, at FROM u.old_names WHERE kind = ? AND new = ?", (kind, old)).fetchall():
-            rows += [(before, new, at) for new in news[old] if new != before]
+            rows += [(before, new, at) for new in news[old]]
     c.executemany("DELETE FROM u.old_names WHERE kind = ? AND new = ?", [(kind, old) for old in news])
     c.executemany(
         "INSERT INTO u.old_names (kind, old, new, at) VALUES (?, ?, ?, ?) ON CONFLICT (kind, old, new) DO UPDATE SET at = MAX(at, excluded.at)",
