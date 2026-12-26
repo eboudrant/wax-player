@@ -26,14 +26,30 @@ class TextTest(unittest.TestCase):
                 host = c["home"].removesuffix(":80")
                 self.assertEqual(invitation.home_address({"Host": host}), c["home"])
 
-    def test_nothing_that_is_no_invitation_is_ever_written(self):
+    @staticmethod
+    def read(text: str):
+        """As a device reads it: (name, secret, home, server), "newer" or "none"."""
+        m = re.fullmatch(r"wax-player ([1-9]\d*) (.+)", text)
+        if m and m[1] != "1":
+            return "newer"
+        p = m[2].split(" ") if m else []
+        if len(p) != 4 or not signin.NAME.fullmatch(p[0]) or not invitation.is_secret(p[1]):
+            return "none"
+        if p[2:] == ["-", "-"]:
+            return p[0], p[1], None, None
+        if p[2] == "-" or not re.fullmatch(r"(?!-$)[a-z0-9-]{1,64}", p[3]) or invitation.home_address({"Host": p[2]}) != p[2]:
+            return "none"
+        return tuple(p)
+
+    def test_the_cases_read_as_a_device_reads_them(self):
+        for c in CASES["good"]:
+            self.assertEqual(self.read(c["text"]), (c["name"], c["secret"], c["home"], c["server"]))
+        for text in CASES["newer"]:
+            self.assertEqual(self.read(text), "newer")
         for c in CASES["none"]:
-            parts = c["text"].split(" ")
-            if len(parts) == 6 and parts[4] != "-" and parts[5] != "-":
-                home = parts[4] if ":" in parts[4] else ""  # without a port it is 80, and written so
-                self.assertNotEqual(invitation.home_address({"Host": home}), parts[4], c)
-            elif len(parts) == 6 and parts[4:] == ["-", "-"] and c["because"].split()[0] in ("42", "44", "padding", "base64,", "a") and len(parts[3]) != 43:
-                self.assertFalse(invitation.is_secret(parts[3]), c)
+            self.assertEqual(self.read(c["text"]), "none", c)
+
+    def test_what_a_secret_is(self):
         for bad in ("A" * 42, "A" * 44, "A" * 42 + "=", "A" * 42 + "+", "A" * 42 + "B", None, 5, "Ä" * 43, "A" * 43 + "\n"):
             self.assertFalse(invitation.is_secret(bad), bad)
         self.assertEqual(sorted(CASES["at_home"]["names"]), sorted(invitation.AT_HOME))
@@ -85,6 +101,7 @@ class DeviceTest(test_outside.OutsideTest):
     def test_one_device_comes_in_once(self):
         secret = self.invite(Host="192.168.1.20:8780")
         self.assertEqual(self.said["text"], f"wax-player 1 {signin.host()} {secret} 192.168.1.20:8780 {database.server_id()}")
+        self.assertEqual(TextTest.read(self.said["text"])[3], database.server_id())
         self.assertAlmostEqual(self.said["ends"], time.time() + 900, delta=5)
         status, said = self.join(secret)
         self.assertEqual((status, said["server"], said["profile"]["id"]), (200, database.server_id(), self.sam))
@@ -264,6 +281,18 @@ class DeviceTest(test_outside.OutsideTest):
         self.assertEqual(self.out("kim", "GET", "/api/albums")[0], 200)  # who signed in in a browser stays
         with mock.patch.object(invitation, "MOST_DEVICES", 0):
             self.assertEqual(self.at_home("/api/outside/invite", {"profile": self.sam})[0], 400)
+
+    def test_remove_all_is_everybody(self):
+        """The page's button: browsers and devices, and the invitation there is. One list that cannot be written down keeps nobody of the other in."""
+        self.addCleanup(signin._ended.clear)
+        self.join(self.invite())
+        secret = self.invite()
+        with mock.patch.object(invitation, "_save", side_effect=OSError("full")):
+            self.assertEqual(self.at_home("/api/outside/browsers/remove", {"all": True})[0], 500)
+        self.assertEqual((self.dev_get("/api/albums")[0], self.out("kim", "GET", "/api/albums")[0]), (401, 401))
+        status, state = self.at_home("/api/outside/browsers/remove", {"all": True})
+        self.assertEqual((status, state["browsers"], state["devices"], state["invitation"]), (200, [], [], None))
+        self.assertEqual(self.join(secret, secrets.token_urlsafe(32))[0], 410)
 
     def test_music_ends_when_the_device_is_removed(self):
         self.join(self.invite())

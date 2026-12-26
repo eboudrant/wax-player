@@ -4020,6 +4020,112 @@ test.describe('Pages', () => {
     expect(sent).toEqual([{ id: 'aa' }]);
   });
 
+  test('outside: a device is invited, comes in, and is removed', async ({ page }) => {
+    const at = Date.UTC(2025, 10, 30, 12) / 1000;
+    const outside = { on: false, open: false, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
+      way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }],
+      browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at }], devices: [], invitation: null };
+    const secret = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
+    await mockApi(page, { outside, people: [{ id: 'main', name: 'Robin', color: 'sand', admin: true }, { id: 'b2', name: 'Kim', color: 'mint' }, { id: 'c3', name: 'Alex', color: 'lilac' }] });
+    await page.addInitScript(() => localStorage.setItem('wp.profile', 'main'));
+    const sent = [], asked = [];
+    let no = '', n = 0;
+    await page.route('**/api/outside/**', r => {
+      const what = new URL(r.request().url()).pathname.replace('/api/outside/', ''), body = r.request().postDataJSON();
+      sent.push([what, body]);
+      if (no) return r.fulfill({ status: 400, json: { error: no } });
+      if (what === 'invite' && body.profile) {
+        outside.invitation = { id: `i${++n}`, profile: body.profile, ends: 0, device: '' };
+        return r.fulfill({ json: { id: `i${n}`, ends: 0, good: 900, text: `wax-player 1 music.example.com ${secret} 192.168.1.20:8780 0123456789abcdef0123456789abcdef` } });
+      }
+      if (what === 'invite') outside.invitation = null;
+      if (what === 'device') outside.devices = outside.devices.filter(d => d.id !== body.id);
+      if (what === 'browsers/remove' && body.all) outside.browsers = outside.devices = [];
+      return r.fulfill({ json: outside });
+    });
+    page.on('dialog', d => { asked.push(d.message()); d.accept(); });
+    await page.goto('/#settings/outside');
+    const invite = page.locator('#outside-invite'), win = page.locator('#invite-modal'), title = page.locator('#invite-title'), code = win.locator('.wx-qr'), says = page.locator('#invite-says');
+    await expect(invite).toBeDisabled();
+    await expect(page.locator('#outside-people')).toContainText('Turn on “Open to the outside” first: an invitation needs it.');
+    outside.on = outside.open = true;
+    await page.evaluate(() => Outside.render());
+    await invite.click();
+    await expect(title).toHaveText('Who is it for?');  // asked, never guessed
+    await expect(win).toHaveScreenshot('invite-who.png');
+    await win.getByRole('button', { name: 'Kim' }).click();
+    await expect(title).toHaveText('An invitation for Kim');
+    await expect(title).toBeFocused();
+    await expect(says).toHaveText('Scan it with the device.');
+    await expect(page.locator('#invite-more')).toHaveText('It works for 15 more minutes, once. Whoever scans it gets in as Kim.');
+    expect(await code.evaluate(e => [e.getBoundingClientRect().width >= 264, ...['rect', 'path'].map(x => getComputedStyle(e.querySelector(x)).fill)])).toEqual([true, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)']);
+    await expect(win).toHaveScreenshot('invite-code.png');
+    expect(await page.evaluate(() => document.body.innerHTML + JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(secret);  // in the squares only
+    await win.getByRole('button', { name: 'Close' }).click();  // closed: it is good no more
+    await expect.poll(() => sent.at(-1)).toEqual(['invite', { take_back: 'i1' }]);
+    await expect(code).toHaveCount(0);
+
+    await invite.click();
+    await win.getByRole('button', { name: 'Kim' }).click();
+    await expect(code).toBeVisible();
+    outside.devices = [{ id: 'd1', name: 'A device', profile: 'b2', made: at + 60, used: at + 60 }, { id: 'd2', name: 'Kitchen tablet', profile: 'c3', made: at - 86400, used: at - 60 }];
+    outside.invitation = { ...outside.invitation, device: 'd1' };
+    await expect(title).toHaveText('Kim’s device is in');
+    await expect(win).toHaveScreenshot('invite-in.png');
+    await win.getByRole('button', { name: 'Done' }).click();
+    await expect(win).toBeHidden();
+    expect(sent.at(-1)[1]).toEqual({ profile: 'b2' });  // there was nothing to take back
+    await expect(page.locator('#outside-browsers li')).toContainText(['Kim’s device', 'Safari on Mac', 'Kitchen tablet']);  // the last used first
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Open, 3 signed in');
+    await page.evaluate(() => WaxDesign.apply('silver-hifi'));
+    await expect(page).toHaveScreenshot('settings-outside-devices.png', { fullPage: true });
+    await page.getByRole('button', { name: 'Remove Kim’s device' }).click();
+    await expect(page.locator('#outside-browsers li')).toHaveCount(2);
+    expect([sent.at(-1), asked.at(-1)]).toEqual([['device', { id: 'd1', remove: true }], 'Remove Kim’s device? To come back it needs a new invitation.']);
+    await page.click('#outside-all');
+    await expect(page.locator('#outside-browsers')).toContainText('Nobody.');
+    expect([sent.at(-1), asked.at(-1)]).toEqual([['browsers/remove', { all: true }], 'Remove all 2? They are signed out at once. Browsers can sign in again, devices need a new invitation.']);
+  });
+
+  test('outside: an invitation that is good no more', async ({ page }) => {
+    const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
+      way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }], browsers: [], devices: [], invitation: null };
+    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });
+    await mockApi(page, { outside, people: [{ id: 'main', name: 'Robin', color: 'sand', admin: true }] });
+    let no = '', n = 0;
+    await page.route('**/api/outside/**', r => {
+      const body = r.request().postDataJSON();
+      if (no) return r.fulfill({ status: 400, json: { error: no } });
+      outside.invitation = body.profile ? { id: `i${++n}`, profile: body.profile, ends: 0, device: '' } : null;
+      return r.fulfill({ json: body.profile ? { id: `i${n}`, ends: 0, good: 900, text: `wax-player 1 music.example.com ${'A'.repeat(43)} - -` } : outside });
+    });
+    await page.goto('/#settings/outside');
+    const says = page.locator('#invite-says'), more = page.locator('#invite-more'), code = page.locator('#invite-modal .wx-qr'), again = page.getByRole('button', { name: 'New code' });
+    no = 'there is room for 50 devices: remove one first';
+    await page.click('#outside-invite');  // one profile: nothing to ask
+    await expect(says).toHaveText('There is room for 50 devices: remove one first.');
+    no = '';
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(code).toBeVisible();
+    await page.clock.fastForward(14 * 60000 + 5000);
+    await expect(more).toHaveText('It works for less than a minute, once. Whoever scans it gets in as Robin.');
+    await page.clock.fastForward(60000);
+    await expect(says).toHaveText('The 15 minutes are over.');
+    await expect(code).toHaveCount(0);
+    await expect(page.locator('#invite-modal')).toHaveScreenshot('invite-over.png');
+    await again.click();
+    await expect(code).toBeVisible();
+    outside.invitation = null;  // another page made one, or took it back
+    await page.clock.runFor(2500);
+    await expect(says).toHaveText('This code is not good any more.');
+    await again.click();
+    await expect(code).toBeVisible();
+    outside.on = outside.open = false;
+    await page.clock.runFor(2500);
+    await expect(says).toHaveText('It is closed to the outside now.');
+    await expect(again).toHaveCount(0);
+  });
+
   test('outside: where the address leads, said plainly', async ({ page }) => {
     const at = Date.UTC(2025, 10, 30, 12) / 1000;
     const outside = { on: false, open: false, port: 8782, home_port: 8780, pin: true, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,

@@ -68,7 +68,7 @@ GET  /api/discogs           whether a Discogs token is set, the account, the sea
 GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only,
      and without an admin PIN no more than {on, pin, forbidden, why});
      POST /api/outside/address {host}, /client {client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address},
-     /browsers/remove {id}, /check (where that name leads: server/outsidecheck.py);
+     /browsers/remove {id} or {all: true} (devices too), /check (where that name leads: server/outsidecheck.py);
      /invite {profile} (an invitation for a device, its text told once: server/invitation.py), /invite {take_back},
      /device {id, profile} or {id, name} or {id, remove: true} or {remove_all: true}
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
@@ -922,6 +922,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 signin.put_person(body.get("address"), body.get("profile"))
             elif p == "/api/outside/people/remove":
                 signin.remove_person(body.get("address"))
+            elif p == "/api/outside/browsers/remove" and body.get("all") is True:
+                try:
+                    invitation.remove_all()
+                finally:
+                    signin.remove_browsers()
             elif p == "/api/outside/browsers/remove":
                 signin.remove_browser(body.get("id"))
             elif p == "/api/outside/invite" and "take_back" in body:

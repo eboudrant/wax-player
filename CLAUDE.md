@@ -97,6 +97,8 @@ name; a new endpoint stays closed there until it is written down; port 8780 stay
 `server/signin.py` (signing in with Google at that port: the people on the list, each with one profile, and their sessions; `data/google-signin.json`, `data/signed-in.json`, 0600,
 never in a backup, the secret never in a page; `static/sign-in.html`; set at home in Settings > Outside, `static/js/outside.js`, `/api/outside`, whose switch opens and
 closes the port, `door.follow`: `signin.is_on` is the one question whether it may be open; `OUTSIDE=0` forbids it; `tests/test_outside_switch.py`), `tests/test_signin.py` against a pretend Google,
+`server/invitation.py` + `static/js/invite.js` (devices let in by a square code: one invitation at a time, in memory, 15 minutes, once; the device's own key comes as `X-Wax-Key`, its hash in
+`data/devices.json`, 0600, in no backup; "signed_out" only when it is sure, else "trouble"; `shared/cases/invitation.json`; `static/js/qr.js` makes the code, our own), `tests/test_invitation.py`,
 from outside (`tests/test_outside.py`): each as their own profile, playing in their own browser only (`player.browser_zone`, `Player.whose`), nothing of the house in an answer (no folder's
 place, no device, nobody else), and a share each of answers, music and copies (`door.Each`, `DoorServer`). In the page `OUTSIDE` (`static/js/api.js`) and `data-home` on what is for home only: a new
 button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from Settings > Outside and the README; `server/outsidecheck.py` asks that address with a number of its own and looks at which port it arrives, home or outside, never "all is well" when it could not see,

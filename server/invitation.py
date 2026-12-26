@@ -122,7 +122,7 @@ def device_name(v) -> str:
 
 
 def invite(profile, headers) -> dict:
-    """A new one, which ends the one before: {"text", "id", "ends"}. The text is told this once."""
+    """A new one, which ends the one before: {"text", "id", "ends", "good": seconds}. The text is told this once."""
     global _open
     if not signin.is_on():
         raise signin.SetupError('turn on "Open to the outside" first: an invitation needs it' if admins.locked() else signin.PIN_FIRST)
@@ -137,7 +137,7 @@ def invite(profile, headers) -> dict:
             "id": secrets.token_hex(8), "hash": signin._hash(secret), "profile": profile, "host": signin.host(),
             "until": time.monotonic() + GOOD, "ends": int(time.time() + GOOD),
         }  # fmt: skip
-        return {"text": text(signin.host(), secret, home_address(headers), database.server_id()), "id": _open["id"], "ends": _open["ends"]}
+        return {"text": text(signin.host(), secret, home_address(headers), database.server_id()), "id": _open["id"], "ends": _open["ends"], "good": GOOD}
 
 
 def end(which: str = "") -> None:

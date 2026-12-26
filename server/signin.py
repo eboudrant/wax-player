@@ -379,6 +379,12 @@ def remove_browser(shown) -> None:
             leave(k)
 
 
+def remove_browsers() -> None:
+    with _lock:
+        for k in _sessions():
+            leave(k)
+
+
 def public() -> dict:
     """For the settings page: never the secret or a key."""
     d, now = _settings(), time.time()
