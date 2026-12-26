@@ -396,6 +396,44 @@ class PausePlayTest(logic.PlayerLogicTest):
             self.pl.resume()
         self.assertEqual(self.dev.told, [])
 
+    def test_a_pause_not_taken_yet_goes_along_to_another_device(self):
+        moved = []
+
+        def call(service_type, action, **args):
+            if action == "Pause":
+                moved.append(self.pl._hand_over())
+            return {}
+
+        with mock.patch.object(self.dev, "call", call):
+            self.pl.pause()
+        self.assertEqual(moved[0]["mode"], "pause")
+        self.dev.transport = "STOPPED"
+        self.pl.play_tracks([1, 2, 3], 0)
+        self.pl._poll()
+        self.assertEqual(self.pl._hand_over()["mode"], "play")
+
+    def test_a_pause_that_is_over_does_not_go_along(self):
+        self.pl.pause()
+        self.settled()
+        self.dev.transport = "PLAYING"  # with the device's own button
+        self.pl._poll()
+        self.assertEqual(self.pl._hand_over()["mode"], "play")
+
+    def test_a_pause_that_waited_behind_a_new_album_leaves_it_alone(self):
+        self.dev.told.clear()
+        real = self.pl._command
+
+        def command(action, tell, state, number):
+            def late(a):
+                self.pl._new_command()
+                return tell(a)
+
+            return real(action, late, state, number)
+
+        with mock.patch.object(self.pl, "_command", command):
+            self.pl.pause()
+        self.assertEqual(self.dev.told, [])
+
     @staticmethod
     def quietly(do):
         def run():
