@@ -13,8 +13,8 @@ GUIDE = (ROOT / "docs" / "listen-from-outside.md").read_text()
 class OutsideGuideTest(unittest.TestCase):
     def test_every_way_leads_to_the_port_for_outside(self):
         self.assertEqual(config.OUTSIDE_PORT, 8782)
-        targets = re.findall(r"(?:reverse_proxy |proxy_pass http://|Service URL `http://)([\d.:]+)", GUIDE)
-        self.assertEqual(targets, ["192.168.1.20:8782"] * 3)
+        targets = re.findall(r"(?:reverse_proxy|proxy_pass|Service\s+URL|service:)\s+`?(?:http://)?([\d.]+:\d+)", GUIDE)
+        self.assertEqual(targets, ["192.168.1.20:8782"] * 4)
         self.assertRegex(GUIDE, r"\| Port \| 443 \| \*\*8782\*\* \|")
 
     def test_the_words_are_those_on_the_screen(self):

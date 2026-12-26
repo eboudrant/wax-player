@@ -16,4 +16,4 @@ Some do not want their NAS to be reachable from the internet. A tunnel on anothe
 - A tunnel made with these commands and such a file led to a server, with the real sign-in, from a computer. The server was on the same machine, not on a NAS.
 
 ## Files modified
-`docs/listen-from-outside.md`
+`docs/listen-from-outside.md`, `tests/test_outside_guide.py`
