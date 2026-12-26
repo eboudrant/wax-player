@@ -4,6 +4,7 @@ import base64
 import hashlib
 import http.server
 import json
+import socket
 import threading
 import time
 import unittest
@@ -95,6 +96,8 @@ class SignInTest(test_door.Doors):
         self.claims = {}
         signin._tried.clear()
         signin._read.clear()
+        signin._ended.clear()
+        signin._noted.clear()
         for p in (mock.patch.object(signin, "TOKEN", f"http://127.0.0.1:{httpd.server_address[1]}/token"), mock.patch("builtins.print")):
             self.said = p.start()
             self.addCleanup(p.stop)
@@ -130,11 +133,11 @@ class SignInTest(test_door.Doors):
         self.assertEqual(self.b.ask("GET", "/")[1]["Location"], "/auth/")
         self.assertEqual(self.me(), 401)
         asked = self.b.to_google()
-        self.assertEqual((asked["redirect_uri"], asked["scope"]), (f"https://{NAME}/auth/callback", "openid email profile"))
+        self.assertEqual((asked["redirect_uri"], asked["scope"]), (f"https://{NAME}/auth/callback", "openid email"))
         self.assertNotIn(self.b.jar[door.START], str(asked), "the secret stays in the browser")
         status, headers, _ = self.b.back(asked)
         self.assertEqual((status, headers["Location"], headers["Cache-Control"], headers["Referrer-Policy"]), (303, "/", "no-store", "no-referrer"))
-        self.assertEqual(set(self.b.jar), {door.SESSION})
+        self.assertEqual(set(self.b.jar), {door.SESSION, door.KNOWN})
         self.assertEqual(self.me(), {"address": "kim@example.com", "profile": "main"})
         self.assertEqual(signin._people()[0]["number"], "1001", "noted")
         [s] = signin._sessions().values()
@@ -142,9 +145,11 @@ class SignInTest(test_door.Doors):
         self.assertEqual([self.b.ask("GET", p)[0] for p in ("/api/albums", "/api/libraries")], [200, 403], "in, and only to what is on the list")
         was = dict(self.b.jar)
         self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")[0], 200)
-        self.assertEqual((self.b.jar, signin._sessions()), ({}, {}))
+        self.assertEqual((set(self.b.jar), signin._sessions()), ({door.KNOWN}, {}))
         self.b.jar = was
         self.assertEqual(self.me(), 401, "a key that was kept is worth nothing")
+        self.b.jar = {door.SESSION: was[door.KNOWN]}
+        self.assertEqual(self.me(), 401, "and being known opens nothing")
 
     def test_only_hashes_and_nobody_else_may_read(self):
         self.b.sign_in()
@@ -152,6 +157,7 @@ class SignInTest(test_door.Doors):
             f = self.root / name
             self.assertEqual(f.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(self.b.jar[door.SESSION], f.read_text())
+            self.assertNotIn(self.b.jar[door.KNOWN], f.read_text())
         self.assertNotIn("kim", str(self.said.call_args_list).lower())
         self.assertIn("K***@example.com", str(self.said.call_args_list))
 
@@ -163,6 +169,7 @@ class SignInTest(test_door.Doors):
         for claims, why in (
             ({"email": "stranger@example.com"}, "not_listed"),
             ({"email": "kim@example.com.evil.example"}, "not_listed"),
+            ({"email": "\u212aim@example.com"}, "not_listed"),  # lower() makes a plain k of it
             ({"email_verified": False}, "not_verified"),
             ({"email_verified": "true"}, "not_verified"),
             ({"email_verified": None}, "not_verified"),
@@ -320,6 +327,16 @@ class SignInTest(test_door.Doors):
             self.b.ask("GET", "/media/1")
         self.assertLess(len(sent), 100)
 
+    def test_a_long_answer_ends_with_another_profile(self):
+        out = door._WhileSignedIn(mock.Mock(), {"session": "s", "address": "a", "profile": "main"})
+        for now, ends in (({"session": "s", "address": "a", "profile": "main"}, False), ({"session": "s", "address": "a", "profile": "other"}, True)):
+            out._next = 0
+            with mock.patch.object(signin, "by_session", lambda _, now=now: now):
+                if ends:
+                    self.assertRaises(ConnectionResetError, out.write, b"x")
+                else:
+                    out.write(b"x")
+
     def test_a_session_lasts_with_its_use(self):
         self.b.sign_in()
         [(k, s)] = signin._sessions().items()
@@ -338,27 +355,186 @@ class SignInTest(test_door.Doors):
         self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Origin=f"https://{NAME}", Sec_Fetch_Site="same-origin")[0], 200)
 
     def test_not_too_many_tries(self):
-        with mock.patch.object(signin, "_tried", signin.collections.deque(maxlen=signin.TRIES)):
-            for _ in range(signin.TRIES):
-                self.b.back(self.b.to_google(), "nonsense")
-            self.refused("busy")
+        for _ in range(signin.TRIES):
+            self.b.back(self.b.to_google(), "nonsense")
+        self.refused("busy")
+        signin._tried.clear()
         with mock.patch.object(signin, "_asking", signin.access.Share(0)):
             self.refused("busy")
+        self.assertFalse(signin._tried.get(""), "what never got to Google is no try")
+
+    def test_strangers_do_not_keep_out_who_was_here_before(self):
+        self.b.sign_in()
+        self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")
+        stranger = Browser(self)
+        for _ in range(signin.TRIES):
+            stranger.back(stranger.to_google(), "nonsense")
+        for made_up in ("", "made up"):
+            stranger.jar[door.KNOWN] = made_up
+            self.assertEqual(stranger.sign_in(), "/auth/?why=busy")
+        self.assertEqual(self.b.sign_in(), "/")
+        for _ in range(signin.TRIES):
+            self.b.back(self.b.to_google(), "nonsense")
+        self.assertEqual(self.b.sign_in(), "/auth/?why=busy", "a known one has its limit too")
+
+    # ── the disk, and files that somebody changed by hand ──
+
+    def test_a_full_disk_throws_nobody_out(self):
+        self.b.sign_in()
+        [(k, s)] = signin._sessions().items()
+        signin._note({k: {**s, "used": int(time.time()) - signin.USED_EVERY - 5}})
+        with mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.me()["profile"], "main")
+            self.assertEqual(Browser(self).sign_in(), "/auth/?why=trouble", "told, not left without an answer")
+            was = dict(self.b.jar)
+            self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")[0], 500)
+            self.assertNotIn(door.SESSION, self.b.jar)
+            self.b.jar = was
+            self.assertEqual(self.me(), 401, "signed out all the same")
+
+    def test_what_cannot_be_read_now_is_not_written_over(self):
+        self.b.sign_in()
+        for name in ("signed-in.json", "google-signin.json"):
+            f = self.root / name
+            was = f.read_bytes()
+            f.chmod(0)
+            signin._read.clear()
+            other = Browser(self)
+            if name == "signed-in.json":
+                self.assertEqual((self.me(), other.sign_in()), (401, "/auth/?why=trouble"))
+            else:
+                with self.assertRaises(OSError):
+                    signin._load(name, True)
+            f.chmod(0o600)
+            self.assertEqual(f.read_bytes(), was)
+        self.assertEqual(self.me()["profile"], "main", "still in")
+        (self.root / "signed-in.json").write_text("{ broken")
+        self.assertEqual(self.b.sign_in(), "/", "one that makes no sense: everybody signs in again")
+
+    def test_a_list_changed_by_hand(self):
+        other = profiles.add("Sam", None, False)
+        for odd in ("x", None, 5, {"address": 5, "profile": "main"}, {"address": "a@example.com", "profile": ["main"]}):
+            self.settings(people=[odd, KIM])
+            self.assertEqual(Browser(self).sign_in(), "/", odd)
+            self.assertEqual(signin._settings()["people"][0], odd, "nothing of theirs is lost")
+        for second in ({**KIM, "profile": other}, {**KIM, "address": "KIM@example.com"}, {**KIM, "profile": "gone"}):
+            self.settings(people=[KIM, second])
+            b = Browser(self)
+            self.assertEqual(b.sign_in(), "/auth/?why=not_listed", "twice there: not said as whom")
+        self.settings(people=[KIM], host=" Music.Example.com ")
+        self.b.sign_in()
+        self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Origin=f"https://{NAME}")[0], 200)
+
+    def test_a_file_left_half_written_opens_nothing(self):
+        (self.root / "signed-in.tmp").write_text("old")
+        (self.root / "signed-in.tmp").chmod(0o644)
+        self.b.sign_in()
+        self.assertEqual((self.root / "signed-in.json").stat().st_mode & 0o777, 0o600)
+
+    def test_an_error_nobody_thought_of(self):
+        with mock.patch.object(signin, "finish", side_effect=AttributeError("x")):
+            self.assertEqual(self.b.sign_in(), "/auth/?why=trouble")
+
+    def test_signing_in_again_when_google_takes_its_time(self):
+        self.b.sign_in()
+        old = dict(self.b.jar)
+        finish = signin.finish
+        with mock.patch.object(door, "LOOK_AGAIN", 0.05), mock.patch.object(signin, "finish", lambda *a: (time.sleep(0.2), finish(*a))[1]):
+            self.assertEqual(self.b.sign_in(), "/")
+        self.assertEqual((self.me()["profile"], len(signin._sessions())), ("main", 1), "in, and the one before is gone")
+        self.b.jar = old
+        self.assertEqual(self.me(), 401)
+
+    def test_removed_while_google_answers(self):
+        """The look at the list and the session are one step: removed before it, and nobody comes in."""
+        identity = signin._identity
+
+        def slow(*a):
+            who = identity(*a)
+            self.settings(people=[])
+            return who
+
+        with mock.patch.object(signin, "_identity", slow):
+            self.refused("not_listed")
+
+        saved = signin._save
+
+        def looks(name, d):
+            self.assertTrue(signin._lock._is_owned(), name)
+            saved(name, d)
+
+        self.settings(people=[KIM])
+        with mock.patch.object(signin, "_save", looks):
+            self.assertEqual(self.b.sign_in(), "/")
+
+    def test_a_name_that_looks_like_ours_is_not_ours(self):
+        """A browser guards __Host- by the exact name; a sibling address of the domain could set one with a blank before it."""
+        self.b.sign_in()
+        key = self.b.jar[door.SESSION]
+        for blank in ("\xa0", "\x85", "\x1c"):
+            self.assertEqual(self.ask(self.door, "GET", "/auth/me", Cookie=f"{blank}{door.SESSION}={key}")[0], 401)
+            self.assertEqual(self.ask(self.door, "GET", "/auth/me", Cookie=f"{blank}{door.SESSION}=x; {door.SESSION}={key}")[0], 200)
+
+    def test_an_owners_mistake_is_said_as_one(self):
+        self.g.update(status=401, raw=b'{"error": "invalid_client"}')
+        self.refused("trouble")
+        self.assertIn("invalid_client", str(self.said.call_args_list))
+        self.g.update(status=400, raw=b'{"error": "a line\\nof theirs"}')
+        self.refused("again")
+        self.assertNotIn("of theirs", str(self.said.call_args_list))
+        self.g.update(status=429, raw=b"{}")
+        self.refused("no_google")
+
+    def test_a_time_that_cannot_be_right(self):
+        self.b.sign_in()
+        [(k, s)] = signin._sessions().items()
+        signin._note({k: {**s, "used": time.time() + signin.DAYS * 86400 + 60}})
+        self.assertEqual(self.me(), 401)
+
+    def test_no_headers_no_answer(self):
+        with mock.patch.object(door.Server, "handle_error") as error, socket.create_connection(self.door, timeout=5) as s:
+            s.sendall(b"GET /auth/\r\n")
+            self.assertEqual(s.recv(100), b"")
+        self.assertFalse(error.called)
+        self.assertEqual(self.ask(self.door, "GET", "/auth/")[0], 200)
 
     def test_not_too_many_sessions(self):
         with mock.patch.object(signin, "MOST_SESSIONS", 2):
             for _ in range(3):
                 Browser(self).sign_in()
+                newest = set(signin._sessions())
+                for n, (k, s) in enumerate(sorted(signin._sessions().items(), key=lambda b: b[1]["used"])):  # one after another
+                    signin._note({**signin._sessions(), k: {**s, "used": s["used"] - 100 + n}})
         self.assertEqual(len(signin._sessions()), 2)
+        self.assertEqual(set(signin._sessions()), newest)
 
     def test_the_page(self):
         status, headers, said = self.b.ask("GET", "/auth/?why=not_listed")
         self.assertEqual((status, headers["X-Frame-Options"], headers["Cache-Control"]), (200, "DENY", "no-store"))
-        self.assertIn(door.WHY["not_listed"].encode(), said)
-        self.assertIn(b"--wx-primary:", said)
+        self.assertEqual(headers["Content-Security-Policy"], door.PAGE_MAY)
+        self.assertIn(b"This account is not on the list", said)
+        for word in (b"wax", b"wx-", b"/*", b"<!--", b".py"):
+            self.assertNotIn(word, said.lower(), "whose it is, or what, is not said")
+        for color in (b"--bg: 22 21 20;", b"--bg: 222 219 211;", b"prefers-color-scheme: light"):
+            self.assertIn(color, said)
+        self.assertNotIn(b"{{", said)
         self.assertNotIn(b"<script", said)
         self.assertNotIn(b"alert(1)", self.b.ask("GET", "/auth/?why=%3Cscript%3Ealert(1)%3C/script%3E")[2])
-        self.assertEqual({"again", "stopped", "not_listed", "not_verified", "no_google", "busy", "not_ready"} - set(door.WHY), set())
+        self.assertEqual({"again", "stopped", "not_listed", "not_verified", "no_google", "busy", "not_ready", "trouble"} - set(door.PAGES), set())
+
+    def test_the_address_that_is_not_on_the_list(self):
+        """Shown once, in the browser that asked, and in no address line."""
+        self.claims = {"email": "<b>zoe&{{note}}@example.com"}
+        self.refused("not_listed")
+        page = "/auth/?why=not_listed"
+        self.assertNotIn(b"zoe", Browser(self).ask("GET", page)[2])
+        said = self.b.ask("GET", page)[2]
+        self.assertIn(b"&lt;b&gt;zoe&amp;{{note}}@example.com", said)
+        self.assertNotIn(door.REFUSED, self.b.jar)
+        self.assertNotIn(b"zoe", self.b.ask("GET", page)[2])
+        self.assertNotIn("zoe", str(self.said.call_args_list))
+        self.b.jar[door.REFUSED] = "%%%"
+        self.assertEqual(self.b.ask("GET", page)[0], 200)
 
     def test_nothing_is_kept_on_the_way(self):
         """Covers are the same for ever at home, and any proxy may keep them; from here they are for one browser."""
@@ -371,6 +547,7 @@ class SignInTest(test_door.Doors):
             _, headers, _ = self.b.ask("GET", f"/static/{name.relative_to(config.STATIC_DIR)}")
         self.assertIn("private", headers["Cache-Control"])
         self.assertNotIn("public", headers["Cache-Control"])
+        self.assertIn("private", self.b.ask("GET", "/auth/me")[1]["Cache-Control"])
 
     # ── what the owner sets, at home ──
 
@@ -441,6 +618,28 @@ class SignInTest(test_door.Doors):
             self.assertEqual((status, json.loads(said)["on"], json.loads(said)["pin"]), (200, True, False))
         self.assertEqual(self.ask(self.home, "GET", "/api/outside")[0], 404)
         self.assertEqual(self.ask(self.home, "POST", "/api/outside/switch", "{}", Content_Type="application/json")[0], 404)
+
+    def test_a_full_disk_is_said(self):
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):
+            status, _, said = self.ask(self.home, "POST", "/api/outside/address", '{"host": "new.example.com"}', Content_Type="application/json")
+        self.assertEqual((status, "disk" in json.loads(said)["error"], signin.host()), (500, True, NAME))
+
+    def test_a_list_that_cannot_be_read_is_not_begun_anew(self):
+        (self.root / "google-signin.json").write_text("{ broken")
+        for change in (
+            lambda: signin.set_address("new.example.com"),
+            lambda: signin.remove_person("x@example.com"),
+            lambda: signin.put_person("x@example.com", "main"),
+        ):
+            with self.assertRaises(OSError):
+                change()
+        self.assertEqual((self.root / "google-signin.json").read_text(), "{ broken")
+
+    def test_somebody_who_was_there_twice(self):
+        self.settings(people=[KIM, KIM])
+        self.assertIsNone(signin._person(KIM["address"]))
+        signin.put_person(KIM["address"], "main")
+        self.assertEqual([p["address"] for p in signin._people()], [KIM["address"]])
 
     def test_nothing_of_it_in_a_backup(self):
         self.b.sign_in()
