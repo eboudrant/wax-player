@@ -9,6 +9,7 @@ const Outside = (() => {
   const GROUP = 'font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim mt-6 mb-2';
   let state = null;
   let changing = false;  // the address and Google again, over saved ones
+  let checking = false;  // the server looks where the address leads
   let adding = false;    // the form for one more person
 
   async function render() {
@@ -51,9 +52,38 @@ const Outside = (() => {
           <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${ready || s.on ? '' : 'disabled'} onchange="Outside.turn(this)">
         </label>
         ${s.on && !s.open ? `<p class="text-xs text-danger mt-2"><i class="bi bi-exclamation-triangle"></i> Port ${s.port} could not be opened: another program may have it.</p>` : ''}
+        ${s.on && s.open ? _leads() : ''}
         ${s.pin ? '' : '<p class="text-xs text-amber mt-2">There is no admin PIN: anyone at home can change this page. Set one in Settings > Profiles.</p>'}
       </div>`;
   }
+
+  /** Where the address was seen to lead (server/outsidecheck.py). */
+  function _seen() {
+    const c = state.check, host = esc(state.host), phone = 'Check it with a phone, its Wi-Fi off.';
+    if (checking) return `<i class="bi bi-hourglass-split mr-1"></i> Looking where ${host} leads.`;
+    if (!c) return `<i class="bi bi-question-circle mr-1"></i> Where ${host} leads was not checked yet.`;
+    const old = { [state.home_port]: `Port ${c.port} answers at ${host}. That is the port for home, without a sign-in: close it on your router now, then check again.`,
+      80: `http://${host}, without the s of https, leads to port ${state.home_port}, the one for home, without a sign-in. Take that way away at your proxy or router now, then check again.` };
+    const says = {
+      home: old[c.port] || `${host} leads to port ${state.home_port}, the one for home, without a sign-in. Send it to port ${state.port} now, then check again.`,
+      outside: `${host} leads to port ${state.port}, as it should. This was seen from home: check it once with a phone too, its Wi-Fi off.`,
+      partly: c.port ? `Not all of it could be checked: ${host} leads to port ${state.port}, but something answers at its port ${c.port} too. On a phone, its Wi-Fi off, http://${host}:${c.port} must not open.`
+        : `Not all of it could be checked: one way to ${host} leads to port ${state.port}, another could not be looked at from here. ${phone}`,
+      inside: `Could not be checked: here at home, ${host} leads straight into the house. From outside it may lead elsewhere. ${phone}`,
+      other: `Could not be checked: something else answers at ${host} from here${c.status ? ` (${c.status})` : ''}. It may be your router's own page, or a proxy that does not reach port ${state.port}. ${phone}`,
+      no_name: `Could not be checked: this server does not find the name ${host}. Is it spelled right?`,
+    }[c.found] || `Could not be checked: nobody answers at ${host} from here. Many routers do not lead back to their own home. ${phone}`;
+    const [tone, icon] = c.found === 'home' ? ['text-danger', 'bi-exclamation-triangle'] : c.found === 'outside' && c.trusted ? ['text-on-surface', 'bi-check-lg'] : ['text-amber', 'bi-question-circle'];
+    return `<span class="${tone}"><i class="bi ${icon} mr-1"></i> ${says}${c.trusted ? '' : ' Browsers will not trust its certificate: look at your proxy.'}</span>
+      <span class="block text-outline mt-0.5">Checked ${_when(c.at)}</span>`;
+  }
+
+  /** It stays in the page while the server looks: whoever types elsewhere on it goes on, and the answer is read aloud. */
+  const _leads = () => `
+      <div id="outside-check" class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3">
+        <p id="outside-seen" class="flex-1 min-w-[12rem] text-xs text-outline" role="status">${_seen()}</p>
+        <button class="btn-ghost-new" onclick="Outside.check()">Check the address</button>
+      </div>`;
 
   const _addressForm = () => `
     <form class="flex flex-wrap items-end gap-2 mt-3" onsubmit="event.preventDefault(); Outside.saveAddress(this)">
@@ -136,6 +166,7 @@ const Outside = (() => {
       s.on && !s.open ? '<span class="settings-badge">error</span>' : '');
     // what is being typed elsewhere on the page stays
     const typed = [...$('outside-settings').querySelectorAll('input:not([type=checkbox])')].filter(i => i.value !== i.defaultValue && !saved?.contains(i)).map(i => [i.id, i.value]);
+    const profile = $('outside-profile')?.value;
     $('outside-settings').innerHTML = _switch(ready) + (!ready && !s.on ? _steps(address, client, people) : `
       <p class="${GROUP}">Who may come in</p>
       <div id="outside-people">
@@ -156,6 +187,7 @@ const Outside = (() => {
         ${changing ? _addressForm() + _clientForm() : ''}
       </div>`);
     for (const [id, value] of typed) if ($(id)) $(id).value = value;
+    if (profile && $('outside-profile')) $('outside-profile').value = profile;
   }
 
   // ── what is done here ────────────────────────────────────
@@ -176,6 +208,24 @@ const Outside = (() => {
   async function turn(box) {
     const on = box.checked;
     if (!await _tell('switch', { on })) box.checked = !on;
+    else if (state.on && state.open) await check();
+  }
+
+  /** The server asks its own address: some seconds, when nobody answers. */
+  async function check() {
+    if (checking) return;
+    const show = () => { if (state && $('outside-seen')) $('outside-seen').innerHTML = _seen(); };
+    checking = true;
+    show();
+    try {
+      const { check: found } = await _filesPost('/api/outside/check', {});
+      if (state) state.check = found;  // another state than before, when something else was changed meanwhile
+    } catch (e) {
+      toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');
+    } finally {
+      checking = false;
+      show();
+    }
   }
 
   async function add(form) {
@@ -218,5 +268,5 @@ const Outside = (() => {
   const saveClient = form => _tell('client', { client_id: $('outside-client').value, client_secret: $('outside-secret').value }, 'Saved', form);
   const away = address => confirm(`Remove ${address}? They are signed out everywhere at once.`) && _tell('people/remove', { address });
 
-  return { render, turn, saveAddress, saveClient, add, put, more, change, copy, away, out };
+  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, away, out };
 })();

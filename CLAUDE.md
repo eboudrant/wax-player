@@ -99,7 +99,7 @@ never in a backup, the secret never in a page; `static/sign-in.html`; set at hom
 closes the port, `door.follow`), `tests/test_signin.py` against a pretend Google,
 from outside (`tests/test_outside.py`): each as their own profile, playing in their own browser only (`player.browser_zone`, `Player.whose`), nothing of the house in an answer (no folder's
 place, no device, nobody else), and a share each of answers, music and copies (`door.Each`, `DoorServer`). In the page `OUTSIDE` (`static/js/api.js`) and `data-home` on what is for home only: a new
-button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from nowhere until it is tried,
+button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from nowhere until it is tried; `server/outsidecheck.py` asks that address with a number of its own and looks at which port it arrives, home or outside, never "all is well" when it could not see,
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
 `static/js/settings.js` `SettingsNav` (Settings is a list of categories (`PAGES`) and a page each, `#settings/<page>`: on a phone the list then a page,

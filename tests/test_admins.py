@@ -28,7 +28,7 @@ CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/sett
 /api/discogs/forget /api/update /api/update/back /api/update/check /api/update/settings /api/update/auto /api/update/auto/not
 /api/library/remove /api/library/remove/plan /api/library/remove/batch /api/library/remove/batch/plan /api/library/trash/empty /api/profiles
 /api/profiles/main /api/profiles/abc/remove /api/outside/address /api/outside/client /api/outside/switch /api/outside/people /api/outside/people/remove
-/api/outside/browsers/remove""".split()
+/api/outside/browsers/remove /api/outside/check""".split()
 OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser/sync /api/browser/select /api/browser/bye /api/history/12/play
 /api/like /api/outbox /api/scan /api/albums/3/tags /api/albums/3/details /api/albums/3/info/refresh /api/albums/3/cover /api/albums/3/cover/reset
 /api/albums/3/cover/upload /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power

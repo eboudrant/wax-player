@@ -28,7 +28,7 @@ import sys
 import threading
 import time
 
-from server import access, admins, browser, capabilities, config, player, profiles, renderers, signin
+from server import access, admins, browser, capabilities, config, outsidecheck, player, profiles, renderers, signin
 from server.handler import MAX_BODY_BYTES, Handler, Server
 
 OPEN: tuple[tuple[str, re.Pattern], ...] = (("GET", re.compile(r"/auth|/auth/(?:google|callback)")),)  # (method, the whole path)
@@ -275,6 +275,7 @@ class DoorHandler(Handler):
             return False
         for name in {n.lower() for n in self.headers if n.lower().startswith("x-wax-")} - set(THEIRS):
             del self.headers[name]
+        outsidecheck.seen(self.path if self.command == "GET" else "", "outside")
         self.headers["X-Forwarded-For"] = "outside"  # wherever it is asked, this is not home, also when a proxy says nothing
         try:
             self._cookies = {name: admins.cookie_of(self.headers, name) for name in (START, SESSION, KNOWN, REFUSED)}
