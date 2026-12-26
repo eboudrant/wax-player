@@ -30,12 +30,14 @@ class LineTest(unittest.TestCase):
 
     def test_a_pause(self):
         def do():
-            self.t.came("pause", self.now, 0.4)
-            self.now += 0.4
-            self.t.step("sent", "pause")
-            self.t.seen(False, self.now)  # a poll from before the device took it
-            self.now += 0.3
-            self.t.step("taken", "pause")
+            with self.t.client("pause"):
+                self.now += 0.4
+                self.t.waited()
+                self.t.command(1)
+                self.t.step("sent")
+                self.t.seen(False, self.now)  # a poll from before the device took it
+                self.now += 0.3
+                self.t.step("taken")
             self.now += 0.5
             self.t.seen(True, self.now)
             self.now += 1
@@ -46,20 +48,21 @@ class LineTest(unittest.TestCase):
 
     def test_refused_first_replaced_failed_and_never_said(self):
         def do():
-            self.t.came("resume", self.now, 0)
-            self.t.step("sent", "play")
-            self.t.refused("play")
-            self.t.refused("play")
-            self.t.step("sent", "play")
-            self.t.step("taken", "play")
-            self.t.came("pause", self.now, 0)
-            self.t.failed("pause")
-            self.t.failed("pause")
-            self.t.came("pause", self.now, 0)
-            self.t.step("taken", "play")
-            self.t.refused("play")
-            self.t.failed("resume")
-            self.t.step("taken", "pause")
+            with self.t.client("resume"):
+                self.t.command(1)
+                self.t.step("sent")
+                self.t.refused()
+                self.t.step("sent")
+                self.t.refused()
+                self.t.step("taken")
+            with contextlib.suppress(UpnpError), self.t.client("pause"):
+                self.t.command(2)
+                self.t.step("sent")
+                self.t.refused()
+                raise UpnpError("no")
+            with self.t.client("pause"):
+                self.t.command(3)
+                self.t.step("taken")
             self.now += pausetimes.GIVE_UP + 1
             self.t.seen(True, self.now)
 
@@ -67,10 +70,56 @@ class LineTest(unittest.TestCase):
             self.lines(do),
             [
                 "play: sent at 0.00 s, taken at 0.00 s, refused 2 times, then another command came",
-                "pause: not done",
+                "pause: sent at 0.00 s, refused once, not done",
                 "pause: taken at 0.00 s, the device does not say so after 15 s",
             ],
         )
+
+    def test_two_pauses_that_cross(self):
+        """The first is taken, or fails, while the second waits: that is not the second one's."""
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                self.cross(fails)
+
+    def cross(self, fails: bool):
+        def second():
+            with self.t.client("pause"):
+                self.t.command(2)
+                came.set()
+                first.join()
+                self.now += 0.5
+                self.t.step("taken")
+
+        def do_first():
+            with contextlib.suppress(UpnpError), self.t.client("pause"):
+                self.t.command(1)
+                self.t.step("sent")
+                other.start()
+                came.wait()
+                self.now += 0.7
+                self.t.refused()
+                self.t.step("taken")
+                if fails:
+                    raise UpnpError("no")
+
+        came, first, other = threading.Event(), threading.Thread(target=do_first), threading.Thread(target=second)
+
+        def do():
+            first.start()
+            first.join()
+            other.join()
+            self.t.seen(False, self.now)
+
+        self.assertEqual(self.lines(do), ["pause: sent at 0.00 s, then another command came", "pause: taken at 1.20 s, the device says so at 1.20 s"])
+
+    def test_the_hour_is_when_it_came(self):
+        with contextlib.redirect_stdout(out := io.StringIO()), mock.patch.object(pausetimes.time, "time", lambda: self.now):
+            with self.t.client("pause"):
+                self.t.command(1)
+                came = time.strftime("%H:%M:%S", time.localtime(self.now))
+            self.now += 3600
+            self.t.command(2)  # a stop, or a new track
+        self.assertEqual(out.getvalue(), f"  {came} pause: then another command came\n")
 
 
 class PlayerLineTest(base.PausePlayTest):
@@ -82,8 +131,8 @@ class PlayerLineTest(base.PausePlayTest):
     def test_a_pause_and_a_play_of_ours(self):
         def do():
             for command in (self.pl.pause, self.pl.resume):
-                self.pl.command_came(command.__name__)
-                command()
+                with self.pl.times.client(command.__name__):
+                    command()
                 self.pl._poll()
 
         lines = self.told_log(do).splitlines()
@@ -104,8 +153,9 @@ class PlayerLineTest(base.PausePlayTest):
             t = threading.Thread(target=hold)
             t.start()
             held.wait()
-            self.pl.command_came("pause")
-            self.pl.pause()
+            with self.pl.times.client("pause"):
+                self.assertIsNone(self.pl.tell_other("pause", {}))
+                self.pl.pause()
             self.pl._poll()
             t.join()
 
@@ -115,27 +165,36 @@ class PlayerLineTest(base.PausePlayTest):
         self.radio("play")
 
         def do():
-            self.pl.command_came("pause")
-            self.pl.pause()
+            with self.pl.times.client("pause"):
+                self.pl.pause()
 
         self.assertRegex(self.told_log(do), r"pause: sent at .*, taken at .*, the device says so")
 
     def test_other_commands_and_polls_write_nothing(self):
         def do():
-            self.pl.command_came("next")
+            with self.pl.times.client("next"), mock.patch.object(self.pl, "_play_at", return_value={}):
+                self.pl.next()
             self.pl.pause()  # not a client's: the device test, or the sleep timer
             self.pl._poll()
 
         self.assertEqual(self.told_log(do), "")
 
-    def test_a_refused_one(self):
+    def test_a_failed_one(self):
         def do():
-            self.pl.command_came("pause")
-            with mock.patch.object(self.dev, "call", side_effect=UpnpError("gone")), self.assertRaises(UpnpError):
+            with mock.patch.object(self.dev, "call", side_effect=UpnpError("gone")), self.assertRaises(UpnpError), self.pl.times.client("pause"):
                 self.pl.pause()
-            self.pl.times.failed("pause")
 
-        self.assertRegex(self.told_log(do), r"pause: sent at .*, not done")
+        self.assertRegex(self.told_log(do), r"pause: sent at 0\.\d\d s, not done")
+
+    def test_a_play_that_gave_way_to_a_stop(self):
+        def do():
+            with self.pl.times.client("resume"), mock.patch.object(self.pl, "_command", return_value=None):
+                self.pl.resume()
+            self.pl.stop()
+            self.pl._play_at(1)  # the server by itself, long after
+            self.pl._poll()
+
+        self.assertRegex(self.told_log(do), r"^  \S+ play: then another command came\n$")
 
 
 for _name in dir(base.PausePlayTest):  # its pretend device is used here, not its tests

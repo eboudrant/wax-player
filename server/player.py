@@ -552,10 +552,10 @@ class Player:
         album = self._album_of(pos)
         if album is not None and album != self.lev.album_key:
             self.lev.album_starts(album)  # before Play: the album starts at its level
-        self.times.step("sent", "play")
+        self.times.step("sent")
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
-        self.times.step("taken", "play")
+        self.times.step("taken")
         self._said, self._started_at = ("play", time.time()), time.time()
         # the renderer took the new track: the previous listen ends (skipped, or finished when it was at the end)
         self._close_listen("skipped")
@@ -735,25 +735,17 @@ class Player:
                 items.append({"pos": pos, "entry": e.entry, **t, "by": profiles.chosen(e.by), "current": pos == index})
         return {"index": index, "version": version, "items": items}
 
-    def command_came(self, command: str) -> None:
-        """A client's pause or resume, before anything is done: its times are written in the log."""
-        if command not in ("pause", "resume"):
-            return
-        at = time.monotonic()
-        with self.lock:
-            waited = time.monotonic() - at
-        self.times.came(command, at, waited)
-
     def tell_other(self, command: str, body: dict) -> dict | None:
         """A button, while the music of another wax-player plays: that server does it. None: it is for this one."""
         with self.lock:
+            self.times.waited()
             elsewhere = self.other if self.external else None
             if not elsewhere or command in ("play", "volume"):  # play: our own music takes the device
                 return None
         self._new_command()
-        self.times.step("sent on to the other server", command)
+        self.times.step("sent on to the other server")
         otherserver.tell(elsewhere, command, body)
-        self.times.step("taken", command)
+        self.times.step("taken")
         with self.lock:
             self._told += 1
             if command in ("pause", "resume"):
@@ -794,9 +786,9 @@ class Player:
             self._tell(self._dev(), "Pause")
 
     def _tell_other(self, action: str) -> None:
-        self.times.step("sent", action)
+        self.times.step("sent")
         streammagic.control(self._dev(), action)
-        self.times.step("taken", action)
+        self.times.step("taken")
         self._said = action, time.time()
 
     def _file_state(self) -> str:
@@ -808,6 +800,7 @@ class Player:
     def _new_command(self) -> int:
         with self._numbers:
             self._commands += 1
+            self.times.command(self._commands)
             return self._commands
 
     def _command(self, action: str, tell, state, number: int) -> str | None:
@@ -824,9 +817,9 @@ class Player:
                     return None if tell(action) is False else ""  # False: a later command came while it waited for the player
                 except UpnpError as e:
                     if e.code or e.status:
-                        self.times.refused(action)
+                        self.times.refused()
                     if so := self._so_already(action, e, state, number):
-                        self.times.step("taken", action)
+                        self.times.step("taken")
                         return so
                     if number != self._commands:
                         return None
@@ -862,7 +855,7 @@ class Player:
     def _tell(self, dev: Device, action: str, **args):
         """A command that changes whether the device plays. A poll that asked before it is out of date: its answer may come after."""
         before = self._switched_at
-        self.times.step("sent", action.lower())
+        self.times.step("sent")
         if action in ("Pause", "Play"):
             self._switched_at = time.time()  # a poll can see it before its answer is here
         try:
@@ -870,7 +863,7 @@ class Player:
         except UpnpError:
             self._switched_at = before
             raise
-        self.times.step("taken", action.lower())
+        self.times.step("taken")
         self._told += 1
         if action in ("Pause", "Play"):
             self._switched_at = time.time()
