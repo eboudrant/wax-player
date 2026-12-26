@@ -85,7 +85,7 @@ test('a device chosen while the question is out stays, and a full storage stops 
   assert.equal(full.zone.get(), LIVING);
 });
 
-test('with another setting the page waits for nothing else', async () => {
+test('with another setting the page waits for nothing else', { timeout: 2000 }, async () => {
   const page = tab({ 'wp.zone': LIVING }, { BrowserPlayer: { started: new Promise(() => {}), playing: () => false }, setTimeout() {} }, { queue_auto: false });
   await page.rooms.asOpened();  // no time limit here: it would never end
   assert.equal(page.zone.get(), LIVING);
