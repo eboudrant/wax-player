@@ -13,6 +13,29 @@ function esc(str) {
  *  when the title alone is too little. */
 const rowKey = (name = '') => `data-act="row" role="button" tabindex="0"${name ? ` aria-label="${esc(name)}"` : ''}`;
 
+/** Puts `text` in the clipboard, after a click. true when it is there. Browsers keep navigator.clipboard for https and localhost, and at home the page
+ *  is plain http: there the older way, from a field that nobody sees. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) { /* the older way */ }
+  const before = document.activeElement;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true;  // no keyboard on a phone
+  field.setAttribute('aria-hidden', 'true');
+  field.style.cssText = 'position: fixed; top: 0; left: 0; opacity: 0; font-size: 16px';  // 16px: an iPhone zooms in on less
+  (document.querySelector('.app-modal.active') || document.body).append(field);  // in a dialog the focus stays inside
+  field.focus({ preventScroll: true });
+  field.select();
+  let done = false;
+  try { done = document.execCommand('copy'); } catch (e) { /* not in this browser */ }
+  field.remove();
+  before?.focus?.({ preventScroll: true });
+  return done;
+}
+
 /** 245.3 -> "4:05", 4000 -> "1:06:40" */
 function fmtDuration(sec) {
   sec = Math.round(sec || 0);

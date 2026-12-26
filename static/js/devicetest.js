@@ -275,10 +275,8 @@ const DeviceTest = (() => {
 
   async function copy() {
     const el = $('devicetest-report');
-    try {
-      await navigator.clipboard.writeText(el.value);
-      toast('Report copied', 'success');
-    } catch (e) {  // needs https or localhost: selected instead
+    if (await copyText(el.value)) toast('Report copied', 'success');
+    else {
       el.focus();
       el.select();
       toast('Report selected, copy it with the keyboard');
