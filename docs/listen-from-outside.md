@@ -228,12 +228,10 @@ Do this again whenever you change something on the router or the proxy, and pres
 
 - **Somebody else:** give them a profile (Settings > Profiles), then **Add a person** in Settings > Outside. Tags belong to everybody: whoever comes in can add
   and remove them.
-- **A device that comes in by a code:** press **Invite a device**, choose who it is for, and scan the code with the device. It needs no Google account and can do what its
-  person can do outside. The code works once, for 15 minutes, and closing its window ends it. **Whoever scans it first is in**, so show it to nobody else.
 - **A lost phone:** Settings > Outside, **Remove** beside it, under *Signed in now*. Then look at your Google account too.
 - **Taking somebody off the list** signs them out everywhere at once.
-- **Remove all**, under *Signed in now*, signs out everybody at once: browsers can sign in again, devices need a new invitation.
-- A browser or a device stays signed in until nobody has used it for 90 days.
+- **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
+- A browser stays signed in until nobody has used it for 90 days.
 - **Keep wax-player and the NAS up to date**: Settings > Updates can install new versions at night.
 
 ## Close it
@@ -259,9 +257,8 @@ answer outside like that again too.
 Not in a chat, a forum, an issue or a picture:
 
 - the **client secret**. If it got out: in Google's **Clients**, open yours, **Add secret**, paste the new one in Settings > Outside, then disable and delete the old one there;
-- the square code of an invitation, while it is good;
 - the files `google-signin.json`, `signed-in.json`, `devices.json` and `admin.json` in wax-player's data folder. No backup has them, so after moving to another machine you set this
-  page up again and invite the devices again. If you copy the whole data folder instead, both machines know the same browsers and devices: use **Remove all** on the one you give away;
+  page up again. If you copy the whole data folder instead, both machines know the same browsers: use **Remove all** on the one you give away;
 - an address that contains `/auth/callback?`, if the browser ever stops there while signing in: it holds a code.
 
 ## If something goes wrong

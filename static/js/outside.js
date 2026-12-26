@@ -174,9 +174,12 @@ const Outside = (() => {
   const _devices = () => state.devices || [];
   const _signedIn = () => state.browsers.length + _devices().length;
 
+  /** What it says itself, else whose it is. */
+  const deviceName = (d, p) => (p && (d.name || 'A device') === 'A device' ? `${p.name}’s device` : d.name);
+
   function _device(d) {
     const p = Profiles.list().find(x => x.id === d.profile);
-    return { ...d, icon: 'bi-qr-code', name: d.name === 'A device' && p ? `${p.name}’s device` : d.name,
+    return { ...d, icon: 'bi-qr-code', name: deviceName(d, p),
       says: p ? `${esc(p.name)}. ${d.used > d.made ? `Last used ${_when(d.used)}` : `Invited ${_when(d.made)}`}` : '<span class="text-amber">The profile is gone: it does not get in.</span>' };
   }
 
@@ -194,9 +197,10 @@ const Outside = (() => {
       </li>`).join('')}</ul>`;
   }
 
-  /** An invitation needs the open port: a device that scans it comes in there. */
+  /** An invitation needs the open port: a device that scans it comes in there. Shown once a client that can scan was here, or a device is in: to
+   * others it would be a button for nothing. The hidden one tells "Find a setting" so. */
   function _invite() {
-    if (!state.devices) return '';
+    if (!state.client && !_devices().length) return '<span id="outside-invite" class="hidden"></span>';
     const open = state.on && state.open;
     return `<button id="outside-invite" class="btn-ghost-new mt-3" ${open ? '' : 'disabled'} aria-describedby="outside-invite-says" onclick="Invite.open()"><i class="bi bi-qr-code"></i> Invite a device</button>
       <p id="outside-invite-says" class="basis-full text-xs text-outline mt-1">${open ? 'A person signs in with Google, in a browser. An invited device needs no account.'
@@ -223,7 +227,7 @@ const Outside = (() => {
     const s = state;
     if (!s.pin) {
       SettingsNav.summary('outside', 'Closed');
-      $('outside-settings').innerHTML = _pinFirst();
+      $('outside-settings').innerHTML = _pinFirst() + '<span id="outside-invite" class="hidden"></span>';
       return;
     }
     const address = !!s.host, client = !!(s.client_id && s.has_secret), people = s.people.length > 0;
@@ -233,7 +237,7 @@ const Outside = (() => {
     // what is being typed elsewhere on the page stays
     const typed = [...$('outside-settings').querySelectorAll('input:not([type=checkbox])')].filter(i => i.value !== i.defaultValue && !saved?.contains(i)).map(i => [i.id, i.value]);
     const profile = $('outside-profile')?.value;
-    $('outside-settings').innerHTML = _switch(ready) + (!ready && !s.on ? _steps(address, client, people) : `
+    $('outside-settings').innerHTML = _switch(ready) + (!ready && !s.on ? `${_steps(address, client, people)}<span id="outside-invite" class="hidden"></span>` : `
       <p class="${GROUP}">Who may come in</p>
       <div id="outside-people">
         <div class="${BOX}">${people ? _people() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
@@ -391,7 +395,7 @@ const Outside = (() => {
     if (d) removeDevice(id, _device(d).name);
   }
 
-  const allOut = () => confirm(`Remove all ${_signedIn()}? They are signed out at once. Browsers can sign in again, devices need a new invitation.`) && _tell('browsers/remove', { all: true });
+  const allOut = () => confirm(`Remove all ${_signedIn()}? They are signed out at once. ${_devices().length ? 'Browsers can sign in again, devices need a new invitation.' : 'They can sign in again.'}`) && _tell('browsers/remove', { all: true });
 
   const saveAddress = form => _tell('address', { host: $('outside-host').value }, 'Saved', form);
   async function saveClient(form) {
@@ -402,5 +406,5 @@ const Outside = (() => {
   }
   const away = address => confirm(`Remove ${address}? They are signed out everywhere at once.`) && _tell('people/remove', { address });
 
-  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, allOut, removeDevice };
+  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, allOut, removeDevice, deviceName };
 })();

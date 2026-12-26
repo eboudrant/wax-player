@@ -614,6 +614,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/catalog":
             return self.send_json(database.catalog(), tagged=True)
         if p == "/api/hello":
+            hello.met(self.headers, self.path)
             return self.send_json(hello.answer())
         if p == "/api/status":
             return self.send_json(self._status())
@@ -884,6 +885,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "port": config.OUTSIDE_PORT,
             "home_port": config.HTTP_PORT,
             "check": self._door_check(),
+            "client": hello.has_met(),
         }
 
     def _door_check(self) -> dict | None:

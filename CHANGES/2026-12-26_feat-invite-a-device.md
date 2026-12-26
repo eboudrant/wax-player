@@ -15,13 +15,15 @@ square code that is scanned once.
 - A request with a key is never answered with a redirect and never gets a cookie.
 - `/api/hello` tells a stranger at that port that this is wax-player, and nothing else: the sign-in page there says so already.
 - **The page**: who it is for is always asked; the window sees by itself that the device came in; browsers and devices are one list, with **Remove all**.
+- The button is shown once a client that can scan was at this server, at home: to everybody else it would be a button for nothing. `/api/hello` is what such a client asks first;
+  a browser, curl or another wax-player does not count. It is noted once, in `settings.json`, and opens nothing.
 - The square code is drawn by the page itself, without a library and without asking anybody, as the text is a secret while it is good.
 
 ## Changes
 - `server/invitation.py` (new), `server/door.py`: `/auth/join`, the key. `server/handler.py`: `/api/outside/invite`, `/api/outside/device`, and `/api/outside/browsers/remove` with
-  `{"all": true}`. `data/devices.json` (0600, in no backup). `server/hello.py`: `invitations`.
+  `{"all": true}`. `data/devices.json` (0600, in no backup). `server/hello.py`: `invitations`, `met`.
 - `static/js/invite.js`, `static/js/qr.js` (new), `static/js/outside.js`.
-- `shared/cases/invitation.json` (new): texts, and what each answer means. The guide for listening from outside, and `shared/README.md`.
+- `shared/cases/invitation.json` (new): texts, and what each answer means. `shared/README.md`. The guide for listening from outside: Remove all.
 
 ## Verification
 - `tests/test_invitation.py`: the texts as a device reads them, once and never twice, too old, taken back, lost answers, full disk, wrong clock, 90 days, removed while music plays,

@@ -26,7 +26,7 @@ const Invite = (() => {
           </div>
           <div id="invite-picture" class="mt-5"></div>
           <p id="invite-says" class="text-sm font-semibold text-on-surface text-center mt-5 empty:hidden" role="status"></p>
-          <p id="invite-more" class="text-sm text-outline text-center mt-1 empty:hidden"></p>
+          <p id="invite-more" class="text-sm text-on-surface-v text-center mt-1 empty:hidden"></p>
           <div id="invite-do" class="flex justify-center gap-2 mt-5 empty:hidden"></div>
         </div>
       </div>`;
@@ -135,14 +135,14 @@ const Invite = (() => {
 
   function _in(d) {
     _forget();
-    device = d;
-    _show(`${who.name}’s device is in`, `<div class="invite-in">${Profiles.mark(who)}<i class="bi bi-check-lg" aria-hidden="true"></i></div>`,
+    device = { id: d.id, name: Outside.deviceName(d, who) };
+    _show(`${device.name} is in`, `<div class="invite-in">${Profiles.mark(who)}<i class="bi bi-check-lg" aria-hidden="true"></i></div>`,
       `It listens as ${who.name}, away from home too.`, 'Is it the wrong one? Remove it.',
       '<button class="btn-primary-new" data-dismiss="modal">Done</button><button class="btn-ghost-new btn-danger" onclick="Invite.remove()">Remove</button>');
   }
 
   async function remove() {
-    if (device && await Outside.removeDevice(device.id, `${who.name}’s device`)) AppModal.hide(MODAL);
+    if (device && await Outside.removeDevice(device.id, device.name)) AppModal.hide(MODAL);
   }
 
   return { open, choose, make, remove };

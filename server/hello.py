@@ -5,7 +5,9 @@ CAN names what came later and matters to a client: one that does not find a name
 shared/api.json. "library" names library.db: under another name the numbers of albums and tracks that a client keeps are worth nothing.
 "server" names this server, for what a client keeps by path or album key: it lasts longer (server/database.py)."""
 
-from server import config, database
+import re
+
+from server import access, config, database, renderers
 
 API = 1
 CAN: tuple[str, ...] = (
@@ -31,3 +33,19 @@ CAN: tuple[str, ...] = (
 
 def answer() -> dict:
     return {"app": "wax-player", "api": API, "version": config.VERSION, "can": list(CAN), "library": database.library_id(), "server": database.server_id()}
+
+
+def met(headers, path: str = "") -> None:
+    """Notes that a client other than the page was here, at home: the page then shows what only such a client can use. Not a browser that somebody
+    typed the address into, not curl, not another wax-player (server/otherserver.py, server/outsidecheck.py). It opens nothing."""
+    agent = headers.get("User-Agent") or ""
+    if "?" in path or re.match(r"Mozilla/|curl/|wax-player|Python|$", agent) or access.from_outside(headers) or has_met():
+        return
+    try:
+        renderers.save_settings(client_met=True)
+    except OSError as e:
+        print(f"  settings: it could not be noted that a client was here ({e})")
+
+
+def has_met() -> bool:
+    return renderers.load_settings().get("client_met") is True

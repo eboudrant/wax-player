@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import admins, config, database, door, invitation, profiles, signin
+from server import admins, config, database, door, invitation, profiles, renderers, signin
 from tests import test_outside
 
 CASES = json.loads((Path(__file__).parent.parent / "shared/cases/invitation.json").read_text())
@@ -281,6 +281,24 @@ class DeviceTest(test_outside.OutsideTest):
         self.assertEqual(self.out("kim", "GET", "/api/albums")[0], 200)  # who signed in in a browser stays
         with mock.patch.object(invitation, "MOST_DEVICES", 0):
             self.assertEqual(self.at_home("/api/outside/invite", {"profile": self.sam})[0], 400)
+
+    def test_the_button_is_there_once_a_client_was(self):
+        def shown():
+            return json.loads(self.ask(self.home, "GET", "/api/outside")[2])["client"]
+
+        for agent in ("Mozilla/5.0 (Macintosh)", "curl/8.7.1", "wax-player", "wax-player/26.23.0", ""):
+            self.ask(self.home, "GET", "/api/hello", User_Agent=agent)
+        self.ask(self.home, "GET", "/api/hello?check=1", User_Agent="Something/1")
+        self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1", X_Forwarded_For="8.8.8.8")
+        self.ask(self.door, "GET", "/api/hello", User_Agent="Something/1")
+        self.assertFalse(shown())
+        with mock.patch.object(renderers, "save_settings", side_effect=OSError("full")):
+            self.assertEqual(self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1")[0], 200)
+        self.assertFalse(shown())
+        self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1")
+        self.assertTrue(shown())
+        with mock.patch.object(renderers, "save_settings", side_effect=AssertionError("noted once")):
+            self.assertEqual(self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1")[0], 200)
 
     def test_remove_all_is_everybody(self):
         """The page's button: browsers and devices, and the invitation there is. One list that cannot be written down keeps nobody of the other in."""

@@ -4024,7 +4024,7 @@ test.describe('Pages', () => {
     const at = Date.UTC(2025, 10, 30, 12) / 1000;
     const outside = { on: false, open: false, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
       way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }],
-      browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at }], devices: [], invitation: null };
+      browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at }], devices: [], invitation: null, client: true };
     const secret = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
     await mockApi(page, { outside, people: [{ id: 'main', name: 'Robin', color: 'sand', admin: true }, { id: 'b2', name: 'Kim', color: 'mint' }, { id: 'c3', name: 'Alex', color: 'lilac' }] });
     await page.addInitScript(() => localStorage.setItem('wp.profile', 'main'));
@@ -4047,6 +4047,12 @@ test.describe('Pages', () => {
     await page.goto('/#settings/outside');
     const invite = page.locator('#outside-invite'), win = page.locator('#invite-modal'), title = page.locator('#invite-title'), code = win.locator('.wx-qr'), says = page.locator('#invite-says');
     await expect(invite).toBeDisabled();
+    outside.client = false;  // no client that can scan was ever here: no button for nothing
+    await page.evaluate(() => Outside.render());
+    await expect(page.locator('#outside-people')).not.toContainText('Invite a device');
+    expect(await page.evaluate(() => { SettingsNav.find('invite a device'); return document.querySelector('#settings-results').textContent; })).not.toContain('Invite a device');
+    outside.client = true;
+    await page.evaluate(() => { SettingsNav.find(''); return Outside.render(); });
     await expect(page.locator('#outside-people')).toContainText('Turn on “Open to the outside” first: an invitation needs it.');
     outside.on = outside.open = true;
     await page.evaluate(() => Outside.render());
@@ -4089,7 +4095,7 @@ test.describe('Pages', () => {
 
   test('outside: an invitation that is good no more', async ({ page }) => {
     const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
-      way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }], browsers: [], devices: [], invitation: null };
+      way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }], browsers: [], devices: [], invitation: null, client: true };
     await mockApi(page, { outside, people: [{ id: 'main', name: 'Robin', color: 'sand', admin: true }] });
     const later = s => page.clock.setFixedTime(new Date((FAKE.NOW + s) * 1000));  // the page's time stands still, its timers go on
     let no = '', n = 0;

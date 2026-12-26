@@ -1096,7 +1096,7 @@ const SettingsNav = (() => {
     ['Discogs token', 'services', '#discogs-settings', 'covers links secret account discogs'],
     ['Open to the outside', 'outside', '#outside-switch', 'remote internet away port tunnel proxy let people in close check address leads'],
     ['Who may come in from outside', 'outside', '#outside-people', 'google account address person profile sign in login'],
-    ['Browsers and devices signed in from outside', 'outside', '#outside-browsers', 'sign out sessions remove log out'],
+    ['Browsers signed in from outside', 'outside', '#outside-browsers', 'sign out sessions devices remove log out'],
     ['Invite a device', 'outside', '#outside-invite', 'invitation code qr scan phone tablet without google account'],
     ['The address for outside, and Google', 'outside', '#outside-setup', 'sign in client id secret name domain login'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
