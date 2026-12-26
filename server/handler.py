@@ -402,10 +402,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Answer 500 with a message instead of dropping the connection when a route raises. The route answers as the
         profile the page chose."""
         access.came_from(self.headers, self.client_address[0])
+        if not self.at_door and access.elsewhere(self.headers):
+            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         if not self.at_door and not access.known_host(self.headers):  # there, only whoever signed in gets this far
             return self.send_json({"error": "wax-player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
-        if access.own_door and not self.at_door and self._outside():
-            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         try:
             with profiles.use(self._profile()):
                 route()
@@ -1150,11 +1150,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             self.connection.settimeout(20)  # a client that left without a word: its thread does not wait for it
             # the device is looked up each time: another may be chosen meanwhile
-            events.stream(lambda: self._zone().glance(), self.wfile.write, events.seconds(self._query("every")))
+            events.stream(self._glance, self.wfile.write, events.seconds(self._query("every")))
         except OSError:
             pass  # gone
         finally:
             events.leave()
+
+    def _glance(self) -> dict:
+        if not self.at_door and access.elsewhere(self.headers):  # since it began, outside has a port of its own
+            raise player.NoPlace("closed")
+        return self._zone().glance()
 
     def _renderers(self) -> dict:
         client = self._client()

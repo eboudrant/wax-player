@@ -4,7 +4,7 @@ There is no login: wax-player answers its home network, and what comes through a
 - known_host: the name in the address bar. A page of another site can make its own name lead to this machine, and would then be
   taken for wax-player's page. So a name counts only when nobody outside can own it, when the owner gave it (ALLOWED_HOSTS,
   PUBLIC_HOST), or when the page came by https: wax-player itself has no certificate, so a proxy of the owner's answered. Browsers
-  say so with Sec-Fetch-Site, which they send only then and which a page cannot set.
+  say so with Sec-Fetch-Site, which they send only then and which a page cannot set. Not once outside has a port of its own.
 - from_outside: from another network, straight or through a tunnel or a proxy. Refused there: anything that touches files, backups, updates,
   and what cannot be undone. Music, live events, players of browsers and work for
   ffmpeg have a share there, so that home always has its own.
@@ -19,6 +19,7 @@ from server import config
 
 LOCAL_NAMES = (".local", ".localhost", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".ts.net")
 own_door = False  # outside has a port of its own now (server/door.py): the other one is for home alone
+own_name = ""  # the name that leads to that port
 CLOUDFLARE_HEADERS = ("Cf-Connecting-Ip", "Cf-Ray", "Cf-Visitor", "Cf-Ipcountry")
 
 
@@ -67,9 +68,14 @@ def known_host(headers) -> bool:
     name = host_name(headers.get("Host") or "")
     if not name or "." not in name or _is_address(name) or name.endswith(LOCAL_NAMES):
         return True  # no Host: not a browser
-    if headers.get("Sec-Fetch-Site"):
+    if headers.get("Sec-Fetch-Site") and not own_door:
         return True
     return name in {host_name(h) for h in (*config.ALLOWED_HOSTS.split(","), config.PUBLIC_HOST) if h.strip()}
+
+
+def elsewhere(headers) -> bool:
+    """Home's port, asked by somebody whom the port for outside is made for."""
+    return own_door and (from_outside(headers) or bool(own_name) and host_name(headers.get("Host") or "") == own_name)
 
 
 def _forwarded_for(headers) -> list[str]:

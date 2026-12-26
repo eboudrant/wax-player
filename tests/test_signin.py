@@ -644,7 +644,7 @@ class SignInTest(test_door.Doors):
             door.follow()
             self.assertEqual((door.is_open(), signin.access.own_door), (False, False), "home is as it was until the first time")
             self.assertEqual(json.loads(turn(True)[2])["open"], True)
-            self.assertEqual((len(servers), servers[0].there), (1, True))
+            self.assertEqual((len(servers), servers[0].there, signin.access.own_name), (1, True, NAME))
             self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403)
             self.assertEqual(json.loads(turn(False)[2])["open"], False)
             self.assertFalse(servers[0].there)

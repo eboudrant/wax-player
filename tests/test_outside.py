@@ -1,6 +1,7 @@
 """What somebody who signed in finds at the port for outside (server/door.py): the music, what is theirs, their own browser, and nothing of the house."""
 
 import json
+import os
 import socket
 import threading
 import time
@@ -205,6 +206,33 @@ class OutsideTest(test_door.Doors):
         self.sync("kim", C1)
         self.assertEqual({e.by for e in pl.queue}, {self.sam})
         self.assertNotIn("main", str(self.out("kim", "GET", "/api/player/queue", client=C1)[1]))
+
+    def test_a_queue_is_theirs_also_after_a_restart(self):
+        self.sync("kim", C1)
+        self.sync("kim", C1, "select")
+        self.out("kim", "POST", "/api/player/play", {"album_id": 1}, client=C1)
+        pl = player._zones[f"browser:{C1}"]
+        pl._save_queue()
+        for who, theirs in (("sam", 0), ("kim", 2)):
+            player.end_browser(player._zones[f"browser:{C1}"])
+            self.sync(who, C1)
+            self.sync(who, C1, "select")
+            self.assertEqual(len(player._zones[f"browser:{C1}"].queue), theirs, who)
+        player.end_browser(player._zones[f"browser:{C1}"])
+        self.assertEqual(player.zone(f"browser:{C1}").queue, [], "nor a browser at home that says it is this one")
+
+    def test_only_the_last_queues_are_kept(self):
+        queues = self.root / "queues"
+        queues.mkdir(exist_ok=True)
+        for n in range(6):
+            for whose in ("kim@example.com", "sam@example.com", ""):
+                f = player._queue_file(f"browser:{n}", whose)
+                f.write_text("{}")
+                os.utime(f, (1000 + n, 1000 + n))
+        with mock.patch.object(player, "QUEUES_KEPT", 2):
+            self.sync("kim", C1)
+        there = lambda whose: [n for n in range(6) if player._queue_file(f"browser:{n}", whose).exists()]  # noqa: E731
+        self.assertEqual((there("kim@example.com"), there("sam@example.com"), there("")), ([4, 5], [*range(6)], [*range(6)]))
 
     def test_a_queue_has_an_end(self):
         self.sync("kim", C1)

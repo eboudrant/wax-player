@@ -21,6 +21,7 @@ import contextlib
 import gzip
 import hashlib
 import html
+import http.client
 import re
 import socket
 import threading
@@ -81,6 +82,8 @@ COMING = 20.0  # seconds for a request to arrive whole and be known as somebody'
 MOST_COMING = 40  # of those at once
 MOST_OPEN = 200  # connections at once, all of them. Home has its own, and what the system has left
 MOST_EACH = 120  # answers at once for one person: a page asks for each cover by itself
+MOST_HEADERS = 32 * 1024  # bytes of one request, before its body
+MOST_LINES = 60  # in the log, a minute, about people who are not signed in
 MOST_FILES = 8  # of those that are music
 MOST_HEAVY = 12  # of those that read a lot of the library, being made or waiting for their turn
 HEAVY = re.compile(r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue)")
@@ -89,6 +92,40 @@ MOST_LISTENING = 6  # of those that say what plays (/api/events)
 
 _server: DoorServer | None = None
 _following = threading.Lock()
+
+
+class _Headers:
+    """What is read before anybody is known has an end: Python alone would keep some megabytes for each."""
+
+    def __init__(self, rfile):
+        self.rfile, self.left = rfile, MOST_HEADERS
+
+    def readline(self, most: int = -1) -> bytes:
+        line = self.rfile.readline(min(most, self.left + 1) if most >= 0 else self.left + 1)
+        self.left -= len(line)
+        if self.left < 0:
+            raise http.client.LineTooLong("the headers")
+        return line
+
+
+class _Lines:
+    """The log's lines about strangers: so many a minute, then how many more there were."""
+
+    def __init__(self):
+        self.minute, self.n, self._lock = 0, 0, threading.Lock()
+
+    def one_more(self) -> bool:
+        with self._lock:
+            now = int(time.monotonic() // 60)
+            if now != self.minute:
+                if self.n > MOST_LINES:
+                    print(f"  outside: {self.n - MOST_LINES} more requests of people who are not signed in")
+                self.minute, self.n = now, 0
+            self.n += 1
+            return self.n <= MOST_LINES
+
+
+_strangers = _Lines()
 
 
 def _plain(text: str) -> str:
@@ -220,8 +257,12 @@ class DoorHandler(Handler):
 
     def parse_request(self) -> bool:
         """False: answered already. The one check that nothing comes before."""
-        if not super().parse_request():
-            return False
+        rest, self.rfile = self.rfile, _Headers(self.rfile)
+        try:
+            if not super().parse_request():
+                return False
+        finally:
+            self.rfile = rest
         self.close_connection = True
         if self.request_version == "HTTP/0.9":  # no headers, no way to say who one is
             return False
@@ -564,6 +605,8 @@ class DoorHandler(Handler):
 
     def log_message(self, fmt, *args):
         """A line of ours for whatever came, never their own words as they are."""
+        if not self._who and not _strangers.one_more():
+            return
         print(
             f"  {time.strftime('%H:%M:%S', time.gmtime())}  outside {_plain(self.command or '?')[:10]:6s} {self._said_path()}  ->  {_plain(str(args[1]))[:3]}"
         )
@@ -581,6 +624,7 @@ def follow() -> None:
     with _following:
         wanted = config.OUTSIDE and signin.is_on()
         access.own_door = config.OUTSIDE and signin.was_on()  # also closed, or when it cannot be opened: outside comes this way or not at all
+        access.own_name = signin.host()
         if wanted and not _server:
             _open()
         elif not wanted and _server:
@@ -608,7 +652,7 @@ def _close() -> None:
 
 
 def stop() -> None:
+    """With the server: what is still being answered at home's port keeps to `own_door`."""
     with _following:
-        access.own_door = False
         if _server:
             _close()

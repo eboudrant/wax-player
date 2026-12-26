@@ -160,14 +160,6 @@ class PositionClock:
         return mid + math.ceil(after - mid)
 
 
-def _said(e: Exception) -> str:
-    """For the page: what is wrong with a file, never where it is. That goes to the log."""
-    if isinstance(e, OSError):
-        print(f"  player: {e}")
-        return e.strerror or type(e).__name__
-    return str(e)
-
-
 class Player:
     def __init__(self, queue_file: Path | None = None, poll: bool = True, udn: str | None = None):
         self.lock = threading.RLock()
@@ -333,7 +325,11 @@ class Player:
             tmp.replace(self.queue_file)
             self._saved_version = version
         except OSError as e:
-            self.error = f"could not save the queue: {_said(e)}"
+            self.error = f"could not save the queue: {self._reason(e)}"
+
+    def _reason(self, e: Exception) -> str:
+        """Outside: what is wrong with a file, never where it is."""
+        return (e.strerror or type(e).__name__) if self.whose and isinstance(e, OSError) else str(e)
 
     # ── renderer selection ────────────────────────────────
 
@@ -1731,7 +1727,7 @@ class Player:
                 self._step()
             except Exception as e:  # noqa: BLE001 - without this thread the device is never followed again
                 with self.lock:
-                    self.error = f"player error: {_said(e)}"
+                    self.error = f"player error: {self._reason(e)}"
 
     def _step(self):
         if self._page_left():
@@ -1771,7 +1767,7 @@ class Player:
                     self._gone()
         except Exception as e:  # noqa: BLE001 - never let the poll thread die
             with self.lock:
-                self.error = self._poll_error = f"player error: {_said(e)}"
+                self.error = self._poll_error = f"player error: {self._reason(e)}"
         self.looked = self.looked or self.device is not None
 
     def _gone(self):
@@ -1950,6 +1946,7 @@ POLL_ZONES = True  # tests drive the polls themselves
 _zones: dict[str, Player] = {}
 _zones_lock = threading.RLock()
 EACH_BROWSERS = 4  # of them, for one person who signed in from outside
+QUEUES_KEPT = 10  # of each person outside, one for each browser
 MOST_OUTSIDE = 20_000  # tracks in the queue of somebody who signed in there
 MAX_BROWSERS = 24  # players of browsers at once: each has a thread. The longest silent one makes room for a new one
 _moved_to: dict[str, str] = {}  # a Sonos speaker that left its group -> the one the music went on with, for the pages that were on it
@@ -1994,16 +1991,31 @@ def set_queue_mode(mode: str, current: str = "") -> str:
     return mode
 
 
-def _queue_file(udn: str) -> Path:
-    return config.DATA_DIR / "queues" / f"{hashlib.sha1(udn.encode(), usedforsecurity=False).hexdigest()[:16]}.json"
+def _short(text: str) -> str:
+    return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
-def zone(udn: str) -> Player:
+def _queue_file(udn: str, whose: str = "") -> Path:
+    """`whose`: somebody who signed in from outside. Theirs has another name, so nobody else is given it, also after a restart."""
+    return config.DATA_DIR / "queues" / (f"{_short(whose)}-{_short(udn)}.json" if whose else f"{_short(udn)}.json")
+
+
+def _forget_old_queues(whose: str) -> None:
+    """Each browser that person ever used leaves a queue: the last ones stay."""
+    in_use = {pl.queue_file for pl in _zones.values()}
+    with contextlib.suppress(OSError):  # a disk that is away: another time
+        files = sorted((config.DATA_DIR / "queues").glob(f"{_short(whose)}-*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[QUEUES_KEPT:]:
+            if f not in in_use:
+                f.unlink(missing_ok=True)
+
+
+def zone(udn: str, whose: str = "") -> Player:
     """The player of a device (created on first use, with the queue it had before a restart). "": no device chosen."""
     with _zones_lock:
         pl = _zones.get(udn)
         if pl is None:
-            qfile = _queue_file(udn) if udn else None
+            qfile = _queue_file(udn, whose) if udn else None
             pl = Player(queue_file=qfile, poll=bool(udn) and POLL_ZONES, udn=udn)
             _zones[udn] = pl
         return pl
@@ -2035,7 +2047,9 @@ def browser_zone(udn: str, outside: bool = False, whose: str = "") -> Player | N
                 if not silent:
                     return None
                 gone = _zones.pop(min(silent, key=lambda pl: pl.silent_from()).udn)
-        pl = zone(udn)
+        if whose and udn not in _zones:
+            _forget_old_queues(whose)
+        pl = zone(udn, whose)
         pl.outside, pl.whose = outside, whose
     if gone:
         end_browser(gone)
