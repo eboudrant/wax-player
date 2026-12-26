@@ -320,7 +320,7 @@ def follow() -> None:
     """Opens or closes the port, as the owner has it now (Settings > Outside). A port that is taken is said, and home goes on without it."""
     with _following:
         wanted = config.OUTSIDE and signin.is_on()
-        access.own_door = wanted  # also when it cannot be opened: outside is to come this way or not at all
+        access.own_door = config.OUTSIDE and signin.was_on()  # also closed, or when it cannot be opened: outside comes this way or not at all
         if wanted and not _server:
             _open()
         elif not wanted and _server:

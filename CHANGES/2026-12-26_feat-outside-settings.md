@@ -7,7 +7,7 @@ The third step towards wax-player from outside: the owner sets it up, says who m
 ## Design
 - **One page, two faces.** Until it is on: four steps in their order (the address, Google, who may come in, the switch), each with what is missing. After that: the
   switch, the people, the browsers that are signed in, and the set-up below.
-- **A switch that means it.** The port opens and closes with it, at once. Off, nobody is signed in there. It cannot be turned on without an address, Google and somebody
+- **A switch that means it.** The port opens and closes with it, at once. Off, nobody is signed in there, and home's port goes on refusing who comes from outside. It cannot be turned on without an address, Google and somebody
   on the list.
 - **A person** is an address and one profile. Another profile counts from their next request. Taken off the list, they are out of every browser.
 - **At home only**, and an admin's once there is a PIN: reading it too. The secret goes in and never comes out.

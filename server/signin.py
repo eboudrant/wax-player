@@ -144,6 +144,11 @@ def is_on() -> bool:
     return _settings().get("on") is True and configured()
 
 
+def was_on() -> bool:
+    """The switch was used, whichever way it is now. Home's port refuses who comes from outside from then on: closed is closed for everybody."""
+    return "on" in _settings()
+
+
 def configured() -> bool:
     d = _settings()
     return all(isinstance(d.get(k), str) and d[k] for k in ("host", "client_id", "client_secret"))
