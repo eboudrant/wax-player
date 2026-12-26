@@ -83,9 +83,11 @@ def set_client(client_id: str, client_secret: str) -> None:
         _save(d)
 
 
-def state() -> dict:
-    """What the page may see: never a secret or a token."""
+def state(at_home: bool = True) -> dict:
+    """What the page may see: never a secret or a token. The account and the code to type only at home."""
     d = _load()
+    if not at_home:
+        return {"configured": bool(d.get("client_id") and d.get("client_secret")), "client_id": "", "connected": connected(), "account": "", "pending": None}
     p = dict(_pending)
     if p and p.get("expires", 0) < time.time() and not p.get("error"):
         p = {"error": "the code expired: connect again"}

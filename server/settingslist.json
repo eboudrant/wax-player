@@ -7,7 +7,7 @@
         {"value": "shared", "name": "One queue for every device", "help": "One queue and one current device for everybody. Choosing another device moves the queue there."}]}]},
     {"each": "device", "settings": [
       {"id": "max_volume", "name": "Max volume", "help": "The device's own knob and app can still go higher.", "words": "loud louder limit", "kind": "range", "min": 5, "max": 100, "step": 5,
-       "says": {"100": "No limit"}, "path": "/api/renderers/max_volume", "field": "max_volume"},
+       "says": {"100": "No limit"}, "home": true, "path": "/api/renderers/max_volume", "field": "max_volume"},
       {"id": "idle_sleep", "name": "Sleep when idle", "help": "After this long with nothing playing, paused included.", "words": "standby power off timer", "kind": "choice",
        "path": "/api/renderers/idle_sleep", "field": "minutes", "choices": [
         {"value": 0, "name": "Never"}, {"value": 10, "name": "10 min"}, {"value": 20, "name": "20 min"}, {"value": 30, "name": "30 min"}, {"value": 60, "name": "1 hour"}, {"value": 120, "name": "2 hours"}]},
@@ -30,7 +30,7 @@
   {"id": "history", "name": "Listening history", "groups": [
     {"settings": [
       {"id": "history_limit", "name": "Keep up to", "help": "When it is full, the oldest listens go. How often a track was played stays.", "words": "history size limit listens keep mb remove oldest", "kind": "choice",
-       "path": "/api/history/limit", "field": "mb", "choices": [
+       "home": true, "path": "/api/history/limit", "field": "mb", "choices": [
         {"value": 0, "name": "No limit"}, {"value": 10, "name": "10 MB"}, {"value": 25, "name": "25 MB"}, {"value": 50, "name": "50 MB"}, {"value": 100, "name": "100 MB"}, {"value": 250, "name": "250 MB"}]}]}]},
   {"id": "backup", "name": "Backup", "groups": [
     {"settings": [

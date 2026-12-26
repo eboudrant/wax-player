@@ -13,7 +13,7 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from server import access, config, covers, player, renderers
+from server import access, backup, browser, config, covers, database, events, gdrive, handler, libraries, meters, player, renderers, smaller, waveform
 from server.handler import Handler
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
@@ -117,6 +117,141 @@ class HandlerTest(unittest.TestCase):
             for h in ({"Cf_Ray": "1"}, {"X_Forwarded_For": "8.8.8.8"}):
                 with self.subTest(path=path, h=h):
                     self.assertEqual(self.ask(method, path, body, **h)[0], 403)
+
+    def test_a_public_address_is_outside_whatever_it_says(self):
+        for address, outside in (("8.8.8.8", True), ("192.168.1.9", False), ("127.0.0.1", False), ("100.101.1.2", False), ("", False)):
+            for h in (headers(), headers(X_Forwarded_For="192.168.1.5")):
+                with self.subTest(address=address, h=h.items()):
+                    access.came_from(h, address)
+                    self.assertEqual(access.from_outside(h), outside)
+        with mock.patch.object(Handler, "setup", self._setup()):
+            self.assertEqual(self.ask("GET", "/api/fs")[0], 403)
+
+    @staticmethod
+    def _setup():
+        was = Handler.setup
+
+        def setup(h):
+            was(h)
+            h.client_address = ("8.8.8.8", 4711)
+
+        return setup
+
+    def test_what_cannot_be_undone_or_hurts_only_from_home(self):
+        renderers.save_settings(history_limit_mb=0)
+        for path, body in (("/api/history/limit", {"mb": 10}), ("/api/renderers/max_volume", {"udn": "uuid:x", "max_volume": 100})):
+            with self.subTest(path=path):
+                got, _, said = self.ask("POST", path, body, X_Forwarded_For="8.8.8.8")
+                self.assertEqual(got, 403)
+                self.assertIn("local network", json.loads(said)["error"])
+        self.assertEqual(renderers.load_settings(), {"history_limit_mb": 0})
+
+    def test_the_backups_are_listed_at_home_only(self):
+        pending = {"user_code": "ABCD", "verification_url": "https://example.com", "expires": time.time() + 60}
+        with (
+            mock.patch.object(gdrive, "_pending", pending),
+            mock.patch.object(gdrive, "_load", lambda: {"client_id": "c", "client_secret": "s", "email": "a@example.com"}),
+            mock.patch.object(backup, "list_local", lambda: [{"name": "x.zip"}]),
+            mock.patch.object(backup, "settings", lambda: {"dir": "/secret/place", "drive_on": False}),
+            mock.patch.object(backup, "status", lambda: {"running": False, "last_name": "secret/place.zip", "error": "File exists: /secret/place"}),
+        ):
+            home, away = (json.loads(self.ask("GET", "/api/backup", **h)[2]) for h in ({}, {"X_Forwarded_For": "8.8.8.8"}))
+        self.assertEqual((home["drive"]["pending"]["user_code"], home["drive"]["account"], len(home["backups"])), ("ABCD", "a@example.com", 1))
+        self.assertEqual((home.keys(), home["drive"].keys()), (away.keys(), away["drive"].keys()), "the same answer, emptied")
+        self.assertIn("/secret/place", json.dumps(home))
+        self.assertNotIn("secret/place", json.dumps(away))
+        self.assertEqual((away["local"], away["folder"], away["backups"]), (False, "", []))
+        self.assertEqual(away["drive"], {"configured": True, "client_id": "", "connected": False, "account": "", "pending": None, "backups": [], "error": ""})
+
+    def test_home_keeps_its_share(self):
+        away = {"X_Forwarded_For": "8.8.8.8"}
+        with mock.patch.object(handler, "_events_outside", access.Share(0)), mock.patch.object(handler, "_files_outside", access.Share(0)):
+            for path in ("/api/events", "/media/1.flac", "/api/files/1.flac"):
+                self.assertEqual(self.ask("GET", path, **away)[0], 503, path)
+            with mock.patch.object(events, "stream", lambda *_: None):
+                self.assertEqual(self.ask("GET", "/api/events")[0], 200)
+        with mock.patch.object(events, "stream", lambda *_: None), mock.patch.object(database, "get_track", lambda _: None):
+            for path in ("/api/events", "/media/1.flac", "/api/files/1.flac"):
+                self.ask("GET", path, **away)
+        self.assertEqual((handler._events_outside.now, handler._files_outside.now), (0, 0), "each place is given back")
+        share = access.Share(1)
+        self.assertEqual((share.enter(), share.enter()), (True, False))
+        share.leave()
+        self.assertTrue(share.enter())
+
+    def test_the_handler_says_who_is_outside(self):
+        said = []
+        nobody = mock.Mock(zone_udn=lambda: "")
+        with (
+            mock.patch.object(player, "zone_for", lambda *a: said.append(a[2]) or nobody),
+            mock.patch.object(player, "browser_zone", lambda _udn, outside: said.append(outside)),
+        ):
+            for h in ({}, {"X_Forwarded_For": "8.8.8.8"}):
+                self.ask("POST", "/api/player/unknown", {}, **h)
+                self.assertEqual(said.pop(0), bool(h))
+                said.clear()
+                self.ask("POST", "/api/browser/sync", {"client": "a-browser-of-somebody"}, **h)
+                self.assertEqual(said[0], bool(h))
+                said.clear()
+
+    def test_what_is_made_is_told_who_is_outside(self):
+        said = []
+        (self.root / "x.flac").write_bytes(b"1")
+        track = {"path": "x", "duration": 1, "codec": "flac", "sample_rate": 44_100}
+        with (
+            mock.patch.object(database, "get_track", lambda _: track),
+            mock.patch.object(libraries, "resolve", lambda _: self.root / "x.flac"),
+            mock.patch.object(waveform, "get", lambda *a: said.append(a[2])),
+            mock.patch.object(meters, "get", lambda *a: said.append(a[2])),
+            mock.patch.object(smaller, "size", lambda *_: 1),
+            mock.patch.object(smaller, "get", lambda *a: said.append(a[3])),
+        ):
+            for h in ({}, {"X_Forwarded_For": "8.8.8.8"}):
+                for path in ("/api/tracks/1/waveform", "/api/tracks/1/meters", "/api/files/1.m4a?small=1"):
+                    self.ask("GET", path, **h)
+        self.assertEqual(said, [False] * 3 + [True] * 3)
+
+    def test_a_browser_without_a_place_is_told_so(self):
+        me = "away-browser-01"
+        away = {"X_Forwarded_For": "8.8.8.8", "X_Wax_Client": me, "X_Wax_Zone": browser.udn_of(me)}
+        with mock.patch.object(player, "MAX_BROWSERS", 0):
+            for method, path, body in (("GET", "/api/player", None), ("POST", "/api/player/resume", {}), ("POST", "/api/browser/sync", {"client": me})):
+                got, h, said = self.ask(method, path, body, **away)
+                self.assertEqual((got, h["Retry-After"]), (503, "30"), path)
+                self.assertNotIn("zone", json.loads(said), "nothing that the page would take for its device")
+            got, _, said = self.ask("GET", "/api/events", None, **away)
+            self.assertEqual((got, "error" in json.loads(said)), (503, True), "before the answer begins")
+            self.assertEqual(self.ask("GET", "/api/renderers", None, **away)[0], 200, "it can choose another device")
+            with mock.patch.object(player, "choose", lambda _c, now, udn: {"from": now.zone_udn(), "to": udn}):
+                got, _, said = self.ask("POST", "/api/renderers/select", {"udn": "uuid:x"}, **away)
+                self.assertEqual((got, json.loads(said)), (200, {"from": "", "to": "uuid:x"}))
+                self.assertEqual(self.ask("POST", "/api/renderers/select", {"udn": browser.udn_of(me)}, **away)[0], 503)
+
+    def test_a_place_lost_while_it_listens_ends_the_stream(self):
+        def lost(_state, write, *_):
+            write(b"data: {}\n\n")
+            raise player.NoPlace("no place")
+
+        with mock.patch.object(events, "stream", lost):
+            self.assertEqual(self.ask("GET", "/api/events", X_Forwarded_For="8.8.8.8")[::2], (200, b"data: {}\n\n"))
+        self.assertEqual(handler._events_outside.now, 0)
+
+    def test_a_line_that_stands_still(self):
+        seen = []
+        with mock.patch.object(handler, "STANDS_STILL", 7), mock.patch.object(Handler, "end_headers", self._waits(seen)):
+            self.ask("GET", "/api/hello")
+            self.ask("GET", "/api/hello", X_Forwarded_For="8.8.8.8")
+        self.assertEqual(seen, [None, 7])
+
+    @staticmethod
+    def _waits(seen):
+        was = Handler.end_headers
+
+        def end_headers(h):
+            seen.append(h.connection.gettimeout())
+            was(h)
+
+        return end_headers
 
     def online(self, data, ctype):
         r = io.BytesIO(data)

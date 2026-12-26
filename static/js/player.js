@@ -691,14 +691,22 @@ function _noteServerTime(s, sentAt, receivedAt) {
   serverOffset = _offsetSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a)).off;
 }
 
+let _toldNoPlace = false;  // said once, until the player answers again
+
 async function pollPlayer() {
   try {
     const sent = WaxZone.get();
     const sentAt = Date.now();
     const s = await apiGet('/api/player');
     _noteServerTime(s, sentAt, Date.now());
+    _toldNoPlace = false;
     _applyState(s, sent);
-  } catch (e) { /* offline: keep the last state */ }
+  } catch (e) {  // offline: keep the last state. Or no place for this browser (server/player.py NoPlace)
+    if (e.status === 503 && e.said && !_toldNoPlace) {
+      _toldNoPlace = true;
+      toast(e.said, 'error');
+    }
+  }
   // a background tab only needs to notice a track change now and then
   _schedulePoll(document.hidden ? 15000 : playerState?.playing ? 1000 : 4000);
 }

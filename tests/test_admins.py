@@ -54,7 +54,7 @@ class AdminsTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         database.connect(self.root / "library.db", self.root / "user.db")
-        admins._wrong, admins._until = 0, 0.0
+        admins._wrong, admins._until = {False: 0, True: 0}, {False: 0.0, True: 0.0}
         self.sam = profiles.add("Sam")
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -66,7 +66,7 @@ class AdminsTest(unittest.TestCase):
         database.conn().close()
         database._conn = None
         profiles._known, profiles._admins = {profiles.MAIN}, {profiles.MAIN}
-        admins._wrong, admins._until = 0, 0.0
+        admins._wrong, admins._until = {False: 0, True: 0}, {False: 0.0, True: 0.0}
         self.tmp.cleanup()
 
     def ask(self, path, body=None, **headers):
@@ -187,6 +187,14 @@ class AdminsTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/admin/pin", {"pin": "", "current": "0000"})[0], 403)
         self.assertEqual(self.ask("/api/admin/pin", {"pin": "", "current": "4821"})[1], {"admin": {"pin": False, "device": False, "may": True}})
         self.assertFalse((self.root / "admin.json").exists())
+
+    def test_wrong_ones_from_outside_make_nobody_wait_at_home(self):
+        self.pin()
+        for _ in range(admins.FREE_TRIES):
+            status = self.ask("/api/admin/unlock", {"pin": "0000"}, via="8.8.8.8")[0]
+        self.assertEqual(status, 429)
+        self.assertEqual(self.ask("/api/admin/unlock", {"pin": "4821"}, via="8.8.8.8")[0], 429)
+        self.assertEqual(self.ask("/api/admin/unlock", {"pin": "4821"})[0], 200)
 
     def test_too_many_wrong_ones_mean_a_wait(self):
         token = self.pin()

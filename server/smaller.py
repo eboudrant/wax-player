@@ -23,13 +23,17 @@ log = logging.getLogger(__name__)
 
 DIR = config.DATA_DIR / "smaller"
 BYTES = 32_000  # a second: 256 kbit/s
-WAIT = 90  # seconds that a client is let wait: a tunnel cuts the line after 100. It asks again, and the copy goes on being made
+WAIT = 50  # seconds that a client is let wait: a proxy often cuts the line after 60, a tunnel after 100. It asks again, and the copy goes on being made
 KEEP = 3600  # seconds after it was last sent
 MOST = 2_000_000_000  # bytes, all of them
 SPARE = 500_000_000  # bytes that stay free on the disk
 
 _two = threading.Semaphore(2)  # copies at a time
 _lock = threading.Lock()
+_turn = threading.Condition(_lock)
+_away: set[str] = set()  # copies only asked for from outside (server/access.py): one of them at a time, so home never waits behind a whole album
+_away_now = False  # one of them is being made
+MOST_AWAY = 16  # of them waiting: the next one is asked for again later
 _making: dict[str, Future] = {}
 _timer: threading.Timer | None = None
 
@@ -95,16 +99,31 @@ def _make(source: Path, version: str, rate: int | None, to: Path) -> Path | None
         _sweep_later()
 
 
-def _work(job: Future, *what):
+def _work(job: Future, name: str, *what):
     """In a thread that does not keep the server from stopping: a copy that is not whole goes at the next start."""
-    with _two:
-        try:
-            job.set_result(_make(*what))
-        except Exception as e:  # noqa: BLE001 - whoever waits is told
-            job.set_exception(e)
+    global _away_now
+    with _turn:
+        _turn.wait_for(lambda: name not in _away or not _away_now)
+        away = name in _away
+        _away_now = _away_now or away
+    made = error = None
+    try:
+        with _two:
+            made = _make(*what)
+    except Exception as e:  # noqa: BLE001 - whoever waits is told
+        error = e
+    with _turn:  # before the answer: with it the name is free, and the next one to ask for it has a mark of its own
+        _away.discard(name)
+        if away:
+            _away_now = False
+        _turn.notify_all()
+    if error:
+        job.set_exception(error)
+    else:
+        job.set_result(made)
 
 
-def get(source: Path, version: str, rate: int | None = None) -> Path | None:
+def get(source: Path, version: str, rate: int | None = None, outside: bool = False) -> Path | None:
     """The smaller copy of a file in this version, made now if need be; None: none can be made of it. TimeoutError: not ready yet.
     OSError: not now, as when the disk is full."""
     name = f"{hashlib.sha256(str(source).encode(errors='surrogateescape')).hexdigest()[:16]}-{version}.m4a"
@@ -116,13 +135,21 @@ def get(source: Path, version: str, rate: int | None = None) -> Path | None:
         except OSError:
             pass
         job = _making.get(name)
+        if job and not outside and name in _away:  # home wants it now: it leaves the queue of the others
+            _away.discard(name)
+            _turn.notify_all()
         if not job:
+            if outside and len(_away) >= MOST_AWAY:
+                raise TimeoutError
             job = _making[name] = Future()
             job.add_done_callback(lambda _: _forget(name))
+            if outside:
+                _away.add(name)
             try:
-                threading.Thread(target=_work, args=(job, source, version, rate, there), daemon=True, name="smaller").start()
+                threading.Thread(target=_work, args=(job, name, source, version, rate, there), daemon=True, name="smaller").start()
             except RuntimeError as e:  # no more threads now
                 del _making[name]
+                _away.discard(name)
                 raise OSError("no thread for a smaller copy") from e
     try:
         return job.result(WAIT)

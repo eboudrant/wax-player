@@ -228,6 +228,20 @@ class ZonesTest(unittest.TestCase):
         for n in (4, 5):
             renderers._devices.pop(browser.udn_of(f"some-browser-{n:02d}"), None)
 
+    def test_browsers_from_outside_take_half_of_the_places(self):
+        with mock.patch.object(player, "MAX_BROWSERS", 4):
+            for n in (1, 2):
+                self._browser(f"away-browser-{n:02d}", "x")
+                self.addCleanup(renderers._devices.pop, browser.udn_of(f"away-browser-{n:02d}"), None)
+                self.assertIsNotNone(player.browser_zone(browser.udn_of(f"away-browser-{n:02d}"), outside=True))
+            self.assertIsNone(player.browser_zone(browser.udn_of("away-browser-03"), outside=True))
+            renderers.save_settings(renderer_udn=self.evo.udn)
+            late = "away-browser-03"
+            with self.assertRaises(player.NoPlace):  # nor does it get the device at home
+                player.zone_for(late, browser.udn_of(late), True)
+            self.assertIsNotNone(player.browser_zone(self.mac.udn))
+            self.assertIsNotNone(player.browser_zone(self.phone.udn))
+
     def test_the_player_of_a_browser_that_left_ends_and_its_queue_waits(self):
         renderers.save_settings(renderer_udn=self.evo.udn)
         udn = browser.udn_of(MAC)

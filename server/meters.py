@@ -97,9 +97,9 @@ def compute(path: Path, duration: float) -> dict | None:
     return {"rate": RATE, "duration": duration, "frames": len(levels) // 4, "levels": base64.b64encode(levels).decode()}
 
 
-def get(path: Path, duration: float) -> dict | None:
+def get(path: Path, duration: float, outside: bool = False) -> dict | None:
     """Cached levels of a track, computed on first use (about a second for a 5 minute track)."""
-    return waveform.cached(cache_dir(), waveform.file_key(path, f"meters{FORMAT}"), lambda: compute(path, duration), prune)
+    return waveform.cached(cache_dir(), waveform.file_key(path, f"meters{FORMAT}"), lambda: compute(path, duration), prune, outside)
 
 
 def prune(limit_mb: int | None = None) -> int:

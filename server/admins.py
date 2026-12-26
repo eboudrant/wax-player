@@ -9,7 +9,7 @@ Who is an admin: the first profile, always, and those an admin made one (u.profi
 
 data/admin.json (mode 0600) has the PIN and the tokens as hashes, never themselves. It is in no backup. A forgotten PIN: delete that file, on
 the machine wax-player runs on; it is looked at with each request, so nothing has to be started again. A file that cannot be read keeps
-the settings closed. Too many wrong PINs mean a wait, the same for everybody: an address is easily changed.
+the settings closed. Too many wrong PINs mean a wait, the same for everybody at home, and for everybody else: an address is easily changed.
 
 It keeps settings from other people of the house. Likes and history are not behind it: whoever writes requests by hand can name any profile.
 """
@@ -64,8 +64,8 @@ def anyone(path: str) -> bool:
 
 _lock = threading.RLock()  # one PIN looked at, or one change of the file, at a time
 _read: tuple = (None, {})  # what the file looked like, and what it said
-_wrong = 0
-_until = 0.0
+_wrong = {False: 0, True: 0}  # tries at home, and from outside (server/access.py): neither makes the other wait
+_until = {False: 0.0, True: 0.0}
 _links: dict[str, tuple[str, float]] = {}  # hash of the key -> (the path it opens, until when); lost with a restart
 
 
@@ -189,25 +189,24 @@ def public(headers) -> dict:
 # ── the PIN ──
 
 
-def _check(pin) -> dict:
+def _check(pin, outside: bool = False) -> dict:
     """What is kept, once `pin` is the right one."""
-    global _wrong, _until
     d = _load()
     if d.get("broken"):
         raise AdminError("the PIN cannot be read: delete admin.json in wax-player's data folder, then set a new one", 409)
     if not d:
         raise AdminError("there is no PIN", 409)
-    wait = int(_until - time.monotonic()) + 1
-    if _until and wait > 0:
+    wait = int(_until[outside] - time.monotonic()) + 1
+    if _until[outside] and wait > 0:
         raise AdminError(f"too many wrong PINs: try again in {_words(wait)}", 429, wait)
     if isinstance(pin, str) and PIN_RE.fullmatch(pin) and hmac.compare_digest(_hash(pin, bytes.fromhex(d["salt"])), bytes.fromhex(d["pin"])):
-        _wrong, _until = 0, 0.0
+        _wrong[outside], _until[outside] = 0, 0.0
         return d
-    _wrong += 1
-    if _wrong < FREE_TRIES:
+    _wrong[outside] += 1
+    if _wrong[outside] < FREE_TRIES:
         raise AdminError("this is not the PIN", 403)
-    wait = min(LONGEST_WAIT, FIRST_WAIT * 2 ** min(_wrong - FREE_TRIES, 10))
-    _until = time.monotonic() + wait
+    wait = min(LONGEST_WAIT, FIRST_WAIT * 2 ** min(_wrong[outside] - FREE_TRIES, 10))
+    _until[outside] = time.monotonic() + wait
     raise AdminError(f"this is not the PIN: try again in {_words(wait)}", 429, wait)
 
 
@@ -217,10 +216,10 @@ def _words(seconds: int) -> str:
     return f"{-(-seconds // 60)} minutes"
 
 
-def unlock(pin) -> str:
+def unlock(pin, outside: bool = False) -> str:
     """The PIN typed on a device: its token."""
     with _lock:
-        d = _copy(_check(pin))
+        d = _copy(_check(pin, outside))
         token = _new_token(d)
         _save(d)
         return token

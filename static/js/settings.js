@@ -76,10 +76,10 @@ async function setHistoryLimit(select) {
     return;
   }
   try {
-    await apiPost('/api/history/limit', { mb });
+    await _filesPost('/api/history/limit', { mb });
     toast(mb ? `History kept to ${mb} MB` : 'No limit on the history', 'success');
   } catch (e) {
-    toast('Could not change the limit', 'error');
+    toast(e instanceof TypeError ? 'Could not change the limit' : e.message, 'error');  // TypeError: no answer at all
   }
   renderHistorySettings();
 }
@@ -435,12 +435,12 @@ function _showMaxVolume(input) {
 
 async function saveMaxVolume(input) {
   try {
-    await apiPost('/api/renderers/max_volume', { udn: input.dataset.udn, max_volume: Number(input.value) });
+    await _filesPost('/api/renderers/max_volume', { udn: input.dataset.udn, max_volume: Number(input.value) });
     input.defaultValue = input.value;
     toast(Number(input.value) >= 100 ? 'No volume limit' : `Volume limited to ${input.value}`);
     if (typeof _schedulePoll === 'function') _schedulePoll(0);  // the slider picks up the new limit
   } catch (e) {
-    toast('Could not save the limit', 'error');
+    toast(e instanceof TypeError ? 'Could not save the limit' : e.message, 'error');  // TypeError: no answer at all
     input.value = input.defaultValue;  // the limit that is kept
     _showMaxVolume(input);
   }

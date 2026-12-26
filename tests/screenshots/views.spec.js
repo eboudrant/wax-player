@@ -67,6 +67,25 @@ async function finger(page) {
 test.describe('Devices', () => {
   const ODD = "uuid:x'),window.ran=1,('";  // an id is what the device says it is
 
+  test('a browser without a place says so once, and can choose another device', async ({ page }) => {
+    await mockApi(page);
+    let full = true, asked = 0;
+    await page.route('**/api/player', (r) => {
+      asked++;
+      return full ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error": "too many browsers are playing"}' }) : r.fallback();
+    });
+    await page.goto('/');
+    await expect(page.getByText('too many browsers are playing')).toHaveCount(1);
+    await page.evaluate(() => { window.said = []; const was = toast; toast = (m, k) => { said.push(m); was(m, k); }; });
+    const before = asked;
+    await expect.poll(() => asked, { timeout: 15000 }).toBeGreaterThan(before + 1);
+    expect(await page.evaluate(() => said), 'said once').toEqual([]);
+    await page.evaluate(() => openRendererPicker());
+    await expect(page.locator('#renderer-list')).not.toContainText('Could not load');
+    full = false;
+    await expect.poll(() => page.evaluate(() => _toldNoPlace)).toBe(false);
+  });
+
   test('a quote in a device\'s id is never run as code', async ({ page }) => {
     const sent = [];
     const device = { udn: ODD, name: "Kim's streamer", manufacturer: 'Test', model: 'One', host: '10.0.0.9', selected: false, last_seen: 0, max_volume: 100,
@@ -157,6 +176,10 @@ test.describe('Devices', () => {
     const move = to => limit.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); }, to);
     await move('35');
     await expect(page.locator('.app-toast.error')).toContainText('Could not save the limit');
+    await expect(limit).toHaveValue(kept);
+    await page.route('**/api/renderers/max_volume', r => r.fulfill({ status: 403, json: { error: 'only from the local network' } }), { times: 1 });
+    await move('35');
+    await expect(page.locator('.app-toast.error').last()).toContainText('only from the local network');
     await expect(limit).toHaveValue(kept);
     up = true;
     await move('40');
