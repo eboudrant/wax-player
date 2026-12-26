@@ -147,8 +147,12 @@ server {
 <details>
 <summary><b>Cloudflare Tunnel</b></summary>
 
-No port on the router has to be opened. In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Published application**. Hostname
-`music.example.com`, Service URL `http://192.168.1.20:8782`.
+No port on the router has to be opened. **Turn the switch of step 5 on first, then start the tunnel:** from then on port 8780 refuses who comes from outside, should the
+tunnel lead there by a slip.
+
+In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Published application**. Hostname
+`music.example.com`, Service URL `http://192.168.1.20:8782`. Whoever gets into your
+Cloudflare account can lead such a tunnel anywhere in your home: turn on two-factor authentication there.
 
 **With the tunnel on another machine**, such as a small computer that is always on, the internet has no direct way to the NAS: no port of the router is open, and
 the tunnel leads to one port of the NAS only. What strangers send to the sign-in page is still answered by wax-player on the NAS, so keep it up to date. That machine
@@ -162,7 +166,9 @@ cloudflared tunnel create wax-player
 cloudflared tunnel route dns wax-player music.example.com
 ```
 
-`create` says where it wrote the tunnel's credentials, and its number. Whoever has that file can run your tunnel: show it to nobody. Then a file `wax-player.yml`:
+`login` is not needed where it was done before. It writes a file `cert.pem`, which can change all the tunnels of your account: show it to nobody, and keep it somewhere else
+once the tunnel is made, as running it does not need that file. `create` says where it wrote the tunnel's own credentials, and its number. Whoever has those can run your
+tunnel. Then a file `wax-player.yml`:
 
 ```yaml
 tunnel: the-number-of-the-tunnel
@@ -173,8 +179,9 @@ ingress:
   - service: http_status:404
 ```
 
-`cloudflared tunnel --config wax-player.yml run` starts it. The last line refuses every other name. If wax-player runs on the same machine as the tunnel, write
-`http://127.0.0.1:8782`. Until the switch of step 5 is on, the address shows an error page (502): that is right.
+`cloudflared tunnel --config wax-player.yml run` starts it, until the window is closed or the machine starts again. To keep it running, have the system start that line (launchd on a
+Mac, systemd on Linux). Not with `cloudflared service install` where another tunnel runs: it may take that one's place. The file's last line refuses every other name. If wax-player runs on the same machine as the tunnel, write
+`http://127.0.0.1:8782`. With the switch off, the address shows an error page (502): that is right.
 
 Cloudflare can read what passes through. Its terms also say that it may limit an account that sends a lot of audio or other large files
 [without a paid service for that](https://www.cloudflare.com/service-specific-terms-application-services/).
