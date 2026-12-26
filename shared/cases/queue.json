@@ -1,5 +1,18 @@
 {
-  "about": "The queue's rules: what follows by itself, and what a tap does (server/player.py, server/sleeptimer.py). A case is a list of steps on one queue, empty at first, with repeat and shuffle off and no timer. After a step only what `is` names is compared. `queue`: the tracks; `at`: the place, -1 for none; `position`: seconds; `next`: what follows by itself, null for nothing; `refused`: an error, and nothing changed. `goes`: the track has played on to that second; `ends`: it ends by itself; `waits`: time goes by. `dealt`: the order that chance gives, only where something is dealt. A name's letters are its album: x1 and x2 are of one, y1 is of another. Not here: Previous in the first 3 seconds of the first track. The server then goes back into the listening history, and a client without the history goes to the start of the track.",
+  "about": [
+    "The queue's rules: what follows by itself, and what a tap does (server/player.py, server/sleeptimer.py).",
+    "A case is a list of steps on one queue: empty at first, repeat and shuffle off, no timer. After a step only what `is` names is compared.",
+    "Every track is 200 seconds long. A name's letters are its album: x1 and x2 are of one, y1 is of another.",
+    "`is`: `queue`, the tracks. `at`, the place of the current one, -1 for none. `playing`. `position`, seconds. `next`, the track that comes after the current one by itself, null for none; it is said also while nothing plays. `refused`, an error: nothing changed.",
+    "Places (`start`, `pos`, `to`, `at`) count from 0. `to` is the place after the track was taken out.",
+    "play: new music, `tracks` from the place `start`, in place of the queue. resume: the Play button. pause, next, previous: the buttons. jump: the track at `pos` is tapped.",
+    "add: `tracks`, `where` is next (after the current one) or end. remove: the track at `pos`. move: from `pos` to `to`. clear: takes away all that follows the current track.",
+    "repeat: `mode` is off, all or one. shuffle: `on`. sleep: the timer, in `minutes`, or `after` the track or the album; with neither it is turned off.",
+    "goes: the track has played on to the second `to`. ends: it plays to its end, by itself. waits: the clock goes on by `minutes`, the track stays at its second.",
+    "`dealt`: the order that chance gives, in each step where something is dealt and only there. [] is one too: nothing was left to deal.",
+    "The end: a queue that has played to its end remembers it. Play then goes to `next`, or to the first track when `next` is null. A queue that a timer stopped at the end of a track is not at its end, unless that was the last track: its place is already the track that Play starts.",
+    "Not here: Previous in the first 3 seconds of the first track. The server then goes back into the listening history, and a client without the history goes to the start of the track."
+  ],
   "cases": [
     {
       "name": "One track after the other, and the end",
@@ -82,7 +95,10 @@
         {"do": "previous", "is": {"at": 2, "playing": true, "position": 0}},
         {"do": "previous", "is": {"at": 1, "playing": true, "position": 0}},
         {"do": "goes", "to": 3},
-        {"do": "previous", "is": {"at": 0, "playing": true, "position": 0, "next": "b"}}
+        {"do": "previous", "is": {"at": 0, "playing": true, "position": 0, "next": "b"}},
+        {"do": "next", "is": {"at": 1}},
+        {"do": "goes", "to": 4},
+        {"do": "previous", "is": {"at": 1, "playing": true, "position": 0}}
       ]
     },
     {
@@ -100,7 +116,8 @@
         {"do": "goes", "to": 50},
         {"do": "jump", "pos": 2, "is": {"queue": ["a", "b", "c", "d"], "at": 2, "playing": true, "position": 0, "next": "d"}},
         {"do": "jump", "pos": 0, "is": {"at": 0, "next": "b"}},
-        {"do": "jump", "pos": 4, "is": {"refused": true, "at": 0, "playing": true}}
+        {"do": "jump", "pos": 4, "is": {"refused": true, "at": 0, "playing": true}},
+        {"do": "jump", "pos": -1, "is": {"refused": true}}
       ]
     },
     {
@@ -164,7 +181,7 @@
       ]
     },
     {
-      "name": "Shuffle off, two tracks later: from where that track is in the order",
+      "name": "Shuffle off, one track later: from where that track is in the order",
       "steps": [
         {"do": "play", "tracks": ["a", "b", "c", "d"], "start": 0},
         {"do": "shuffle", "on": true, "dealt": ["d", "b", "c"], "is": {"queue": ["a", "d", "b", "c"], "at": 0}},
@@ -427,6 +444,145 @@
         {"do": "ends", "is": {"at": 1, "playing": true, "next": null}},
         {"do": "ends", "is": {"at": 0, "playing": false}},
         {"do": "resume", "is": {"at": 0, "playing": true}}
+      ]
+    },
+    {
+      "name": "Previous while paused: at the start of the track it stays paused, at the track before it plays",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 1},
+        {"do": "goes", "to": 50},
+        {"do": "pause"},
+        {"do": "previous", "is": {"at": 1, "playing": false, "position": 0}},
+        {"do": "previous", "is": {"at": 0, "playing": true, "position": 0}}
+      ]
+    },
+    {
+      "name": "The same track twice, the first one plays: the later one is removed",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "a"], "start": 0},
+        {"do": "remove", "pos": 2, "is": {"queue": ["a", "b"], "at": 0, "playing": true, "next": "b"}}
+      ]
+    },
+    {
+      "name": "The same track twice, the first one plays: the later one is moved",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "a", "c"], "start": 0},
+        {"do": "move", "pos": 2, "to": 3, "is": {"queue": ["a", "b", "c", "a"], "at": 0, "next": "b"}}
+      ]
+    },
+    {
+      "name": "The same track twice and shuffle: each is back at its own place, and so is the playing one",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "a", "c"], "start": 0},
+        {"do": "shuffle", "on": true, "dealt": ["c", "a", "b"], "is": {"queue": ["a", "c", "a", "b"], "at": 0}},
+        {"do": "next"},
+        {"do": "next", "is": {"at": 2, "next": "b"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "a", "c"], "at": 2, "playing": true, "next": "c"}}
+      ]
+    },
+    {
+      "name": "Several added next while shuffled: they keep their order",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "shuffle", "on": true, "dealt": ["c", "b"]},
+        {"do": "add", "tracks": ["x", "e"], "where": "next", "is": {"queue": ["a", "x", "e", "c", "b"], "next": "x"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "x", "e", "b", "c"], "at": 0, "next": "x"}}
+      ]
+    },
+    {
+      "name": "Shuffle turned on twice: nothing is dealt again",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b", "c"], "start": 0},
+        {"do": "shuffle", "on": true, "dealt": ["c", "b"]},
+        {"do": "shuffle", "on": true, "is": {"queue": ["a", "c", "b"], "at": 0, "next": "c"}},
+        {"do": "shuffle", "on": false, "is": {"queue": ["a", "b", "c"]}}
+      ]
+    },
+    {
+      "name": "Shuffle before anything plays: the whole queue is dealt, and Play begins with the first of it",
+      "steps": [
+        {"do": "add", "tracks": ["a", "b", "c"], "where": "end"},
+        {"do": "shuffle", "on": true, "dealt": ["c", "a", "b"], "is": {"queue": ["c", "a", "b"], "at": -1, "playing": false}},
+        {"do": "resume", "is": {"at": 0, "playing": true, "next": "a"}}
+      ]
+    },
+    {
+      "name": "Next on a queue that has not played: its first track",
+      "steps": [
+        {"do": "add", "tracks": ["a", "b"], "where": "end"},
+        {"do": "next", "is": {"at": 0, "playing": true, "next": "b"}}
+      ]
+    },
+    {
+      "name": "Cleared before anything plays: empty",
+      "steps": [
+        {"do": "add", "tracks": ["a", "b"], "where": "end"},
+        {"do": "clear", "is": {"queue": [], "at": -1, "playing": false, "next": null}}
+      ]
+    },
+    {
+      "name": "Play from a place past the end: the last track",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 5, "is": {"queue": ["a", "b"], "at": 1, "playing": true, "next": null}}
+      ]
+    },
+    {
+      "name": "Repeat one turned on after the end: Play is the last track again, not the first",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "ends", "is": {"at": 1, "playing": false}},
+        {"do": "repeat", "mode": "one", "is": {"next": "b"}},
+        {"do": "resume", "is": {"at": 1, "playing": true, "position": 0}}
+      ]
+    },
+    {
+      "name": "After the end the last track is still the current one: it cannot be removed",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 1},
+        {"do": "ends"},
+        {"do": "remove", "pos": 1, "is": {"refused": true, "queue": ["a", "b"], "at": 1}},
+        {"do": "remove", "pos": 0, "is": {"queue": ["b"], "at": 0, "playing": false}}
+      ]
+    },
+    {
+      "name": "Something new is played while a timer is set: the timer stays",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "sleep", "after": "track"},
+        {"do": "play", "tracks": ["c", "d"], "start": 0, "is": {"at": 0, "playing": true, "next": null}},
+        {"do": "ends", "is": {"at": 1, "playing": false}}
+      ]
+    },
+    {
+      "name": "After the track in place of the minutes: only the later timer counts",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "sleep", "minutes": 30},
+        {"do": "sleep", "after": "track"},
+        {"do": "waits", "minutes": 31, "is": {"playing": true}},
+        {"do": "ends", "is": {"at": 1, "playing": false}}
+      ]
+    },
+    {
+      "name": "The minutes in place of after the track: only the later timer counts",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "sleep", "after": "track"},
+        {"do": "sleep", "minutes": 30, "is": {"next": "b"}},
+        {"do": "ends", "is": {"at": 1, "playing": true}},
+        {"do": "waits", "minutes": 30, "is": {"at": 1, "playing": false}}
+      ]
+    },
+    {
+      "name": "The minutes run out while paused: the timer is over",
+      "steps": [
+        {"do": "play", "tracks": ["a", "b"], "start": 0},
+        {"do": "goes", "to": 50},
+        {"do": "pause"},
+        {"do": "sleep", "minutes": 30},
+        {"do": "waits", "minutes": 31, "is": {"at": 0, "playing": false, "position": 50}},
+        {"do": "resume", "is": {"playing": true, "position": 50}},
+        {"do": "waits", "minutes": 60, "is": {"playing": true}}
       ]
     }
   ]

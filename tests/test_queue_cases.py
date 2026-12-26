@@ -165,11 +165,17 @@ class QueueCasesTest(unittest.TestCase):
                 if s["do"] in EDITS:
                     now = self.seen()
                     self.assertEqual({k: now[k] for k in wanted}, wanted, "before the player looks at the device")
+                    self.told_next(chains and was["playing"])
                 self.look()
                 now = self.seen()
                 self.assertEqual({k: now[k] for k in wanted}, wanted)
-                if chains and now["playing"]:  # the device was told what follows, but for the same track again
-                    self.assertEqual(self.dev.next_uri, self.pl._item(self.pl._next_pos())[0] if self.pl._next_pos() not in (None, self.pl.index) else "")
+                self.told_next(chains and now["playing"])
+
+    def told_next(self, chains: bool):
+        """The device was told what follows, but for the same track again."""
+        if chains:
+            nxt = self.pl._next_pos()
+            self.assertEqual(self.dev.next_uri, self.pl._item(nxt)[0] if nxt not in (None, self.pl.index) else "", "what the device was told")
 
     def test_the_cases_are_what_the_server_does(self):
         real = time.time

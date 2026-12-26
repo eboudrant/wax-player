@@ -12,14 +12,15 @@ What repeat, shuffle, next, the end of the queue and the sleep timer do is writt
 - Left out: Previous in the first 3 seconds of the first track, which goes back into the listening history.
 
 ## Changes
-- `shared/cases/queue.json`: 47 cases.
+- `shared/cases/queue.json`: 63 cases.
 - `tests/test_queue_cases.py`: runs them.
-- `CLAUDE.md`: where they are.
+- `CLAUDE.md`, `shared/README.md`: where they are.
 
 ## Verification
 - Every case says what the server does today: no code of the server was changed.
-- Fifteen deliberate mistakes in a copy of the player and the timer, one at a time: each one is caught.
+- 31 deliberate mistakes in a copy of the player and the timer, one at a time: each one is caught. Sixteen of them are among those that got through when an agent that did
+  not write it reviewed the first 47 cases.
 - The Python and JavaScript tests, ruff and bandit.
 
 ## Files modified
-- `shared/cases/queue.json`, `tests/test_queue_cases.py`, `CLAUDE.md`
+- `shared/cases/queue.json`, `tests/test_queue_cases.py`, `shared/README.md`, `CLAUDE.md`
