@@ -231,6 +231,12 @@ class OutsideTest(test_door.Doors):
                 os.utime(f, (1000 + n, 1000 + n))
         with mock.patch.object(player, "QUEUES_KEPT", 2):
             self.sync("kim", C1)
+        old = player._queue_file(f"browser:{C2}", "sam@example.com")
+        old.write_text("{}")
+        os.utime(old, (1, 1))
+        with mock.patch.object(player, "QUEUES_KEPT", 6):
+            self.sync("sam", C2)
+        self.assertTrue(old.exists(), "the one that comes back just now")
         there = lambda whose: [n for n in range(6) if player._queue_file(f"browser:{n}", whose).exists()]  # noqa: E731
         self.assertEqual((there("kim@example.com"), there("sam@example.com"), there("")), ([4, 5], [*range(6)], [*range(6)]))
 

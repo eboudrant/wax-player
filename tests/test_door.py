@@ -57,6 +57,15 @@ class Doors(unittest.TestCase):
         finally:
             c.close()
 
+    def raw(self, text: str, where=None) -> bytes:
+        with socket.create_connection(where or self.door, timeout=10) as s:
+            s.sendall(text.encode())
+            s.shutdown(socket.SHUT_WR)
+            out = b""
+            while part := s.recv(4096):
+                out += part
+            return out
+
 
 class NobodyGetsIn(Doors):
     def test_every_route_and_every_method_is_refused_before_it_is_looked_for(self):
@@ -103,15 +112,6 @@ class NobodyGetsIn(Doors):
         ):
             said = self.raw(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n")
             self.assertTrue(said == b"" or b" 401 " in said.split(b"\r\n")[0], (path, said[:80]))  # b"": an address that cannot be read
-
-    def raw(self, text: str) -> bytes:
-        with socket.create_connection(self.door, timeout=10) as s:
-            s.sendall(text.encode())
-            s.shutdown(socket.SHUT_WR)
-            out = b""
-            while part := s.recv(4096):
-                out += part
-            return out
 
     def test_one_line_asks_once(self):
         said = self.raw("GET /api/status HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\nGET /api/albums HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -233,10 +233,35 @@ class HomeTest(Doors):
             for h in ({}, https):
                 self.assertEqual((asks("music.example.com", **h), asks("Music.example.com.:443", **h)), (403, 403))
             self.assertEqual(asks("other.example.com", **https), 421, "a name nobody gave")
+            for h in ({"X_Forwarded_Host": "a.lan, music.example.com"}, {"Forwarded": 'for=172.17.0.1;host="Music.example.com:443"'}):
+                self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_For="172.17.0.1", **h), 403, h)
+            self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_Host="nas.example.com"), 200, "a proxy at home")
+            self.assertEqual(asks("8.8.8.8:8780"), 421, "a port that was opened once")
+            for lines in ("Host: 192.168.1.9\r\nno header\r\nX-Forwarded-For: 8.8.8.8", "Host: 192.168.1.9\r\nHost: music.example.com"):
+                self.assertIn(b" 403 ", self.raw(f"GET /api/status HTTP/1.1\r\n{lines}\r\n\r\n", self.home))
             with mock.patch.object(config, "ALLOWED_HOSTS", "other.example.com, music.example.com"):
                 self.assertEqual((asks("other.example.com"), asks("music.example.com")), (200, 403))
             for host in ("nas.local:8780", "192.168.1.9:8780", "nas"):
                 self.assertEqual(asks(host), 200, host)
+
+    def test_a_change_on_its_way_as_outside_gets_its_port_is_not_made(self):
+        def late(h):
+            self.addCleanup(setattr, access, "own_door", False)
+            access.own_door = True
+            return {}
+
+        with mock.patch.object(Handler, "read_json", late), mock.patch.object(player.Player, "pause", side_effect=AssertionError("done")):
+            self.assertEqual(self.ask(self.home, "POST", "/api/player/pause", "{}", Content_Type="application/json", **self.OUT)[0], 403)
+
+    def test_who_leaves_early_is_no_line_in_the_log(self):
+        httpd = door.DoorServer.__new__(door.DoorServer)
+        for error, lines in ((ConnectionResetError("gone"), 0), (ValueError("ours"), 1)):
+            with mock.patch("socketserver.BaseServer.handle_error") as said:
+                try:
+                    raise error
+                except Exception:  # noqa: BLE001
+                    httpd.handle_error(None, None)
+            self.assertEqual(said.call_count, lines, error)
 
     def test_who_listened_at_home_from_outside_is_told_no_more(self):
         said = []

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ipaddress
 import threading
+from email.errors import MissingHeaderBodySeparatorDefect
 
 from server import config
 
@@ -76,7 +77,9 @@ class Share:
 
 def known_host(headers) -> bool:
     name = host_name(headers.get("Host") or "")
-    if not name or "." not in name or _is_address(name) or name.endswith(LOCAL_NAMES):
+    if own_door and _is_address(name) and "." in name and _elsewhere(name):
+        pass  # the house as the internet sees it: a port that was opened once
+    elif not name or "." not in name or _is_address(name) or name.endswith(LOCAL_NAMES):
         return True  # no Host: not a browser
     if headers.get("Sec-Fetch-Site") and not own_door:
         return True
@@ -85,17 +88,31 @@ def known_host(headers) -> bool:
 
 def elsewhere(headers) -> bool:
     """Home's port, asked by somebody whom the port for outside is made for."""
-    return own_door and (from_outside(headers) or bool(own_name) and host_name(headers.get("Host") or "") == own_name)
+    if not own_door:
+        return False
+    if any(isinstance(d, MissingHeaderBodySeparatorDefect) for d in headers.defects):  # what a proxy wrote below that line is lost
+        return True
+    return from_outside(headers) or bool(own_name) and own_name in _names(headers)
 
 
-def _forwarded_for(headers) -> list[str]:
-    found = [a for h in ("X-Forwarded-For", "X-Real-Ip") for v in headers.get_all(h) or [] for a in v.split(",")]
+def _told(headers, what: str, *others: str) -> list[str]:
+    """What proxies say, in these headers and in `Forwarded` under that word."""
+    found = [a for h in others for v in headers.get_all(h) or [] for a in v.split(",")]
     for v in headers.get_all("Forwarded") or []:
         for part in v.replace(",", ";").split(";"):
             key, _, value = part.strip().partition("=")
-            if key.lower() == "for":
+            if key.lower() == what:
                 found.append(value.strip('"'))
     return [host_name(a) for a in found if a.strip()]
+
+
+def _names(headers) -> list[str]:
+    """The names it was asked by, here and at the proxies in front."""
+    return _told(headers, "host", "Host", "X-Forwarded-Host")
+
+
+def _forwarded_for(headers) -> list[str]:
+    return _told(headers, "for", "X-Forwarded-For", "X-Real-Ip")
 
 
 def from_outside(headers) -> bool:

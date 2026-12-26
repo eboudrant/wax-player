@@ -24,6 +24,7 @@ import html
 import http.client
 import re
 import socket
+import sys
 import threading
 import time
 
@@ -219,6 +220,10 @@ class DoorServer(Server):
         with self._lock:
             self._open.pop(request, None)
         super().shutdown_request(request)
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), OSError):  # somebody who left is no line in the log
+            super().handle_error(request, client_address)
 
     def service_actions(self):
         """Twice a second (serve_forever)."""

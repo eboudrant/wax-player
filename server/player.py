@@ -2000,9 +2000,9 @@ def _queue_file(udn: str, whose: str = "") -> Path:
     return config.DATA_DIR / "queues" / (f"{_short(whose)}-{_short(udn)}.json" if whose else f"{_short(udn)}.json")
 
 
-def _forget_old_queues(whose: str) -> None:
+def _forget_old_queues(whose: str, but: str) -> None:
     """Each browser that person ever used leaves a queue: the last ones stay."""
-    in_use = {pl.queue_file for pl in _zones.values()}
+    in_use = {_queue_file(but, whose), *(pl.queue_file for pl in _zones.values())}
     with contextlib.suppress(OSError):  # a disk that is away: another time
         files = sorted((config.DATA_DIR / "queues").glob(f"{_short(whose)}-*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
         for f in files[QUEUES_KEPT:]:
@@ -2048,7 +2048,7 @@ def browser_zone(udn: str, outside: bool = False, whose: str = "") -> Player | N
                     return None
                 gone = _zones.pop(min(silent, key=lambda pl: pl.silent_from()).udn)
         if whose and udn not in _zones:
-            _forget_old_queues(whose)
+            _forget_old_queues(whose, but=udn)
         pl = zone(udn, whose)
         pl.outside, pl.whose = outside, whose
     if gone:

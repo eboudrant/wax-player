@@ -660,6 +660,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = self.read_json()
         except BadBody as e:
             return self.send_json({"error": str(e)}, e.status)
+        if not self.at_door and access.elsewhere(self.headers):  # while it was on its way, outside got a port of its own
+            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         if not admins.anyone(p) and not admins.may(self.headers):
             return self._only_an_admin()
         if p.startswith("/api/admin/"):
