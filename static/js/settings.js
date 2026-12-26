@@ -1093,6 +1093,7 @@ const SettingsNav = (() => {
     ['Install new versions at night', 'updates', '#updates-auto', 'automatic auto update by itself hour time zero click'],
     ['Base', 'updates', '#updates-base', 'docker image python ffmpeg container project version'],
     ['Go back to the version before', 'updates', '#updates-back', 'undo update downgrade previous older roll back'],
+    ['Help, or tell what does not work', '', '#settings-help', 'support bug problem question issue github contact broken report'],
     ['Update now', 'updates', '#updates-update', 'upgrade install new version nas synology docker container manager'],
   ];
   const $ = id => document.getElementById(id);

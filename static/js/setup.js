@@ -128,7 +128,8 @@ async function _setupDeviceStep() {
     <p class="text-sm text-on-surface-v mb-8">wax-player plays on UPnP / DLNA players on your network: streamers, amplifiers, AV receivers,
       some speakers and TVs. The music goes straight from wax-player to the device, without transcoding.</p>
     <div class="space-y-2">${list || `<p class="text-sm text-outline bg-surface-low rounded-lg px-4 py-4">
-      ${r.searching ? 'Searching your network…' : 'No device found yet. Check that it is on and on the same network as wax-player.'}</p>`}</div>
+      ${r.searching ? 'Searching your network…' : `No device found yet. Check that it is on and on the same network as wax-player.
+        <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: skip this step, then choose “This browser” with the speaker button at the top.</span>`}</p>`}</div>
     <div class="flex justify-center pt-4">
       <button class="btn-ghost-new" onclick="setupSearchDevices()" ${r.searching ? 'disabled' : ''}>
         ${r.searching ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…'

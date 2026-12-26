@@ -1215,6 +1215,16 @@ test.describe('Setup wizard', () => {
     await expect(page).toHaveScreenshot('setup-device.png');
   });
 
+  test('no device found: it can play in this browser meanwhile', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await page.route('**/api/renderers', r => r.fulfill({ json: { renderers: [], selected: '', queue_mode: 'device', searching: false, last_search: 0, filter: '', listener_error: '' } }));
+    await page.locator('#setup-next').click();
+    await expect(page.locator('#setup-step')).toContainText('Meanwhile you can listen in this browser');
+    await expect(page.locator('#setup-next')).toContainText('Skip for now');
+    await expect(page.locator('#setup-next')).toBeEnabled();
+    await expect(page).toHaveScreenshot('setup-no-device.png');
+  });
+
   test('album info online', async ({ page }) => {
     await openSetup(page, { folders: [FOLDER] });
     await page.locator('#setup-next').click();
@@ -3251,6 +3261,19 @@ test.describe('Pages', () => {
     await expect(device).toHaveAttribute('open', '');  // a device's setting: the device opens
     await expect(device.locator('[data-part="meters"]')).toHaveClass(/settings-glow/);
     await expect(device.locator('[data-part="meters"]')).toBeInViewport();
+  });
+
+  test('settings: help is one line under the list, found by another word too', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings');
+    const help = page.locator('#settings-help');
+    await expect(help).toBeVisible();
+    await expect(help).toHaveAttribute('href', 'https://github.com/eboudrant/wax-player/issues/new/choose');
+    await expect(help).toHaveAttribute('rel', /noreferrer/);  // GitHub is not told the address of this server
+    await page.locator('#settings-find').fill('problem');
+    await expect(page.locator('.settings-hit').first()).toContainText('Help, or tell what does not work');
+    await page.locator('#settings-find').press('Enter');
+    await expect(help).toHaveClass(/settings-glow/);
   });
 
   test('settings: a phone shows the list, then a page, and Back returns to the list', async ({ page }) => {
