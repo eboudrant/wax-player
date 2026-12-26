@@ -66,7 +66,8 @@ POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on,
 GET  /api/discogs           whether a Discogs token is set, the account, the search for links (server/discogs.py);
      POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
 GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only, OUTSIDE=1);
-     POST /api/outside/setup {host, client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address}, /browsers/remove {id}
+     POST /api/outside/address {host}, /client {client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address},
+     /browsers/remove {id}
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
 GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
 POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
@@ -863,8 +864,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._outside():
             return self._only_at_home("who comes in from outside")
         try:
-            if p == "/api/outside/setup":
-                signin.set_up(body.get("host"), body.get("client_id"), body.get("client_secret"))
+            if p == "/api/outside/address":
+                signin.set_address(body.get("host"))
+            elif p == "/api/outside/client":
+                signin.set_client(body.get("client_id"), body.get("client_secret"))
             elif p == "/api/outside/switch":
                 signin.switch(body.get("on") is True)
             elif p == "/api/outside/people":

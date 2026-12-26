@@ -203,12 +203,18 @@ class SetupError(ValueError):
     pass
 
 
-def set_up(name, client_id, secret) -> None:
-    """The name that leads here and Google's client. An empty secret keeps the one there is, for the same client."""
+def set_address(name) -> None:
+    """The name that leads here from outside, as typed in a browser there."""
     name = re.sub(r"^https://", "", str(name or "").strip().lower()).rstrip("/")
-    client_id, secret = str(client_id or "").strip(), str(secret or "").strip()
     if len(name) > 253 or not NAME.fullmatch(name) or name.endswith(access.LOCAL_NAMES):
-        raise SetupError("the name is what you type in a browser outside, like music.example.com: no number, no port")
+        raise SetupError("the address is what you type in a browser outside, like https://music.example.com: no number, no port")
+    with _lock:
+        _save("google-signin.json", {**_settings(), "host": name})
+
+
+def set_client(client_id, secret) -> None:
+    """The client made at Google. An empty secret keeps the one there is, for the same client."""
+    client_id, secret = str(client_id or "").strip(), str(secret or "").strip()
     if not re.fullmatch(r"[\w.-]{1,200}\.apps\.googleusercontent\.com", client_id):
         raise SetupError("the client ID ends with .apps.googleusercontent.com")
     with _lock:
@@ -216,13 +222,13 @@ def set_up(name, client_id, secret) -> None:
         secret = secret or (d.get("client_secret", "") if d.get("client_id") == client_id else "")
         if not re.fullmatch(r"[\x21-\x7e]{1,200}", secret):
             raise SetupError("paste the client's secret as well")
-        _save("google-signin.json", {**d, "host": name, "client_id": client_id, "client_secret": secret})
+        _save("google-signin.json", {**d, "client_id": client_id, "client_secret": secret})
 
 
 def switch(on: bool) -> None:
     with _lock:
-        if on and not configured():
-            raise SetupError("first the name and Google's client")
+        if on and not (configured() and _people()):
+            raise SetupError("first the address, Google, and who may come in")
         _save("google-signin.json", {**_settings(), "on": on})
 
 

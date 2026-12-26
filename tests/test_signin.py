@@ -383,7 +383,9 @@ class SignInTest(test_door.Doors):
         (self.root / "google-signin.json").unlink()
         sam = profiles.add("Sam", None, False)
         self.assertEqual(self.set("switch", {"on": True})[0], 400, "not before it is set up")
-        self.assertEqual(self.set("setup", {"host": f"https://{NAME.upper()}/", "client_id": CLIENT["client_id"], "client_secret": "s3cret"})[0], 200)
+        self.assertEqual(self.set("address", {"host": f"https://{NAME.upper()}/"})[0], 200)
+        self.assertEqual(self.set("client", {"client_id": CLIENT["client_id"], "client_secret": "s3cret"})[0], 200)
+        self.assertEqual(self.set("switch", {"on": True})[0], 400, "nobody could come in")
         status, said = self.set("people", {"address": " Kim@Example.com ", "profile": sam})
         self.assertEqual(self.b.ask("GET", "/auth/google")[1]["Location"], "/auth/?why=not_ready", "still off")
         self.assertEqual(self.set("switch", {"on": True})[0], 200)
@@ -406,13 +408,11 @@ class SignInTest(test_door.Doors):
         self.assertEqual((self.me(), signin._sessions(), signin._people()), (401, {}, []))
 
     def test_what_is_not_taken(self):
-        good = {"host": NAME, "client_id": CLIENT["client_id"], "client_secret": "x"}
-        for bad in (
-            {"host": ""}, {"host": "192.168.1.5"}, {"host": "nas.local"}, {"host": "nas"}, {"host": f"{NAME}:8443"}, {"host": f"{NAME}/x"}, {"host": "a b.com"},
-            {"host": f"{NAME}\r\nX: y"}, {"client_id": "123"}, {"client_id": "9.apps.googleusercontent.com", "client_secret": ""}, {"client_secret": "a b"},
-            {"host": 5},
-        ):  # fmt: skip
-            self.assertEqual(self.set("setup", {**good, **bad})[0], 400, bad)
+        for bad in ("", None, 5, "192.168.1.5", "nas.local", "nas", f"{NAME}:8443", f"{NAME}/x", "a b.com", f"{NAME}\r\nX: y", f"http://{NAME}"):
+            self.assertEqual(self.set("address", {"host": bad})[0], 400, bad)
+        good = {"client_id": CLIENT["client_id"], "client_secret": "x"}
+        for bad in ({"client_id": "123"}, {"client_id": "9.apps.googleusercontent.com", "client_secret": ""}, {"client_secret": "a b"}, {"client_id": None}):
+            self.assertEqual(self.set("client", {**good, **bad})[0], 400, bad)
         for bad in (
             {"address": "kim"},
             {"address": "a@b"},
@@ -423,7 +423,7 @@ class SignInTest(test_door.Doors):
         ):
             self.assertEqual(self.set("people", {**KIM, **bad})[0], 400, bad)
         self.assertEqual(signin._settings()["client_secret"], "s3cret", "as it was")
-        self.assertEqual(self.set("setup", {**good, "client_secret": ""})[0], 200)
+        self.assertEqual(self.set("client", {**good, "client_secret": ""})[0], 200)
         self.assertEqual(signin._settings()["client_secret"], "s3cret", "kept")
         with mock.patch.object(signin, "MOST_PEOPLE", 1):
             self.assertEqual(self.set("people", {**KIM, "address": "more@example.com"})[0], 400)

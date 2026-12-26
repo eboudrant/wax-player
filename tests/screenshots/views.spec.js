@@ -3695,7 +3695,7 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');  // the error stays: one by one only
   });
 
-  test('outside: who may come in, and the browsers that are signed in', async ({ page }) => {
+  test('outside: from nothing to somebody who may come in', async ({ page }) => {
     const outside = { on: false, open: false, port: 8782, pin: true, host: '', client_id: '', has_secret: false, way_back: '', people: [], browsers: [] };
     await mockApi(page, { outside });
     const sent = [];
@@ -3704,45 +3704,70 @@ test.describe('Pages', () => {
       const what = new URL(r.request().url()).pathname.replace('/api/outside/', ''), body = r.request().postDataJSON();
       sent.push([what, body]);
       if (no) return r.fulfill({ status: 400, json: { error: no } });
-      if (what === 'setup') Object.assign(outside, { host: body.host, client_id: body.client_id, has_secret: true, way_back: `https://${body.host}/auth/callback` });
-      if (what === 'people') outside.people = [{ ...body, came: false }, { address: 'sam@example.com', profile: 'gone', came: true }];
-      if (what === 'switch') {
-        outside.on = outside.open = body.on;
-        outside.browsers = [{ id: 'abcdef0123456789', address: 'sam@example.com', browser: 'Safari on iPhone', made: 1764000000, used: 1764500000 }];
-      }
-      if (what === 'browsers/remove') outside.browsers = [];
+      if (what === 'address') Object.assign(outside, { host: 'music.example.com', way_back: 'https://music.example.com/auth/callback' });
+      if (what === 'client') Object.assign(outside, { client_id: body.client_id, has_secret: true });
+      if (what === 'people') outside.people.push({ ...body, came: false });
+      if (what === 'people/remove') outside.people = [];
+      if (what === 'switch') outside.on = outside.open = body.on;
       return r.fulfill({ json: outside });
     });
     page.on('dialog', d => d.accept());
     await page.goto('/#settings/outside');
     await expect(page.locator('#outside-switch input')).toBeDisabled();
-    await page.fill('#outside-host', 'music.example.com');
+    await page.addStyleTag({ content: '#toast-container { display: none; }' });  // what is said on the way is in the way of the buttons
     await page.fill('#outside-client', '123.apps.googleusercontent.com');
+    await page.fill('#outside-host', 'https://music.example.com');
+    await page.locator('#outside-host').press('Enter');
+    await expect(page.locator('#outside-way-back')).toHaveText('https://music.example.com/auth/callback');
+    await expect(page.locator('#outside-client')).toHaveValue('123.apps.googleusercontent.com');  // typed before, not saved yet
+    await expect(page).toHaveScreenshot('settings-outside-steps.png', { fullPage: true });
     await page.fill('#outside-secret', 'pretend');
-    no = 'the client ID ends with .apps.googleusercontent.com';
+    no = 'refused';
     await page.locator('#outside-secret').press('Enter');
-    await expect(page.locator('#outside-secret')).toHaveValue('pretend');  // refused: what was typed stays
+    await expect.poll(() => sent.length).toBe(2);
+    await expect(page.locator('#outside-secret')).toHaveValue('pretend');  // refused: it stays
     no = '';
     await page.locator('#outside-secret').press('Enter');
-    await expect(page.locator('#outside-setup')).toContainText('https://music.example.com/auth/callback');
-    await expect(page.locator('#outside-secret')).toHaveCount(0);
+    await expect(page.locator('#outside-secret')).toHaveValue('');
+    await expect(page.locator('.outside-step.done')).toHaveCount(2);
+    await page.click('#outside-add');
     await page.fill('#outside-address', 'kim@example.com');
     await page.locator('#outside-address').press('Enter');
-    await expect(page.locator('#outside-people')).toContainText('has not come in yet');
-    await expect(page.locator('#outside-people li').nth(1).locator('select')).toHaveValue('');  // its profile is gone: closed
-    await page.locator('#outside-switch input').check();
-    await expect(page.locator('#outside-browsers')).toContainText('Safari on iPhone');
-    await page.locator('#outside-switch input').blur();
-    await page.addStyleTag({ content: '#toast-container { display: none; }' });  // what was said on the way is in the way of the picture and the buttons
-    await expect(page).toHaveScreenshot('settings-outside.png', { fullPage: true });
-    await page.click('#outside-browsers button');
-    await expect(page.locator('#outside-browsers')).toContainText('Nobody.');
+    await expect(page.locator('#outside-people')).toContainText('Has not signed in yet.');
+    await page.locator('#outside-switch input').click();
+    await expect(page.locator('#outside-switch')).toContainText('At music.example.com.');
     no = 'refused';
     await page.locator('#outside-switch input').click();
+    await expect.poll(() => sent.at(-1)).toEqual(['switch', { on: false }]);
     await expect(page.locator('#outside-switch input')).toBeChecked();  // still open, and shown so
     no = '';
-    await page.locator('#outside-people li button').first().click();
-    await expect.poll(() => sent.at(-1)).toEqual(['people/remove', { address: 'kim@example.com' }]);
+    await page.locator('#outside-people li button').click();
+    await expect(page.locator('#outside-people')).toContainText('Nobody.');
+    expect(sent.at(-1)).toEqual(['people/remove', { address: 'kim@example.com' }]);
+  });
+
+  test('outside: who is on the list, and the browsers that are signed in', async ({ page }) => {
+    const at = Date.UTC(2025, 10, 30, 12) / 1000;
+    const outside = { on: true, open: true, port: 8782, pin: false, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
+      way_back: 'https://music.example.com/auth/callback',
+      people: [{ address: 'robin@example.com', profile: 'main', came: true }, { address: 'alex@example.com', profile: 'gone', came: false }],
+      browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Chrome on Android', made: at, used: at }, { id: 'bb', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at }] };
+    await mockApi(page, { outside });
+    const sent = [];
+    await page.route('**/api/outside/**', r => {
+      sent.push(r.request().postDataJSON());
+      outside.browsers.shift();
+      return r.fulfill({ json: outside });
+    });
+    page.on('dialog', d => d.accept());
+    await page.goto('/#settings/outside');
+    await expect(page.locator('#outside-people')).toContainText('Signed in on 2 devices.');
+    await expect(page.locator('#outside-people li').nth(1).locator('select')).toHaveValue('');  // its profile is gone: nobody gets in
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Open, 2 signed in');
+    await expect(page).toHaveScreenshot('settings-outside.png', { fullPage: true });
+    await page.locator('#outside-browsers button').first().click();
+    await expect(page.locator('#outside-people')).toContainText('Signed in on 1 device.');
+    expect(sent).toEqual([{ id: 'aa' }]);
   });
 
   test('outside: a server without such a port shows nothing of it', async ({ page }) => {
