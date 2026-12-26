@@ -1,7 +1,7 @@
 # Listen when you are away from home
 
-> **Not ready to use.** This is a draft for a part of wax-player that is still off. It has been tried once with Google and a Cloudflare Tunnel, from a
-> computer. It has not been tried with a phone away from home, nor with the other proxies. Until it is, use [Tailscale or a VPN](../README.md#away-from-home).
+> **New, and tried in one way so far:** with Google and a Cloudflare Tunnel, from a computer and from a phone away from home. The other ways in step 4 are written
+> from their makers' pages and not tried yet. If only you listen away from home, [Tailscale or a VPN](../README.md#away-from-home) does it with nothing open.
 
 You open `https://music.example.com` on any phone or computer, sign in with your Google account, and your music plays there. An evening, once.
 
@@ -248,7 +248,8 @@ loaded already may play on to its end.
 
 Once the switch has been used, port 8780 refuses whoever shows that they come from outside, also when the switch is off again. To have it as before, delete `google-signin.json` in
 wax-player's data folder and start wax-player again. **Do that only when nothing leads from the internet to your home any more:** if a tunnel or a proxy still leads to port 8780,
-everybody who knows the address is in then, without a sign-in.
+everybody who knows the address is in then, without a sign-in. The same holds if you ever go back to version 26.22 or older: there it is so
+while the switch is off or `OUTSIDE=1` is not in the project's file.
 
 ## Never show these to anybody
 

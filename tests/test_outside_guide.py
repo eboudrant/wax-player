@@ -47,8 +47,8 @@ class OutsideGuideTest(unittest.TestCase):
             self.assertIn(f"`{name}`", GUIDE)
 
     def test_nothing_that_is_published_leads_there_yet(self):
-        """Until it was tried with Google, a real proxy and a phone. Then this test goes, with the box at the top of the guide."""
-        self.assertIn("**Not ready to use.**", GUIDE)
+        """Until the owner wants it there. The guide says how far it was tried."""
+        self.assertIn("**New, and tried in one way so far:**", GUIDE)
         for path in (
             "README.md",
             "docs/install-synology.md",

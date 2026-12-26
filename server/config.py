@@ -43,7 +43,7 @@ ART_DIR.mkdir(exist_ok=True)
 VERSION = os.environ.get("WAX_VERSION") or "dev"
 
 HTTP_PORT = int(os.environ.get("HTTP_PORT", 8780))
-# A second port for outside, where everybody signs in (server/door.py). Not finished: off, and in no guide yet
+# A second port for outside, where everybody signs in (server/door.py): Settings > Outside opens it
 _outside = os.environ.get("OUTSIDE", "").strip().lower()
 OUTSIDE_ASKED = _outside in ("1", "true", "yes", "on")  # what opened the port before Settings > Outside did: read once, signin.carry_over
 OUTSIDE_NEVER = bool(_outside) and not OUTSIDE_ASKED  # OUTSIDE=0, or a word that is no yes: that port never opens, whatever the switch says

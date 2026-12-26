@@ -19,12 +19,13 @@ Until now the port for outside needed a line in the project's file, `OUTSIDE=1`,
 - `server/door.py`: `start` with the server; a look every two seconds while the port is open.
 - `server/admins.py`: the first PIN turns a left switch off, or is not set; no removing while the switch is on.
 - `GET /api/outside` has `forbidden` and `why`, and without a PIN only those with `on` and `pin`; everything else under it answers 409 then, except turning it off.
-- Settings > Outside, the guide, `CLAUDE.md`.
+- Settings > Outside, the guide (its first lines say how far it was tried), `CLAUDE.md`.
+- The list of browsers names Chrome, Firefox and Edge on an iPhone by their own names.
 
 ## Verification
 - `tests/test_outside_switch.py`: each case above, a write that fails, a data folder that is away for a moment, a PIN file that cannot be read.
 - Page tests: first a PIN; closed by an update; forbidden by the file.
-- Not tried on a real server yet.
+- Tried on an empty server: refused without a PIN, open with one, closed two seconds after the PIN's file was deleted.
 
 ## Files modified
 - `server/config.py`, `server/signin.py`, `server/door.py`, `server/admins.py`, `server/handler.py`, `server.py`, `static/js/outside.js`, `static/index.html`, `docs/listen-from-outside.md`,

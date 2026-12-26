@@ -514,7 +514,14 @@ def leave(session: str) -> None:
 
 def browser_name(agent: str) -> str:
     """'Safari on iPhone', from what the browser says: to be recognised in a list, nothing more."""
-    app = next((n for part, n in (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if part in agent), "A browser")
+    app = next(
+        (
+            n
+            for part, n in (("Edg", "Edge"), ("Firefox/", "Firefox"), ("FxiOS/", "Firefox"), ("Chrome/", "Chrome"), ("CriOS/", "Chrome"), ("Safari/", "Safari"))
+            if part in agent
+        ),
+        "A browser",
+    )
     places = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Mac OS X", "Mac"), ("Windows", "Windows"), ("Linux", "Linux"))
     place = next((n for part, n in places if part in agent), "")
     return f"{app} on {place}" if place else app

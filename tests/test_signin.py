@@ -699,6 +699,11 @@ class SignInTest(test_door.Doors):
                 door.follow()
             self.assertEqual(said.call_count, 1, "no name, no such line")
 
+    def test_what_a_browser_is_called(self):
+        iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) {} Mobile/15E148 Safari/604.1"
+        for part, name in (("CriOS/140.0", "Chrome"), ("FxiOS/140.0", "Firefox"), ("EdgiOS/140.0", "Edge"), ("Version/26.0", "Safari")):
+            self.assertEqual(signin.browser_name(iphone.format(part)), f"{name} on iPhone")
+
     def test_a_full_disk_is_said(self):
         with mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):
             status, _, said = self.ask(self.home, "POST", "/api/outside/address", '{"host": "new.example.com"}', Content_Type="application/json")
