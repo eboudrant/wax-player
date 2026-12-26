@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from server import config, database, renderers, scanner, waveform
 from server.handler import Handler
@@ -47,6 +48,107 @@ class SharedTest(unittest.TestCase):
                 t.join()
         self.assertTrue(waveform._away.acquire(blocking=False), "the turn is given back")
         waveform._away.release()
+
+
+class SoonTest(unittest.TestCase):
+    """The tracks whose files a client fetches, with an outline that waits for the test."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.go, self.made, self.most, self.now = threading.Semaphore(0), [], 0, 0
+        for what in (
+            mock.patch.object(config, "DATA_DIR", self.root),
+            mock.patch.object(waveform, "compute", self.compute),
+            mock.patch.object(config, "WAVEFORM", True),
+        ):
+            what.start()
+            self.addCleanup(what.stop)
+        self.addCleanup(self.rest)
+
+    def compute(self, path, duration):
+        self.now += 1
+        self.most = max(self.most, self.now)
+        self.go.acquire(timeout=10)
+        self.now -= 1
+        self.made.append(path.name)
+        return None if "bad" in path.name else {"duration": duration, "points": [1]}
+
+    def file(self, name):
+        f = self.root / name
+        f.write_bytes(name.encode())
+        return f
+
+    def until(self, what):
+        for _ in range(1000):
+            if what():
+                return
+            time.sleep(0.01)
+        self.fail("it did not come to that")
+
+    def rest(self):
+        self.go.release(100)
+        self.until(lambda: waveform._soon_now is None)
+        waveform._cannot.clear()
+
+    def test_a_whole_album_one_at_a_time_and_each_once(self):
+        tracks = [self.file(f"{n}.flac") for n in range(4)]
+        for _ in range(3):  # a request again and again: ranges, or after "not ready"
+            for f in tracks:
+                waveform.soon(f, 60)
+        self.until(lambda: self.now)
+        waveform.soon(tracks[0], 60)
+        self.assertEqual([p for p, *_ in waveform._soon.values()], tracks[1:], "the one being made does not wait once more")
+        self.assertTrue(waveform._compute.acquire(timeout=1), "a place is free for what plays")
+        waveform._compute.release()
+        self.go.release(4)
+        self.until(lambda: waveform._soon_now is None)
+        self.assertEqual((self.made, self.most), ([f.name for f in tracks], 1))
+        self.assertEqual(len(list(waveform.cache_dir().glob("*.json"))), 4)
+        waveform.soon(tracks[0], 60)
+        self.assertIsNone(waveform._soon_now, "it is there already")
+        self.assertEqual(waveform.get(tracks[0], 60), {"duration": 60, "points": [1]})
+
+    def test_home_before_outside(self):
+        names = ["first.flac", "away1.flac", "away2.flac", "home.flac"]
+        first, away1, away2, home = (self.file(n) for n in names)
+        waveform.soon(first, 60)
+        self.until(lambda: self.now)
+        waveform.soon(away1, 60, True)
+        waveform.soon(away2, 60, True)
+        waveform.soon(home, 60)
+        waveform.soon(away2, 60)  # home wants this one too
+        waveform.soon(home, 60, True)  # and stays home's
+        self.go.release(4)
+        self.until(lambda: waveform._soon_now is None)
+        self.assertEqual(self.made, ["first.flac", "away2.flac", "home.flac", "away1.flac"])
+
+    def test_what_has_none_is_tried_once(self):
+        bad = self.file("bad.flac")
+        self.go.release(2)
+        for _ in range(3):
+            waveform.soon(bad, 60)
+            self.until(lambda: waveform._soon_now is None)
+        self.assertEqual(self.made, ["bad.flac"])
+
+    def test_so_many_wait_and_no_more(self):
+        with mock.patch.object(waveform, "MOST_SOON", 2):
+            waveform.soon(self.file("now.flac"), 60)
+            self.until(lambda: self.now)
+            for n in range(4):
+                waveform.soon(self.file(f"away{n}.flac"), 60, True)
+            waveform.soon(self.file("home.flac"), 60)
+        self.assertEqual([p.name for p, *_ in waveform._soon.values()], ["away0.flac", "away1.flac", "home.flac"])
+
+    def test_not_when_it_is_off_nor_without_a_thread(self):
+        f = self.file("a.flac")
+        with mock.patch.object(config, "WAVEFORM", False):
+            waveform.soon(f, 60)
+        waveform.soon(f.with_name("gone.flac"), 60)
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("can't start new thread")):
+            waveform.soon(f, 60)
+        self.assertEqual((waveform._soon_now, waveform._soon), (None, {}))
 
 
 class LevelsTest(unittest.TestCase):

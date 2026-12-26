@@ -12,7 +12,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from server import database, files, handler, libraries, seektime
+from server import database, files, handler, libraries, seektime, waveform
 from server.handler import Handler
 
 SOUND = bytes(range(256)) * 4  # 1024 bytes
@@ -68,6 +68,9 @@ class Served(unittest.TestCase):
         there = mock.patch.object(libraries, "resolve", lambda path: self.file if self.file.exists() else None)
         there.start()
         self.addCleanup(there.stop)
+        outline = mock.patch.object(waveform, "soon")  # it would work on after the test, in data/
+        self.outline = outline.start()
+        self.addCleanup(outline.stop)
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
@@ -122,6 +125,17 @@ class FilesTest(Served):
                 self.assertEqual((r.status, body, r.headers["ETag"]), (304, b"", tag), has)
         self.assertEqual(self.ask(If_None_Match='"other"')[0].status, 200)
         self.assertEqual(self.ask(If_None_Match=tag, If_Match='"other"')[0].status, 412)
+
+    def test_the_outline_is_made_for_whoever_fetches_it(self):
+        self.ask(method="HEAD")
+        self.ask(If_Match='"old"')
+        self.ask(If_None_Match=self.ask(method="HEAD")[0].headers["ETag"])
+        self.ask("/media/1.flac")
+        self.outline.assert_not_called()
+        self.ask()
+        self.outline.assert_called_once_with(self.file, 60.5, False)
+        self.ask(X_Forwarded_For="8.8.8.8")
+        self.outline.assert_called_with(self.file, 60.5, True)
 
     def test_a_number_that_no_track_has(self):
         for way in ("/api/files/", "/media/"):
