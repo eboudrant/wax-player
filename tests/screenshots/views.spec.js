@@ -1279,6 +1279,52 @@ test.describe('Album', () => {
     await expect(page.locator('#cover-src-discogs')).toHaveCount(0);
   });
 
+  for (const theme of ['black-hifi', 'silver-hifi', 'graphite', 'pixel', 'blue-glow']) {
+    test(`the playing track has a filled row and a speaker: ${theme}`, async ({ page }) => {
+      await openLibrary(page, { status: { theme } });
+      await page.goto('/#album/1');
+      const now = page.locator('#detail-body .track-current');
+      await expect(now).toHaveCount(1);
+      await expect(now.locator('[data-act="row"]')).toHaveAttribute('aria-current', 'true');
+      await expect(now.getByRole('img', { name: 'Playing' })).toBeVisible();
+      await expect(now.locator('.track-no')).toBeHidden();
+      await expect(page.locator('#detail-body .track-now:visible')).toHaveCount(1);
+      await page.evaluate(() => document.fonts.ready);
+      const list = page.locator('#detail-body .tracklist');
+      await list.scrollIntoViewIfNeeded();
+      await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+      await page.mouse.move(0, 0);
+      // the fill is too near the list's colour for a picture alone to tell
+      const looks = await now.evaluate(row => {
+        const probe = row.appendChild(document.createElement('i'));
+        probe.style.cssText = 'background: rgb(var(--wx-surface-high)); border-radius: var(--wx-radius-md)';
+        const [its, wanted, above] = [row, probe, row.previousElementSibling].map(e => getComputedStyle(e));
+        const looks = { fill: its.backgroundColor === wanted.backgroundColor, corners: its.borderTopLeftRadius === wanted.borderTopLeftRadius,
+          lines: [its.borderBottomColor, above.borderBottomColor], other: above.backgroundColor !== its.backgroundColor };
+        probe.remove();
+        return looks;
+      });
+      expect(looks).toEqual({ fill: true, corners: true, lines: ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'], other: true });
+      await expect(list).toHaveScreenshot(`album-playing-${theme}.png`);
+      if (isDesktop(page)) {  // under the mouse: play again from here
+        await now.hover();
+        await expect(now.locator('.track-now')).toBeHidden();
+        await expect(now.locator('.track-play')).toBeVisible();
+      }
+    });
+  }
+
+  test('the track one taps to play shows the speaker, though the finger was there last', async ({ page }) => {
+    test.skip(isDesktop(page));
+    await openAlbum(page);
+    const row = page.locator('#detail-body .track-row').nth(3);
+    await row.locator('.track-name').tap();
+    await page.evaluate(id => { playerState.track.id = id; _markCurrentTrack(); }, Number(await row.getAttribute('data-track-id')));
+    expect(await row.evaluate(r => r.matches(':hover')), 'the hover stays').toBe(true);
+    await expect(row.locator('.track-now')).toBeVisible();
+    await expect(row.locator('.track-play')).toBeHidden();
+  });
+
   test('box set: discs keep their own titles', async ({ page }) => {
     await openAlbum(page, 10);
     await expect(page.locator('#detail-body')).toContainText('3 discs');
@@ -2068,7 +2114,7 @@ test.describe('Now Playing screen', () => {
     await openScreen(page);
     await page.locator('#npf-album').click();
     await expect(page.locator('#album-panel')).toBeVisible();
-    await expect(page.locator('#album-panel .track-current')).toHaveCount(1);  // the playing track stands out
+    await expect(page.locator('#album-panel .track-current .track-now')).toBeVisible();  // the playing track stands out
     await expect(page.locator('#drawer-album-info')).toContainText('About this album');
     await expect(page.locator('#drawer-tab-album')).toHaveClass(/active/);
     await expect(page).toHaveScreenshot('now-playing-album.png');

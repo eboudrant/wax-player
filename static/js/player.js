@@ -661,7 +661,11 @@ function _applyState(s, sent) {
 function _markCurrentTrack() {
   const id = playerState?.track?.id;
   document.querySelectorAll('.track-row[data-track-id]').forEach(row => {
-    row.classList.toggle('track-current', Number(row.dataset.trackId) === id);
+    const on = Number(row.dataset.trackId) === id;
+    row.classList.toggle('track-current', on);
+    const title = row.querySelector('[data-act="row"]');  // what takes the focus
+    if (on) title?.setAttribute('aria-current', 'true');
+    else title?.removeAttribute('aria-current');
   });
 }
 

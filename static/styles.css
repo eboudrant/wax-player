@@ -830,8 +830,17 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
 .track-play { display: none; color: rgb(var(--wx-primary)); }
 .track-playable:hover .track-no { display: none; }
 .track-playable:hover .track-play { display: inline; }
+/* the playing track: a quiet filled row, and a speaker in place of its number. The colour of its title alone is not enough: in some themes it is nearly the text's */
+.track-row.track-current { background: rgb(var(--wx-surface-high)); border-radius: var(--wx-radius-md); border-bottom-color: transparent; }
+.track-row:has(+ .track-current) { border-bottom-color: transparent; }
 .track-current p:first-child { color: rgb(var(--wx-primary)); }
-.track-current .track-no { color: rgb(var(--wx-primary)); }
+.track-now { display: none; color: rgb(var(--wx-primary)); }
+.track-current .track-now { display: inline; }
+.track-current .track-no, .track-playable:hover .track-now { display: none; }
+@media (hover: none) {  /* a finger: the hover stays on the row that was tapped, which is the one that plays */
+  .track-current:hover .track-now { display: inline; }
+  .track-current:hover .track-play { display: none; }
+}
 
 /* ── queue ──────────────────────────────────────────────── */
 .track-actions { display: none; gap: 2px; }
