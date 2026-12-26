@@ -267,6 +267,9 @@ class DeviceTest(test_outside.OutsideTest):
 
     def test_music_ends_when_the_device_is_removed(self):
         self.join(self.invite())
+        size = 40_000_000  # far more than what is on its way already
+        with open(config.MUSIC_DIR / "A/01.flac", "r+b") as f:
+            f.truncate(size)
         with mock.patch.object(door, "LOOK_AGAIN", 0.0), socket.create_connection(self.door, timeout=5) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
             s.sendall(f"GET /media/1.flac HTTP/1.1\r\nHost: x\r\nX-Wax-Key: {self.key}\r\n\r\n".encode())
@@ -274,7 +277,7 @@ class DeviceTest(test_outside.OutsideTest):
             invitation.remove_all()
             while part := self.some(s):
                 got += len(part)
-        self.assertLess(got, 600_000)
+        self.assertLess(got, size)
 
     @staticmethod
     def some(s) -> bytes:
