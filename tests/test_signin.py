@@ -656,6 +656,11 @@ class SignInTest(test_door.Doors):
             status, _, said = self.ask(self.home, "POST", "/api/outside/address", '{"host": "new.example.com"}', Content_Type="application/json")
         self.assertEqual((status, "disk" in json.loads(said)["error"], signin.host()), (500, True, NAME))
 
+    def test_the_name_players_use_is_not_the_one_for_outside(self):
+        with mock.patch.object(config, "PUBLIC_HOST", "Music.example.org"), self.assertRaises(signin.SetupError):
+            signin.set_address("https://music.example.org/")
+        signin.set_address("https://music.example.org/")
+
     def test_settings_that_cannot_be_read_open_nothing(self):
         out = {"X_Forwarded_For": "8.8.8.8"}
         self.addCleanup(setattr, signin.access, "own_door", False)
