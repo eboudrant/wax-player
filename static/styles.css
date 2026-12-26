@@ -88,7 +88,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 
 /* Silver hifi and Black hifi (one receiver, two finishes): a brushed top bar, the dial's smoked glass lit yellow with a walnut
-   edge, the Now Playing screen on walnut, a turned knob, an orange pointer, the meters lit amber or in silver */
+   edge, the Now Playing screen between walnut sides, a turned knob, an orange pointer, the meters lit amber or in silver */
 :is([data-theme="silver-hifi"], [data-theme="black-hifi"]), :is([data-theme="silver-hifi"], [data-theme="black-hifi"]) [data-wx-part] {
   --wx-meter-face: amber;
   --wx-badge-ink: var(--wx-danger-soft);
@@ -142,11 +142,6 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
 @media (hover: hover) {
   [data-theme="black-hifi"] .album-play, [data-theme="black-hifi"] .album-play:hover { background: var(--wx-knob-bg); color: rgb(var(--wx-knob-ink)); box-shadow: var(--wx-knob-shadow); }
   [data-theme="black-hifi"] .album-play:hover { filter: brightness(1.08); }
-}
-/* Black hifi's Now Playing screen on walnut: slow light across, and the grain */
-[data-theme="black-hifi"] [data-wx-part="now"] {
-  --wx-part-image: linear-gradient(90deg, rgb(var(--wx-cream-50) / 0.04), rgb(var(--wx-black) / 0.14) 38%, rgb(var(--wx-cream-50) / 0.05) 66%, rgb(var(--wx-black) / 0.12)),
-    repeating-linear-gradient(91deg, rgb(var(--wx-black) / 0) 0 11px, rgb(var(--wx-black) / 0.13) 11px 12px, rgb(var(--wx-black) / 0) 12px 23px, rgb(var(--wx-cream-50) / 0.04) 23px 25px, rgb(var(--wx-black) / 0) 25px 41px, rgb(var(--wx-black) / 0.09) 41px 43px);
 }
 [data-wx-part="now"] { background-image: var(--wx-part-image); }
 :is([data-theme="silver-hifi"], [data-theme="black-hifi"]) [data-wx-part] [aria-pressed="true"] { color: rgb(var(--wx-primary-dim)); }  /* what is on: a lit lamp */
@@ -1315,7 +1310,7 @@ body.np-full-open #now-playing { visibility: hidden; }
   background: linear-gradient(180deg, rgb(var(--wx-bg) / var(--wx-npf-bg-fade)), rgb(var(--wx-bg) / var(--wx-npf-bg-fade-end)) var(--wx-npf-bg-fade-stop));
 }
 /* a hint of the cover's colour (cover-colors.js), in the place of the blurred cover: a layer under what is written, so that only its
-   colour moves when another album plays. The bar's brushed metal shows through; the screen's walnut is drawn again over it */
+   colour moves when another album plays. The bar's brushed metal shows through; the light on Silver hifi's screen is drawn again over it */
 :is([data-wx-part="bar"], [data-wx-part="now"])::before {
   content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; background-color: rgb(var(--wp-cover-back, var(--wx-bg)));
   transition: background-color 0.9s ease, opacity 0.9s ease;
