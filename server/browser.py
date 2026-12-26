@@ -182,7 +182,7 @@ def _int(v) -> int:
 
 
 def _clean_name(name: str) -> str:
-    name = re.sub(r"\s+", " ", str(name or "")).strip()[:60]
+    name = re.sub(r"\s+", " ", str(name or "").encode("utf-8", "ignore").decode()).strip()[:60]
     return name or "Web browser"
 
 
