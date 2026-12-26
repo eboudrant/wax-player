@@ -4090,8 +4090,8 @@ test.describe('Pages', () => {
   test('outside: an invitation that is good no more', async ({ page }) => {
     const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
       way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }], browsers: [], devices: [], invitation: null };
-    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });
     await mockApi(page, { outside, people: [{ id: 'main', name: 'Robin', color: 'sand', admin: true }] });
+    const later = s => page.clock.setFixedTime(new Date((FAKE.NOW + s) * 1000));  // the page's time stands still, its timers go on
     let no = '', n = 0;
     await page.route('**/api/outside/**', r => {
       const body = r.request().postDataJSON();
@@ -4107,21 +4107,19 @@ test.describe('Pages', () => {
     no = '';
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(code).toBeVisible();
-    await page.clock.fastForward(14 * 60000 + 5000);
+    await later(14 * 60 + 5);
     await expect(more).toHaveText('It works for less than a minute, once. Whoever scans it gets in as Robin.');
-    await page.clock.fastForward(60000);
+    await later(15 * 60 + 5);
     await expect(says).toHaveText('The 15 minutes are over.');
     await expect(code).toHaveCount(0);
     await expect(page.locator('#invite-modal')).toHaveScreenshot('invite-over.png');
     await again.click();
     await expect(code).toBeVisible();
     outside.invitation = null;  // another page made one, or took it back
-    await page.clock.runFor(2500);
     await expect(says).toHaveText('This code is not good any more.');
     await again.click();
     await expect(code).toBeVisible();
     outside.on = outside.open = false;
-    await page.clock.runFor(2500);
     await expect(says).toHaveText('It is closed to the outside now.');
     await expect(again).toHaveCount(0);
   });
