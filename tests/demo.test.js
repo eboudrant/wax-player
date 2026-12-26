@@ -210,6 +210,19 @@ test('incognito: nothing played is recorded, the track playing when it is turned
   assert.equal(get('/api/albums/2').tracks[1].plays, 0);
 });
 
+test('admins: the first profile may be one no longer, one always stays', () => {
+  const { get, post } = setup();
+  assert.equal(post('/api/profiles/main', { admin: false }).status, 409);
+  const sam = post('/api/profiles', { name: 'Sam', admin: true }).body.made;
+  assert.equal(post('/api/profiles/main', { admin: false }).status, 200);
+  assert.deepEqual(get('/api/status').profiles.map(p => p.admin), [false, true]);
+  post('/api/profiles/main', { name: 'Kim' });
+  assert.deepEqual(get('/api/status').profiles.map(p => p.admin), [false, true], 'another name changes nothing of it');
+  assert.equal(post(`/api/profiles/${sam}`, { admin: false }).status, 409);
+  assert.equal(post(`/api/profiles/${sam}/remove`).status, 409);
+  assert.equal(post('/api/admin/pin', { pin: '4821' }).status, 403);
+});
+
 test('profiles: likes, plays, history and theme apart, a track counts for who queued it', () => {
   const { api, clock, get, post } = setup();
   assert.deepEqual(get('/api/status').profiles, [{ id: 'main', name: 'Me', color: 'sand', admin: true }]);
