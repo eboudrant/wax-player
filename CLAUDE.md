@@ -197,7 +197,7 @@ looks at the hour, the quiet (`player.anything_plays`, an hour), then GitHub, th
 the app's code need the new image? Then raise `runtime` in `launcher/runtime.json` and name it in `versions.BASES`; or can it do without, but a running server is worse off? Raise `fix` there and the third number in `BASES` (base-2026.1.1, `docs/version-names.md`); always `python3 tools/make_release.py --runtime-files`.
 `tests/test_launcher.py` (a pretend GitHub, pretend apps), `tests/docker-update-smoke.sh` (the real image).
 Other clients of the API: `shared/` (`examples/` and `themes.json`, made by `node tools/shared_files.js`: run it after a change to wax-design or
-`demo/fake-*.js`; `api.json`, the answers' shapes; `cases/`, tests of the rules every client follows, run by the page's code), `server/settingslist.py` +
+`demo/fake-*.js`; `api.json`, the answers' shapes; `cases/`, tests of the rules every client follows, run by the page's code; `queue.json`, the queue's, by the server's: `tests/test_queue_cases.py`), `server/settingslist.py` +
 `settingslist.json` (`/api/settings`: the simple settings as a list: a new setting of the page gets a line there too), `server/hello.py` (`/api/hello`: the API
 only gets additions), `server/events.py` (`/api/events`: what plays, sent when it changes).
 Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues
