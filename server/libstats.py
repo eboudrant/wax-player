@@ -49,7 +49,8 @@ def library_stats() -> dict:
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'album' AND l.key = a.key) AS liked,"
         " EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key) AS tagged,"
         " EXISTS(SELECT 1 FROM u.plays p WHERE p.profile = wax_profile() AND p.album_key = a.key)"
-        " OR EXISTS(SELECT 1 FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE p.profile = wax_profile() AND d.album_key = a.key) AS played,"
+        " OR EXISTS(SELECT 1 FROM set_discs d CROSS JOIN u.plays p ON p.album_key = d.disc_key"
+        " WHERE p.profile = wax_profile() AND d.album_key = a.key) AS played,"
         " (SELECT status FROM u.album_info i WHERE i.album_key = a.key) AS info"
         " FROM albums a"
     )
