@@ -155,6 +155,7 @@ class Leveller:
         except UpnpError as e:
             self.pl.error = str(e)
             return
+        self.pl.volume_is(step)
         self.set_at = time.time()
         db = renderers.db_at_step(udn, step)
         self.gain = (db - self.base) if db is not None and _plausible_gain(db - self.base) else gain

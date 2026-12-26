@@ -279,6 +279,7 @@ class PlayerLogicTest(unittest.TestCase):
         there.wait(5)
         self.addCleanup(t.join)
         self.addCleanup(go.set)
+        return go
 
     def test_the_volume_is_the_last_known_one_also_while_a_command_is_on_its_way(self):
         self.poll("PLAYING", 100)
@@ -287,6 +288,29 @@ class PlayerLogicTest(unittest.TestCase):
         self.pl.set_volume(45)
         self.held()
         self.assertEqual(self.pl.glance()["volume"], 45)
+
+    def test_a_change_of_the_volume_during_a_command_is_told_at_once(self):
+        self.poll("PLAYING", 100)
+        self.pl.glance()
+        go = self.held()
+        self.dev.level = 45
+        t = threading.Thread(target=self.pl.set_volume, args=(45,))
+        t.start()
+        until = time.monotonic() + 5
+        while (v := self.pl.glance()["volume"]) != 45 and time.monotonic() < until:
+            pass
+        waits = t.is_alive()
+        go.set()
+        t.join()
+        self.assertEqual((v, waits), (45, True), "told at once; the answer to the change itself waits for the command")
+
+    def test_the_levelling_changes_the_volume_too(self):
+        self.poll("PLAYING", 100)
+        self.pl.lev.base, self.pl.volume_db = -30.0, -30.0
+        with mock.patch.object(renderers, "db_at_step", lambda _, step: step - 60.0):
+            self.pl.lev._apply(-12.0, "an album")
+        self.assertIn("SetVolume", self.dev.calls)
+        self.assertEqual((self.pl.volume, self.pl.volume_db), (18, -42.0))
 
     def test_what_was_known_long_ago_is_not_what_was_known_just_before(self):
         self.poll("PLAYING", 100)

@@ -10,12 +10,12 @@ Two ways led there, and neither needs a new field in the API: the server knew be
 - A reading of the device that began before a change of the volume could arrive after it, and put the old level back for a second.
 
 ## Changes
-- `Player.glance` gives the last known volume with the last known state, and that state is good for ten seconds. Who looks after a longer pause waits for the answer, as at a first look.
-- `Player.set_volume` numbers its changes: a reading from before one no longer counts for the volume. Until the device has answered, the volume is the one asked for.
+- `Player.glance` gives the last known volume with the last known state, and that state is good for ten seconds. Who looks after a longer pause, while a command is on its way, waits for it, as at a first look.
+- `Player.volume_is` numbers the changes, those of the levelling between albums too: a reading from before one no longer counts for the volume. Once the device has taken a change, the volume is the one asked for until the next reading, and its dB go along. It has a small lock of its own, so that it does not wait for the command.
 
 ## Verification
-- Three new tests; without the change the first gets 30 in place of 45, and so does the one with the late reading.
+- New tests: a change before and during a command, a late reading, the levelling. Without the change they get 30 in place of 45.
 - All Python tests.
 
 ## Files modified
-`server/player.py`, `tests/test_player_logic.py`
+`server/player.py`, `server/levelling.py`, `tests/test_player_logic.py`
