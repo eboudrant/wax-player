@@ -70,6 +70,7 @@ NOT_PLAYED_SECONDS = 6.0  # seconds a device stays stopped on a track it was jus
 NOT_PLAYED_MOST = 3  # that many in a row, and it stays there
 NOTICE_SECONDS = 12.0  # how long the page is told of a track that was passed over
 GLANCE_SECONDS = 0.25  # a page that looks waits this long for a command on its way, then gets the last known state
+KNOWN_FOR = 10.0  # seconds that state is good for: nobody looked since, and much may have changed
 _last_entry = 0  # the highest entry id given or restored, of every queue
 _entry_lock = threading.Lock()
 
@@ -225,6 +226,8 @@ class Player:
         self._made = time.time()
         self._ended_for_good = False  # a browser that left: its thread ends (end_browser)
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
+        self._volume_told = 0  # bumped after each change of the volume: a reading from before it is dropped
+        self._volume_lock = threading.Lock()  # for the volume alone, as `lock` may be busy for seconds. Nothing else is taken inside
         self._told = 0  # bumped after each command to the device (pause, play, stop): the same
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
@@ -1158,11 +1161,13 @@ class Player:
     def set_volume(self, volume: int) -> dict:
         dev = self._dev()
         self.lev.set_at = 0.0  # the listener's own change: the next reading is the new volume, not levelling
-        volume = min(int(volume), _max_volume(dev))  # the limit set for this device in Settings
+        volume, was = min(int(volume), _max_volume(dev)), self.volume  # the limit set for this device in Settings
         if streammagic.supported(dev):
             self._volume_or_why(dev)
             streammagic.set_volume(dev, volume)  # UPnP SetVolume on the Evo lands at half the level
+            self.volume_is(volume)
         elif sonos.set_volume(dev, volume):  # a group of rooms, all of them
+            self.volume_is(volume)
             with self.lock:
                 self._volume_asked = None  # Sonos shares it out between the rooms
         else:
@@ -1175,10 +1180,19 @@ class Player:
                     capabilities.volume_refused(dev.udn)
                     self._volume_or_why(dev)
                 raise
+            self.volume_is(volume)
             with self.lock:
-                before = self._volume_asked[1] if self._volume_asked else self.volume
+                before = self._volume_asked[1] if self._volume_asked else was
                 self._volume_asked = (volume, before, time.time()) if before is not None else None
         return self._refresh()
+
+    def volume_is(self, volume: int) -> None:
+        """The device has just been told so: true until it says what came of it. Never waits for `lock`."""
+        with self._volume_lock:
+            self._volume_told += 1
+            self.volume = max(0, volume)
+            if self.volume_db is not None:
+                self.volume_db = renderers.db_at_step(self.device.udn, self.volume) if self.device else None
 
     @staticmethod
     def _volume_or_why(dev: Device) -> None:
@@ -1299,7 +1313,7 @@ class Player:
         if sonos.is_sonos(dev) and self._follows_a_group(dev):
             return
         capabilities.look(dev)  # once per device
-        started, told = self._started, self._told
+        started, told, volume_told = self._started, self._told, self._volume_told
         began = time.time()
         info = dev.call(AVT, "GetTransportInfo", InstanceID=0)
         asked, said_at = time.time(), time.monotonic()
@@ -1346,9 +1360,13 @@ class Player:
                     self.version += 1
             self.standby = standby
             self.position = seconds(pos.get("RelTime", ""))
-            self._volume_followed(vol)
-            self.volume = vol
-            self.volume_db = volume_db
+            with self._volume_lock:
+                if read := volume_told == self._volume_told:
+                    self.volume, self.volume_db = vol, volume_db
+            if read:
+                self._volume_followed(vol)
+            else:
+                vol = volume_db = None  # changed while we asked: the next reading tells
             qpos = self._queue_pos(pos.get("TrackURI", ""))
             ours = qpos is not None and qpos < len(self.queue) and self._is_our_host(pos.get("TrackURI", ""))
             held = self._held_position(self.position, self.transport == "PLAYING", qpos if ours else OTHERS if elsewhere else None)
@@ -1452,7 +1470,8 @@ class Player:
             self.was_playing = playing
             lev_album = self._album_of(self.index) if ours and not self.sleep.reached else None
             lev_position = self.position
-        self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position)
+        if volume_db is not None:
+            self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position)
 
     def _not_played(self, now: float) -> None:
         """(lock held) A track that was started, and the device stopped on it without ever playing it (a format it does not know, a damaged
@@ -1749,6 +1768,8 @@ class Player:
 
     def poll_once(self):
         """One poll of the device; an unreachable device is "not connected" until it answers again."""
+        with self.lock:
+            self._last_state = {who: s for who, s in self._last_state.items() if time.time() - s["server_time"] < KNOWN_FOR}
         try:
             self._poll()
             with self.lock:
@@ -1815,15 +1836,18 @@ class Player:
 
     def glance(self) -> dict:
         """The state for a page that only looks. A command on its way to a slow or silent device holds the lock for some seconds: the
-        page gets what was known just before, not a wait. The clock says when its position was read, so it still moves."""
+        page gets what was known just before, not a wait. The clock says when its position was read, so it still moves. The volume is the last
+        known one, as the next step up or down starts from it."""
         who = profiles.current()
-        if self.lock.acquire(timeout=GLANCE_SECONDS if who in self._last_state else -1):
+        last = self._last_state.get(who)
+        if self.lock.acquire(timeout=GLANCE_SECONDS if last else -1):
             try:
                 self._last_state[who] = s = self.state()
             finally:
                 self.lock.release()
             return s
-        return {**self._last_state[who], "server_time": time.time()}
+        with self._volume_lock:
+            return {**last, "volume": self.volume, "volume_db": self.volume_db, "server_time": time.time()}
 
     def state(self) -> dict:
         with self.lock:
