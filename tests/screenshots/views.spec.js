@@ -3304,10 +3304,13 @@ test.describe('Pages', () => {
 
   test('a copy button at home, where the page is plain http: the older way, on a page and in a dialog', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read']);
-    await page.addInitScript(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('as without https')); });
+    await page.addInitScript(() => {  // without https there is no navigator.clipboard at all; the test keeps it to look
+      window.realClipboard = navigator.clipboard;
+      Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    });
     await mockApi(page);
     await page.goto('/#settings');
-    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    const copied = () => page.evaluate(() => window.realClipboard.readText());
     await page.evaluate(() => {
       const button = document.createElement('button');
       button.id = 'try-copy';

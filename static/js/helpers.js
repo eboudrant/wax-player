@@ -20,19 +20,20 @@ async function copyText(text) {
     await navigator.clipboard.writeText(text);
     return true;
   } catch (e) { /* the older way */ }
-  const before = document.activeElement;
+  const before = document.activeElement, ring = !!before?.matches(':focus-visible');
   const field = document.createElement('textarea');
   field.value = text;
   field.readOnly = true;  // no keyboard on a phone
   field.setAttribute('aria-hidden', 'true');
   field.style.cssText = 'position: fixed; top: 0; left: 0; opacity: 0; font-size: 16px';  // 16px: an iPhone zooms in on less
-  (document.querySelector('.app-modal.active') || document.body).append(field);  // in a dialog the focus stays inside
+  document.body.append(field);
   field.focus({ preventScroll: true });
   field.select();
+  field.setSelectionRange(0, text.length);  // an iPhone wants it said this way
   let done = false;
   try { done = document.execCommand('copy'); } catch (e) { /* not in this browser */ }
   field.remove();
-  before?.focus?.({ preventScroll: true });
+  before?.focus({ preventScroll: true, focusVisible: ring });  // no ring after a click of the mouse
   return done;
 }
 
