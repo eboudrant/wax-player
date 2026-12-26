@@ -118,7 +118,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install ruff
-        run: pip install ruff==0.17.7  # a new one can ask for other code: changed here, not under a pull request
+        run: pip install ruff==0.17.8  # a new one can ask for other code: changed here, not under a pull request
 
       - name: Lint with ruff
         run: ruff check .
