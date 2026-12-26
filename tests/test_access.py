@@ -58,11 +58,27 @@ class NamesTest(unittest.TestCase):
             headers(X_Forwarded_For="8.8.8.8, 192.168.1.2"),
             headers(X_Forwarded_For="unknown"),
             headers(X_Real_Ip="8.8.8.8"),
+            headers(X_Real_Ip="2002:808:808::1"),
+            headers(X_Forwarded_For="2001:0:4136:e378:8000:63bf:3fff:fdd2"),
+            headers(X_Forwarded_For="::ffff:8.8.8.8"),
             headers(Forwarded='for="[2606:4700::1]:443";proto=https, for=10.0.0.1'),
         ):
             with self.subTest(h=h.items()):
                 self.assertTrue(access.from_outside(h))
-        for h in (headers(), headers(X_Forwarded_For="192.168.1.9"), headers(X_Forwarded_For="100.101.1.2"), headers(Forwarded="for=10.0.0.1;proto=https")):
+        at_home = (
+            "192.168.1.9",
+            "100.101.1.2",
+            "10.0.0.1",
+            "172.31.0.9",
+            "169.254.3.4",
+            "127.0.0.1",
+            "::1",
+            "fe80::1",
+            "fe80::1%en0",
+            "fd12::9",
+            "::ffff:192.168.1.9",
+        )
+        for h in (headers(), headers(Forwarded="for=10.0.0.1;proto=https"), *(headers(X_Forwarded_For=a) for a in at_home)):
             with self.subTest(h=h.items()):
                 self.assertFalse(access.from_outside(h))
 
@@ -173,6 +189,9 @@ class HandlerTest(unittest.TestCase):
         with mock.patch.object(events, "stream", lambda *_: None), mock.patch.object(database, "get_track", lambda _: None):
             for path in ("/api/events", "/media/1.flac", "/api/files/1.flac"):
                 self.ask("GET", path, **away)
+        until = time.monotonic() + 5  # the answer is here a moment before its place is free
+        while (handler._events_outside.now or handler._files_outside.now) and time.monotonic() < until:
+            time.sleep(0.01)
         self.assertEqual((handler._events_outside.now, handler._files_outside.now), (0, 0), "each place is given back")
         share = access.Share(1)
         self.assertEqual((share.enter(), share.enter()), (True, False))
