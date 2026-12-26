@@ -27,6 +27,8 @@ The fourth step towards wax-player from outside: whoever is signed in finds the 
 
 ## Verification
 - `tests/test_outside.py`: every address the server knows is asked for from outside, and the answers are searched for folders, devices and other people; who may play where; the shares.
+- With what came to `main` meanwhile: an admin who signs in from outside is a listener there, also when the first profile is an admin no longer; the outline of a file
+  that is fetched is made on outside's share.
 - With 60,000 invented tracks and 40 heavy requests at once from outside, home waited 0.7 s at most (0.4 s with one).
 - Page tests, and by hand with a real server, invented music and a pretend Google: in, playing, taken off the list in the middle of a track, refused, in again, out.
 - Not tried with Google itself, behind a real proxy, nor on a phone away from home.
