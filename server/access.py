@@ -18,6 +18,7 @@ import threading
 from server import config
 
 LOCAL_NAMES = (".local", ".localhost", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".ts.net")
+own_door = False  # outside has a port of its own now (server/door.py): the other one is for home alone
 CLOUDFLARE_HEADERS = ("Cf-Connecting-Ip", "Cf-Ray", "Cf-Visitor", "Cf-Ipcountry")
 
 
