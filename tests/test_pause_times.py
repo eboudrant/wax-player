@@ -10,7 +10,7 @@ from unittest import mock
 
 import test_pause_play as base
 
-from server import pausetimes
+from server import handler, pausetimes
 from server.pausetimes import PauseTimes
 from server.upnp.device import UpnpError
 
@@ -178,6 +178,18 @@ class PlayerLineTest(base.PausePlayTest):
             self.pl._poll()
 
         self.assertEqual(self.told_log(do), "")
+
+    def test_a_client_that_hung_up_while_the_device_took_it(self):
+        h = handler.Handler.__new__(handler.Handler)
+        h.path, h.headers = "/api/player/pause", {}
+        h.read_json, h._zone, h.send_json = dict, lambda: self.pl, mock.Mock(side_effect=BrokenPipeError)
+
+        def do():
+            with mock.patch.object(handler.admins, "anyone", return_value=True), self.assertRaises(BrokenPipeError):
+                h._post()
+            self.pl._poll()
+
+        self.assertRegex(self.told_log(do), r"taken at \S+ s, the device says so")
 
     def test_a_failed_one(self):
         def do():
