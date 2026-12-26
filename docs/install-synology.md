@@ -118,6 +118,9 @@ typing it: the editor adds spaces, and they matter. The log is in Container Mana
 The same file works anywhere Docker runs with host networking. The paths change, and `PUID` and `PGID` in the `environment` list say which user
 wax-player runs as.
 
+**Nobody is known to have tried these yet**, so a path or a number may be wrong. If you do,
+[tell how it went](https://github.com/eboudrant/wax-player/issues/new/choose), also when all was well.
+
 - **QNAP** (Container Station > Applications > Create, paste the file): `/share/Music:/music:ro` and
   `/share/Container/wax-player-data:/data`. Usually `PUID=1000`, `PGID=100`; `id <user>` over SSH says it.
 - **Unraid** (Docker > Add Container, or the Compose Manager plugin): `/mnt/user/music:/music:ro`,
