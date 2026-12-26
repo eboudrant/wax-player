@@ -16,5 +16,9 @@ the server's player by `tests/test_queue_cases.py`.
 type. An answer may hold more than is listed: a client ignores what it does not know. The real server (`tests/test_shared.py`) and the demo's
 fake API (`tests/shared.test.js`) are tested against it.
 
+**What a client tells later** (`POST /api/outbox`, `"outbox"` in `can`): likes, tags and listens from while the server could not be reached, each with an id of the
+client's, each counted once. The lines and the answers are described at the top of `server/outbox.py`; `OutboxAnswer` is the answer's shape. A refused line also
+has `why`, and a line about something that has moved has `now_at`, its new name.
+
 **Changing the API**: fields are added, never renamed or removed, because a client can be older than the server. When something new
 matters to a client, the server also names it in `can` (`GET /api/hello`).
