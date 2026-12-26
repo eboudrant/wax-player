@@ -9,7 +9,7 @@ A start is two requests to the device: the address of the track, then Play. A pa
 own queue, but not when the device had been on a file that is no longer in the queue (the queue was cleared, or another server's music): that pause took another way.
 Both go the same way now, and a pause that a later command has overtaken is not sent.
 
-Still so: a pause while the device is being woken from standby.
+Still so: such a pause when the radio or another source was on before, and a pause while the device is being woken from standby.
 
 ## Changes
 - `server/player.py`: `_file_teller`, used by `pause` and `_device_control`.
