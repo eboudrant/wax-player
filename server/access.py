@@ -15,6 +15,7 @@ from __future__ import annotations
 import ipaddress
 import threading
 from email.errors import MissingHeaderBodySeparatorDefect
+from urllib.parse import urlsplit
 
 from server import config
 
@@ -76,23 +77,41 @@ class Share:
 
 
 def known_host(headers) -> bool:
+    if own_door:
+        return all(_leads_home(name) for name in _names(headers))
     name = host_name(headers.get("Host") or "")
-    if own_door and _is_address(name) and "." in name and _elsewhere(name):
-        pass  # the house as the internet sees it: a port that was opened once
-    elif not name or "." not in name or _is_address(name) or name.endswith(LOCAL_NAMES):
+    if not name or "." not in name or _is_address(name) or name.endswith(LOCAL_NAMES):
         return True  # no Host: not a browser
-    if headers.get("Sec-Fetch-Site") and not own_door:
-        return True
+    return bool(headers.get("Sec-Fetch-Site")) or _given(name)
+
+
+def _given(name: str) -> bool:
     return name in {host_name(h) for h in (*config.ALLOWED_HOSTS.split(","), config.PUBLIC_HOST) if h.strip()}
+
+
+def _leads_home(name: str) -> bool:
+    """Once outside has a port of its own. An IPv4 address of the internet is the house as seen from there: a port that was opened once."""
+    if _is_address(name) and "." in name:
+        return not _elsewhere(name) or _given(name)
+    return "." not in name or name.endswith(LOCAL_NAMES) or _given(name)
+
+
+def left_out(headers, outside: str) -> str:
+    """The name this page was opened by, when home's port will not answer to it any more once `outside` leads to a port of its own."""
+    return next((name for name in _names(headers) if name == outside or not _leads_home(name)), "")
 
 
 def elsewhere(headers) -> bool:
     """Home's port, asked by somebody whom the port for outside is made for."""
     if not own_door:
         return False
-    if any(isinstance(d, MissingHeaderBodySeparatorDefect) for d in headers.defects):  # what a proxy wrote below that line is lost
+    below = headers.get_payload()
+    if any(isinstance(d, MissingHeaderBodySeparatorDefect) for d in headers.defects) or (below and isinstance(below, str)):
+        return True  # the headers ended early: what a proxy wrote below that line is lost
+    if from_outside(headers):
         return True
-    return from_outside(headers) or bool(own_name) and own_name in _names(headers)
+    page = [host_name(urlsplit(headers.get(h) or "").netloc) for h in ("Origin", "Referer")]  # a proxy may write another Host: the browser says it too
+    return bool(own_name) and own_name in (*_names(headers), *page)
 
 
 def _told(headers, what: str, *others: str) -> list[str]:

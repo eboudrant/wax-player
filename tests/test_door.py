@@ -235,9 +235,14 @@ class HomeTest(Doors):
             self.assertEqual(asks("other.example.com", **https), 421, "a name nobody gave")
             for h in ({"X_Forwarded_Host": "a.lan, music.example.com"}, {"Forwarded": 'for=172.17.0.1;host="Music.example.com:443"'}):
                 self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_For="172.17.0.1", **h), 403, h)
-            self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_Host="nas.example.com"), 200, "a proxy at home")
+            self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_Host="nas.lan"), 200, "a proxy at home")
+            self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_Host="old.example.com"), 421, "and one by a name nobody gave")
+            for h in ({"Origin": "https://music.example.com"}, {"Referer": "https://music.example.com/x"}):  # a proxy that says nothing at all
+                self.assertEqual(asks("192.168.1.9:8780", **h), 403, h)
+            self.assertEqual(asks("192.168.1.9:8780", Origin="http://192.168.1.9:8780", Referer="http://192.168.1.9:8780/"), 200)
             self.assertEqual(asks("8.8.8.8:8780"), 421, "a port that was opened once")
-            for lines in ("Host: 192.168.1.9\r\nno header\r\nX-Forwarded-For: 8.8.8.8", "Host: 192.168.1.9\r\nHost: music.example.com"):
+            for lines in ("Host: 192.168.1.9\r\nno header\r\nX-Forwarded-For: 8.8.8.8", "Host: 192.168.1.9\r\nHost: music.example.com",
+                          "Host: 192.168.1.9\r\nX-A: a\r\rb\r\nX-Forwarded-For: 8.8.8.8"):  # fmt: skip
                 self.assertIn(b" 403 ", self.raw(f"GET /api/status HTTP/1.1\r\n{lines}\r\n\r\n", self.home))
             with mock.patch.object(config, "ALLOWED_HOSTS", "other.example.com, music.example.com"):
                 self.assertEqual((asks("other.example.com"), asks("music.example.com")), (200, 403))

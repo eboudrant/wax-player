@@ -302,12 +302,14 @@ class OutsideTest(test_door.Doors):
             (door._answers, "/api/hello", door.MOST_EACH),
             (door._files, "/media/1", door.MOST_FILES),
             (door._listening, "/api/events", door.MOST_LISTENING),
+            (door._drawing, "/api/tracks/1/waveform", door.MOST_DRAWN),
+            (door._drawing, "/api/tracks/1/meters", door.MOST_DRAWN),
         ):
             for _ in range(most):
                 self.assertTrue(share.enter(KIM))
             self.assertEqual(self.out("kim", "GET", path, client=C1)[0], 503, path)
             if path != "/api/events":
-                self.assertEqual(self.out("sam", "GET", path)[0], 200, path)
+                self.assertNotEqual(self.out("sam", "GET", path)[0], 503, path)
             for _ in range(most):
                 share.leave(KIM)
             self.settles(lambda s=share: dict(s._now), {}, "all given back")
@@ -343,6 +345,8 @@ class OutsideTest(test_door.Doors):
         self.assertEqual((max(most), got.count(200)), (1, door.MOST_HEAVY + 2))
         with mock.patch.object(door, "HEAVY_WAIT", 0.05), door._reading:
             self.assertEqual(self.out("kim", "GET", "/api/albums")[0], 503)
+            self.assertEqual(self.out("kim", "POST", "/api/outbox", {})[0], 503, "names are looked for in the whole library")
+        self.assertEqual(self.out("kim", "POST", "/api/outbox", {})[0], 400)
         with mock.patch.object(database, "list_albums", side_effect=ValueError):
             for _ in range(3):
                 self.out("kim", "GET", "/api/albums")

@@ -651,6 +651,31 @@ class SignInTest(test_door.Doors):
             self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403, "closed for everybody: home's port does not take its place")
             self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
 
+    def test_the_switch_does_not_shut_out_the_page_it_is_on(self):
+        def turn(**h):
+            h.update(Content_Type="application/json", Sec_Fetch_Site="same-origin")
+            return self.ask(self.home, "POST", "/api/outside/switch", '{"on": true}', **h)
+
+        self.addCleanup(door.stop)
+        signin.switch(False)
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "follow") as follow:
+            for name, word in (("wax.example.net", "ALLOWED_HOSTS"), (NAME, str(config.OUTSIDE_PORT))):
+                for h in ({"Host": name}, {"Host": "192.168.1.9:8780", "X_Forwarded_Host": name}):
+                    status, _, said = turn(**h)
+                    self.assertEqual((status, name in json.loads(said)["error"], word in json.loads(said)["error"]), (400, True, True), h)
+            self.assertEqual((signin.is_on(), follow.called), (False, False))
+            with mock.patch.object(config, "ALLOWED_HOSTS", "wax.example.net"):
+                self.assertEqual(turn(Host="wax.example.net")[0], 200)
+            self.assertEqual(turn(Host="192.168.1.9:8780")[0], 200)
+
+    def test_players_that_get_no_music_are_a_line_in_the_log(self):
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "_open"), mock.patch("builtins.print") as said:
+            self.addCleanup(door.stop)
+            for public, lines in (("192.168.1.9", 0), (NAME.upper(), 1)):
+                with mock.patch.object(config, "PUBLIC_HOST", public):
+                    door.follow()
+                self.assertEqual(said.call_count, lines)
+
     def test_a_full_disk_is_said(self):
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):
             status, _, said = self.ask(self.home, "POST", "/api/outside/address", '{"host": "new.example.com"}', Content_Type="application/json")

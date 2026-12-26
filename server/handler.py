@@ -736,10 +736,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
         if p == "/api/outbox":
-            try:
-                return self.send_json(outbox.take(body, self._only_for()))
-            except outbox.OutboxError as e:
-                return self.send_json({"error": str(e)}, e.status)
+            return self._outbox(body)
         if p == "/api/history/limit":
             if self._outside():  # a smaller one takes listens away for good
                 return self._only_at_home("the size of the history")
@@ -865,6 +862,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _query(self, key: str) -> str:
         return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
 
+    def _outbox(self, body: dict):
+        try:
+            return self.send_json(outbox.take(body, self._only_for()))
+        except outbox.OutboxError as e:
+            return self.send_json({"error": str(e)}, e.status)
+
     def _door_state(self) -> dict:
         from server import door  # it is made of this module
 
@@ -882,6 +885,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif p == "/api/outside/client":
                 signin.set_client(body.get("client_id"), body.get("client_secret"))
             elif p == "/api/outside/switch":
+                if body.get("on") is True and (name := access.left_out(self.headers, signin.host())):  # else this page is shut out by its own switch
+                    if name == signin.host():
+                        raise signin.SetupError(
+                            f"{name} still leads to the port for home: send it to port {config.OUTSIDE_PORT}, and open this page by the server's IP address"
+                        )
+                    raise signin.SetupError(
+                        f"this page will not open by {name} any more: add that name to ALLOWED_HOSTS, or open the page by the server's IP address"
+                    )
                 signin.switch(body.get("on") is True)
             elif p == "/api/outside/people":
                 signin.put_person(body.get("address"), body.get("profile"))
