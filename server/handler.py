@@ -398,7 +398,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Answer 500 with a message instead of dropping the connection when a route raises. The route answers as the
         profile the page chose."""
         access.came_from(self.headers, self.client_address[0])
-        if not access.known_host(self.headers):
+        if not self.at_door and not access.known_host(self.headers):  # there, only whoever signed in gets this far
             return self.send_json({"error": "wax-player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
         if access.own_door and not self.at_door and self._outside():
             return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)

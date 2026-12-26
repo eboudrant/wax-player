@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import access, config, database, door, handler, otherserver
+from server import access, config, database, door, handler, otherserver, signin
 from server.handler import Handler, Server
 
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "ANYTHING")
@@ -61,7 +61,7 @@ class NobodyGetsIn(Doors):
         self.assertIn("/api/albums", found)
         with mock.patch.multiple(Handler, do_GET=never, do_HEAD=never, do_POST=never, do_PUT=never, create=True):
             for path in sorted(found):
-                for method in ("GET", "POST"):
+                for method in ("POST",) if path == "/" else ("GET", "POST"):  # the page: on to the sign-in
                     self.assertEqual(self.ask(self.door, method, path, "{}", Content_Type="application/json")[0], 401, f"{method} {path}")
             for method in METHODS:
                 status, _, said = self.ask(self.door, method, "/api/albums")
@@ -130,8 +130,8 @@ class NobodyGetsIn(Doors):
         with mock.patch.object(door, "OPEN", hello), mock.patch.object(door, "INSIDE", status):
             self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/hello", "/api/hello/more", "/api/status")], [200, 401, 401])
             self.assertEqual(self.ask(self.door, "POST", "/api/hello", "{}", Content_Type="application/json")[0], 401)
-            with mock.patch.object(door.DoorHandler, "_signed_in", lambda _: True):
-                self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/status", "/api/albums", "/api/backup")], [200, 401, 401])
+            with mock.patch.object(signin, "by_key", lambda _: {"session": "s", "address": "a@example.com", "profile": "main"}):
+                self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/status", "/api/albums", "/api/backup")], [200, 403, 403])
 
 
 class HomeTest(Doors):
@@ -156,7 +156,7 @@ class HomeTest(Doors):
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "OUTSIDE_PORT", 0):
             door.start()
             self.assertTrue(access.own_door)
-            self.assertEqual(self.ask(("127.0.0.1", door._server.server_address[1]), "GET", "/")[0], 401)
+            self.assertEqual(self.ask(("127.0.0.1", door._server.server_address[1]), "GET", "/api/status")[0], 401)
             door.stop()
         self.assertEqual((door._server, access.own_door), (None, False))
 

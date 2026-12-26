@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- What anyone sees at the port for outside before they are in (server/door.py): one file, no script, nothing else is fetched.
+     The design's tokens are written in where they are named. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in</title>
+<style>
+/*tokens*/
+html { color-scheme: dark; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: rgb(var(--wx-bg)); color: rgb(var(--wx-text)); font: 1rem/1.5 system-ui, sans-serif; }
+main { width: min(22rem, 100vw - 3rem); padding: 2rem 0; }
+h1 { margin: 0 0 .5rem; font-size: 1.5rem; font-weight: 600; color: rgb(var(--wx-primary)); }
+p { margin: 0 0 1.5rem; }
+.why { padding: .75rem 1rem; border-radius: .5rem; background: rgb(var(--wx-surface-high)); }
+a { display: block; padding: .8rem 1rem; border-radius: 999px; background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); text-align: center; text-decoration: none; font-weight: 600; }
+a:focus-visible { outline: 3px solid rgb(var(--wx-text)); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Your music</h1>
+<!--why-->
+<p>Sign in to listen.</p>
+<a href="/auth/google">Sign in with Google</a>
+</main>
+</body>
+</html>
