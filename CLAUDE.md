@@ -240,6 +240,17 @@ On the owner's Mac port 8780 is taken by the server in use (below), so not with 
   3. Commit messages use the same prefix: `feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`.
   4. Push the branch, open the PR with `gh pr create`, check that the CI checks pass. The owner merges
      (auto-merge is enabled on the repo; there is no merge queue, GitHub only offers it to organization repos).
+- **Every pull request has an artifact** (owner rule, 2026-12-25; Renovate's have none): one HTML page in its Artifacts tab on GitHub that shows the change at a
+  glance. Pictures before and after when something is visible, else a short table or drawing; all in the one file, pictures too (`data:`).
+  Invented data only, as in the demo: no real names, addresses, devices, albums or covers.
+
+  ```bash
+  gh api --method PUT -H "X-GitHub-Api-Version: 2026-03-10" "repos/eboudrant/wax-player/pulls/<number>/artifacts/<short-name>" \
+    -f type=embedded_html -f commit_oid=<the last commit, full SHA> -F body=@<file.html> --silent
+  ```
+
+  It belongs to that one commit: after a push the tab no longer shows it, so send it again, at the latest when the pull request is ready. The same address
+  without the name lists what is there.
 - CI checks, same names as More'Wax (`.github/workflows/ci.yml`): **Python** (`tools/run_tests.py` on 3.12, 3.13, 3.14, with ffmpeg),
   **Python Lint** (`ruff check` + `ruff format --check`), **Python Security** (`bandit -r server/ -ll --skip B104`),
   **JavaScript** (`node --check`, no `eval`), **HTML** (script references in `static/index.html`),
