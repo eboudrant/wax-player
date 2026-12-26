@@ -18,7 +18,7 @@ from server import backup, config, door, handler, profiles, signin
 
 NAME = "music.example.com"
 SERVER = "DoorServer"
-CLIENT = {"on": True, "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
+CLIENT = {"on": True, "by": signin.BY[True], "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
 KIM = {"address": "kim@example.com", "profile": "main"}
 
 
@@ -102,6 +102,7 @@ class SignInTest(test_door.Doors):
         for p in (mock.patch.object(signin, "TOKEN", f"http://127.0.0.1:{httpd.server_address[1]}/token"), mock.patch("builtins.print")):
             self.said = p.start()
             self.addCleanup(p.stop)
+        self.pin()
         self.settings(people=[KIM])
         self.b = Browser(self)
 
@@ -559,7 +560,7 @@ class SignInTest(test_door.Doors):
     # ── what the owner sets, at home ──
 
     def set(self, what, body, where=None, **h):
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "follow"):
+        with mock.patch.object(door, "follow"):
             status, _, said = self.ask(where or self.home, "POST", f"/api/outside/{what}", json.dumps(body), Content_Type="application/json", **h)
             return status, json.loads(said)
 
@@ -613,18 +614,17 @@ class SignInTest(test_door.Doors):
             self.assertEqual(self.set("people", {**KIM, "address": "more@example.com"})[0], 400)
         self.assertEqual(self.set("nothing", {})[0], 404)
 
-    def test_only_at_home_and_only_when_there_is_such_a_port(self):
+    def test_only_at_home(self):
         self.b.sign_in()
         out = {"X_Forwarded_For": "8.8.8.8"}
         self.assertEqual(self.set("switch", {"on": False}, **out)[0], 403)
         self.assertEqual(self.b.ask("POST", "/api/outside/switch", '{"on": false}', Content_Type="application/json")[0], 403)
         self.assertEqual(self.b.ask("GET", "/api/outside")[0], 403)
-        with mock.patch.object(config, "OUTSIDE", True):
-            self.assertEqual(self.ask(self.home, "GET", "/api/outside", **out)[0], 403)
-            status, _, said = self.ask(self.home, "GET", "/api/outside")
-            self.assertEqual((status, json.loads(said)["on"], json.loads(said)["pin"]), (200, True, False))
-        self.assertEqual(self.ask(self.home, "GET", "/api/outside")[0], 404)
-        self.assertEqual(self.ask(self.home, "POST", "/api/outside/switch", "{}", Content_Type="application/json")[0], 404)
+        self.assertEqual(self.ask(self.home, "GET", "/api/outside", **out)[0], 403)
+        status, _, said = self.ask(self.home, "GET", "/api/outside")
+        self.assertEqual((status, json.loads(said)["on"], json.loads(said)["pin"]), (200, True, True))
+        self.token = ""
+        self.assertEqual(self.ask(self.home, "GET", "/api/outside")[0], 403, "an admin's")
 
     def test_the_switch_opens_and_closes_the_port(self):
         signin._save("google-signin.json", {**{k: v for k, v in CLIENT.items() if k != "on"}, "people": [KIM]})  # never switched
@@ -646,7 +646,7 @@ class SignInTest(test_door.Doors):
         out = {"X_Forwarded_For": "8.8.8.8"}
         turn = lambda on: self.ask(self.home, "POST", "/api/outside/switch", json.dumps({"on": on}), Content_Type="application/json")  # noqa: E731
         self.addCleanup(door.stop)
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, SERVER, Pretend):
+        with mock.patch.object(door, SERVER, Pretend):
             door.follow()
             self.assertEqual((door.is_open(), signin.access.own_door), (False, False), "home is as it was until the first time")
             self.assertEqual(json.loads(turn(True)[2])["open"], True)
@@ -664,7 +664,7 @@ class SignInTest(test_door.Doors):
 
         self.addCleanup(door.stop)
         signin.switch(False)
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "follow") as follow:
+        with mock.patch.object(door, "follow") as follow:
             for name, word in (("wax.example.net", "ALLOWED_HOSTS"), (NAME, str(config.OUTSIDE_PORT))):
                 for h in ({"Host": name}, {"Host": "192.168.1.9:8780", "X_Forwarded_Host": name}, {"Host": "192.168.1.9:8780", "Referer": f"https://{name}/"})[
                     : 3 if name == NAME else 2
@@ -681,7 +681,7 @@ class SignInTest(test_door.Doors):
             body, h = json.dumps({"host": new}), h or {"Host": "wax.example.net"}
             return self.ask(self.home, "POST", "/api/outside/address", body, Content_Type="application/json", **h)[0]
 
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "ALLOWED_HOSTS", "wax.example.net"), mock.patch.object(door, "follow"):
+        with mock.patch.object(config, "ALLOWED_HOSTS", "wax.example.net"), mock.patch.object(door, "follow"):
             with mock.patch.object(signin.access, "own_door", True):
                 self.assertEqual((name("wax.example.net"), signin.host()), (400, NAME))
                 self.assertEqual(name("wax.example.net", Host="192.168.1.9:8780", Origin="https://wax.example.net"), 400, "a proxy that writes another Host")
@@ -689,7 +689,7 @@ class SignInTest(test_door.Doors):
             self.assertEqual(name("wax.example.net"), 200, "nothing is shut out yet: the switch says it")
 
     def test_players_that_get_no_music_are_a_line_in_the_log(self):
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "_open"), mock.patch("builtins.print") as said:
+        with mock.patch.object(door, "_open"), mock.patch("builtins.print") as said:
             self.addCleanup(door.stop)
             for public, lines in (("192.168.1.9", 0), (NAME.upper(), 1)):
                 with mock.patch.object(config, "PUBLIC_HOST", public):
@@ -699,8 +699,13 @@ class SignInTest(test_door.Doors):
                 door.follow()
             self.assertEqual(said.call_count, 1, "no name, no such line")
 
+    def test_what_a_browser_is_called(self):
+        iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) {} Mobile/15E148 Safari/604.1"
+        for part, name in (("CriOS/140.0", "Chrome"), ("FxiOS/140.0", "Firefox"), ("EdgiOS/140.0", "Edge"), ("Version/26.0", "Safari")):
+            self.assertEqual(signin.browser_name(iphone.format(part)), f"{name} on iPhone")
+
     def test_a_full_disk_is_said(self):
-        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):
             status, _, said = self.ask(self.home, "POST", "/api/outside/address", '{"host": "new.example.com"}', Content_Type="application/json")
         self.assertEqual((status, "disk" in json.loads(said)["error"], signin.host()), (500, True, NAME))
 
@@ -713,12 +718,11 @@ class SignInTest(test_door.Doors):
         out = {"X_Forwarded_For": "8.8.8.8"}
         self.addCleanup(setattr, signin.access, "own_door", False)
         self.addCleanup(door.stop)
-        with mock.patch.object(config, "OUTSIDE", True):
-            for text in ('{"on": tr', "[]"):
-                (self.root / "google-signin.json").write_text(text)
-                door.follow()
-                self.assertEqual((door.is_open(), self.ask(self.home, "GET", "/api/status", **out)[0]), (False, 403), text)
-            self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
+        for text in ('{"on": tr', "[]"):
+            (self.root / "google-signin.json").write_text(text)
+            door.start()
+            self.assertEqual((door.is_open(), self.ask(self.home, "GET", "/api/status", **out)[0]), (False, 403), text)
+        self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
 
     def test_a_list_that_cannot_be_read_is_not_begun_anew(self):
         (self.root / "google-signin.json").write_text("{ broken")

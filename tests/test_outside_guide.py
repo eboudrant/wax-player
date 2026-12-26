@@ -28,6 +28,8 @@ class OutsideGuideTest(unittest.TestCase):
             "Could not be opened",
             "Signed in now",
             "Address and Google",
+            "It closed by itself",
+            "An update left it closed",
         ):
             self.assertIn(word, page)
             self.assertIn(word, GUIDE)
@@ -46,8 +48,8 @@ class OutsideGuideTest(unittest.TestCase):
             self.assertIn(f"`{name}`", GUIDE)
 
     def test_nothing_that_is_published_leads_there_yet(self):
-        """Until it was tried with Google, a real proxy and a phone. Then this test goes, with the box at the top of the guide."""
-        self.assertIn("**Not ready to use.**", GUIDE)
+        """Until the owner wants it there. The guide says how far it was tried."""
+        self.assertIn("**New, and tried in one way so far:**", GUIDE)
         for path in (
             "README.md",
             "docs/install-synology.md",
@@ -57,7 +59,8 @@ class OutsideGuideTest(unittest.TestCase):
         ):
             text = (ROOT / path).read_text()
             self.assertNotIn("listen-from-outside", text, path)
-            self.assertNotIn("OUTSIDE=1", text, path)
+            self.assertNotIn("OUTSIDE", text, path)
+        self.assertNotIn("OUTSIDE=1", GUIDE, "the switch opens it")
 
 
 if __name__ == "__main__":

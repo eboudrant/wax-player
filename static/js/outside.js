@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────
 //  OUTSIDE (Settings > Outside, server/signin.py, server/door.py): the port where everybody signs in with Google, who may come in and as whom,
-//  and the browsers that are signed in. At home only, an admin's. The page is there only when the server has it (OUTSIDE=1, not finished yet).
+//  and the browsers that are signed in. At home only, an admin's, and only with an admin PIN.
 // ─────────────────────────────────────────────────────────────────
 const Outside = (() => {
   const $ = id => document.getElementById(id);
@@ -17,7 +17,7 @@ const Outside = (() => {
     try {
       state = await apiGet('/api/outside');
     } catch (e) {
-      if (e.status === 404 || e.status === 403) state = null;  // this server has no such port, or this is not home
+      if (e.status === 404 || e.status === 403) state = null;  // an older server or the demo, or this is not home
       else if (state) $('outside-settings').innerHTML = '<p class="text-danger text-sm">Could not load who comes in from outside.</p>';
       SettingsNav.has('outside', !!state);
       return;
@@ -42,19 +42,36 @@ const Outside = (() => {
 
   const _step = (n, done) => `<span class="outside-step ${done ? 'done' : ''}">${done ? '<i class="bi bi-check-lg" aria-label="Done"></i>' : n}</span>`;
 
+  /** Why it is closed, when nobody here turned it off. */
+  const WHY = {
+    pin: 'It closed by itself, because there was no admin PIN any more.',
+    update: 'An update left it closed. The switch alone opens it now: turn it on if you want it open.',
+  };
+  const _why = () => (WHY[state.why] && !state.forbidden ? `<p id="outside-why" class="text-xs text-amber mt-2"><i class="bi bi-exclamation-triangle"></i> ${WHY[state.why]}</p>` : '');
+
+  /** Without an admin PIN there is nothing else here (server/handler.py _door_state). */
+  const _pinFirst = () => `
+      <div id="outside-pin" class="${BOX}">
+        <p class="text-sm text-on-surface">First, an admin PIN<span class="block text-xs text-outline mt-0.5">Whoever has it decides who comes in. Without one, that would be anybody at home, so this stays closed.</span></p>
+        ${_why()}
+        ${Profiles.me()?.admin === false ? '<p class="text-xs text-outline mt-3">Only an admin can set it: Settings > Profiles says who is one.</p>'
+    : '<button class="btn-ghost-new mt-3" onclick="Admins.set()">Set an admin PIN</button>'}
+      </div>`;
+
   function _switch(ready) {
     const s = state;
-    const says = s.on ? `At ${esc(s.host)}. Off: closed at once for everybody, music that plays there stops too.`
+    const says = s.forbidden ? 'Closed. The project\'s file of this server forbids it, with OUTSIDE. Take that line away there first.'
+      : s.on ? `At ${esc(s.host)}. Off: closed at once for everybody, music that plays there stops too.`
       : ready ? `Closed. On opens port ${s.port} of this server, where everybody signs in.` : 'Closed. The steps below come first.';
     return `
       <div id="outside-switch" class="${BOX}">
         <label class="flex items-center gap-4">
           <span class="flex-1 text-sm text-on-surface">Open to the outside<span class="block text-xs text-outline mt-0.5">${says}</span></span>
-          <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${ready || s.on ? '' : 'disabled'} onchange="Outside.turn(this)">
+          <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.on || (ready && !s.forbidden) ? '' : 'disabled'} onchange="Outside.turn(this)">
         </label>
-        ${s.on && !s.open ? `<p class="text-xs text-danger mt-2"><i class="bi bi-exclamation-triangle"></i> Port ${s.port} could not be opened: another program may have it.</p>` : ''}
+        ${s.on && !s.open && !s.forbidden ? `<p class="text-xs text-danger mt-2"><i class="bi bi-exclamation-triangle"></i> Port ${s.port} could not be opened: another program may have it.</p>` : ''}
         ${s.on && s.open ? _leads() : ''}
-        ${s.pin ? '' : '<p class="text-xs text-amber mt-2">There is no admin PIN: anyone at home can change this page. Set one in Settings > Profiles.</p>'}
+        ${_why()}
       </div>`;
   }
 
@@ -182,10 +199,15 @@ const Outside = (() => {
 
   function _draw(saved = null) {
     const s = state;
+    if (!s.pin) {
+      SettingsNav.summary('outside', 'Closed');
+      $('outside-settings').innerHTML = _pinFirst();
+      return;
+    }
     const address = !!s.host, client = !!(s.client_id && s.has_secret), people = s.people.length > 0;
     const ready = address && client && people;
-    SettingsNav.summary('outside', !s.on ? 'Closed' : s.open ? `Open, ${s.browsers.length} signed in` : 'Could not be opened',
-      s.on && !s.open ? '<span class="settings-badge">error</span>' : '');
+    SettingsNav.summary('outside', !s.on || s.forbidden ? 'Closed' : s.open ? `Open, ${s.browsers.length} signed in` : 'Could not be opened',
+      s.on && !s.open && !s.forbidden ? '<span class="settings-badge">error</span>' : '');
     // what is being typed elsewhere on the page stays
     const typed = [...$('outside-settings').querySelectorAll('input:not([type=checkbox])')].filter(i => i.value !== i.defaultValue && !saved?.contains(i)).map(i => [i.id, i.value]);
     const profile = $('outside-profile')?.value;

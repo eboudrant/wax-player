@@ -11,7 +11,7 @@ Home never needs it. Nothing here depends on what a visitor's headers say: the w
   and is put there again has another one, so what they were signed in with before stays worth nothing.
 - a session: a long random key in a cookie; here only its hash. It ends after DAYS without use, at once when it or its person is removed.
 
-data/google-signin.json (0600): {"on", "host", "client_id", "client_secret", "people": [{"address", "profile", "number", "mark"}]}
+data/google-signin.json (0600): {"on", "by", "why", "host", "client_id", "client_secret", "people": [{"address", "profile", "number", "mark"}]}
 data/signed-in.json (0600): {"sessions": {hash: {"address", "mark", "browser", "made", "used"}}, "known": {hash: {"address", "used"}}}.
 Neither is in a backup, neither goes to a page. `known`: browsers that somebody of the list signed in with before. That opens nothing, but their
 tries are counted apart, so strangers who try without end do not keep them out.
@@ -36,7 +36,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from server import access, config, profiles
+from server import access, admins, config, profiles
 
 # Google's addresses; tests put a pretend Google in their place
 CONSENT = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -49,6 +49,7 @@ CLOCK_OFF = 300  # seconds that this machine's clock may be wrong
 USED_EVERY = 3600  # seconds between two notes of the last use
 MOST_SESSIONS = MOST_KNOWN = 100  # for each address, the one used longest ago leaves first
 MOST_ANSWER = 64 * 1024
+BY = {True: "on", False: "off"}  # how the switch was left in a version where it alone opens the port. An older one that turned it did not write this
 MOST_PEOPLE = 50
 SHOWN = 16  # characters of a session's hash, by which the settings page names it
 MAIL = re.compile(r"[^\s@<>\"',;:()\[\]\\]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?\.[a-z]{2,24}")
@@ -140,8 +141,55 @@ def host() -> str:
 
 
 def is_on() -> bool:
-    """The owner opened the port for outside. Off, nobody is signed in there, whatever they were a moment ago."""
-    return _settings().get("on") is True and configured()
+    """The port for outside may be open: an admin turned it on, there is an admin PIN, and the project's file does not forbid it. Otherwise nobody
+    is signed in there, whatever they were a moment ago."""
+    return is_switched_on() and configured() and admins.locked() and not config.OUTSIDE_NEVER
+
+
+def is_switched_on() -> bool:
+    """The switch, as it was left. One that an older version saved says nothing before `carry_over` looked at it."""
+    d = _settings()
+    return d.get("on") is True and d.get("by") == BY[True]
+
+
+def is_over() -> bool:
+    """The port has to be closed. A data folder that is away for a moment is none of that: nobody is signed in then, and it may come back."""
+    try:
+        return "on" in _settings(True) and not is_on()
+    except Unreadable:
+        return True
+
+
+def why_off() -> str:
+    """Why it went off by itself: "pin" (there was none), "update" (the switch was left on in a server that was closed, or had no PIN), or ""."""
+    d = _settings()
+    if d.get("on") is True and not admins.locked():
+        return "pin"
+    return why if d.get("on") is not True and (why := d.get("why")) in ("pin", "update") else ""
+
+
+def carry_over() -> None:
+    """Once, before the port is first opened. Until 26.22 it needed OUTSIDE=1 as well: a switch that was left on when that line was taken away
+    does not open it now, and neither does one without a PIN."""
+    with _lock:
+        d = _settings(True)
+        if d.get("on") is True and d.get("by") != BY[True]:
+            if config.OUTSIDE_ASKED and admins.locked():
+                _save("google-signin.json", {**d, "by": BY[True]})
+            else:
+                _turn_off(d, "update")
+
+
+def without_a_pin() -> None:
+    """There is no PIN: the switch goes off, and the next PIN does not turn it on again. Only what says "on" is written."""
+    with _lock:
+        d = _settings(True)
+        if d.get("on") is True and not admins.locked():
+            _turn_off(d, "pin")
+
+
+def _turn_off(d: dict, why: str) -> None:
+    _save("google-signin.json", {**d, "on": False, "by": BY[False], "why": why})
 
 
 def was_on() -> bool:
@@ -250,6 +298,9 @@ def _number(v) -> float:
 # ── what the owner sets, at home (Handler._door_post) ──
 
 
+PIN_FIRST = "set an admin PIN first: Settings > Profiles"
+
+
 class SetupError(ValueError):
     pass
 
@@ -282,9 +333,18 @@ def set_client(client_id, secret) -> None:
 
 def switch(on: bool) -> None:
     with _lock:
+        d = _settings(True)
+        if not on and "on" not in d:
+            if access.own_door:
+                raise Unreadable("google-signin.json is away")  # it was on: "off" would not be kept
+            return  # it never was: home's port stays as it is (was_on)
+        if on and config.OUTSIDE_NEVER:
+            raise SetupError("OUTSIDE in the project's file forbids it: take that line away first")
+        if on and not admins.locked():
+            raise SetupError(PIN_FIRST)
         if on and not (configured() and _people()):
             raise SetupError("first the address, Google, and who may come in")
-        _save("google-signin.json", {**_settings(True), "on": on})
+        _save("google-signin.json", {**{k: v for k, v in d.items() if k != "why"}, "on": on, "by": BY[on]})
 
 
 def put_person(address, profile) -> None:
@@ -324,7 +384,7 @@ def public() -> dict:
     d, now = _settings(), time.time()
     browsers = [(k, s) for k, s in _alive(_sessions(), now).items() if (p := _person(s["address"])) and s.get("mark") and s["mark"] == p.get("mark")]
     return {
-        "on": is_on(),
+        "on": is_switched_on(),
         "host": host(),
         "client_id": str(d.get("client_id") or ""),
         "has_secret": bool(d.get("client_secret")),
@@ -459,7 +519,14 @@ def leave(session: str) -> None:
 
 def browser_name(agent: str) -> str:
     """'Safari on iPhone', from what the browser says: to be recognised in a list, nothing more."""
-    app = next((n for part, n in (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if part in agent), "A browser")
+    app = next(
+        (
+            n
+            for part, n in (("Edg", "Edge"), ("Firefox/", "Firefox"), ("FxiOS/", "Firefox"), ("Chrome/", "Chrome"), ("CriOS/", "Chrome"), ("Safari/", "Safari"))
+            if part in agent
+        ),
+        "A browser",
+    )
     places = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Mac OS X", "Mac"), ("Windows", "Windows"), ("Linux", "Linux"))
     place = next((n for part, n in places if part in agent), "")
     return f"{app} on {place}" if place else app

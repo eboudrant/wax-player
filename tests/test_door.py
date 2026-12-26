@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import access, config, database, door, events, handler, otherserver, player, signin
+from server import access, admins, config, database, door, events, handler, otherserver, player, signin
 from server.handler import Handler, Server
 
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "ANYTHING")
@@ -28,6 +28,8 @@ def routes() -> set[str]:
 
 
 class Doors(unittest.TestCase):
+    token = ""  # an admin's device, at home
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
@@ -48,7 +50,12 @@ class Doors(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         return httpd.server_address
 
+    def pin(self, pin="1234"):
+        self.token = admins.set_pin(pin)
+
     def ask(self, where, method, path, body=None, **h):
+        if self.token and where == self.home:
+            h = {"X_Wax_Admin": self.token, **h}
         c = http.client.HTTPConnection(*where, timeout=10)
         try:
             c.request(method, path, body, {k.replace("_", "-"): v for k, v in h.items()})
@@ -198,9 +205,8 @@ class HomeTest(Doors):
         self.assertEqual((door._server, access.own_door), (None, False))
         self.addCleanup(door.stop)
         with (
-            mock.patch.object(config, "OUTSIDE", True),
             mock.patch.object(config, "OUTSIDE_PORT", 0),
-            mock.patch.multiple(signin, is_on=lambda: True, was_on=lambda: True),
+            mock.patch.multiple(signin, is_on=lambda: True, was_on=lambda: True, is_over=lambda: False),
         ):
             door.follow()
             self.assertTrue(access.own_door)
@@ -210,10 +216,9 @@ class HomeTest(Doors):
 
     def test_a_port_that_is_taken_leaves_home_as_it_is(self):
         with (
-            mock.patch.object(config, "OUTSIDE", True),
             mock.patch.object(config, "OUTSIDE_PORT", self.home[1]),
             mock.patch("builtins.print"),
-            mock.patch.multiple(signin, is_on=lambda: True, was_on=lambda: True),
+            mock.patch.multiple(signin, is_on=lambda: True, was_on=lambda: True, is_over=lambda: False),
         ):
             with mock.patch.object(door, "DoorServer", side_effect=OSError(48, "Address already in use")):
                 door.follow()
@@ -296,7 +301,7 @@ class HomeTest(Doors):
 
     def test_the_server_opens_and_closes_it(self):
         text = (Path(__file__).parent.parent / "server.py").read_text()
-        self.assertLess(text.index("door.follow()"), text.index("httpd.serve_forever()"))
+        self.assertLess(text.index("door.start()"), text.index("httpd.serve_forever()"))
         self.assertLess(text.index("httpd.serve_forever()"), text.index("door.stop()"))
 
 

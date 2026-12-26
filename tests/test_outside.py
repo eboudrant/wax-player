@@ -33,6 +33,7 @@ class OutsideTest(test_door.Doors):
         self.addCleanup(player._zones.clear)
         self.addCleanup(renderers._devices.clear)
         signin._read.clear()
+        self.pin()
         c = database.conn()
         c.execute("INSERT INTO albums (id, key, title, artist, folder, track_count) VALUES (1, 'A\x1fa', 'Album', 'Artist', 'A', 2)")
         (config.MUSIC_DIR / "A").mkdir(parents=True)
@@ -195,7 +196,7 @@ class OutsideTest(test_door.Doors):
         profiles.change(self.sam, {"admin": True})
         profiles.change("main", {"admin": False})
         with profiles.use(self.sam):
-            token = admins.set_pin("4821")
+            token = admins.set_pin("4821", "1234")
         for who in ("kim", "sam"):
             for h in ({}, {"X_Wax_Admin": token, "X_Wax_Profile": self.sam}):
                 with self.subTest(who=who, h=bool(h)):

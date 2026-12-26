@@ -3998,7 +3998,7 @@ test.describe('Pages', () => {
 
   test('outside: who is on the list, and the browsers that are signed in', async ({ page }) => {
     const at = Date.UTC(2025, 10, 30, 12) / 1000;
-    const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: false, check: { host: 'music.example.com', found: 'outside', port: 0, status: 0, trusted: true, at: Date.UTC(2025, 10, 30, 12) / 1000 }, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
+    const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: { host: 'music.example.com', found: 'outside', port: 0, status: 0, trusted: true, at: Date.UTC(2025, 10, 30, 12) / 1000 }, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
       way_back: 'https://music.example.com/auth/callback',
       people: [{ address: 'robin@example.com', profile: 'main', came: true }, { address: 'alex@example.com', profile: 'gone', came: false }],
       browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Chrome on Android', made: at, used: at }, { id: 'bb', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at }] };
@@ -4085,6 +4085,38 @@ test.describe('Pages', () => {
     await expect(line).toContainText('as it should');
     await expect(page.locator('#outside-address')).toBeFocused();
     await expect(page.locator('#outside-address')).toHaveValue('alex@example');
+  });
+
+  test('outside: first an admin PIN, then the rest', async ({ page }) => {
+    const outside = { on: false, pin: false, forbidden: false, why: 'pin' };
+    await mockApi(page, { outside });
+    await page.goto('/#settings/outside');
+    const box = page.locator('#outside-pin');
+    await expect(box).toContainText('It closed by itself, because there was no admin PIN any more.');
+    await expect(page.locator('#outside-switch, #outside-people, #outside-setup')).toHaveCount(0);
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Closed');
+    await expect(box).toHaveScreenshot('outside-pin-first.png');
+    await box.getByRole('button', { name: 'Set an admin PIN' }).click();
+    await expect(page.locator('#pin-title')).toHaveText('Set an admin PIN');
+  });
+
+  test('outside: closed by an update or by the project\'s file, and said so', async ({ page }) => {
+    const outside = { on: false, open: false, port: 8782, home_port: 8780, pin: true, forbidden: false, why: 'update', host: 'music.example.com', client_id: '1.apps.googleusercontent.com',
+      has_secret: true, way_back: '', people: [{ address: 'robin@example.com', profile: 'main', came: true }], browsers: [], check: null };
+    await mockApi(page, { outside });
+    await page.goto('/#settings/outside');
+    const box = page.locator('#outside-switch');
+    await expect(box).toContainText('An update left it closed.');
+    await expect(box.locator('input')).toBeEnabled();
+    Object.assign(outside, { on: true, why: '', forbidden: true });
+    await page.reload();
+    await expect(box).toContainText('forbids it, with OUTSIDE');
+    await expect(box.locator('input')).toBeEnabled();  // it can still be turned off
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Closed');
+    Object.assign(outside, { on: false, why: 'update' });
+    await page.reload();
+    await expect(box.locator('input')).toBeDisabled();
+    await expect(box).not.toContainText('turn it on');
   });
 
   test('outside: a server without such a port shows nothing of it', async ({ page }) => {

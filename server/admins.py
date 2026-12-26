@@ -238,6 +238,11 @@ def set_pin(pin, current=None) -> str:
     with _lock:
         if locked():
             _check(current)
+        else:
+            try:
+                _outside().without_a_pin()  # the last PIN's door does not open with this one
+            except OSError as e:
+                raise AdminError(f"no PIN was set, because Settings > Outside could not be turned off first ({e})", 500) from None
         salt = secrets.token_bytes(16)
         _links.clear()
         d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "devices": {}}
@@ -250,8 +255,16 @@ def remove_pin(current) -> None:
     """No PIN any more: everybody can change everything, as before there was one."""
     with _lock:
         _check(current)
+        if _outside().is_switched_on():
+            raise AdminError("turn off Settings > Outside first: without a PIN it cannot be open", 409)
         _file().unlink(missing_ok=True)
         _links.clear()
+
+
+def _outside():
+    from server import signin  # it asks here whether there is a PIN
+
+    return signin
 
 
 def forget(headers) -> None:
