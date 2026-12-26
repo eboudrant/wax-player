@@ -1666,6 +1666,22 @@ test.describe('Player', () => {
     await expect(page.locator('#toast-container')).toContainText('Waking Living Room…');
   });
 
+  for (const [where, button] of [['/#library', '#np-play'], ['/?now', '#npf-play']]) {
+    test(`a click on Play counts when the state comes in the middle of it: ${button}`, async ({ page }) => {
+      await mockApi(page);
+      await page.goto(where);
+      await expect(page.locator(`${button} .bi-pause-fill`)).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      const paused = page.waitForRequest('**/api/player/pause', { timeout: 5000 });
+      const box = await page.locator(button).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.evaluate(() => _applyState(structuredClone(playerState)));
+      await page.mouse.up();
+      await paused;
+    });
+  }
+
   test('drag the seek thumb', async ({ page }) => {
     await openLibrary(page);
     const seeks = [];

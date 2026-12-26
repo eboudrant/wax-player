@@ -635,7 +635,7 @@ function _applyState(s, sent) {
   document.getElementById('np-seek').classList.toggle('no-length', !dur);  // live radio: nothing to show
   _anchorTo(s, dur);
   if (!_seeking) _showPosition(_expected(), dur);
-  document.getElementById('np-play').innerHTML = `<i class="bi ${s.playing ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i>`;
+  playIcon(document.getElementById('np-play'), s.playing, 'text-2xl');
   showPlayModes(s);
   document.getElementById('np-prev').disabled = !t && !s.has_previous;
   document.getElementById('np-next').disabled = !s.has_next;
@@ -655,6 +655,13 @@ function _applyState(s, sent) {
   if (queueIsOpen() && drawerTab === 'queue' && s.queue_version !== _queueVersion) _loadQueue();
   if (queueIsOpen() && drawerTab === 'album') loadDrawerAlbum();
   if (typeof historyOnPlayerState === 'function') historyOnPlayerState(s);
+}
+
+/** Pause or play on a button. Drawn only when it changes: the state comes each second, and a click whose press and release fall
+ *  on two different icons never reaches the button. */
+function playIcon(btn, playing, size = '') {
+  const icon = `bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'} ${size}`.trim();
+  if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
 }
 
 /** Highlight the playing track in an open album page. */
