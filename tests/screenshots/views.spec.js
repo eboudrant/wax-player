@@ -4550,6 +4550,45 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('#update-modal')).toHaveClass(/active/);
   });
 
+  test('a server that was updated: the open page loads again when it is left or untouched, never under a finger', async ({ page }) => {
+    let version = '1.2.3', loads = 0;
+    await mockApi(page);
+    await page.route('**/api/status', async r => r.fulfill({ json: { albums: 1, tracks: 1, music_dir: '/music', scan: {}, theme: 'black-hifi', version } }));
+    page.on('load', () => { loads += 1; });
+    const poll = () => page.evaluate(async () => { await pollStatus(); await new Promise(r => setTimeout(r, 300)); });
+    const at = min => page.clock.setFixedTime(new Date((FAKE.NOW + min * 60) * 1000));
+    await page.goto('/');
+    await poll();
+    version = '1.3.0';  // updated, by itself or from another page
+    await page.evaluate(() => { window.same = true; });
+    await page.locator('[data-view="settings"]:visible').first().click();
+    await poll();
+    expect(await page.evaluate(() => window.same)).toBe(true);
+    await expect(page.locator('#view-settings')).toBeVisible();
+    await at(9);
+    await page.locator('#view-settings h2, #view-settings h1').first().click();
+    await at(18);  // 9 minutes after the last touch
+    await poll();
+    expect([await page.evaluate(() => window.same), loads]).toEqual([true, 1]);
+    // left: the new page is there when one comes back
+    const again = page.waitForEvent('load');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await again;
+    await poll();
+    expect(loads).toBe(2);  // once
+    // untouched for ten minutes, a tablet on a wall
+    version = '1.4.0';
+    await poll();
+    expect(loads).toBe(2);
+    await at(40);
+    const third = page.waitForEvent('load');
+    await page.evaluate(() => { pollStatus(); });
+    await third;
+  });
+
   test('after an update: what is new since the version this browser last used, told once; Show me', async ({ page }) => {
     await page.addInitScript(() => { if (!localStorage.getItem('wp.updateVersionSeen')) localStorage.setItem('wp.updateVersionSeen', '1.2.1'); });
     const result = { from: '1.2.2', to: '1.2.3', outcome: 'updated', message: '', at: NOW - 3600, log: [] };

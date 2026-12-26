@@ -399,11 +399,26 @@ docker rm wax-player</pre></details>`;
     render();
   }
 
-  let pageVersion = '';
-  /** The version the server says it runs, at each status: a page left open over an update takes the new one's files, once nobody uses it. */
+  // A page left open over an update takes the new one's files once nobody uses it: as it is left, or untouched for UNTOUCHED. Never under a
+  // finger: after an update, a phone's page went away at the first taps. Until then the old page goes on with the new server.
+  const UNTOUCHED = 10 * 60 * 1000;
+  let pageVersion = '', serverVersion = '';
+  let touchedAt = Date.now();  // or come back to
+  for (const what of ['pointerdown', 'keydown', 'scroll', 'visibilitychange']) {
+    document.addEventListener(what, () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) _freshen(); });
+
+  /** The version the server says it runs, at each status. */
   function seen(version) {
-    if (!pageVersion || !version) pageVersion = pageVersion || version || '';
-    if (version === pageVersion || !version || Date.now() / 1000 - asked < 900) return;  // asked from this page: _wait() reloads
+    serverVersion = version || serverVersion;
+    pageVersion = pageVersion || serverVersion;
+    _freshen();
+  }
+
+  function _freshen() {
+    if (serverVersion === pageVersion || Date.now() / 1000 - asked < 900) return;  // asked from this page: _wait() reloads
+    if (!document.hidden && Date.now() - touchedAt < UNTOUCHED) return;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
     if (typing || document.querySelector('.app-modal.active') || BrowserPlayer.position() !== null) return;
     location.reload();
