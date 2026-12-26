@@ -1,7 +1,7 @@
 # Listen when you are away from home
 
-> **Not ready to use.** This is a draft for a part of wax-player that is still off and has not been tried with Google, a real proxy or a phone
-> away from home. Until it is, use [Tailscale or a VPN](../README.md#away-from-home).
+> **Not ready to use.** This is a draft for a part of wax-player that is still off. It has been tried once with Google and a Cloudflare Tunnel, from a
+> computer. It has not been tried with a phone away from home, nor with the other proxies. Until it is, use [Tailscale or a VPN](../README.md#away-from-home).
 
 You open `https://music.example.com` on any phone or computer, sign in with your Google account, and your music plays there. An evening, once.
 
@@ -147,8 +147,47 @@ server {
 <details>
 <summary><b>Cloudflare Tunnel</b></summary>
 
-No port on the router has to be opened. In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Published application**. Hostname
-`music.example.com`, Service URL `http://192.168.1.20:8782`.
+No port on the router has to be opened. **First turn on the switch of step 5, then add the route or start the tunnel:** from then on port 8780 refuses who comes from outside,
+should the tunnel lead there by a slip. The switch will say that the address could not be checked: press **Check the address** once the tunnel runs.
+
+In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Published application**. Hostname `music.example.com`, Service URL
+`http://192.168.1.20:8782`. Whoever gets into your Cloudflare account can lead such a tunnel anywhere in your home: turn on two-factor authentication there.
+
+**With the tunnel on another machine**, such as a small computer that is always on, the internet has no direct way to the NAS: no port of the router is open, and
+the tunnel leads to one port of the NAS only. What strangers send to the sign-in page is still answered by wax-player on the NAS, so keep it up to date. That machine
+has to be on and awake when you listen. Let only that machine reach port `8782` of the NAS (the firewall, below).
+
+**A tunnel led by a file.** It needs no route in Cloudflare's pages. If a tunnel runs on that machine already for something else, make another one and leave that one as it is:
+
+```
+cloudflared tunnel login
+cloudflared tunnel create wax-player
+```
+
+`login` is not needed where it was done before. It writes a file `cert.pem`, which can change all the tunnels of your account: show it to nobody, and keep it somewhere else
+once the tunnel is made, as running it does not need that file. `create` says where it wrote the tunnel's own credentials, and its number. Whoever has those can run your
+tunnel. Then a file `wax-player.yml`:
+
+```yaml
+tunnel: the-number-of-the-tunnel
+credentials-file: /path/to/the-number-of-the-tunnel.json
+ingress:
+  - hostname: music.example.com
+    service: http://192.168.1.20:8782
+  - service: http_status:404
+```
+
+If wax-player runs on the same machine as the tunnel, write `http://127.0.0.1:8782`. The last line refuses every other name. Then give the tunnel its name, and start it:
+
+```
+cloudflared tunnel --config wax-player.yml route dns the-number-of-the-tunnel music.example.com
+cloudflared tunnel --config wax-player.yml run
+```
+
+It runs until the window is closed or the machine starts again. To keep it running, have the system start that last line (launchd on a Mac, systemd on Linux). Not with
+`cloudflared service install` where another tunnel runs: it may take that one's place.
+
+With the switch off, the address shows an error page (502): that is right.
 
 Cloudflare can read what passes through. Its terms also say that it may limit an account that sends a lot of audio or other large files
 [without a paid service for that](https://www.cloudflare.com/service-specific-terms-application-services/).
@@ -156,7 +195,9 @@ Cloudflare can read what passes through. Its terms also say that it may limit an
 </details>
 
 If the NAS's own firewall is on (Control Panel > Security > Firewall): with the proxy on the NAS, allow TCP `443` and `80` from everywhere, and leave `8780` for your home
-network only. With the proxy on another machine, allow `8782` from that machine only.
+network only. With the proxy or the tunnel on another machine, allow `8782` from that machine only.
+
+The NAS itself asks Google when somebody signs in, so it has to reach the internet. Nothing has to reach it for that.
 
 ## 5. Open it, and check with a phone
 
@@ -208,6 +249,7 @@ loaded already may play on to its end.
 
 1. Turn the switch off.
 2. Take away the proxy's rule, or the tunnel's route, and close the ports on the router that nothing else needs.
+   A tunnel led by a file: stop it, and what starts it. Delete the name's DNS record in Cloudflare, then the tunnel (`cloudflared tunnel delete`, with its number), then the file with its credentials.
 3. At Google, delete the client.
 4. Only then take the line `OUTSIDE=1` out of the project's file. Once the switch has been used, and as long as the line is there, port 8780 also refuses whoever shows that they come from outside.
 
