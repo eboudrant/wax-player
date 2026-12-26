@@ -1591,6 +1591,7 @@ input.set-field {  /* input.: the forms plugin styles [type="text"] */
   font-size: var(--wx-text-sm);
   color: rgb(var(--wx-on-surface));
 }
+.masked { -webkit-text-security: disc; }  /* dots, without the browser's password helpers */
 input.set-field:focus { border-color: rgb(var(--wx-primary)); box-shadow: none; outline: none; }
 input.set-year { width: 6rem; }
 .set-cover { position: relative; width: 116px; height: 116px; flex-shrink: 0; border-radius: var(--wx-radius); overflow: hidden; }
