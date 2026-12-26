@@ -320,6 +320,21 @@ class OldNamesTest(Home):
         self.move({"b": "a"})
         self.assertEqual(self.old_names(), {("track", "b", "a")}, "a is in use again: no old name")
 
+    def test_another_one_takes_the_name(self):
+        self.move({"a": "b"})
+        first = self.now
+        self.now += 10
+        self.move({"x": "a"})
+        self.assertEqual(self.old_names(), {("track", "a", "b"), ("track", "x", "a")}, "what was said of a before leads to b")
+        self.now += 10
+        self.move({"a": "y"})
+        at = {(r["old"], r["new"]): r["at"] for r in database.query("SELECT * FROM u.old_names")}
+        self.assertEqual(at, {("a", "b"): first, ("x", "y"): first + 10, ("a", "y"): self.now})
+
+    def test_two_change_names_with_each_other(self):
+        self.move({"a": "b", "b": "a"})
+        self.assertEqual(self.old_names(), {("track", "a", "b"), ("track", "b", "a")})
+
     def test_an_album_split_in_two_has_both(self):
         userdata.set_like("album", 1, True)
         self.move(albums={key(1): ["X", "Y"]})
@@ -472,6 +487,15 @@ class SilentClientTest(logic.PlayerLogicTest):
         self.pl._close_listen("stopped")
         heard = [r["listened"] for r in database.query("SELECT listened FROM u.listens /* every profile */ ORDER BY id")]
         self.assertAlmostEqual(sum(heard), 420, delta=1, msg=str(heard))
+
+    def test_the_same_track_again_in_the_silence(self):
+        self.pl.set_repeat("one")
+        for s in range(151):
+            self.second(s)
+        for _ in range(59):
+            self.second()
+        self.second(10)
+        self.assertEqual(self.heard()["listened"], 210)
 
     def test_a_track_that_goes_on_part_way_after_a_silence(self):
         for s in range(6):
