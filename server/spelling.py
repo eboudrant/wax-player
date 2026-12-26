@@ -17,7 +17,12 @@ import unicodedata
 from server import database
 
 # (table, column, extra condition): constants, never input
-TRACK_COLUMNS = (("plays", "track_path", ""), ("listens", "track_path", ""), ("likes", "key", " AND kind = 'track'"))
+TRACK_COLUMNS = (
+    ("plays", "track_path", ""),
+    ("listens", "track_path", ""),
+    ("likes", "key", " AND kind = 'track'"),
+    ("last_changes", "key", " AND what = 'track'"),
+)
 ALBUM_COLUMNS = (
     ("plays", "album_key", ""),
     ("listens", "album_key", ""),
@@ -28,6 +33,7 @@ ALBUM_COLUMNS = (
     ("album_loudness", "album_key", ""),
     ("album_discogs", "album_key", ""),
     ("album_edits", "album_key", ""),
+    ("last_changes", "key", " AND what != 'track'"),
 )
 SET_COLUMNS = (("album_set_discs", "disc_key", ""), ("album_sets", "cover", ""))
 

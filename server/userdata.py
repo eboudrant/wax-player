@@ -47,14 +47,74 @@ CREATE TABLE IF NOT EXISTS u.plays (
 CREATE INDEX IF NOT EXISTS u.plays_track ON plays(track_path);
 CREATE INDEX IF NOT EXISTS u.plays_album ON plays(album_key);
 CREATE INDEX IF NOT EXISTS u.plays_time ON plays(played_at);
+
+-- When each like and each tag was last changed, on or off: an unlike leaves no row above, and what a client says later
+-- must not undo what was done after it. What is liked and tagged is only in the tables above.
+CREATE TABLE IF NOT EXISTS u.last_changes (
+    what    TEXT NOT NULL CHECK (what IN ('album', 'track', 'tag')),  -- a like of an album or a track, a tag of an album
+    profile TEXT NOT NULL,             -- '' for a tag: they are everybody's
+    key     TEXT NOT NULL,             -- album key or track path
+    tag     TEXT NOT NULL DEFAULT '',  -- its casefold
+    at      REAL NOT NULL,
+    PRIMARY KEY (what, profile, key, tag)
+);
+CREATE INDEX IF NOT EXISTS u.last_changes_key ON last_changes(key);
+
+-- What a track or an album was called before its folder moved, for what is said about it later under that name.
+-- An album split into several has a row for each.
+CREATE TABLE IF NOT EXISTS u.old_names (
+    kind TEXT NOT NULL CHECK (kind IN ('album', 'track')),
+    old  TEXT NOT NULL,
+    new  TEXT NOT NULL,
+    at   REAL NOT NULL,                -- when the old name was given up
+    PRIMARY KEY (kind, old, new)
+);
+CREATE INDEX IF NOT EXISTS u.old_names_new ON old_names(kind, new);
 """
 
 MAX_TAG_LENGTH = 40
 MAX_TAGS_PER_ALBUM = 30
+OLD_NAMES_DAYS = 365
 
 
 def clean_tag(tag: str) -> str:
     return " ".join(str(tag).split())[:MAX_TAG_LENGTH]
+
+
+def changed(c, what: str, profile: str, key: str, at: float, tag: str = "") -> None:
+    """A like or a tag was changed at that time; the latest time stays. Inside the caller's lock."""
+    c.execute(
+        "INSERT INTO u.last_changes (what, profile, key, tag, at) VALUES (?, ?, ?, ?, ?)"
+        " ON CONFLICT (what, profile, key, tag) DO UPDATE SET at = MAX(at, excluded.at)",
+        (what, profile, key, tag.casefold(), at),
+    )
+
+
+def _new_names(c, kind: str, moves: list[tuple[str, str]]) -> None:
+    """These tracks or albums have another name now. Older names that led to the one given up lead to the new one, and a
+    name in use again is no old name any more."""
+    now = time.time()
+    c.execute("DELETE FROM u.old_names WHERE at < ?", (now - OLD_NAMES_DAYS * 86400,))
+    moves = [(old, new) for old, new in moves if old != new]
+    for old, new in moves:
+        c.execute(
+            "INSERT OR IGNORE INTO u.old_names (kind, old, new, at) SELECT kind, old, ?, at FROM u.old_names WHERE kind = ? AND new = ?", (new, kind, old)
+        )
+        c.execute("INSERT OR REPLACE INTO u.old_names (kind, old, new, at) VALUES (?, ?, ?, ?)", (kind, old, new, now))
+    c.executemany("DELETE FROM u.old_names WHERE kind = ? AND new = ?", [(kind, old) for old, _new in moves])
+    c.executemany("DELETE FROM u.old_names WHERE kind = ? AND old = ?", [(kind, new) for _old, new in moves])
+
+
+def _move_changes(c, kind: str, old: str, news: list[str]) -> None:
+    """The dates of the likes and tags go along; the later one stays."""
+    which = "what = 'track'" if kind == "track" else "what != 'track'"
+    for new in news:
+        c.execute(
+            f"INSERT INTO u.last_changes (what, profile, key, tag, at) SELECT what, profile, ?, tag, at FROM u.last_changes WHERE key = ? AND {which}"  # nosec B608
+            " ON CONFLICT (what, profile, key, tag) DO UPDATE SET at = MAX(at, excluded.at)",
+            (new, old),
+        )
+    c.execute(f"DELETE FROM u.last_changes WHERE key = ? AND {which}", (old,))  # nosec B608 - constants
 
 
 def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | None = None, alive: set[str] = frozenset()) -> None:
@@ -79,6 +139,8 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
         )
         if old in alive:
             continue
+        _new_names(c, "album", [(old, new) for new in news])
+        _move_changes(c, "album", old, news)
         c.execute("UPDATE u.plays /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
         c.execute("UPDATE u.listens /* every profile */ SET album_key = ? WHERE album_key = ?", (news[0], old))
         for new in news:
@@ -118,11 +180,15 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
 def move_tracks(c, moves: dict[str, str]) -> None:
     """A copy of an album goes away: what its tracks have (likes, plays, listens) goes to the same tracks of the copy kept.
     `moves`: track path -> the kept one's. `c` is the library connection, inside the caller's lock."""
+    _new_names(c, "track", list(moves.items()))
     for old, new in moves.items():
+        if old == new:
+            continue
         c.execute(
             "INSERT OR IGNORE INTO u.likes (profile, kind, key, created) SELECT profile, kind, ?, created FROM u.likes WHERE kind = 'track' AND key = ?",
             (new, old),
         )
+        _move_changes(c, "track", old, [new])
         c.execute("DELETE FROM u.likes /* every profile */ WHERE kind = 'track' AND key = ?", (old,))
         c.execute("UPDATE u.plays /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
         c.execute("UPDATE u.listens /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
@@ -154,6 +220,8 @@ def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
         c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (key,))
         rows = [(key, t, have[t][1], have[t][2]) if t in have else (key, t, now, profiles.current()) for t in clean]
         c.executemany("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)", rows)
+        for t in set(have) ^ set(clean):  # added or taken away
+            changed(c, "tag", "", key, now, t)
         c.commit()
     return clean
 
@@ -196,11 +264,13 @@ def set_like(kind: str, item_id: int, liked: bool) -> bool:
         key = rows[0]["path"]
     else:
         raise ValueError("kind must be album or track")
+    now = time.time()
     with database.lock():
         c = database.conn()
         who = profiles.chosen(profiles.current())  # with the lock held: a profile removed meanwhile gets nothing any more
+        changed(c, kind, who, key, now)
         if liked:
-            c.execute("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, ?, ?, ?)", (who, kind, key, time.time()))
+            c.execute("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, ?, ?, ?)", (who, kind, key, now))
         else:
             c.execute("DELETE FROM u.likes WHERE profile = ? AND kind = ? AND key = ?", (who, kind, key))
         c.commit()

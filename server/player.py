@@ -57,6 +57,7 @@ END_MARGIN = 5.0  # seconds before the end of a track where a STOPPED renderer i
 PAUSE_ENDS_LISTEN = 30 * 60  # a pause longer than this closes the listen in the history (stopped)
 HANDOVER_SECONDS = 15.0  # after the music of a Sonos group went quiet here: how long the speaker that took it over is looked for
 VOLUME_FOLLOWS = 4.0  # seconds a device has to report a volume it was given
+POLL_COUNTS = 3.0  # seconds that one look at the device counts as heard, at most
 GONE_SECONDS = 120.0  # a device that played and has not answered for this long no longer plays (switched off, a page closed)
 NOT_PLAYED_SECONDS = 6.0  # seconds a device stays stopped on a track it was just given: it cannot play it
 NOT_PLAYED_MOST = 3  # that many in a row, and it stays there
@@ -199,6 +200,7 @@ class Player:
         self.history_cursor: int | None = None  # Back past the start of the queue: the history row played last
         self._quiet_entry: int | None = None  # the queue entry that started playing while incognito
         self._last_poll = time.time()
+        self._last_word = 0.0  # what a page or a client that plays last said, when it was counted
         self._wake = threading.Event()
         self._made = time.time()
         self._ended_for_good = False  # a browser that left: its thread ends (end_browser)
@@ -1344,11 +1346,24 @@ class Player:
         delay = renderers.meter_settings(self.device.udn)["delay_ms"] / 1000
         self.lev.schedule(self.queue[nxt_pos].entry, nxt, now + (self.duration - pos) + delay)
 
+    def _heard_since(self, now: float) -> float:
+        """Seconds of music since the last look, if it plays. A page or a client that plays may have gone silent: the server
+        still takes it as playing for a while (browser.STALE), but what it did not say is not heard. After a silence, no more
+        than its position has moved on."""
+        if not browser.is_browser(self.device):
+            return max(0.0, min(now - self._last_poll, POLL_COUNTS))  # a stalled poll, or the clock set back, must not count
+        word, before = self.device.reported_at, self._last_word
+        self._last_word = word
+        since = max(0.0, word - before)
+        if since > POLL_COUNTS:
+            since = min(since, max(0.0, self.position - self.listen_pos)) if self.listen_id is not None else 0.0
+        return since
+
     def _count_listening(self, playing: bool):
         """Follow the current listen: seconds heard (one play past half the track or 4 min, as before) and its row in
         the history (opened when it starts playing, saved every 30 s, closed when it ends, is skipped or stops)."""
         now = time.time()
-        elapsed = max(0.0, min(now - self._last_poll, 3.0))  # a stalled poll, or the clock set back, must not count
+        elapsed = self._heard_since(now)
         self._last_poll = now
         entry = self.queue[self.index] if 0 <= self.index < len(self.queue) and not self.external else None
         if (entry.entry if entry else None) != self.listen_entry:
