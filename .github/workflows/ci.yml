@@ -37,7 +37,7 @@ env:
 jobs:
   python-checks:
     name: Python
-    runs-on: ubuntu-24.04  # ubuntu-latest (26.04) lists no Ubuntu archive: apt finds no ffmpeg there
+    runs-on: ubuntu-26.04  # ubuntu-latest (26.04) lists no Ubuntu archive: apt finds no ffmpeg there
     timeout-minutes: 12
     permissions:
       contents: read
@@ -118,7 +118,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install ruff
-        run: pip install ruff==0.17.7  # a new one can ask for other code: changed here, not under a pull request
+        run: pip install ruff==0.17.8  # a new one can ask for other code: changed here, not under a pull request
 
       - name: Lint with ruff
         run: ruff check .
@@ -162,7 +162,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version: "24"
+          node-version: "26"
 
       - name: Check JS syntax (parse all files)
         run: |
@@ -228,7 +228,7 @@ jobs:
 
   page-tests:
     name: Page tests (${{ matrix.part }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
       fail-fast: false  # the report shows every picture that differs, not only the first part's
@@ -288,7 +288,7 @@ jobs:
   keep-ready:
     name: Keep the test image and ffmpeg
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -315,7 +315,7 @@ jobs:
     name: Screenshot Tests
     needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     permissions:
       contents: read
