@@ -88,7 +88,7 @@ function _tracklistHtml(album) {
           ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">
             ${t.plays}<span class="hidden md:inline"> play${t.plays === 1 ? '' : 's'}</span><span class="md:hidden">×</span></span>` : ''}
           <span onclick="event.stopPropagation()">${heartButton('track', t.id, t.liked)}</span>
-          <span class="font-label text-sm text-on-surface-v tabular-nums">${fmtDuration(t.duration)}</span>
+          <span class="track-length font-label text-sm text-on-surface-v tabular-nums">${fmtDuration(t.duration)}</span>
         </span>
       </div>`;
   }).join('');
