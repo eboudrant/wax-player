@@ -96,14 +96,21 @@ class OutsideTest(test_door.Doors):
 
     def test_no_answer_is_kept_on_the_way(self):
         """Each is for one person, and says so once."""
-        ask = [(p, {}) for p in (*self.GETS, "/media/1", "/media/1.flac", "/api/files/1", "/media/9", "/static/app.js", "/api/nothing")]
-        ask += [("/media/1.flac", {"Range": r}) for r in ("bytes=0-99", "bytes=9000000-")]
-        for path, h in ask:
+        ask = [("GET", p, {}) for p in (*self.GETS, "/media/1", "/media/1.flac", "/api/files/1", "/media/9", "/static/js/player.js", "/api/nothing")]
+        ask += [("GET", "/media/1.flac", {"Range": r}) for r in ("bytes=0-99", "bytes=9000000-")]
+        ask += [("GET", p, {}) for p in ("/auth/", "/auth/google", "/art/abc-300.jpg")]
+        ask += [("HEAD", "/media/1.flac", {}), ("HEAD", "/api/events", {}), ("PUT", "/", {}), ("POST", "/api/like", {})]
+        tag = self.ask(self.door, "GET", "/static/js/player.js", Cookie=f"{door.SESSION}=kim")[1]["ETag"]
+        ask.append(("GET", "/static/js/player.js", {"If_None_Match": tag}))
+        seen = set()
+        for method, path, h in ask:
             for who in ("kim", "nobody"):
-                status, headers, _ = self.ask(self.door, "GET", path, Cookie=f"{door.SESSION}={who}", X_Wax_Client=C1, **h)
+                status, headers, _ = self.ask(self.door, method, path, Cookie=f"{door.SESSION}={who}", X_Wax_Client=C1, **h)
                 said = headers.get_all("Cache-Control") or []
-                self.assertEqual(len(said), 1, (path, h, who, status, said))
-                self.assertRegex(said[0], r"private|no-store", (path, h, who, status))
+                self.assertEqual(len(said), 1, (method, path, h, who, status, said))
+                self.assertRegex(said[0], r"private|no-store", (method, path, h, who, status))
+                seen.add(status)
+        self.assertLessEqual({200, 206, 303, 304, 401, 404, 416}, seen)
         self.assertEqual(self.ask(self.door, "GET", "/media/1.flac", Cookie=f"{door.SESSION}=kim", Range="bytes=0-99")[0], 206)
         self.assertNotIn("private", str(self.ask(self.home, "GET", "/media/1.flac")[1]), "at home as before")
 

@@ -12,7 +12,7 @@ A reading of the port for outside before the release, with security in mind. Tha
 - `server/door.py`: that place, and an end to the waiting.
 
 ## Verification
-- Tests that ask for everything there is outside, as somebody who is signed in and as nobody, music in parts too; and one with a sender that never ends.
+- A test that asks for pages, answers, covers, files of the page and music, whole and in parts, as somebody who is signed in and as nobody; and one with a sender that never ends.
 
 ## Files modified
 `server/door.py`, `tests/test_outside.py`
