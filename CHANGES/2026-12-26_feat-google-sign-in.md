@@ -13,6 +13,9 @@ The second step towards wax-player from outside: whoever comes to the second por
   when its person leaves the list, also in the middle of a track.
 - **The profile** comes from the sign-in, whatever a request names.
 - What changes something has to come from wax-player's own page. Answers are not kept by a proxy on the way.
+- **Tries are counted**, and those of a browser that somebody of the list signed in with before apart from everybody else's. Being known that way opens nothing.
+- **The disk full, or a file that cannot be read for a moment:** whoever is in stays in, a new sign-in says that it does not work now, and nothing is written over.
+- **The page** says what to do, not whose server it is, nor which program. A refused address is shown once, in the browser that asked, and in no address line.
 - Google away: whoever is in stays in, and home never asks Google.
 - **Still off** (`OUTSIDE=1`, in no guide), and whoever signs in finds nothing yet but who they are: the lists of `server/door.py` say so.
 
@@ -22,7 +25,7 @@ The second step towards wax-player from outside: whoever comes to the second por
 
 ## Verification
 - `tests/test_signin.py` against a pretend Google on this machine: strangers, unverified addresses, another client's answers, codes that were used, taken or meant for
-  another visit, invented headers, Google away. Each check was taken out once, and a test noticed it.
+  another visit, invented headers, Google away, a full disk, files changed by hand. The checks were taken out one at a time, and a test noticed each.
 - Not tried with Google itself, nor behind a real proxy.
 
 ## Files modified

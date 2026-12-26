@@ -12,13 +12,16 @@ Home never needs it. Nothing here depends on what a visitor's headers say: the w
 - a session: a long random key in a cookie; here only its hash. It ends after DAYS without use, at once when it or its person is removed.
 
 data/google-signin.json (0600): {"on", "host", "client_id", "client_secret", "people": [{"address", "profile", "number", "mark"}]}
-data/signed-in.json (0600): {"sessions": {hash: {"address", "mark", "browser", "made", "used"}}}. Neither is in a backup, neither goes to a page.
+data/signed-in.json (0600): {"sessions": {hash: {"address", "mark", "browser", "made", "used"}}, "known": {hash: {"address", "used"}}}.
+Neither is in a backup, neither goes to a page. `known`: browsers that somebody of the list signed in with before. That opens nothing, but their
+tries are counted apart, so strangers who try without end do not keep them out.
 """
 
 from __future__ import annotations
 
 import base64
 import collections
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -44,33 +47,41 @@ DAYS = 90  # without use
 START_SECONDS = 600  # to sign in at Google
 CLOCK_OFF = 300  # seconds that this machine's clock may be wrong
 USED_EVERY = 3600  # seconds between two notes of the last use
-MOST_SESSIONS = 100  # for each address, the one used longest ago leaves first
+MOST_SESSIONS = MOST_KNOWN = 100  # for each address, the one used longest ago leaves first
 MOST_ANSWER = 64 * 1024
 MOST_PEOPLE = 50
 SHOWN = 16  # characters of a session's hash, by which the settings page names it
 MAIL = re.compile(r"[^\s@<>\"',;:()\[\]\\]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?\.[a-z]{2,24}")
 NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,60}[a-z0-9]")
-TRIES, TRIES_SECONDS = 30, 60  # codes taken to Google, for everybody together: an address is easily changed
+TRIES, TRIES_SECONDS = 30, 60  # codes taken to Google, for all strangers together: an address is easily changed. And for each known browser
+GOOGLE_SAYS = ("invalid_client", "invalid_grant", "invalid_request", "redirect_uri_mismatch", "unauthorized_client")  # for the log
 
 _lock = threading.RLock()  # one change of the files at a time
 _read: dict[str, tuple] = {}  # file name -> what it looked like, and what it said
-_asking = access.Share(4)  # at once
-_tried: collections.deque[float] = collections.deque(maxlen=TRIES)
+_asking, _asking_known = access.Share(4), access.Share(4)  # at once
+_tried: dict[str, collections.deque[float]] = {}  # known browser ("": strangers) -> when
+_ended: set[str] = set()  # sessions that were signed out here, also when that could not be written down
+_noted: dict[str, float] = {}  # session -> when its use was last noted, or could not be
 
 
 class SignInError(Exception):
-    """`why`: a word the sign-in page has a sentence for (door.WHY)."""
+    """`why`: a word the sign-in page has a sentence for (door.PAGES). `address`: who Google says they are, to be shown to them alone."""
 
-    def __init__(self, why: str):
+    def __init__(self, why: str, address: str = ""):
         super().__init__(why)
-        self.why = why
+        self.why, self.address = why, address
+
+
+class Unreadable(OSError):
+    pass
 
 
 # ── what is kept ──
 
 
-def _load(name: str) -> dict:
-    """{} when there is none, or when it cannot be read: then nobody is on the list, and nobody is signed in."""
+def _load(name: str, to_change: bool = False) -> dict:
+    """{} when there is none, or when it cannot be read: then nobody is on the list, and nobody is signed in. `to_change`: what cannot be read is
+    not taken for empty, or it would be written over."""
     f: Path = config.DATA_DIR / name
     try:
         st = f.stat()
@@ -79,9 +90,14 @@ def _load(name: str) -> dict:
         if was and was[0] == seen:
             return was[1]
         d = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if not isinstance(d, dict):
+            raise ValueError("no object")
+    except FileNotFoundError:
         return {}
-    d = d if isinstance(d, dict) else {}
+    except (OSError, ValueError) as e:
+        if to_change and (isinstance(e, OSError) or name != "signed-in.json"):  # one that makes no sense: everybody signs in again
+            raise Unreadable(f"{name} cannot be read ({type(e).__name__})") from None
+        return {}
     _read[name] = (seen, d)
     return d
 
@@ -89,30 +105,38 @@ def _load(name: str) -> dict:
 def _save(name: str, d: dict) -> None:
     f: Path = config.DATA_DIR / name
     tmp = f.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp.unlink(missing_ok=True)  # one that was left would keep who may read it
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as out:
         json.dump(d, out)
+        out.flush()
+        os.fsync(out.fileno())
     os.replace(tmp, f)
     _read.pop(name, None)
 
 
-def _settings() -> dict:
-    return _load("google-signin.json")
+def _settings(to_change: bool = False) -> dict:
+    return _load("google-signin.json", to_change)
 
 
-def _sessions() -> dict[str, dict]:
-    found = _load("signed-in.json").get("sessions")
-    return {k: v for k, v in found.items() if isinstance(v, dict)} if isinstance(found, dict) else {}
+def _sessions(to_change: bool = False, what: str = "sessions") -> dict[str, dict]:
+    found = _load("signed-in.json", to_change).get(what)
+    return {k: v for k, v in found.items() if isinstance(v, dict) and isinstance(v.get("address"), str)} if isinstance(found, dict) else {}
+
+
+def _note(sessions: dict, known: dict | None = None) -> None:
+    _save("signed-in.json", {"sessions": sessions, "known": _sessions(True, "known") if known is None else known})
 
 
 def _people() -> list[dict]:
     found = _settings().get("people")
-    return [p for p in found if isinstance(p, dict) and p.get("address") and p.get("profile")] if isinstance(found, list) else []
+    fits = lambda p: isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k] for k in ("address", "profile"))  # noqa: E731
+    return [p for p in found if fits(p)] if isinstance(found, list) else []
 
 
 def host() -> str:
     """The name that leads here from outside, as the owner typed it."""
-    return str(_settings().get("host") or "")
+    return str(_settings().get("host") or "").strip().lower()
 
 
 def is_on() -> bool:
@@ -126,9 +150,10 @@ def configured() -> bool:
 
 
 def _person(address: str) -> dict | None:
-    """Whoever is on the list by this address, with a profile that is there: never another one in its place."""
-    wanted = address.lower()
-    return next((p for p in _people() if str(p["address"]).lower() == wanted and profiles.exists(p["profile"])), None)
+    """Whoever is on the list by this address, with a profile that is there: never another one in its place. Twice on the list: it is not said as whom,
+    so nobody."""
+    there = [p for p in _people() if p["address"].lower() == address.lower()] if address.isascii() else []  # lower() makes an ASCII letter of a few others
+    return there[0] if len(there) == 1 and profiles.exists(there[0]["profile"]) else None
 
 
 def hidden(address: str) -> str:
@@ -157,7 +182,7 @@ def begin() -> tuple[str, str]:
         "client_id": _settings()["client_id"],
         "redirect_uri": _way_back(),
         "response_type": "code",
-        "scope": "openid email profile",
+        "scope": "openid email",
         "state": _made_from(secret, "state"),
         "nonce": _made_from(secret, "nonce"),
         "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(_made_from(secret, "verifier").encode()).digest()).rstrip(b"=").decode(),
@@ -167,33 +192,50 @@ def begin() -> tuple[str, str]:
     return f"{CONSENT}?{urllib.parse.urlencode(asked)}", secret
 
 
-def finish(state: str, code: str, error: str, secret: str, browser: str) -> str:
-    """Google's answer, in the browser that asked: a session's key. SignInError when it is worth nothing, or the person is not on the list."""
+def finish(state: str, code: str, error: str, secret: str, browser: str, known: str = "") -> tuple[str, str]:
+    """Google's answer, in the browser that asked: a session's key, and the one by which the browser is known from now on
+    (`known`: the one it has). SignInError when it is worth nothing, or the person is not on the list."""
     if not is_on():
         raise SignInError("not_ready")
     if not secret or not hmac.compare_digest(state.encode(), _made_from(secret, "state").encode()):
         raise SignInError("again")
     if error or not code:
         raise SignInError("stopped")
-    who = _identity(code[:2048], secret)
+    known = known if _hash(known) in _sessions(what="known") else ""
+    who = _identity(code[:2048], secret, _hash(known) if known else "")
+    try:
+        key, known = _come_in(who, browser[:60], known or secrets.token_urlsafe(32))
+    except OSError as e:
+        print(f"  sign-in: it could not be written down ({e})")
+        raise SignInError("trouble") from None
+    print(f"  sign-in: {hidden(who['address'])} came in ({browser[:60]})")
+    return key, known
+
+
+def _come_in(who: dict, browser: str, known: str) -> tuple[str, str]:
     with _lock:  # nobody leaves the list between the look at it and the session
-        person = _person(who["address"])
+        there = person = _person(who["address"])
         if not person or person.get("number") not in (None, "", who["number"]):
             print(f"  sign-in: {hidden(who['address'])} is not on the list")
-            raise SignInError("not_listed")
+            raise SignInError("not_listed", who["address"])
         if not person.get("number") or not person.get("mark"):
             person = {**person, "number": who["number"], "mark": secrets.token_hex(8)}
-            d = _settings()
-            _save("google-signin.json", {**d, "people": [person if p.get("address") == person["address"] else p for p in d["people"]]})
+            d = _settings(True)
+            _save("google-signin.json", {**d, "people": [person if p is there else p for p in d["people"]]})
         key, now = secrets.token_urlsafe(32), int(time.time())
-        kept = _alive(_sessions(), now)
+        kept = _alive(_sessions(True), now)
         theirs = sorted((k for k, s in kept.items() if s["address"] == person["address"]), key=lambda k: kept[k]["used"])
         for old in theirs[: max(0, len(theirs) - MOST_SESSIONS + 1)]:
             del kept[old]
-        kept[_hash(key)] = {"address": person["address"], "mark": person["mark"], "browser": browser[:60], "made": now, "used": now}
-        _save("signed-in.json", {"sessions": kept})
-    print(f"  sign-in: {hidden(who['address'])} came in ({browser[:60]})")
-    return key
+        kept[_hash(key)] = {"address": person["address"], "mark": person["mark"], "browser": browser, "made": now, "used": now}
+        by_age = sorted(_sessions(True, "known").items(), key=lambda b: _number(b[1].get("used")), reverse=True)
+        browsers = {_hash(known): {"address": person["address"], "used": now}, **{k: b for k, b in by_age[: MOST_KNOWN - 1] if k != _hash(known)}}
+        _note(kept, browsers)
+    return key, known
+
+
+def _number(v) -> float:
+    return v if isinstance(v, int | float) else 0
 
 
 # ── what the owner sets, at home (Handler._door_post) ──
@@ -209,7 +251,7 @@ def set_address(name) -> None:
     if len(name) > 253 or not NAME.fullmatch(name) or name.endswith(access.LOCAL_NAMES):
         raise SetupError("the address is what you type in a browser outside, like https://music.example.com: no number, no port")
     with _lock:
-        _save("google-signin.json", {**_settings(), "host": name})
+        _save("google-signin.json", {**_settings(True), "host": name})
 
 
 def set_client(client_id, secret) -> None:
@@ -218,7 +260,7 @@ def set_client(client_id, secret) -> None:
     if not re.fullmatch(r"[\w.-]{1,200}\.apps\.googleusercontent\.com", client_id):
         raise SetupError("the client ID ends with .apps.googleusercontent.com")
     with _lock:
-        d = _settings()
+        d = _settings(True)
         secret = secret or (d.get("client_secret", "") if d.get("client_id") == client_id else "")
         if not re.fullmatch(r"[\x21-\x7e]{1,200}", secret):
             raise SetupError("paste the client's secret as well")
@@ -229,7 +271,7 @@ def switch(on: bool) -> None:
     with _lock:
         if on and not (configured() and _people()):
             raise SetupError("first the address, Google, and who may come in")
-        _save("google-signin.json", {**_settings(), "on": on})
+        _save("google-signin.json", {**_settings(True), "on": on})
 
 
 def put_person(address, profile) -> None:
@@ -240,8 +282,9 @@ def put_person(address, profile) -> None:
     if not isinstance(profile, str) or not profiles.exists(profile):
         raise SetupError("choose a profile")
     with _lock:
-        d, people = _settings(), _people()
-        there = next((p for p in people if str(p["address"]).lower() == address), None)
+        d, people = _settings(True), _people()
+        there = next((p for p in people if p["address"].lower() == address), None)
+        people = [p for p in people if p is there or p["address"].lower() != address]  # twice, in a file changed by hand
         if not there and len(people) >= MOST_PEOPLE:
             raise SetupError(f"there is room for {MOST_PEOPLE} people")
         changed = [{**p, "profile": profile} if p is there else p for p in people] if there else [*people, {"address": address, "profile": profile}]
@@ -252,8 +295,8 @@ def remove_person(address) -> None:
     """Off the list, and out of every browser."""
     address = str(address or "").strip().lower()
     with _lock:
-        _save("google-signin.json", {**_settings(), "people": [p for p in _people() if str(p["address"]).lower() != address]})
-        _save("signed-in.json", {"sessions": {k: s for k, s in _sessions().items() if str(s.get("address")).lower() != address}})
+        _save("google-signin.json", {**_settings(True), "people": [p for p in _people() if p["address"].lower() != address]})
+        _note(*({k: v for k, v in _sessions(True, what).items() if v["address"].lower() != address} for what in ("sessions", "known")))
 
 
 def remove_browser(shown) -> None:
@@ -266,7 +309,7 @@ def remove_browser(shown) -> None:
 def public() -> dict:
     """For the settings page: never the secret or a key."""
     d, now = _settings(), time.time()
-    browsers = [(k, s) for k, s in _alive(_sessions(), now).items() if (p := _person(str(s["address"]))) and s.get("mark") and s["mark"] == p.get("mark")]
+    browsers = [(k, s) for k, s in _alive(_sessions(), now).items() if (p := _person(s["address"])) and s.get("mark") and s["mark"] == p.get("mark")]
     return {
         "on": is_on(),
         "host": host(),
@@ -286,19 +329,21 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # the client's secret goes to one address only
 
 
-def _identity(code: str, secret: str) -> dict:
-    """Who Google says it is: {"address", "number"}."""
-    now = time.monotonic()
-    with _lock:
-        if len(_tried) == TRIES and now - _tried[0] < TRIES_SECONDS:
-            raise SignInError("busy")
-        _tried.append(now)
-    if not _asking.enter():
+def _identity(code: str, secret: str, known: str) -> dict:
+    """Who Google says it is: {"address", "number"}. `known`: the browser's hash, "" for a stranger's."""
+    asking = _asking_known if known else _asking
+    if not asking.enter():
         raise SignInError("busy")
     try:
+        now = time.monotonic()
+        with _lock:
+            tried = _tried.setdefault(known, collections.deque(maxlen=TRIES))
+            if len(tried) == TRIES and now - tried[0] < TRIES_SECONDS:
+                raise SignInError("busy")
+            tried.append(now)
         said = _exchange(code, secret)
     finally:
-        _asking.leave()
+        asking.leave()
     try:
         part = said["id_token"].split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
@@ -336,9 +381,14 @@ def _exchange(code: str, secret: str) -> dict:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=15) as r:  # nosec B310 - https only, checked above
             said = json.loads(r.read(MOST_ANSWER))
     except urllib.error.HTTPError as e:
-        with e:
-            print(f"  sign-in: Google said no ({e.code})")
-        raise SignInError("no_google" if e.code >= 500 else "again") from None  # a code that was used, or another client's
+        word = ""
+        with e, contextlib.suppress(OSError, ValueError, AttributeError, http.client.HTTPException):
+            word = json.loads(e.read(MOST_ANSWER)).get("error")
+        word = word if word in GOOGLE_SAYS else ""  # nothing from elsewhere goes into the log as it is
+        print(f"  sign-in: Google said no ({e.code}{' ' + word if word else ''})")
+        if word in ("invalid_client", "unauthorized_client", "redirect_uri_mismatch"):
+            raise SignInError("trouble") from None  # the owner's to put right: the client's secret, or what Google was told about it
+        raise SignInError("no_google" if e.code >= 500 or e.code == 429 else "again") from None  # a code that was used, or another client's
     except (OSError, ValueError, http.client.HTTPException) as e:
         print(f"  sign-in: Google could not be reached ({type(e).__name__})")
         raise SignInError("no_google") from None
@@ -353,7 +403,8 @@ def _hash(key: str) -> str:
 
 
 def _alive(sessions: dict, now: float) -> dict:
-    return {k: s for k, s in sessions.items() if isinstance(s.get("used"), int | float) and s["used"] > now - DAYS * 86400 and s.get("address")}
+    """Not one from long before, nor from long after: written by a clock that was wrong."""
+    return {k: s for k, s in sessions.items() if k not in _ended and isinstance(s.get("used"), int | float) and abs(now - s["used"]) < DAYS * 86400}
 
 
 def by_key(key: str) -> dict | None:
@@ -363,28 +414,34 @@ def by_key(key: str) -> dict | None:
 
 def by_session(session: str) -> dict | None:
     s = _alive(_sessions(), time.time()).get(session) if is_on() else None
-    person = _person(str(s["address"])) if s else None
+    person = _person(s["address"]) if s else None
     if not person or not s.get("mark") or s["mark"] != person.get("mark"):  # off the list, or on it again since: they sign in anew
         return None
     return {"session": session, "address": person["address"], "profile": person["profile"]}
 
 
 def used(session: str) -> None:
-    """Notes that this session is in use, now and then."""
+    """Notes that this session is in use, now and then. When it cannot be written down (a full disk), they stay in all the same."""
     now = int(time.time())
-    if now - _sessions().get(session, {}).get("used", now) < USED_EVERY:
+    if now - _sessions().get(session, {}).get("used", now) < USED_EVERY or now - _noted.get(session, 0) < USED_EVERY / 12:
         return
     with _lock:
-        kept = _alive(_sessions(), now)
-        if session in kept:
-            _save("signed-in.json", {"sessions": {**kept, session: {**kept[session], "used": now}}})
+        _noted[session] = now
+        try:
+            kept = _alive(_sessions(True), now)
+            if session in kept:
+                _note({**kept, session: {**kept[session], "used": now}})
+        except OSError as e:
+            print(f"  sign-in: the last use could not be written down ({e})")
 
 
 def leave(session: str) -> None:
+    """Signed out from now on. OSError: only until the next start, as it could not be written down."""
     with _lock:
-        kept = _sessions()
+        _ended.add(session)
+        kept = _sessions(True)
         if kept.pop(session, None):
-            _save("signed-in.json", {"sessions": kept})
+            _note(kept)
 
 
 def browser_name(agent: str) -> str:
