@@ -768,7 +768,7 @@ class Player:
             return None
         if action in ("pause", "play"):
             # a wax-player's file, no longer in the queue or another server's: it came by UPnP, and is driven by it
-            tell, state = (self._tell_file, self._file_state) if self._file_on else (self._tell_other, self._other_state)
+            tell, state = (self._file_teller(number), self._file_state) if self._file_on else (self._tell_other, self._other_state)
             self._command(action, tell, state, number)
         else:
             streammagic.control(self._dev(), action)
@@ -782,6 +782,18 @@ class Player:
             return False
         same = [str(other[k]).casefold() == str(track.get(k) or "").casefold() for k in ("title", "artist") if other[k] and (k == "title" or track.get(k))]
         return bool(other["title"]) and all(same)
+
+    def _file_teller(self, number: int):
+        """What says a pause or a play (`_command`) to the file that is on."""
+
+        def tell(action: str) -> bool:
+            with self.lock:  # not between the two requests that start a track: a pause would be lost
+                if number != self._commands:
+                    return False
+                self._tell_file(action)
+            return True
+
+        return tell
 
     def _tell_file(self, action: str) -> None:
         if action == "play":
@@ -877,14 +889,7 @@ class Player:
         number = self._new_command()
         if (done := self._device_control("pause", number)) is not None:
             return done
-
-        def tell(action):
-            with self.lock:  # not between the two requests that start a track: the pause would be lost
-                if number != self._commands:
-                    return False
-                self._tell_file(action)
-            return True
-
+        tell = self._file_teller(number)
         started = self._started
         self._pausing = number
         try:
