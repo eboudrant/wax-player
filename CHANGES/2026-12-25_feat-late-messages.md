@@ -11,10 +11,12 @@ at once: in the history, the plays, the likes and the tags. This is the second o
 - Each line counts once. Its id is written together with what it changes, in the same file, so a line sent again after a lost answer is known.
 - After a backup is put back the server no longer knows the last line the client had an answer for, and asks for what the client kept.
 - The last word wins, by the time it was said and not by the time it arrives: what was changed at home since stays.
-- A client's clock is corrected by the difference with the server's, and nothing is later than now.
-- An album or a track that has moved is found by the name it had, and the client hears the new one.
+- A client's clock is corrected by the difference with the server's, and nothing is later than now. Lines whose times cannot be right keep the order they were sent in.
+- An album or a track that has moved is found by the name it had, and the client hears the new one,
+  also when something else has the old name now. A like or a tag of an album that has become a disc of a set goes to the set, which is what the page shows.
 - The server decides what counts as a play, with the same rule as for what it plays itself.
 - What a removed person did is refused, never given to another.
+- If the server's own clock was ahead for a while, late listens stand below what was played then, until that time has passed.
 - Anyone in the house may send lines, as they may like and tag. `can` in `/api/hello` says `outbox`.
 
 ## Changes
@@ -23,8 +25,8 @@ at once: in the history, the plays, the likes and the tags. This is the second o
 
 ## Verification
 - `tests/test_outbox.py`: the same request twice, four at once, a failure half way, a backup put back and all sent again, like and unlike in both orders, a tag taken away
-  at home meanwhile, a full album, a removed person, clocks ahead, behind and never set, a folder moved before and after the line, there and back, a split album, lines
-  that make no sense.
+  at home meanwhile, a full album, a removed person, clocks ahead, behind and never set, a folder moved before and after the line, there and back, a split album, a disc
+  of a set, another album with the old name, lines that make no sense.
 - All the Python and JavaScript tests, ruff and bandit.
 
 ## Files modified

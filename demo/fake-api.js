@@ -1183,7 +1183,7 @@
     const ok = body => ({ status: 200, body });
     const err = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
 
-    /** What a client tells later (server/outbox.py): each line once. The pretend history takes no listens. */
+    /** What a client tells later (server/outbox.py): each line once. The pretend history takes no listens, and `older` knows only of other lines. */
     const told = new Map();  // the line's id -> true; and when each like and tag was last changed
     function outbox(body) {
       const { lines, server, before } = body, now = Date.now() / 1000;
@@ -1195,7 +1195,7 @@
         const { id, what, at, profile, on } = line || {};
         if (typeof id !== 'string' || !/^[\w-]{16,64}$/.test(id)) return { id: String(id || ''), is: 'refused', why: 'line' };
         if (told.has(id)) return { id, is: 'known' };
-        if (!['listen', 'like', 'tag'].includes(what)) return { id, is: 'refused', why: 'unknown' };
+        if (!['listen', 'like', 'tag'].includes(what)) return { id, is: 'refused', why: typeof what === 'string' ? 'unknown' : 'line' };
         if (!profiles().some(p => p.id === profile)) return { id, is: 'refused', why: 'profile' };
         told.set(id, true);
         if (what === 'listen') return { id, is: 'taken' };

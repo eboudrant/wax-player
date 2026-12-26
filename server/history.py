@@ -49,6 +49,7 @@ CREATE INDEX IF NOT EXISTS u.listens_album ON listens(album_key);
 
 OUTCOMES = ("playing", "finished", "skipped", "stopped")
 SAVE_EVERY = 30.0  # seconds between updates of the open row
+END_MARGIN = 5.0  # seconds before the end of a track where one that stops has finished it
 PASS_THROUGH = 5.0  # a track skipped before this many seconds was only passed through (Back, Next): not kept
 ROW_BYTES = 360  # disk per listen, indexes included (measured), for the size shown in Settings and the limit
 LIMITS_MB = (0, 10, 25, 50, 100, 250)  # 0: no limit
@@ -154,6 +155,8 @@ def add_listen(c, told: dict, who: str, began: float, ended: float, start: float
     t = {"genre": "", "album_genre": "", "year": 0, "album_year": 0, "codec": "", "sample_rate": 0, "bits": 0, **told, **(dict(r) if r else {})}
     duration = t["duration"] or told["duration"]
     counted = userdata.counts_as_play(heard, duration)
+    if duration and position >= duration - END_MARGIN:
+        outcome = "finished"  # as for what the server plays
     if outcome == "skipped" and heard < PASS_THROUGH and not counted:
         return  # only passed through
     cur = c.execute(

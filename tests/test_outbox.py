@@ -11,7 +11,7 @@ from unittest import mock
 
 from test_late_data import Home, key
 
-from server import database, history, outbox, profiles, userdata
+from server import albumsets, database, history, outbox, profiles, spelling, userdata
 from server.handler import Handler
 
 
@@ -168,6 +168,24 @@ class LikesAndTagsTest(Outbox):
         self.assertEqual(self.said(self.tag("LATE NIGHT")), ["taken"])
         self.assertEqual(self.rows("SELECT tag, added_by FROM u.album_tags"), [("Late night", sam)])
 
+    def test_a_tag_taken_away_late_is_not_put_back_by_an_older_line(self):
+        userdata.set_album_tags(1, ["Rain"])
+        early, late = self.now + 10, self.now + 20
+        self.now += 30
+        self.assertEqual(self.said(self.tag("rain", on=False, at=late), self.tag("Rain", at=early)), ["taken", "older"])
+        self.assertEqual(self.tags(), set())
+
+    def test_at_the_very_same_time_what_is_there_stays(self):
+        userdata.set_like("album", 1, True)
+        userdata.set_album_tags(1, ["Rain"])
+        self.assertEqual(self.said(self.like(on=False), self.tag("Rain", on=False)), ["older", "older"])
+
+    def test_an_older_line_for_a_full_album_is_not_asked_for_again(self):
+        userdata.set_album_tags(1, ["Rain"])
+        self.now += 1
+        userdata.set_album_tags(1, [f"Tag {n}" for n in range(userdata.MAX_TAGS_PER_ALBUM)])
+        self.assertEqual(self.said(self.tag("Rain", at=self.now - 0.5)), ["older"])
+
     def test_an_album_full_of_tags_takes_no_more(self):
         userdata.set_album_tags(1, [f"Tag {n}" for n in range(userdata.MAX_TAGS_PER_ALBUM)])
         self.now += 1
@@ -208,6 +226,16 @@ class ListensTest(Outbox):
         self.assertEqual(len(self.everything()["plays"]), 0)
         self.assertEqual([r[0] for r in self.rows("SELECT outcome FROM u.listens /* every profile */")], ["stopped", "stopped"])
         self.assertEqual(self.ids_kept(), 3)  # the one passed through is known too
+
+    def test_one_that_stops_at_the_end_is_finished(self):
+        self.send(self.heard(heard=198.0, outcome="stopped"))
+        self.assertEqual(self.rows("SELECT outcome FROM u.listens /* every profile */"), [("finished",)])
+
+    def test_numbers_that_make_no_sense(self):
+        self.send(self.heard("F9/01.flac", heard=1e9, duration=-5000, **{"from": 1e11}))
+        ((heard, duration, started),) = self.rows("SELECT listened, duration, started_at FROM u.listens /* every profile */")
+        self.assertEqual((heard, duration), (outbox.LONGEST, 0))
+        self.assertGreater(started, self.now - 3 * outbox.LONGEST)
 
     def test_a_late_listen_takes_its_place_in_the_history(self):
         self.now += 1000
@@ -261,15 +289,35 @@ class ClockTest(Outbox):
         ahead = self.like(at=self.now + 9000)
         listen = self.heard(ago=-9000)
         self.assertEqual(self.said(ahead, listen), ["taken", "taken"])
-        self.assertEqual(self.changes()[("album", "main", key(1), "")], self.now)
-        self.assertEqual(self.rows("SELECT ended_at, began FROM u.listens /* every profile */"), [(self.now, self.now - 200)])
+        self.assertAlmostEqual(self.changes()[("album", "main", key(1), "")], self.now, 2)
+        ((ended, began),) = self.rows("SELECT ended_at, began FROM u.listens /* every profile */")
+        self.assertLessEqual(ended, self.now)
+        self.assertAlmostEqual(ended, self.now, 2)
+        self.assertAlmostEqual(ended - began, 200)
         self.now += 1
         self.assertEqual(self.said(self.like(on=False)), ["taken"])  # and does not win for ever
 
     def test_a_clock_never_set_gives_the_time_it_arrives(self):
         self.send(self.heard(ago=self.now - 50), self.like(at=60))
-        self.assertEqual(self.began(), [self.now - 200])
-        self.assertEqual(self.changes()[("album", "main", key(1), "")], self.now)
+        self.assertAlmostEqual(self.began()[0], self.now - 200, 2)
+        self.assertAlmostEqual(self.changes()[("album", "main", key(1), "")], self.now, 2)
+
+    def test_lines_whose_times_cannot_be_right_keep_their_order(self):
+        for one, two in ((60, 90), (90, 60), ("+", 100), (100, "+"), (60, "-")):
+            self.now += 1000
+            first, second = ({"+": self.now + 50, "-": self.now - 500, 100: self.now + 100}.get(t, t) for t in (one, two))
+            lines = [self.like(at=first), self.tag("Rain", at=first), self.like(on=False, at=second), self.tag("Rain", on=False, at=second)]
+            self.assertEqual(self.said(*lines), ["taken"] * 4, (first, second))
+            self.assertEqual((self.likes(), self.tags()), (set(), set()))
+
+    def test_a_clock_set_right_during_a_track(self):
+        for at in (50, self.now - 40 * 86400, self.now - 100):  # never set; far behind; and ahead, set back
+            self.send(self.heard(at=at, ended=self.now - 100, heard=200.0))
+            self.assertEqual(self.began()[-1], self.now - 300, at)
+
+    def test_a_pause_makes_a_listen_longer_than_what_was_heard(self):
+        self.send(self.heard(ago=2000, ended=self.now - 800))
+        self.assertEqual(self.began(), [self.now - 2000])
 
 
 class NamesTest(Outbox):
@@ -334,6 +382,38 @@ class NamesTest(Outbox):
         self.assertEqual(self.likes(), {("main", "album", moved)})
         self.assertNotIn("now_at", self.send(self.like(key(1)))["lines"][0])  # made since: of the one that has the name now
 
+    def test_another_tracks_folder_took_the_old_name(self):
+        """Found by a review: the like of a track went to the one that has its old path now."""
+        line, listen = self.like("F1/01.flac", kind="track"), self.heard()
+        self.now += 10
+        self.move(1, "G")
+        self.now += 10
+        self.move(2, "F1")
+        self.now += 10
+        since = self.like("F1/01.flac", kind="track")
+        self.assertEqual([a.get("now_at") for a in self.send(line, listen, since)["lines"]], ["G/01.flac", "G/01.flac", None])
+        self.assertEqual(self.likes(), {("main", "track", "G/01.flac"), ("main", "track", "F1/01.flac")})
+        self.now += 10
+        self.move(2, "H")
+        late, later = self.like("F1/02.flac", kind="track", at=line["at"]), self.like("F1/02.flac", kind="track", at=since["at"])
+        self.assertEqual([a.get("now_at") for a in self.send(late, later)["lines"]], ["G/02.flac", "H/02.flac"])
+
+    def test_a_disc_of_a_set_is_shown_as_the_set(self):
+        before = self.now - 50
+        self.now += 10
+        set_id = albumsets.save({"title": "The box", "artist": "Artist", "discs": [{"id": 1}, {"id": 2}]})
+        set_key = userdata.album_key(set_id)
+        answers = self.send(self.like(), self.tag("Rain", at=self.now), self.heard(ago=self.now - before))["lines"]
+        self.assertEqual([(a["is"], a.get("now_at")) for a in answers], [("taken", set_key), ("taken", set_key), ("taken", None)])
+        shown = database.get_album(set_id)
+        self.assertEqual((shown["liked"], shown["tags"]), (True, ["Rain"]))
+        self.assertEqual(self.rows("SELECT album_key FROM u.listens /* every profile */"), [(key(1),)], "a listen stays the disc's")
+
+    def test_the_librarys_names_are_read_once_for_a_request(self):
+        with mock.patch.object(spelling, "same", wraps=spelling.same) as same:
+            self.send(*[self.like(f"Away/{n}.flac", kind="track") for n in range(100)])
+        self.assertLess(same.call_count, 250)
+
     def test_a_split_album_gives_its_like_to_each_part(self):
         line = self.like()
         self.now += 10
@@ -343,9 +423,10 @@ class NamesTest(Outbox):
             c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (?, ?, 'Part', 'Artist', 'F1')", (50 + n, k))
         userdata.move_album_keys(c, {key(1): parts})
         c.commit()
-        answer = self.send(line)["lines"][0]
+        answer = self.send(line, self.tag("Rain", at=line["at"]))["lines"][0]
         self.assertEqual((answer["is"], "now_at" in answer), ("taken", False))
         self.assertEqual({k for _p, _k, k in self.likes()}, parts)
+        self.assertEqual([self.tags(k) for k in parts], [{"Rain"}, {"Rain"}])
 
     def test_accents_written_another_way_are_the_same_name(self):
         c = database.conn()

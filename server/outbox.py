@@ -4,6 +4,10 @@ A client may play, like and tag while the server cannot be reached. It writes ea
 and sends the lines when the server answers again. Each line counts once, however often it is sent: its id is written
 together with what it changes (u.outbox_seen, in user.db, so a backup always holds the ids of exactly what it holds).
 
+The request: {"server", "now", "before", "lines": [...]}, up to 100 lines and 64 KB, the oldest line first. `server` is the one of /api/hello that the
+lines are for, `now` the client's clock as it sends them (seconds since 1970, as every time here). Refused whole: 400, not this shape; 413, too
+large; 409, for another server. The answer: {"now", "again", "lines": [{"id", "is", "why"?, "now_at"?}]}.
+
 A line is a listen, a like or a tag, and names tracks and albums by path and album key, never by number:
   {"id", "what": "listen", "at", "profile", "track", "album"?, "from"?, "ended", "position", "heard", "outcome", "device"?, "title"?, "artist"?,
    "album_title"?, "duration"?}: `at`, when the sound began, at the second `from`; `ended`, when it stopped, at `position`; `heard`: seconds of sound.
@@ -13,7 +17,8 @@ A line is a listen, a like or a tag, and names tracks and albums by path and alb
   {"id", "what": "tag", "at", "profile", "album", "tag", "on"}
 The answer says for each line, in the same order: taken, known (this id was here already), older (something later was said about it:
 nothing to change), or refused with `why`: profile (it is gone: never given to another), full (the album has all the tags it can have),
-unknown (a newer client's line), line (it makes no sense). A refused line leaves no trace. "now_at": the name it goes by now.
+unknown (a newer client's line), line (it makes no sense). A refused line leaves no trace. "now_at": the name it goes by now;
+a like or a tag of an album that is a disc of a set now is the set's.
 
 `before` is the last line the client had an answer for that was not refused. A server that does not know it went back to a backup
 and says "again": true, and the client sends what it kept.
@@ -38,7 +43,9 @@ MOST = 100  # lines in one request
 ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 CLOCK_OFF = 5.0  # seconds a client's clock may differ before its times are corrected
 FIRST = 1796083200.0  # 1 December 2026, before there was any of this: an earlier date is a clock that was never set
+JUST_BEFORE = 0.0001  # seconds, between lines whose times cannot be right: they keep their order
 LONGEST = 86400.0  # seconds of one listen
+PAUSES = 4 * 3600.0  # the pauses of one listen, at most: longer, and the clock was set right during it
 NAME = 4096
 TEXT = 500
 
@@ -70,7 +77,7 @@ def take(body: dict) -> dict:
         c = database.conn()
         try:
             again = before is not None and not _seen(c, before)
-            answers = [batch.line(c, line) for line in lines]
+            answers = [batch.line(c, line, at) for line, at in zip(lines, batch.times(lines), strict=True)]
             c.commit()
         except BaseException:
             c.rollback()
@@ -122,9 +129,21 @@ class _Batch:
         self.now, self.off = now, off
         self.said: list[tuple] = []  # likes for the open pages, once they are written
         self.listens = 0
-        self._have: dict[str, set[str]] = {}
+        self._spellings: dict[str, dict[str, list[str]]] = {}
 
-    def line(self, c, line) -> dict:
+    def times(self, lines: list) -> list[float]:
+        """When each line was written, by the server's clock: a like's or a tag's `at`, a listen's end. The client sends them in the
+        order it wrote them, so one whose time cannot be right (a clock never set, or later than now) was just before the next."""
+        out, after = [], self.now + JUST_BEFORE
+        for line in reversed(lines):
+            t = _number(line.get("ended" if line.get("what") == "listen" else "at")) if isinstance(line, dict) else None
+            if t is not None:
+                t += self.off
+                after = t if FIRST <= t <= self.now else after - JUST_BEFORE
+            out.append(min(after, self.now))
+        return out[::-1]
+
+    def line(self, c, line, at: float) -> dict:
         line_id = line.get("id") if isinstance(line, dict) else None
         if not isinstance(line_id, str) or not ID_RE.fullmatch(line_id):
             return {"id": line_id if isinstance(line_id, str) and _writable(line_id) else "", "is": "refused", "why": "line"}
@@ -140,7 +159,7 @@ class _Batch:
                 raise _Refused("line")
             if not profiles.exists(who):
                 raise _Refused("profile")
-            taken, was, names = how(c, line, who)
+            taken, was, names = how(c, line, who, at)
         except _Refused as e:
             return {"id": line_id, "is": "refused", "why": str(e)}
         c.execute("INSERT INTO u.outbox_seen (id, seen_at) VALUES (?, ?)", (line_id, self.now))
@@ -151,59 +170,51 @@ class _Batch:
 
     # ── the three kinds: (changed something, the name given, the names it goes by now) ──
 
-    def _like(self, c, line: dict, who: str) -> tuple[bool, str, list[str]]:
-        kind, key, on, at = line.get("kind"), _name(line.get("key")), line.get("on"), self._at(line)
+    def _like(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
+        _need_number(line.get("at"))
+        kind, key, on = line.get("kind"), _name(line.get("key")), line.get("on")
         if kind not in ("album", "track") or not isinstance(on, bool):
             raise _Refused("line")
-        names = self._names(c, kind, key, at)
+        names = self._shown(c, self._names(c, kind, key, at)) if kind == "album" else self._names(c, kind, key, at)
         taken = [k for k in names if userdata.like_at(c, who, kind, k, on, at)]
         self.said += [(who, kind, k, on) for k in taken]
         return bool(taken), key, names
 
-    def _tag(self, c, line: dict, who: str) -> tuple[bool, str, list[str]]:
-        key, on, at, tag = _name(line.get("album")), line.get("on"), self._at(line), line.get("tag")
+    def _tag(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
+        _need_number(line.get("at"))
+        key, on, tag = _name(line.get("album")), line.get("on"), line.get("tag")
         tag = userdata.clean_tag(tag) if isinstance(tag, str) and _writable(tag) else ""
         if not tag or not isinstance(on, bool):
             raise _Refused("line")
-        names = self._names(c, "album", key, at)
+        names = self._shown(c, self._names(c, "album", key, at))
         if on and not any(userdata.tag_fits(c, k, tag, at) for k in names):
             raise _Refused("full")
         return any([userdata.tag_at(c, who, k, tag, on, at) for k in names]), key, names
 
-    def _listen(self, c, line: dict, who: str) -> tuple[bool, str, list[str]]:
+    def _listen(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         path, outcome = _name(line.get("track")), line.get("outcome")
         if outcome not in ("finished", "skipped", "stopped"):
             raise _Refused("line")
-        heard, position = _need_number(line.get("heard"), LONGEST), _need_number(line.get("position"))
-        start = _need_number(line.get("from", 0))
-        began, ended = _need_number(line.get("at")), _need_number(line.get("ended"))
-        length = min(max(ended - began, heard), LONGEST * 7)  # with its pauses; a clock changed meanwhile does not make it shorter than what was heard
-        ended = self._right(began) + length
-        ended = min(ended, self.now)
+        heard, position = _need_number(line.get("heard"), LONGEST), _need_number(line.get("position"), LONGEST)
+        start = _need_number(line.get("from", 0), LONGEST)
+        first, length = _need_number(line.get("at")), _need_number(line.get("ended")) - _need_number(line.get("at"))
+        if first + self.off < FIRST or not heard <= length <= heard + PAUSES:
+            length = heard  # the clock was set during it: what was heard is what is known
+        ended, began = at, at - length
         album = line.get("album")
-        names = self._names(c, "track", path, ended - length)
-        albums = self._names(c, "album", _name(album), ended - length) if album else [""]
+        names = self._names(c, "track", path, began)
+        albums = self._names(c, "album", _name(album), began) if album else [""]
         told = {
             "path": names[0],
             "key": albums[0],
             "title": _text(line.get("title")) or path.rpartition("/")[2],
             "artist": _text(line.get("artist")),
             "album": _text(line.get("album_title")),
-            "duration": _number(line.get("duration")) or 0.0,
+            "duration": max(0.0, _number(line.get("duration")) or 0.0),
         }
-        history.add_listen(c, told, who, ended - length, ended, start, position, heard, outcome, _text(line.get("device")))
+        history.add_listen(c, told, who, began, ended, start, position, heard, outcome, _text(line.get("device")))
         self.listens += 1
         return True, path, names[:1]
-
-    # ── when ──
-
-    def _right(self, at: float) -> float:
-        """A time of the client's, by the server's clock."""
-        at += self.off
-        return self.now if at < FIRST else at
-
-    def _at(self, line: dict) -> float:
-        return min(self._right(_need_number(line.get("at"))), self.now)
 
     # ── what it is called now ──
 
@@ -212,13 +223,13 @@ class _Batch:
         split since. One found nowhere keeps its name, as the data of an album that is away does; if a scan finds it
         in another folder later, it goes along (server/moved.py)."""
         olds = c.execute("SELECT new, at FROM u.old_names WHERE kind = ? AND old = ? ORDER BY new", (kind, name)).fetchall()
-        later = [r["new"] for r in olds if r["at"] > at]
-        if later:  # given up after that: whatever has this name now is something else, or came back
-            names = later
+        later = [r for r in olds if r["at"] > at]
+        if later:  # given up after that, the first time: whatever has had this name since is something else
+            names = [r["new"] for r in later if r["at"] == min(x["at"] for x in later)]
         elif self._here(c, kind, name) or not olds:
             names = [name]
         else:
-            names = [r["new"] for r in olds]
+            names = [r["new"] for r in olds if r["at"] == max(x["at"] for x in olds)]
         return [n if self._here(c, kind, n) else self._spelled(c, kind, n) for n in names]
 
     @staticmethod
@@ -227,9 +238,21 @@ class _Batch:
             return c.execute("SELECT 1 FROM tracks WHERE path = ?", (name,)).fetchone() is not None
         return c.execute("SELECT 1 FROM albums WHERE key = ? UNION ALL SELECT 1 FROM tracks WHERE home_key = ? LIMIT 1", (name, name)).fetchone() is not None
 
+    @staticmethod
+    def _shown(c, names: list[str]) -> list[str]:
+        """The albums the page shows for them: a disc of a set the owner made is shown as the set, which has a like and tags of its own."""
+        out: dict[str, None] = {}
+        for name in names:
+            r = c.execute("SELECT a.key FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.home_key = ? LIMIT 1", (name,)).fetchone()
+            out[r["key"] if r else name] = None
+        return list(out)
+
     def _spelled(self, c, kind: str, name: str) -> str:
-        """The library's spelling of the same name (accents, server/spelling.py)."""
-        if kind not in self._have:
+        """The library's spelling of the same name (accents, server/spelling.py). All the names are read once for a request."""
+        if kind not in self._spellings:
             sql = "SELECT path FROM tracks" if kind == "track" else "SELECT key FROM albums UNION SELECT home_key FROM tracks"
-            self._have[kind] = {r[0] for r in c.execute(sql)}
-        return spelling.respelled({name}, self._have[kind]).get(name, name)
+            self._spellings[kind] = forms = {}
+            for (n,) in c.execute(sql).fetchall():
+                forms.setdefault(spelling.same(n), []).append(n)
+        found = self._spellings[kind].get(spelling.same(name), [])
+        return found[0] if len(found) == 1 else name
