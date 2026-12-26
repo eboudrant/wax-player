@@ -248,8 +248,31 @@ def conn() -> sqlite3.Connection:
     return _conn or connect()
 
 
-def lock() -> threading.RLock:
-    return _lock
+def _changing() -> bool:
+    """A change has begun and is not kept yet."""
+    try:
+        return bool(_conn and _conn.in_transaction)
+    except sqlite3.ProgrammingError:  # closed
+        return False
+
+
+class _Work:
+    """The lock, for writing: a change that failed half way is taken back, so that the next one does not keep it. Only what began here."""
+
+    def __enter__(self):
+        _lock.acquire()
+        self.mine = not _changing()
+
+    def __exit__(self, kind, error, trace):
+        try:
+            if kind and self.mine and _changing():
+                _conn.rollback()
+        finally:
+            _lock.release()
+
+
+def lock() -> _Work:
+    return _Work()
 
 
 def query(sql: str, args: tuple = ()) -> list[dict]:
