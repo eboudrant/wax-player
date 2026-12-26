@@ -15,6 +15,7 @@ Two small things found while reading the server again.
 
 ## Verification
 - New tests, each seen to fail without its change. All the Python tests pass. The lock takes 0.2 microseconds.
+- An older test looked a moment too early whether a place was given back, and failed once on GitHub: it waits now.
 
 ## Files modified
 - `server/access.py`, `server/database.py`, `server/userdata.py`, `server/browser.py`, `tests/test_access.py`, `tests/test_requests.py`

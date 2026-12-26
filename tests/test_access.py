@@ -189,6 +189,9 @@ class HandlerTest(unittest.TestCase):
         with mock.patch.object(events, "stream", lambda *_: None), mock.patch.object(database, "get_track", lambda _: None):
             for path in ("/api/events", "/media/1.flac", "/api/files/1.flac"):
                 self.ask("GET", path, **away)
+        until = time.monotonic() + 5  # the answer is here a moment before its place is free
+        while (handler._events_outside.now or handler._files_outside.now) and time.monotonic() < until:
+            time.sleep(0.01)
         self.assertEqual((handler._events_outside.now, handler._files_outside.now), (0, 0), "each place is given back")
         share = access.Share(1)
         self.assertEqual((share.enter(), share.enter()), (True, False))
