@@ -94,6 +94,38 @@ class OutsideTest(test_door.Doors):
         with mock.patch.object(database, "list_albums", side_effect=OSError(2, "gone", "/volume9/secret-music")):
             self.assertEqual(self.out("kim", "GET", "/api/albums"), (500, {"error": "server error"}))
 
+    def test_no_answer_is_kept_on_the_way(self):
+        """Each is for one person, and says so once."""
+        ask = [("GET", p, {}) for p in (*self.GETS, "/media/1", "/media/1.flac", "/api/files/1", "/media/9", "/static/js/player.js", "/api/nothing")]
+        ask += [("GET", "/media/1.flac", {"Range": r}) for r in ("bytes=0-99", "bytes=9000000-")]
+        ask += [("GET", p, {}) for p in ("/auth/", "/auth/google", "/art/abc-300.jpg")]
+        ask += [("HEAD", "/media/1.flac", {}), ("HEAD", "/api/events", {}), ("PUT", "/", {}), ("POST", "/api/like", {})]
+        tag = self.ask(self.door, "GET", "/static/js/player.js", Cookie=f"{door.SESSION}=kim")[1]["ETag"]
+        ask.append(("GET", "/static/js/player.js", {"If_None_Match": tag}))
+        seen = set()
+        for method, path, h in ask:
+            for who in ("kim", "nobody"):
+                status, headers, _ = self.ask(self.door, method, path, Cookie=f"{door.SESSION}={who}", X_Wax_Client=C1, **h)
+                said = headers.get_all("Cache-Control") or []
+                self.assertEqual(len(said), 1, (method, path, h, who, status, said))
+                self.assertRegex(said[0], r"private|no-store", (method, path, h, who, status))
+                seen.add(status)
+        self.assertLessEqual({200, 206, 303, 304, 401, 404, 416}, seen)
+        self.assertEqual(self.ask(self.door, "GET", "/media/1.flac", Cookie=f"{door.SESSION}=kim", Range="bytes=0-99")[0], 206)
+        self.assertNotIn("private", str(self.ask(self.home, "GET", "/media/1.flac")[1]), "at home as before")
+
+    def test_what_a_stranger_sends_along_is_not_waited_for(self):
+        with mock.patch.object(door, "REST", 0.3):
+            for drip in (False, True):
+                with socket.create_connection(self.door, timeout=10) as s:
+                    began = time.monotonic()
+                    s.sendall(b"POST /api/like HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 60000\r\n\r\n{")
+                    if drip:
+                        threading.Thread(target=self._drip, args=(s,), daemon=True).start()
+                    self.assertIn(b" 401 ", self._end(s), "answered all the same")
+                    self.assertLess(time.monotonic() - began, 2)
+        self.assertEqual(self.ask(self.door, "POST", "/api/like", "x" * 60_000, Content_Type="application/json")[0], 401, "a whole one is taken")
+
     def test_the_players_own_error_names_no_folder(self):
         self.sync("kim", C1)
         with mock.patch.object(player.Path, "write_text", side_effect=OSError(28, "No space left on device", "/volume9/secret-music/x")):
