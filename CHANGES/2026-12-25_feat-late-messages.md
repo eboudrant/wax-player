@@ -13,14 +13,15 @@ at once: in the history, the plays, the likes and the tags. This is the second o
 - The last word wins, by the time it was said and not by the time it arrives: what was changed at home since stays.
 - A client's clock is corrected by the difference with the server's, and nothing is later than now. Lines whose times cannot be right keep the order they were sent in.
 - An album or a track that has moved is found by the name it had, and the client hears the new one,
-  also when something else has the old name now. A like or a tag of an album that has become a disc of a set goes to the set, which is what the page shows.
+  also when something else has the old name now. An album that has become a disc of a set:
+  what was said before the set was made is the disc's, and the set takes it over as it did when it was made; what was said since is the set's.
 - The server decides what counts as a play, with the same rule as for what it plays itself.
 - What a removed person did is refused, never given to another.
 - If the server's own clock was ahead for a while, late listens stand below what was played then, until that time has passed.
 - Anyone in the house may send lines, as they may like and tag. `can` in `/api/hello` says `outbox`.
 
 ## Changes
-- `server/outbox.py`: the route's work, and the table of the ids. `server/userdata.py` (`like_at`, `tag_at`), `server/history.py` (`add_listen`).
+- `server/outbox.py`: the route's work, and the table of the ids. `server/userdata.py` (`like_at`, `tag_at`), `server/history.py` (`add_listen`), `server/albumsets.py` (`disc_changed`).
 - The demo's pretend server answers it too; the shape of the answer is in `shared/api.json`.
 
 ## Verification
@@ -30,6 +31,6 @@ at once: in the history, the plays, the likes and the tags. This is the second o
 - All the Python and JavaScript tests, ruff and bandit.
 
 ## Files modified
-- `server/outbox.py` (new), `server/userdata.py`, `server/history.py`, `server/database.py`, `server/handler.py`, `server/admins.py`, `server/hello.py`
+- `server/outbox.py` (new), `server/userdata.py`, `server/history.py`, `server/albumsets.py`, `server/player.py`, `server/database.py`, `server/handler.py`, `server/admins.py`, `server/hello.py`
 - `demo/fake-api.js`, `shared/api.json`, `shared/README.md`, `CLAUDE.md`
 - `tests/test_outbox.py` (new), `tests/test_shared.py`, `tests/test_admins.py`, `tests/shared.test.js`

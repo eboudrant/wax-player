@@ -4,7 +4,8 @@ A client may play, like and tag while the server cannot be reached. It writes ea
 and sends the lines when the server answers again. Each line counts once, however often it is sent: its id is written
 together with what it changes (u.outbox_seen, in user.db, so a backup always holds the ids of exactly what it holds).
 
-The request: {"server", "now", "before", "lines": [...]}, up to 100 lines and 64 KB, the oldest line first. `server` is the one of /api/hello that the
+The request: {"server", "now", "before", "lines": [...]}, up to 100 lines and 64 KB, the oldest line first (over several requests
+too: a line whose time cannot be right is put next to the others of its request). `server` is the one of /api/hello that the
 lines are for, `now` the client's clock as it sends them (seconds since 1970, as every time here). Refused whole: 400, not this shape; 413, too
 large; 409, for another server. The answer: {"now", "again", "lines": [{"id", "is", "why"?, "now_at"?}]}.
 
@@ -18,7 +19,7 @@ A line is a listen, a like or a tag, and names tracks and albums by path and alb
 The answer says for each line, in the same order: taken, known (this id was here already), older (something later was said about it:
 nothing to change), or refused with `why`: profile (it is gone: never given to another), full (the album has all the tags it can have),
 unknown (a newer client's line), line (it makes no sense). A refused line leaves no trace. "now_at": the name it goes by now;
-a like or a tag of an album that is a disc of a set now is the set's.
+an album that is a disc of a set now goes by the set's.
 
 `before` is the last line the client had an answer for that was not refused. A server that does not know it went back to a backup
 and says "again": true, and the client sends what it kept.
@@ -30,7 +31,7 @@ import math
 import re
 import time
 
-from server import database, history, profiles, spelling, userdata
+from server import albumsets, database, history, profiles, spelling, userdata
 
 OUTBOX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.outbox_seen (
@@ -122,6 +123,10 @@ def _text(v) -> str:
     return " ".join(v.split())[:TEXT] if isinstance(v, str) and _writable(v) else ""
 
 
+def _once(names) -> list[str]:
+    return list(dict.fromkeys(names))
+
+
 class _Batch:
     """The lines of one request, inside the database's lock."""
 
@@ -133,13 +138,14 @@ class _Batch:
 
     def times(self, lines: list) -> list[float]:
         """When each line was written, by the server's clock: a like's or a tag's `at`, a listen's end. The client sends them in the
-        order it wrote them, so one whose time cannot be right (a clock never set, or later than now) was just before the next."""
-        out, after = [], self.now + JUST_BEFORE
+        order it wrote them, so one whose time cannot be right (a clock never set, or later than now), or is the next one's too, was just before the next."""
+        out, after, said = [], self.now + JUST_BEFORE, None
         for line in reversed(lines):
             t = _number(line.get("ended" if line.get("what") == "listen" else "at")) if isinstance(line, dict) else None
             if t is not None:
+                same, said = t == said, t
                 t += self.off
-                after = t if FIRST <= t <= self.now else after - JUST_BEFORE
+                after = t if FIRST <= t <= self.now and not same else after - JUST_BEFORE
             out.append(min(after, self.now))
         return out[::-1]
 
@@ -175,10 +181,19 @@ class _Batch:
         kind, key, on = line.get("kind"), _name(line.get("key")), line.get("on")
         if kind not in ("album", "track") or not isinstance(on, bool):
             raise _Refused("line")
-        names = self._shown(c, self._names(c, kind, key, at)) if kind == "album" else self._names(c, kind, key, at)
-        taken = [k for k in names if userdata.like_at(c, who, kind, k, on, at)]
-        self.said += [(who, kind, k, on) for k in taken]
-        return bool(taken), key, names
+        if kind == "track":
+            names = self._names(c, kind, key, at)
+            taken = [k for k in names if userdata.like_at(c, who, kind, k, on, at)]
+            self.said += [(who, kind, k, on) for k in taken]
+            return bool(taken), key, names
+        taken = False
+        albums = self._albums(c, key, at)
+        for name, shown, made_later in albums:
+            if userdata.like_at(c, who, kind, name, on, at):
+                taken = True
+                if not made_later or albumsets.disc_changed(c, made_later, who, on):
+                    self.said.append((who, kind, shown, on))
+        return taken, key, _once(shown for _name, shown, _set in albums)
 
     def _tag(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         _need_number(line.get("at"))
@@ -186,10 +201,16 @@ class _Batch:
         tag = userdata.clean_tag(tag) if isinstance(tag, str) and _writable(tag) else ""
         if not tag or not isinstance(on, bool):
             raise _Refused("line")
-        names = self._shown(c, self._names(c, "album", key, at))
-        if on and not any(userdata.tag_fits(c, k, tag, at) for k in names):
+        albums = self._albums(c, key, at)
+        if on and not any(userdata.tag_fits(c, name, tag, at) for name, _shown, _set in albums):
             raise _Refused("full")
-        return any([userdata.tag_at(c, who, k, tag, on, at) for k in names]), key, names
+        taken = False
+        for name, _shown, made_later in albums:
+            if userdata.tag_at(c, who, name, tag, on, at):
+                taken = True
+                if made_later:
+                    albumsets.disc_changed(c, made_later, who, on, tag)
+        return taken, key, _once(shown for _name, shown, _set in albums)
 
     def _listen(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         path, outcome = _name(line.get("track")), line.get("outcome")
@@ -238,14 +259,17 @@ class _Batch:
             return c.execute("SELECT 1 FROM tracks WHERE path = ?", (name,)).fetchone() is not None
         return c.execute("SELECT 1 FROM albums WHERE key = ? UNION ALL SELECT 1 FROM tracks WHERE home_key = ? LIMIT 1", (name, name)).fetchone() is not None
 
-    @staticmethod
-    def _shown(c, names: list[str]) -> list[str]:
-        """The albums the page shows for them: a disc of a set the owner made is shown as the set, which has a like and tags of its own."""
-        out: dict[str, None] = {}
-        for name in names:
+    def _albums(self, c, key: str, at: float) -> list[tuple]:
+        """The albums that a like or a tag of `key` is for: (its key, the key the page shows it under, the set). A disc of a set the
+        owner made is shown as the set, which has a like and tags of its own: said after the set was made, it is for the set; said
+        before, it is for the disc, and the set takes it over from there (the third is given then). A set taken apart is its discs."""
+        out = []
+        for name in _once(d for n in self._names(c, "album", key, at) for d in albumsets.discs_of(c, n) or [n]):
             r = c.execute("SELECT a.key FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.home_key = ? LIMIT 1", (name,)).fetchone()
-            out[r["key"] if r else name] = None
-        return list(out)
+            shown = r["key"] if r else name
+            made = albumsets.set_of_disc(c, name) if shown != name else None
+            out.append((name, shown, made) if made and at < made["created"] else (shown, shown, None))
+        return out
 
     def _spelled(self, c, kind: str, name: str) -> str:
         """The library's spelling of the same name (accents, server/spelling.py). All the names are read once for a request."""

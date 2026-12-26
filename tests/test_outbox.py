@@ -310,6 +310,10 @@ class ClockTest(Outbox):
             self.assertEqual(self.said(*lines), ["taken"] * 4, (first, second))
             self.assertEqual((self.likes(), self.tags()), (set(), set()))
 
+    def test_two_words_in_the_same_second(self):
+        self.assertEqual(self.said(self.like(), self.like(on=False)), ["taken", "taken"])
+        self.assertEqual(self.likes(), set())
+
     def test_a_clock_set_right_during_a_track(self):
         for at in (50, self.now - 40 * 86400, self.now - 100):  # never set; far behind; and ahead, set back
             self.send(self.heard(at=at, ended=self.now - 100, heard=200.0))
@@ -382,6 +386,14 @@ class NamesTest(Outbox):
         self.assertEqual(self.likes(), {("main", "album", moved)})
         self.assertNotIn("now_at", self.send(self.like(key(1)))["lines"][0])  # made since: of the one that has the name now
 
+    def test_back_where_it_was_after_another_had_the_name(self):
+        line = self.like("F1/01.flac", kind="track")
+        for a, folder in ((1, "G"), (2, "F1"), (2, "H"), (1, "F1")):
+            self.now += 10
+            self.move(a, folder)
+        self.assertNotIn("now_at", self.send(line)["lines"][0])
+        self.assertEqual(self.likes(), {("main", "track", "F1/01.flac")})
+
     def test_another_tracks_folder_took_the_old_name(self):
         """Found by a review: the like of a track went to the one that has its old path now."""
         line, listen = self.like("F1/01.flac", kind="track"), self.heard()
@@ -398,11 +410,64 @@ class NamesTest(Outbox):
         late, later = self.like("F1/02.flac", kind="track", at=line["at"]), self.like("F1/02.flac", kind="track", at=since["at"])
         self.assertEqual([a.get("now_at") for a in self.send(late, later)["lines"]], ["G/02.flac", "H/02.flac"])
 
-    def test_a_disc_of_a_set_is_shown_as_the_set(self):
-        before = self.now - 50
+    def box(self):
         self.now += 10
         set_id = albumsets.save({"title": "The box", "artist": "Artist", "discs": [{"id": 1}, {"id": 2}]})
-        set_key = userdata.album_key(set_id)
+        self.now += 10
+        return set_id, userdata.album_key(set_id)
+
+    def apart(self, set_key):
+        self.now += 10
+        albumsets.ungroup(albumsets.set_id_of(set_key))
+        return {k: (("main", "album", k) in self.likes(), self.tags(k)) for k in (key(1), key(2))}
+
+    def test_said_before_the_set_was_made(self):
+        """As if it had been known then: on the set, and only on that disc once the set is taken apart."""
+        lines = self.like(), self.tag("Rain")
+        set_id, set_key = self.box()
+        self.assertEqual([(a["is"], a["now_at"]) for a in self.send(*lines)["lines"]], [("taken", set_key)] * 2)
+        shown = database.get_album(set_id)
+        self.assertEqual((shown["liked"], shown["tags"]), (True, ["Rain"]))
+        self.assertEqual(self.apart(set_key), {key(1): (True, {"Rain"}), key(2): (False, set())})
+
+    def test_taken_away_before_the_set_was_made(self):
+        for other in (False, True):  # the other disc has them too: then the set keeps them
+            self.setUp()
+            userdata.set_like("album", 1, True)
+            userdata.set_album_tags(1, ["Rain"])
+            if other:
+                userdata.set_like("album", 2, True)
+                userdata.set_album_tags(2, ["rain"])
+            self.now += 5
+            lines = self.like(on=False), self.tag("RAIN", on=False)
+            set_id, set_key = self.box()
+            self.assertEqual(self.said(*lines), ["taken"] * 2)
+            shown = database.get_album(set_id)
+            self.assertEqual((shown["liked"], len(shown["tags"])), (other, int(other)))
+            self.assertEqual(self.apart(set_key), {key(1): (False, set()), key(2): (other, {"rain"} if other else set())})
+
+    def test_what_was_done_to_the_set_since_stays(self):
+        lines = self.like(), self.tag("Rain")
+        set_id, _ = self.box()
+        userdata.set_like("album", set_id, True)
+        userdata.set_like("album", set_id, False)
+        userdata.set_album_tags(set_id, ["Rain"])
+        userdata.set_album_tags(set_id, [])
+        self.assertEqual(self.said(*lines), ["taken"] * 2)
+        shown = database.get_album(set_id)
+        self.assertEqual((shown["liked"], shown["tags"]), (False, []))
+
+    def test_said_of_a_set_that_was_taken_apart_since(self):
+        _, set_key = self.box()
+        lines = self.like(set_key), self.tag("Rain", album=set_key)
+        self.apart(set_key)
+        self.assertEqual(self.said(*lines), ["taken"] * 2)
+        self.assertEqual(self.likes(), {("main", "album", key(1)), ("main", "album", key(2))})
+        self.assertEqual((self.tags(key(1)), self.tags(key(2))), ({"Rain"}, {"Rain"}))
+
+    def test_a_disc_of_a_set_is_shown_as_the_set(self):
+        before = self.now - 50
+        set_id, set_key = self.box()
         answers = self.send(self.like(), self.tag("Rain", at=self.now), self.heard(ago=self.now - before))["lines"]
         self.assertEqual([(a["is"], a.get("now_at")) for a in answers], [("taken", set_key), ("taken", set_key), ("taken", None)])
         shown = database.get_album(set_id)
