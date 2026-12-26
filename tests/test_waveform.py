@@ -132,6 +132,37 @@ class SoonTest(unittest.TestCase):
             self.until(lambda: waveform._soon_now is None)
         self.assertEqual(self.made, ["bad.flac"])
 
+    def test_home_does_not_wait_while_outside_has_its_turn(self):
+        self.assertTrue(waveform._away.acquire(blocking=False))  # somebody outside asks for one outline after the other
+        self.go.release(2)
+        waveform.soon(self.file("away.flac"), 60, True)
+        self.until(lambda: waveform._soon_now == "")
+        waveform.soon(self.file("home.flac"), 60)
+        self.until(lambda: self.made)
+        self.assertEqual(self.made, ["home.flac"])
+        waveform._away.release()
+        self.until(lambda: waveform._soon_now is None)
+        self.assertEqual(self.made, ["home.flac", "away.flac"])
+        self.assertTrue(waveform._away.acquire(blocking=False), "the turn is given back")
+        waveform._away.release()
+
+    def test_what_went_wrong_once_is_tried_again_and_the_next_one_is_made(self):
+        first, gone, last = (self.file(n) for n in ("first.flac", "gone_bad.flac", "last.flac"))
+        self.go.release(5)
+        for error in (OSError("disk full"), ValueError("something else")):
+            with mock.patch.object(waveform, "get", side_effect=error), mock.patch("builtins.print") as said:
+                waveform.soon(first, 60, True)
+                self.until(lambda: waveform._soon_now is None)
+            said.assert_called_once()
+        with mock.patch.object(waveform, "get", side_effect=lambda *_: gone.unlink()):  # a share that went meanwhile
+            waveform.soon(gone, 60)
+            self.until(lambda: waveform._soon_now is None)
+        self.assertEqual(waveform._cannot, set())
+        waveform.soon(first, 60, True)
+        waveform.soon(last, 60)
+        self.until(lambda: waveform._soon_now is None)
+        self.assertEqual(sorted(self.made), ["first.flac", "last.flac"])
+
     def test_so_many_wait_and_no_more(self):
         with mock.patch.object(waveform, "MOST_SOON", 2):
             waveform.soon(self.file("now.flac"), 60)

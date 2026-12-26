@@ -6,9 +6,9 @@ A client that fetches a track, to keep or to play it, asks for its outline (the 
 
 ## Design
 - **As soon as a client asks for a file** (`/api/files/<id>`), or for its smaller copy, before that copy is made, the server puts the outline on a list and makes it in the background.
-- **One after the other,** so that of the two outlines or levels made at once, one place stays free for what plays, also when a client fetches a whole album.
-- **Each track once,** however often its file is asked for: a part of it, or again after "not ready yet". One of which no outline can be made is not tried again.
-- **Home first,** then what is asked for from outside. At most 500 tracks wait for each: any other is made when its outline is asked for, as before.
+- **One after the other:** two outlines or levels are made at once at most, and these take one of the two places, also when a client fetches a whole album.
+- **Each track once,** however often its file is asked for: a part of it, or again after "not ready yet". One of which no outline can be made is not tried again; after a full disk or a share that was away it is.
+- **Home first,** then what is asked for from outside, also while somebody there waits for an outline. At most 500 tracks wait for each: any other is made when its outline is asked for, as before.
 - Nothing with `WAVEFORM=0`. Network players fetch elsewhere (`/media`) and nothing changes for them.
 
 ## Changes

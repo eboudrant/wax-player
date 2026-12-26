@@ -141,7 +141,7 @@ def prefetch(path: Path | None, duration: float, outside: bool = False) -> None:
     threading.Thread(target=get, args=(path, duration, outside), name="waveform", daemon=True).start()
 
 
-# ── tracks whose file a client fetches: a whole album at once, maybe. One after the other, so that one of the two places stays free for what plays ──
+# ── tracks whose file a client fetches: a whole album at once, maybe. One after the other, so that they take one of the two places at most ──
 
 MOST_SOON = 500  # tracks waiting, at home and from outside each: the outline of one more is made when it is asked for
 _soon: dict[str, tuple[Path, float, bool]] = {}  # by key, in the order they came
@@ -174,22 +174,36 @@ def soon(path: Path, duration: float, outside: bool = False) -> None:
 
 def _work() -> None:
     global _soon_now
+    turn = False  # that of outside (`_away`): while others there have it, home's tracks that come go first
     while True:
         with _soon_guard:
             key = next((k for k, w in _soon.items() if not w[2]), None) or next(iter(_soon), None)
-            _soon_now = key
             if not key:
-                return
-            what = _soon.pop(key)
+                _soon_now = None
+                break
+            outside = _soon[key][2]
+            wait = outside and not turn
+            _soon_now = "" if wait else key
+            path, duration, _ = _soon[key] if wait else _soon.pop(key)
+        if wait:
+            turn = _away.acquire(timeout=0.2)
+            continue
+        if turn and not outside:
+            _away.release()
+            turn = False
         try:
-            made = get(*what)
-        except OSError:  # a full disk, say
-            made = None
-        if made is None:
-            with _soon_guard:
-                if len(_cannot) >= 1000:
-                    _cannot.clear()
-                _cannot.add(key)
+            if get(path, duration) is None and _key(path) == key:  # not a file that went or changed meanwhile
+                with _soon_guard:
+                    if len(_cannot) >= 1000:
+                        _cannot.clear()
+                    _cannot.add(key)
+        except Exception as e:  # noqa: BLE001 - a full disk, say: the next ones are made all the same
+            print(f"  waveform: not made ahead: {e!r}")
+        if turn:
+            _away.release()
+            turn = False
+    if turn:
+        _away.release()
 
 
 def prune(limit_mb: int | None = None) -> int:
