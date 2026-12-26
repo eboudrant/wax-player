@@ -182,6 +182,7 @@ class Player:
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
+        self._pausing = -1  # the number of the pause that is being sent
         self._numbers = threading.Lock()
         self._sending = threading.Lock()  # one pause or play at a time is sent and judged. Taken before self.lock, never after
         self._still_since: float | None = None  # when the device was first seen not playing
@@ -393,11 +394,12 @@ class Player:
         """(lock held) Give the queue away to another device: our track stops here (another source is left alone; `stop`
         False: nothing is sent, the music has gone there by itself), what was heard stays in the history, and this player
         is left empty. Returns what goes on elsewhere."""
+        pausing = self._pausing == self._commands
         self._new_command()  # a Play still being tried again was for this device
         ours = not self.external and 0 <= self.index < len(self.queue)
         mode = ""
         if ours and self.transport in ("PLAYING", "TRANSITIONING"):
-            mode = "play"
+            mode = "pause" if pausing and stop else "play"  # a pause this device has not taken yet goes along
         elif ours and self.transport == "PAUSED_PLAYBACK":
             mode = "pause"
         if stop and mode and self.device:
@@ -863,13 +865,21 @@ class Player:
 
         def tell(action):
             with self.lock:  # not between the two requests that start a track: the pause would be lost
+                if number != self._commands:
+                    return False
                 self._tell_file(action)
+            return True
 
         started = self._started
-        so = self._command("pause", tell, self._file_state, number)
-        if so and self._started != started:  # the next track started by itself just then: the pause is for that one
-            started = self._started
+        self._pausing = number
+        try:
             so = self._command("pause", tell, self._file_state, number)
+            if so and self._started != started:  # the next track started by itself just then: the pause is for that one
+                started = self._started
+                so = self._command("pause", tell, self._file_state, number)
+        finally:
+            if self._pausing == number:
+                self._pausing = -1
         if so == "STOPPED":
             with self.lock:
                 if self._started == started:  # between two tracks: the next one does not start, somebody said pause

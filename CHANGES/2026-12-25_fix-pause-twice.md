@@ -23,7 +23,7 @@ with the 400, was only made to happen on a pretend one. The mended server was no
 - Right after the opposite command the device may still be busy with that one: a command it refuses then is sent again every 0.3 seconds, for 3 seconds at most. A Play soon after a
   Pause starts the music.
 - Commands are numbered as they come, and one at a time is sent and judged: when two cross each other, the last one wins, also while the first is being sent again. Sleep,
-  another device and a picked track count as commands too. Not told apart: a pause while a play or an album is still waking the device from standby; the music then starts. On a
+  another device and a picked track count as commands too. A pause that the device has not taken yet goes along to the other device. Not told apart: a pause while a play or an album is still waking the device from standby; the music then starts. On a
   device that needs seconds for each answer, the second command waits for the answer to the first.
 - A device that is paused on an old track of its own queue is left paused, and Play goes on from there: before, the server started the next track by itself.
 - When the device refuses a pause because it is between two tracks, the next one does not start. Play then starts the track that had ended.
@@ -36,7 +36,7 @@ with the 400, was only made to happen on a pretend one. The mended server was no
 
 ## Verification
 - `tests/test_pause_play.py`: a pretend device that refuses what makes no sense, on both APIs, whose answers can be late, and which can still be busy. Among them what was seen
-  on the real one, at 0, 0.4, 0.8 and 1.2 seconds after the pause; and a play 0.2 to 2.9 seconds after a pause. 36 deliberate mistakes in the new code are each noticed by a test.
+  on the real one, at 0, 0.4, 0.8 and 1.2 seconds after the pause; and a play 0.2 to 2.9 seconds after a pause. 39 deliberate mistakes in the new code are each noticed by a test.
 - All the Python tests, ruff and bandit.
 
 ## Files modified
