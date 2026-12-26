@@ -8,16 +8,18 @@ Music plays in the kitchen, and wax-player opens on the living room, where nothi
 The setting is chosen by hand: nothing changes for who does not choose it. As the page opens:
 
 - a room plays: it is shown. Several do: the one last shown in this browser, else the device chosen last, else by name
-- this browser plays, or was paused less than 15 minutes ago: it stays on itself
+- this browser plays, or was paused less than 15 minutes ago: the page stays where it was. Also when its music, cut by closing the page, goes on as it opens
 - nothing plays, or no answer within a second: it stays where it was
 
-Only as the page opens, never later under a finger. Showing a room is only looking at it: nothing starts, stops or moves there.
+Only as the page opens, never later under a finger: a tab that is open already keeps its room when another one opens. Showing a room is only looking at it: nothing starts, stops or moves there.
 
 For the server, Automatic is a queue per device. `/api/renderers` goes on saying `queue_mode: "device"`, with `queue_auto: true` beside it, so a client that does not know the choice
 works as before. Version 26.18.0 and older read the unknown value in the settings file as "a queue per device".
 
 `GET /api/playing` answers from what the players last saw, without asking a device, so one that is off makes nobody wait. It never tells of the music of a browser: that is for this
 browser only. `known` is false for up to 15 seconds after a start, until each device that has a player was found and looked at. `ours` is false for the radio or another app.
+
+A room is known once it was chosen in wax-player. One that only ever plays the radio or another app is not followed, so it is not shown.
 
 ## Changes
 - `server/player.py`: the mode "auto", `queue_auto`, `now_playing`, `Player.sounds`.

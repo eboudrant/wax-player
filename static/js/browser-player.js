@@ -380,10 +380,11 @@ const BrowserPlayer = (() => {
   window.addEventListener('pageshow', e => { if (e.persisted) syncSoon(0); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(0); });
 
-  sync();
+  const started = sync();  // done once the server has said whether music goes on here
 
   return {
-    udn, name, mobile, select, onState, syncSoon,
+    udn, name, mobile, select, onState, syncSoon, started,
+    playing: () => active && want === 'PLAYING',
     /** The position heard here, more current than the server's (it syncs once a second). */
     position: () => (active && curUri ? cur.currentTime : null),
   };

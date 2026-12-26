@@ -13,10 +13,27 @@ const WAX_CLIENT = (() => {
   return v;
 })();
 
-const WaxZone = {
-  get: () => localStorage.getItem('wp.zone') || '',
-  set: udn => { if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone'); },
-};
+// The device chosen is the browser's, for all its tabs. The room that a tab showed by itself as it opened (rooms.js) is for that tab, and for
+// the ones opened later: under a tab that is open already the room, and so what its buttons command, never changes unasked.
+const WaxZone = (() => {
+  const tab = Math.random().toString(36).slice(2);
+  let mine = localStorage.getItem('wp.zone') || '';
+  return {
+    get() {
+      const by = localStorage.getItem('wp.zoneBy');
+      if (!by || by === tab) mine = localStorage.getItem('wp.zone') || '';
+      return mine;
+    },
+    set(udn) {
+      if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone');
+      localStorage.removeItem('wp.zoneBy');
+    },
+    show(udn) {
+      localStorage.setItem('wp.zoneBy', tab);
+      localStorage.setItem('wp.zone', udn);
+    },
+  };
+})();
 
 // The profile this browser listens as (server/profiles.py): its likes, history and plays. None chosen: the first one.
 const WaxProfile = {

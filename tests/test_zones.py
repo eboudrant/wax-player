@@ -161,6 +161,12 @@ class ZonesTest(unittest.TestCase):
             [(d["udn"], d["name"], d["playing"], d["ours"]) for d in said["devices"]],
             [(self.evo.udn, "Scripted", False, False), (bath.udn, "Bath", True, False), (kitchen.udn, "Kitchen", True, True)],
         )
+        with mock.patch.object(player.sonos, "leader", lambda udn: bath.udn if udn == kitchen.udn else udn):
+            self.assertEqual([d["name"] for d in player.now_playing()["devices"]], ["Scripted", "Bath"], "a speaker plays through its leader")
+        idle = player.zone(self.evo.udn)
+        idle.external, idle.now = True, {"state": "play"}  # a source of its own, which its UPnP side does not tell of
+        self.assertEqual([idle.sounds(), idle._playing_ours()], [True, False])
+        idle.external, idle.now = False, None
         bath.transport = "PAUSED_PLAYBACK"
         player.zone(bath.udn).poll_once()
         with mock.patch.object(kitchen, "call", side_effect=player.UpnpError("switched off")):

@@ -2180,6 +2180,8 @@ def _migrate_queue_file():
 
 def start() -> Player:
     """At startup: the players of devices that had a queue (browsers come back when their page syncs)."""
+    global _began
+    _began = time.monotonic()
     _migrate_queue_file()
     for f in sorted((config.DATA_DIR / "queues").glob("*.json")):
         try:

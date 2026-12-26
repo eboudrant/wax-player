@@ -24,12 +24,15 @@ const Rooms = (() => {
   async function asOpened() {
     const at = WaxZone.get();
     const played = Number(localStorage.getItem(PLAYED)) || 0;
+    // the browser's own first sync too: music that was cut by closing the page goes on here, however long ago that was
     const answer = await Promise.race([
-      apiGet('/api/playing').catch(() => null),
+      Promise.all([apiGet('/api/playing'), BrowserPlayer.started]).then(([a]) => a).catch(() => null),
       new Promise(done => setTimeout(done, WAIT, null)),
     ]);
+    if (!answer || BrowserPlayer.playing()) return;
     const udn = pick(answer, { at, played, now: Date.now() });
-    if (udn && WaxZone.get() === at) WaxZone.set(udn);  // not when a device was chosen meanwhile
+    if (!udn || WaxZone.get() !== at) return;  // a device was chosen meanwhile
+    try { WaxZone.show(udn); } catch (e) { /* no room to remember it: it stays, and the page opens all the same */ }
   }
 
   return { pick, playedHere, asOpened };
