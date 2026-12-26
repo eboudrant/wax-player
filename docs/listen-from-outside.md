@@ -160,7 +160,7 @@ network only. With the proxy on another machine, allow `8782` from that machine 
 ## 5. Open it, and check with a phone
 
 **At home, go on as today**, with `http://192.168.1.20:8780`. The address for outside may not open on your own Wi-Fi: many routers do not lead back in, and that is no mistake
-here. If you use a name of your own at home, write it down first, or it stops working when the switch goes on: a line `- ALLOWED_HOSTS=home.example.com` in the project's
+here. If you use a name of your own at home, write it down first, or it stops working when the switch goes on (and from a page opened by that name, the switch refuses): a line `- ALLOWED_HOSTS=home.example.com` in the project's
 file. It has to be another name than the one for outside.
 
 In **Settings > Outside**, turn on **Open to the outside**. Then take a phone and **turn its Wi-Fi off**, so that it really comes from outside.
