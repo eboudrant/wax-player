@@ -75,7 +75,7 @@ function _tracklistHtml(album) {
     }
     return `${header}
       <div class="track-row track-playable${TrackTitles.isOpen(t.id) ? ' whole' : ''}" data-track-id="${t.id}" onclick="playAlbum(${album.id}, ${i})" title="Play from here">
-        <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">${t.track_no || ''}</span><i class="bi bi-play-fill track-play"></i></span>
+        <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">${t.track_no || ''}</span><i class="bi bi-volume-up-fill track-now"></i><i class="bi bi-play-fill track-play"></i></span>
         <div class="min-w-0">
           ${TrackTitles.html(t)}
           ${various && t.artist ? `<p class="text-xs text-on-surface-v truncate">${esc(t.artist)}</p>` : ''}

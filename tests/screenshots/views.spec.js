@@ -1279,6 +1279,30 @@ test.describe('Album', () => {
     await expect(page.locator('#cover-src-discogs')).toHaveCount(0);
   });
 
+  for (const theme of ['black-hifi', 'silver-hifi', 'graphite', 'pixel', 'blue-glow']) {
+    test(`the playing track has a filled row and a speaker: ${theme}`, async ({ page }) => {
+      await openLibrary(page, { status: { theme } });
+      await page.goto('/#album/1');
+      const now = page.locator('#detail-body .track-current');
+      await expect(now).toHaveCount(1);
+      await expect(now).toHaveAttribute('aria-current', 'true');
+      await expect(now.locator('.track-now')).toBeVisible();
+      await expect(now.locator('.track-no')).toBeHidden();
+      await expect(page.locator('#detail-body .track-now:visible')).toHaveCount(1);
+      await page.evaluate(() => document.fonts.ready);
+      const list = page.locator('#detail-body .tracklist');
+      await list.scrollIntoViewIfNeeded();
+      await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
+      await page.mouse.move(0, 0);
+      await expect(list).toHaveScreenshot(`album-playing-${theme}.png`);
+      if (isDesktop(page)) {  // under the mouse: play again from here
+        await now.hover();
+        await expect(now.locator('.track-now')).toBeHidden();
+        await expect(now.locator('.track-play')).toBeVisible();
+      }
+    });
+  }
+
   test('box set: discs keep their own titles', async ({ page }) => {
     await openAlbum(page, 10);
     await expect(page.locator('#detail-body')).toContainText('3 discs');
