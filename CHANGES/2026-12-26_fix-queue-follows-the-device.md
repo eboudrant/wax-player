@@ -11,7 +11,8 @@ nothing is played anew. When the chosen player plays, nothing moves; other music
   a Sonos group gets another leader. Nothing is sent to the device that plays.
 - The address of a track holds the number of its place in a queue, which is not given again as long as a saved queue holds it or a later one. So an old queue, another server of the house or a radio does not take it, and a queue that was changed since still does.
 - A device that has not done the Stop of a move yet does not take the queue back: it has to have been quiet once. And while both play, a pause of the chosen one moves nothing either.
-- The chosen player on a radio or another source plays too: nothing moves. One that vanished while it played counts as playing for two minutes.
+- The chosen player on a radio or another source plays too: nothing moves. One that vanished while it played counts as playing until it is given up, after some minutes. A button pressed for
+  the chosen player starts the three seconds anew.
 - With a queue for each device nothing changes: each keeps its own.
 
 ## Changes

@@ -183,10 +183,12 @@ class ZonesTest(unittest.TestCase):
 
     def test_a_phone_that_vanished_while_it_played_is_waited_for(self):
         evo, phone = self._given_away()
-        phone.transport, phone.connected = "PLAYING", False
+        phone.transport = "PLAYING"
         with mock.patch.object(player, "BY_HAND", 0):
-            self._remote(evo, self.had[0], 43)
-            self.assertEqual(len(phone.queue), 3)
+            for connected in (True, False):  # its page is not missed at once
+                phone.connected = connected
+                self._remote(evo, self.had[0], 43)
+                self.assertEqual(len(phone.queue), 3)
             with phone.lock:
                 phone._gone()
             self._remote(evo, self.had[0], 160)
@@ -204,19 +206,17 @@ class ZonesTest(unittest.TestCase):
             self._remote(evo, self.had[0], 43)
         self.assertEqual(len(evo.queue), 3)
 
-    def test_a_button_pressed_during_the_move_counts(self):
+    def test_a_button_for_the_chosen_one_counts(self):
         evo, phone = self._given_away()
-        phone.transport, phone.connected = "PAUSED_PLAYBACK", True
-        real = self.phone.call
-
-        def slow(service, action, **k):
-            if action == "Stop":
-                phone._new_command()
-            return real(service, action, **k)
-
-        with mock.patch.object(self.phone, "call", slow), mock.patch.object(player, "BY_HAND", 0):
-            self._remote(evo, self.had[0], 43)
-        self.assertEqual(player.default_udn(), browser.udn_of(PHONE))
+        self._remote(evo, self.had[0], 43)
+        time.sleep(0.15)
+        phone._new_command()
+        with mock.patch.object(player, "BY_HAND", 0.1):
+            evo._poll()
+            self.assertEqual(len(phone.queue), 3, "counted anew")
+            time.sleep(0.15)
+            evo._poll()
+        self.assertEqual(len(evo.queue), 3)
 
     def test_a_full_disk_loses_no_queue(self):
         evo, phone = self._given_away()

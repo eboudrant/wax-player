@@ -228,7 +228,8 @@ class Player:
         self._ended_for_good = False  # a browser that left: its thread ends (end_browser)
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
         self._went_quiet = True  # it did not play for a moment, while its queue was elsewhere and quiet too: what plays now was begun on the device
-        self._by_hand: float | None = None  # since when it plays the shared queue of another one (time.monotonic)
+        self._by_hand: tuple | None = None  # since when it plays the shared queue of another one (time.monotonic), and that one's `_commands`
+        self._vanished = False  # it played, and has not answered since (`_gone`)
         self._volume_told = 0  # bumped after each change of the volume: a reading from before it is dropped
         self._volume_lock = threading.Lock()  # for the volume alone, as `lock` may be busy for seconds. Nothing else is taken inside
         self._told = 0  # bumped after each command to the device (pause, play, stop): the same
@@ -1488,7 +1489,7 @@ class Player:
             lev_album = self._album_of(self.index) if ours and not self.sleep.reached else None
             lev_position = self.position
             self._went_quiet = self._went_quiet or self.transport not in ("PLAYING", "TRANSITIONING")
-            by_hand = self.transport == "PLAYING" and self._went_quiet and qpos is None and self._is_our_host(uri)
+            by_hand = self.transport == "PLAYING" and qpos is None and self._is_our_host(uri)
         if volume_db is not None:
             self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position)
 
@@ -1795,7 +1796,7 @@ class Player:
         try:
             self._poll()
             with self.lock:
-                self.connected, self._silent_since = True, None
+                self.connected, self._silent_since, self._vanished = True, None, False
                 if self.error and self.error == self._poll_error:
                     self.error = ""  # the device answers again: its "unreachable" is over, or a fault of ours (an action's own error stays)
                 self._poll_error = ""
@@ -1823,6 +1824,7 @@ class Player:
         self.clock.reset()
         self.transport, self.was_playing, self.user_stopped = "STOPPED", False, True
         self.external, self.now, self.other = False, None, None
+        self._vanished = True
 
     # ── state for the UI ──────────────────────────────────
 
@@ -2298,29 +2300,33 @@ def _played_by_hand(pl: Player, uri: str, position: float) -> bool:
     if not chosen.lock.acquire(timeout=GLANCE_SECONDS):
         return False  # it is being told something: perhaps to play
     try:
-        pos = chosen._entry_pos(uri)
         if chosen._busy():
             if chosen.connected:
                 pl._went_quiet = False  # both play: a pause of the chosen one is no wish to hear the other
             return False
-        if pos is None:
+        pos = chosen._entry_pos(uri)
+        if pos is None or not (pl._went_quiet or chosen._vanished):
             return False
-        pl._by_hand = pl._by_hand or time.monotonic()
-        if time.monotonic() - pl._by_hand < BY_HAND:
+        since, commands = pl._by_hand or (0.0, -1)
+        if commands != chosen._commands:  # counted from the last button for the chosen one
+            pl._by_hand = since, commands = time.monotonic(), chosen._commands
+        if time.monotonic() - since < BY_HAND:
             return True
         track = database.get_track(chosen.queue[pos].track)
-        commands = chosen._commands
-        moved = chosen._hand_over(stop=chosen.connected and not chosen.standby)
-        if chosen._commands == commands + 1:  # else somebody presses a button for the chosen one just now: the pages stay with it
-            _moved_to.pop(pl.zone_udn(), None)
-            try:
-                renderers.save_settings(renderer_udn=pl.device.udn, renderer_location=pl.device.location)
-            except OSError as e:  # a full disk: the queue is on its way all the same
-                print(f"  the device chosen could not be saved: {e.strerror or e}")
+        moved = chosen._hand_over(stop=False)
+        commands, quiet = chosen._commands, chosen.device if moved["mode"] and chosen.connected and not chosen.standby else None
+        _moved_to.pop(pl.zone_udn(), None)
+        try:
+            renderers.save_settings(renderer_udn=pl.device.udn, renderer_location=pl.device.location)
+        except OSError as e:  # a full disk: the queue is on its way all the same
+            print(f"  the device chosen could not be saved: {e.strerror or e}")
     finally:
         chosen.lock.release()
     with pl.lock:
         pl._plays_already({**moved, "index": pos}, track["duration"] if track else 0, position)
+    if quiet and chosen._commands == commands:
+        with contextlib.suppress(UpnpError):
+            quiet.call(AVT, "Stop", InstanceID=0)  # paused there: what it had is played elsewhere
     chosen._wake.set()
     pl._wake.set()
     return False
