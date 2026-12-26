@@ -20,4 +20,4 @@ A client that fetches a track, to keep or to play it, asks for its outline (the 
   The whole album took 12.3 s, before 11.5 s. Not measured on a NAS.
 
 ## Files modified
-- `server/waveform.py`, `server/handler.py`, `tests/test_waveform.py`, `tests/test_files.py`, `tests/test_smaller.py`
+- `server/waveform.py`, `server/handler.py`, `tests/test_waveform.py`, `tests/test_files.py`, `tests/test_smaller.py`, `tests/test_access.py`
