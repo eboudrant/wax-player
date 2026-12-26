@@ -831,7 +831,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     told = self._player_command(pl, command, body) if told is None else told
                 return self.send_json(told)  # outside: a client that hung up does not make it "not done"
         except UpnpError as e:
-            return self.send_json({**self._zone().state(), "error": str(e)}, 409)  # after the state, which has an "error" of its own
+            try:
+                state = self._zone().state()
+            except player.NoPlace:  # the reason alone: a state without a device would be taken for this browser's
+                state = {}
+            return self.send_json({**state, "error": str(e)}, 409)  # after the state, which has an "error" of its own
         except (TypeError, ValueError, KeyError) as e:
             return self.send_json({"error": f"bad request: {e}"}, 400)
         return self._404()
@@ -1107,7 +1111,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not browser.CLIENT_RE.fullmatch(client):
             raise ValueError("bad browser id")
         if player.browser_zone(browser.udn_of(client), self._outside()) is None:  # its player follows it (and gets back its queue after a restart)
-            raise UpnpError("too many browsers are playing: close wax-player in one of them, or choose another device")
+            full = "too many browsers are playing: close wax-player in one of them, or choose another device"
+            raise player.NoPlace(full) if self._outside() else UpnpError(full)
         dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")))
         desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
         if select:
