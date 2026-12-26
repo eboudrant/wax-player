@@ -1,0 +1,43 @@
+name: My player
+description: A player that does not show up, or does not play as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If wax-player finds your player, run its test first: Settings > Devices > your player > **Test this device**. It takes about 4 minutes, and
+        **Send the report** opens a form of its own, filled in. Use the form here when the player is not found, or for what the test does not say.
+
+        Issues are public. Please leave out names of people, addresses (also `192.168...`), and anything private in a log or a picture.
+  - type: input
+    id: player
+    attributes:
+      label: Maker and model
+      placeholder: Cambridge Audio CXN100
+    validations:
+      required: true
+  - type: dropdown
+    id: found
+    attributes:
+      label: Does wax-player find it?
+      options:
+        - "Yes"
+        - "No"
+        - Sometimes
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: Does another app play on it over UPnP / DLNA?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version, and where wax-player runs
+      description: The version is in Settings > Updates.
+      placeholder: app-2026.21, Docker on a QNAP
+    validations:
+      required: true

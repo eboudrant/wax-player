@@ -23,12 +23,15 @@ browser. Your files stay where they are, nothing is uploaded, and there is no ac
 
 ## Does it work with my player?
 
-Yes, if it is a **UPnP / DLNA** network player: most streamers, AV receivers and many amplifiers are, and some speakers
+It should, if it is a **UPnP / DLNA** network player: most streamers, AV receivers and many amplifiers are, and some speakers
 and TVs. Look for one of those words in its specifications. AirPlay-only, Chromecast-only and Bluetooth speakers do not
 work. **The browser** you use can play too.
 
+Two models were really tried so far, both mine: the **Cambridge Audio Evo 150 SE** and **CXN100**. The
+[device test](#certified-devices) tells you about yours in 4 minutes.
+
 - Your files are sent as they are, never converted.
-- No gap between tracks when the player accepts the next one in advance (most do).
+- No gap between tracks when the player accepts the next one in advance (both of mine do).
 - Covers and track names show on the player's own screen.
 
 **Cambridge Audio** players (StreamMagic) do more: power on and off, sleep after 20 minutes with nothing playing, exact
@@ -53,12 +56,15 @@ Put wax-player on a machine that stays on while music plays: a NAS, a home serve
 on the same network as your player.
 
 - **Synology**: [the install guide](https://eboudrant.github.io/wax-player/install/), about 15 minutes. It has notes for QNAP, Unraid
-  and TrueNAS too.
+  and TrueNAS too. Nobody has told me they tried those.
 - **Another Linux machine or NAS**: Docker, below.
 - **macOS or Windows**: from the source, below. Docker Desktop cannot find players on the network.
+  I use it on a Mac; I have not tried Windows and know of nobody who has.
 - **With Claude Code**: `/plugin marketplace add eboudrant/wax-player`, then `/plugin install wax-player@wax-player`, and ask
   "install wax-player on my NAS". It asks before it changes anything. Another agent can follow
   [`skills/install-wax-player/SKILL.md`](skills/install-wax-player/SKILL.md).
+
+Installed it on something other than a Synology, a Mac or plain Linux? [Tell me how it went](#help), also when all was well.
 
 ### Docker (Linux, NAS)
 
@@ -119,6 +125,23 @@ Albums appear while the first scan reads them.
 - **On a phone or iPad**: add it to the Home Screen and it opens like an app.
 
 wax-player only reads your music files. The one exception is a duplicate copy you choose to remove, which goes to a trash folder.
+
+## What it does not do
+
+- **Other formats**: AAC, Apple Lossless (`.m4a`), OGG and DSD files are not read. They do not show up in the library, and stay
+  where they are.
+- **Playlists**: there are none, neither its own nor from `.m3u` files. There is a queue for each player, and likes and tags.
+- **The same music in several rooms**: wax-player does not group players. Different players can play different music, but not
+  the same music in step. Speakers that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
+- **A login**: there is none, so it is for your home network, and never open to the internet ([Away from home](#away-from-home) says what to
+  use instead). Profiles keep people's likes apart, and an admin's PIN
+  protects settings, but neither keeps anybody out.
+
+## Help
+
+Something does not work, or you have a question? [Open an issue](https://github.com/eboudrant/wax-player/issues/new/choose): there is
+a short form for a fault, for a player, and for a question. Issues are public, so leave out names, addresses and anything private.
+An answer may take a few days.
 
 ## Using it
 

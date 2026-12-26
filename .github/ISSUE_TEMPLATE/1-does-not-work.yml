@@ -1,0 +1,37 @@
+name: It does not work
+description: Something is broken, or not as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out names of people, addresses (also `192.168...`), and anything private in a log or a picture.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: App and Base, in Settings > Updates.
+      placeholder: app-2026.21, base-2026.1
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Where does wax-player run?
+      placeholder: Docker on a Synology DS920+, or from the source on a Mac
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else that may help
+      description: The browser, a picture, or some lines of the log (`docker logs wax-player`). The log names your players, their addresses and your folders, so take those out.
+    validations:
+      required: false

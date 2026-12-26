@@ -156,7 +156,7 @@ iTerm, the IDE) may find devices on the local network. It must be allowed (Syste
 Local Network), otherwise no device shows and connections fail with "No route to host". A music folder on a NAS is
 an SMB mount such as `/Volumes/music`; it must be mounted before the server starts.
 
-**Windows** is not tested by the author. If devices are not found, allow Python through Windows Defender Firewall
+**Windows** is not tested by the author, and nobody is known to have tried it: say so to the user. If devices are not found, allow Python through Windows Defender Firewall
 for private networks (inbound TCP 8780 and UDP 1900).
 
 ### Keep it running (optional, ask first)
