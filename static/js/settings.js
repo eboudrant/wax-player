@@ -461,6 +461,15 @@ async function setScanCheck(select) {
   }
 }
 
+/** Music that the last scan did not read, by kind, the most first: "212 music files were left out: 200 M4A, 12 OGG. ..."; "" when there is none. */
+function leftOutText(scan) {
+  const kinds = Object.entries(scan?.changes?.left_out || {}).sort((a, b) => b[1] - a[1]);
+  if (!kinds.length) return '';
+  const total = kinds.reduce((n, [, files]) => n + files, 0);
+  return `${total.toLocaleString()} music file${total === 1 ? ' was' : 's were'} left out: ${kinds.map(([kind, files]) => `${files.toLocaleString()} ${kind}`).join(', ')}. `
+    + 'wax-player reads FLAC, MP3, WAV and AIFF.';
+}
+
 function _renderScanSummary(scan) {
   const check = document.getElementById('scan-check');
   if (check && scan.check_min !== undefined && document.activeElement !== check) {
@@ -470,7 +479,9 @@ function _renderScanSummary(scan) {
   document.getElementById('scan-arriving').textContent = arriving
     ? `New music arriving in ${arriving} folder${arriving === 1 ? '' : 's'}: each track is added once its copy is done.`
     : '';
-  const el = document.getElementById('settings-scan');
+  const el = document.getElementById('settings-scan'), left = document.getElementById('settings-left-out');
+  left.textContent = scan.running ? '' : leftOutText(scan);
+  left.classList.toggle('hidden', !left.textContent);
   if (scan.running) {
     el.textContent = `Scanning: ${scan.phase}${scan.total ? ` ${scan.done}/${scan.total}` : ''}…`;
   } else if (scan.finished_at) {

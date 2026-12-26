@@ -25,7 +25,7 @@ function _renderStatus(s) {
   if (sub) {
     sub.textContent = scan.error
       ? `Scan failed: ${scan.error}`
-      : scan.running ? 'Scanning your music folder…' : `Nothing found in ${s.music_dir}`;
+      : scan.running ? 'Scanning your music folder…' : leftOutText(scan) || `Nothing found in ${s.music_dir}`;
   }
 }
 
