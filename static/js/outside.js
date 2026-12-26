@@ -67,7 +67,8 @@ const Outside = (() => {
     const says = {
       home: old[c.port] || `${host} leads to port ${state.home_port}, the one for home, without a sign-in. Send it to port ${state.port} now, then check again.`,
       outside: `${host} leads to port ${state.port}, as it should. This was seen from home: check it once with a phone too, its Wi-Fi off.`,
-      partly: `Not all of it could be checked: one way to ${host} leads to port ${state.port}, another could not be looked at from here. ${phone}`,
+      partly: c.port ? `Not all of it could be checked: ${host} leads to port ${state.port}, but something answers at its port ${c.port} too. On a phone, its Wi-Fi off, http://${host}:${c.port} must not open.`
+        : `Not all of it could be checked: one way to ${host} leads to port ${state.port}, another could not be looked at from here. ${phone}`,
       inside: `Could not be checked: here at home, ${host} leads straight into the house. From outside it may lead elsewhere. ${phone}`,
       other: `Could not be checked: something else answers at ${host} from here${c.status ? ` (${c.status})` : ''}. It may be your router's own page, or a proxy that does not reach port ${state.port}. ${phone}`,
       no_name: `Could not be checked: this server does not find the name ${host}. Is it spelled right?`,
@@ -213,11 +214,12 @@ const Outside = (() => {
   /** The server asks its own address: some seconds, when nobody answers. */
   async function check() {
     if (checking) return;
-    const show = () => { if ($('outside-seen')) $('outside-seen').innerHTML = _seen(); };
+    const show = () => { if (state && $('outside-seen')) $('outside-seen').innerHTML = _seen(); };
     checking = true;
     show();
     try {
-      state.check = (await _filesPost('/api/outside/check', {})).check;
+      const { check: found } = await _filesPost('/api/outside/check', {});
+      if (state) state.check = found;  // another state than before, when something else was changed meanwhile
     } catch (e) {
       toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');
     } finally {

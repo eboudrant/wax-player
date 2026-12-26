@@ -3839,7 +3839,7 @@ test.describe('Pages', () => {
         await new Promise(done => { answer = done; });
         outside.check = { host: outside.host, status: 0, port: 0, trusted: true, at, ...next };
       }
-      return r.fulfill({ json: outside });
+      return r.fulfill({ json: structuredClone(outside) });
     });
     await page.goto('/#settings/outside');
     const line = page.locator('#outside-check'), button = line.locator('button');
@@ -3857,7 +3857,8 @@ test.describe('Pages', () => {
       [{ found: 'inside' }, 'Could not be checked: here at home, music.example.com leads straight into the house.'],
       [{ found: 'other', status: 404 }, 'Could not be checked: something else answers at music.example.com from here (404).'],
       [{ found: 'no_name' }, 'Could not be checked: this server does not find the name music.example.com.'],
-      [{ found: 'partly' }, 'Not all of it could be checked'],
+      [{ found: 'partly' }, 'another could not be looked at from here'],
+      [{ found: 'partly', port: 8780 }, 'something answers at its port 8780 too'],
       [{ found: 'home', port: 80 }, 'http://music.example.com, without the s of https, leads to port 8780'],
       [{ found: 'outside', trusted: false }, 'Browsers will not trust its certificate: look at your proxy.'],
       [{ found: 'outside' }, 'music.example.com leads to port 8782, as it should. This was seen from home: check it once with a phone too'],
@@ -3870,6 +3871,17 @@ test.describe('Pages', () => {
       await expect(line).toContainText(says);
       await expect(line.locator('.bi-check-lg')).toHaveCount(found.found === 'outside' && found.trusted !== false ? 1 : 0);
     }
+    next = { found: 'home', port: 443 };  // it said all is right: another change during the look keeps nothing of that
+    answer = null;
+    await button.click();
+    await expect.poll(() => !!answer).toBe(true);
+    const put = page.waitForResponse('**/api/outside/people');
+    await page.locator('#outside-people li select').dispatchEvent('change');
+    await put;
+    await expect(line).toContainText('Looking where');
+    answer();
+    await expect(line).toContainText('leads to port 8780');
+    next = { found: 'outside' };
     await page.click('#outside-add');  // the answer comes while somebody types: nothing of theirs is lost
     await page.fill('#outside-address', 'alex@example');
     answer = null;

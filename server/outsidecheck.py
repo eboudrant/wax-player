@@ -43,9 +43,9 @@ def seen(path: str, port: str) -> None:
 
 def look(host: str) -> dict:
     """{"host", "found", "port", "status", "trusted", "at"}. `found`:
-    home: it came to home's port, by `port`; outside: to the right one, by every way; partly: by one, another could not be looked at; inside: to
-    the right one, but the name leads straight into the house here; other: somebody else answered, with `status`; no_name: nobody knows this
-    name; nothing: nobody answered. `trusted`: no browser will mind the certificate, as far as it was seen."""
+    home: it came to home's port, by `port`; outside: to the right one, by every way; partly: by one, but another could not be looked at, or
+    somebody is there at `port`; inside: to the right one, but the name leads straight into the house here; other: somebody else answered, with
+    `status`; no_name: nobody knows this name; nothing: nobody answered. `trusted`: no browser will mind the certificate, as far as it was seen."""
     if not _one.acquire(blocking=False):
         raise Busy("it is being checked already")
     try:
@@ -83,9 +83,9 @@ def _look(host: str) -> dict:
     trusted = all(w.trusted for w in right)
     if any(w.near for w in right):
         return {"found": "inside", "trusted": trusted}
-    shut = not any(w.answered and not w.near for w in ways if w.port == config.HTTP_PORT)  # somebody is there, but did not hand the number on
+    somebody = any(w.answered and not w.near for w in ways if w.port == config.HTTP_PORT)  # somebody is there, but did not hand the number on
     every = len(right) == len(front) and len(addresses) <= MOST_ADDRESSES and all(w.done for w in ways)
-    return {"found": "outside" if every and shut else "partly", "trusted": trusted}
+    return {"found": "outside" if every and not somebody else "partly", "trusted": trusted, "port": config.HTTP_PORT if somebody else 0}
 
 
 def _addresses(host: str) -> list[str]:
@@ -146,6 +146,8 @@ class _Way:
             c = http.client.HTTPConnection(self.host, self.port)
             c.sock = self._socket = _secured(s, self.host, self.trusted) if secure else s  # another one: the first is empty then
             name = self.host if self.port in (HTTPS, HTTP) else f"{self.host}:{self.port}"
+            if self._stopped:  # meanwhile
+                return c.sock.close()
             with c.sock:
                 c.request("GET", f"/api/hello?check={self.number}", headers={"Host": name, "User-Agent": "wax-player", "Connection": "close"})
                 self.status = c.getresponse().status

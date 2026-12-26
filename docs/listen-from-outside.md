@@ -170,6 +170,7 @@ In **Settings > Outside**, turn on **Open to the outside**. wax-player then asks
 | *leads to port 8782, as it should* | Go on with the phone |
 | *leads to port 8780*, with or without *https*, or *Port 8780 answers* | **Turn to the router and the proxy now**, before anything else: step 4, and *Before you begin*. Then **Check the address** |
 | *Could not be checked*, or *Not all of it could be checked* | Mostly no fault, but no all-clear either: many homes cannot see themselves from outside. The phone tells |
+| *something answers at its port 8780 too* | On the phone, `http://music.example.com:8780` must not open. If it does, take that way away |
 | *does not find the name* | Look at the spelling, then at *Before you begin*: does the name lead to your home yet? |
 | *something else answers*, with 502, 503 or 504 | The proxy does not reach port 8782: look at its rule, and at the firewall. With another number it may be the router's own page |
 | *Browsers will not trust its certificate* | The proxy shows another one: step 4 |

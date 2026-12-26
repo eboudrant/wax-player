@@ -164,13 +164,31 @@ class OutsideCheckTest(test_door.Doors):
         self.assertEqual(look(right), "outside")
         self.assertEqual((look(other), look(silent)), ("other", "partly"))
         self.assertEqual(look(right, near=("b",)), "inside")
+        bad = self.https(self.proxy(self.door)).server_address[1]
+        ports["b"] = bad
+        tls = lambda s, host, strict: SECURED(s, host, strict) if s.getpeername()[1] == bad else s  # noqa: E731
+        said = self.look(1, _connect=connect, _addresses=lambda host: ["a", "b"], _secured=tls)
+        self.assertEqual((said["found"], said["trusted"]), ("outside", False), "one of the two certificates")
         self.assertEqual(look(self.proxy(self.home).server_address[1]), "home")
         with mock.patch.object(outsidecheck, "MOST_ADDRESSES", 1):
             self.assertEqual(look(right), "partly", "one more was not asked")
 
     def test_somebody_else_at_the_number_of_home_s_port(self):
         with mock.patch.object(config, "HTTP_PORT", self.proxy(status=400).server_address[1]):  # it may lead home by a way of its own, such as https there
-            self.assertEqual(self.look(self.proxy(self.door).server_address[1])["found"], "partly")
+            found = self.look(self.proxy(self.door).server_address[1])
+            self.assertEqual((found["found"], found["port"]), ("partly", config.HTTP_PORT))
+
+    def test_a_way_that_was_still_being_looked_at(self):
+        right, late = self.proxy(self.door).server_address[1], threading.Event()
+        self.addCleanup(late.set)
+
+        def connect(address, port):
+            if port == config.HTTP_PORT:
+                late.wait(5)
+            return CONNECT(address, port)
+
+        with mock.patch.object(outsidecheck, "HTTP", 1):
+            self.assertEqual(self.look(right, _connect=connect, LONGEST=0.5)["found"], "partly")
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_nothing_goes_on_after_it(self):
@@ -186,6 +204,8 @@ class OutsideCheckTest(test_door.Doors):
 
         there.RequestHandlerClass.do_GET = drip
         self.look(there.server_address[1], _secured=SECURED, LONGEST=0.5)
+        slow = lambda s, host, strict: time.sleep(0.6) or SECURED(s, host, strict)  # noqa: E731 - it is over before they have agreed on a key
+        self.look(there.server_address[1], _secured=slow, LONGEST=0.3)
         until = time.monotonic() + 3
         while (left := [t for t in threading.enumerate() if t.name == "outside-check"]) and time.monotonic() < until:
             time.sleep(0.02)
@@ -221,7 +241,7 @@ class OutsideCheckTest(test_door.Doors):
         self.assertEqual(ask("POST", "/api/outside/check", "{}")[0], 400, "nobody is there")
 
 
-SECURED, NEAR = outsidecheck._secured, outsidecheck._near
+SECURED, NEAR, CONNECT = outsidecheck._secured, outsidecheck._near, outsidecheck._connect
 
 if __name__ == "__main__":
     unittest.main()
