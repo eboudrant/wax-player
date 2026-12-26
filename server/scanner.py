@@ -51,10 +51,12 @@ def _is_gone(e: OSError) -> bool:
     return isinstance(e, (FileNotFoundError, NotADirectoryError))
 
 
-def walk(root: Path, dirs: dict[str, float] | None = None, unread: set[str] | None = None, odd: list[str] | None = None) -> dict[str, tuple[float, int]]:
+def walk(
+    root: Path, dirs: dict[str, float] | None = None, unread: set[str] | None = None, odd: list[str] | None = None, other: Counter | None = None
+) -> dict[str, tuple[float, int]]:
     """Relative path -> (mtime, size) for every audio file under root; `dirs` gets every folder's date (relative, "." for
     root), `unread` the folders and files that could not be read, though nothing says they are gone, `odd` the folders and
-    files left out for their name (libraries.readable)."""
+    files left out for their name (libraries.readable), `other` how many music files there are of each kind that is not read."""
     found: dict[str, tuple[float, int]] = {}
 
     def failed(e: OSError) -> None:
@@ -72,7 +74,10 @@ def walk(root: Path, dirs: dict[str, float] | None = None, unread: set[str] | No
             except OSError:
                 pass
         for name in filenames:
-            if name.startswith(".") or Path(name).suffix.lower() not in config.AUDIO_EXTENSIONS:
+            kind = Path(name).suffix.lower()
+            if other is not None and kind in config.OTHER_AUDIO and not name.startswith("."):
+                other[kind[1:].upper()] += 1
+            if name.startswith(".") or kind not in config.AUDIO_EXTENSIONS:
                 continue
             if not libraries.readable(name):
                 if odd is not None:
@@ -170,6 +175,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         found: dict[str, tuple[float, int]] = {}
         unread: set[str] = set()
         odd: list[str] = []
+        other: Counter = Counter()
         missing = [r for r in libs if not r.path.is_dir()]
         if len(missing) == len(libs):
             raise FileNotFoundError(f"music folder not found: {', '.join(str(r.path) for r in missing)}")
@@ -184,7 +190,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 if r not in missing:
                     rel_dirs: dict[str, float] = {}
                     rel_unread: set[str] = set()
-                    found.update({r.virtual(rel): sig for rel, sig in walk(r.path, rel_dirs, rel_unread, odd).items()})
+                    found.update({r.virtual(rel): sig for rel, sig in walk(r.path, rel_dirs, rel_unread, odd, other).items()})
                     unread |= {_virtual_dir(r, u) for u in rel_unread}
                     dirs.update({_virtual_dir(r, d): m for d, m in rel_dirs.items()})
             with _watch_lock:
@@ -309,6 +315,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             changes["odd_names"] = len(odd)
             what = "file or folder was left out: its name is" if len(odd) == 1 else "files or folders were left out: their names are"
             warning = warning or f"{len(odd)} {what} not valid text (UTF-8)"
+        if other:  # not a fault, so not in `error`: the page says it on a line of its own
+            changes["left_out"] = dict(other.most_common())
         if _damaged:
             changes["damaged"] = len(_damaged)
             names = [libraries.display(p) for p in sorted(_damaged)]

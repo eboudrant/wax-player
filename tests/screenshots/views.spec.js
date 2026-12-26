@@ -3540,6 +3540,42 @@ test.describe('Pages', () => {
     await expect.poll(() => sent).toEqual({ minutes: 0 });
   });
 
+  test('settings: the music files that a scan left out, by kind', async ({ page }) => {
+    let kinds = { OGG: 12, M4A: 1200 };
+    const scan = () => ({ ...FAKE.LIBRARIES.scan, changes: { ...FAKE.LIBRARIES.scan.changes, left_out: kinds } });
+    await mockApi(page);
+    await page.route('**/api/libraries', route => route.fulfill({ json: { ...FAKE.LIBRARIES, scan: scan() } }));
+    const said = page.locator('#settings-left-out');
+    const open = async () => { await page.goto('/#library'); await page.goto('/#settings/folders'); await page.reload(); };
+    await open();
+    await expect(said).toHaveText('1,212 music files were left out: 1,200 M4A, 12 OGG.');
+    kinds = { M4A: 200, OGG: 12, DSF: 9, WMA: 8, APE: 6 };
+    await open();
+    await expect(said).toHaveText('235 music files were left out: 200 M4A, 12 OGG, 9 DSF and 14 others.');
+    kinds = { M4A: 1 };
+    await open();
+    await expect(said).toHaveText('1 music file was left out (M4A).');
+    kinds = undefined;
+    await open();
+    await expect(page.locator('#settings-scan')).toContainText('Last scan');
+    await expect(said).toBeHidden();
+  });
+
+  test('an empty library says which music files were left out', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan, changes: { files: 0, albums: 0, left_out: { M4A: 8, OGG: 3 } } };
+    await mockApi(page, { status: { albums: 0, tracks: 0, scan } });
+    await page.route(/\/api\/albums(\?.*)?$/, route => route.fulfill({ json: [] }));
+    await page.goto('/#library');
+    await expect(page.locator('#library-empty')).toBeVisible();
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. wax-player reads FLAC, MP3, WAV and AIFF.');
+    scan.error = '1 file could not be read';  // something to say, with a scan that ended well
+    await page.reload();
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. wax-player reads FLAC, MP3, WAV and AIFF. 1 file could not be read');
+    scan.phase = 'error';
+    await page.reload();
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('Scan failed: 1 file could not be read');
+  });
+
   test('a dialog: it has a name, Tab stays in it, and the focus goes back where it was', async ({ page }) => {
     await mockApi(page, { live: true });
     await page.goto('/#album/1');

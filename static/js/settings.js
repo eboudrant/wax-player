@@ -461,6 +461,20 @@ async function setScanCheck(select) {
   }
 }
 
+/** Music that the last scan did not read, by kind, the most first: "212 music files were left out: 200 M4A, 12 OGG."; "" when there is none.
+ *  Of more than four kinds the first three, then the files of the others. */
+function leftOutText(scan) {
+  const kinds = Object.entries(scan?.changes?.left_out || {}).sort((a, b) => b[1] - a[1]);
+  if (!kinds.length) return '';
+  const sum = list => list.reduce((n, [, files]) => n + files, 0);
+  const total = sum(kinds);
+  if (total === 1) return `1 music file was left out (${kinds[0][0]}).`;
+  const named = kinds.length > 4 ? kinds.slice(0, 3) : kinds;
+  const others = sum(kinds.slice(named.length));
+  return `${total.toLocaleString()} music files were left out: ${named.map(([kind, files]) => `${files.toLocaleString()} ${kind}`).join(', ')}`
+    + `${others ? ` and ${others.toLocaleString()} other${others === 1 ? '' : 's'}` : ''}.`;
+}
+
 function _renderScanSummary(scan) {
   const check = document.getElementById('scan-check');
   if (check && scan.check_min !== undefined && document.activeElement !== check) {
@@ -470,12 +484,14 @@ function _renderScanSummary(scan) {
   document.getElementById('scan-arriving').textContent = arriving
     ? `New music arriving in ${arriving} folder${arriving === 1 ? '' : 's'}: each track is added once its copy is done.`
     : '';
-  const el = document.getElementById('settings-scan');
+  const el = document.getElementById('settings-scan'), left = document.getElementById('settings-left-out');
+  left.textContent = scan.running ? '' : leftOutText(scan);
+  left.classList.toggle('hidden', !left.textContent);
   if (scan.running) {
     el.textContent = `Scanning: ${scan.phase}${scan.total ? ` ${scan.done}/${scan.total}` : ''}…`;
   } else if (scan.finished_at) {
     const c = scan.changes || {};
-    el.textContent = `Last scan ${new Date(scan.finished_at * 1000).toLocaleString()}: ${c.files ?? '?'} files, ${c.albums ?? '?'} albums` +
+    el.textContent = `Last scan ${new Date(scan.finished_at * 1000).toLocaleString()}: ${_count(c.files ?? '?', 'file')}, ${_count(c.albums ?? '?', 'album')}` +
       (scan.error ? `. ${scan.error}` : '.');
   } else {
     el.textContent = '';
@@ -1041,7 +1057,7 @@ async function _refreshAfterRescan() {
 //  (docs/history/settings-rework.md). On a phone the list, then a page (#view-settings.settings-open); on a desktop the list beside the page.
 // ─────────────────────────────────────────────────────────────────
 
-const _count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const _count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
 const SettingsNav = (() => {
   const PAGES = { devices: 'Devices', profiles: 'Profiles', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
