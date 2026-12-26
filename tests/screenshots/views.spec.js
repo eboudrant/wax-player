@@ -4590,6 +4590,42 @@ test.describe('new versions (updates.js)', () => {
     await third;
   });
 
+  test('an update on its way: a line that fails for a moment loads nothing, the new version waits until the page is left', async ({ page }) => {
+    let now = updateState({ step: { state: 'downloading', to: '1.3.0', at: NOW } }), up = true, loads = 0;
+    const status = {};
+    await mockApi(page, { status });
+    await page.route('**/api/update', r => (up ? r.fulfill({ json: now }) : r.abort()));
+    await page.route('**/api/status', r => (up ? r.fallback() : r.abort()));
+    page.on('load', () => { loads += 1; });
+    const leave = () => page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    let asks = 0;
+    page.on('response', r => { asks += r.url().endsWith('/api/update'); });
+    await page.goto('/#library');
+    await expect.poll(() => asks, 'the page follows it').toBeGreaterThan(1);
+    up = false;
+    await expect(page.locator('.app-toast')).toContainText('restarting');
+    up = true;
+    await page.waitForResponse('**/api/update');
+    await page.waitForResponse('**/api/update');
+    expect(loads, 'the same version').toBe(1);
+    status.version = '1.3.0';
+    now = updateState({ current: '1.3.0' });
+    await page.waitForResponse('**/api/update');
+    await page.waitForTimeout(500);
+    expect(loads, 'somebody uses it').toBe(1);
+    up = false;  // out of the Wi-Fi
+    await leave();
+    await page.waitForTimeout(500);
+    expect([loads, await page.evaluate(() => location.pathname)], 'no server to load it from').toEqual([1, '/']);
+    up = true;
+    const again = page.waitForEvent('load');
+    await leave();
+    await again;
+  });
+
   test('after an update: what is new since the version this browser last used, told once; Show me', async ({ page }) => {
     await page.addInitScript(() => { if (!localStorage.getItem('wp.updateVersionSeen')) localStorage.setItem('wp.updateVersionSeen', '1.2.1'); });
     const result = { from: '1.2.2', to: '1.2.3', outcome: 'updated', message: '', at: NOW - 3600, log: [] };

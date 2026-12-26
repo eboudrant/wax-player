@@ -404,10 +404,12 @@ docker rm wax-player</pre></details>`;
   const UNTOUCHED = 10 * 60 * 1000;
   let pageVersion = '', serverVersion = '';
   let touchedAt = Date.now();  // or come back to
-  for (const what of ['pointerdown', 'keydown', 'scroll', 'visibilitychange']) {
+  for (const what of ['pointerdown', 'keydown', 'wheel', 'visibilitychange']) {
     document.addEventListener(what, () => { touchedAt = Date.now(); }, { capture: true, passive: true });
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) _freshen(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && serverVersion !== pageVersion) pollStatus();  // its answer loads the page: without one there is no server to load it from
+  });
 
   /** The version the server says it runs, at each status. */
   function seen(version) {
@@ -420,7 +422,7 @@ docker rm wax-player</pre></details>`;
     if (serverVersion === pageVersion || Date.now() / 1000 - asked < 900) return;  // asked from this page: _wait() reloads
     if (!document.hidden && Date.now() - touchedAt < UNTOUCHED) return;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
-    if (typing || document.querySelector('.app-modal.active') || BrowserPlayer.position() !== null) return;
+    if (typing || document.querySelector('.app-modal.active') || !$('setup-wizard').classList.contains('hidden') || BrowserPlayer.position() !== null) return;
     location.reload();
   }
 
@@ -513,7 +515,8 @@ docker rm wax-player</pre></details>`;
     }, { once: true });
   }
 
-  /** While an update is on its way: the page follows it, and reloads once wax-player answers again after a restart. */
+  /** While an update is on its way: the page follows it, and loads again once the new version answers: at once in Settings > Updates, where
+   *  one looks at it, elsewhere when nobody uses it (_freshen). The same version again (no answer for a moment, or it went back): nothing to load. */
   function _wait() {
     clearTimeout(timer);
     const before = state.current, resultAt = state.result?.at || 0;
@@ -522,7 +525,13 @@ docker rm wax-player</pre></details>`;
       try {
         const s = await load();
         const done = s.current !== before || (s.result?.at || 0) > resultAt;
-        if (down || (done && s.current !== before)) return location.reload();  // a new server: the page that goes with it
+        down = false;
+        if (s.current !== before) {
+          if (location.hash === '#settings/updates' && !document.querySelector('.app-modal.active')) return location.reload();
+          asked = 0;
+          pageVersion = pageVersion || before;
+          return seen(s.current);
+        }
         _summary();
         if (s.step?.state !== shown && document.querySelector('[data-settings-page="updates"]:not(.hidden)')) render();
         shown = s.step?.state;
