@@ -81,6 +81,107 @@ class HistoryTest(unittest.TestCase):
         history.setup(database.conn())  # what the next start does
         self.assertEqual(self.rows()[0]["outcome"], "stopped")
 
+    def long_tracks(self):
+        c = database.conn()
+        c.execute("UPDATE tracks SET duration = 1200")
+        c.commit()
+        self.pl.queue_file = Path(self.tmp.name) / "queue.json"
+
+    def restart(self):
+        self.pl._save_queue()
+        history.setup(database.conn())
+        self.pl = player.Player(queue_file=self.pl.queue_file, poll=False, udn=self.dev.udn)
+        self.pl.restore()
+
+    def plays(self) -> int:
+        """As the history's plays, and as the listening statistics add them up."""
+        n = database.query("SELECT COUNT(*) AS n FROM u.plays")[0]["n"]
+        self.assertEqual(sum(r["counted"] for r in self.rows()), n)
+        return n
+
+    def restarted(self, first, then, at=None) -> int:
+        """The plays of a track of 20 minutes heard for `first` seconds, and after a restart of the server for `then` more."""
+        self.long_tracks()
+        self.pl.play_tracks([1, 2])
+        self.play_for(first)
+        self.restart()
+        self.play_for(then, start=first if at is None else at)
+        return self.plays()
+
+    def test_a_restart_in_the_middle_of_a_track_makes_no_second_play(self):
+        self.assertEqual(self.restarted(300, 300), 1)
+        self.assertEqual(len(self.rows()), 1, "one listen")
+
+    def test_what_was_heard_before_a_restart_counts(self):
+        self.assertEqual(self.restarted(180, 180), 1, "4 minutes make a play, 3 before and 3 after are more")
+
+    def test_a_track_started_over_after_a_restart_is_another_play(self):
+        self.assertEqual(self.restarted(300, 250, at=0), 2)
+
+    def test_too_little_before_and_after_a_restart_is_no_play(self):
+        self.assertEqual(self.restarted(60, 60), 0)
+
+    def test_a_track_picked_after_a_restart_is_another_play(self):
+        """The page starts it, not the device by itself."""
+        self.assertEqual(self.restarted(300, 0), 1)
+        self.pl.play_tracks([1])
+        self.play_for(250, start=300)
+        self.assertEqual(self.plays(), 2)
+
+    def test_two_restarts_in_one_track(self):
+        self.assertEqual(self.restarted(300, 20), 1)
+        self.restart()
+        self.play_for(300, start=320)
+        self.assertEqual(self.plays(), 1)
+
+    def test_three_parts_that_make_one_play(self):
+        self.assertEqual(self.restarted(100, 100), 0)
+        self.restart()
+        self.play_for(100, start=200)
+        self.assertEqual(self.plays(), 1)
+
+    def test_an_old_listen_of_the_next_track_is_not_what_the_restart_cut_off(self):
+        """The device went on to it while the server was down, further on than it was stopped at a week ago."""
+        for stopped_at, heard_now, plays in ((300, 360, 2), (230, 15, 0)):
+            with self.subTest(stopped_at=stopped_at):
+                database.conn().execute("DELETE FROM u.listens")
+                database.conn().execute("DELETE FROM u.plays")
+                self.long_tracks()
+                self.pl.play_tracks([2])
+                self.play_for(stopped_at)
+                self.pl.stop()
+                self.clock += 7 * 86400
+                self.pl.play_tracks([1, 2])
+                self.play_for(20)
+                entry = self.pl.queue[1]
+                self.restart()
+                self.dev.uri = self.dev.uri.replace("/media/1.", "/media/2.").rpartition("=")[0] + f"={entry.entry}"
+                self.play_for(heard_now, start=stopped_at + 5)
+                self.assertEqual(self.rows()[-1]["title"], "Song 2")
+                self.assertEqual(self.plays(), plays)
+
+    def test_paused_over_a_restart_and_for_long(self):
+        """A row of its own as after any long pause, but no second play."""
+        self.long_tracks()
+        self.pl.play_tracks([1])
+        self.play_for(300)
+        self.play_for(1, "PAUSED_PLAYBACK", start=299)
+        self.restart()
+        self.clock += 2 * 3600
+        self.play_for(1, "PAUSED_PLAYBACK", start=299)
+        self.play_for(300, start=300)
+        self.assertEqual((self.plays(), len(self.rows())), (1, 2))
+
+    def test_a_long_pause_without_a_restart_counts_once_in_the_statistics_too(self):
+        self.long_tracks()
+        self.pl.play_tracks([1])
+        self.play_for(300)
+        self.play_for(1, "PAUSED_PLAYBACK", start=299)
+        self.clock += 2 * 3600
+        self.play_for(1, "PAUSED_PLAYBACK", start=299)
+        self.play_for(300, start=300)
+        self.assertEqual((self.plays(), len(self.rows())), (1, 2))
+
     def test_3_a_long_pause_ends_the_listen(self):
         self.pl.play_tracks([1], 0)
         self.play_for(20)

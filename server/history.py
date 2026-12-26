@@ -54,6 +54,8 @@ PASS_THROUGH = 5.0  # a track skipped before this many seconds was only passed t
 ROW_BYTES = 360  # disk per listen, indexes included (measured), for the size shown in Settings and the limit
 LIMITS_MB = (0, 10, 25, 50, 100, 250)  # 0: no limit
 
+_cut: list[int] = []  # the listens that were open when the server stopped: a device may be in the middle of one still
+
 
 def setup(c) -> None:
     """Create the table; once, copy the plays recorded before this history existed (one finished listen each).
@@ -71,6 +73,7 @@ def setup(c) -> None:
         )
         c.execute("PRAGMA u.user_version = 1")
     # rows left open by a crash or a restart: the listen stopped where it was last saved
+    _cut[:] = [r[0] for r in c.execute("SELECT id FROM u.listens /* every profile */ WHERE outcome = 'playing' ORDER BY id DESC LIMIT 100")]
     c.execute("UPDATE u.listens /* every profile */ SET outcome = 'stopped' WHERE outcome = 'playing'")
     c.commit()
 
@@ -253,6 +256,24 @@ def resume_point(track_id: int, profile: str = profiles.MAIN) -> float:
         return 0.0
     pos, dur = rows[0]["position"], rows[0]["duration"]
     return pos if 10 <= pos < (dur or 0) - 10 else 0.0
+
+
+def cut_off(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> dict | None:
+    """The listen that the last start of the server cut off, when the device is still in it: {"id", "listened", "counted", "ended_at"}.
+    Not one that had ended by itself, and not when the device is before the place where it was: the track plays anew."""
+    ids = tuple(_cut)
+    if not ids:
+        return None
+    rows = database.query(
+        "SELECT l.id, l.position, l.listened, l.counted, l.ended_at FROM u.listens l JOIN tracks t ON t.path = l.track_path"
+        " WHERE +l.profile = ? AND t.id = ? AND l.renderer = ?"
+        f" AND l.id IN ({','.join('?' * len(ids))})",  # nosec B608 - placeholders only
+        (profile, track_id, renderer, *ids),
+    )
+    if not rows or position < rows[0]["position"] - 2:  # 2: a device says whole seconds, or late ones
+        return None
+    _cut.remove(rows[0]["id"])
+    return rows[0]
 
 
 # ── size limit (Settings) ─────────────────────────────────
