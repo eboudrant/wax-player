@@ -3886,6 +3886,63 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-body')).toContainText('Same folder');  // the error stays: one by one only
   });
 
+  test('outside: Google\'s JSON file fills in both values', async ({ page }) => {
+    const outside = { on: false, open: false, port: 8782, pin: true, host: '', client_id: '', has_secret: false, way_back: '', people: [], browsers: [] };
+    await mockApi(page, { outside });
+    const sent = [];
+    await page.route('**/api/outside/**', r => {
+      const what = new URL(r.request().url()).pathname.replace('/api/outside/', ''), body = r.request().postDataJSON();
+      sent.push([what, body]);
+      if (what === 'address') Object.assign(outside, { host: 'music.example.com', way_back: 'https://music.example.com/auth/callback' });
+      if (what === 'client') Object.assign(outside, { client_id: body.client_id, has_secret: true });
+      return r.fulfill({ json: outside });
+    });
+    const id = '123.apps.googleusercontent.com', web = { client_id: id, project_id: 'music', client_secret: 'pretend', redirect_uris: ['https://music.example.com/auth/callback'] };
+    const choose = made => page.setInputFiles('#outside-file', { name: 'client_secret.json', mimeType: 'application/json', buffer: Buffer.from(typeof made === 'string' ? made : JSON.stringify(made)) });
+    const give = (type, on, text) => page.evaluate(([type, on, text]) => {  // pasted or dropped; whether the page took it
+      const data = new DataTransfer();
+      if (type === 'paste') data.setData('text', text); else data.items.add(new File([text], 'client_secret.json'));
+      const e = type === 'paste' ? new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }) : new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true });
+      return !document.querySelector(on).dispatchEvent(e);
+    }, [type, on, text]);
+    const says = page.locator('#outside-file-says'), client = page.locator('#outside-client'), secret = page.locator('#outside-secret');
+    await page.goto('/#settings/outside');
+    await choose('not JSON');
+    await expect(says).toContainText('This is not the file that Google gives');
+    await choose({ installed: web });
+    await expect(says).toContainText('with the type Web application');
+    await choose({ web: { ...web, client_secret: undefined } });
+    await expect(says).toContainText('no secret in it');
+    await expect(client).toHaveValue('');  // nothing is taken from those
+    await choose({ web });
+    await expect(says).toContainText('Save the address above too');
+    await page.fill('#outside-host', 'https://music.example.com');
+    await page.locator('#outside-host').press('Enter');
+    await expect(says).toContainText('Google has the line above');  // checked once there is an address
+    await expect(client).toHaveValue(id);
+    await expect(secret).toHaveValue('pretend');
+    await client.fill('typed');
+    await expect(says).toHaveText('');
+    expect(await give('paste', '#outside-client', id)).toBe(false);  // an ID alone is pasted as always
+    expect(await give('paste', '#outside-secret', JSON.stringify({ web: { ...web, redirect_uris: undefined } }))).toBe(true);
+    await expect(client).toHaveValue(id);
+    await expect(says).toContainText('the line above was missing');
+    expect(await give('drop', '#outside-people', JSON.stringify({ web }))).toBe(true);
+    await expect(says).toContainText('Google has the line above');
+    expect(sent.map(s => s[0])).toEqual(['address']);  // nothing leaves the page before Save
+    await secret.press('Enter');
+    await expect(page.locator('.outside-step.done')).toHaveCount(2);
+    expect(sent[1]).toEqual(['client', { client_id: id, client_secret: 'pretend' }]);
+    await expect(page.locator('#toast-container')).toContainText('Now delete Google\'s file');
+    await expect(secret).toHaveValue('');
+    await expect(says).toHaveText('');
+    outside.people.push({ address: 'kim@example.com', profile: 'main', came: false });  // all is set up: the form is closed
+    await page.reload();
+    await expect(client).toHaveCount(0);
+    expect(await give('drop', '#outside-settings', JSON.stringify({ web }))).toBe(true);  // else the browser would show it
+    await expect(page.locator('#toast-container')).toContainText('press Change first');
+  });
+
   test('outside: from nothing to somebody who may come in', async ({ page }) => {
     const outside = { on: false, open: false, port: 8782, pin: true, host: '', client_id: '', has_secret: false, way_back: '', people: [], browsers: [] };
     await mockApi(page, { outside });

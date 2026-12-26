@@ -11,6 +11,7 @@ const Outside = (() => {
   let changing = false;  // the address and Google again, over saved ones
   let checking = false;  // the server looks where the address leads
   let adding = false;    // the form for one more person
+  let file = null;       // Google's file was read: { problem } or { lines }, the addresses that Google leads back to
 
   async function render() {
     try {
@@ -93,6 +94,18 @@ const Outside = (() => {
       <button class="btn-ghost-new" type="submit">Save</button>
     </form>`;
 
+  /** What Google's file said. Asked again each time the page is drawn: the address may be saved after the file was read. */
+  function _fileSays() {
+    if (!file) return '';
+    if (file.problem) return `<span class="text-danger">${file.problem}</span>`;
+    const then = 'Save, then delete the file from your downloads: the secret is in it.';
+    if (!state.way_back) return `<span class="text-amber">Both are filled in. Save the address above too: then the file can be checked against it. ${then}</span>`;
+    if (!file.lines.includes(state.way_back)) {
+      return `<span class="text-amber">Both are filled in, but at Google the line above was missing when this file was made. Add it there as an Authorized redirect URI. The file stays good. ${then}</span>`;
+    }
+    return `<span class="text-on-surface"><i class="bi bi-check-lg"></i> Both are filled in, and Google has the line above. ${then}</span>`;
+  }
+
   const _clientForm = () => `
     <form class="space-y-3 mt-3" onsubmit="event.preventDefault(); Outside.saveClient(this)">
       <p class="text-xs text-outline">On <a class="text-primary underline" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google's page for sign-ins</a>,
@@ -101,11 +114,18 @@ const Outside = (() => {
         ${state.way_back ? `<div class="flex items-center gap-2 mt-1"><span id="outside-way-back" class="flex-1 text-sm text-on-surface break-all select-all">${esc(state.way_back)}</span>
           <button type="button" class="btn-ghost-new" aria-label="Copy the line for Google" onclick="Outside.copy()"><i class="bi bi-clipboard"></i></button></div>`
     : '<span class="block mt-1">It is shown here once the address is saved.</span>'}</div>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <button type="button" class="btn-ghost-new" onclick="document.getElementById('outside-file').click()"><i class="bi bi-filetype-json"></i> Choose Google's JSON file</button>
+        <span class="flex-1 min-w-[12rem] text-xs text-outline">Or paste its text into either field below.</span>
+        <input id="outside-file" type="file" class="hidden" accept=".json,application/json" aria-label="Google's JSON file" onchange="Outside.choose(this)">
+      </div>
+      <p id="outside-file-says" class="text-xs" role="status">${_fileSays()}</p>
       <label class="block text-xs text-outline">Client ID, from Google
-        <input id="outside-client" value="${esc(state.client_id)}" placeholder="Paste it here" autocomplete="off" autocapitalize="off" spellcheck="false" class="${FIELD} block w-full mt-1"></label>
+        <input id="outside-client" value="${esc(state.client_id)}" placeholder="Paste it here" autocomplete="off" autocapitalize="off" spellcheck="false" class="${FIELD} block w-full mt-1"
+               onpaste="Outside.paste(event)" oninput="Outside.typed()"></label>
       <label class="block text-xs text-outline">Client secret, from Google
         <input id="outside-secret" type="password" placeholder="${state.has_secret ? 'Saved. Paste another one to replace it.' : 'Paste it here. It is not shown again.'}" autocomplete="off"
-               class="${FIELD} block w-full mt-1"></label>
+               class="${FIELD} block w-full mt-1" onpaste="Outside.paste(event)" oninput="Outside.typed()"></label>
       <button class="btn-ghost-new" type="submit">Save</button>
     </form>`;
 
@@ -248,6 +268,7 @@ const Outside = (() => {
 
   function change() {
     changing = !changing;
+    file = null;
     _draw();
   }
 
@@ -259,14 +280,70 @@ const Outside = (() => {
     }
   }
 
+  // ── Google's JSON file: read in this page, and only its two values are sent, with Save ──
+
+  function _read(text) {
+    let made = null;
+    try { made = JSON.parse(text); } catch (e) { /* not even JSON */ }
+    const web = made?.web;
+    if (web?.client_id && web.client_secret) {
+      $('outside-client').value = web.client_id;
+      $('outside-secret').value = web.client_secret;
+      file = { lines: [].concat(web.redirect_uris || []) };
+    } else {
+      file = { problem: web?.client_id ? 'This file has no secret in it. At Google, open the client, choose Add secret, and download the file right then: later it is not in it.'
+        : made?.installed ? 'This sign-in is of another type. Make one at Google with the type Web application.'
+          : 'This is not the file that Google gives for a sign-in. Its name begins with client_secret.' };
+    }
+    $('outside-file-says').innerHTML = _fileSays();
+  }
+
+  async function _open(chosen) {
+    const text = chosen.size < 20000 ? await chosen.text().catch(() => '') : '';  // Google's has some hundred bytes
+    if ($('outside-client')) _read(text);
+  }
+
+  function choose(input) {
+    const chosen = input.files[0];
+    input.value = '';  // the same file can be chosen again
+    if (chosen) _open(chosen);
+  }
+
+  /** The text of the file in either field. Anything else is pasted as always. */
+  function paste(e) {
+    const text = e.clipboardData.getData('text').trim();
+    if (!text.startsWith('{')) return;
+    e.preventDefault();
+    _read(text);
+  }
+
+  /** A file dropped anywhere on this page of the settings: the browser would open it, the secret in full view. */
+  function drop(e) {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    if (e.type !== 'drop' || !e.dataTransfer.files[0]) return;
+    if ($('outside-client')) _open(e.dataTransfer.files[0]);
+    else toast('It is set up already. To use another file, press Change first');
+  }
+
+  function typed() {
+    file = null;
+    $('outside-file-says').innerHTML = '';
+  }
+
   function out(id) {
     const b = state.browsers.find(x => x.id === id);
     if (b && confirm(`Sign out ${b.browser || 'this browser'}? ${_who(b.address)} can sign in again.`)) _tell('browsers/remove', { id });
   }
 
   const saveAddress = form => _tell('address', { host: $('outside-host').value }, 'Saved', form);
-  const saveClient = form => _tell('client', { client_id: $('outside-client').value, client_secret: $('outside-secret').value }, 'Saved', form);
+  async function saveClient(form) {
+    const was = file;
+    file = null;  // the page is drawn again when it is saved
+    if (!await _tell('client', { client_id: $('outside-client').value, client_secret: $('outside-secret').value },
+      was?.lines ? 'Saved. Now delete Google\'s file from your downloads' : 'Saved', form)) file = was;
+  }
   const away = address => confirm(`Remove ${address}? They are signed out everywhere at once.`) && _tell('people/remove', { address });
 
-  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, away, out };
+  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out };
 })();
