@@ -4071,7 +4071,11 @@ test.describe('Pages', () => {
     await expect.poll(() => sent.at(-1)).toEqual(['invite', { take_back: 'i1' }]);
     await expect(code).toHaveCount(0);
 
-    await invite.click();
+    await page.evaluate(() => { Invite.open(); Invite.choose('b2'); });
+    await expect(code).toBeVisible();
+    await page.evaluate(() => { AppModal.hide('invite-modal'); Invite.open(); });  // closed and opened again in a moment: the first is taken back, and the list is there
+    await expect.poll(() => sent.at(-1)).toEqual(['invite', { take_back: 'i2' }]);
+    await expect(win.locator('.invite-who')).toHaveCount(3);
     await win.getByRole('button', { name: 'Kim' }).click();
     await expect(code).toBeVisible();
     outside.devices = [{ id: 'd1', name: 'A device', profile: 'b2', made: at + 60, used: at + 60 }, { id: 'd2', name: 'Kitchen tablet', profile: 'c3', made: at - 86400, used: at - 60 }];

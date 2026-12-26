@@ -23,7 +23,7 @@ has `why`, and a line about something that has moved has `now_at`, its new name.
 **A device outside** (`"invitations"` in `can`): an admin's page shows a square code, and a device that scans it comes in at the port for outside with a key of its own.
 `cases/invitation.json` has the texts that are an invitation and those that are not, and what each answer means to a device. The text is `wax-player 1 <name for outside>
 <secret> <address at home> <the server's lasting name>`, the last two `-` when the server does not know them. `POST https://<name>/auth/join`
-`{"secret", "key", "device"}`: `key` is 32 random bytes that the device makes, as base64url without `=`, then sent with every request as `X-Wax-Key`. A device keeps it
+`{"secret", "key", "device"}`: `key` is 32 random bytes that the device makes, as base64url without `=`, then sent as `X-Wax-Key` with every request but this one. A device keeps it
 unless the answer is 401 with `X-Wax-Why: signed_out`, and never sends it on to another address. `server/invitation.py` says the rest.
 
 **Changing the API**: fields are added, never renamed or removed, because a client can be older than the server. When something new

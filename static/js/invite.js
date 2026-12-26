@@ -35,7 +35,7 @@ const Invite = (() => {
       _leave();
       Outside.render();
     });
-    addEventListener('pagehide', _leave);  // the page goes away with its window
+    addEventListener('pagehide', () => { _leave(); AppModal.hide(MODAL); });  // the page goes away with its window, and may come back without it
   }
 
   /** One of the things the window shows. `more` changes with the minutes, so it is not read aloud each time. */
@@ -63,7 +63,8 @@ const Invite = (() => {
 
   function open() {
     _modal();
-    _forget();
+    AppModal.show(MODAL);  // first: the window of a moment ago may be closing still, and takes its invitation back then
+    _leave();
     device = null;
     const list = Profiles.list();
     if (list.length === 1) who = list[0];
@@ -72,7 +73,6 @@ const Invite = (() => {
         <li class="border-b border-outline-v/40"><button class="invite-who" data-id="${esc(p.id)}" onclick="Invite.choose(this.dataset.id)">
           ${Profiles.mark(p)}<span class="flex-1 min-w-0 truncate">${esc(p.name)}</span><i class="bi bi-chevron-right text-sm text-outline"></i></button></li>`).join('')}</ul>`);
     }
-    AppModal.show(MODAL);
     if (list.length === 1) make();
   }
 

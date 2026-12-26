@@ -301,7 +301,7 @@ class DoorHandler(Handler):
         try:
             self._cookies = {name: admins.cookie_of(self.headers, name) for name in (START, SESSION, KNOWN, REFUSED)}
             del self.headers["Cookie"]  # an admin's, for one: worth nothing here
-            if key is None:
+            if key is None or self.path_only() == "/auth/join":  # there a device is a stranger still, whatever it sends along
                 self._who = signin.by_key(self._cookies[SESSION])
             elif not self._known_device(key):
                 return False
@@ -760,8 +760,10 @@ def follow() -> None:
             print(f"  PUBLIC_HOST is the name for outside, {access.own_name}: the players at home get no music by it. Give one of them another name")
         if wanted and not _server:
             _open()
-        elif _server and signin.is_over():
-            _close()
+        elif signin.is_over():
+            invitation.end()  # also of a port that could not be opened
+            if _server:
+                _close()
 
 
 def _look(server) -> None:

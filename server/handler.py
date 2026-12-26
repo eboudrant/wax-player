@@ -934,6 +934,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif p == "/api/outside/invite" and "take_back" in body:
                 invitation.end(str(body["take_back"]) or "-")
             elif p == "/api/outside/invite":
+                if signin.is_on() and not door.is_open():
+                    raise signin.SetupError("the port for outside is not open: a device could not come in")
                 return self.send_json(invitation.invite(body.get("profile"), self.headers), headers={"Cache-Control": "no-store"})
             elif p == "/api/outside/device":
                 if body.get("remove_all") is True:

@@ -17,6 +17,8 @@ square code that is scanned once.
 - **The page**: who it is for is always asked; the window sees by itself that the device came in; browsers and devices are one list, with **Remove all**.
 - The button is shown once a client that can scan was at this server, at home: to everybody else it would be a button for nothing. `/api/hello` is what such a client asks first;
   a browser, curl or another wax-player does not count. It is noted once, in `settings.json`, and opens nothing.
+- A device belongs to a profile, not to an address: taking a person off the list leaves the devices that were invited for that profile, and the question says so.
+- **Remove all** counts at once, also when it cannot be written down: then until the next start.
 - The square code is drawn by the page itself, without a library and without asking anybody, as the text is a secret while it is good.
 
 ## Changes

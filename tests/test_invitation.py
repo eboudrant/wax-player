@@ -72,6 +72,9 @@ class DeviceTest(test_outside.OutsideTest):
         invitation.forget()
         self.key = secrets.token_urlsafe(32)
         self.assertTrue(signin.is_on())
+        p = mock.patch.object(door, "is_open", return_value=True)
+        self.is_open = p.start()
+        self.addCleanup(p.stop)
 
     def at_home(self, path, body, **h):
         status, headers, said = self.ask(self.home, "POST", path, json.dumps(body), Content_Type="application/json", **h)
@@ -295,16 +298,17 @@ class DeviceTest(test_outside.OutsideTest):
         def shown():
             return json.loads(self.ask(self.home, "GET", "/api/outside")[2])["client"]
 
-        for agent in ("Mozilla/5.0 (Macintosh)", "curl/8.7.1", "wax-player", "wax-player/26.23.0", ""):
+        for agent in ("Mozilla/5.0 (Macintosh)", "curl/8.7.1", "Wget/1.25", ""):
             self.ask(self.home, "GET", "/api/hello", User_Agent=agent)
         self.ask(self.home, "GET", "/api/hello?check=1", User_Agent="Something/1")
         self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1", X_Forwarded_For="8.8.8.8")
+        self.ask(self.home, "GET", "/api/hello", User_Agent="wax-player", X_Wax_Relay="1")
         self.ask(self.door, "GET", "/api/hello", User_Agent="Something/1")
         self.assertFalse(shown())
         with mock.patch.object(renderers, "save_settings", side_effect=OSError("full")):
             self.assertEqual(self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1")[0], 200)
         self.assertFalse(shown())
-        self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1")
+        self.ask(self.home, "GET", "/api/hello", User_Agent="wax-player/1")  # whatever it calls itself
         self.assertTrue(shown())
         with mock.patch.object(renderers, "save_settings", side_effect=AssertionError("noted once")):
             self.assertEqual(self.ask(self.home, "GET", "/api/hello", User_Agent="Something/1")[0], 200)
@@ -320,6 +324,61 @@ class DeviceTest(test_outside.OutsideTest):
         status, state = self.at_home("/api/outside/browsers/remove", {"all": True})
         self.assertEqual((status, state["browsers"], state["devices"], state["invitation"]), (200, [], [], None))
         self.assertEqual(self.join(secret, secrets.token_urlsafe(32))[0], 410)
+
+    def test_remove_all_with_a_full_disk(self):
+        self.addCleanup(signin._ended.clear)
+        self.join(self.invite())
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual(self.at_home("/api/outside/browsers/remove", {"all": True})[0], 500)
+        self.assertEqual([self.out(who, "GET", "/api/albums")[0] for who in ("kim", "sam")], [401, 401])
+        self.assertEqual(self.dev_get("/api/albums")[0], 401)
+
+    def test_the_port_ends_an_invitation(self):
+        """However it closes, and also one that was never open."""
+        secret = self.invite()
+        with mock.patch.multiple(signin, is_on=lambda: False, is_over=lambda: True), mock.patch.object(door, "_server", None):
+            door.follow()
+        self.assertEqual(self.join(secret)[1]["why"], "unknown")
+        secret = self.invite()
+        with mock.patch.object(door, "_server", mock.Mock()):
+            door.stop()
+        self.assertEqual(self.join(secret)[1]["why"], "unknown")
+        self.is_open.return_value = False  # another program has the port
+        status, said = self.at_home("/api/outside/invite", {"profile": self.sam})
+        self.assertEqual((status, "is not open" in said["error"]), (400, True))
+
+    def test_there_is_room_for_so_many(self):
+        with mock.patch.object(invitation, "MOST_DEVICES", 1):
+            first, second = self.invite(), None
+            with mock.patch.object(invitation, "_many", return_value=True):
+                self.assertEqual(self.join(first)[1]["why"], "later")
+            self.assertEqual(self.join(first)[0], 200)
+            self.assertEqual(self.at_home("/api/outside/invite", {"profile": self.sam})[0], 400)
+            with mock.patch.object(invitation.time, "time", return_value=time.time() + 100 * 86400):  # it never came back: no more in the list, and room
+                self.assertEqual(invitation.public()["devices"], [])
+                second = self.invite()
+                self.assertEqual(self.join(second, secrets.token_urlsafe(32))[0], 200)
+
+    def test_few_are_asked_at_once(self):
+        secret = self.invite()
+        with mock.patch.object(door._joining, "enter", return_value=False):
+            self.assertEqual(self.join(secret)[1]["why"], "later")
+        self.assertEqual(self.join(secret, X_Wax_Key=self.key)[0], 200)  # its new key sent along is no reason to say that it is signed out
+
+    def test_a_removed_key_is_worth_nothing_with_a_new_invitation(self):
+        self.join(self.invite())
+        self.at_home("/api/outside/device", {"id": invitation.public()["devices"][0]["id"], "remove": True})
+        self.assertEqual(self.join(self.invite())[1]["why"], "unclear")
+
+    def test_music_ends_with_another_profile(self):
+        self.join(self.invite())
+        who = invitation.by_key(self.key)
+        self.assertEqual(door._still(who), who)
+        self.at_home("/api/outside/device", {"id": who["device"], "profile": "main"})
+        out = door._WhileSignedIn(mock.Mock(), who)
+        with mock.patch.object(door, "LOOK_AGAIN", 0.0), self.assertRaises(ConnectionResetError):
+            out._next = 0
+            out.write(b"x")
 
     def test_music_ends_when_the_device_is_removed(self):
         self.join(self.invite())

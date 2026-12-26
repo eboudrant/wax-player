@@ -404,7 +404,13 @@ const Outside = (() => {
     if (!await _tell('client', { client_id: $('outside-client').value, client_secret: $('outside-secret').value },
       was?.lines ? 'Saved. Now delete Google\'s file from your downloads' : 'Saved', form)) file = was;
   }
-  const away = address => confirm(`Remove ${address}? They are signed out everywhere at once.`) && _tell('people/remove', { address });
+  /** Devices were invited for a profile, not for an address: they stay, and that is said. */
+  function away(address) {
+    const p = Profiles.list().find(x => x.id === state.people.find(x => x.address === address)?.profile);
+    const n = p ? _devices().filter(d => d.profile === p.id).length : 0;
+    const stay = n ? ` ${_count(n, 'invited device')} still ${n > 1 ? 'listen' : 'listens'} as ${p.name}: remove ${n > 1 ? 'them' : 'it'} too, under Signed in now.` : '';
+    return confirm(`Remove ${address}? They are signed out of every browser at once.${stay}`) && _tell('people/remove', { address });
+  }
 
   return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, allOut, removeDevice, deviceName };
 })();

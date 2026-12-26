@@ -113,6 +113,10 @@ def _save(devices: dict[str, dict]) -> None:
     signin._save(FILE, {"devices": devices})
 
 
+def _many(devices: dict) -> bool:
+    return sum(map(_alive, devices.values())) >= MOST_DEVICES
+
+
 def device_name(v) -> str:
     """What a device calls itself, for the list: one line, without what cannot be seen or turns the writing direction."""
     v = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in v) if isinstance(v, str) else ""
@@ -130,7 +134,7 @@ def invite(profile, headers) -> dict:
     if not isinstance(profile, str) or not profiles.exists(profile):
         raise signin.SetupError("choose a profile")
     with _lock:
-        if len(_devices()) >= MOST_DEVICES:
+        if _many(_devices()):
             raise signin.SetupError(f"there is room for {MOST_DEVICES} devices: remove one first")
         end()
         secret = secrets.token_urlsafe(32)
@@ -175,7 +179,7 @@ def redeem(secret, key, name) -> dict:
                 raise Refused(why)
             if not profiles.exists(ours["profile"]) or signin.host() != ours["host"]:
                 raise Refused("unknown")
-            if len(devices) >= MOST_DEVICES:
+            if _many(devices):
                 raise Refused("later")
             now = int(time.time())
             d = {"id": secrets.token_hex(8), "name": device_name(name), "profile": ours["profile"], "made": now, "used": now}
@@ -305,7 +309,7 @@ def change(which, profile=None, name=None) -> None:
 def public() -> dict:
     """For the settings page: never a key, a hash or the text."""
     try:
-        devices = [d for k, d in _devices().items() if k not in _ended]
+        devices = [d for k, d in _devices().items() if k not in _ended and _alive(d)]  # as the browsers: who was away for so long is in no more
     except OSError:
         devices = []
     with _lock:
