@@ -143,6 +143,8 @@ Something does not work, or you have a question? [Open an issue](https://github.
 a short form for a fault, for a player, and for a question. Issues are public, so leave out names, addresses and anything private.
 An answer may take a few days.
 
+**A security problem** is reported privately, not in an issue: [SECURITY.md](SECURITY.md) says how.
+
 ## Using it
 
 ### Playing music
