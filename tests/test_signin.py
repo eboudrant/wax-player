@@ -133,6 +133,8 @@ class SignInTest(test_door.Doors):
     def test_in_and_out(self):
         self.assertEqual(self.b.ask("GET", "/")[1]["Location"], f"https://{NAME}/auth/")
         self.assertIn(f'<a href="https://{NAME}/auth/google">'.encode(), self.b.ask("GET", "/auth/")[2], "whoever came by plain http goes on with https")
+        with mock.patch.object(signin, "host", return_value=""):
+            self.assertEqual(door.DoorHandler._home(), "", "no name: never the address of somebody else")
         self.assertEqual(self.me(), 401)
         asked = self.b.to_google()
         self.assertEqual((asked["redirect_uri"], asked["scope"]), (f"https://{NAME}/auth/callback", "openid email"))
@@ -145,6 +147,9 @@ class SignInTest(test_door.Doors):
         [s] = signin._sessions().values()
         self.assertEqual(s["browser"], "Safari on iPhone")
         self.assertEqual([self.b.ask("GET", p)[0] for p in ("/api/albums", "/api/libraries")], [200, 403], "in, and only to what is on the list")
+        status, headers, _ = self.b.ask("GET", "/auth/")
+        self.assertEqual((status, headers["Location"]), (303, "/"), "signed in already")
+        self.assertEqual(self.b.ask("GET", "/auth/?why=again")[0], 200, "something is to be said")
         was = dict(self.b.jar)
         self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")[0], 200)
         self.assertEqual((set(self.b.jar), signin._sessions()), ({door.KNOWN}, {}))

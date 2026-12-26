@@ -333,7 +333,7 @@ class DoorHandler(Handler):
         if self._who:
             self.send_json({"error": "this is only there at home"}, 403)
         elif self.command == "GET" and self.path_only() == "/":
-            self._go(f"https://{signin.host()}/auth/")  # whole: whoever came by plain http goes on with https, where the sign-in holds
+            self._go(f"{self._home()}/auth/")
         else:
             self.send_json({"error": "sign in first", "sign_in": True}, 401)
 
@@ -378,6 +378,8 @@ class DoorHandler(Handler):
                     print(f"  sign-in: signing out could not be written down ({e})")
                     return self.send_json({"error": "signed out, but this server could not write it down"}, 500, headers=gone)
                 return self.send_json({"ok": True}, headers=gone)
+            if self._who and not self._query("why"):  # signed in already: they came by plain http, where that does not show
+                return self._go("/")
             return self._sign_in_page()
         except OSError:
             return None  # they left
@@ -407,6 +409,12 @@ class DoorHandler(Handler):
                 signin.leave(self._who["session"])
         return self._go("/", *done, self._cookie(SESSION, key, signin.DAYS * 86400), self._cookie(KNOWN, known, KNOWN_DAYS * 86400))
 
+    @staticmethod
+    def _home() -> str:
+        """The whole address: whoever came by plain http goes on with https, where the sign-in holds. Without a name, the one they came by."""
+        name = signin.host()
+        return f"https://{name}" if name else ""
+
     def _go(self, to: str, *cookies: str):
         self.send_response(303)
         self.send_header("Location", to)
@@ -430,7 +438,7 @@ class DoorHandler(Handler):
             "words": html.escape(words).replace("&lt;who&gt;", f"<b>{html.escape(who)}</b>" if who else "somebody else"),
             "note": f'<p class="note" role="status">{html.escape(note)}</p>' if note else "",
             "button": html.escape(button),
-            "home": html.escape(f"https://{signin.host()}"),  # not by plain http, should the page be read that way
+            "home": html.escape(self._home()),
             "kind": "google" if button == GOOGLE else "plain" if button else "none",
         }
         body = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m[1]], page).encode()  # in one go: nothing that is put in is looked at again
