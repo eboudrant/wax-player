@@ -4,7 +4,7 @@ There is no login: wax-player answers its home network, and what comes through a
 - known_host: the name in the address bar. A page of another site can make its own name lead to this machine, and would then be
   taken for wax-player's page. So a name counts only when nobody outside can own it, when the owner gave it (ALLOWED_HOSTS,
   PUBLIC_HOST), or when the page came by https: wax-player itself has no certificate, so a proxy of the owner's answered. Browsers
-  say so with Sec-Fetch-Site, which they send only then and which a page cannot set.
+  say so with Sec-Fetch-Site, which they send only then and which a page cannot set. Not once outside has a port of its own.
 - from_outside: from another network, straight or through a tunnel or a proxy. Refused there: anything that touches files, backups, updates,
   and what cannot be undone. Music, live events, players of browsers and work for
   ffmpeg have a share there, so that home always has its own.
@@ -12,13 +12,17 @@ There is no login: wax-player answers its home network, and what comes through a
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import threading
+from email.errors import MissingHeaderBodySeparatorDefect
+from urllib.parse import urlsplit
 
 from server import config
 
 LOCAL_NAMES = (".local", ".localhost", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".ts.net")
 own_door = False  # outside has a port of its own now (server/door.py): the other one is for home alone
+own_name = ""  # the name that leads to that port
 HOME = [  # the addresses a home gives out itself, a VPN such as Tailscale among them; every other one is elsewhere
     ipaddress.ip_network(n)
     for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "::1/128", "fe80::/10", "fc00::/7")
@@ -74,22 +78,69 @@ class Share:
 
 
 def known_host(headers) -> bool:
+    if own_door:
+        return all(_leads_home(name) for name in _names(headers))
     name = host_name(headers.get("Host") or "")
     if not name or "." not in name or _is_address(name) or name.endswith(LOCAL_NAMES):
         return True  # no Host: not a browser
-    if headers.get("Sec-Fetch-Site"):
-        return True
+    return bool(headers.get("Sec-Fetch-Site")) or _given(name)
+
+
+def _given(name: str) -> bool:
     return name in {host_name(h) for h in (*config.ALLOWED_HOSTS.split(","), config.PUBLIC_HOST) if h.strip()}
 
 
-def _forwarded_for(headers) -> list[str]:
-    found = [a for h in ("X-Forwarded-For", "X-Real-Ip") for v in headers.get_all(h) or [] for a in v.split(",")]
+def _leads_home(name: str) -> bool:
+    """Once outside has a port of its own. An IPv4 address of the internet is the house as seen from there: a port that was opened once."""
+    if _is_address(name) and "." in name:
+        return not _elsewhere(name) or _given(name)
+    return "." not in name or name.endswith(LOCAL_NAMES) or _given(name)
+
+
+def left_out(headers, outside: str) -> str:
+    """The name this page was opened by, when home's port will not answer to it any more once `outside` leads to a port of its own."""
+    return outside if opened_by(headers, outside) else next((name for name in _names(headers) if not _leads_home(name)), "")
+
+
+def opened_by(headers, name: str) -> bool:
+    """Whether the page was opened by this name. A proxy may write another one as the Host: the browser says it too."""
+    found = _names(headers)
+    for h in ("Origin", "Referer"):
+        with contextlib.suppress(ValueError):  # no address at all
+            found.append(host_name(urlsplit(headers.get(h) or "").netloc))
+    return bool(name) and name in found
+
+
+def elsewhere(headers) -> bool:
+    """Home's port, asked by somebody whom the port for outside is made for."""
+    if not own_door:
+        return False
+    below = headers.get_payload()
+    if any(isinstance(d, MissingHeaderBodySeparatorDefect) for d in headers.defects) or (below and isinstance(below, str)):
+        return True  # the headers ended early: what a proxy wrote below that line is lost
+    if from_outside(headers):
+        return True
+    return opened_by(headers, own_name)
+
+
+def _told(headers, what: str, *others: str) -> list[str]:
+    """What proxies say, in these headers and in `Forwarded` under that word."""
+    found = [a for h in others for v in headers.get_all(h) or [] for a in v.split(",")]
     for v in headers.get_all("Forwarded") or []:
         for part in v.replace(",", ";").split(";"):
             key, _, value = part.strip().partition("=")
-            if key.lower() == "for":
+            if key.lower() == what:
                 found.append(value.strip('"'))
     return [host_name(a) for a in found if a.strip()]
+
+
+def _names(headers) -> list[str]:
+    """The names it was asked by, here and at the proxies in front."""
+    return _told(headers, "host", "Host", "X-Forwarded-Host")
+
+
+def _forwarded_for(headers) -> list[str]:
+    return _told(headers, "for", "X-Forwarded-For", "X-Real-Ip")
 
 
 def from_outside(headers) -> bool:

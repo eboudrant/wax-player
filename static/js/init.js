@@ -109,6 +109,7 @@ document.addEventListener('visibilitychange', () => {
 
 (async function init() {
   const startHash = startPlace(location.hash);  // navigateTo() rewrites the hash; keep an #album/<id> link for after loading
+  if (OUTSIDE) Profiles.signedIn();
   const room = Rooms.asOpened();  // asked while the library loads
   navigateTo('library');
   const shownHash = location.hash;
@@ -133,5 +134,5 @@ document.addEventListener('visibilitychange', () => {
   // after the list is loaded, so an #album/<id> link can page through it; a place opened while it loaded is kept
   routeFromHash(location.hash === shownHash ? startHash : location.hash);
   pollStatus();
-  Updates.init();  // a new version: its card; an update that just happened: how it went
+  if (!OUTSIDE) Updates.init();  // a new version: its card; an update that just happened: how it went
 })();

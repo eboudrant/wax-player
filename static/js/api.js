@@ -2,13 +2,18 @@
 //  API: the browser only talks to wax-player (fat server, thin client)
 // ─────────────────────────────────────────────────────────────────
 
+// Away from home, at the port where everybody signs in (server/door.py): a mark of who did, written into the page there. There is no device of
+// the house then, no settings and nothing to edit: what is only for home has data-home, and styles.css hides it.
+const OUTSIDE = (typeof document !== 'undefined' && document.documentElement?.dataset?.outside) || '';
+
 // Each browser has an id (kept in localStorage) and plays on the device it chose (server/player.py zones). Player
 // requests name both, so the server answers about that device: X-Wax-Client and X-Wax-Zone.
 const WAX_CLIENT = (() => {
-  let v = localStorage.getItem('wp.browserId');
+  const key = OUTSIDE ? `wp.browserId.${OUTSIDE}` : 'wp.browserId';  // somebody else who signs in here has another queue
+  let v = localStorage.getItem(key);
   if (!v || !/^[A-Za-z0-9_-]{8,64}$/.test(v)) {
     v = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('wp.browserId', v);
+    localStorage.setItem(key, v);
   }
   return v;
 })();
@@ -20,15 +25,18 @@ const WaxZone = (() => {
   let mine = localStorage.getItem('wp.zone') || '';
   return {
     get() {
+      if (OUTSIDE) return `browser:${WAX_CLIENT}`;  // the only one there is
       const by = localStorage.getItem('wp.zoneBy');
       if (!by || by === tab) mine = localStorage.getItem('wp.zone') || '';
       return mine;
     },
     set(udn) {
+      if (OUTSIDE) return;
       if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone');
       localStorage.removeItem('wp.zoneBy');
     },
     show(udn) {
+      if (OUTSIDE) return;
       localStorage.setItem('wp.zoneBy', tab);
       localStorage.setItem('wp.zone', udn);
     },
@@ -37,7 +45,7 @@ const WaxZone = (() => {
 
 // The profile this browser listens as (server/profiles.py): its likes, history and plays. None chosen: the first one.
 const WaxProfile = {
-  get: () => localStorage.getItem('wp.profile') || '',
+  get: () => (OUTSIDE ? '' : localStorage.getItem('wp.profile') || ''),  // there, whoever signed in
   set: id => { if (id) localStorage.setItem('wp.profile', id); else localStorage.removeItem('wp.profile'); },
 };
 
@@ -50,6 +58,7 @@ async function apiGet(path) {
   const who = WaxProfile.get();
   const r = await fetch(path, { cache: 'no-store', headers: waxHeaders() });
   if (!r.ok) {
+    if (OUTSIDE && r.status === 401) location.replace('/auth/?why=out');  // signed out meanwhile, here or at home
     const e = new Error(`${path}: ${r.status}`);
     e.status = r.status;  // the server answered: 404 is "not there", the rest a server error
     e.said = (await r.json().catch(() => null))?.error;  // its own words, if any

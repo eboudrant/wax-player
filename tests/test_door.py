@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import access, config, database, door, handler, otherserver, signin
+from server import access, config, database, door, events, handler, otherserver, player, signin
 from server.handler import Handler, Server
 
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "ANYTHING")
@@ -36,11 +36,13 @@ class Doors(unittest.TestCase):
             p = mock.patch.object(config, name, value)
             p.start()
             self.addCleanup(p.stop)
+        for name, value in (("own_door", False), ("own_name", "")):
+            self.addCleanup(setattr, access, name, value)
         database.connect()
-        self.home, self.door = self.serve(Handler), self.serve(door.DoorHandler)
+        self.home, self.door = self.serve(Handler), self.serve(door.DoorHandler, door.DoorServer)
 
-    def serve(self, cls):
-        httpd = Server(("127.0.0.1", 0), cls)
+    def serve(self, cls, server=Server):
+        httpd = server(("127.0.0.1", 0), cls)
         threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
@@ -54,6 +56,15 @@ class Doors(unittest.TestCase):
             return r.status, r.headers, r.read()
         finally:
             c.close()
+
+    def raw(self, text: str, where=None) -> bytes:
+        with socket.create_connection(where or self.door, timeout=10) as s:
+            s.sendall(text.encode())
+            s.shutdown(socket.SHUT_WR)
+            out = b""
+            while part := s.recv(4096):
+                out += part
+            return out
 
 
 class NobodyGetsIn(Doors):
@@ -102,21 +113,34 @@ class NobodyGetsIn(Doors):
             said = self.raw(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n")
             self.assertTrue(said == b"" or b" 401 " in said.split(b"\r\n")[0], (path, said[:80]))  # b"": an address that cannot be read
 
-    def raw(self, text: str) -> bytes:
-        with socket.create_connection(self.door, timeout=10) as s:
-            s.sendall(text.encode())
-            s.shutdown(socket.SHUT_WR)
-            out = b""
-            while part := s.recv(4096):
-                out += part
-            return out
-
     def test_one_line_asks_once(self):
         said = self.raw("GET /api/status HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\nGET /api/albums HTTP/1.1\r\nHost: x\r\n\r\n")
         self.assertEqual(said.count(b"HTTP/1."), 1)
         self.assertNotIn(b"Python", said)
 
+    def test_the_headers_have_an_end(self):
+        """Python alone keeps a hundred lines of 64 KB each, for people nobody knows."""
+        ok = "GET /api/status HTTP/1.1\r\nHost: x\r\n" + f"X-A: {'a' * 7000}\r\n" * 4 + "\r\n"
+        self.assertIn(b" 401 ", self.raw(ok))
+        self.assertIn(b" 431 ", self.raw("GET /api/status HTTP/1.1\r\nHost: x\r\n" + f"X-A: {'a' * 7000}\r\n" * 5 + "\r\n"))
+        self.assertIn(b" 431 ", self.raw(f"GET /api/status HTTP/1.1\r\nX-A: {'a' * 40000}\r\n\r\n"))
+
+    def test_the_log_has_an_end(self):
+        lines, now = door._Lines(), 600.0
+        with mock.patch.object(door.time, "monotonic", lambda: now), mock.patch("builtins.print") as said:
+            self.assertEqual(sum(lines.one_more() for _ in range(500)), door.MOST_LINES)
+            now = 661.0
+            self.assertTrue(lines.one_more())
+        self.assertEqual([c.args[0] for c in said.call_args_list], [f"  outside: {500 - door.MOST_LINES} more requests of people who are not signed in"])
+        with mock.patch.object(door._strangers, "one_more", return_value=False), mock.patch("builtins.print") as said:
+            self.ask(self.door, "GET", "/api/status")
+            said.assert_not_called()
+
     def test_the_log_keeps_no_key(self):
+        with mock.patch.object(door, "_strangers", door._Lines()):
+            self._the_log_keeps_no_key()
+
+    def _the_log_keeps_no_key(self):
         with mock.patch("builtins.print") as said:
             self.ask(self.door, "GET", "/auth/callback?code=secret")
             self.raw("GET /auth/callback?code=secret x HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -182,7 +206,7 @@ class HomeTest(Doors):
             self.assertTrue(access.own_door)
             self.assertEqual(self.ask(("127.0.0.1", door._server.server_address[1]), "GET", "/api/status")[0], 401)
             door.stop()
-        self.assertEqual((door._server, access.own_door), (None, False))
+        self.assertEqual((door._server, access.own_door), (None, True), "what is still being answered as the server ends keeps to it")
 
     def test_a_port_that_is_taken_leaves_home_as_it_is(self):
         with (
@@ -191,14 +215,75 @@ class HomeTest(Doors):
             mock.patch("builtins.print"),
             mock.patch.multiple(signin, is_on=lambda: True, was_on=lambda: True),
         ):
-            with mock.patch.object(door, "Server", side_effect=OSError(48, "Address already in use")):
+            with mock.patch.object(door, "DoorServer", side_effect=OSError(48, "Address already in use")):
                 door.follow()
                 self.assertEqual((door.is_open(), access.own_door), (False, True), "and outside does not go through the one of home instead")
             with mock.patch.object(config, "HTTP_PORT", self.home[1]):
                 door.follow()  # the same number twice is a slip
             self.assertFalse(door.is_open())
         door.stop()
-        self.assertEqual((door._server, access.own_door), (None, False))
+        self.assertIsNone(door._server)
+
+    def test_the_name_for_outside_does_not_lead_home(self):
+        """An old proxy that says nothing of who asks: the name gives it away."""
+        asks = lambda host, **h: self.ask(self.home, "GET", "/api/status", Host=host, **h)[0]  # noqa: E731
+        https = {"Sec_Fetch_Site": "same-origin"}
+        self.assertEqual((asks("music.example.com", **https), asks("other.example.com", **https)), (200, 200), "as before")
+        with mock.patch.object(access, "own_door", True), mock.patch.object(access, "own_name", "music.example.com"):
+            for h in ({}, https):
+                self.assertEqual((asks("music.example.com", **h), asks("Music.example.com.:443", **h)), (403, 403))
+            self.assertEqual(asks("other.example.com", **https), 421, "a name nobody gave")
+            for h in ({"X_Forwarded_Host": "a.lan, music.example.com"}, {"Forwarded": 'for=172.17.0.1;host="Music.example.com:443"'}):
+                self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_For="172.17.0.1", **h), 403, h)
+            self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_Host="nas.lan"), 200, "a proxy at home")
+            self.assertEqual(asks("192.168.1.9:8780", X_Forwarded_Host="old.example.com"), 421, "and one by a name nobody gave")
+            for h in ({"Origin": "https://music.example.com"}, {"Referer": "https://music.example.com/x"}):  # a proxy that says nothing at all
+                self.assertEqual(asks("192.168.1.9:8780", **h), 403, h)
+            self.assertEqual(asks("192.168.1.9:8780", Origin="http://192.168.1.9:8780", Referer="http://192.168.1.9:8780/"), 200)
+            self.assertEqual(asks("192.168.1.9:8780", Origin="null", Referer="http://[bad/"), 200, "no address at all")
+            self.assertEqual(asks("8.8.8.8:8780"), 421, "a port that was opened once")
+            for lines in ("Host: 192.168.1.9\r\nno header\r\nX-Forwarded-For: 8.8.8.8", "Host: 192.168.1.9\r\nHost: music.example.com",
+                          "Host: 192.168.1.9\r\nX-A: a\r\rb\r\nX-Forwarded-For: 8.8.8.8"):  # fmt: skip
+                self.assertIn(b" 403 ", self.raw(f"GET /api/status HTTP/1.1\r\n{lines}\r\n\r\n", self.home))
+            with mock.patch.object(config, "ALLOWED_HOSTS", "other.example.com, music.example.com"):
+                self.assertEqual((asks("other.example.com"), asks("music.example.com")), (200, 403))
+            for host in ("nas.local:8780", "192.168.1.9:8780", "nas"):
+                self.assertEqual(asks(host), 200, host)
+
+    def test_a_change_on_its_way_as_outside_gets_its_port_is_not_made(self):
+        def late(h):
+            self.addCleanup(setattr, access, "own_door", False)
+            access.own_door = True
+            return {}
+
+        with mock.patch.object(Handler, "read_json", late), mock.patch.object(player.Player, "pause", side_effect=AssertionError("done")):
+            self.assertEqual(self.ask(self.home, "POST", "/api/player/pause", "{}", Content_Type="application/json", **self.OUT)[0], 403)
+
+    def test_who_leaves_early_is_no_line_in_the_log(self):
+        httpd = door.DoorServer.__new__(door.DoorServer)
+        for error, lines in ((ConnectionResetError("gone"), 0), (ValueError("ours"), 1)):
+            with mock.patch("socketserver.BaseServer.handle_error") as said:
+                try:
+                    raise error
+                except Exception:  # noqa: BLE001
+                    httpd.handle_error(None, None)
+            self.assertEqual(said.call_count, lines, error)
+
+    def test_who_listened_at_home_from_outside_is_told_no_more(self):
+        said = []
+
+        def stream(look, write, every):
+            said.append(look())
+            with mock.patch.object(access, "own_door", True):
+                try:
+                    look()
+                except player.NoPlace:
+                    said.append("closed")
+                    raise
+
+        with mock.patch.object(events, "stream", stream), mock.patch.object(player.Player, "glance", lambda _: {}):
+            self.assertEqual(self.ask(self.home, "GET", "/api/events", **self.OUT)[0], 200)
+        self.assertEqual(said, [{}, "closed"])
 
     def test_a_slip_in_the_number_never_keeps_home_from_starting(self):
         for said, port in (("", 8782), ("abc", 8782), ("99999", 8782), ("0", 8782), ("-1", 8782), ("9" * 5000, 8782), (" 8999 ", 8999)):

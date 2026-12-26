@@ -42,11 +42,11 @@ const Profiles = (() => {
   function _draw() {
     const b = $('profile-btn');
     const p = me();
-    b.classList.toggle('hidden', !several());
+    b.classList.toggle('hidden', !several() && !OUTSIDE);
     if (p) {
       b.innerHTML = mark(p);
       b.title = `${p.name} is listening here`;
-      b.setAttribute('aria-label', `${p.name} is listening here. Change who listens`);
+      b.setAttribute('aria-label', `${p.name} is listening here. ${OUTSIDE ? 'Sign out' : 'Change who listens'}`);
     }
     if (queueIsOpen()) loadDrawerTab();
     if (currentView !== 'settings') return;
@@ -142,8 +142,30 @@ const Profiles = (() => {
 
   window.addEventListener('storage', e => { if (e.key === 'wp.profile') { AppModal.hide('profile-ask'); _everythingAgain(); } });  // chosen in another tab
 
+  // ── outside (api.js OUTSIDE): one person, who signed in with Google ──
+
+  let address = '';
+
+  function signedIn() {
+    apiGet('/auth/me').then(m => { address = m.address; }).catch(() => {});
+  }
+
+  async function signOut() {
+    try {
+      const r = await fetch('/auth/out', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: '{}' });
+      if (!r.ok && r.status !== 401) throw new Error(String(r.status));
+      location.replace('/auth/?why=out');
+    } catch (e) {
+      toast('Could not sign out: try again', 'error');
+    }
+  }
+
   /** The letter in the top bar: who listens, two taps to change. */
   function menu(el) {
+    if (OUTSIDE) {
+      PopMenu.toggle(el, 'profiles', () => [{ name: 'Sign out', icon: 'bi-box-arrow-right', says: address, run: signOut }]);
+      return;
+    }
     PopMenu.toggle(el, 'profiles', () => [
       ...list.map(p => ({ name: p.name, mark: mark(p, 'small'), on: p.id === me()?.id, run: () => { PopMenu.close(true); choose(p.id); } })),
       ...(Admins.ok() ? [{ line: true }, { name: 'Profiles…', icon: 'bi-people', run: () => { location.hash = '#settings/profiles'; } }] : []),
@@ -288,5 +310,5 @@ const Profiles = (() => {
     await _save(() => _post(`/api/profiles/${editing}/remove`, {}));
   }
 
-  return { seen, heard, choose, askAgain, menu, mark, byMark, historyHead, renderSettings: renderSettingsPage, edit, save, remove, several, me, list: () => list };
+  return { seen, heard, choose, askAgain, menu, mark, byMark, historyHead, renderSettings: renderSettingsPage, edit, save, remove, signedIn, several, me, list: () => list };
 })();

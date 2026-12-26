@@ -17,7 +17,7 @@ import test_door
 from server import backup, config, door, handler, profiles, signin
 
 NAME = "music.example.com"
-SERVER = "Server"
+SERVER = "DoorServer"
 CLIENT = {"on": True, "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
 KIM = {"address": "kim@example.com", "profile": "main"}
 
@@ -143,7 +143,7 @@ class SignInTest(test_door.Doors):
         self.assertEqual(signin._people()[0]["number"], "1001", "noted")
         [s] = signin._sessions().values()
         self.assertEqual(s["browser"], "Safari on iPhone")
-        self.assertEqual(self.b.ask("GET", "/api/albums")[0], 403, "in, but this is on no list")
+        self.assertEqual([self.b.ask("GET", p)[0] for p in ("/api/albums", "/api/libraries")], [200, 403], "in, and only to what is on the list")
         was = dict(self.b.jar)
         self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")[0], 200)
         self.assertEqual((set(self.b.jar), signin._sessions()), ({door.KNOWN}, {}))
@@ -644,12 +644,54 @@ class SignInTest(test_door.Doors):
             door.follow()
             self.assertEqual((door.is_open(), signin.access.own_door), (False, False), "home is as it was until the first time")
             self.assertEqual(json.loads(turn(True)[2])["open"], True)
-            self.assertEqual((len(servers), servers[0].there), (1, True))
+            self.assertEqual((len(servers), servers[0].there, signin.access.own_name), (1, True, NAME))
             self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403)
             self.assertEqual(json.loads(turn(False)[2])["open"], False)
             self.assertFalse(servers[0].there)
             self.assertEqual(self.ask(self.home, "GET", "/api/status", **out)[0], 403, "closed for everybody: home's port does not take its place")
             self.assertEqual(self.ask(self.home, "GET", "/api/status")[0], 200)
+
+    def test_the_switch_does_not_shut_out_the_page_it_is_on(self):
+        def turn(**h):
+            h.update(Content_Type="application/json", Sec_Fetch_Site="same-origin")
+            return self.ask(self.home, "POST", "/api/outside/switch", '{"on": true}', **h)
+
+        self.addCleanup(door.stop)
+        signin.switch(False)
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "follow") as follow:
+            for name, word in (("wax.example.net", "ALLOWED_HOSTS"), (NAME, str(config.OUTSIDE_PORT))):
+                for h in ({"Host": name}, {"Host": "192.168.1.9:8780", "X_Forwarded_Host": name}, {"Host": "192.168.1.9:8780", "Referer": f"https://{name}/"})[
+                    : 3 if name == NAME else 2
+                ]:
+                    status, _, said = turn(**h)
+                    self.assertEqual((status, name in json.loads(said)["error"], word in json.loads(said)["error"]), (400, True, True), h)
+            self.assertEqual((signin.is_on(), follow.called), (False, False))
+            with mock.patch.object(config, "ALLOWED_HOSTS", "wax.example.net"):
+                self.assertEqual(turn(Host="wax.example.net")[0], 200)
+            self.assertEqual(turn(Host="192.168.1.9:8780")[0], 200)
+
+    def test_the_name_this_page_was_opened_by_does_not_become_the_one_for_outside(self):
+        def name(new, **h):
+            body, h = json.dumps({"host": new}), h or {"Host": "wax.example.net"}
+            return self.ask(self.home, "POST", "/api/outside/address", body, Content_Type="application/json", **h)[0]
+
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "ALLOWED_HOSTS", "wax.example.net"), mock.patch.object(door, "follow"):
+            with mock.patch.object(signin.access, "own_door", True):
+                self.assertEqual((name("wax.example.net"), signin.host()), (400, NAME))
+                self.assertEqual(name("wax.example.net", Host="192.168.1.9:8780", Origin="https://wax.example.net"), 400, "a proxy that writes another Host")
+                self.assertEqual((name("new.example.net"), signin.host()), (200, "new.example.net"))
+            self.assertEqual(name("wax.example.net"), 200, "nothing is shut out yet: the switch says it")
+
+    def test_players_that_get_no_music_are_a_line_in_the_log(self):
+        with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, "_open"), mock.patch("builtins.print") as said:
+            self.addCleanup(door.stop)
+            for public, lines in (("192.168.1.9", 0), (NAME.upper(), 1)):
+                with mock.patch.object(config, "PUBLIC_HOST", public):
+                    door.follow()
+                self.assertEqual(said.call_count, lines)
+            with mock.patch.object(config, "PUBLIC_HOST", ""), mock.patch.object(signin, "host", lambda: ""):
+                door.follow()
+            self.assertEqual(said.call_count, 1, "no name, no such line")
 
     def test_a_full_disk_is_said(self):
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(signin.os, "open", side_effect=OSError(28, "No space left on device")):

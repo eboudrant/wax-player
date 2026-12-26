@@ -402,10 +402,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Answer 500 with a message instead of dropping the connection when a route raises. The route answers as the
         profile the page chose."""
         access.came_from(self.headers, self.client_address[0])
+        if not self.at_door and access.elsewhere(self.headers):
+            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         if not self.at_door and not access.known_host(self.headers):  # there, only whoever signed in gets this far
             return self.send_json({"error": "wax-player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
-        if access.own_door and not self.at_door and self._outside():
-            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         try:
             with profiles.use(self._profile()):
                 route()
@@ -614,25 +614,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/hello":
             return self.send_json(hello.answer())
         if p == "/api/status":
-            return self.send_json(
-                {
-                    **database.counts(),
-                    "scan": scanner.state(),
-                    "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
-                    "album_info": metadata.state(),
-                    "covers": covers.auto_state(),
-                    "box_sets": boxsets.state(),
-                    "music_dir": str(config.MUSIC_DIR),
-                    "version": config.VERSION,
-                    "library": database.library_id(),  # a client sees here that the library is another one (server/hello.py)
-                    "profiles": profiles.public(),  # open pages hear of a new one, or a new name, here
-                    "profile": profiles.chosen(profiles.current()),  # who this answer is about
-                    "admin": admins.public(self.headers),  # whether there is a PIN, and what may be changed from here
-                    "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
-                    "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
-                    "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
-                }
-            )
+            return self.send_json(self._status())
         if p.startswith("/media/"):
             return self._shared(lambda: self._media(p))
         if p.startswith("/api/files/"):
@@ -653,12 +635,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 404)
         return self._404()
 
+    def _status(self) -> dict:
+        return {
+            **database.counts(),
+            "scan": scanner.state(),
+            "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
+            "album_info": metadata.state(),
+            "covers": covers.auto_state(),
+            "box_sets": boxsets.state(),
+            "music_dir": str(config.MUSIC_DIR),
+            "version": config.VERSION,
+            "library": database.library_id(),  # a client sees here that the library is another one (server/hello.py)
+            "profiles": profiles.public(),  # open pages hear of a new one, or a new name, here
+            "profile": profiles.chosen(profiles.current()),  # who this answer is about
+            "admin": admins.public(self.headers),  # whether there is a PIN, and what may be changed from here
+            "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
+            "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
+            "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
+        }
+
     def _post(self):
         p = self.path_only()
         try:
             body = self.read_json()
         except BadBody as e:
             return self.send_json({"error": str(e)}, e.status)
+        if not self.at_door and access.elsewhere(self.headers):  # while it was on its way, outside got a port of its own
+            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         if not admins.anyone(p) and not admins.may(self.headers):
             return self._only_an_admin()
         if p.startswith("/api/admin/"):
@@ -733,10 +736,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"kind": body.get("kind"), "id": body.get("id"), "liked": liked})
         if p == "/api/outbox":
-            try:
-                return self.send_json(outbox.take(body))
-            except outbox.OutboxError as e:
-                return self.send_json({"error": str(e)}, e.status)
+            return self._outbox(body)
         if p == "/api/history/limit":
             if self._outside():  # a smaller one takes listens away for good
                 return self._only_at_home("the size of the history")
@@ -785,7 +785,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 now = self._zone() if udn.startswith("browser:") else self._zone_or_none()
                 return self.send_json(player.choose(self._client(), now, udn))
             if p == "/api/browser/bye":
-                dev = renderers.get(browser.udn_of(str(body.get("client", ""))))
+                client = str(body.get("client", ""))
+                dev = renderers.get(browser.udn_of(client)) if self._may_say_bye(client) else None
                 if isinstance(dev, browser.BrowserDevice):
                     dev.bye(str(body.get("tab", "")))
                 return self.send_json({"ok": True})
@@ -861,6 +862,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _query(self, key: str) -> str:
         return urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get(key, [""])[0]
 
+    def _outbox(self, body: dict):
+        try:
+            return self.send_json(outbox.take(body, self._only_for()))
+        except outbox.OutboxError as e:
+            return self.send_json({"error": str(e)}, e.status)
+
     def _door_state(self) -> dict:
         from server import door  # it is made of this module
 
@@ -874,10 +881,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._only_at_home("who comes in from outside")
         try:
             if p == "/api/outside/address":
-                signin.set_address(body.get("host"))
+                signin.set_address(body.get("host"), but=lambda name: access.own_door and access.opened_by(self.headers, name))
             elif p == "/api/outside/client":
                 signin.set_client(body.get("client_id"), body.get("client_secret"))
             elif p == "/api/outside/switch":
+                if body.get("on") is True and (name := access.left_out(self.headers, signin.host())):  # else this page is shut out by its own switch
+                    if name == signin.host():
+                        raise signin.SetupError(
+                            f"{name} still leads to the port for home: send it to port {config.OUTSIDE_PORT}, and open this page by the server's IP address"
+                        )
+                    raise signin.SetupError(
+                        f"this page will not open by {name} any more: add that name to ALLOWED_HOSTS, or open the page by the server's IP address"
+                    )
                 signin.switch(body.get("on") is True)
             elif p == "/api/outside/people":
                 signin.put_person(body.get("address"), body.get("profile"))
@@ -1094,6 +1109,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         client = self.headers.get("X-Wax-Client") or self._query("client")
         return client if browser.CLIENT_RE.fullmatch(client or "") else ""
 
+    def _person(self) -> str:
+        """Who signed in; "" at home, where nobody does."""
+        return ""
+
+    def _only_for(self) -> str:
+        """The one profile that may be written for; "" at home: any."""
+        return ""
+
+    def _may_say_bye(self, client: str) -> bool:
+        return True
+
+    def _place(self, client: str) -> player.Player | None:
+        """The player of this browser. None: there is no room for it."""
+        return player.browser_zone(browser.udn_of(client), self._outside())
+
+    def _play_here(self, client: str, dev) -> dict:
+        return player.choose(client, self._zone(), dev.udn)
+
     def _zone(self) -> player.Player:
         return player.zone_for(self._client(), (self.headers.get("X-Wax-Zone") or self._query("zone"))[:200], self._outside())
 
@@ -1130,11 +1163,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             self.connection.settimeout(20)  # a client that left without a word: its thread does not wait for it
             # the device is looked up each time: another may be chosen meanwhile
-            events.stream(lambda: self._zone().glance(), self.wfile.write, events.seconds(self._query("every")))
+            events.stream(self._glance, self.wfile.write, events.seconds(self._query("every")))
         except OSError:
             pass  # gone
         finally:
             events.leave()
+
+    def _glance(self) -> dict:
+        if not self.at_door and access.elsewhere(self.headers):  # since it began, outside has a port of its own
+            raise player.NoPlace("closed")
+        return self._zone().glance()
 
     def _renderers(self) -> dict:
         client = self._client()
@@ -1160,13 +1198,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         client = str(body.get("client", ""))
         if not browser.CLIENT_RE.fullmatch(client):
             raise ValueError("bad browser id")
-        if player.browser_zone(browser.udn_of(client), self._outside()) is None:  # its player follows it (and gets back its queue after a restart)
+        if self._place(client) is None:  # its player follows it (and gets back its queue after a restart)
             full = "too many browsers are playing: close wax-player in one of them, or choose another device"
             raise player.NoPlace(full) if self._outside() else UpnpError(full)
         dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")))
         desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
         if select:
-            return player.choose(client, self._zone(), dev.udn)
+            return self._play_here(client, dev)
         return desired
 
     def _test_sound(self, p: str):
@@ -1349,7 +1387,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._empty(412)  # before anything is made
                 if self.command != "HEAD":
                     waveform.soon(f, track["duration"], self._outside())  # of the file itself, while its copy is made
-                f = smaller.get(f, of, track["sample_rate"], self._outside())
+                f = smaller.get(f, of, track["sample_rate"], self._outside(), self._person())
                 if not f:
                     return self._empty(410)
                 wanted = None

@@ -31,9 +31,12 @@ SPARE = 500_000_000  # bytes that stay free on the disk
 _two = threading.Semaphore(2)  # copies at a time
 _lock = threading.Lock()
 _turn = threading.Condition(_lock)
-_away: set[str] = set()  # copies only asked for from outside (server/access.py): one of them at a time, so home never waits behind a whole album
+# copies only asked for from outside (server/access.py), and by whom, when they signed in: one of them at a time, so home never waits behind
+# a whole album
+_away: dict[str, str] = {}
 _away_now = False  # one of them is being made
 MOST_AWAY = 16  # of them waiting: the next one is asked for again later
+MOST_EACH = 6  # of them for one person who signed in
 _making: dict[str, Future] = {}
 _timer: threading.Timer | None = None
 
@@ -113,7 +116,7 @@ def _work(job: Future, name: str, *what):
     except Exception as e:  # noqa: BLE001 - whoever waits is told
         error = e
     with _turn:  # before the answer: with it the name is free, and the next one to ask for it has a mark of its own
-        _away.discard(name)
+        _away.pop(name, None)
         if away:
             _away_now = False
         _turn.notify_all()
@@ -123,7 +126,7 @@ def _work(job: Future, name: str, *what):
         job.set_result(made)
 
 
-def get(source: Path, version: str, rate: int | None = None, outside: bool = False) -> Path | None:
+def get(source: Path, version: str, rate: int | None = None, outside: bool = False, whose: str = "") -> Path | None:
     """The smaller copy of a file in this version, made now if need be; None: none can be made of it. TimeoutError: not ready yet.
     OSError: not now, as when the disk is full."""
     name = f"{hashlib.sha256(str(source).encode(errors='surrogateescape')).hexdigest()[:16]}-{version}.m4a"
@@ -136,20 +139,20 @@ def get(source: Path, version: str, rate: int | None = None, outside: bool = Fal
             pass
         job = _making.get(name)
         if job and not outside and name in _away:  # home wants it now: it leaves the queue of the others
-            _away.discard(name)
+            _away.pop(name, None)
             _turn.notify_all()
         if not job:
-            if outside and len(_away) >= MOST_AWAY:
+            if outside and (len(_away) >= MOST_AWAY or (whose and list(_away.values()).count(whose) >= MOST_EACH)):
                 raise TimeoutError
             job = _making[name] = Future()
             job.add_done_callback(lambda _: _forget(name))
             if outside:
-                _away.add(name)
+                _away[name] = whose
             try:
                 threading.Thread(target=_work, args=(job, name, source, version, rate, there), daemon=True, name="smaller").start()
             except RuntimeError as e:  # no more threads now
                 del _making[name]
-                _away.discard(name)
+                _away.pop(name, None)
                 raise OSError("no thread for a smaller copy") from e
     try:
         return job.result(WAIT)

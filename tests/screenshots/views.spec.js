@@ -2097,6 +2097,16 @@ test.describe('Now Playing screen', () => {
     await expect(page).toHaveScreenshot('now-playing.png');
   });
 
+  test('the levels are asked for again when the server had too much to do, and then no more', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0;
+    await page.route('**/api/tracks/*/meters', route => (++asked === 1 ? route.fulfill({ status: 503, json: { error: 'too much at once' } }) : route.fallback()));
+    await page.locator('#np-title').click();
+    await expect.poll(() => asked).toBe(2);
+    await page.waitForTimeout(2300);
+    expect(asked).toBe(2);
+  });
+
   test('the waveform is drawn again only when its played part moves, not on every frame', async ({ page }) => {
     await openScreen(page);
     await page.mouse.move(0, 0);
@@ -3826,6 +3836,49 @@ test.describe('Pages', () => {
     await page.goto('/#settings');
     await page.fill('#settings-find', 'google account');
     await expect(page.locator('#settings-results')).not.toContainText('outside');
+  });
+
+  /** The page as the port for outside gives it (server/door.py _page). */
+  async function fromOutside(page, opts = {}) {
+    await mockApi(page, opts);
+    await page.route(u => u.pathname === '/', async r => {
+      const there = await r.fetch();
+      return r.fulfill({ response: there, body: (await there.text()).replace('<html ', '<html data-outside="0123456789ab" ') });
+    });
+    await page.route('**/auth/me', r => r.fulfill({ json: { address: 'kim@example.com', profile: 'main' } }));
+    await page.route(u => u.pathname === '/auth/', r => r.fulfill({ contentType: 'text/html', body: '<h1>Sign in to listen</h1>' }));
+  }
+
+  test('outside: listening there, without what is for home only', async ({ page }) => {
+    await fromOutside(page);
+    const out = [];
+    await page.route('**/auth/out', r => { out.push(r.request().method()); return r.fulfill({ json: { ok: true } }); });
+    await page.goto('/#settings/devices');
+    await expect(page.locator('#view-library')).toBeVisible();
+    for (const what of ['#renderer-btn', '[data-view="settings"]']) for (const el of await page.locator(what).all()) await expect(el).toBeHidden();
+    await page.click('#shortcuts-btn');
+    await expect(page.locator('[role=menu]')).toContainText('Text size');
+    for (const no of ['Rescan', 'Theme', 'Choose a device', 'Select']) await expect(page.locator('[role=menu]')).not.toContainText(no);
+    await page.keyboard.press('Escape');
+    await page.goto('/#album/1');
+    await expect(page.locator('#view-album')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Edit|Change cover|Find a cover|Refresh info)$/ })).toHaveCount(0);
+    await page.goto('/#library');
+    await page.click('#profile-btn');
+    await expect(page.locator('[role=menu]')).toContainText('kim@example.com');
+    await expect(page).toHaveScreenshot('outside.png');
+    await page.getByRole('menuitem', { name: /Sign out/ }).click();
+    await expect(page).toHaveURL(/\/auth\/\?why=out$/);
+    expect(out).toEqual(['POST']);
+  });
+
+  test('outside: signed out somewhere else, the page leads to the sign-in', async ({ page }) => {
+    await fromOutside(page);
+    await page.goto('/#library');
+    await expect(page.locator('#view-library')).toBeVisible();
+    await page.route('**/api/player*', r => r.fulfill({ status: 401, json: { error: 'sign in first', sign_in: true } }));
+    await expect(page).toHaveURL(/\/auth\/\?why=out$/);
   });
 
   test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {

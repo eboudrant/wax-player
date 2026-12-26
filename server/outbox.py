@@ -62,8 +62,8 @@ class _Refused(Exception):
     pass
 
 
-def take(body: dict) -> dict:
-    """The answer to a client that sends its lines."""
+def take(body: dict, only: str = "") -> dict:
+    """The answer to a client that sends its lines. `only`: the one profile they may be of, for who signed in from outside."""
     lines, before, server = body.get("lines"), body.get("before"), body.get("server")
     sent = _number(body.get("now"))
     if not isinstance(lines, list) or sent is None or not isinstance(server, str) or not (before is None or isinstance(before, str)):
@@ -79,7 +79,7 @@ def take(body: dict) -> dict:
         c = database.conn()
         try:
             again = before is not None and not _seen(c, before)
-            answers = [batch.line(c, line, at) for line, at in zip(lines, batch.times(lines), strict=True)]
+            answers = [batch.line(c, line, at, only) for line, at in zip(lines, batch.times(lines), strict=True)]
             c.commit()
         except BaseException:
             c.rollback()
@@ -150,7 +150,7 @@ class _Batch:
             out.append(min(after, self.now))
         return out[::-1]
 
-    def line(self, c, line, at: float) -> dict:
+    def line(self, c, line, at: float, only: str = "") -> dict:
         line_id = line.get("id") if isinstance(line, dict) else None
         if not isinstance(line_id, str) or not ID_RE.fullmatch(line_id):
             return {"id": line_id if isinstance(line_id, str) and _writable(line_id) else "", "is": "refused", "why": "line"}
@@ -164,7 +164,7 @@ class _Batch:
             who = line.get("profile")
             if not isinstance(who, str):
                 raise _Refused("line")
-            if not profiles.exists(who):
+            if not profiles.exists(who) or (only and who != only):
                 raise _Refused("profile")
             taken, was, names = how(c, line, who, at)
         except _Refused as e:

@@ -22,6 +22,7 @@ const Rooms = (() => {
   }
 
   async function asOpened() {
+    if (typeof OUTSIDE !== 'undefined' && OUTSIDE) return;  // no room of the house there
     const at = WaxZone.get();
     const played = Number(localStorage.getItem(PLAYED)) || 0;
     // the browser's own first sync too: music that was cut by closing the page goes on here, however long ago that was

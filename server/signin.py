@@ -254,13 +254,15 @@ class SetupError(ValueError):
     pass
 
 
-def set_address(name) -> None:
-    """The name that leads here from outside, as typed in a browser there."""
+def set_address(name, but=lambda name: False) -> None:
+    """The name that leads here from outside, as typed in a browser there. `but`: whether this page itself was opened by it."""
     name = re.sub(r"^https://", "", str(name or "").strip().lower()).rstrip("/")
     if len(name) > 253 or not NAME.fullmatch(name) or name.endswith(access.LOCAL_NAMES):
         raise SetupError("the address is what you type in a browser outside, like https://music.example.com: no number, no port")
     if name == access.host_name(config.PUBLIC_HOST):
         raise SetupError("your players fetch their music by this name (PUBLIC_HOST), so it has to lead home: use another one for outside")
+    if but(name):
+        raise SetupError("you opened this page by that name, and it would shut you out: open it by the server's IP address, or use another name for outside")
     with _lock:
         _save("google-signin.json", {**_settings(True), "host": name})
 

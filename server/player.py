@@ -229,6 +229,8 @@ class Player:
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
         self.outside = False  # of a browser that is not at home (server/access.py)
+        self.listens = ""  # their profile, while it is whose
+        self.whose = ""  # of somebody who signed in there: nobody else is given it (server/door.py)
         self.testing = False  # a device test has it (server/devicetest.py): no command either. `calibrating` is on too
         self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
         self._last_state: dict[str, dict] = {}  # each profile's, for pages that look while a command is on its way (glance)
@@ -323,7 +325,11 @@ class Player:
             tmp.replace(self.queue_file)
             self._saved_version = version
         except OSError as e:
-            self.error = f"could not save the queue: {e}"
+            self.error = f"could not save the queue: {self._reason(e)}"
+
+    def _reason(self, e: Exception) -> str:
+        """Outside: what is wrong with a file, never where it is."""
+        return (e.strerror or type(e).__name__) if self.whose and isinstance(e, OSError) else str(e)
 
     # ── renderer selection ────────────────────────────────
 
@@ -529,9 +535,27 @@ class Player:
             self.version += 1
             raise
 
+    def _room_for(self, tracks: int) -> None:
+        if self.whose and tracks > MOST_OUTSIDE:
+            raise UpnpError(f"from outside, a queue holds {MOST_OUTSIDE} tracks at most")
+
+    def listens_as(self, profile: str) -> None:
+        """Somebody who signed in: what is in their queue is their profile's, also when the owner has just given them another one."""
+        with self.lock:
+            if self.listens == profile:
+                return
+            self.listens = profile
+            if any(e.by != profile for e in self.queue):
+                self._close_listen("stopped")
+                self.listen_entry = None  # what the one before heard of this track stays theirs
+                for e in self.queue:
+                    e.by = profile
+                self.version += 1
+
     def play_tracks(self, track_ids: list[int], start: int = 0) -> dict:
         if not track_ids:
             raise UpnpError("nothing to play")
+        self._room_for(len(track_ids))
         self._new_command()
         self.wake()
         with self.lock, self._or_as_before():
@@ -681,6 +705,7 @@ class Player:
         if not track_ids:
             raise UpnpError("nothing to add")
         with self.lock:
+            self._room_for(len(self.queue) + len(track_ids))
             items = _entries(track_ids)
             at = self.index + 1 if where == "next" and self.index >= 0 else len(self.queue)
             self.queue[at:at] = items
@@ -1702,7 +1727,7 @@ class Player:
                 self._step()
             except Exception as e:  # noqa: BLE001 - without this thread the device is never followed again
                 with self.lock:
-                    self.error = f"player error: {e}"
+                    self.error = f"player error: {self._reason(e)}"
 
     def _step(self):
         if self._page_left():
@@ -1742,7 +1767,7 @@ class Player:
                     self._gone()
         except Exception as e:  # noqa: BLE001 - never let the poll thread die
             with self.lock:
-                self.error = self._poll_error = f"player error: {e}"
+                self.error = self._poll_error = f"player error: {self._reason(e)}"
         self.looked = self.looked or self.device is not None
 
     def _gone(self):
@@ -1920,6 +1945,9 @@ START_TAKES = 15.0  # seconds after a start in which a device that has a queue m
 POLL_ZONES = True  # tests drive the polls themselves
 _zones: dict[str, Player] = {}
 _zones_lock = threading.RLock()
+EACH_BROWSERS = 4  # of them, for one person who signed in from outside
+QUEUES_KEPT = 10  # of each person outside, one for each browser
+MOST_OUTSIDE = 20_000  # tracks in the queue of somebody who signed in there
 MAX_BROWSERS = 24  # players of browsers at once: each has a thread. The longest silent one makes room for a new one
 _moved_to: dict[str, str] = {}  # a Sonos speaker that left its group -> the one the music went on with, for the pages that were on it
 player: Player | None = None  # tests: the player of requests that name no device (else the saved device's zone)
@@ -1963,16 +1991,31 @@ def set_queue_mode(mode: str, current: str = "") -> str:
     return mode
 
 
-def _queue_file(udn: str) -> Path:
-    return config.DATA_DIR / "queues" / f"{hashlib.sha1(udn.encode(), usedforsecurity=False).hexdigest()[:16]}.json"
+def _short(text: str) -> str:
+    return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
-def zone(udn: str) -> Player:
+def _queue_file(udn: str, whose: str = "") -> Path:
+    """`whose`: somebody who signed in from outside. Theirs has another name, so nobody else is given it, also after a restart."""
+    return config.DATA_DIR / "queues" / (f"{_short(whose)}-{_short(udn)}.json" if whose else f"{_short(udn)}.json")
+
+
+def _forget_old_queues(whose: str, but: str) -> None:
+    """Each browser that person ever used leaves a queue: the last ones stay."""
+    in_use = {_queue_file(but, whose), *(pl.queue_file for pl in _zones.values())}
+    with contextlib.suppress(OSError):  # a disk that is away: another time
+        files = sorted((config.DATA_DIR / "queues").glob(f"{_short(whose)}-*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[QUEUES_KEPT:]:
+            if f not in in_use:
+                f.unlink(missing_ok=True)
+
+
+def zone(udn: str, whose: str = "") -> Player:
     """The player of a device (created on first use, with the queue it had before a restart). "": no device chosen."""
     with _zones_lock:
         pl = _zones.get(udn)
         if pl is None:
-            qfile = _queue_file(udn) if udn else None
+            qfile = _queue_file(udn, whose) if udn else None
             pl = Player(queue_file=qfile, poll=bool(udn) and POLL_ZONES, udn=udn)
             _zones[udn] = pl
         return pl
@@ -1983,15 +2026,20 @@ def _syncs(udn: str) -> bool:
     return browser.is_browser(dev) and dev.alive
 
 
-def browser_zone(udn: str, outside: bool = False) -> Player | None:
+def browser_zone(udn: str, outside: bool = False, whose: str = "") -> Player | None:
     """The player of a browser, made when there is room. None: MAX_BROWSERS of them have their page open, or half of that from outside
-    (server/access.py)."""
+    (server/access.py). `whose`: who signed in there, who gets no one else's and not all of them."""
     gone = None
     with _zones_lock:
+        if whose and udn in _zones and _zones[udn].whose != whose:
+            return None
         if udn not in _zones:
             others = [pl for u, pl in _zones.items() if u.startswith("browser:")]
             theirs = [pl for pl in others if pl.outside]
-            if full := outside and len(theirs) >= MAX_BROWSERS // 2:
+            their_own = [pl for pl in others if pl.whose == whose]
+            if full := bool(whose) and len(their_own) >= EACH_BROWSERS:
+                others = their_own
+            elif full := outside and len(theirs) >= MAX_BROWSERS // 2:
                 others = theirs
             if full or len(others) >= MAX_BROWSERS:
                 kept = renderers.load_settings().get("renderer_udn")
@@ -1999,8 +2047,10 @@ def browser_zone(udn: str, outside: bool = False) -> Player | None:
                 if not silent:
                     return None
                 gone = _zones.pop(min(silent, key=lambda pl: pl.silent_from()).udn)
-        pl = zone(udn)
-        pl.outside = outside
+        if whose and udn not in _zones:
+            _forget_old_queues(whose, but=udn)
+        pl = zone(udn, whose)
+        pl.outside, pl.whose = outside, whose
     if gone:
         end_browser(gone)
     return pl
@@ -2137,6 +2187,15 @@ def choose(client: str, current: Player, udn: str) -> dict:
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
     target._wake.set()
     return target.state()
+
+
+def play_in(pl: Player, dev: Device) -> dict:
+    """This browser is the device of its own player, and nothing else changes: no queue moves, and home's choice of a device stays."""
+    with pl.lock:
+        if pl.device is not dev:
+            pl.device, pl.connected = dev, False  # until its first poll
+    pl._wake.set()
+    return pl.state()
 
 
 def transfer(src: Player, dst: Player, everything: bool) -> bool:

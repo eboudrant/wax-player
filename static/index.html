@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
   <!-- a Home Screen app (Safari > Share > Add to Home Screen; Chrome: Install): no browser bars, nothing to swipe out of -->
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png">
-  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
   <title>wax-player</title>
 
   <!-- wax-design: the design tokens (static/wax-design/), read by Tailwind through its preset -->
@@ -55,15 +55,15 @@
       <nav class="hidden md:flex items-center gap-6 font-body text-sm font-medium mr-4">
         <a href="#library" class="nav-link-top" data-view="library">Library</a>
         <a href="#stats" class="nav-link-top" data-view="stats">Stats</a>
-        <a href="#settings" class="nav-link-top" data-view="settings">Settings</a>
+        <a href="#settings" class="nav-link-top" data-view="settings" data-home>Settings</a>
       </nav>
       <button id="fullscreen-btn" data-fullscreen onclick="toggleFullscreen()" class="top-icon-btn hidden" title="Full screen" aria-label="Full screen" aria-pressed="false">
         <i class="bi bi-fullscreen"></i>
       </button>
-      <button id="incognito-btn" onclick="toggleIncognito()" class="incognito-btn" aria-pressed="false" title="Incognito: stop recording what you play">
+      <button id="incognito-btn" data-home onclick="toggleIncognito()" class="incognito-btn" aria-pressed="false" title="Incognito: stop recording what you play">
         <i class="bi bi-incognito"></i><span class="incognito-label">Incognito</span>
       </button>
-      <button id="renderer-btn" onclick="openRendererPicker()" class="flex items-center gap-1.5 text-sm text-on-surface-v hover:text-primary transition-colors max-w-[11rem]" title="Choose the device to play on">
+      <button id="renderer-btn" data-home onclick="openRendererPicker()" class="flex items-center gap-1.5 text-sm text-on-surface-v hover:text-primary transition-colors max-w-[11rem]" title="Choose the device to play on">
         <i class="bi bi-speaker-fill"></i><span id="renderer-name" class="truncate font-label text-xs font-bold uppercase tracking-wider">Choose a device</span><i class="bi bi-moon-stars-fill text-xs hidden" data-sleep-mark></i>
       </button>
       <button id="profile-btn" class="person-btn hidden" onclick="Profiles.menu(this)" aria-haspopup="menu" aria-expanded="false"></button>
@@ -447,7 +447,7 @@
     <i class="bi bi-bar-chart-fill text-xl"></i>
     <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold">Stats</span>
   </a>
-  <a href="#settings" data-view="settings" class="bottom-nav-item">
+  <a href="#settings" data-view="settings" class="bottom-nav-item" data-home>
     <i class="bi bi-gear-fill text-xl"></i>
     <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold">Settings</span>
   </a>
@@ -782,7 +782,7 @@
       <button class="npf-icon" onclick="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
       <button id="npf-details-btn" class="npf-icon" onclick="NowPlaying.showDetails()" aria-pressed="false" title="The album's details" aria-label="The album's details"><i class="bi bi-info-circle"></i></button>
     </div>
-    <button id="npf-device" class="npf-device" onclick="openRendererPicker()" title="Choose the device to play on">
+    <button id="npf-device" data-home class="npf-device" onclick="openRendererPicker()" title="Choose the device to play on">
       <i class="bi bi-speaker-fill"></i><span id="npf-device-name" class="truncate"></span><i class="bi bi-moon-stars-fill hidden" data-sleep-mark></i>
     </button>
     <div class="flex items-center justify-end gap-1">
