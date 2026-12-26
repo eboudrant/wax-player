@@ -2,8 +2,11 @@
 
 import http.client
 import json
+import os
 import re
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -17,7 +20,7 @@ METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", 
 
 
 def routes() -> set[str]:
-    """Every address the handler's own text names, with a number where one is wanted: a new one is found here by itself."""
+    """Every address the handler's own text names, with a number where one is wanted."""
     text = Path(handler.__file__).read_text()
     found = set(re.findall(r"""["'](/(?:api|art|media|static|devicetest|calibration)[\w/.\-]*)""", text))
     found |= {re.sub(r"<[^>]+>", "1", p) for p in re.findall(r"(?:GET|POST)\s+(/[^\s?]*)", text)}
@@ -61,13 +64,11 @@ class NobodyGetsIn(Doors):
         self.assertIn("/api/albums", found)
         with mock.patch.multiple(Handler, do_GET=never, do_HEAD=never, do_POST=never, do_PUT=never, create=True):
             for path in sorted(found):
-                for method in ("GET", "POST"):
-                    self.assertEqual(self.ask(self.door, method, path, "{}", Content_Type="application/json")[0], 401, f"{method} {path}")
-            for method in METHODS:
-                status, _, said = self.ask(self.door, method, "/api/albums")
-                self.assertEqual(status, 401, method)
-                if method != "HEAD":
-                    self.assertEqual(json.loads(said), {"error": "sign in first", "sign_in": True})
+                for method in METHODS:
+                    status, _, said = self.ask(self.door, method, path, "{}", Content_Type="application/json")
+                    self.assertEqual(status, 401, f"{method} {path}")
+                    if method != "HEAD":
+                        self.assertEqual(json.loads(said), {"error": "sign in first", "sign_in": True})
         never.assert_not_called()
 
     def test_what_a_visitor_says_opens_nothing(self):
@@ -97,7 +98,7 @@ class NobodyGetsIn(Doors):
             "//[/x",
         ):
             said = self.raw(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n")
-            self.assertNotIn(b" 200 ", said.split(b"\r\n")[0], path)
+            self.assertTrue(said == b"" or b" 401 " in said.split(b"\r\n")[0], (path, said[:80]))  # b"": an address that cannot be read
 
     def raw(self, text: str) -> bytes:
         with socket.create_connection(self.door, timeout=10) as s:
@@ -116,8 +117,15 @@ class NobodyGetsIn(Doors):
     def test_the_log_keeps_no_key(self):
         with mock.patch("builtins.print") as said:
             self.ask(self.door, "GET", "/auth/callback?code=secret")
-        self.assertIn("/auth/callback", str(said.call_args_list))
-        self.assertNotIn("secret", str(said.call_args_list))
+            self.raw("GET /auth/callback?code=secret x HTTP/1.1\r\nHost: x\r\n\r\n")
+            self.raw("G\x1b[2JET /auth/callback?code=secret HTTP/1.1\r\nHost: x\r\n\r\n")
+            self.raw("A" * 60000 + " / HTTP/1.1\r\nHost: x\r\n\r\n")
+            self.raw("GET /" + "a" * 70000 + " HTTP/1.1\r\nHost: x\r\n\r\n")
+        lines = [str(c.args[0]) for c in said.call_args_list]
+        self.assertIn("/auth/callback  ->  401", lines[0])
+        for line in lines:
+            self.assertNotIn("secret", line)
+            self.assertTrue(line.isprintable() and len(line) < 300, line[:300])
 
     def test_only_what_is_written_down_answers(self):
         """The two lists, with one route each: the rest stays closed, also for whoever is signed in."""
@@ -131,7 +139,17 @@ class NobodyGetsIn(Doors):
             self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/hello", "/api/hello/more", "/api/status")], [200, 401, 401])
             self.assertEqual(self.ask(self.door, "POST", "/api/hello", "{}", Content_Type="application/json")[0], 401)
             with mock.patch.object(door.DoorHandler, "_signed_in", lambda _: True):
-                self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/status", "/api/albums", "/api/backup")], [200, 401, 401])
+                with mock.patch.object(access, "own_door", True):  # as it is once the port is open
+                    self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/status", "/api/albums", "/api/backup")], [200, 401, 401])
+
+    def test_it_is_never_home(self):
+        """Wherever it is asked: by the handler, or by a part that looks at the headers itself."""
+        said = []
+        see = mock.patch.object(Handler, "_get", lambda h: (said.append((h._outside(), access.from_outside(h.headers))), h.send_json({})))
+        with see, mock.patch.object(door, "OPEN", (("GET", re.compile("/api/hello")),)):
+            for h in ({}, {"X_Forwarded_For": "192.168.1.5"}, {"X_Real_Ip": "127.0.0.1"}):
+                self.assertEqual(self.ask(self.door, "GET", "/api/hello", **h)[0], 200)
+        self.assertEqual(said, [(True, True)] * 3)
 
 
 class HomeTest(Doors):
@@ -164,7 +182,23 @@ class HomeTest(Doors):
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(config, "OUTSIDE_PORT", self.home[1]), mock.patch("builtins.print"):
             with mock.patch.object(door, "Server", side_effect=OSError(48, "Address already in use")):
                 door.start()
-        self.assertEqual((door._server, access.own_door), (None, False))
+        self.assertEqual((door._server, access.own_door), (None, True), "and outside does not go through the port of home instead")
+        door.stop()
+        self.assertFalse(access.own_door)
+
+    def test_a_slip_in_the_number_never_keeps_home_from_starting(self):
+        for said, port in (("", 8782), ("abc", 8782), ("99999", 8782), ("0", 8782), ("-1", 8782), ("9" * 5000, 8782), (" 8999 ", 8999)):
+            env = {**os.environ, "OUTSIDE_PORT": said, "DATA_DIR": str(self.root)}
+            code = "from server import config; print(config.OUTSIDE_PORT)"
+            out = subprocess.run(
+                [sys.executable, "-c", code], env=env, cwd=Path(__file__).parent.parent, capture_output=True, text=True, timeout=30, check=True
+            )
+            self.assertEqual(int(out.stdout), port, said)
+
+    def test_the_server_opens_and_closes_it(self):
+        text = (Path(__file__).parent.parent / "server.py").read_text()
+        self.assertLess(text.index("door.start()"), text.index("httpd.serve_forever()"))
+        self.assertLess(text.index("httpd.serve_forever()"), text.index("door.stop()"))
 
 
 if __name__ == "__main__":
