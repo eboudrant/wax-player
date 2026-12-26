@@ -547,7 +547,7 @@ const NowPlaying = (() => {
     _showSide();
     _showFacts(t, now);
     _showFactsLine(s);
-    $('npf-play').innerHTML = `<i class="bi ${s?.playing ? 'bi-pause-fill' : 'bi-play-fill'}"></i>`;
+    playIcon($('npf-play'), s?.playing);  // player.js
     $('npf-play').title = s?.playing ? 'Pause' : 'Play';
     $('npf-play').disabled = idle && !s?.queue_length;
     $('npf-prev').disabled = !t && !s?.has_previous;
