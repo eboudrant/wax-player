@@ -106,7 +106,7 @@ class OutsideTest(test_door.Doors):
             ("POST", p) for p in ("/api/settings/theme", "/api/admin/unlock", "/api/scan", "/api/library/trash/empty", "/api/profiles", "/api/history/limit")
         ]
         for method, path in asked:
-            if (method, path.rstrip("/")) in there or path == "/static/":  # the same address; the folder itself is a 404
+            if (method, path.rstrip("/")) in there or path in ("/static/", "/api/files/1.1"):  # the same address; the folder itself is a 404
                 continue
             status, said = self.out("kim", method, path, {} if method == "POST" else None, client=C1)
             if (method, path) in self.COMMANDS:
@@ -131,7 +131,7 @@ class OutsideTest(test_door.Doors):
         body = {"server": database.server_id(), "now": now, "before": None, "lines": [line(1, "main"), line(2, self.sam)]}
         said = self.out("sam", "POST", "/api/outbox", body)[1]
         self.assertEqual([(a["is"], a.get("why")) for a in said["lines"]], [("refused", "profile"), ("taken", None)])
-        listen = lambda who: history.start(1, "x", who)  # noqa: E731
+        listen = lambda who: history.open_listen(1, 0, "x", who)  # noqa: E731
         with profiles.use("main"):
             n = listen("main")
         self.assertEqual(self.out("sam", "GET", "/api/history")[1].get("items", self.out("sam", "GET", "/api/history")[1].get("listens")), [])
