@@ -884,12 +884,8 @@ function openDuplicateAlbum(id) {
 }
 
 async function copyDuplicatePath(path) {
-  try {
-    await navigator.clipboard.writeText(path);
-    toast('Folder path copied');
-  } catch (e) {
-    toast('Select the path to copy it', 'error');  // the clipboard needs https or localhost
-  }
+  if (await copyText(path)) toast('Folder path copied');
+  else toast('Select the path to copy it', 'error');
 }
 
 // ── the two confirmations ──
