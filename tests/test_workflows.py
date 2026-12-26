@@ -27,6 +27,10 @@ class WorkflowsTest(unittest.TestCase):
         for tool in ("ruff", "bandit"):
             self.assertRegex(ci, rf"pip install {tool}==\d")
 
+    def test_every_javascript_test_is_run(self):
+        """All of them by a pattern: in a list of names, a new one was forgotten."""
+        self.assertIn("run: node --test tests/*.test.js\n", (GITHUB / "workflows" / "ci.yml").read_text())
+
     def test_a_pull_request_is_checked_in_under_15_minutes(self):
         """Each job has a time limit, and what is slow is not here."""
         ci = (GITHUB / "workflows" / "ci.yml").read_text().split("\njobs:\n")[1]

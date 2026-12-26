@@ -176,8 +176,8 @@ jobs:
           done
           exit $exit_code
 
-      - name: Demo site fake API, install page, Now Playing layout, meters, particles, playing in the page, the shared files (node --test)
-        run: node --test tests/demo.test.js tests/np-layout.test.js tests/meter-scale.test.js tests/install-page.test.js tests/particles.test.js tests/shared.test.js tests/play-here.test.js tests/browser-player.test.js tests/played-edge.test.js
+      - name: The page's own code, the demo's and the shared files (node --test)
+        run: node --test tests/*.test.js
 
       - name: Check for common JS issues
         run: |
