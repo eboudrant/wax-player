@@ -13,7 +13,7 @@ On a phone, while no device was chosen, "Choose a device" took the room in the t
 - The top bar's rule for phones, and a sentence at the top of the README.
 
 ## Verification
-- Measured in a browser: five themes, four text sizes, 320, 360 and 390 wide, with one profile and with several. The name is on one line and nothing leaves the bar.
+- Measured in a browser: five themes, four text sizes, 320, 360 and 390 wide, with one profile and with several, also with incognito on and a sleeping device. The name is on one line and nothing leaves the bar.
 - A page test for 360 and 390 wide, in every theme, with the default and the largest text.
 
 ## Files modified

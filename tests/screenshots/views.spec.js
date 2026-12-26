@@ -3275,19 +3275,26 @@ test.describe('Pages', () => {
     for (const theme of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
       for (const size of ['default', 'larger']) {
         await page.evaluate(([t, s]) => { WaxDesign.apply(t, { save: false }); WaxDesign.setTextSize(s); }, [theme, size]);
-        await page.evaluate(() => document.fonts.ready);
-        for (const width of [360, 390]) {
+        for (const [width, full] of [[360, false], [390, false], [360, true], [390, true]]) {
           await page.setViewportSize({ width, height: 844 });
-          const bar = await page.evaluate(() => {
+          const bar = await page.evaluate(async full => {
+            const person = document.getElementById('profile-btn');
             document.getElementById('renderer-name').textContent = 'Choose a device';
+            person.innerHTML = '<span class="person">S</span>';
+            person.classList.toggle('hidden', !full);  // full: several profiles, incognito on, the device asleep
+            document.querySelector('#renderer-btn [data-sleep-mark]').classList.toggle('hidden', !full);
+            document.getElementById('incognito-btn').classList.toggle('active', full);
+            void document.body.offsetWidth;  // the theme's fonts are asked for by a layout only
+            await document.fonts.ready;
             const h1 = document.querySelector('body > header h1'), box = id => document.getElementById(id).getBoundingClientRect();
-            return { lines: Math.round(h1.offsetHeight / parseFloat(getComputedStyle(h1).lineHeight)), name: box('app-name').right, next: box('incognito-btn').left, end: box('shortcuts-btn').right, device: box('renderer-name').width };
-          });
-          const where = `${theme}, ${size} text, ${width} wide`;
+            return { lines: Math.round(h1.offsetHeight / parseFloat(getComputedStyle(h1).lineHeight)), name: box('app-name').right, next: box('incognito-btn').left, end: box('shortcuts-btn').right, device: box('renderer-name').width, button: box('renderer-btn').right, after: box(full ? 'profile-btn' : 'shortcuts-btn').left };
+          }, full);
+          const where = `${theme}, ${size} text, ${width} wide${full ? ', full' : ''}`;
           expect(bar.lines, where).toBe(1);
           expect(bar.name, where).toBeLessThanOrEqual(bar.next);
           expect(bar.end, where).toBeLessThanOrEqual(width);
-          expect(bar.device, where).toBeGreaterThan(24);
+          expect(bar.button, where).toBeLessThanOrEqual(bar.after);
+          if (!full) expect(bar.device, where).toBeGreaterThan(24);
         }
       }
     }

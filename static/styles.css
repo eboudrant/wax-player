@@ -1259,7 +1259,7 @@ button.power-btn:hover { color: rgb(var(--wx-primary)); background: rgb(var(--wx
   header:has(> div > div > #renderer-btn) h1 { flex-shrink: 0; white-space: nowrap; font-size: min(var(--wx-text-xl), calc(1.25rem * var(--wx-theme-scale))); }  /* a name, no text to read: larger text is for the device beside it */
   header div:has(> #renderer-btn) { min-width: 0; padding-left: 0.75rem; }
   header div:has(> #renderer-btn) > * { flex-shrink: 0; }
-  header div:has(> #renderer-btn) > #renderer-btn { flex-shrink: 1; min-width: 0; }
+  header div:has(> #renderer-btn) > #renderer-btn { flex-shrink: 1; min-width: 0; overflow: hidden; }
   header div:has(> .person-btn:not(.hidden)) { gap: 0.75rem; }
 }
 .person-btn:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
