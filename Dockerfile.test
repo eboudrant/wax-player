@@ -1,7 +1,7 @@
 # The page tests' browser, as in More'Wax: a pinned Playwright image, so that the pictures are the same on macOS and in CI.
 # Only Chromium's headless shell is kept of its 3.5 GB (no test uses another browser), in one layer: CI loads this image in every job.
 # The code is not in it: it is mounted (npm run test:screenshots, .github/workflows/ci.yml), so it changes with package.json only.
-FROM mcr.microsoft.com/playwright:v1.66.0-noble AS full
+FROM mcr.microsoft.com/playwright:v1.66.1-noble AS full
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 ffmpeg \
