@@ -63,6 +63,7 @@ SO_ALREADY = {"pause": ("PAUSED_PLAYBACK", "STOPPED", "NO_MEDIA_PRESENT", "pause
 END_MARGIN = history.END_MARGIN  # where a STOPPED renderer is taken as "finished the track"
 PAUSE_ENDS_LISTEN = 30 * 60  # a pause longer than this closes the listen in the history (stopped)
 HANDOVER_SECONDS = 15.0  # after the music of a Sonos group went quiet here: how long the speaker that took it over is looked for
+BY_HAND = 3.0  # a shared queue goes to the device that plays it by its own remote after this long: a chosen one that starts its next track keeps it
 VOLUME_FOLLOWS = 4.0  # seconds a device has to report a volume it was given
 POLL_COUNTS = 3.0  # seconds that one look at the device counts as heard, at most
 GONE_SECONDS = 120.0  # a device that played and has not answered for this long no longer plays (switched off, a page closed)
@@ -226,6 +227,9 @@ class Player:
         self._made = time.time()
         self._ended_for_good = False  # a browser that left: its thread ends (end_browser)
         self._started = 0  # bumped on every start of a track: a poll begun before it is out of date
+        self._went_quiet = True  # it did not play for a moment, while its queue was elsewhere and quiet too: what plays now was begun on the device
+        self._by_hand: tuple | None = None  # since when it plays the shared queue of another one (time.monotonic), and that one's `_commands`
+        self._vanished = False  # it played, and has not answered since (`_gone`)
         self._volume_told = 0  # bumped after each change of the volume: a reading from before it is dropped
         self._volume_lock = threading.Lock()  # for the volume alone, as `lock` may be busy for seconds. Nothing else is taken inside
         self._told = 0  # bumped after each command to the device (pause, play, stop): the same
@@ -450,6 +454,7 @@ class Player:
         self.transport, self.position, self.duration = "NO_MEDIA_PRESENT", 0.0, 0.0
         self.external, self.now, self.was_playing, self.user_stopped, self.next_queued = False, None, False, True, None
         self._group = None
+        self._went_quiet, self._by_hand = False, None
         return moved
 
     def _take_over(self, moved: dict):
@@ -476,6 +481,13 @@ class Player:
                 self.transport, self.user_stopped = "STOPPED", True
         except UpnpError as e:
             self.error = str(e)
+
+    def _plays_already(self, moved: dict, duration: float, position: float) -> None:
+        """(lock held) A queue handed over by _hand_over, whose music is here already: nothing is sent to the device."""
+        self._take_over({**moved, "mode": ""})
+        self.transport, self.external, self.now, self.user_stopped = "PLAYING", False, None, False
+        self.duration, self.position, self.last_playing_position = duration, position, position
+        self._started += 1
 
     def restore(self):
         """Take this player's device (or the saved one) once discovery has found it."""
@@ -510,6 +522,12 @@ class Player:
         meta = didl(url, MIME.get(ext, "audio/*"), t["title"], t["artist"], album.get("title", t["album"]), art, t["duration"], item_id=str(t["id"]))
         waveform.prefetch(libraries.resolve(t["path"]), t["duration"], self.outside)  # the seek bar is ready when the track starts
         return url, meta
+
+    def _entry_pos(self, uri: str) -> int | None:
+        """The place in the queue that a media URL was made for. No other place, also not one with the same track."""
+        m = re.search(r"/media/(\d+)\.\w+\?e=(\d+)", uri or "")
+        track, entry = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+        return next((i for i, e in enumerate(self.queue) if e.entry == entry and e.track == track), None) if m else None
 
     def _queue_pos(self, uri: str) -> int | None:
         """Queue position of the entry a media URL points to, or None if it is not (or no longer) in the queue."""
@@ -1470,8 +1488,13 @@ class Player:
             self.was_playing = playing
             lev_album = self._album_of(self.index) if ours and not self.sleep.reached else None
             lev_position = self.position
+            self._went_quiet = self._went_quiet or self.transport not in ("PLAYING", "TRANSITIONING")
+            by_hand = self.transport == "PLAYING" and qpos is None and self._is_our_host(uri)
         if volume_db is not None:
             self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position)
+
+        if not by_hand or not _played_by_hand(self, uri, seconds(pos.get("RelTime", ""))):
+            self._by_hand = None
 
     def _not_played(self, now: float) -> None:
         """(lock held) A track that was started, and the device stopped on it without ever playing it (a format it does not know, a damaged
@@ -1773,7 +1796,7 @@ class Player:
         try:
             self._poll()
             with self.lock:
-                self.connected, self._silent_since = True, None
+                self.connected, self._silent_since, self._vanished = True, None, False
                 if self.error and self.error == self._poll_error:
                     self.error = ""  # the device answers again: its "unreachable" is over, or a fault of ours (an action's own error stays)
                 self._poll_error = ""
@@ -1801,6 +1824,7 @@ class Player:
         self.clock.reset()
         self.transport, self.was_playing, self.user_stopped = "STOPPED", False, True
         self.external, self.now, self.other = False, None, None
+        self._vanished = True
 
     # ── state for the UI ──────────────────────────────────
 
@@ -1961,6 +1985,7 @@ def _actions(dev: Device) -> set[str]:
 #            is seen only by itself. Choosing another device while music plays takes the music along, unless that
 #            device is already playing.
 #   "shared" (like Spotify): one current device for every browser; choosing another one moves the queue there.
+#           So does pressing Play on another device that still has a track of that queue (`_played_by_hand`), when the current one is quiet.
 #   "auto": the same as "device" for the server. A page or another client that is opened then shows what plays at home, unless it plays
 #           itself (static/js/rooms.js): `now_playing` is what it asks. `queue_mode` never says "auto", for the clients that do not know it.
 
@@ -2254,15 +2279,57 @@ def _music_moved(src: Player, heir: Device, pos: int) -> None:
         moved = src._hand_over(stop=False)
     with dst.lock:
         dst.device = heir
-        dst._take_over({**moved, "mode": "", "index": pos})
-        dst.transport, dst.external, dst.now, dst.user_stopped = "PLAYING", False, None, False
-        dst.duration, dst.last_playing_position = duration, position
-        dst._started += 1
+        dst._plays_already({**moved, "index": pos}, duration, position)
     _moved_to.pop(heir.udn, None)
     _moved_to[src.zone_udn()] = heir.udn
     if renderers.load_settings().get("renderer_udn") == src.zone_udn():
         renderers.save_settings(renderer_udn=heir.udn, renderer_location=heir.location)
     dst._wake.set()
+
+
+def _played_by_hand(pl: Player, uri: str, position: float) -> bool:
+    """One queue for all, and `pl` is not the device chosen, but plays a track of that queue: it had it from before, and somebody pressed
+    Play on the device. When the chosen one does not play, the queue goes where the music is. False: nothing of the kind, or no longer."""
+    if queue_mode() != "shared" or browser.is_browser(pl.device) or pl.testing or pl.calibrating:
+        return False
+    chosen = existing_zone(default_udn())
+    if chosen is None or chosen is pl or chosen.whose or chosen.testing or chosen.calibrating:
+        return False
+    if not chosen.zone_udn().startswith("browser:") and not chosen.looked and time.monotonic() - _began < START_TAKES:
+        return False  # just started: it may play, and has not been asked yet
+    if not chosen.lock.acquire(timeout=GLANCE_SECONDS):
+        return False  # it is being told something: perhaps to play
+    try:
+        if chosen._busy():
+            if chosen.connected:
+                pl._went_quiet = False  # both play: a pause of the chosen one is no wish to hear the other
+            return False
+        pos = chosen._entry_pos(uri)
+        if pos is None or not (pl._went_quiet or chosen._vanished):
+            return False
+        since, commands = pl._by_hand or (0.0, -1)
+        if commands != chosen._commands:  # counted from the last button for the chosen one
+            pl._by_hand = since, commands = time.monotonic(), chosen._commands
+        if time.monotonic() - since < BY_HAND:
+            return True
+        track = database.get_track(chosen.queue[pos].track)
+        moved = chosen._hand_over(stop=False)
+        commands, quiet = chosen._commands, chosen.device if moved["mode"] and chosen.connected and not chosen.standby else None
+        _moved_to.pop(pl.zone_udn(), None)
+        try:
+            renderers.save_settings(renderer_udn=pl.device.udn, renderer_location=pl.device.location)
+        except OSError as e:  # a full disk: the queue is on its way all the same
+            print(f"  the device chosen could not be saved: {e.strerror or e}")
+    finally:
+        chosen.lock.release()
+    with pl.lock:
+        pl._plays_already({**moved, "index": pos}, track["duration"] if track else 0, position)
+    if quiet and chosen._commands == commands:
+        with contextlib.suppress(UpnpError):
+            quiet.call(AVT, "Stop", InstanceID=0)  # paused there: what it had is played elsewhere
+    chosen._wake.set()
+    pl._wake.set()
+    return False
 
 
 def _migrate_queue_file():
