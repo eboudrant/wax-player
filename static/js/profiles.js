@@ -272,7 +272,8 @@ const Profiles = (() => {
       $('profile-name').focus();
       return;
     }
-    const admin = $('profile-admin') ? { admin: $('profile-admin').checked } : {};
+    const box = $('profile-admin');
+    const admin = box && box.checked !== box.defaultChecked ? { admin: box.checked } : {};  // only when touched: another page may have changed it meanwhile
     if (editing) {
       await _save(() => _post(`/api/profiles/${editing}`, { ...(name || find(editing)?.name !== 'Me' ? { name } : {}), color, ...admin }));  // still "Me": only the colour
       return;

@@ -18,7 +18,8 @@ from unittest import mock
 from server import admins, config, database, profiles
 from server.handler import Handler
 
-HANDLER = (Path(__file__).resolve().parent.parent / "server" / "handler.py").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parent.parent
+HANDLER = (ROOT / "server" / "handler.py").read_text(encoding="utf-8")
 # what is an admin's: refused to everybody else
 CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/settings/scan_check /api/settings/queue_mode /api/renderers/max_volume
 /api/renderers/idle_sleep /api/renderers/levelling /api/renderers/meters /api/history/limit /api/calibration/start /api/calibration/tap
@@ -44,6 +45,18 @@ class ListTest(unittest.TestCase):
         post = HANDLER[HANDLER.index("    def _post(self):") :]
         named = {p for p in re.findall(r'"(/api/[a-z_/]+[a-z])"', post)} - {"/api/profiles", "/api/sets"}
         self.assertEqual(sorted(named - set(CLOSED) - set(OPEN)), [])
+
+    def test_the_page_says_who_asks(self):
+        """Without it a request is the first profile's, which may be no admin."""
+        silent = []
+        for f in sorted((ROOT / "static" / "js").glob("*.js")):
+            for call in re.split(r"\bfetch\(", f.read_text(encoding="utf-8"))[1:]:
+                asks = re.match(r"[^;]*(?:;|$)", call)[0]
+                path = re.match(r"['`](/api/[^'`?$]*)", asks)
+                guarded = "'POST'" in asks and not (path and admins.anyone(path[1]))
+                if (guarded or (path and admins.ADMIN_READS.fullmatch(path[1]))) and "waxHeaders(" not in asks:
+                    silent.append(f"{f.name}: fetch({asks[:60]}")
+        self.assertEqual(silent, [])
 
 
 class AdminsTest(unittest.TestCase):
@@ -162,6 +175,8 @@ class AdminsTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/profiles/main", {"admin": False}, token=token)[0], 200)
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token)[0], 403)  # the first one no longer is
         self.assertEqual(self.ask(f"/api/profiles/{self.sam}", {"admin": False}, profile=self.sam, token=token)[0], 409)  # one always stays
+        self.assertEqual(self.ask("/api/backup/download/none.zip", token=token)[0], 403)
+        self.assertEqual(self.ask(f"/api/backup/download/none.zip?profile={self.sam}", token=token)[0], 404)  # a link of the page has no headers
         self.ask("/api/profiles/main", {"admin": True}, profile=self.sam, token=token)
         self.assertEqual(self.ask(f"/api/profiles/{self.sam}", {"admin": "yes"}, token=token)[0], 400)
         self.ask(f"/api/profiles/{self.sam}", {"admin": False}, token=token)

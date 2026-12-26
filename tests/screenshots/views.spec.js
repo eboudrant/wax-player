@@ -1101,6 +1101,20 @@ test.describe('Profiles: who is listening', () => {
     await edit('Sam');
     await expect(admin).toBeDisabled();
     await expect(page.locator('#profile-remove')).toBeHidden();  // nothing in it yet, but the only admin
+    // another colour says nothing of the admin, which another page may have changed meanwhile
+    const saved = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/profiles/'));
+    await page.locator('.person-color[data-person="leaf"]').click();
+    await save();
+    expect((await saved).postDataJSON()).toEqual({ name: 'Sam', color: 'leaf' });
+    // what only an admin gets is asked for as the one who listens here
+    const sam = await page.evaluate(() => { const { id } = Profiles.list().find(p => p.name === 'Sam'); Profiles.choose(id); return id; });
+    for (const [path, what] of [['/api/fs', () => { browseFolders('/music'); }], ['/api/libraries/add', () => { _folderCommand('add', { path: '/music' }); }]]) {
+      const asked = page.waitForRequest(r => r.url().includes(path));
+      await page.evaluate(what);
+      expect((await asked).headers()['x-wax-profile']).toBe(sam);
+    }
+    await page.evaluate(() => { location.hash = '#settings/backup'; });
+    await expect(page.locator('a[href*="/api/backup/download/"]').first()).toHaveAttribute('href', new RegExp(`profile=${sam}$`));
   });
 
   test('choosing an admin asks for the PIN; without it, the question comes back', async ({ page }) => {

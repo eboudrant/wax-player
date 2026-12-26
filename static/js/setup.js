@@ -74,7 +74,7 @@ async function setupBrowse(path) {
   if (!box) return;
   let r;
   try {
-    const res = await fetch(`/api/fs?path=${encodeURIComponent(path)}`);
+    const res = await fetch(`/api/fs?path=${encodeURIComponent(path)}`, { headers: waxHeaders() });
     r = await res.json();
     if (!res.ok) throw new Error(r.error);
   } catch (e) {
@@ -91,7 +91,7 @@ async function setupBrowse(path) {
 
 async function setupAddFolder() {
   try {
-    const r = await fetch('/api/libraries/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: _setup.path }) });
+    const r = await fetch('/api/libraries/add', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ path: _setup.path }) });
     const s = await r.json();
     if (!r.ok) throw new Error(s.error);
     _setup.state.folders = s.folders;
