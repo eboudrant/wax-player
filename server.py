@@ -47,6 +47,18 @@ def _stop(signum, frame):
     raise KeyboardInterrupt
 
 
+def _more_files() -> None:
+    """macOS lets a program that it starts by itself have 256 files and connections open: a wall of covers can need more."""
+    try:
+        import resource  # not on Windows
+
+        now, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if now < 1024:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (1024 if most == resource.RLIM_INFINITY else min(1024, most), most))
+    except (ImportError, OSError, ValueError):
+        pass  # as it was
+
+
 def main(argv=None):
     args = parse_args(argv)
     apply_args(args)
@@ -84,6 +96,7 @@ def main(argv=None):
         print("    Windows:        winget install ffmpeg\n")
         sys.exit(1)
 
+    _more_files()
     backup.apply_pending()  # a restore asked for before the restart: its files in place before anything opens them
     backup.before_new_version()  # the data as the last version left it, before this one opens it
     database.connect()

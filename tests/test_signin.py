@@ -17,7 +17,7 @@ import test_door
 from server import backup, config, door, handler, profiles, signin
 
 NAME = "music.example.com"
-SERVER = "Server"
+SERVER = "DoorServer"
 CLIENT = {"on": True, "host": NAME, "client_id": "123.apps.googleusercontent.com", "client_secret": "s3cret"}
 KIM = {"address": "kim@example.com", "profile": "main"}
 
@@ -637,7 +637,7 @@ class SignInTest(test_door.Doors):
             def server_close(self):
                 self.there = False
 
-        out = {"X_Forwarded_For": "203.0.113.9"}
+        out = {"X_Forwarded_For": "8.8.8.8"}
         turn = lambda on: self.ask(self.home, "POST", "/api/outside/switch", json.dumps({"on": on}), Content_Type="application/json")  # noqa: E731
         self.addCleanup(door.stop)
         with mock.patch.object(config, "OUTSIDE", True), mock.patch.object(door, SERVER, Pretend):

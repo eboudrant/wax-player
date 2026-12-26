@@ -38,7 +38,7 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("GET", re.compile(r"/api/(?:playing|renderers|events|player|player/queue)")),
     ("GET", re.compile(r"/(?:media|api/files)/\d{1,12}(?:\.\w+)?")),
     ("POST", re.compile(r"/auth/out|/api/(?:like|outbox|browser/(?:sync|select|bye))|/api/albums/\d{1,12}/tags|/api/history/\d{1,12}/play")),
-    ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|volume|repeat|shuffle|incognito|sleep)")),
+    ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|volume|repeat|shuffle|sleep)")),
     ("POST", re.compile(r"/api/player/queue/(?:add|remove|move|jump|clear)")),
 )
 
@@ -82,6 +82,9 @@ MOST_COMING = 40  # of those at once
 MOST_OPEN = 200  # connections at once, all of them. Home has its own, and what the system has left
 MOST_EACH = 120  # answers at once for one person: a page asks for each cover by itself
 MOST_FILES = 8  # of those that are music
+MOST_HEAVY = 6  # of those that read a lot of the library, being made or waiting for their turn
+HEAVY = re.compile(r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue)")
+HEAVY_WAIT = 20.0  # seconds for such a turn
 MOST_LISTENING = 6  # of those that say what plays (/api/events)
 
 _server: DoorServer | None = None
@@ -121,9 +124,9 @@ class Each:
     def __init__(self, most: int):
         self.most, self._now, self._lock = most, collections.Counter(), threading.Lock()
 
-    def enter(self, who: str) -> bool:
+    def enter(self, who: str, most: int = 0) -> bool:
         with self._lock:
-            if self._now[who] >= self.most:
+            if self._now[who] >= (most or self.most):
                 return False
             self._now[who] += 1
             return True
@@ -135,7 +138,8 @@ class Each:
                 del self._now[who]
 
 
-_answers, _files, _listening = Each(MOST_EACH), Each(MOST_FILES), Each(MOST_LISTENING)
+_answers, _files, _listening, _heavy = Each(MOST_EACH), Each(MOST_FILES), Each(MOST_LISTENING), Each(MOST_HEAVY)
+_reading = threading.Semaphore(2)  # heavy answers made at once for all of outside: they and home read the library through one door
 
 
 def room() -> int:
@@ -156,6 +160,7 @@ class DoorServer(Server):
         self._lock = threading.Lock()
         self._open: dict = {}  # connection -> until when a stranger's may stay; None: somebody's
         self.most = room()
+        self.each = min(MOST_EACH, self.most // 2)  # nobody fills it for all the others
         super().__init__(*args, **kw)
 
     def process_request(self, request, client_address):
@@ -209,6 +214,7 @@ class DoorHandler(Handler):
     at_door = True
     _who: dict | None = None
     _renew = ""  # the session's key, when its cookie gets new days with this answer
+    _reads = False  # it holds one of the turns of _reading
     _counted = ""  # the person this answer is counted for
     sys_version = ""  # strangers are not told which Python answers
 
@@ -231,13 +237,13 @@ class DoorHandler(Handler):
                 self.send_json({"error": "this did not come from wax-player's own page"}, 403)
             elif self._let_in(self.path_only()):
                 if self._who:
-                    if not _answers.enter(self._person()):
+                    if not _answers.enter(self._person(), getattr(self.server, "each", MOST_EACH)):
                         self._take_body()
-                        self.send_json({"error": "too much at once: wait a moment"}, 503, headers={"Retry-After": "2"})
+                        self._later()
                         return False
                     self._counted = self._person()
-                    if isinstance(self.server, DoorServer):
-                        self.server.known(self.connection)
+                    if not self.headers.get("Content-Length"):  # what they send along has its time too: `read_json`
+                        self._stay()
                     if not self.path_only().startswith("/auth"):  # there they may be signing out
                         self.wfile = _WhileSignedIn(self.wfile, self._who)
                     signin.used(self._who["session"])
@@ -249,6 +255,15 @@ class DoorHandler(Handler):
         except (OSError, ValueError):  # they left, or an address that is none
             pass
         return False
+
+    def _stay(self) -> None:
+        if isinstance(self.server, DoorServer):
+            self.server.known(self.connection)
+
+    def read_json(self) -> dict:
+        body = super().read_json()
+        self._stay()
+        return body
 
     def _let_in(self, path: str) -> bool:
         method = "GET" if self.command == "HEAD" else self.command
@@ -395,6 +410,7 @@ class DoorHandler(Handler):
         super().send_header(keyword, value)
 
     def end_headers(self):
+        self._read()
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Robots-Tag", "noindex")
@@ -428,7 +444,26 @@ class DoorHandler(Handler):
             return self.send_json({**profiles.answer(), "profiles": self._own_profile(), "admin": NOBODY})
         if p == "/api/playing":
             return self.send_json({"queue_auto": False, "known": True, "devices": []})
-        return super()._get()
+        if not HEAVY.fullmatch(p):
+            return super()._get()
+        who = self._person()
+        if not _heavy.enter(who):
+            return self._later()
+        try:
+            self._reads = _reading.acquire(timeout=HEAVY_WAIT)
+            return super()._get() if self._reads else self._later()
+        finally:
+            self._read()
+            _heavy.leave(who)
+
+    def _read(self) -> None:
+        """The answer is made: how long it takes to get there keeps nobody waiting."""
+        if self._reads:
+            self._reads = False
+            _reading.release()
+
+    def _later(self):
+        return self.send_json({"error": "too much at once: wait a moment"}, 503, headers={"Retry-After": "2"})
 
     def _page(self):
         """The page, told that it is outside and for whom, so that it shows what there is here (static/js/api.js OUTSIDE)."""
@@ -464,10 +499,15 @@ class DoorHandler(Handler):
                 data = {**data, "path": "", "paths": [], "set_hint": None}
             elif "folders" in data:  # the library's statistics
                 data = {**data, "folders": []}
+            elif "next_before" in data:  # the history: what it played on may be a device at home
+                data = {**data, "items": [{**i, "renderer": ""} for i in data["items"]]}
         return super().send_json(data, status, tagged, headers)
 
     def _place(self, client: str) -> player.Player | None:
-        return player.browser_zone(browser.udn_of(client), True, self._person())
+        pl = player.browser_zone(browser.udn_of(client), True, self._person())
+        if pl:
+            pl.listens_as(self._profile())
+        return pl
 
     def _may_say_bye(self, client: str) -> bool:
         pl = player.existing_zone(browser.udn_of(client))

@@ -160,6 +160,14 @@ class PositionClock:
         return mid + math.ceil(after - mid)
 
 
+def _said(e: Exception) -> str:
+    """For the page: what is wrong with a file, never where it is. That goes to the log."""
+    if isinstance(e, OSError):
+        print(f"  player: {e}")
+        return e.strerror or type(e).__name__
+    return str(e)
+
+
 class Player:
     def __init__(self, queue_file: Path | None = None, poll: bool = True, udn: str | None = None):
         self.lock = threading.RLock()
@@ -229,6 +237,7 @@ class Player:
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
         self.outside = False  # of a browser that is not at home (server/access.py)
+        self.listens = ""  # their profile, while it is whose
         self.whose = ""  # of somebody who signed in there: nobody else is given it (server/door.py)
         self.testing = False  # a device test has it (server/devicetest.py): no command either. `calibrating` is on too
         self.calibrating = False  # a timing calibration has the device (server/calibrate.py): no polling meanwhile
@@ -324,7 +333,7 @@ class Player:
             tmp.replace(self.queue_file)
             self._saved_version = version
         except OSError as e:
-            self.error = f"could not save the queue: {e}"
+            self.error = f"could not save the queue: {_said(e)}"
 
     # ── renderer selection ────────────────────────────────
 
@@ -530,9 +539,27 @@ class Player:
             self.version += 1
             raise
 
+    def _room_for(self, tracks: int) -> None:
+        if self.whose and tracks > MOST_OUTSIDE:
+            raise UpnpError(f"from outside, a queue holds {MOST_OUTSIDE} tracks at most")
+
+    def listens_as(self, profile: str) -> None:
+        """Somebody who signed in: what is in their queue is their profile's, also when the owner has just given them another one."""
+        with self.lock:
+            if self.listens == profile:
+                return
+            self.listens = profile
+            if any(e.by != profile for e in self.queue):
+                self._close_listen("stopped")
+                self.listen_entry = None  # what the one before heard of this track stays theirs
+                for e in self.queue:
+                    e.by = profile
+                self.version += 1
+
     def play_tracks(self, track_ids: list[int], start: int = 0) -> dict:
         if not track_ids:
             raise UpnpError("nothing to play")
+        self._room_for(len(track_ids))
         self._new_command()
         self.wake()
         with self.lock, self._or_as_before():
@@ -682,6 +709,7 @@ class Player:
         if not track_ids:
             raise UpnpError("nothing to add")
         with self.lock:
+            self._room_for(len(self.queue) + len(track_ids))
             items = _entries(track_ids)
             at = self.index + 1 if where == "next" and self.index >= 0 else len(self.queue)
             self.queue[at:at] = items
@@ -1703,7 +1731,7 @@ class Player:
                 self._step()
             except Exception as e:  # noqa: BLE001 - without this thread the device is never followed again
                 with self.lock:
-                    self.error = f"player error: {e}"
+                    self.error = f"player error: {_said(e)}"
 
     def _step(self):
         if self._page_left():
@@ -1743,7 +1771,7 @@ class Player:
                     self._gone()
         except Exception as e:  # noqa: BLE001 - never let the poll thread die
             with self.lock:
-                self.error = self._poll_error = f"player error: {e}"
+                self.error = self._poll_error = f"player error: {_said(e)}"
         self.looked = self.looked or self.device is not None
 
     def _gone(self):
@@ -1922,6 +1950,7 @@ POLL_ZONES = True  # tests drive the polls themselves
 _zones: dict[str, Player] = {}
 _zones_lock = threading.RLock()
 EACH_BROWSERS = 4  # of them, for one person who signed in from outside
+MOST_OUTSIDE = 20_000  # tracks in the queue of somebody who signed in there
 MAX_BROWSERS = 24  # players of browsers at once: each has a thread. The longest silent one makes room for a new one
 _moved_to: dict[str, str] = {}  # a Sonos speaker that left its group -> the one the music went on with, for the pages that were on it
 player: Player | None = None  # tests: the player of requests that name no device (else the saved device's zone)

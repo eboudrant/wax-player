@@ -69,8 +69,16 @@ class OutsideTest(test_door.Doors):
     def test_nothing_of_the_house_in_any_answer(self):
         with profiles.use(self.sam):
             userdata.set_like("album", 1, True)
+        history.open_listen(1, 0, self.dev.name)  # at home
         scan = {**__import__("server.scanner", fromlist=["x"]).state(), "error": "/volume9/secret-music is away"}
-        with mock.patch("server.scanner.state", lambda: scan):
+        scan["arriving"] = {**scan["arriving"], "folders": 3}
+        album = database.get_album
+        in_two = {"paths": ["/volume9/secret-music/A", "/volume9/secret-music/B"], "set_hint": {"folder": "/volume9/secret-music"}}
+        with (
+            mock.patch("server.scanner.state", lambda: scan),
+            mock.patch.object(database, "get_album", lambda *a, **k: {**album(*a, **k), **in_two}),
+            mock.patch.object(player, "now_playing", lambda: {"devices": [{"name": "The living room"}]}),
+        ):
             for path in self.GETS:
                 status, said = self.out("kim", "GET", path, client=C1)
                 self.assertEqual(status, 200, path)
@@ -78,9 +86,20 @@ class OutsideTest(test_door.Doors):
                 for word in ("secret-music", str(self.root), "living", "192.0.2.7", "Sam the second", self.sam):
                     self.assertNotIn(word, said, path)
         self.assertEqual(self.out("kim", "GET", "/api/status")[1]["admin"], {"pin": True, "device": False, "may": False})
+        self.assertEqual(self.out("kim", "GET", "/api/status")[1]["scan"]["arriving"]["folders"], 0)
+        self.assertEqual([i["track_id"] for i in self.out("kim", "GET", "/api/history")[1]["items"]], [1], "their own, all the same")
+        self.assertIn("The living room", str(self.ask(self.home, "GET", "/api/history")[2]))
         self.assertIn("secret-music", str(json.loads(self.ask(self.home, "GET", "/api/albums/1")[2])), "at home it is there")
         with mock.patch.object(database, "list_albums", side_effect=OSError(2, "gone", "/volume9/secret-music")):
             self.assertEqual(self.out("kim", "GET", "/api/albums"), (500, {"error": "server error"}))
+
+    def test_the_players_own_error_names_no_folder(self):
+        self.sync("kim", C1)
+        with mock.patch.object(player.Path, "write_text", side_effect=OSError(28, "No space left on device", "/volume9/secret-music/x")):
+            self.out("kim", "POST", "/api/player/play", {"album_id": 1}, client=C1)
+            pl = player.existing_zone(f"browser:{C1}")
+            pl._save_queue()
+            self.assertEqual(self.out("kim", "GET", "/api/player", client=C1)[1]["error"], "could not save the queue: No space left on device")
 
     def test_what_is_not_there(self):
         """Every address the handler names, but for a list that is written out here too: something new is closed until it is added to both."""
@@ -117,7 +136,7 @@ class OutsideTest(test_door.Doors):
 
     COMMANDS = {
         ("POST", f"/api/player/{c}")
-        for c in """play pause resume stop next previous seek volume repeat shuffle incognito sleep queue/add queue/remove queue/move
+        for c in """play pause resume stop next previous seek volume repeat shuffle sleep queue/add queue/remove queue/move
         queue/jump queue/clear""".split()
     } | {("POST", "/api/albums/1/tags"), ("POST", "/api/history/1/play"), ("GET", "/api/tracks/1/waveform"), ("GET", "/api/tracks/1/meters")}
 
@@ -172,6 +191,31 @@ class OutsideTest(test_door.Doors):
         self.sync("kim", C1, "bye")
         self.assertFalse(renderers.get(browser.udn_of(C1)).seen)
 
+    def test_another_profile_from_the_owner(self):
+        """What is in the queue already is the new one's, also when nothing is pressed."""
+        self.sync("kim", C1)
+        self.sync("kim", C1, "select")
+        self.out("kim", "POST", "/api/player/play", {"album_id": 1}, client=C1)
+        pl = player.existing_zone(f"browser:{C1}")
+        self.assertEqual({e.by for e in pl.queue}, {"main"})
+        was = pl.version
+        self.sync("kim", C1)
+        self.assertEqual(pl.version, was, "nothing changes as long as nothing changed")
+        signin.put_person(KIM, self.sam)
+        self.sync("kim", C1)
+        self.assertEqual({e.by for e in pl.queue}, {self.sam})
+        self.assertNotIn("main", str(self.out("kim", "GET", "/api/player/queue", client=C1)[1]))
+
+    def test_a_queue_has_an_end(self):
+        self.sync("kim", C1)
+        self.sync("kim", C1, "select")
+        with mock.patch.object(player, "MOST_OUTSIDE", 3):
+            self.assertEqual(self.out("kim", "POST", "/api/player/play", {"track_ids": [1, 2, 1, 2]}, client=C1)[0], 409)
+            self.assertEqual(self.out("kim", "POST", "/api/player/play", {"track_ids": [1, 2]}, client=C1)[0], 200)
+            self.assertEqual(self.out("kim", "POST", "/api/player/queue/add", {"track_ids": [1, 2]}, client=C1)[0], 409)
+            self.assertEqual(self.out("kim", "POST", "/api/player/queue/add", {"track_ids": [1]}, client=C1)[0], 200)
+            player.zone(self.dev.udn)._room_for(4)  # home has no such end
+
     def test_the_queue_mode_of_the_house_is_not_theirs(self):
         renderers.save_settings(queue_mode="shared")
         self.sync("kim", C1)
@@ -210,6 +254,61 @@ class OutsideTest(test_door.Doors):
                 share.leave(KIM)
             self.assertFalse(share._now, "all given back")
         self.assertEqual(self.out("kim", "GET", "/media/1")[0], 200)
+
+    def test_heavy_answers_take_turns(self):
+        """Home reads the library through the same door: a few at a time, whoever asks and however often."""
+        now, most, lock, hold = [], [], threading.Lock(), threading.Event()
+        albums = database.list_albums
+
+        def slow(*a, **k):
+            with lock:
+                now.append(1)
+                most.append(len(now))
+            hold.wait(5)
+            with lock:
+                now.pop()
+            return albums(*a, **k)
+
+        got = []
+        ask = lambda who: got.append(self.out(who, "GET", "/api/albums")[0])  # noqa: E731
+        with mock.patch.object(database, "list_albums", slow):
+            asking = [threading.Thread(target=ask, args=(who,)) for who in ["kim"] * (door.MOST_HEAVY + 3) + ["sam"] * 2]
+            for t in asking:
+                t.start()
+            time.sleep(0.4)
+            self.assertEqual(got, [503] * 3, "more of them do not even wait")
+            self.assertEqual(self.out("kim", "GET", "/api/hello")[0], 200, "what is light goes on")
+            hold.set()
+            for t in asking:
+                t.join(10)
+        self.assertEqual((max(most), got.count(200)), (2, door.MOST_HEAVY + 2))
+        with mock.patch.object(door, "HEAVY_WAIT", 0.05), door._reading, door._reading:
+            self.assertEqual(self.out("kim", "GET", "/api/albums")[0], 503)
+        with mock.patch.object(database, "list_albums", side_effect=ValueError):
+            for _ in range(3):
+                self.out("kim", "GET", "/api/albums")
+        self.assertEqual((door._reading._value, dict(door._heavy._now)), (2, {}), "every turn given back")
+
+    def test_a_reader_that_dawdles_holds_no_turn(self):
+        h = door.DoorHandler.__new__(door.DoorHandler)
+        door._reading.acquire()
+        h._reads = True
+        h._read()
+        h._read()
+        self.assertEqual(door._reading._value, 2)
+
+    def test_only_their_own_browsers_make_room(self):
+        self.sync("sam", C2)
+        self.sync("sam", C2, "bye")
+        for n in range(player.EACH_BROWSERS):
+            self.sync("kim", f"browser-of-kim-{n}")
+        self.assertEqual(self.sync("kim", "one-more-browser")[0], 503)
+        self.assertIsNotNone(player.existing_zone(f"browser:{C2}"))
+
+    def test_a_copy_is_asked_for_by_name(self):
+        with mock.patch.object(smaller, "get", side_effect=TimeoutError) as get, mock.patch.object(smaller, "size", return_value=1000):
+            self.out("kim", "GET", "/api/files/1?small=1")
+        self.assertEqual(get.call_args.args[-2:], (True, KIM))
 
     def test_smaller_copies_for_each(self):
         for n in range(smaller.MOST_EACH):
@@ -255,6 +354,42 @@ class OutsideTest(test_door.Doors):
         except OSError:
             pass
 
+    def test_the_port_has_an_end_of_its_own(self):
+        with mock.patch.object(door, "MOST_COMING", 100), mock.patch.object(door, "room", lambda: 4):
+            where = self.serve(door.DoorHandler, door.DoorServer)
+            began = threading.Semaphore(0)
+            go = threading.Event()
+            self.addCleanup(go.set)
+            with mock.patch.object(Handler, "_get", lambda h: (began.release(), go.wait(5), h.send_json({}))):
+                for who in ("kim", "kim", "sam", "sam"):
+                    threading.Thread(target=self.ask, args=(where, "GET", "/api/hello"), kwargs={"Cookie": f"{door.SESSION}={who}"}, daemon=True).start()
+                    self.assertTrue(began.acquire(timeout=5))
+                with socket.create_connection(where, timeout=5) as s:
+                    self.assertEqual(self._end(s), b"", "all taken")
+                go.set()
+
+    def test_one_person_never_fills_it(self):
+        with mock.patch.object(door, "room", lambda: 8):
+            where = self.serve(door.DoorHandler, door.DoorServer)
+        for _ in range(4):
+            door._answers.enter(KIM)
+        try:
+            self.assertEqual(self.ask(where, "GET", "/api/hello", Cookie=f"{door.SESSION}=kim")[0], 503)
+            self.assertEqual(self.ask(where, "GET", "/api/hello", Cookie=f"{door.SESSION}=sam")[0], 200)
+        finally:
+            for _ in range(4):
+                door._answers.leave(KIM)
+
+    def test_what_they_send_has_its_time_too(self):
+        with mock.patch.object(door, "COMING", 0.5):
+            where = self.serve(door.DoorHandler, door.DoorServer)
+            with socket.create_connection(where, timeout=10) as s:
+                s.sendall(f"POST /api/like HTTP/1.1\r\nCookie: {door.SESSION}=kim\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n{{".encode())
+                threading.Thread(target=self._drip, args=(s,), daemon=True).start()
+                began = time.monotonic()
+                self._end(s)
+                self.assertLess(time.monotonic() - began, 3)
+
     def test_somebody_who_is_in_stays(self):
         with mock.patch.object(door, "COMING", 0.3):
             where = self.serve(door.DoorHandler, door.DoorServer)
@@ -269,6 +404,10 @@ class OutsideTest(test_door.Doors):
                 self.assertEqual(door.room(), most)
 
     # ── the page ──
+
+    def test_incognito_is_a_setting_of_the_house(self):
+        """It ends the profile's listen on every device: from outside it is not there."""
+        self.assertEqual(self.out("kim", "POST", "/api/player/incognito", {"on": True}, client=C1)[0], 403)
 
     def test_the_page_knows_that_it_is_outside(self):
         status, page = self.out("kim", "GET", "/")
