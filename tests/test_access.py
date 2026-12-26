@@ -13,7 +13,7 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from server import access, backup, config, covers, events, gdrive, handler, player, renderers
+from server import access, backup, config, covers, database, events, gdrive, handler, libraries, meters, player, renderers, waveform
 from server.handler import Handler
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
@@ -152,10 +152,14 @@ class HandlerTest(unittest.TestCase):
             mock.patch.object(gdrive, "_pending", pending),
             mock.patch.object(gdrive, "_load", lambda: {"client_id": "c", "client_secret": "s", "email": "a@example.com"}),
             mock.patch.object(backup, "list_local", lambda: [{"name": "x.zip"}]),
+            mock.patch.object(backup, "settings", lambda: {"dir": "/secret/place", "drive_on": False}),
+            mock.patch.object(backup, "status", lambda: {"running": False, "error": "File exists: /secret/place"}),
         ):
             home, away = (json.loads(self.ask("GET", "/api/backup", **h)[2]) for h in ({}, {"X_Forwarded_For": "8.8.8.8"}))
         self.assertEqual((home["drive"]["pending"]["user_code"], home["drive"]["account"], len(home["backups"])), ("ABCD", "a@example.com", 1))
         self.assertEqual((home.keys(), home["drive"].keys()), (away.keys(), away["drive"].keys()), "the same answer, emptied")
+        self.assertIn("/secret/place", json.dumps(home))
+        self.assertNotIn("/secret/place", json.dumps(away))
         self.assertEqual((away["local"], away["folder"], away["backups"]), (False, "", []))
         self.assertEqual(away["drive"], {"configured": True, "client_id": "", "connected": False, "account": "", "pending": None, "backups": [], "error": ""})
 
@@ -166,10 +170,55 @@ class HandlerTest(unittest.TestCase):
                 self.assertEqual(self.ask("GET", path, **away)[0], 503, path)
             with mock.patch.object(events, "stream", lambda *_: None):
                 self.assertEqual(self.ask("GET", "/api/events")[0], 200)
+        with mock.patch.object(events, "stream", lambda *_: None), mock.patch.object(database, "get_track", lambda _: None):
+            for path in ("/api/events", "/media/1.flac", "/api/files/1.flac"):
+                self.ask("GET", path, **away)
+        self.assertEqual((handler._events_outside.now, handler._files_outside.now), (0, 0), "each place is given back")
         share = access.Share(1)
         self.assertEqual((share.enter(), share.enter()), (True, False))
         share.leave()
         self.assertTrue(share.enter())
+
+    def test_the_handler_says_who_is_outside(self):
+        said = []
+        nobody = mock.Mock(zone_udn=lambda: "")
+        with (
+            mock.patch.object(player, "zone_for", lambda *a: said.append(a[2]) or nobody),
+            mock.patch.object(player, "browser_zone", lambda _udn, outside: said.append(outside)),
+        ):
+            for h in ({}, {"X_Forwarded_For": "8.8.8.8"}):
+                self.ask("POST", "/api/player/unknown", {}, **h)
+                self.assertEqual(said.pop(0), bool(h))
+                said.clear()
+                self.ask("POST", "/api/browser/sync", {"client": "a-browser-of-somebody"}, **h)
+                self.assertEqual(said[0], bool(h))
+                said.clear()
+
+    def test_work_from_outside_leaves_a_place_for_home(self):
+        go, began = threading.Event(), []
+
+        def slow(*_):
+            began.append(1)
+            go.wait(5)
+            return {"levels": 1}
+
+        track = {"path": "x", "duration": 1}
+        with (
+            mock.patch.object(database, "get_track", lambda _: track),
+            mock.patch.object(libraries, "resolve", lambda _: self.root),
+            mock.patch.object(waveform, "get", slow),
+            mock.patch.object(meters, "get", lambda *_: {"levels": 1}),
+        ):
+            t = threading.Thread(target=self.ask, args=("GET", "/api/tracks/1/waveform"), kwargs={"X_Forwarded_For": "8.8.8.8"})
+            t.start()
+            while not began:
+                time.sleep(0.01)
+            self.assertFalse(handler._work_outside.acquire(blocking=False), "one at a time")
+            self.assertEqual(self.ask("GET", "/api/tracks/1/meters")[0], 200, "home does not wait")
+            go.set()
+            t.join()
+        self.assertTrue(handler._work_outside.acquire(blocking=False))
+        handler._work_outside.release()
 
     def test_a_line_that_stands_still(self):
         seen = []

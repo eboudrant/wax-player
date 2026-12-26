@@ -134,6 +134,25 @@ class SmallerTest(Copies):
                 self.assertEqual(self.small()[0].status, 200)
         self.assertEqual(runs, [1])
 
+    def test_a_whole_album_from_outside_leaves_a_place_for_home(self):
+        go, home = threading.Event(), Path("/home")
+        with (
+            mock.patch.object(smaller, "_make", lambda source, *_: source if source == home else go.wait(10) and None),
+            mock.patch.object(smaller, "WAIT", 0.05),
+        ):
+            for n in range(4):
+                with self.assertRaises(TimeoutError):
+                    smaller.get(Path(f"/away{n}"), "v", outside=True)
+            with mock.patch.object(smaller, "WAIT", 5):
+                self.assertEqual(smaller.get(home, "v"), home)
+            jobs = list(smaller._making.values())
+            go.set()
+            for job in jobs:
+                job.result(5)
+
+    def test_a_client_is_told_before_a_proxy_ends_its_line(self):
+        self.assertLess(smaller.WAIT, 60)
+
     def test_copies_leave(self):
         self.dir.mkdir()
         for name, age in (("old", smaller.KEEP + 9), ("b", 60), ("a", 5)):

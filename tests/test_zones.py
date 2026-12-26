@@ -235,6 +235,9 @@ class ZonesTest(unittest.TestCase):
                 self.addCleanup(renderers._devices.pop, browser.udn_of(f"away-browser-{n:02d}"), None)
                 self.assertIsNotNone(player.browser_zone(browser.udn_of(f"away-browser-{n:02d}"), outside=True))
             self.assertIsNone(player.browser_zone(browser.udn_of("away-browser-03"), outside=True))
+            renderers.save_settings(renderer_udn=self.evo.udn)
+            late = "away-browser-03"
+            self.assertEqual(player.zone_for(late, browser.udn_of(late), True).zone_udn(), "", "nor does it get the device at home")
             self.assertIsNotNone(player.browser_zone(self.mac.udn))
             self.assertIsNotNone(player.browser_zone(self.phone.udn))
 

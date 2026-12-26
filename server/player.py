@@ -2101,7 +2101,7 @@ def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
         return zone(default_udn(client))
     if wanted.startswith("browser:"):
         own = browser_zone(wanted, outside) if client and wanted == browser.udn_of(client) else None  # a browser plays only for itself
-        return own or zone(default_udn(client))
+        return own or zone("" if outside else default_udn(client))  # never the living room's device in its place
     ok = _known(wanted)
     wanted = _plays_for(wanted)
     return zone(wanted if ok else default_udn(client))

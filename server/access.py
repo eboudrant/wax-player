@@ -6,7 +6,8 @@ There is no login: wax-player answers its home network, and what comes through a
   PUBLIC_HOST), or when the page came by https: wax-player itself has no certificate, so a proxy of the owner's answered. Browsers
   say so with Sec-Fetch-Site, which they send only then and which a page cannot set.
 - from_outside: from another network, straight or through a tunnel or a proxy. Refused there: anything that touches files, backups, updates,
-  and what cannot be undone. The rest has a share of what wax-player can do at once, so that home always has its own.
+  and what cannot be undone. Music, live events, players of browsers and work for
+  ffmpeg have a share there, so that home always has its own.
 """
 
 from __future__ import annotations

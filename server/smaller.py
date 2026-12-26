@@ -6,6 +6,7 @@ on from where it stopped. A file that is small already has none: `size` says 0 a
 AAC adds silence at both ends. The copy says how much (an edit list), and players leave it out, so albums without
 gaps stay so. The same file always makes the same copy (bitexact)."""
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -29,6 +30,7 @@ MOST = 2_000_000_000  # bytes, all of them
 SPARE = 500_000_000  # bytes that stay free on the disk
 
 _two = threading.Semaphore(2)  # copies at a time
+_one = threading.Semaphore(1)  # of them asked for from outside (server/access.py): home never waits behind a whole album
 _lock = threading.Lock()
 _making: dict[str, Future] = {}
 _timer: threading.Timer | None = None
@@ -95,16 +97,16 @@ def _make(source: Path, version: str, rate: int | None, to: Path) -> Path | None
         _sweep_later()
 
 
-def _work(job: Future, *what):
+def _work(job: Future, outside: bool, *what):
     """In a thread that does not keep the server from stopping: a copy that is not whole goes at the next start."""
-    with _two:
+    with _one if outside else contextlib.nullcontext(), _two:
         try:
             job.set_result(_make(*what))
         except Exception as e:  # noqa: BLE001 - whoever waits is told
             job.set_exception(e)
 
 
-def get(source: Path, version: str, rate: int | None = None) -> Path | None:
+def get(source: Path, version: str, rate: int | None = None, outside: bool = False) -> Path | None:
     """The smaller copy of a file in this version, made now if need be; None: none can be made of it. TimeoutError: not ready yet.
     OSError: not now, as when the disk is full."""
     name = f"{hashlib.sha256(str(source).encode(errors='surrogateescape')).hexdigest()[:16]}-{version}.m4a"
@@ -120,7 +122,7 @@ def get(source: Path, version: str, rate: int | None = None) -> Path | None:
             job = _making[name] = Future()
             job.add_done_callback(lambda _: _forget(name))
             try:
-                threading.Thread(target=_work, args=(job, source, version, rate, there), daemon=True, name="smaller").start()
+                threading.Thread(target=_work, args=(job, outside, source, version, rate, there), daemon=True, name="smaller").start()
             except RuntimeError as e:  # no more threads now
                 del _making[name]
                 raise OSError("no thread for a smaller copy") from e

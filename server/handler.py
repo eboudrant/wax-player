@@ -104,6 +104,7 @@ POST /api/player/queue/<op> add {"album_id"|"track_ids", "where": "next"|"end"},
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import http.server
@@ -111,6 +112,7 @@ import json
 import mimetypes
 import os
 import re
+import threading
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -192,6 +194,7 @@ MAX_ART_BYTES = 5 * 1024 * 1024
 _art_cache: dict[str, tuple[str, bytes]] = {}
 STANDS_STILL = 600  # seconds for a part of an answer to be taken from outside: a line that went dead there does not stay for good
 _files_outside = access.Share(32)  # music sent there at once
+_work_outside = threading.Semaphore(1)  # waveforms and meters made there at once, of the two ffmpeg may make (server/waveform.py)
 _events_outside = access.Share(events.MOST // 2)
 GZIP_FROM = 1400  # bytes: below, the answer is one packet anyway
 _TEXT = ("text/", "application/javascript", "application/json", "application/manifest+json", "image/svg+xml")
@@ -405,6 +408,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
+            if self._began and isinstance(e, TimeoutError) and e.errno is None:
+                return  # nobody took it for STANDS_STILL: gone
             print(f"  error on {self.command} {self._said_path()}: {e!r}")
             if self._began:  # part of the answer is out (a share that went away while a track was sent): a message now would be
                 return  # played as music. Cut short, as a lost connection
@@ -458,13 +463,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
             f = libraries.resolve(track["path"]) if track else None
-            data = waveform.get(f, track["duration"]) if f else None
+            with _work_outside if self._outside() else contextlib.nullcontext():
+                data = waveform.get(f, track["duration"]) if f else None
             return self.send_json(data) if data else self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/meters", p)
         if m:
             track = database.get_track(int(m.group(1)))
             f = libraries.resolve(track["path"]) if track else None
-            data = meters.get(f, track["duration"]) if f else None
+            with _work_outside if self._outside() else contextlib.nullcontext():
+                data = meters.get(f, track["duration"]) if f else None
             return self.send_json(data) if data else self._404()
         if p == "/api/renderers":
             return self.send_json(self._renderers())
@@ -913,10 +920,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _backup_state(self) -> dict:
         at_home = not self._outside()
         drive, drive_error = backup.list_drive() if at_home else ([], "")
+        settings, status = backup.settings(), backup.status()
+        if not at_home:  # no folder, also not in an error's words
+            settings["dir"] = ""
+            status = {k: "it failed: see it at home" if v and k.endswith("error") else v for k, v in status.items()}
         return {
-            "settings": backup.settings(),
+            "settings": settings,
             "folder": str(backup.local_dir()) if at_home else "",
-            "status": backup.status(),
+            "status": status,
             "backups": backup.list_local() if at_home else [],
             "drive": {**gdrive.state(at_home), "backups": drive, "error": drive_error},
             "keep_choices": list(backup.KEEP_CHOICES),
@@ -1272,7 +1283,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._empty(410)  # there is no copy: the client then asks for the file as it is. 404: the file is not there now
                 if wanted is not None and not files.names(wanted, f'"{of}"'):
                     return self._empty(412)  # before anything is made
-                f = smaller.get(f, of, track["sample_rate"])
+                f = smaller.get(f, of, track["sample_rate"], self._outside())
                 if not f:
                     return self._empty(410)
                 wanted = None
