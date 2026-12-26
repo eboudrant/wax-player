@@ -4465,6 +4465,7 @@ test.describe('new versions (updates.js)', () => {
     await page.evaluate(() => { window.before = true; Updates.seen('1.2.3'); });
     expect(await page.evaluate(() => window.before)).toBe(true);
     await page.locator('#filter-input').fill('paper');
+    await page.clock.setFixedTime(new Date((NOW + 11 * 60) * 1000));  // nobody touched it for a while: only the cursor in the box holds it
     await page.evaluate(() => Updates.seen('1.3.0'));
     expect(await page.evaluate(() => window.before)).toBe(true);
     await page.locator('#filter-input').blur();
@@ -4552,6 +4553,81 @@ test.describe('new versions (updates.js)', () => {
     await page.locator('#notes-go').click();
     await expect(win(page)).not.toHaveClass(/active/);
     await expect(page.locator('#update-modal')).toHaveClass(/active/);
+  });
+
+  test('a server that was updated: the open page loads again when it is left or untouched, never under a finger', async ({ page }) => {
+    let version = '1.2.3', loads = 0;
+    await mockApi(page);
+    await page.route('**/api/status', async r => r.fulfill({ json: { albums: 1, tracks: 1, music_dir: '/music', scan: {}, theme: 'black-hifi', version } }));
+    page.on('load', () => { loads += 1; });
+    const poll = () => page.evaluate(async () => { await pollStatus(); await new Promise(r => setTimeout(r, 300)); });
+    const at = min => page.clock.setFixedTime(new Date((FAKE.NOW + min * 60) * 1000));
+    await page.goto('/');
+    await poll();
+    version = '1.3.0';  // updated, by itself or from another page
+    await page.evaluate(() => { window.same = true; });
+    await page.locator('[data-view="settings"]:visible').first().click();
+    await poll();
+    expect(await page.evaluate(() => window.same)).toBe(true);
+    await expect(page.locator('#view-settings')).toBeVisible();
+    await at(9);
+    await page.locator('#view-settings h2, #view-settings h1').first().click();
+    await at(18);  // 9 minutes after the last touch
+    await poll();
+    expect([await page.evaluate(() => window.same), loads]).toEqual([true, 1]);
+    // left: the new page is there when one comes back
+    const again = page.waitForEvent('load');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await again;
+    await poll();
+    expect(loads).toBe(2);  // once
+    // untouched for ten minutes, a tablet on a wall
+    version = '1.4.0';
+    await poll();
+    expect(loads).toBe(2);
+    await at(40);
+    const third = page.waitForEvent('load');
+    await page.evaluate(() => { pollStatus(); });
+    await third;
+  });
+
+  test('an update on its way: a line that fails for a moment loads nothing, the new version waits until the page is left', async ({ page }) => {
+    let now = updateState({ step: { state: 'downloading', to: '1.3.0', at: NOW } }), up = true, loads = 0;
+    const status = {};
+    await mockApi(page, { status });
+    await page.route('**/api/update', r => (up ? r.fulfill({ json: now }) : r.abort()));
+    await page.route('**/api/status', r => (up ? r.fallback() : r.abort()));
+    page.on('load', () => { loads += 1; });
+    const leave = () => page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    let asks = 0;
+    page.on('response', r => { asks += r.url().endsWith('/api/update'); });
+    await page.goto('/#library');
+    await expect.poll(() => asks, 'the page follows it').toBeGreaterThan(1);
+    up = false;
+    await expect(page.locator('.app-toast')).toContainText('restarting');
+    up = true;
+    await page.waitForResponse('**/api/update');
+    await page.waitForResponse('**/api/update');
+    expect(loads, 'the same version').toBe(1);
+    status.version = '1.3.0';
+    now = updateState({ current: '1.3.0' });
+    await page.waitForResponse('**/api/update');
+    await page.waitForTimeout(500);
+    expect(loads, 'somebody uses it').toBe(1);
+    up = false;  // out of the Wi-Fi
+    await leave();
+    await page.waitForTimeout(500);
+    expect([loads, await page.evaluate(() => location.pathname)], 'no server to load it from').toEqual([1, '/']);
+    up = true;
+    const again = page.waitForEvent('load');
+    await leave();
+    await again;
   });
 
   test('after an update: what is new since the version this browser last used, told once; Show me', async ({ page }) => {
