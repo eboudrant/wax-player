@@ -1,0 +1,328 @@
+"""
+wax-player: devices that are let in by an invitation, for the port for outside (server/door.py)
+An admin makes an invitation at home, for one profile; the page shows it as a square code. A device that scans it redeems it once, at the
+address for outside, with a key that it made itself. From then on that key is who it is: no account, and never an admin's.
+
+- the text of the code: "wax-player 1 <name for outside> <secret> <address at home, or -> <lasting name, or ->", always six parts, one space between.
+  No web address on purpose: a camera finds nothing to open in it, and no other program can take it. The cases are in shared/cases/invitation.json.
+- an invitation is only in memory, as a hash: one at a time, good once, for GOOD seconds. It ends with the port, with the name for outside and with
+  its profile (`end`), and at a restart.
+- a device's key: 32 random bytes of its own, sent with every request as X-Wax-Key. Here only its hash. It ends after signin.DAYS without use, and at
+  once when it is removed.
+- "signed_out" is said only when this is sure: the device then forgets its key. A file that cannot be read, or a clock that is wrong, is "trouble".
+
+data/devices.json (0600): {"devices": {hash of the key: {"id", "name", "profile", "made", "used", "late"}}}. In no backup, and nothing of a key goes to a
+page. A file of its own: a version from before that is gone back to writes signed-in.json without what it does not know.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import collections
+import ipaddress
+import re
+import secrets
+import threading
+import time
+import unicodedata
+
+from server import admins, config, database, profiles, signin
+
+FILE = "devices.json"
+GOOD = 15 * 60  # seconds for an invitation
+MOST_DEVICES = 50
+MOST_BODY = 2048
+NAME_LENGTH = 40
+LATE = 7 * 86400  # a key that was not used for signin.DAYS is deleted so much later, if the clock still says so
+AT_HOME = (".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal")  # names that only a home gives out
+
+WHY = {  # what a device is told, and with which status. The sentences are for people
+    "unclear": (400, "this is not an invitation"),
+    "old": (410, "this invitation is too old: ask for a new one"),
+    "used": (410, "this invitation was used already: ask for a new one"),
+    "unknown": (410, "this invitation is not good any more: ask for a new one"),
+    "later": (429, "too much at once: wait a moment"),
+    "trouble": (503, "this server cannot tell right now: try again"),
+    "signed_out": (401, "this device is signed out"),
+}
+
+_lock = threading.RLock()  # one change at a time
+_open: dict | None = None  # the invitation there is: {"id", "hash", "profile", "host", "until", "ends", "device"}
+_over: collections.deque[tuple[str, str]] = collections.deque(maxlen=50)  # (hash, why) of those before
+_ended: set[str] = set()  # keys that were removed, also when that could not be written down
+_noted: dict[str, float] = {}
+
+
+class Refused(Exception):
+    """`why`: a word of WHY."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.why = why
+        self.status, self.words = WHY[why]
+
+
+# ── the text of the code ──
+
+
+def is_secret(v) -> bool:
+    """32 bytes as base64url without padding, written in the one way there is."""
+    if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", v):
+        return False
+    try:
+        return base64.urlsafe_b64encode(base64.urlsafe_b64decode(v + "=")).decode().rstrip("=") == v
+    except (ValueError, binascii.Error):
+        return False
+
+
+def home_address(headers) -> str:
+    """Where the admin's page was opened, when that is an address of a home that a device can use as well; else ""."""
+    host = (headers.get("Host") or "").strip().lower()
+    m = re.fullmatch(r"([a-z0-9.-]{1,253})(?::(\d{1,5}))?", host)
+    if not m or not 0 < int(m[2] or 80) < 65536:
+        return ""
+    name, port = m[1], int(m[2] or 80)
+    try:
+        ip = ipaddress.IPv4Address(name)
+    except ValueError:
+        return f"{name}:{port}" if signin.NAME.fullmatch(name) and name.endswith(AT_HOME) else ""
+    home = any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+    return f"{ip}:{port}" if home else ""
+
+
+def text(name: str, secret: str, home: str = "", server: str = "") -> str:
+    return " ".join(("wax-player", "1", name, secret, *((home, server) if home and server else ("-", "-"))))
+
+
+# ── what is kept ──
+
+
+def _devices() -> dict[str, dict]:
+    """OSError: it cannot be read, or the data folder is away. That is not the same as nobody."""
+    found = signin._load(FILE, True).get("devices")
+    if found is None and not config.DATA_DIR.is_dir():
+        raise signin.Unreadable("the data folder is away")
+    if found is not None and not isinstance(found, dict):
+        raise signin.Unreadable("its list is no list of devices")
+    fits = lambda d: isinstance(d, dict) and all(isinstance(d.get(k), str) for k in ("id", "name", "profile")) and isinstance(d.get("used"), int | float)  # noqa: E731
+    return {k: d for k, d in (found or {}).items() if fits(d)}
+
+
+def _save(devices: dict[str, dict]) -> None:
+    signin._save(FILE, {"devices": devices})
+
+
+def _many(devices: dict) -> bool:
+    return sum(map(_alive, devices.values())) >= MOST_DEVICES
+
+
+def device_name(v) -> str:
+    """What a device calls itself, for the list: one line, without what cannot be seen or turns the writing direction."""
+    v = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in v) if isinstance(v, str) else ""
+    return " ".join(v.split())[:NAME_LENGTH].strip() or "A device"
+
+
+# ── an invitation ──
+
+
+def invite(profile, headers) -> dict:
+    """A new one, which ends the one before: {"text", "id", "ends", "good": seconds}. The text is told this once."""
+    global _open
+    if not signin.is_on():
+        raise signin.SetupError('turn on "Open to the outside" first: an invitation needs it' if admins.locked() else signin.PIN_FIRST)
+    if not isinstance(profile, str) or not profiles.exists(profile):
+        raise signin.SetupError("choose a profile")
+    with _lock:
+        if _many(_devices()):
+            raise signin.SetupError(f"there is room for {MOST_DEVICES} devices: remove one first")
+        end()
+        secret = secrets.token_urlsafe(32)
+        _open = {
+            "id": secrets.token_hex(8), "hash": signin._hash(secret), "profile": profile, "host": signin.host(),
+            "until": time.monotonic() + GOOD, "ends": int(time.time() + GOOD),
+        }  # fmt: skip
+        return {"text": text(signin.host(), secret, home_address(headers), database.server_id()), "id": _open["id"], "ends": _open["ends"], "good": GOOD}
+
+
+def end(which: str = "") -> None:
+    """The invitation there is, or only this one, is good no more. A device that took it stays."""
+    global _open
+    with _lock:
+        if _open and which in ("", _open["id"]):
+            _over.append((_open["hash"], _state(_open) or "unknown"))
+            _open = None
+
+
+def _state(o: dict) -> str:
+    return "used" if o.get("device") else "old" if time.monotonic() >= o["until"] else ""
+
+
+def redeem(secret, key, name) -> dict:
+    """The device that comes with an invitation and its own new key is in: {"server", "profile", "device"}. The very same request again has the
+    same answer, for a device whose answer got lost. Refused, else."""
+    if not is_secret(secret) or not is_secret(key) or secret == key:
+        raise Refused("unclear")
+    given, k = signin._hash(secret), signin._hash(key)
+    with _lock:
+        if not signin.is_on():
+            raise Refused("trouble")
+        try:
+            devices = _devices()
+            ours = _open if _open and secrets.compare_digest(_open["hash"], given) else None
+            why = _state(ours) if ours else next((w for h, w in reversed(_over) if secrets.compare_digest(h, given)), "unknown")
+            if k in devices or k in _ended:
+                if why == "" or k in _ended or not _alive(devices[k]):  # a key is made new for each invitation
+                    raise Refused("unclear" if why == "" else why)
+                return _in(devices[k])
+            if why:
+                raise Refused(why)
+            if not profiles.exists(ours["profile"]) or signin.host() != ours["host"]:
+                raise Refused("unknown")
+            if _many(devices):
+                raise Refused("later")
+            now = int(time.time())
+            d = {"id": secrets.token_hex(8), "name": device_name(name), "profile": ours["profile"], "made": now, "used": now}
+            _save({**devices, k: d})
+        except OSError as e:
+            print(f"  outside: a device could not be let in, its key cannot be written down ({e})")
+            raise Refused("trouble") from None
+        ours["device"] = d["id"]
+        print("  outside: a device came in with an invitation")
+        return _in(d)
+
+
+def _in(d: dict) -> dict:
+    who = next(({k: p[k] for k in ("id", "name", "color")} for p in profiles.public() if p["id"] == d["profile"]), None)
+    return {"server": database.server_id(), "profile": who, "device": d["id"]}
+
+
+# ── a device that is in ──
+
+
+def _alive(d: dict) -> bool:
+    """Both ways, as signin has it: a clock that was ahead for a moment locks nobody out once it is right again."""
+    return abs(time.time() - d["used"]) < signin.DAYS * 86400
+
+
+def by_key(key: str) -> dict:
+    """Who this is, as signin.by_key says it. Refused: "signed_out" or "trouble"."""
+    return by_session(signin._hash(key)) if is_secret(key) else _refuse("signed_out")
+
+
+def _refuse(why: str):
+    raise Refused(why)
+
+
+def by_session(k: str) -> dict:
+    if not signin.is_on():  # it is about to close, or its files are away
+        raise Refused("trouble")
+    try:
+        d = _devices().get(k)
+    except OSError:
+        raise Refused("trouble") from None
+    if not d or k in _ended or not profiles.exists(d["profile"]):
+        raise Refused("signed_out")
+    if not _alive(d):
+        raise Refused("signed_out" if _late(k, d) else "trouble")
+    return {"session": k, "address": "", "device": d["id"], "profile": d["profile"]}
+
+
+def _late(k: str, d: dict) -> bool:
+    """Whether a key that was not used for so long is deleted now. Not at once: a clock that jumps far ahead would sign everybody out for good."""
+    now = time.time()
+    if now < d["used"]:
+        return False
+    late = d.get("late")
+    if isinstance(late, int | float) and 0 <= now - late < LATE:
+        return False
+    try:
+        with _lock:
+            devices = _devices()
+            if k not in devices:
+                return True
+            if isinstance(late, int | float) and now - late >= LATE:
+                _save({x: v for x, v in devices.items() if x != k})
+                return True
+            _save({**devices, k: {**devices[k], "late": int(now)}})
+    except OSError:
+        pass
+    return False
+
+
+def used(k: str) -> None:
+    """Notes that this key is in use, now and then."""
+    now = int(time.time())
+    try:
+        d = _devices().get(k)
+        # both ways: a time that a wrong clock noted is written anew
+        if not d or (abs(now - d["used"]) < signin.USED_EVERY and "late" not in d) or abs(now - _noted.get(k, 0)) < signin.USED_EVERY / 12:
+            return
+        with _lock:
+            _noted[k] = now
+            devices = _devices()
+            if k in devices and k not in _ended:
+                _save({**devices, k: {**{x: v for x, v in devices[k].items() if x != "late"}, "used": now}})
+    except OSError as e:
+        print(f"  outside: a device's last use could not be written down ({e})")
+
+
+def name_of(who: dict) -> str:
+    try:
+        return _devices().get(who["session"], {}).get("name", "")
+    except OSError:
+        return ""
+
+
+def leave(*keys: str) -> None:
+    """Out from now on. OSError: only until the next start, as it could not be written down."""
+    with _lock:
+        _ended.update(keys)
+        devices = _devices()
+        if any(k in devices for k in keys):
+            _save({k: d for k, d in devices.items() if k not in keys})
+
+
+def remove(which) -> None:
+    with _lock:
+        leave(*(k for k, d in _devices().items() if d["id"] == which))
+
+
+def remove_all() -> None:
+    with _lock:
+        end()
+        leave(*_devices())
+
+
+def change(which, profile=None, name=None) -> None:
+    """Another profile, or another name in the list."""
+    if profile is not None and (not isinstance(profile, str) or not profiles.exists(profile)):
+        raise signin.SetupError("choose a profile")
+    new = {**({"profile": profile} if profile is not None else {}), **({"name": device_name(name)} if name is not None else {})}
+    with _lock:
+        devices = _devices()
+        if not any(d["id"] == which for d in devices.values()):
+            raise signin.SetupError("this device is not in the list any more")
+        _save({k: {**d, **new} if d["id"] == which else d for k, d in devices.items()})
+
+
+def public() -> dict:
+    """For the settings page: never a key, a hash or the text."""
+    try:
+        devices = [d for k, d in _devices().items() if k not in _ended and _alive(d)]  # as the browsers: who was away for so long is in no more
+    except OSError:
+        devices = []
+    with _lock:
+        o = _open if _open and _state(_open) != "old" else None
+        invitation = {"id": o["id"], "profile": o["profile"], "ends": o["ends"], "device": o.get("device", "")} if o else None
+    shown = [{"id": d["id"], "name": d["name"], "profile": d["profile"], "made": d.get("made", 0), "used": d["used"]} for d in devices]
+    return {"devices": sorted(shown, key=lambda d: -d["used"]), "invitation": invitation}
+
+
+def forget() -> None:
+    """For the tests: as after a start."""
+    global _open
+    _open = None
+    _over.clear()
+    _ended.clear()
+    _noted.clear()

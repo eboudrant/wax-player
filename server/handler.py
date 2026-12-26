@@ -68,7 +68,9 @@ GET  /api/discogs           whether a Discogs token is set, the account, the sea
 GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only,
      and without an admin PIN no more than {on, pin, forbidden, why});
      POST /api/outside/address {host}, /client {client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address},
-     /browsers/remove {id}, /check (where that name leads: server/outsidecheck.py)
+     /browsers/remove {id} or {all: true} (devices too), /check (where that name leads: server/outsidecheck.py);
+     /invite {profile} (an invitation for a device, its text told once: server/invitation.py), /invite {take_back},
+     /device {id, profile} or {id, name} or {id, remove: true} or {remove_all: true}
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
 GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
 POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
@@ -147,6 +149,7 @@ from server import (
     gdrive,
     hello,
     history,
+    invitation,
     levelling,
     libraries,
     libstats,
@@ -611,6 +614,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/catalog":
             return self.send_json(database.catalog(), tagged=True)
         if p == "/api/hello":
+            hello.met(self.headers, self.path)
             return self.send_json(hello.answer())
         if p == "/api/status":
             return self.send_json(self._status())
@@ -875,11 +879,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return first
         return {
             **signin.public(),
+            **invitation.public(),
             **first,
             "open": door.is_open(),
             "port": config.OUTSIDE_PORT,
             "home_port": config.HTTP_PORT,
             "check": self._door_check(),
+            "client": hello.has_met(),
         }
 
     def _door_check(self) -> dict | None:
@@ -918,8 +924,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 signin.put_person(body.get("address"), body.get("profile"))
             elif p == "/api/outside/people/remove":
                 signin.remove_person(body.get("address"))
+            elif p == "/api/outside/browsers/remove" and body.get("all") is True:
+                try:
+                    invitation.remove_all()
+                finally:
+                    signin.remove_browsers()
             elif p == "/api/outside/browsers/remove":
                 signin.remove_browser(body.get("id"))
+            elif p == "/api/outside/invite" and "take_back" in body:
+                invitation.end(str(body["take_back"]) or "-")
+            elif p == "/api/outside/invite":
+                if signin.is_on() and not door.is_open():
+                    raise signin.SetupError("the port for outside is not open: a device could not come in")
+                return self.send_json(invitation.invite(body.get("profile"), self.headers), headers={"Cache-Control": "no-store"})
+            elif p == "/api/outside/device":
+                if body.get("remove_all") is True:
+                    invitation.remove_all()
+                elif body.get("remove") is True:
+                    invitation.remove(body.get("id"))
+                else:
+                    invitation.change(body.get("id"), body.get("profile"), body.get("name"))
             else:
                 return self._404()
         except (signin.SetupError, outsidecheck.Busy) as e:

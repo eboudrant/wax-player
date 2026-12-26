@@ -5,7 +5,9 @@ CAN names what came later and matters to a client: one that does not find a name
 shared/api.json. "library" names library.db: under another name the numbers of albums and tracks that a client keeps are worth nothing.
 "server" names this server, for what a client keeps by path or album key: it lasts longer (server/database.py)."""
 
-from server import config, database
+import re
+
+from server import access, config, database, otherserver, renderers
 
 API = 1
 CAN: tuple[str, ...] = (
@@ -18,14 +20,33 @@ CAN: tuple[str, ...] = (
     "admins",
     "outbox",
     "queue_auto",
+    "invitations",
 )  # events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
 # play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
 # files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
 # admins: a PIN keeps the settings to the admins, X-Wax-Admin (server/admins.py)
 # outbox: /api/outbox, likes, tags and listens that a client tells later, each once (server/outbox.py)
 # queue_auto: the setting Queue may be "auto", and /api/playing says which devices play (server/player.py now_playing)
+# invitations: a device comes in at the port for outside with an invitation and a key of its own, X-Wax-Key (server/invitation.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
 
 def answer() -> dict:
     return {"app": "wax-player", "api": API, "version": config.VERSION, "can": list(CAN), "library": database.library_id(), "server": database.server_id()}
+
+
+def met(headers, path: str = "") -> None:
+    """Notes that a client other than the page was here, at home: the page then shows what only such a client can use. Not a browser that somebody
+    typed the address into, not curl, and not another wax-player, whatever a client calls itself: a server says so in a header of its own
+    (server/otherserver.py), and looks at itself with a "?" (server/outsidecheck.py). It opens nothing."""
+    agent = headers.get("User-Agent") or ""
+    if "?" in path or otherserver.FROM in headers or re.match(r"Mozilla/|curl/|Wget/|$", agent) or access.from_outside(headers) or has_met():
+        return
+    try:
+        renderers.save_settings(client_met=True)
+    except OSError as e:
+        print(f"  settings: it could not be noted that a client was here ({e})")
+
+
+def has_met() -> bool:
+    return renderers.load_settings().get("client_met") is True

@@ -379,6 +379,14 @@ def remove_browser(shown) -> None:
             leave(k)
 
 
+def remove_browsers() -> None:
+    """Everybody out from now on. OSError: only until the next start, as it could not be written down."""
+    with _lock:
+        _ended.update(_sessions())
+        _ended.update(_sessions(True))
+        _note({})
+
+
 def public() -> dict:
     """For the settings page: never the secret or a key."""
     d, now = _settings(), time.time()
