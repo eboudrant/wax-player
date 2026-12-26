@@ -12,7 +12,7 @@ A play counts after half the track, or 4 minutes. What had been heard was forgot
 
 At its start the server finds the listens that were still open, and remembers them. When a device's first listen is in that same track, for the same person, and not before the
 place where it was, that listen goes on: one row in the history, one play at most, also when the server starts again once more. A listen that had ended is never taken for it.
-After more than 30 minutes of silence it gets a row of its own, as after any long pause, but no second play.
+After more than 30 minutes of silence it gets a row of its own, as after any long pause, but no second play when the restart came before those 30 minutes were over.
 
 A track that is started again, on the page or from its beginning, is another play as before.
 
@@ -20,7 +20,10 @@ The listening statistics had the same fault without a restart: a track paused fo
 which it was made says so now. Rows written before stay as they are.
 
 Still counted twice, all seldom: the place was moved back while the server was down; the device got another name meanwhile; a page that plays by itself, whose music has to be started
-again; a start that follows another before the server has looked at the device.
+again; a start that follows another before the server has looked at the device; a pause of more than 30 minutes, then the restart, then Play, on a device that still holds the
+track (most are asleep by then, and start it anew); the music that goes to another device in the middle of a track.
+
+And one that is counted once instead of twice: a track on repeat, while the server is away for a whole round of it.
 
 ## Changes
 - `server/history.py`: `setup` remembers the open listens, `cut_off` finds one again.
