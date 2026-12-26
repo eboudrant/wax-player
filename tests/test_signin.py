@@ -518,7 +518,7 @@ class SignInTest(test_door.Doors):
 
     def test_the_page(self):
         status, headers, said = self.b.ask("GET", "/auth/?why=not_listed")
-        self.assertEqual((status, headers["X-Frame-Options"], headers["Cache-Control"]), (200, "DENY", "no-store"))
+        self.assertEqual((status, headers["X-Frame-Options"], headers["Cache-Control"]), (200, "DENY", "no-store, no-transform"))
         self.assertEqual(headers["Content-Security-Policy"], door.PAGE_MAY)
         self.assertIn(b"This account is not on the list", said)
         for word in (b"wax", b"wx-", b"/*", b"<!--", b".py"):
@@ -537,7 +537,7 @@ class SignInTest(test_door.Doors):
         page = "/auth/?why=not_listed"
         self.assertNotIn(b"zoe", Browser(self).ask("GET", page)[2])
         said = self.b.ask("GET", page)[2]
-        self.assertIn(b"&lt;b&gt;zoe&amp;{{note}}@example.com", said)
+        self.assertIn(b"<b><!--email_off-->&lt;b&gt;zoe&amp;{{note}}@example.com<!--/email_off--></b>", said, "nobody on the way writes over it")
         self.assertNotIn(door.REFUSED, self.b.jar)
         self.assertNotIn(b"zoe", self.b.ask("GET", page)[2])
         self.assertNotIn("zoe", str(self.said.call_args_list))

@@ -532,7 +532,7 @@ class OutsideTest(test_door.Doors):
         self.assertNotEqual(page, self.out("sam", "GET", "/")[1], "another person, another mark: another queue in this browser")
         self.assertNotIn(b"<html data-outside", self.ask(self.home, "GET", "/")[2])
         headers = self.ask(self.door, "GET", "/", Cookie=f"{door.SESSION}=kim")[1]
-        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(headers["Cache-Control"], "no-store, no-transform")
         self.assertNotIn("public", self.ask(self.door, "GET", "/static/vendor/tailwind-3.4.17.js", Cookie=f"{door.SESSION}=kim")[1]["Cache-Control"])
 
 
