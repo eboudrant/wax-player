@@ -159,7 +159,10 @@ class AdminsTest(unittest.TestCase):
         _, answer, _ = self.ask(f"/api/profiles/{self.sam}", {"admin": True}, token=token)
         self.assertEqual([p["admin"] for p in answer["profiles"]], [True, True])
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, profile=self.sam, token=token)[0], 200)
-        self.assertEqual(self.ask("/api/profiles/main", {"admin": False}, token=token)[0], 409)  # one always stays
+        self.assertEqual(self.ask("/api/profiles/main", {"admin": False}, token=token)[0], 200)
+        self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token)[0], 403)  # the first one no longer is
+        self.assertEqual(self.ask(f"/api/profiles/{self.sam}", {"admin": False}, profile=self.sam, token=token)[0], 409)  # one always stays
+        self.ask("/api/profiles/main", {"admin": True}, profile=self.sam, token=token)
         self.assertEqual(self.ask(f"/api/profiles/{self.sam}", {"admin": "yes"}, token=token)[0], 400)
         self.ask(f"/api/profiles/{self.sam}", {"admin": False}, token=token)
         self.assertFalse(profiles.is_admin(self.sam))
@@ -167,6 +170,21 @@ class AdminsTest(unittest.TestCase):
         self.assertTrue(profiles.is_admin(kim))
         self.ask(f"/api/profiles/{kim}/remove", {}, token=token)
         self.assertFalse(profiles.is_admin(kim))
+
+    def test_the_first_profile_hands_it_over_before_there_is_a_pin(self):
+        self.assertEqual(self.ask("/api/profiles/main", {"admin": False})[0], 409)  # the only one
+        self.assertEqual(self.ask(f"/api/profiles/{self.sam}", {"admin": True})[0], 200)
+        self.assertEqual([p["admin"] for p in self.ask("/api/profiles/main", {"admin": False})[1]["profiles"]], [False, True])
+        self.assertEqual(self.ask(f"/api/profiles/{self.sam}/remove", {})[0], 409)  # the only one, with nothing in it yet
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "4821"})[0], 403)
+        for _ in range(2):  # a start changes nothing of it
+            profiles.setup(database.conn())
+            self.assertEqual([profiles.is_admin("main"), profiles.is_admin(self.sam)], [False, True])
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "4821"}, profile=self.sam)[0], 200)
+        # none at all, in a file changed by hand: the first one again
+        database.conn().execute("UPDATE u.profiles SET can_edit = 0")
+        profiles.setup(database.conn())
+        self.assertEqual([profiles.is_admin("main"), profiles.is_admin(self.sam)], [True, False])
 
     def test_another_pin_asks_every_other_device_again(self):
         first = self.pin()

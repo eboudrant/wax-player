@@ -172,7 +172,7 @@ const Profiles = (() => {
         ${mark(p)}
         <span class="flex-1 min-w-0">
           <span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
-          <span class="block text-xs text-outline empty:hidden">${[several() && p.id === here && 'Listening here', Admins.pin() && p.admin && 'Admin'].filter(Boolean).join(' · ')}</span>
+          <span class="block text-xs text-outline empty:hidden">${[several() && p.id === here && 'Listening here', (several() || Admins.pin()) && p.admin && 'Admin'].filter(Boolean).join(' · ')}</span>
         </span>
         ${several() && p.id !== here ? `<button class="btn-ghost-new" onclick="Profiles.choose(this.closest('[data-profile]').dataset.profile)">Listen as</button>` : ''}
         <button class="track-action" onclick="Profiles.edit(this.closest('[data-profile]').dataset.profile)" title="Edit" aria-label="Edit ${esc(p.name)}"><i class="bi bi-pencil"></i></button>
@@ -199,11 +199,16 @@ const Profiles = (() => {
     $('profile-name').focus();
   }
 
-  /** An admin or not: of use once there is a PIN. The first profile always is. */
+  /** The one admin there is: somebody else has to be one first. */
+  const _onlyAdmin = p => !!p?.admin && !list.some(x => x.admin && x.id !== p.id);
+
+  /** An admin or not: of use once there is a PIN, and with several people before it, since only an admin sets one. */
   function _adminField(p) {
-    if (!Admins.pin() || naming || p?.id === list[0].id) return '';
-    return `<label class="flex items-start gap-3 text-sm text-on-surface"><input id="profile-admin" type="checkbox" class="mt-0.5 rounded bg-surface border-outline-v text-primary focus:ring-0" ${p?.admin ? 'checked' : ''}>
-      <span>Admin <span class="block text-xs text-outline">Can change every setting, with the PIN. No longer one? Change the PIN too.</span></span></label>`;
+    if (naming || !(Admins.pin() || (p && several()))) return '';
+    const says = _onlyAdmin(p) ? 'The only one: make somebody else an admin first.'
+      : Admins.pin() ? 'Can change every setting, with the PIN. No longer one? Change the PIN too.' : 'Can set the PIN. From then on, only admins change the settings.';
+    return `<label class="flex items-start gap-3 text-sm text-on-surface"><input id="profile-admin" type="checkbox" class="mt-0.5 rounded bg-surface border-outline-v text-primary focus:ring-0 disabled:opacity-50" ${p?.admin ? 'checked' : ''} ${_onlyAdmin(p) ? 'disabled' : ''}>
+      <span>Admin <span class="block text-xs text-outline">${says}</span></span></label>`;
   }
 
   /** The dialog, for one person or for a new one. */
@@ -221,7 +226,7 @@ const Profiles = (() => {
           ${choices.colors.map(c => `<label class="person-color" data-person="${esc(c)}"><input type="radio" name="profile-color" value="${esc(c)}" aria-label="${esc(c)}" ${c === (p?.color || free) ? 'checked' : ''}></label>`).join('')}
         </div></div>
       ${_adminField(p)}`;
-    $('profile-remove').classList.toggle('hidden', !choices.profiles.find(x => x.id === id)?.empty);
+    $('profile-remove').classList.toggle('hidden', !choices.profiles.find(x => x.id === id)?.empty || _onlyAdmin(p));
     $('profile-error').textContent = '';
   }
 

@@ -1072,6 +1072,37 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('#view-settings')).not.toHaveClass(/settings-own/);
   });
 
+  test('the first profile hands the admin over to another one, before there is a PIN', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    const row = name => page.locator('#settings-profiles > *', { hasText: name });
+    const edit = async name => { await row(name).locator('[title="Edit"]').click(); await expect(page.locator('#profile-modal')).toBeVisible(); };
+    const save = async () => { await page.locator('#profile-save').click(); await expect(page.locator('#profile-modal')).toBeHidden(); };
+    const admin = page.locator('#profile-admin');
+    await expect(row('Me')).not.toContainText('Admin');  // alone: nothing to say
+    await page.evaluate(async () => { await apiPost('/api/profiles', { name: 'Sam', color: 'sky' }); await pollStatus(); });
+    await expect(row('Me')).toContainText('Admin');
+    await edit('Me');
+    await expect(admin).toBeChecked();
+    await expect(admin).toBeDisabled();
+    await expect(page.locator('#profile-modal')).toContainText('make somebody else an admin first');
+    await save();
+    await edit('Sam');
+    await admin.check();
+    await expect(page.locator('#profile-modal')).toHaveScreenshot('profile-admin.png');
+    await save();
+    await edit('Me');
+    await admin.uncheck();
+    await save();
+    await expect(row('Me')).not.toContainText('Admin');
+    await expect(page.locator('#settings-pin')).toContainText('An admin can set one: Sam.');
+    await expect(page.locator('#settings-pin button')).toHaveCount(0);
+    await edit('Sam');
+    await expect(admin).toBeDisabled();
+    await expect(page.locator('#profile-remove')).toBeHidden();  // nothing in it yet, but the only admin
+  });
+
   test('choosing an admin asks for the PIN; without it, the question comes back', async ({ page }) => {
     await mockApi(page, { live: 'people' });
     await page.goto('/#library');
