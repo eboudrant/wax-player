@@ -633,6 +633,86 @@ class PausePlayTest(logic.PlayerLogicTest):
             self.pl.resume()
         self.assertEqual(self.dev.told, ["Pause", "Play"])
 
+    def test_the_answer_does_not_wait_for_the_questions(self):
+        asked = []
+        real = self.dev.call
+
+        def call(service_type, action, **args):
+            asked.append(action)
+            return real(service_type, action, **args)
+
+        self.pl._wake.clear()
+        now = time.time() + 30
+        with mock.patch.object(self.dev, "call", call), mock.patch.object(time, "time", lambda: now), mock.patch.object(self.pl.lev, "cancel") as cancel:
+            s = self.pl.pause()
+        self.assertEqual((asked, s["playing"], s["transport"]), (["Pause"], False, "PAUSED_PLAYBACK"))
+        self.assertTrue(self.pl._wake.is_set(), "the poll comes right after")
+        self.assertAlmostEqual(s["position"], 50, delta=2, msg="where it is now, not where the last poll saw it")
+        self.assertIsNone(self.pl.clock.position(now), "a Play before that poll does not go on from the old clock")
+        cancel.assert_called()
+
+    def test_a_pause_that_was_not_the_last_word_is_not_answered_as_one(self):
+        for so in (None, ""):  # it gave way to a play, or was taken and the play came right after; and a refusal is looked at by the poll
+            with self.subTest(so=so):
+
+                def command(*_, so=so):
+                    self.pl._new_command()
+                    return so
+
+                with mock.patch.object(self.pl, "_command", command):
+                    self.assertTrue(self.pl.pause()["playing"])
+
+    def test_a_refused_pause_and_a_new_track_wait_for_the_poll(self):
+        def started(*_):
+            self.pl._started += 1
+            return ""
+
+        for command in (lambda *_: "PAUSED_PLAYBACK", started):
+            with mock.patch.object(self.pl, "_command", command), mock.patch.object(self.pl, "_refresh") as asked:
+                self.pl.pause()
+            asked.assert_called_once()
+
+    def test_the_place_is_never_past_the_end(self):
+        now = time.time() + 3600
+        with mock.patch.object(time, "time", lambda: now):
+            self.assertEqual(self.pl.pause()["position"], self.pl.duration)
+
+    def test_a_file_that_is_not_ours_waits_for_the_poll(self):
+        """On a device without an API of its own, too."""
+        self.dev.uri = "http://192.0.2.9/radio.mp3"
+        with mock.patch.dict(streammagic._known, {self.dev.udn: False}), mock.patch.object(streammagic, "now_playing", return_value=None):
+            self.pl._poll()
+            self.assertTrue(self.pl.external)
+            with mock.patch.object(self.pl, "_refresh") as asked:
+                self.pl.pause()
+        asked.assert_called_once()
+
+    def test_put_right_when_the_device_says_otherwise(self):
+        self.pl.pause()
+        self.dev.transport = "PLAYING"
+        self.pl._poll()
+        self.assertTrue(self.pl.state()["playing"])
+
+    def test_a_poll_from_before_the_pause_does_not_undo_it(self):
+        real, late = self.dev.call, []
+
+        def call(service_type, action, **args):
+            answer = real(service_type, action, **args)
+            if action == "GetTransportInfo" and not late:
+                late.append(True)
+                self.pl.pause()
+            return answer
+
+        with mock.patch.object(self.dev, "call", call):
+            self.pl._poll()
+        self.assertFalse(self.pl.state()["playing"])
+
+    def test_paused_right_after_another_track_was_picked(self):
+        self.poll("PLAYING", 150)
+        self.dev.transport = "STOPPED"
+        self.pl.play_tracks([1, 2, 3], 2)
+        self.assertLess(self.pl.pause()["position"], 5, "not the place in the track before")
+
     # ── another source ──
 
     def radio(self, state):

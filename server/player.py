@@ -880,10 +880,20 @@ class Player:
         finally:
             if self._pausing == number:
                 self._pausing = -1
-        if so == "STOPPED":
-            with self.lock:
-                if self._started == started:  # between two tracks: the next one does not start, somebody said pause
-                    self.user_stopped = True
+        with self.lock:
+            if so == "STOPPED" and self._started == started:  # between two tracks: the next one does not start, somebody said pause
+                self.user_stopped = True
+            if so == "" and number == self._commands and self.transport == "PLAYING" and not self.external and self._started == started:
+                # said at once: a poll asks the device up to six things, one after the other, and a button that changes seconds late
+                # is pressed again. The poll comes right after: it saves the listen, and puts this right when the device says otherwise
+                at = self.clock.position(time.time())
+                if at is not None:
+                    self.position = max(0.0, min(at, self.duration) if self.duration else at)
+                self.transport = "PAUSED_PLAYBACK"
+                self.clock.reset()  # as the poll does: a Play that comes before it goes on from here, not from the old clock
+                self.lev.cancel()
+                self._wake.set()
+                return self.state()
         return self._refresh()
 
     def resume(self) -> dict:
