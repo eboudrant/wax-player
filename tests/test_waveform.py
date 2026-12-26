@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -16,6 +17,36 @@ from server import config, database, renderers, scanner, waveform
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
+
+
+class SharedTest(unittest.TestCase):
+    def test_a_queue_from_outside_keeps_neither_home_nor_what_is_there_waiting(self):
+        go, began = threading.Event(), []
+
+        def slow():
+            began.append(1)
+            go.wait(5)
+            return {"n": 0}
+
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            (folder / "there.json").write_text('{"n": 1}')
+            ask = lambda key, make: waveform.cached(folder, key, make, outside=True)  # noqa: E731
+            theirs = [threading.Thread(target=ask, args=(key, slow)) for key in ("a", "b", "c")]
+            for t in theirs:
+                t.start()
+            while not began:
+                time.sleep(0.01)
+            time.sleep(0.05)
+            self.assertEqual(len(began), 1, "one at a time")
+            self.assertEqual(ask("there", slow), {"n": 1})
+            waits = next(k for k in ("b", "c", "a") if not waveform._locks[f"{folder}/{k}"].locked())
+            self.assertEqual(waveform.cached(folder, waits, lambda: {"n": 2}), {"n": 2}, "home, also for a track in their queue")
+            go.set()
+            for t in theirs:
+                t.join()
+        self.assertTrue(waveform._away.acquire(blocking=False), "the turn is given back")
+        waveform._away.release()
 
 
 class LevelsTest(unittest.TestCase):

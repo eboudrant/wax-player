@@ -9,6 +9,7 @@ Cached in data/waveform/, keyed by the file's path, size and mtime; the least re
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -25,6 +26,7 @@ RATE = 8000  # Hz: plenty for an outline, and a light filter
 CACHE_MB = int(os.environ.get("WAVEFORM_CACHE_MB", 100))
 
 _compute = threading.Semaphore(2)  # at most two ffmpeg runs at a time (scans also use ffmpeg)
+_away = threading.Semaphore(1)  # of them for a request from outside (server/access.py)
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -94,12 +96,12 @@ def compute(path: Path, duration: float) -> dict | None:
     return {"duration": duration, "points": levels(rms)}
 
 
-def get(path: Path, duration: float) -> dict | None:
+def get(path: Path, duration: float, outside: bool = False) -> dict | None:
     """Cached waveform of a track, computed on first use (well under a second per track)."""
-    return cached(cache_dir(), _key(path), lambda: compute(path, duration), prune)
+    return cached(cache_dir(), _key(path), lambda: compute(path, duration), prune, outside)
 
 
-def cached(folder: Path, key: str | None, make, after=None) -> dict | None:
+def cached(folder: Path, key: str | None, make, after=None, outside: bool = False) -> dict | None:
     """The JSON cached under `key` in `folder`, or make() it, store it and run after() (the pruning). Shared with meters."""
     if not key:
         return None
@@ -107,7 +109,8 @@ def cached(folder: Path, key: str | None, make, after=None) -> dict | None:
     with _locks_guard:
         lock = _locks.setdefault(f"{folder}/{key}", threading.Lock())
     try:
-        with lock:  # two requests for the same track compute it once
+        # the turn of the others comes first: home never waits for this track behind their queue. What is there already needs none
+        with _away if outside and not dest.exists() else contextlib.nullcontext(), lock:  # two requests for the same track compute it once
             try:
                 data = json.loads(dest.read_text())
                 os.utime(dest)  # recently used: pruned last
@@ -130,11 +133,11 @@ def cached(folder: Path, key: str | None, make, after=None) -> dict | None:
     return data
 
 
-def prefetch(path: Path | None, duration: float) -> None:
+def prefetch(path: Path | None, duration: float, outside: bool = False) -> None:
     """Compute in the background (the next track in the queue), so the waveform is ready when it starts."""
     if path is None or not config.WAVEFORM:
         return
-    threading.Thread(target=get, args=(path, duration), name="waveform", daemon=True).start()
+    threading.Thread(target=get, args=(path, duration, outside), name="waveform", daemon=True).start()
 
 
 def prune(limit_mb: int | None = None) -> int:

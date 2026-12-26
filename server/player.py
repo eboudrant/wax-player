@@ -499,7 +499,7 @@ class Player:
         url = f"{base}/media/{t['id']}{ext}?e={e.entry}"
         art = f"{base}/art/{album['art_hash']}-800.jpg" if album.get("art_hash") else ""
         meta = didl(url, MIME.get(ext, "audio/*"), t["title"], t["artist"], album.get("title", t["album"]), art, t["duration"], item_id=str(t["id"]))
-        waveform.prefetch(libraries.resolve(t["path"]), t["duration"])  # the seek bar is ready when the track starts
+        waveform.prefetch(libraries.resolve(t["path"]), t["duration"], self.outside)  # the seek bar is ready when the track starts
         return url, meta
 
     def _queue_pos(self, uri: str) -> int | None:
@@ -2093,6 +2093,10 @@ def _plays_for(udn: str) -> str:
     return renderers.plays_for(_moved_to.get(udn, udn))
 
 
+class NoPlace(Exception):
+    """Too many browsers from outside play already."""
+
+
 def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
     """The player a request is about: the device its page chose (X-Wax-Zone), if it may use it."""
     if player is not None and not wanted:
@@ -2100,8 +2104,11 @@ def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
     if queue_mode() == "shared" or not wanted:
         return zone(default_udn(client))
     if wanted.startswith("browser:"):
-        own = browser_zone(wanted, outside) if client and wanted == browser.udn_of(client) else None  # a browser plays only for itself
-        return own or zone("" if outside else default_udn(client))  # never the living room's device in its place
+        mine = bool(client) and wanted == browser.udn_of(client)  # a browser plays only for itself
+        own = browser_zone(wanted, outside) if mine else None
+        if mine and outside and not own:  # said, not answered with another player: the page would stay with that one, in the living room
+            raise NoPlace("too many browsers are playing: close wax-player in one of them, or try again later")
+        return own or zone(default_udn(client))
     ok = _known(wanted)
     wanted = _plays_for(wanted)
     return zone(wanted if ok else default_udn(client))

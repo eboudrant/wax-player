@@ -104,7 +104,6 @@ POST /api/player/queue/<op> add {"album_id"|"track_ids", "where": "next"|"end"},
 
 from __future__ import annotations
 
-import contextlib
 import gzip
 import hashlib
 import http.server
@@ -112,7 +111,6 @@ import json
 import mimetypes
 import os
 import re
-import threading
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -194,7 +192,6 @@ MAX_ART_BYTES = 5 * 1024 * 1024
 _art_cache: dict[str, tuple[str, bytes]] = {}
 STANDS_STILL = 600  # seconds for a part of an answer to be taken from outside: a line that went dead there does not stay for good
 _files_outside = access.Share(32)  # music sent there at once
-_work_outside = threading.Semaphore(1)  # waveforms and meters made there at once, of the two ffmpeg may make (server/waveform.py)
 _events_outside = access.Share(events.MOST // 2)
 GZIP_FROM = 1400  # bytes: below, the answer is one packet anyway
 _TEXT = ("text/", "application/javascript", "application/json", "application/manifest+json", "image/svg+xml")
@@ -407,6 +404,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 route()
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except player.NoPlace as e:
+            self.send_json({"error": str(e)}, 503, headers={"Retry-After": "30"})
         except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
             if self._began and isinstance(e, TimeoutError) and e.errno is None:
                 return  # nobody took it for STANDS_STILL: gone
@@ -463,15 +462,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
             f = libraries.resolve(track["path"]) if track else None
-            with _work_outside if self._outside() else contextlib.nullcontext():
-                data = waveform.get(f, track["duration"]) if f else None
+            data = waveform.get(f, track["duration"], self._outside()) if f else None
             return self.send_json(data) if data else self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/meters", p)
         if m:
             track = database.get_track(int(m.group(1)))
             f = libraries.resolve(track["path"]) if track else None
-            with _work_outside if self._outside() else contextlib.nullcontext():
-                data = meters.get(f, track["duration"]) if f else None
+            data = meters.get(f, track["duration"], self._outside()) if f else None
             return self.send_json(data) if data else self._404()
         if p == "/api/renderers":
             return self.send_json(self._renderers())
@@ -923,7 +920,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         settings, status = backup.settings(), backup.status()
         if not at_home:  # no folder, also not in an error's words
             settings["dir"] = ""
-            status = {k: "it failed: see it at home" if v and k.endswith("error") else v for k, v in status.items()}
+            status = {k: "it failed: see it at home" if v and k.endswith("error") else v for k, v in status.items() if k != "last_name"}
         return {
             "settings": settings,
             "folder": str(backup.local_dir()) if at_home else "",

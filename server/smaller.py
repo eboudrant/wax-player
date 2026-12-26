@@ -6,7 +6,6 @@ on from where it stopped. A file that is small already has none: `size` says 0 a
 AAC adds silence at both ends. The copy says how much (an edit list), and players leave it out, so albums without
 gaps stay so. The same file always makes the same copy (bitexact)."""
 
-import contextlib
 import hashlib
 import logging
 import os
@@ -30,8 +29,11 @@ MOST = 2_000_000_000  # bytes, all of them
 SPARE = 500_000_000  # bytes that stay free on the disk
 
 _two = threading.Semaphore(2)  # copies at a time
-_one = threading.Semaphore(1)  # of them asked for from outside (server/access.py): home never waits behind a whole album
 _lock = threading.Lock()
+_turn = threading.Condition(_lock)
+_away: set[str] = set()  # copies only asked for from outside (server/access.py): one of them at a time, so home never waits behind a whole album
+_away_now = False  # one of them is being made
+MOST_AWAY = 16  # of them waiting: the next one is asked for again later
 _making: dict[str, Future] = {}
 _timer: threading.Timer | None = None
 
@@ -97,13 +99,24 @@ def _make(source: Path, version: str, rate: int | None, to: Path) -> Path | None
         _sweep_later()
 
 
-def _work(job: Future, outside: bool, *what):
+def _work(job: Future, name: str, *what):
     """In a thread that does not keep the server from stopping: a copy that is not whole goes at the next start."""
-    with _one if outside else contextlib.nullcontext(), _two:
-        try:
+    global _away_now
+    with _turn:
+        _turn.wait_for(lambda: name not in _away or not _away_now)
+        away = name in _away
+        _away_now = _away_now or away
+    try:
+        with _two:
             job.set_result(_make(*what))
-        except Exception as e:  # noqa: BLE001 - whoever waits is told
-            job.set_exception(e)
+    except Exception as e:  # noqa: BLE001 - whoever waits is told
+        job.set_exception(e)
+    finally:
+        with _turn:
+            _away.discard(name)
+            if away:
+                _away_now = False
+            _turn.notify_all()
 
 
 def get(source: Path, version: str, rate: int | None = None, outside: bool = False) -> Path | None:
@@ -118,13 +131,21 @@ def get(source: Path, version: str, rate: int | None = None, outside: bool = Fal
         except OSError:
             pass
         job = _making.get(name)
+        if job and not outside and name in _away:  # home wants it now: it leaves the queue of the others
+            _away.discard(name)
+            _turn.notify_all()
         if not job:
+            if outside and len(_away) >= MOST_AWAY:
+                raise TimeoutError
             job = _making[name] = Future()
             job.add_done_callback(lambda _: _forget(name))
+            if outside:
+                _away.add(name)
             try:
-                threading.Thread(target=_work, args=(job, outside, source, version, rate, there), daemon=True, name="smaller").start()
+                threading.Thread(target=_work, args=(job, name, source, version, rate, there), daemon=True, name="smaller").start()
             except RuntimeError as e:  # no more threads now
                 del _making[name]
+                _away.discard(name)
                 raise OSError("no thread for a smaller copy") from e
     try:
         return job.result(WAIT)

@@ -150,6 +150,30 @@ class SmallerTest(Copies):
             for job in jobs:
                 job.result(5)
 
+    def test_home_goes_past_the_queue_of_the_others(self):
+        go, last = threading.Event(), Path("/away3")
+        with (
+            mock.patch.object(smaller, "_make", lambda source, *_: source if source == last else go.wait(10) and None),
+            mock.patch.object(smaller, "WAIT", 0.05),
+        ):
+            for n in range(4):
+                with self.assertRaises(TimeoutError):
+                    smaller.get(Path(f"/away{n}"), "v", outside=True)
+            with mock.patch.object(smaller, "WAIT", 5):
+                self.assertEqual(smaller.get(last, "v"), last, "the last one in their queue")
+            with mock.patch.object(smaller, "MOST_AWAY", 3), mock.patch.object(threading, "Thread") as thread, self.assertRaises(TimeoutError):
+                smaller.get(Path("/one-more"), "v", outside=True)
+            thread.assert_not_called()
+            jobs = list(smaller._making.values())
+            go.set()
+            for job in jobs:
+                job.result(5)
+        for _ in range(100):
+            if not smaller._away and not smaller._away_now:
+                break
+            time.sleep(0.02)
+        self.assertEqual((smaller._away, smaller._away_now), (set(), False))
+
     def test_a_client_is_told_before_a_proxy_ends_its_line(self):
         self.assertLess(smaller.WAIT, 60)
 
