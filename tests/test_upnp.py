@@ -97,9 +97,10 @@ class UpnpTest(unittest.TestCase):
         fault = (b'<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><detail>'
                  b'<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode>'
                  b"<errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>")  # fmt: skip
-        e = device._soap_fault("Seek", fault)
+        e = device._soap_fault("Seek", fault, 500)
         self.assertEqual((str(e), e.code), ("Seek failed: Transition not available 701", "701"))
-        self.assertEqual(str(device._soap_fault("Play", b"<html>not xml")), "Play failed: UPnP error")
+        e = device._soap_fault("Play", b"<html>not xml", 500)
+        self.assertEqual((str(e), e.code), ("Play failed: UPnP error", "500"), "it answered: a code all the same")
 
     def test_ssdp_header(self):
         msg = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation:  http://10.0.0.2:8050/d.xml \r\nST: x\r\n\r\n"

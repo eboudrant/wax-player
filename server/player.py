@@ -53,8 +53,10 @@ POLL_SECONDS = 1.0
 OTHERS = -2  # the place in the queue of a track of another server (server/otherserver.py): it has none in ours
 ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
 REPEAT_MODES = ("off", "all", "one")
-TAKES_OVER = 3.0  # seconds another source must be on over our paused track: around a pause or a play, the device's two APIs disagree for a moment
-LOOK_AGAIN = (0.0, 0.3, 0.7)  # seconds before each look at a device that refused a command
+SETTLES = 3.0  # seconds after a Pause or a Play of ours in which the device's two APIs may disagree
+LOOK_AGAIN = (0.0, 0.3, 0.7)  # seconds before each look at a device that refused a command, and no more looks after LOOK_SECONDS
+LOOK_SECONDS = 2.0
+SO_ALREADY = {"pause": ("PAUSED_PLAYBACK", "STOPPED", "NO_MEDIA_PRESENT", "pause", "stop"), "play": ("PLAYING", "play")}
 END_MARGIN = 5.0  # seconds before the end of a track where a STOPPED renderer is taken as "finished the track"
 PAUSE_ENDS_LISTEN = 30 * 60  # a pause longer than this closes the listen in the history (stopped)
 HANDOVER_SECONDS = 15.0  # after the music of a Sonos group went quiet here: how long the speaker that took it over is looked for
@@ -176,8 +178,10 @@ class Player:
         self.standby = False  # the device says it is in standby (StreamMagic devices)
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
-        self._over_since: float | None = None  # when another source was first seen over our paused track
-        self._file_loaded = False  # the device has a wax-player's file, and nothing else is on over it
+        self._said = "", 0.0  # the last pause or play that the device took, and when
+        self._switched_at = self._started_at = 0.0  # when we last told it to pause or play what came by UPnP, and started a track
+        self._over = False  # another source is on over a paused file
+        self._file_on = False  # a wax-player's file is what is heard, or was when it was paused
         self.other: otherserver.Music | None = None  # it is the music of another wax-player of the house: still external, but shown in full
         self.user_stopped = True
         self._untold: int | None = None  # entry id of a track that was started and has not been seen playing yet
@@ -540,6 +544,7 @@ class Player:
             self.lev.album_starts(album)  # before Play: the album starts at its level
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")
+        self._said, self._started_at = ("play", time.time()), time.time()
         # the renderer took the new track: the previous listen ends (skipped, or finished when it was at the end)
         self._close_listen("skipped")
         if pos != self.index:
@@ -738,57 +743,76 @@ class Player:
         if not (self.external and streammagic.supported(self.device)):
             return None
         if action in ("pause", "play"):
-            if self._file_loaded:
-                return None  # a wax-player's file, no longer in the queue or another server's: it came by UPnP, and is driven by it
-            self._unless_so(action, lambda dev: streammagic.control(dev, action), self._other_plays)
+            # a wax-player's file, no longer in the queue or another server's: it came by UPnP, and is driven by it
+            tell, state = (self._tell_file, self._file_state) if self._file_on else (self._tell_other, self._other_state)
+            try:
+                tell(action)
+            except UpnpError as e:
+                if not self._so_already(action, e, state):
+                    raise
         else:
             streammagic.control(self._dev(), action)
         self._told += 1
         return self._refresh()
 
-    @staticmethod
-    def _other_plays(dev: Device) -> bool | None:
-        now = streammagic.now_playing(dev)
-        return {"play": True, "pause": False, "stop": False}.get(now["state"]) if now else None
+    def _tell_file(self, action: str) -> None:
+        if action == "play":
+            self._tell(self._dev(), "Play", Speed="1")
+        else:
+            self._tell(self._dev(), "Pause")
 
-    @staticmethod
-    def _file_plays(dev: Device) -> bool | None:
-        """Whether the device plays what it was given by UPnP; None between the two, or when it does not say."""
-        state = dev.call(AVT, "GetTransportInfo", InstanceID=0).get("CurrentTransportState", "")
-        return {"PLAYING": True, "PAUSED_PLAYBACK": False, "STOPPED": False, "NO_MEDIA_PRESENT": False}.get(state)
+    def _tell_other(self, action: str) -> None:
+        streammagic.control(self._dev(), action)
+        self._said = action, time.time()
 
-    def _unless_so(self, action: str, tell, plays) -> None:
-        """Tell the device to "pause" or "play", unless it is so already: a client whose page is late, or a second tap, says it
-        twice, and some devices answer that with an error. What we saw last can be old (its remote), so it is asked before a
-        command is left out. And one that it refuses is no error when it is so all the same."""
-        dev, wanted = self._dev(), action == "play"
-        if self.state()["playing"] == wanted and self._ask(plays, dev) is wanted:
-            return
-        try:
-            tell(dev)
-        except UpnpError as e:
-            for wait in LOOK_AGAIN if e.code else ():  # without a code it did not answer: no use in asking
-                time.sleep(wait)
-                if self._ask(plays, dev) is wanted:
-                    return
-            raise
+    def _file_state(self) -> str:
+        return self._dev().call(AVT, "GetTransportInfo", InstanceID=0).get("CurrentTransportState", "")
 
-    @staticmethod
-    def _ask(plays, dev: Device) -> bool | None:
-        try:
-            return plays(dev)
-        except UpnpError:
-            return None
+    def _other_state(self) -> str:
+        return (streammagic.now_playing(self._dev()) or {}).get("state", "")
+
+    def _so_already(self, action: str, refused: UpnpError, state) -> str:
+        """The device refused a "pause" or a "play": no error when it is so already (its state is the answer, "" when it is not). A
+        client whose page is late, or a second tap, says it twice, and some devices refuse that. A command is always sent, never left
+        out because we think it is so: what we know can be old, and what the device says can be late too. So right after the opposite
+        command its word is not enough. No lock held: a slow device is asked up to three times."""
+        said, at = self._said
+        began = time.time()
+        if not refused.code or (said != action and began - at < SETTLES):  # without a code it did not answer
+            return ""
+        for wait in LOOK_AGAIN:
+            time.sleep(wait)
+            try:
+                now = state()
+            except UpnpError:
+                return ""
+            if now in SO_ALREADY[action]:
+                self._told += 1
+                return now
+            if time.time() - began > LOOK_SECONDS:
+                break
+        return ""
 
     def _tell(self, dev: Device, action: str, **args):
         """A command that changes whether the device plays. A poll that asked before it is out of date: its answer may come after."""
+        if action in ("Pause", "Play"):
+            self._switched_at = time.time()
         dev.call(AVT, action, InstanceID=0, **args)
         self._told += 1
+        if action in ("Pause", "Play"):
+            self._said = action.lower(), time.time()
 
     def pause(self) -> dict:
         if (done := self._device_control("pause")) is not None:
             return done
-        self._unless_so("pause", lambda dev: self._tell(dev, "Pause"), self._file_plays)
+        try:
+            self._tell_file("pause")
+        except UpnpError as e:
+            so = self._so_already("pause", e, self._file_state)
+            if not so:
+                raise
+            if so == "STOPPED":
+                self.user_stopped = True  # between two tracks: the next one does not start, somebody said pause
         return self._refresh()
 
     def resume(self) -> dict:
@@ -818,8 +842,12 @@ class Player:
                 if at:
                     self._seek_once_playing(at)
                 return state
-        with self.lock, self._theirs(max(self.index, 0)):
-            self._unless_so("play", lambda dev: self._tell(dev, "Play", Speed="1"), self._file_plays)
+        try:
+            with self.lock, self._theirs(max(self.index, 0)):
+                self._tell_file("play")
+        except UpnpError as e:
+            if not self._so_already("play", e, self._file_state):
+                raise
         self.user_stopped = False
         return self._refresh()
 
@@ -1094,7 +1122,7 @@ class Player:
         if not dev or not streammagic.known(dev):
             return
         with self.lock:
-            if self.standby or not self.connected or self.calibrating or self.sleep.armed or self._over_since or self._busy():
+            if self.standby or not self.connected or self.calibrating or self.sleep.armed or self._busy():
                 self._quiet_since = None
                 return
             now = time.time()
@@ -1183,10 +1211,16 @@ class Player:
                 self.position = self._slept[1]  # the device has forgotten it: where Play goes on
             # our track loaded but paused or stopped while the device plays something else: that source is on
             over = other is not None and other["state"] == "play" and self.transport not in ("PLAYING", "TRANSITIONING")
-            self._over_since = (self._over_since or time.time()) if over else None
-            over = over and time.time() - self._over_since >= TAKES_OVER
+            # we just paused or started it: one of the two APIs is late, it is no other source
+            since = self._switched_at if self.transport == "PAUSED_PLAYBACK" else 0.0 if self.was_playing else max(self._switched_at, self._started_at)
+            if over and not self._over and time.time() - since < SETTLES:
+                over = False
+            self._over = over
             taken_over = ours and over
-            self._file_loaded = loaded and not over and otherserver.is_file(uri)
+            if not (loaded and otherserver.is_file(uri)) or over:
+                self._file_on = False  # and stays so when that source is paused: Play is for it, not for the file under it
+            elif self.transport != "PAUSED_PLAYBACK":
+                self._file_on = True
             if self.other and not elsewhere and self.transport in ("STOPPED", "NO_MEDIA_PRESENT"):
                 self.external = False  # its music is over
             self.other = elsewhere

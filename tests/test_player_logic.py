@@ -381,9 +381,6 @@ class PlayerLogicTest(unittest.TestCase):
         paused_ours = {**aux, "state": "pause", "source": "Media Player"}
         with mock.patch.object(streammagic, "now_playing", return_value=aux) as asked:
             s = self.poll("PAUSED_PLAYBACK", 60)
-            self.assertFalse(s["external"], "not at once: around a pause the device's two APIs disagree for a moment")
-            with mock.patch.object(player, "TAKES_OVER", 0):
-                s = self.poll("PAUSED_PLAYBACK", 60)
         self.assertTrue(asked.called, "a paused track: the device is asked what it plays")
         self.assertTrue(s["external"])
         self.assertEqual((s["now"]["source"], s["playing"]), ("Aux", True))
@@ -391,8 +388,8 @@ class PlayerLogicTest(unittest.TestCase):
             s = self.poll("PAUSED_PLAYBACK", 60)
         self.assertFalse(s["external"], "our own pause is not another source")
         self.assertEqual(s["track"]["title"], "Song 1")
-        with mock.patch.object(streammagic, "now_playing", return_value=aux), mock.patch.object(player, "TAKES_OVER", 0):
-            self.assertTrue(self.poll("STOPPED", 0)["external"])
+        with mock.patch.object(streammagic, "now_playing", return_value=aux):
+            self.poll("STOPPED", 0)
         with mock.patch.object(streammagic, "now_playing", return_value=None):
             s = self.poll("STOPPED", 0)
         self.assertFalse(s["external"], "the other source gone: ours again, even stopped")

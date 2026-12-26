@@ -105,7 +105,7 @@ class Device:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # nosec B310 - http scheme checked above
                 data = r.read()
         except urllib.error.HTTPError as e:
-            raise _soap_fault(action, e.read()) from None
+            raise _soap_fault(action, e.read(), e.code) from None
         except (OSError, http.client.HTTPException) as e:
             raise UpnpError(f"{self.name} unreachable: {e}") from None
         out: dict[str, str] = {}
@@ -116,7 +116,7 @@ class Device:
         return out
 
 
-def _soap_fault(action: str, data: bytes) -> UpnpError:
+def _soap_fault(action: str, data: bytes, status: int) -> UpnpError:
     code = desc = ""
     try:
         for el in parse_xml(data).iter():
@@ -126,7 +126,7 @@ def _soap_fault(action: str, data: bytes) -> UpnpError:
                 desc = el.text or ""
     except UpnpError:
         pass
-    return UpnpError(f"{action} failed: {desc or 'UPnP error'} {code}".strip(), code)
+    return UpnpError(f"{action} failed: {desc or 'UPnP error'} {code}".strip(), code or str(status))  # a code says that it answered
 
 
 def load(location: str) -> Device:
