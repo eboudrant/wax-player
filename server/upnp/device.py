@@ -24,6 +24,7 @@ class UpnpError(Exception):
     def __init__(self, message: str, code: str = ""):
         super().__init__(message)
         self.code = code
+        self.status = 0  # the HTTP status of its answer, when that was an error: 0 when it did not answer
 
 
 def _local(tag: str) -> str:
@@ -105,7 +106,9 @@ class Device:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # nosec B310 - http scheme checked above
                 data = r.read()
         except urllib.error.HTTPError as e:
-            raise _soap_fault(action, e.read(), e.code) from None
+            fault = _soap_fault(action, e.read())
+            fault.status = e.code
+            raise fault from None
         except (OSError, http.client.HTTPException) as e:
             raise UpnpError(f"{self.name} unreachable: {e}") from None
         out: dict[str, str] = {}
@@ -116,7 +119,7 @@ class Device:
         return out
 
 
-def _soap_fault(action: str, data: bytes, status: int) -> UpnpError:
+def _soap_fault(action: str, data: bytes) -> UpnpError:
     code = desc = ""
     try:
         for el in parse_xml(data).iter():
@@ -126,7 +129,7 @@ def _soap_fault(action: str, data: bytes, status: int) -> UpnpError:
                 desc = el.text or ""
     except UpnpError:
         pass
-    return UpnpError(f"{action} failed: {desc or 'UPnP error'} {code}".strip(), code or str(status))  # a code says that it answered
+    return UpnpError(f"{action} failed: {desc or 'UPnP error'} {code}".strip(), code)
 
 
 def load(location: str) -> Device:

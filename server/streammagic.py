@@ -196,7 +196,9 @@ def control(dev: Device, action: str) -> None:
     try:
         http_get(f"{_base(dev)}/smoip/zone/play_control?{q}", timeout=TIMEOUT)
     except urllib.error.HTTPError as e:  # it answered, and said no
-        raise UpnpError(f"{dev.name} refused {WORDS.get(action, action)} for what it plays now", str(e.code)) from None
+        refused = UpnpError(f"{dev.name} refused {WORDS.get(action, action)} for what it plays now")
+        refused.status = e.code
+        raise refused from None
     except OSError as e:
         raise UpnpError(f"{dev.name} did not take {action}: {e}") from None
 
