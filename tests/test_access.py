@@ -227,6 +227,14 @@ class HandlerTest(unittest.TestCase):
                 self.assertEqual((got, json.loads(said)), (200, {"from": "", "to": "uuid:x"}))
                 self.assertEqual(self.ask("POST", "/api/renderers/select", {"udn": browser.udn_of(me)}, **away)[0], 503)
 
+    def test_a_device_that_has_just_gone_is_the_reason_also_without_a_place(self):
+        me = "away-browser-01"
+        away = {"X_Forwarded_For": "8.8.8.8", "X_Wax_Client": me, "X_Wax_Zone": browser.udn_of(me)}
+        with mock.patch.object(player, "MAX_BROWSERS", 0):
+            got, _, said = self.ask("POST", "/api/renderers/select", {"udn": "uuid:gone"}, **away)
+        self.assertEqual((got, json.loads(said)["error"]), (409, "renderer not found, search again"))
+        self.assertNotIn("zone", json.loads(said))
+
     def test_a_place_lost_while_it_listens_ends_the_stream(self):
         def lost(_state, write, *_):
             write(b"data: {}\n\n")
