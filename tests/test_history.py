@@ -81,6 +81,40 @@ class HistoryTest(unittest.TestCase):
         history.setup(database.conn())  # what the next start does
         self.assertEqual(self.rows()[0]["outcome"], "stopped")
 
+    def restarted(self, first, then, at=None):
+        """The plays of a track of 20 minutes heard for `first` seconds, and after a restart of the server for `then` more."""
+        c = database.conn()
+        c.execute("UPDATE tracks SET duration = 1200")
+        c.commit()
+        self.pl.queue_file = Path(self.tmp.name) / "queue.json"
+        self.pl.play_tracks([1])
+        self.play_for(first)
+        self.pl._save_queue()
+        history.setup(c)
+        self.pl = player.Player(queue_file=self.pl.queue_file, poll=False, udn=self.dev.udn)
+        self.pl.restore()
+        self.play_for(then, start=first if at is None else at)
+        return c.execute("SELECT COUNT(*) FROM u.plays").fetchone()[0]
+
+    def test_a_restart_in_the_middle_of_a_track_makes_no_second_play(self):
+        self.assertEqual(self.restarted(300, 300), 1)
+
+    def test_what_was_heard_before_a_restart_counts(self):
+        self.assertEqual(self.restarted(180, 180), 1, "4 minutes make a play, 3 before and 3 after are more")
+
+    def test_a_track_started_over_after_a_restart_is_another_play(self):
+        self.assertEqual(self.restarted(300, 250, at=0), 2)
+
+    def test_too_little_before_and_after_a_restart_is_no_play(self):
+        self.assertEqual(self.restarted(60, 60), 0)
+
+    def test_a_track_picked_after_a_restart_is_another_play(self):
+        """The page starts it, not the device by itself."""
+        self.assertEqual(self.restarted(300, 0), 1)
+        self.pl.play_tracks([1])
+        self.play_for(250, start=300)
+        self.assertEqual(database.conn().execute("SELECT COUNT(*) FROM u.plays").fetchone()[0], 2)
+
     def test_3_a_long_pause_ends_the_listen(self):
         self.pl.play_tracks([1], 0)
         self.play_for(20)

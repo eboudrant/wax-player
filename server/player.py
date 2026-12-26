@@ -206,6 +206,7 @@ class Player:
         self.listen_entry: int | None = None
         self.listened = 0.0
         self.counted = False
+        self._first_look = True  # nothing followed since the server started: the device may be in the middle of a track
         # listening history (server/history.py): the open row of the current listen
         self.listen_id: int | None = None
         self.listen_pos = 0.0  # position of that listen at the last poll that saw it playing
@@ -1576,6 +1577,10 @@ class Player:
                 elapsed, silent = here, False
             self._close_listen("stopped")  # the renderer moved on by itself (finished), or another source took over
             self.listen_entry, self.listened, self.counted = (entry.entry if entry else None), 0.0, False
+            if entry and self._first_look:
+                self._first_look = False
+                if not self._started and self.device:  # the device played on while the server started again: the same listen, one play at most
+                    self.listened, self.counted = history.went_on(entry.track, self.position, self.device.name, profiles.chosen(entry.by))
             self._quiet_entry = None
         if silent:  # no more than its position has moved on
             on = self.position - self.listen_pos

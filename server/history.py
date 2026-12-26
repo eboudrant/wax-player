@@ -255,6 +255,19 @@ def resume_point(track_id: int, profile: str = profiles.MAIN) -> float:
     return pos if 10 <= pos < (dur or 0) - 10 else 0.0
 
 
+def went_on(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> tuple[float, bool]:
+    """After a restart in the middle of a track, which the device played on: (seconds heard before it, whether that was a play already).
+    (0, False) when its last listen there was over, or was past where the device is now: this is another one."""
+    rows = database.query(
+        "SELECT l.position, l.listened, l.counted, l.outcome FROM u.listens l JOIN tracks t ON t.path = l.track_path"
+        " WHERE l.profile = ? AND t.id = ? AND l.renderer = ? ORDER BY +l.began DESC, l.id DESC LIMIT 1",
+        (profile, track_id, renderer),
+    )
+    if not rows or rows[0]["outcome"] != "stopped" or position < rows[0]["position"] - 2:  # 2: a device says whole seconds, or late ones
+        return 0.0, False
+    return rows[0]["listened"], bool(rows[0]["counted"])
+
+
 # ── size limit (Settings) ─────────────────────────────────
 
 
