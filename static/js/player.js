@@ -663,8 +663,9 @@ function _markCurrentTrack() {
   document.querySelectorAll('.track-row[data-track-id]').forEach(row => {
     const on = Number(row.dataset.trackId) === id;
     row.classList.toggle('track-current', on);
-    if (on) row.setAttribute('aria-current', 'true');
-    else row.removeAttribute('aria-current');
+    const title = row.querySelector('[data-act="row"]');  // what takes the focus
+    if (on) title?.setAttribute('aria-current', 'true');
+    else title?.removeAttribute('aria-current');
   });
 }
 
