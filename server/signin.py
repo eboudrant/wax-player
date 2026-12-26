@@ -259,6 +259,8 @@ def set_address(name) -> None:
     name = re.sub(r"^https://", "", str(name or "").strip().lower()).rstrip("/")
     if len(name) > 253 or not NAME.fullmatch(name) or name.endswith(access.LOCAL_NAMES):
         raise SetupError("the address is what you type in a browser outside, like https://music.example.com: no number, no port")
+    if name == access.host_name(config.PUBLIC_HOST):
+        raise SetupError("your players fetch their music by this name (PUBLIC_HOST), so it has to lead home: use another one for outside")
     with _lock:
         _save("google-signin.json", {**_settings(True), "host": name})
 
