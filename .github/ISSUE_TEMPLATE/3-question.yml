@@ -1,0 +1,15 @@
+name: A question
+description: How something works, an idea, or how your install went.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out names of people, addresses (also `192.168...`), and anything private in a log or a picture.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question, idea or report
+      description: For an install, name the system it runs on (QNAP, Unraid, TrueNAS, Windows...). It helps the next person, also when all was well.
+    validations:
+      required: true
