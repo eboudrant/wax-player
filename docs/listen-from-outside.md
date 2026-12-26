@@ -1,0 +1,210 @@
+# Listen when you are away from home
+
+> **Not ready to use.** This is a draft for a part of wax-player that is still off and has not been tried with Google, a real proxy or a phone
+> away from home. Until it is, use [Tailscale or a VPN](../README.md#away-from-home).
+
+You open `https://music.example.com` on any phone or computer, sign in with your Google account, and your music plays there. About an hour, once.
+
+`music.example.com` stands for a name of your own everywhere on this page. `192.168.1.20` stands for your NAS.
+
+## How it works
+
+wax-player has two doors:
+
+| | For whom | Sign-in |
+|---|---|---|
+| Port **8780** | home, as you use it today | none. It must never be reachable from the internet |
+| Port **8782** | outside | with Google, and only people on your list |
+
+A **reverse proxy** stands between the internet and the second door: it has the certificate that makes `https` work, and passes on what comes for
+your name. Your NAS has one built in.
+
+**Outside there is:** your library, search, likes, tags, history and stats, and playing on the phone or computer you hold.
+**Only at home there is:** the settings, your players, and changing covers or albums.
+
+**Good to know before you decide.** An open address is tried by strangers every day, and it never becomes free of risk. Whoever gets into your Google
+account gets in here too. If only you listen away from home, Tailscale does it with nothing open.
+
+## Before you begin
+
+1. **Take the old way away.** Does something lead from the internet to port 8780 today: a port opened on the router, a proxy rule, a tunnel? Remove it
+   first. That door has no sign-in, and wax-player cannot always tell that somebody came in by it.
+2. **Set an admin PIN** in Settings > Profiles. Without one, anyone at home can change who may come in.
+3. **Turn on 2-Step Verification** for your Google account: [myaccount.google.com/security](https://myaccount.google.com/security).
+4. **Have a name that leads to your home.** A domain of yours, or a free one from the NAS: **Control Panel > External Access > DDNS**. A number such
+   as `203.0.113.7` does not work: Google wants a name and https.
+
+The name is no secret. Certificates are listed in public, so strangers will find it. The list of people is what keeps them out.
+
+## 1. Turn the second door on
+
+In the project's file, add one line under `environment`:
+
+```yaml
+      - OUTSIDE=1
+```
+
+On a Synology: **Container Manager > Project > wax-player**, **Stop**, **YAML Configurations**, add the line, **Save**, *Build and start the project*.
+
+**Settings** now has a page **Outside**. Nothing is open yet: the switch on it stays off until steps 2 and 3 are done.
+
+In **Settings > Outside**, under *The address for outside*, type `https://music.example.com` and **Save**. Under *Google* appears a line like
+`https://music.example.com/auth/callback`. You need it in the next step.
+
+## 2. Make a sign-in at Google
+
+Free, and made once. Google changes these pages now and then, so a word may differ.
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com) and make a new project. Any name.
+2. Open **Google Auth Platform**. The first time it asks for an app name (any), your e-mail address, and the audience:
+   - **External**: you, and later others from your list.
+   - **Personal**, if Google offers it: only the account that makes this can ever sign in. That is one more lock if nobody else will listen, but it
+     cannot be changed later: for others you would make a new project.
+3. **Clients > Create client**, type **Web application**. As the **authorized redirect URI**, paste the line from Settings > Outside, exactly as it is.
+4. **Create**. Google shows a **client ID** and a **client secret**. The secret is shown **this once only**: leave the page open until it is saved.
+5. In **Settings > Outside**, paste both and **Save**.
+
+You need no scopes, no logo and no verification. wax-player asks Google for the e-mail address and nothing else. An app that asks for no more
+than that also lets in accounts that are not among Google's "test users": **the list in wax-player is what counts, not the one at Google.**
+
+## 3. Say who may come in
+
+In **Settings > Outside**, **Add yourself**: the e-mail address of your Google account, and your profile. Each address is one profile.
+
+Leave the switch off for now.
+
+## 4. Send the name to port 8782
+
+One of these. In all of them the target is port **8782**, never 8780.
+
+<details open>
+<summary><b>Synology</b></summary>
+
+**On the router**, send ports **443** and **80** to the NAS. Port 80 is only for the certificate, now and at each renewal. Whatever else your NAS answers on port 443 can
+be reached from then on too: look through your other reverse proxy rules.
+
+**The certificate:** Control Panel > Security > **Certificate**, **Add**, *Add a new certificate*, *Get a certificate from Let's Encrypt*. Domain name:
+`music.example.com`.
+
+**The rule:** Control Panel > Login Portal > **Advanced** > **Reverse Proxy** > **Create**:
+
+| | Source | Destination |
+|---|---|---|
+| Protocol | HTTPS | HTTP |
+| Hostname | `music.example.com` | `localhost` |
+| Port | 443 | **8782** |
+
+Under **Advanced Settings** there, tick *Use the error page sent back by target server*.
+
+**Bring them together:** back in Security > Certificate, **Settings**, and choose the new certificate for `music.example.com`.
+
+</details>
+
+<details>
+<summary><b>Caddy</b></summary>
+
+It gets its certificate by itself. Ports 443 and 80 of the router lead to the machine Caddy runs on.
+
+```
+music.example.com {
+    reverse_proxy 192.168.1.20:8782
+}
+```
+
+</details>
+
+<details>
+<summary><b>nginx</b></summary>
+
+With a certificate you already have. The lines about buffering let music begin at once, and let it stop at once for somebody you remove.
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name music.example.com;
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    location / {
+        proxy_pass http://192.168.1.20:8782;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+    }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Cloudflare Tunnel</b></summary>
+
+No port on the router has to be opened. In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Published application**. Hostname
+`music.example.com`, Service URL `http://192.168.1.20:8782`.
+
+Cloudflare can read what passes through. Its terms also say that it may limit an account that sends a lot of audio or other large files
+[without a paid service for that](https://www.cloudflare.com/service-specific-terms-application-services/).
+
+</details>
+
+If the NAS's own firewall is on (Control Panel > Security > Firewall) and the proxy runs on another machine, allow TCP `8782` from that machine only.
+
+## 5. Open it, and check with a phone
+
+In **Settings > Outside**, turn on **Open to the outside**. Then take a phone and **turn its Wi-Fi off**, so that it really comes from outside.
+
+| Try this | It has to say |
+|---|---|
+| Open `https://music.example.com` | *Sign in to listen* |
+| Sign in with a Google account that is **not** on your list | *This account is not on the list* |
+| Sign in with yours | your library. Play something |
+| Open **Stats**, and look for **Settings** | your own stats; there are no settings |
+| At home, in Settings > Outside, press **Remove** beside this phone | within a few seconds the phone is back at *Sign in to listen* |
+| Open `http://music.example.com:8780` | the browser cannot connect at all. **If wax-player answers, even with a refusal,** the router still leads to port 8780: take that away now |
+| Open every other name or address that ever led to wax-player | the same: nothing answers |
+
+Do this again whenever you change something on the router or the proxy.
+
+## From day to day
+
+- **Somebody else:** give them a profile (Settings > Profiles), then **Add a person** in Settings > Outside. Tags belong to everybody: whoever comes in can add
+  and remove them.
+- **A lost phone:** Settings > Outside, **Remove** beside it, under *Signed in now*. Then look at your Google account too.
+- **Taking somebody off the list** signs them out everywhere at once.
+- A browser stays signed in until nobody has used it for 90 days.
+- **Keep wax-player and the NAS up to date**: Settings > Updates can install new versions at night.
+
+## Close it
+
+**For now:** turn off **Open to the outside**. It is closed at once for everybody, and music that plays there stops.
+
+**For good**, in this order:
+
+1. Turn the switch off.
+2. Take away the proxy's rule, or the tunnel's route, and close the ports on the router that nothing else needs.
+3. At Google, delete the client.
+4. Only then take the line `OUTSIDE=1` out of the project's file. As long as it is there, port 8780 also refuses whoever shows that they come from outside.
+
+## Never show these to anybody
+
+Not in a chat, a forum, an issue or a picture:
+
+- the **client secret**. If it got out: in Google's **Clients**, open yours, **Add secret**, paste the new one in Settings > Outside, then disable and delete the old one there;
+- the files `google-signin.json`, `signed-in.json` and `admin.json` in wax-player's data folder. No backup has them, so after moving to another machine you set this page up again;
+- the address line of the browser just after signing in: it holds a code.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| Google says `redirect_uri_mismatch` | The line at Google is not exactly the one in Settings > Outside. A change there can take from five minutes to a few hours |
+| *Closed at the moment* | The switch is off, or something under Address and Google is missing |
+| *The sign-in does not work now* | Google refuses the client: the ID or the secret is wrong or was deleted. Google also deletes a client that nobody used for six months. Paste them again, or make a new one |
+| *Google has not confirmed this address* | Confirm it in that Google account |
+| *This account is not on the list* | The address it shows has to be the one in the list, letter by letter |
+| *Too many tries* | Wait a few minutes. Strangers can cause it too; who is signed in goes on listening |
+| Settings > Outside says *Could not be opened* | Something else uses port 8782. Add `- OUTSIDE_PORT=8783` to the file, and send the proxy there |
+| The browser warns about the certificate | The proxy uses another one: on a Synology, *Bring them together* in step 4 |
+| An error page of the proxy, 502 or 504 | It does not reach wax-player: is the switch on, the port 8782, the address right, the firewall open? |
+| At home: *from outside, open wax-player by the address made for that* | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
+| At home: *wax-player does not know this address* | A name of your own that you use at home has to be written down once this is on: `- ALLOWED_HOSTS=home.example.com` |

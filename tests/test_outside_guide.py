@@ -1,0 +1,64 @@
+"""The guide for listening from outside (docs/listen-from-outside.md) uses the words and numbers of the app."""
+
+import re
+import unittest
+from pathlib import Path
+
+from server import config, door, signin
+
+ROOT = Path(__file__).resolve().parent.parent
+GUIDE = (ROOT / "docs" / "listen-from-outside.md").read_text()
+
+
+class OutsideGuideTest(unittest.TestCase):
+    def test_every_way_leads_to_the_port_for_outside(self):
+        self.assertEqual(config.OUTSIDE_PORT, 8782)
+        targets = re.findall(r"(?:reverse_proxy |proxy_pass http://|Service URL `http://)([\d.:]+)", GUIDE)
+        self.assertEqual(targets, ["192.168.1.20:8782"] * 3)
+        self.assertRegex(GUIDE, r"\| Port \| 443 \| \*\*8782\*\* \|")
+
+    def test_the_words_are_those_on_the_screen(self):
+        page = (ROOT / "static" / "js" / "outside.js").read_text()
+        for word in (
+            "Open to the outside",
+            "Add yourself",
+            "Add a person",
+            "Remove",
+            "The address for outside",
+            "Could not be opened",
+            "Signed in now",
+            "Address and Google",
+        ):
+            self.assertIn(word, page)
+            self.assertIn(word, GUIDE)
+        titles = {why: p[0] for why, p in door.PAGES.items()}
+        for why in ("", "not_listed", "not_verified", "not_ready", "trouble", "busy"):
+            self.assertIn(f"*{titles[why]}*", GUIDE)
+        handler = (ROOT / "server" / "handler.py").read_text()
+        for said in ("from outside, open wax-player by the address made for that", "wax-player does not know this address"):
+            self.assertIn(said, handler)
+            self.assertIn(f"*{said}*", GUIDE)
+
+    def test_what_it_promises(self):
+        self.assertIn(f"used it for {signin.DAYS} days", GUIDE)
+        self.assertIn("https://music.example.com/auth/callback", GUIDE)
+        for name in ("google-signin.json", "signed-in.json", "admin.json"):
+            self.assertIn(f"`{name}`", GUIDE)
+
+    def test_nothing_that_is_published_leads_there_yet(self):
+        """Until it was tried with Google, a real proxy and a phone. Then this test goes, with the box at the top of the guide."""
+        self.assertIn("**Not ready to use.**", GUIDE)
+        for path in (
+            "README.md",
+            "docs/install-synology.md",
+            "skills/install-wax-player/SKILL.md",
+            "skills/install-on-synology/SKILL.md",
+            "docker-compose.synology.yml",
+        ):
+            text = (ROOT / path).read_text()
+            self.assertNotIn("listen-from-outside", text, path)
+            self.assertNotIn("OUTSIDE=1", text, path)
+
+
+if __name__ == "__main__":
+    unittest.main()
