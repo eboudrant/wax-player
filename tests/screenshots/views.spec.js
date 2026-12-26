@@ -3804,7 +3804,7 @@ test.describe('Pages', () => {
 
   test('outside: who is on the list, and the browsers that are signed in', async ({ page }) => {
     const at = Date.UTC(2025, 10, 30, 12) / 1000;
-    const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: false, check: { host: 'music.example.com', found: 'outside', port: 0, status: 0, at: Date.UTC(2025, 10, 30, 12) / 1000 }, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
+    const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: false, check: { host: 'music.example.com', found: 'outside', port: 0, status: 0, trusted: true, at: Date.UTC(2025, 10, 30, 12) / 1000 }, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
       way_back: 'https://music.example.com/auth/callback',
       people: [{ address: 'robin@example.com', profile: 'main', came: true }, { address: 'alex@example.com', profile: 'gone', came: false }],
       browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Chrome on Android', made: at, used: at }, { id: 'bb', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at }] };
@@ -3837,7 +3837,7 @@ test.describe('Pages', () => {
       if (what === 'switch') outside.on = outside.open = r.request().postDataJSON().on;
       if (what === 'check') {
         await new Promise(done => { answer = done; });
-        outside.check = { host: outside.host, status: 0, port: 0, at, ...next };
+        outside.check = { host: outside.host, status: 0, port: 0, trusted: true, at, ...next };
       }
       return r.fulfill({ json: outside });
     });
@@ -3847,7 +3847,6 @@ test.describe('Pages', () => {
     await expect(line).toHaveCount(0);
     await page.locator('#outside-switch input').click();  // turned on: looked at once
     await expect(line).toContainText('Looking where music.example.com leads.');
-    await expect(button).toBeDisabled();
     answer();
     await expect(line).toContainText('music.example.com leads to port 8780, the one for home, without a sign-in. Send it to port 8782 now');
     await page.mouse.move(0, 0);
@@ -3859,7 +3858,8 @@ test.describe('Pages', () => {
       [{ found: 'other', status: 404 }, 'Could not be checked: something else answers at music.example.com from here (404).'],
       [{ found: 'no_name' }, 'Could not be checked: this server does not find the name music.example.com.'],
       [{ found: 'partly' }, 'Not all of it could be checked'],
-      [{ found: 'certificate' }, 'browsers will not trust its certificate'],
+      [{ found: 'home', port: 80 }, 'http://music.example.com, without the s of https, leads to port 8780'],
+      [{ found: 'outside', trusted: false }, 'Browsers will not trust its certificate: look at your proxy.'],
       [{ found: 'outside' }, 'music.example.com leads to port 8782, as it should. This was seen from home: check it once with a phone too'],
     ]) {
       next = found;
@@ -3868,8 +3868,17 @@ test.describe('Pages', () => {
       await expect.poll(() => !!answer).toBe(true);
       answer();
       await expect(line).toContainText(says);
-      await expect(line.locator('.bi-check-lg')).toHaveCount(found.found === 'outside' ? 1 : 0);
+      await expect(line.locator('.bi-check-lg')).toHaveCount(found.found === 'outside' && found.trusted !== false ? 1 : 0);
     }
+    await page.click('#outside-add');  // the answer comes while somebody types: nothing of theirs is lost
+    await page.fill('#outside-address', 'alex@example');
+    answer = null;
+    await page.evaluate(() => { Outside.check(); });
+    await expect.poll(() => !!answer).toBe(true);
+    answer();
+    await expect(line).toContainText('as it should');
+    await expect(page.locator('#outside-address')).toBeFocused();
+    await expect(page.locator('#outside-address')).toHaveValue('alex@example');
   });
 
   test('outside: a server without such a port shows nothing of it', async ({ page }) => {

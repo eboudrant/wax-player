@@ -57,28 +57,32 @@ const Outside = (() => {
       </div>`;
   }
 
-  /** Where the address was seen to lead (server/outsidecheck.py), and the button to look again. */
-  function _leads() {
+  /** Where the address was seen to lead (server/outsidecheck.py). */
+  function _seen() {
     const c = state.check, host = esc(state.host), phone = 'Check it with a phone, its Wi-Fi off.';
-    const [tone, icon, says] = checking ? ['text-outline', 'bi-hourglass-split', `Looking where ${host} leads.`] : {
-      home: ['text-danger', 'bi-exclamation-triangle', c?.port === state.home_port
-        ? `Port ${c?.port} answers at ${host}. That is the port for home, without a sign-in: close it on your router now, then check again.`
-        : `${host} leads to port ${state.home_port}, the one for home, without a sign-in. Send it to port ${state.port} now, then check again.`],
-      outside: ['text-on-surface', 'bi-check-lg', `${host} leads to port ${state.port}, as it should. This was seen from home: check it once with a phone too, its Wi-Fi off.`],
-      partly: ['text-amber', 'bi-question-circle', `Not all of it could be checked: ${host} has several numbers on the internet. One leads to port ${state.port}, another did not answer. ${phone}`],
-      certificate: ['text-amber', 'bi-exclamation-triangle', `${host} leads to port ${state.port}, but browsers will not trust its certificate. Look at your proxy.`],
-      inside: ['text-amber', 'bi-question-circle', `Could not be checked: here at home, ${host} leads straight into the house. From outside it may lead elsewhere. ${phone}`],
-      other: ['text-amber', 'bi-question-circle', `Could not be checked: something else answers at ${host} from here${c?.status ? ` (${c.status})` : ''}. It may be your router's own page, or a proxy that leads elsewhere. ${phone}`],
-      no_name: ['text-amber', 'bi-question-circle', `Could not be checked: this server does not find the name ${host}. Is it spelled right?`],
-      nothing: ['text-amber', 'bi-question-circle', `Could not be checked: nobody answers at ${host} from here. Many routers do not lead back to their own home. ${phone}`],
-    }[c?.found] || ['text-outline', 'bi-question-circle', `Where ${host} leads was not checked yet.`];
-    return `
-      <div id="outside-check" class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3" role="status">
-        <i class="bi ${icon} ${tone}"></i>
-        <span class="flex-1 min-w-[12rem] text-xs ${tone}">${says}${c && !checking ? `<span class="block text-outline mt-0.5">Checked ${_when(c.at)}</span>` : ''}</span>
-        <button class="btn-ghost-new" ${checking ? 'disabled' : ''} onclick="Outside.check()">Check the address</button>
-      </div>`;
+    if (checking) return `<i class="bi bi-hourglass-split mr-1"></i> Looking where ${host} leads.`;
+    if (!c) return `<i class="bi bi-question-circle mr-1"></i> Where ${host} leads was not checked yet.`;
+    const old = { [state.home_port]: `Port ${c.port} answers at ${host}. That is the port for home, without a sign-in: close it on your router now, then check again.`,
+      80: `http://${host}, without the s of https, leads to port ${state.home_port}, the one for home, without a sign-in. Take that way away at your proxy or router now, then check again.` };
+    const says = {
+      home: old[c.port] || `${host} leads to port ${state.home_port}, the one for home, without a sign-in. Send it to port ${state.port} now, then check again.`,
+      outside: `${host} leads to port ${state.port}, as it should. This was seen from home: check it once with a phone too, its Wi-Fi off.`,
+      partly: `Not all of it could be checked: one way to ${host} leads to port ${state.port}, another could not be looked at from here. ${phone}`,
+      inside: `Could not be checked: here at home, ${host} leads straight into the house. From outside it may lead elsewhere. ${phone}`,
+      other: `Could not be checked: something else answers at ${host} from here${c.status ? ` (${c.status})` : ''}. It may be your router's own page, or a proxy that does not reach port ${state.port}. ${phone}`,
+      no_name: `Could not be checked: this server does not find the name ${host}. Is it spelled right?`,
+    }[c.found] || `Could not be checked: nobody answers at ${host} from here. Many routers do not lead back to their own home. ${phone}`;
+    const [tone, icon] = c.found === 'home' ? ['text-danger', 'bi-exclamation-triangle'] : c.found === 'outside' && c.trusted ? ['text-on-surface', 'bi-check-lg'] : ['text-amber', 'bi-question-circle'];
+    return `<span class="${tone}"><i class="bi ${icon} mr-1"></i> ${says}${c.trusted ? '' : ' Browsers will not trust its certificate: look at your proxy.'}</span>
+      <span class="block text-outline mt-0.5">Checked ${_when(c.at)}</span>`;
   }
+
+  /** It stays in the page while the server looks: whoever types elsewhere on it goes on, and the answer is read aloud. */
+  const _leads = () => `
+      <div id="outside-check" class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3">
+        <p id="outside-seen" class="flex-1 min-w-[12rem] text-xs text-outline" role="status">${_seen()}</p>
+        <button class="btn-ghost-new" onclick="Outside.check()">Check the address</button>
+      </div>`;
 
   const _addressForm = () => `
     <form class="flex flex-wrap items-end gap-2 mt-3" onsubmit="event.preventDefault(); Outside.saveAddress(this)">
@@ -161,6 +165,7 @@ const Outside = (() => {
       s.on && !s.open ? '<span class="settings-badge">error</span>' : '');
     // what is being typed elsewhere on the page stays
     const typed = [...$('outside-settings').querySelectorAll('input:not([type=checkbox])')].filter(i => i.value !== i.defaultValue && !saved?.contains(i)).map(i => [i.id, i.value]);
+    const profile = $('outside-profile')?.value;
     $('outside-settings').innerHTML = _switch(ready) + (!ready && !s.on ? _steps(address, client, people) : `
       <p class="${GROUP}">Who may come in</p>
       <div id="outside-people">
@@ -181,6 +186,7 @@ const Outside = (() => {
         ${changing ? _addressForm() + _clientForm() : ''}
       </div>`);
     for (const [id, value] of typed) if ($(id)) $(id).value = value;
+    if (profile && $('outside-profile')) $('outside-profile').value = profile;
   }
 
   // ── what is done here ────────────────────────────────────
@@ -207,11 +213,17 @@ const Outside = (() => {
   /** The server asks its own address: some seconds, when nobody answers. */
   async function check() {
     if (checking) return;
+    const show = () => { if ($('outside-seen')) $('outside-seen').innerHTML = _seen(); };
     checking = true;
-    _draw();
-    await _tell('check', {});
-    checking = false;
-    _draw();
+    show();
+    try {
+      state.check = (await _filesPost('/api/outside/check', {})).check;
+    } catch (e) {
+      toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');
+    } finally {
+      checking = false;
+      show();
+    }
   }
 
   async function add(form) {

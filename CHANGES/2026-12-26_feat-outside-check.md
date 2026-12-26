@@ -9,6 +9,8 @@ Whoever opens wax-player to the outside should see at once whether the address l
 - It asks every address of that name by https, and by http at port 80 and at home's port. It follows no redirect, uses no proxy of the machine, and sends nothing but the number and `User-Agent: wax-player`.
 - It sees the way from inside the house only. Where that way ends in the house, at somebody else or nowhere, it says **could not be checked** and sends one to a phone. Also when all is right it asks for the phone once.
 - A certificate that browsers do not trust is said, and does not keep it from looking where the address leads.
+- All is right only when every way was looked at: with several addresses, or somebody else at home's port of that name, it says that not all could be checked.
+- The line stays in the page while the server looks, so whoever types beside it goes on.
 - One check at a time, nine seconds at most. An admin's, at home. The result is kept until the server stops or the address changes.
 - Off like the rest: without `OUTSIDE=1` there is no such page.
 

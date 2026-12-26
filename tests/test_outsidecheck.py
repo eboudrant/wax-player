@@ -84,6 +84,16 @@ class OutsideCheckTest(test_door.Doors):
         self.addCleanup(httpd.shutdown)
         return httpd
 
+    def https(self, httpd):
+        """With a certificate that nobody trusts."""
+        files = [str(self.root / n) for n in ("key.pem", "cert.pem")]
+        made = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=x", "-keyout", files[0], "-out", files[1]]
+        subprocess.run(made, check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(files[1], files[0])
+        httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
+        return httpd
+
     def look(self, port, **more):
         with mock.patch.object(outsidecheck, "HTTPS", port), contextlib.ExitStack() as s:
             for name, value in more.items():
@@ -133,15 +143,53 @@ class OutsideCheckTest(test_door.Doors):
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_a_certificate_that_no_browser_trusts(self):
-        files = [str(self.root / n) for n in ("key.pem", "cert.pem")]
-        made = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=x", "-keyout", files[0], "-out", files[1]]
-        subprocess.run(made, check=True, capture_output=True)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(files[1], files[0])
-        for to, found in ((self.door, "certificate"), (self.home, "home")):
-            there = self.proxy(to)
-            there.socket = context.wrap_socket(there.socket, server_side=True)
-            self.assertEqual(self.look(there.server_address[1], _secured=SECURED)["found"], found)
+        for to, found in ((self.door, "outside"), (self.home, "home")):
+            there = self.https(self.proxy(to))
+            said = self.look(there.server_address[1], _secured=SECURED)
+            self.assertEqual((said["found"], said["trusted"]), (found, found == "home"), "what matters more is said first")
+            near = self.look(there.server_address[1], _secured=SECURED, _near=lambda here, address: True)
+            self.assertEqual((near["found"], near["trusted"]), ("inside", False) if found == "outside" else ("home", True))
+
+    def test_two_addresses(self):
+        right, other, silent = self.proxy(self.door).server_address[1], self.proxy(status=404).server_address[1], self.nowhere
+        ports = {"a": right, "b": right}
+
+        def connect(address, port):
+            return socket.create_connection(("127.0.0.1", ports[address] if port == 1 else port), timeout=1)
+
+        def look(b, near=(), names=("a", "b")):
+            ports["b"] = b
+            return self.look(1, _connect=connect, _addresses=lambda host: list(names), _near=lambda here, there: there in near)["found"]
+
+        self.assertEqual(look(right), "outside")
+        self.assertEqual((look(other), look(silent)), ("other", "partly"))
+        self.assertEqual(look(right, near=("b",)), "inside")
+        self.assertEqual(look(self.proxy(self.home).server_address[1]), "home")
+        with mock.patch.object(outsidecheck, "MOST_ADDRESSES", 1):
+            self.assertEqual(look(right), "partly", "one more was not asked")
+
+    def test_somebody_else_at_the_number_of_home_s_port(self):
+        with mock.patch.object(config, "HTTP_PORT", self.proxy(status=400).server_address[1]):  # it may lead home by a way of its own, such as https there
+            self.assertEqual(self.look(self.proxy(self.door).server_address[1])["found"], "partly")
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_nothing_goes_on_after_it(self):
+        """An answer that drips in, over https too."""
+        there = self.https(self.proxy(self.door))
+        stopped = threading.Event()
+        self.addCleanup(stopped.set)
+
+        def drip(h):
+            with contextlib.suppress(OSError):
+                while not stopped.wait(0.05):
+                    h.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+
+        there.RequestHandlerClass.do_GET = drip
+        self.look(there.server_address[1], _secured=SECURED, LONGEST=0.5)
+        until = time.monotonic() + 3
+        while (left := [t for t in threading.enumerate() if t.name == "outside-check"]) and time.monotonic() < until:
+            time.sleep(0.02)
+        self.assertEqual(left, [])
 
     def test_near(self):
         for here, there, near in (

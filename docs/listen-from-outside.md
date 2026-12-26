@@ -168,8 +168,11 @@ In **Settings > Outside**, turn on **Open to the outside**. wax-player then asks
 | It says | What to do |
 |---|---|
 | *leads to port 8782, as it should* | Go on with the phone |
-| *leads to port 8780*, or *Port 8780 answers* | **Turn to the router and the proxy now**, before anything else: step 4, and *Before you begin*. Then **Check the address** |
-| *Could not be checked* | No fault, and no all-clear: many homes cannot see themselves from outside. The phone tells |
+| *leads to port 8780*, with or without *https*, or *Port 8780 answers* | **Turn to the router and the proxy now**, before anything else: step 4, and *Before you begin*. Then **Check the address** |
+| *Could not be checked*, or *Not all of it could be checked* | Mostly no fault, but no all-clear either: many homes cannot see themselves from outside. The phone tells |
+| *does not find the name* | Look at the spelling, then at *Before you begin*: does the name lead to your home yet? |
+| *something else answers*, with 502, 503 or 504 | The proxy does not reach port 8782: look at its rule, and at the firewall. With another number it may be the router's own page |
+| *Browsers will not trust its certificate* | The proxy shows another one: step 4 |
 
 It sees the way from inside your home only, so the phone comes in every case. Take one and **turn its Wi-Fi off**, so that it really comes from outside.
 
