@@ -221,6 +221,7 @@ class HandlerTest(unittest.TestCase):
             mock.patch.object(database, "get_track", lambda _: track),
             mock.patch.object(libraries, "resolve", lambda _: self.root / "x.flac"),
             mock.patch.object(waveform, "get", lambda *a: said.append(a[2])),
+            mock.patch.object(waveform, "soon", lambda *a: said.append(a[2])),
             mock.patch.object(meters, "get", lambda *a: said.append(a[2])),
             mock.patch.object(smaller, "size", lambda *_: 1),
             mock.patch.object(smaller, "get", lambda *a: said.append(a[3])),
@@ -228,7 +229,7 @@ class HandlerTest(unittest.TestCase):
             for h in ({}, {"X_Forwarded_For": "8.8.8.8"}):
                 for path in ("/api/tracks/1/waveform", "/api/tracks/1/meters", "/api/files/1.m4a?small=1"):
                     self.ask("GET", path, **h)
-        self.assertEqual(said, [False] * 3 + [True] * 3)
+        self.assertEqual(said, [False] * 4 + [True] * 4)
 
     def test_a_browser_without_a_place_is_told_so(self):
         me = "away-browser-01"

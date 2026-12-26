@@ -1300,6 +1300,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._empty(410)  # there is no copy: the client then asks for the file as it is. 404: the file is not there now
                 if wanted is not None and not files.names(wanted, f'"{of}"'):
                     return self._empty(412)  # before anything is made
+                if self.command != "HEAD":
+                    waveform.soon(f, track["duration"], self._outside())  # of the file itself, while its copy is made
                 f = smaller.get(f, of, track["sample_rate"], self._outside())
                 if not f:
                     return self._empty(410)
@@ -1330,6 +1332,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         status, (start, end) = 206, found
             sent = status in (200, 206)
             length = end - start + 1 if sent else 0
+            if sent and not of and self.command != "HEAD":
+                waveform.soon(f, track["duration"], self._outside())  # whoever plays or keeps it asks for its outline too
             self.send_response(status)
             self.send_header("ETag", tag)
             self.send_header("Cache-Control", "private, no-cache")

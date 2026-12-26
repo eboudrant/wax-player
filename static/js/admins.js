@@ -132,7 +132,7 @@ const Admins = (() => {
       <p class="text-xs text-outline mt-1 mb-3">${state.pin
         ? 'Only an admin can change the settings, once the PIN was typed on their device. Everybody keeps the music, their theme, the text size, the sleep timer and the corrections of albums.'
         : 'Everybody can change every setting. With a PIN, only an admin can: folders, devices, backups, updates, profiles.'}</p>
-      <div class="flex flex-wrap gap-2">${state.pin ? button('change', 'Change it') + button('forget', 'Ask again on this browser') + button('remove', 'Remove it') : me?.admin ? button('set', 'Set a PIN') : '<p class="text-xs text-outline">An admin can set one.</p>'}</div>
+      <div class="flex flex-wrap gap-2">${state.pin ? button('change', 'Change it') + button('forget', 'Ask again on this browser') + button('remove', 'Remove it') : me?.admin ? button('set', 'Set a PIN') : `<p class="text-xs text-outline">An admin can set one: ${Profiles.list().filter(p => p.admin).map(p => esc(p.name)).join(', ')}.</p>`}</div>
       ${state.pin ? '<p class="text-xs text-outline mt-3">Forgotten? Delete admin.json in wax-player\'s data folder, on the machine it runs on.</p>' : ''}`;
   }
 

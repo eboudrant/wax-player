@@ -5,7 +5,7 @@ was typed, once: the device is given a long random token and sends it along (the
 
 `anyone` is the list of what everybody may do: play, like, choose a device, their theme, correct an album. Any other change is an admin's,
 so a new one is guarded until it is written there. What only shows something is for everyone, but for the few in `ADMIN_READS`.
-Who is an admin: the first profile, always, and those an admin made one (u.profiles.can_edit).
+Who is an admin: the first profile, and those an admin made one (u.profiles.can_edit). The first may be one no longer; there always is one.
 
 data/admin.json (mode 0600) has the PIN and the tokens as hashes, never themselves. It is in no backup. A forgotten PIN: delete that file, on
 the machine wax-player runs on; it is looked at with each request, so nothing has to be started again. A file that cannot be read keeps

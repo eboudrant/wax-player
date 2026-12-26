@@ -5,6 +5,7 @@ The UI draws them as the seek bar: the whole track at a glance, the played part 
 
 Served at /api/tracks/<id>/waveform as JSON: {"duration": seconds, "points": [0..255, ...]} (normalized per track).
 Cached in data/waveform/, keyed by the file's path, size and mtime; the least recently used are pruned past CACHE_MB.
+Made when it is asked for, for the next track in the queue (`prefetch`), and for a track whose file a client fetches (`soon`).
 """
 
 from __future__ import annotations
@@ -138,6 +139,66 @@ def prefetch(path: Path | None, duration: float, outside: bool = False) -> None:
     if path is None or not config.WAVEFORM:
         return
     threading.Thread(target=get, args=(path, duration, outside), name="waveform", daemon=True).start()
+
+
+# ── tracks whose file a client fetches: a whole album at once, maybe. One after the other, so that they take one of the two places at most ──
+
+MOST_SOON = 500  # tracks waiting, at home and from outside each: the outline of one more is made when it is asked for
+_soon: dict[str, tuple[Path, float, bool]] = {}  # by key, in the order they came
+_soon_guard = threading.Lock()
+_soon_now: str | None = None  # the one being made; "" between two; None: nobody works
+_cannot: set[str] = set()  # files that have no outline: not tried again with each request
+
+
+def soon(path: Path, duration: float, outside: bool = False) -> None:
+    """The outline of a track is asked for before long: it is made in the background, once however often this is called. Home's first."""
+    key = _key(path) if config.WAVEFORM else None
+    if not key or (cache_dir() / f"{key}.json").exists():
+        return
+    global _soon_now
+    with _soon_guard:
+        there = _soon.get(key)
+        if key in _cannot or key == _soon_now or (there and (outside or not there[2])):
+            return
+        if not there and sum(w[2] == outside for w in _soon.values()) >= MOST_SOON:
+            return
+        _soon[key] = (path, duration, outside)  # one that waited for outside only is home's from now on
+        if _soon_now is None:
+            try:
+                threading.Thread(target=_work, name="waveforms", daemon=True).start()
+            except RuntimeError:  # no more threads now: it is made when it is asked for
+                del _soon[key]
+                return
+            _soon_now = ""
+
+
+def _work() -> None:
+    global _soon_now
+    turn = False  # that of outside (`_away`): while others there have it, home's tracks that come go first
+    while True:
+        with _soon_guard:
+            key = next((k for k, w in _soon.items() if not w[2]), None) or next(iter(_soon), None)
+            if not key:
+                _soon_now = None
+                return
+            outside = _soon[key][2]
+            wait = outside and not turn
+            _soon_now = "" if wait else key
+            path, duration, _ = _soon[key] if wait else _soon.pop(key)
+        if wait:
+            turn = _away.acquire(timeout=0.2)
+            continue
+        try:
+            if get(path, duration) is None and _key(path) == key:  # not a file that went or changed meanwhile
+                with _soon_guard:
+                    if len(_cannot) >= 1000:
+                        _cannot.clear()
+                    _cannot.add(key)
+        except Exception as e:  # noqa: BLE001 - a full disk, say: the next ones are made all the same
+            print(f"  waveform: not made ahead: {e!r}")
+        if turn:
+            _away.release()
+            turn = False
 
 
 def prune(limit_mb: int | None = None) -> int:
