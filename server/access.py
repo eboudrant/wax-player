@@ -18,6 +18,7 @@ import threading
 from server import config
 
 LOCAL_NAMES = (".local", ".localhost", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".ts.net")
+own_door = False  # outside has a port of its own now (server/door.py): the other one is for home alone
 HOME = [  # the addresses a home gives out itself, a VPN such as Tailscale among them; every other one is elsewhere
     ipaddress.ip_network(n)
     for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "::1/128", "fe80::/10", "fc00::/7")

@@ -213,6 +213,7 @@ class Server(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "wax-player"
+    at_door = False  # the port for outside has its own (server/door.py)
     timeout = 60  # seconds for each part of a request to arrive; none for the answer at home (send_response): a paused player reads on later
 
     def log_message(self, fmt, *args):
@@ -399,6 +400,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         access.came_from(self.headers, self.client_address[0])
         if not access.known_host(self.headers):
             return self.send_json({"error": "wax-player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
+        if access.own_door and not self.at_door and self._outside():
+            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         try:
             with profiles.use(self._profile()):
                 route()
