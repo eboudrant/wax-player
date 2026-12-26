@@ -1,6 +1,8 @@
 """Pause and Play on a device with two APIs (UPnP, which our music comes by, and its own) that refuses what makes no sense. A client that
 paused, and again a moment later, was told "HTTP Error 400"."""
 
+import contextlib
+import threading
 import time
 import unittest
 from unittest import mock
@@ -20,6 +22,7 @@ class Strict(logic.ScriptedRenderer):
         self.lags = None  # what its own API still says a moment after a change
         self.source = None  # another source: its state
         self.told: list[str] = []
+        self.artist = ""
         self.title = "T"  # what its own API says plays
         self.refuses_but_does = False
         self.busy_until = 0.0  # after a pause or a play it refuses everything until then
@@ -45,7 +48,17 @@ class Strict(logic.ScriptedRenderer):
 
     def now(self, dev):
         state = self.source or self.lags or {"PLAYING": "play", "PAUSED_PLAYBACK": "pause"}.get(self.transport, "stop")
-        return {"state": state, "title": self.title, "artist": "", "album": "", "art_url": "", "source": "S", "position": 1.0, "duration": 0.0, "encoding": ""}
+        return {
+            "state": state,
+            "title": self.title,
+            "artist": self.artist,
+            "album": "",
+            "art_url": "",
+            "source": "S",
+            "position": 1.0,
+            "duration": 0.0,
+            "encoding": "",
+        }
 
     def control(self, dev, action):
         self.told.append(f"own {action}")
@@ -120,14 +133,14 @@ class PausePlayTest(logic.PlayerLogicTest):
         self.pl.pause()
         self.pl.resume()
         self.dev.late = "PAUSED_PLAYBACK"
-        self.assertEqual(self.pl._so_already("pause", no, self.pl._file_state), "")
+        self.assertEqual(self.pl._so_already("pause", no, self.pl._file_state, self.pl._commands), "")
         self.settled()
-        self.assertEqual(self.pl._so_already("pause", no, self.pl._file_state), "PAUSED_PLAYBACK")
+        self.assertEqual(self.pl._so_already("pause", no, self.pl._file_state, self.pl._commands), "PAUSED_PLAYBACK")
         self.dev.late = None
         self.dev.transport = "STOPPED"
         self.pl.play_tracks([1, 2, 3], 0)
         self.dev.late = "STOPPED"
-        self.assertEqual(self.pl._so_already("pause", no, self.pl._file_state), "", "a track just started, too")
+        self.assertEqual(self.pl._so_already("pause", no, self.pl._file_state, self.pl._commands), "", "a track just started, too")
 
     def test_a_clock_that_was_set_back_is_no_endless_try(self):
         self.pl.pause()
@@ -146,7 +159,7 @@ class PausePlayTest(logic.PlayerLogicTest):
             mock.patch.object(time, "sleep"),
             self.assertRaises(UpnpError),
         ):
-            self.pl._command("play", refuse, self.pl._file_state)
+            self.pl._command("play", refuse, self.pl._file_state, self.pl._commands)
         self.assertLessEqual(len(tries), 10)
 
     def test_play_soon_after_a_pause(self):
@@ -161,7 +174,7 @@ class PausePlayTest(logic.PlayerLogicTest):
         }
         real = time.time
         for name, (self.dev.lags, late, self.dev.title) in says.items():
-            for wait in (0.2, 0.5, 1, 2, 2.9) if self.dev.title == "T" else (0.2, 3, 10):
+            for wait in (0.2, 0.5, 1, 2, 2.9) if self.dev.title == "T" else (0.2, 3, 9):
                 with self.subTest(name, wait=wait):
                     self.dev.late, self.dev.transport = None, "PLAYING"
                     self.pl._poll()
@@ -267,11 +280,144 @@ class PausePlayTest(logic.PlayerLogicTest):
 
         def refuse(action):
             tries.append(action)
-            self.pl._told += 1  # another client's
+            self.pl._new_command()  # another client's
             raise UpnpError("busy", "701")
 
-        self.assertEqual(self.pl._command("play", refuse, self.pl._file_state), "")
+        self.assertIsNone(self.pl._command("play", refuse, self.pl._file_state, self.pl._commands))
         self.assertEqual(len(tries), 1)
+
+    def test_two_that_cross_each_other_the_last_one_wins(self):
+        """On a device that is slow to answer, and busy for a while after each command."""
+        real = self.dev.call
+
+        def slow(service_type, action, **args):
+            time.sleep(0.02)
+            return real(service_type, action, **args)
+
+        for first, last, wanted in (("resume", "pause", "PAUSED_PLAYBACK"), ("pause", "resume", "PLAYING")):
+            for gap in (0.0, 0.01, 0.03, 0.06, 0.1, 0.15):
+                with self.subTest(first=first, gap=gap), mock.patch.object(self.dev, "call", slow):
+                    self.dev.busy_for, self.dev.busy_until, self.dev.transport = 0.1, 0.0, "PLAYING" if first == "resume" else "PAUSED_PLAYBACK"
+                    self.pl._poll()
+                    getattr(self.pl, last)()  # what the first one then turns round
+                    threads = [threading.Thread(target=self.quietly(getattr(self.pl, name))) for name in (first, last)]
+                    threads[0].start()
+                    time.sleep(gap)
+                    threads[1].start()
+                    for t in threads:
+                        t.join()
+                    self.assertEqual(self.dev.transport, wanted)
+                    time.sleep(0.11)
+
+    def test_a_pause_waits_until_the_device_has_answered_the_play(self):
+        self.pl.pause()
+        real, threads, sent = self.dev.call, [], []
+
+        def call(service_type, action, **args):
+            sent.append(action)
+            if action == "Play":
+                threads.append(threading.Thread(target=self.pl.pause))
+                threads[0].start()
+                time.sleep(0.05)
+                self.assertNotIn("Pause", sent, "else its refusal is judged by a device that is about to play")
+            return real(service_type, action, **args)
+
+        with mock.patch.object(self.dev, "call", call):
+            self.pl.resume()
+            threads[0].join()
+        self.assertEqual(self.dev.transport, "PAUSED_PLAYBACK")
+
+    def test_a_later_command_does_not_wait_for_all_the_looks(self):
+        looks = []
+
+        def look():
+            looks.append(True)
+            self.pl._new_command()
+            return "PLAYING"
+
+        self.assertEqual(self.pl._so_already("pause", UpnpError("no", "701"), look, self.pl._commands), "")
+        self.assertEqual(len(looks), 1)
+
+    @staticmethod
+    def quietly(do):
+        def run():
+            with contextlib.suppress(UpnpError):
+                do()
+
+        return run
+
+    def test_a_play_that_gave_way_to_a_stop_leaves_it_stopped(self):
+        self.pl.pause()
+        self.pl.user_stopped = True
+        with mock.patch.object(self.pl, "_command", return_value=None):
+            self.pl.resume()
+        self.assertTrue(self.pl.user_stopped)
+
+    def test_every_command_of_a_client_counts(self):
+        with mock.patch.object(self.pl, "_refresh"), mock.patch.object(self.pl, "_play_at", return_value={}):
+            for do in (self.pl.pause, self.pl.resume, self.pl.stop, self.pl.next, self.pl.previous, lambda: self.pl.play_tracks([1, 2], 0)):
+                before = self.pl._commands
+                do()
+                self.assertEqual(self.pl._commands, before + 1)
+
+    def test_a_poll_while_the_pause_waits_for_its_answer(self):
+        real = self.dev.call
+        self.dev.lags = "play"
+
+        def call(service_type, action, **args):
+            answer = real(service_type, action, **args)
+            if action == "Pause":
+                self.pl._poll()
+                self.assertFalse(self.pl.external)
+            return answer
+
+        with mock.patch.object(self.dev, "call", call):
+            self.assertFalse(self.pl.pause()["external"])
+
+    def test_a_refused_pause_does_not_hide_another_source(self):
+        with mock.patch.object(self.dev, "call", side_effect=self.refusing(self.dev.call)), self.assertRaises(UpnpError):
+            self.pl.pause()
+        self.assertEqual(self.pl._switched_at, 0.0)
+
+    def test_a_pause_as_the_next_track_starts_is_for_that_one(self):
+        self.pl.last_playing_position = self.pl.duration
+        self.dev.transport = "STOPPED"
+        real, looked = self.pl._file_state, []
+
+        def look():
+            state = real()
+            if not looked:
+                looked.append(True)
+                self.pl._poll()  # sees the end of the track, and starts the next one
+            return state
+
+        with mock.patch.object(self.pl, "_file_state", look):
+            self.pl.pause()
+        self.assertEqual((self.pl.index, self.dev.transport), (1, "PAUSED_PLAYBACK"))
+
+    def test_paused_on_a_leftover_of_the_devices_own_queue(self):
+        """The end of a track, the device goes on with an old one of its queue, and somebody pauses it there: nothing starts."""
+        self.pl.last_playing_position = self.pl.duration
+        self.dev.transport = "PAUSED_PLAYBACK"
+        self.dev.uri = self.pl._item(2)[0]
+        with mock.patch.object(self.pl, "_play_at") as start:
+            self.pl._poll()
+        start.assert_not_called()
+
+    def test_a_stream_with_the_name_of_our_track(self):
+        self.pl.pause()
+        self.settled()
+        self.dev.source, self.dev.title = "play", "Song 1"
+        self.dev.artist = "Somebody Else"
+        self.pl._poll()
+        self.assertTrue(self.pl.state()["external"], "another artist")
+        self.dev.source, self.dev.artist = "pause", ""
+        self.pl._poll()
+        self.dev.source = "play"
+        now = time.time() + player.NAMED + 1
+        with mock.patch.object(time, "time", lambda: now):
+            self.pl._poll()
+        self.assertTrue(self.pl.state()["external"], "the same song, long after")
 
     def test_refused_right_after_a_start(self):
         self.dev.transport = "STOPPED"

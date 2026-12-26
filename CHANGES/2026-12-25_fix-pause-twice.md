@@ -12,7 +12,8 @@ disagree for a moment. The server then took its own paused track for another sou
 Seen on a real device: for 0.4 to 1.2 seconds after a pause the state said "paused", and also "playing" and "another source". That the device refuses the next command for that,
 with the 400, was only made to happen on a pretend one. The mended server was not tried on a real device.
 
-- When the device's own API names our own track, that is our music, whatever it says of its state. And for 3 seconds after our own pause, play or start of a track the
+- When the device's own API names our own track (its title and its artist), that is our music, whatever it says of its state, for 10 seconds after it paused: later it can be a
+  stream that plays the same song. And for 3 seconds after our own pause, play or start of a track the
   disagreement is not taken for another source. At any other time another source counts at once, as before. An input switched on over our paused track in those 3 seconds shows
   that much later, and a pause of it does nothing until then.
 - The file of a wax-player is paused and played by UPnP, also one that is no longer in the queue, or another server's that does not answer. Not once another source is on over
@@ -21,16 +22,19 @@ with the 400, was only made to happen on a pretend one. The mended server was no
   asked how it is, and there is no error when it is as wanted.
 - Right after the opposite command the device may still be busy with that one: a command it refuses then is sent again every 0.3 seconds, for 3 seconds at most. A Play soon after a
   Pause starts the music.
+- Commands are numbered as they come, and one at a time is sent and judged: when two cross each other, the last one wins, also while the first is being sent again.
+- A device that is paused on an old track of its own queue is left paused: the server started the next track there.
 - When the device refuses a pause because it is between two tracks, the next one does not start. Play then starts the track that had ended.
+  When the next one started just then, the pause is for that one.
 - A refusal by another source is said in plain words.
 
 ## Changes
-- `server/player.py`: `_poll`, `_device_control`, `_command`, `_so_already`, `_names`, `SETTLES`, `_file_on`, `pause`, `resume`. `server/streammagic.py`: the words.
+- `server/player.py`: `_poll`, `_device_control`, `_new_command`, `_command`, `_so_already`, `_names`, `SETTLES`, `_file_on`, `pause`, `resume`. `server/streammagic.py`: the words.
   `server/otherserver.py`: `is_file`. `server/upnp/device.py`: `UpnpError.status`, so that a refusal without a UPnP code can be told from no answer.
 
 ## Verification
 - `tests/test_pause_play.py`: a pretend device that refuses what makes no sense, on both APIs, whose answers can be late, and which can still be busy. Among them what was seen
-  on the real one, at 0, 0.4, 0.8 and 1.2 seconds after the pause; and a play 0.2 to 2.9 seconds after a pause. 23 deliberate mistakes in the new code are each noticed by a test.
+  on the real one, at 0, 0.4, 0.8 and 1.2 seconds after the pause; and a play 0.2 to 2.9 seconds after a pause. 32 deliberate mistakes in the new code are each noticed by a test.
 - All the Python tests, ruff and bandit.
 
 ## Files modified
