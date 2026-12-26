@@ -1,0 +1,225 @@
+{
+ "about": "The text of an invitation's square code (server/invitation.py text), and what a device reads in it: the name for outside (always https, port 443), the secret, and the address at home (always http) with the server's lasting name, or neither. `newer`: made by a later version, and the device's own program is too old. `none`: this is no invitation.",
+ "at_home": {
+  "networks": [
+   "10.0.0.0/8",
+   "172.16.0.0/12",
+   "192.168.0.0/16"
+  ],
+  "names": [
+   ".local",
+   ".localdomain",
+   ".lan",
+   ".home",
+   ".home.arpa",
+   ".internal"
+  ]
+ },
+ "good": [
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": null,
+   "server": null
+  },
+  {
+   "text": "wax-player 1 xn--mnchen-3ya.example AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "name": "xn--mnchen-3ya.example",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": null,
+   "server": null
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:8780 0123456789abcdef0123456789abcdef",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": "192.168.1.20:8780",
+   "server": "0123456789abcdef0123456789abcdef"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 10.0.0.5:80 0123456789abcdef0123456789abcdef",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": "10.0.0.5:80",
+   "server": "0123456789abcdef0123456789abcdef"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 nas.local:8780 0123456789abcdef0123456789abcdef",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": "nas.local:8780",
+   "server": "0123456789abcdef0123456789abcdef"
+  }
+ ],
+ "newer": [
+  "wax-player 2 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+  "wax-player 2 anything",
+  "wax-player 12 anything"
+ ],
+ "none": [
+  {
+   "text": "",
+   "because": "empty"
+  },
+  {
+   "text": "https://music.example.com/",
+   "because": "a web address"
+  },
+  {
+   "text": "Wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a capital"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "because": "four parts"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 -",
+   "because": "five parts"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - - -",
+   "because": "seven parts"
+  },
+  {
+   "text": "wax-player 1 music.example.com  AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "two spaces"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -\n",
+   "because": "a line break at the end"
+  },
+  {
+   "text": " wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a space before"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:8780 -",
+   "because": "an address at home without the lasting name"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - 0123456789abcdef0123456789abcdef",
+   "because": "a lasting name without an address at home"
+  },
+  {
+   "text": "wax-player 1 Music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a capital in the name"
+  },
+  {
+   "text": "wax-player 1 music.example.com. AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a dot at the end"
+  },
+  {
+   "text": "wax-player 1 music.example.com:443 AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a port"
+  },
+  {
+   "text": "wax-player 1 192.168.1.20 AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a number address"
+  },
+  {
+   "text": "wax-player 1 localhost AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "no dot"
+  },
+  {
+   "text": "wax-player 1 münchen.example AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "letters that are not written as xn--"
+  },
+  {
+   "text": "wax-player 1 music..example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "an empty part"
+  },
+  {
+   "text": "wax-player 1 -music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a part that begins with a hyphen"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 8.8.8.8:8780 0123456789abcdef0123456789abcdef",
+   "because": "not an address of a home"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 music.example.com:8780 0123456789abcdef0123456789abcdef",
+   "because": "not a name of a home"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20 0123456789abcdef0123456789abcdef",
+   "because": "no port"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:0 0123456789abcdef0123456789abcdef",
+   "because": "no such port"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:65536 0123456789abcdef0123456789abcdef",
+   "because": "no such port"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.001.20:8780 0123456789abcdef0123456789abcdef",
+   "because": "a number written another way"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 http://192.168.1.20:8780 0123456789abcdef0123456789abcdef",
+   "because": "a web address"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 127.0.0.1:8780 0123456789abcdef0123456789abcdef",
+   "because": "the device itself"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh - -",
+   "because": "42 characters"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8A - -",
+   "because": "44 characters"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh= - -",
+   "because": "padding"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh+ - -",
+   "because": "base64, not base64url"
+  },
+  {
+   "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9 - -",
+   "because": "a last character with bits that mean nothing"
+  }
+ ],
+ "answers": {
+  "about": "What a request with a device's key means (header X-Wax-Key). Only `signed_out` makes a device forget its key.",
+  "cases": [
+   {
+    "status": 200,
+    "why": null,
+    "means": "in"
+   },
+   {
+    "status": 401,
+    "why": "signed_out",
+    "means": "signed_out"
+   },
+   {
+    "status": 401,
+    "why": null,
+    "means": "away"
+   },
+   {
+    "status": 503,
+    "why": "trouble",
+    "means": "away"
+   },
+   {
+    "status": 502,
+    "why": null,
+    "means": "away"
+   },
+   {
+    "status": 403,
+    "why": null,
+    "means": "not_here"
+   }
+  ]
+ }
+}

@@ -83,13 +83,20 @@ class NobodyGetsIn(Doors):
         with mock.patch.multiple(door.DoorHandler, do_GET=never, do_HEAD=never, do_POST=never, do_PUT=never, create=True):
             for path in sorted(found):
                 for method in METHODS:
-                    if (method, path) == ("GET", "/"):  # the page: on to the sign-in
+                    if (method, path) in (("GET", "/"), ("GET", "/api/hello"), ("HEAD", "/api/hello")):  # on to the sign-in; and the next test
                         continue
                     status, _, said = self.ask(self.door, method, path, "{}", Content_Type="application/json")
                     self.assertEqual(status, 401, f"{method} {path}")
                     if method != "HEAD":
                         self.assertEqual(json.loads(said), {"error": "sign in first", "sign_in": True})
         never.assert_not_called()
+
+    def test_what_a_stranger_is_answered(self):
+        """Besides the pages to sign in: whether this is wax-player, for a device that comes with an invitation, and that device itself."""
+        opened = [(m, p) for m in METHODS for p in (*sorted(routes()), "/auth/join") if door._named(door.OPEN, m, p)]
+        self.assertEqual(opened, [("GET", "/api/hello"), ("POST", "/auth/join")])
+        self.assertEqual(json.loads(self.ask(self.door, "GET", "/api/hello")[2]), {"app": "wax-player", "api": 1})
+        self.assertEqual(self.ask(self.door, "HEAD", "/api/hello")[2], b"")
 
     def test_what_a_visitor_says_opens_nothing(self):
         for h in (
@@ -162,15 +169,15 @@ class NobodyGetsIn(Doors):
 
     def test_only_what_is_written_down_answers(self):
         """The two lists, with one route each: the rest stays closed, also for whoever is signed in."""
-        hello, status = (("GET", re.compile("/api/hello")),), (("GET", re.compile("/api/status")),)
+        playing, setup, status = ((("GET", re.compile(p)),) for p in ("/api/player", "/api/setup", "/api/status"))
         seen = []
-        with mock.patch.object(door, "OPEN", hello), mock.patch.object(Handler, "_get", lambda h: seen.append(sorted(n.lower() for n in h.headers))):
+        with mock.patch.object(door, "OPEN", playing), mock.patch.object(Handler, "_get", lambda h: seen.append(sorted(n.lower() for n in h.headers))):
             with self.assertRaises(http.client.HTTPException):
-                self.ask(self.door, "GET", "/api/hello", X_Wax_Admin="a", x_wax_profile="b", X_Wax_Relay="c", X_Wax_New="d", X_Wax_Zone="e", X_Wax_Client="f")
+                self.ask(self.door, "GET", "/api/player", X_Wax_Admin="a", x_wax_profile="b", X_Wax_Relay="c", X_Wax_New="d", X_Wax_Zone="e", X_Wax_Client="f")
         self.assertEqual([n for n in seen[0] if n.startswith("x-wax")], ["x-wax-client", "x-wax-zone"])
-        with mock.patch.object(door, "OPEN", hello), mock.patch.object(door, "INSIDE", status):
-            self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/hello", "/api/hello/more", "/api/status")], [200, 401, 401])
-            self.assertEqual(self.ask(self.door, "POST", "/api/hello", "{}", Content_Type="application/json")[0], 401)
+        with mock.patch.object(door, "OPEN", setup), mock.patch.object(door, "INSIDE", status):
+            self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/setup", "/api/setup/more", "/api/status")], [200, 401, 401])
+            self.assertEqual(self.ask(self.door, "POST", "/api/setup", "{}", Content_Type="application/json")[0], 401)
             with mock.patch.object(signin, "by_key", lambda _: {"session": "s", "address": "a@example.com", "profile": "main"}):
                 with mock.patch.object(access, "own_door", True):  # as it is once the port is open
                     self.assertEqual([self.ask(self.door, "GET", p)[0] for p in ("/api/status", "/api/albums", "/api/backup")], [200, 403, 403])
@@ -179,9 +186,9 @@ class NobodyGetsIn(Doors):
         """Wherever it is asked: by the handler, or by a part that looks at the headers itself."""
         said = []
         see = mock.patch.object(Handler, "_get", lambda h: (said.append((h._outside(), access.from_outside(h.headers))), h.send_json({})))
-        with see, mock.patch.object(door, "OPEN", (("GET", re.compile("/api/hello")),)):
+        with see, mock.patch.object(door, "OPEN", (("GET", re.compile("/api/player")),)):
             for h in ({}, {"X_Forwarded_For": "192.168.1.5"}, {"X_Real_Ip": "127.0.0.1"}):
-                self.assertEqual(self.ask(self.door, "GET", "/api/hello", **h)[0], 200)
+                self.assertEqual(self.ask(self.door, "GET", "/api/player", **h)[0], 200)
         self.assertEqual(said, [(True, True)] * 3)
 
 

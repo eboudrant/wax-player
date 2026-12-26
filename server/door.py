@@ -23,16 +23,20 @@ import gzip
 import hashlib
 import html
 import http.client
+import json
 import re
 import socket
 import sys
 import threading
 import time
 
-from server import access, admins, browser, capabilities, config, outsidecheck, player, profiles, renderers, signin
+from server import access, admins, browser, capabilities, config, hello, invitation, outsidecheck, player, profiles, renderers, signin
 from server.handler import MAX_BODY_BYTES, Handler, Server
 
-OPEN: tuple[tuple[str, re.Pattern], ...] = (("GET", re.compile(r"/auth|/auth/(?:google|callback)")),)  # (method, the whole path)
+OPEN: tuple[tuple[str, re.Pattern], ...] = (  # (method, the whole path)
+    ("GET", re.compile(r"/auth|/auth/(?:google|callback)|/api/hello")),
+    ("POST", re.compile(r"/auth/join")),
+)
 # What there is for who signed in. A place of the page that asks for something else here shows it not (static/js/api.js OUTSIDE)
 INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("GET", re.compile(r"/|/index\.html|/auth/me|/static/(?!lab(?:/|$)).+|/art/[\w.-]+")),
@@ -47,6 +51,7 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
 
 # what a visitor may say here in a header of ours. Not who listens, that they are an admin, or that they are another server of the house
 THEIRS = ("x-wax-client", "x-wax-zone")
+KEY = "X-Wax-Key"  # of a device that came in with an invitation (server/invitation.py). Never answered with another address to go to
 
 # __Host-: the browser takes such a cookie only over https, from this very name, and no other name of the same domain can set it
 START, SESSION, KNOWN, REFUSED = "__Host-wax_start", "__Host-wax_session", "__Host-wax_known", "__Host-wax_refused"
@@ -132,6 +137,7 @@ class _Lines:
 
 
 _strangers = _Lines()
+_joining = access.Share(4)  # devices that come with an invitation, at once
 
 
 def _plain(text: str) -> str:
@@ -240,6 +246,15 @@ class DoorServer(Server):
                     r.shutdown(socket.SHUT_RDWR)  # what waits for it wakes up, and ends it
 
 
+def _still(who: dict) -> dict | None:
+    if "device" not in who:
+        return signin.by_session(who["session"])
+    try:
+        return invitation.by_session(who["session"])
+    except invitation.Refused:
+        return None
+
+
 class _WhileSignedIn:
     """What is written goes out for as long as they are signed in: a long answer ends, as a lost line does, once they are not."""
 
@@ -248,7 +263,7 @@ class _WhileSignedIn:
 
     def write(self, data):
         if time.monotonic() >= self._next:
-            if signin.by_session(self._who["session"]) != self._who:
+            if _still(self._who) != self._who:
                 raise ConnectionResetError("signed out, or another profile")
             self._next = time.monotonic() + LOOK_AGAIN
         return self._out.write(data)
@@ -260,6 +275,7 @@ class _WhileSignedIn:
 class DoorHandler(Handler):
     at_door = True
     _who: dict | None = None
+    _device = False  # it said who it is with a key of its own, not with a cookie
     _renew = ""  # the session's key, when its cookie gets new days with this answer
     _reads = False  # it holds one of the turns of _reading
     _counted = ""  # the person this answer is counted for
@@ -277,6 +293,7 @@ class DoorHandler(Handler):
         self.close_connection = True
         if self.request_version == "HTTP/0.9":  # no headers, no way to say who one is
             return False
+        key = self.headers.get(KEY)
         for name in {n.lower() for n in self.headers if n.lower().startswith("x-wax-")} - set(THEIRS):
             del self.headers[name]
         outsidecheck.seen(self.path if self.command == "GET" else "", "outside")
@@ -284,7 +301,10 @@ class DoorHandler(Handler):
         try:
             self._cookies = {name: admins.cookie_of(self.headers, name) for name in (START, SESSION, KNOWN, REFUSED)}
             del self.headers["Cookie"]  # an admin's, for one: worth nothing here
-            self._who = signin.by_key(self._cookies[SESSION])
+            if key is None:
+                self._who = signin.by_key(self._cookies[SESSION])
+            elif not self._known_device(key):
+                return False
             if not self._from_this_page():
                 self._take_body()
                 self.send_json({"error": "this did not come from wax-player's own page"}, 403)
@@ -299,8 +319,8 @@ class DoorHandler(Handler):
                         self._stay()
                     if not self.path_only().startswith("/auth"):  # there they may be signing out
                         self.wfile = _WhileSignedIn(self.wfile, self._who)
-                    signin.used(self._who["session"])
-                    if self.path_only() in ("/", "/auth/me"):  # answers that nothing keeps
+                    (invitation if self._device else signin).used(self._who["session"])
+                    if not self._device and self.path_only() in ("/", "/auth/me"):  # answers that nothing keeps
                         self._renew = self._cookies[SESSION]
                 return True
             else:
@@ -308,6 +328,22 @@ class DoorHandler(Handler):
         except (OSError, ValueError):  # they left, or an address that is none
             pass
         return False
+
+    def _known_device(self, key: str) -> bool:
+        """False: answered. Only the key counts then, no cookie beside it."""
+        self._device = True
+        self._cookies = dict.fromkeys(self._cookies, "")
+        try:
+            self._who = invitation.by_key(key)
+        except invitation.Refused as e:
+            self._take_body()
+            self._say_no(e)
+            return False
+        return True
+
+    def _say_no(self, e: invitation.Refused) -> None:
+        said = {"error": e.words, "why": e.why, **({"sign_in": True} if e.why == "signed_out" else {})}
+        self.send_json(said, e.status, headers={"X-Wax-Why": e.why})
 
     def _stay(self) -> None:
         if isinstance(self.server, DoorServer):
@@ -320,6 +356,8 @@ class DoorHandler(Handler):
 
     def _let_in(self, path: str) -> bool:
         method = "GET" if self.command == "HEAD" else self.command
+        if self._device:  # nothing of the sign-in pages: they lead on to other addresses
+            return self._signed_in() and _named(INSIDE, method, path)
         return _named(OPEN, method, path) or (self._signed_in() and _named(INSIDE, method, path))
 
     def _signed_in(self) -> bool:
@@ -377,13 +415,16 @@ class DoorHandler(Handler):
                 return self._start()
             if p == "/auth/callback":
                 return self._back_from_google()
+            if p == "/auth/join":
+                return self._join()
             if p == "/auth/me":
-                return self.send_json({"address": self._who["address"], "profile": self._who["profile"]})
+                more = {"device": invitation.name_of(self._who)} if self._device else {}
+                return self.send_json({"address": self._who["address"], "profile": self._who["profile"], **more})
             if p == "/auth/out":
                 self._take_body()
-                gone = {"Set-Cookie": self._cookie(SESSION, "", 0)}
+                gone = {} if self._device else {"Set-Cookie": self._cookie(SESSION, "", 0)}
                 try:
-                    signin.leave(self._who["session"])
+                    (invitation if self._device else signin).leave(self._who["session"])
                 except OSError as e:
                     print(f"  sign-in: signing out could not be written down ({e})")
                     return self.send_json({"error": "signed out, but this server could not write it down"}, 500, headers=gone)
@@ -395,7 +436,31 @@ class DoorHandler(Handler):
             return None  # they left
         except Exception as e:  # noqa: BLE001 - a file edited by hand, say: they are told, and the log says which
             print(f"  error on {self.command} {self._said_path()}: {e!r}")
-            return None if self._began else self._go("/auth/?why=trouble")
+            if self._began:
+                return None
+            return self._say_no(invitation.Refused("trouble")) if self._device or self.path_only() == "/auth/join" else self._go("/auth/?why=trouble")
+
+    def _join(self):
+        """A device with an invitation. It is a stranger until it is in: what it sends is small, and few are asked at once."""
+        try:
+            size = self.headers.get("Content-Length") or ""
+            if not re.fullmatch(r"[1-9]\d{0,3}", size) or int(size) > invitation.MOST_BODY or self.headers.get_content_type() != "application/json":
+                self._take_body()
+                raise invitation.Refused("unclear")
+            try:
+                body = json.loads(self.rfile.read(int(size)))
+            except (ValueError, RecursionError):
+                body = None
+            if not isinstance(body, dict):
+                raise invitation.Refused("unclear")
+            if not _joining.enter():
+                raise invitation.Refused("later")
+            try:
+                return self.send_json(invitation.redeem(body.get("secret"), body.get("key"), body.get("device")))
+            finally:
+                _joining.leave()
+        except invitation.Refused as e:
+            return self._say_no(e)
 
     def _start(self):
         try:
@@ -476,6 +541,8 @@ class DoorHandler(Handler):
             if "private" not in value and "no-store" not in value:
                 value = f"private, {value}"
             self._kept = True
+        elif keyword.lower() == "vary":
+            value = f"{value}, Cookie, {KEY}"
         super().send_header(keyword, value)
 
     def end_headers(self):
@@ -501,6 +568,8 @@ class DoorHandler(Handler):
     # ── what somebody who signed in finds here: the music, what is theirs, and their own browser to play it in ──
 
     def _person(self) -> str:
+        if self._who and self._device:
+            return f"device {self._who['device']}"  # no address has a space
         return str(self._who["address"]).lower() if self._who else ""
 
     def _only_for(self) -> str:
@@ -508,6 +577,8 @@ class DoorHandler(Handler):
 
     def _get(self):
         p = self.path_only()
+        if p == "/api/hello" and not self._who:  # a device asks it before it says its secret. No more than that for a stranger
+            return self.send_json({"app": "wax-player", "api": hello.API})
         if p in ("/", "/index.html"):
             return self._page()
         if p == "/api/setup":
@@ -563,7 +634,7 @@ class DoorHandler(Handler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if packed:
             self.send_header("Content-Encoding", "gzip")
-        self.send_header("Vary", "Accept-Encoding, Cookie")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -718,6 +789,7 @@ def _open() -> None:
 def _close() -> None:
     global _server
     server, _server = _server, None
+    invitation.end()
     server.shutdown()
     server.server_close()
 
