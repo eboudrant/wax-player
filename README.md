@@ -2,7 +2,7 @@
 
 wax-player plays the music you own (FLAC, MP3, WAV, AIFF) on your hi-fi. It runs at home, on your NAS or computer. You
 browse your albums from any phone or computer, and the music plays on your streamer, amplifier or AV receiver, or in the
-browser. Your files stay where they are, nothing is uploaded, and there is no account.
+browser. Your files are neither changed nor uploaded, and there is no account.
 
 **[Try the demo](https://eboudrant.github.io/wax-player/)**: the real interface with about 400 well-known albums (no sound).
 **[Install it on a Synology](https://eboudrant.github.io/wax-player/install/)**, step by step.

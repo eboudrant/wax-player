@@ -3267,6 +3267,32 @@ test.describe('Pages', () => {
     await expect(device.locator('[data-part="meters"]')).toBeInViewport();
   });
 
+  test("a phone's top bar: the app's name stays on one line, the device's gives way", async ({ page }) => {
+    test.skip(isDesktop(page), 'a phone');
+    await mockApi(page);
+    await page.route('**/api/renderers', r => r.fulfill({ json: { ...FAKE.RENDERERS, selected: '', renderers: [] } }));
+    await page.goto('/#library');
+    for (const theme of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
+      for (const size of ['default', 'larger']) {
+        await page.evaluate(([t, s]) => { WaxDesign.apply(t, { save: false }); WaxDesign.setTextSize(s); }, [theme, size]);
+        await page.evaluate(() => document.fonts.ready);
+        for (const width of [360, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          const bar = await page.evaluate(() => {
+            document.getElementById('renderer-name').textContent = 'Choose a device';
+            const h1 = document.querySelector('body > header h1'), box = id => document.getElementById(id).getBoundingClientRect();
+            return { lines: Math.round(h1.offsetHeight / parseFloat(getComputedStyle(h1).lineHeight)), name: box('app-name').right, next: box('incognito-btn').left, end: box('shortcuts-btn').right, device: box('renderer-name').width };
+          });
+          const where = `${theme}, ${size} text, ${width} wide`;
+          expect(bar.lines, where).toBe(1);
+          expect(bar.name, where).toBeLessThanOrEqual(bar.next);
+          expect(bar.end, where).toBeLessThanOrEqual(width);
+          expect(bar.device, where).toBeGreaterThan(24);
+        }
+      }
+    }
+  });
+
   test('settings: help is one line under the list, found by another word too', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings');
