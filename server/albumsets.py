@@ -545,7 +545,10 @@ def apart_changed(c, s, who: str, on: bool, tag: str = "") -> list[str]:
             given = [r for r in c.execute(sql, (d,)) if (r["t"].casefold() == what if tag else r["t"] == who) and abs(r["created"] - s["ungrouped"]) < 1]
             if not given:
                 continue
-        if userdata.tag_at(c, who, d, tag, on, when) if tag else userdata.like_at(c, who, "album", d, on, when):
+        # the set itself refused what is older, so this line is the newest: just after the one written here before it
+        last = userdata._last_change(c, "tag" if tag else "album", "" if tag else who, d, tag)
+        at = last + 0.0001 if when <= last < s["ungrouped"] + 1 else when
+        if userdata.tag_at(c, who, d, tag, on, at) if tag else userdata.like_at(c, who, "album", d, on, at):
             out.append(d)
     return out
 

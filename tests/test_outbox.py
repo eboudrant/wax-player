@@ -494,6 +494,25 @@ class NamesTest(Outbox):
         self.assertEqual(self.likes() - {("main", "album", set_key)}, {("main", "album", key(2))})
         self.assertEqual((self.tags(key(1)), self.tags(key(2))), (set(), set()))
 
+    def test_a_mind_changed_twice_about_a_set_taken_apart_since(self):
+        for first, then, left in ((True, False, (False, set())), (False, True, (True, {"Rain"}))):
+            with self.subTest(then=then):
+                set_id, set_key = self.box()
+                userdata.set_like("album", set_id, first is False)
+                userdata.set_album_tags(set_id, [] if first else ["Rain"])
+                lines = []
+                for on in (first, then):
+                    self.now += 5
+                    lines += [self.like(set_key, on=on), self.tag("Rain", on=on, album=set_key)]
+                self.now += 5
+                self.apart(set_key)
+                self.assertEqual(self.said(*lines), ["taken"] * 4)
+                for k in (key(1), key(2)):
+                    self.assertEqual((("main", "album", k) in self.likes(), self.tags(k)), left)
+                    userdata.set_like("album", 1 if k == key(1) else 2, False)
+                    userdata.set_album_tags(1 if k == key(1) else 2, [])
+                self.now += 5
+
     def test_a_disc_of_a_set_is_shown_as_the_set(self):
         before = self.now - 50
         set_id, set_key = self.box()
