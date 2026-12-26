@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from server import browser, config, database, door, history, player, profiles, renderers, seektime, signin, smaller, userdata
+from server import admins, browser, config, database, door, history, player, profiles, renderers, seektime, signin, smaller, userdata, waveform
 from server.handler import Handler
 from server.upnp.device import MEDIA_RENDERER, Device
 from tests import test_door, test_signin
@@ -157,6 +157,23 @@ class OutsideTest(test_door.Doors):
             n = listen("main")
         self.assertEqual(self.out("sam", "GET", "/api/history")[1].get("items", self.out("sam", "GET", "/api/history")[1].get("listens")), [])
         self.assertNotEqual(self.out("sam", "POST", f"/api/history/{n}/play", {}, client=C2)[0], 200, "somebody else's listen")
+
+    def test_an_admin_is_a_listener_here(self):
+        """Whichever profile it is (the first one may be none), and with the PIN typed at home."""
+        profiles.change(self.sam, {"admin": True})
+        profiles.change("main", {"admin": False})
+        with profiles.use(self.sam):
+            token = admins.set_pin("4821")
+        for who in ("kim", "sam"):
+            for h in ({}, {"X_Wax_Admin": token, "X_Wax_Profile": self.sam}):
+                with self.subTest(who=who, h=bool(h)):
+                    said = self.out(who, "GET", "/api/profiles", **h)[1]
+                    self.assertEqual([p["admin"] for p in said["profiles"]], [False])
+                    self.assertEqual((said["admin"], self.out(who, "GET", "/api/status", **h)[1]["admin"]), (door.NOBODY, door.NOBODY))
+                    for method, path, body in (("GET", "/api/outside", None), ("POST", "/api/outside/people", {"address": SAM, "profile": "main"}),
+                                               ("POST", "/api/profiles/main", {"admin": True}), ("POST", "/api/admin/unlock", {"pin": "4821"})):  # fmt: skip
+                        self.assertEqual(self.out(who, method, path, body, **h)[0], 403, path)
+        self.assertEqual((profiles.is_admin("main"), profiles.is_admin(self.sam)), (False, True))
 
     # ── playing ──
 
@@ -351,6 +368,16 @@ class OutsideTest(test_door.Doors):
         with mock.patch.object(smaller, "get", side_effect=TimeoutError) as get, mock.patch.object(smaller, "size", return_value=1000):
             self.out("kim", "GET", "/api/files/1?small=1")
         self.assertEqual(get.call_args.args[-2:], (True, KIM))
+
+    def test_the_outline_of_a_file_is_made_as_for_outside(self):
+        with (
+            mock.patch.object(waveform, "soon") as soon,
+            mock.patch.object(smaller, "get", side_effect=TimeoutError),
+            mock.patch.object(smaller, "size", return_value=1),
+        ):
+            for path in ("/api/files/1", "/api/files/2?small=1"):
+                self.out("kim", "GET", path)
+        self.assertEqual([(c.args[0].name, c.args[2]) for c in soon.call_args_list], [("01.flac", True), ("02.flac", True)])
 
     def test_smaller_copies_for_each(self):
         for n in range(smaller.MOST_EACH):
