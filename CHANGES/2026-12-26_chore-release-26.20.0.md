@@ -13,7 +13,9 @@ The page that no longer loads again under a finger, the admin that may be any pr
 - The release notes and the plugin's version. The list of certified devices was looked at again: nothing changed.
 
 ## Verification
-- All the Python tests. How the data is written did not change since 26.19.0, only that a change that fails is taken back, so the way there and back was not tried again. The dry run of `release.yml` comes after the merge, before the release.
+- All the Python tests, with everything that is in it together.
+- With an invented library: from 26.19.0 to this version, the admin handed over to a second profile and the PIN set by that one, back to 26.19.0, and here again. The data opened each time. 26.19.0 makes the first profile an admin again, and it stays one after the next update, until the box is unticked again.
+- The dry run of `release.yml` comes after the merge, before the release.
 
 ## Files modified
 - `server/releases/26.20.0.md`, `.claude-plugin/plugin.json`
