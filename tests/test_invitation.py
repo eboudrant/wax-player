@@ -228,14 +228,15 @@ class DeviceTest(test_outside.OutsideTest):
             got, headers, _ = self.dev_get("/api/albums")
             self.assertEqual((got, headers["X-Wax-Why"]), (status, why))
 
-        f.write_text("{")
-        says(503, "trouble")
+        for broken in ("{", '{"devices": []}'):
+            f.write_text(broken)
+            says(503, "trouble")
         f.write_text(whole)
         secret = self.invite()
         f.write_text("{")
         self.assertEqual(self.join(secret, secrets.token_urlsafe(32))[0], 503)
         f.write_text(whole)
-        for days, why in ((-1, "trouble"), (89, None), (91, "trouble"), (97, "trouble"), (98.1, "signed_out")):
+        for days, why in ((-91, "trouble"), (89, None), (91, "trouble"), (97, "trouble"), (98.1, "signed_out")):
             with mock.patch.object(invitation.time, "time", return_value=time.time() + days * 86400):
                 says(200 if why is None else 401 if why == "signed_out" else 503, why)
             if days == 89:  # it was used then: back to the day it came in
@@ -248,6 +249,14 @@ class DeviceTest(test_outside.OutsideTest):
             with self.assertRaises(invitation.Refused) as e:
                 invitation.by_key(self.key) and invitation.by_key(self.key)
         self.assertEqual(e.exception.why, "trouble")
+
+    def test_a_clock_that_was_wrong_for_a_moment_locks_nobody_out(self):
+        self.join(self.invite())
+        for days in (1, 40, 89, -1, -40):
+            with mock.patch.object(invitation.time, "time", return_value=time.time() + days * 86400):
+                self.assertEqual(self.dev_get("/api/albums")[0], 200, days)
+            self.assertEqual(self.dev_get("/api/albums")[0], 200, days)
+            self.assertAlmostEqual(invitation.public()["devices"][0]["used"], time.time(), delta=5, msg=f"{days}: noted anew")
 
     def test_it_could_not_be_written_down(self):
         secret = self.invite()

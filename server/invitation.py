@@ -34,7 +34,6 @@ GOOD = 15 * 60  # seconds for an invitation
 MOST_DEVICES = 50
 MOST_BODY = 2048
 NAME_LENGTH = 40
-CLOCK_BACK = 600  # seconds that the clock may be before a key's last use: more, and it is the clock that is wrong
 LATE = 7 * 86400  # a key that was not used for signin.DAYS is deleted so much later, if the clock still says so
 AT_HOME = (".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal")  # names that only a home gives out
 
@@ -104,8 +103,10 @@ def _devices() -> dict[str, dict]:
     found = signin._load(FILE, True).get("devices")
     if found is None and not config.DATA_DIR.is_dir():
         raise signin.Unreadable("the data folder is away")
+    if found is not None and not isinstance(found, dict):
+        raise signin.Unreadable("its list is no list of devices")
     fits = lambda d: isinstance(d, dict) and all(isinstance(d.get(k), str) for k in ("id", "name", "profile")) and isinstance(d.get("used"), int | float)  # noqa: E731
-    return {k: d for k, d in found.items() if fits(d)} if isinstance(found, dict) else {}
+    return {k: d for k, d in (found or {}).items() if fits(d)}
 
 
 def _save(devices: dict[str, dict]) -> None:
@@ -196,7 +197,8 @@ def _in(d: dict) -> dict:
 
 
 def _alive(d: dict) -> bool:
-    return -CLOCK_BACK <= time.time() - d["used"] < signin.DAYS * 86400
+    """Both ways, as signin has it: a clock that was ahead for a moment locks nobody out once it is right again."""
+    return abs(time.time() - d["used"]) < signin.DAYS * 86400
 
 
 def by_key(key: str) -> dict:
@@ -249,7 +251,8 @@ def used(k: str) -> None:
     now = int(time.time())
     try:
         d = _devices().get(k)
-        if not d or (now - d["used"] < signin.USED_EVERY and "late" not in d) or now - _noted.get(k, 0) < signin.USED_EVERY / 12:
+        # both ways: a time that a wrong clock noted is written anew
+        if not d or (abs(now - d["used"]) < signin.USED_EVERY and "late" not in d) or abs(now - _noted.get(k, 0)) < signin.USED_EVERY / 12:
             return
         with _lock:
             _noted[k] = now
