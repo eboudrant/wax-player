@@ -405,6 +405,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except player.NoPlace as e:
+            if self._began:  # it lost its place while it listened
+                return
             self.send_json({"error": str(e)}, 503, headers={"Retry-After": "30"})
         except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
             if self._began and isinstance(e, TimeoutError) and e.errno is None:
@@ -763,7 +765,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
         try:
             if p == "/api/renderers/select":
-                return self.send_json(player.choose(self._client(), self._zone(), str(body.get("udn", ""))))
+                udn = str(body.get("udn", ""))
+                now = self._zone() if udn.startswith("browser:") else self._zone_or_none()
+                return self.send_json(player.choose(self._client(), now, udn))
             if p == "/api/browser/bye":
                 dev = renderers.get(browser.udn_of(str(body.get("client", ""))))
                 if isinstance(dev, browser.BrowserDevice):
@@ -1050,7 +1054,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if outside:
                 _events_outside.leave()
 
+    def _zone_or_none(self) -> player.Player:
+        """As _zone, but a browser without a place gets the player without a device: it can still see the devices and choose one."""
+        try:
+            return self._zone()
+        except player.NoPlace:
+            return player.zone("")
+
     def _listen(self):
+        self._zone()  # one without a place is told so, before the answer begins
         if not events.enter():
             return self.send_json({"error": "too many clients listen already"}, 503)
         try:
@@ -1073,7 +1085,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _renderers(self) -> dict:
         client = self._client()
         own = browser.udn_of(client) if client else ""
-        out = renderers.status(self._zone().zone_udn(), own, player.queue_mode(), player.queue_auto())
+        out = renderers.status(self._zone_or_none().zone_udn(), own, player.queue_mode(), player.queue_auto())
         devices = {d.udn: d for d in (renderers.get(r["udn"]) for r in out["renderers"]) if d}
         powers = player.powers(list(devices.values()))
         capabilities.look_soon(list(devices.values()))

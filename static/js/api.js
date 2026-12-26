@@ -52,6 +52,7 @@ async function apiGet(path) {
   if (!r.ok) {
     const e = new Error(`${path}: ${r.status}`);
     e.status = r.status;  // the server answered: 404 is "not there", the rest a server error
+    e.said = (await r.json().catch(() => null))?.error;  // its own words, if any
     throw e;
   }
   const answer = await r.json();

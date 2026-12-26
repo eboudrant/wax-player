@@ -2107,7 +2107,7 @@ def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
         mine = bool(client) and wanted == browser.udn_of(client)  # a browser plays only for itself
         own = browser_zone(wanted, outside) if mine else None
         if mine and outside and not own:  # said, not answered with another player: the page would stay with that one, in the living room
-            raise NoPlace("too many browsers are playing: close wax-player in one of them, or try again later")
+            raise NoPlace("too many browsers are playing: close wax-player in one of them, or choose another device")
         return own or zone(default_udn(client))
     ok = _known(wanted)
     wanted = _plays_for(wanted)

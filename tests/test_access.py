@@ -219,6 +219,22 @@ class HandlerTest(unittest.TestCase):
                 got, h, said = self.ask(method, path, body, **away)
                 self.assertEqual((got, h["Retry-After"]), (503, "30"), path)
                 self.assertNotIn("zone", json.loads(said), "nothing that the page would take for its device")
+            got, _, said = self.ask("GET", "/api/events", None, **away)
+            self.assertEqual((got, "error" in json.loads(said)), (503, True), "before the answer begins")
+            self.assertEqual(self.ask("GET", "/api/renderers", None, **away)[0], 200, "it can choose another device")
+            with mock.patch.object(player, "choose", lambda _c, now, udn: {"from": now.zone_udn(), "to": udn}):
+                got, _, said = self.ask("POST", "/api/renderers/select", {"udn": "uuid:x"}, **away)
+                self.assertEqual((got, json.loads(said)), (200, {"from": "", "to": "uuid:x"}))
+                self.assertEqual(self.ask("POST", "/api/renderers/select", {"udn": browser.udn_of(me)}, **away)[0], 503)
+
+    def test_a_place_lost_while_it_listens_ends_the_stream(self):
+        def lost(_state, write, *_):
+            write(b"data: {}\n\n")
+            raise player.NoPlace("no place")
+
+        with mock.patch.object(events, "stream", lost):
+            self.assertEqual(self.ask("GET", "/api/events", X_Forwarded_For="8.8.8.8")[::2], (200, b"data: {}\n\n"))
+        self.assertEqual(handler._events_outside.now, 0)
 
     def test_a_line_that_stands_still(self):
         seen = []

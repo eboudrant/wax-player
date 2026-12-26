@@ -106,17 +106,21 @@ def _work(job: Future, name: str, *what):
         _turn.wait_for(lambda: name not in _away or not _away_now)
         away = name in _away
         _away_now = _away_now or away
+    made = error = None
     try:
         with _two:
-            job.set_result(_make(*what))
+            made = _make(*what)
     except Exception as e:  # noqa: BLE001 - whoever waits is told
-        job.set_exception(e)
-    finally:
-        with _turn:
-            _away.discard(name)
-            if away:
-                _away_now = False
-            _turn.notify_all()
+        error = e
+    with _turn:  # before the answer: with it the name is free, and the next one to ask for it has a mark of its own
+        _away.discard(name)
+        if away:
+            _away_now = False
+        _turn.notify_all()
+    if error:
+        job.set_exception(error)
+    else:
+        job.set_result(made)
 
 
 def get(source: Path, version: str, rate: int | None = None, outside: bool = False) -> Path | None:

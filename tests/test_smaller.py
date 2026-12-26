@@ -174,6 +174,21 @@ class SmallerTest(Copies):
             time.sleep(0.02)
         self.assertEqual((smaller._away, smaller._away_now), (set(), False))
 
+    def test_the_turn_is_given_back_before_the_answer(self):
+        seen = []
+
+        class Job(smaller.Future):
+            def set_exception(self, e):
+                seen.append((set(smaller._away), smaller._away_now))
+                super().set_exception(e)
+
+        def broken(*_):
+            raise OSError("no")
+
+        with mock.patch.object(smaller, "Future", Job), mock.patch.object(smaller, "_make", broken), self.assertRaises(OSError):
+            smaller.get(Path("/x"), "v", outside=True)
+        self.assertEqual(seen, [(set(), False)], "whoever asks again at once has a mark of its own")
+
     def test_a_client_is_told_before_a_proxy_ends_its_line(self):
         self.assertLess(smaller.WAIT, 60)
 
