@@ -162,6 +162,9 @@ def _setup_library(c) -> None:
         c.execute("INSERT INTO this_library VALUES (lower(hex(randomblob(8))))")
         c.commit()
     c.execute("CREATE INDEX IF NOT EXISTS tracks_home ON tracks(home_key)")
+    # the album list reads these two and no track: with the whole table to go through, it came from the disk each time
+    c.execute("CREATE INDEX IF NOT EXISTS tracks_disc ON tracks(album_id, album_disc)")
+    c.execute("CREATE INDEX IF NOT EXISTS tracks_disc_name ON tracks(album_id, album_disc, disc_name) WHERE disc_name != ''")
     fts = c.execute("SELECT sql FROM sqlite_master WHERE name = 'tracks_fts'").fetchone()
     old = fts is not None and "tracks_shown" not in fts[0]  # it indexed the tags, not what is shown
     if old:
@@ -278,7 +281,8 @@ _ALBUM_USER_COLUMNS = (
     "(SELECT group_concat(tag, char(31)) FROM u.album_tags t WHERE t.album_key = albums.key) AS tags,"
     " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'album' AND l.key = albums.key) AS liked,"
     " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.album_key = albums.key)"
-    " + (SELECT COUNT(*) FROM set_discs d JOIN u.plays p ON p.album_key = d.disc_key WHERE p.profile = wax_profile() AND d.album_key = albums.key) AS plays,"
+    " + (SELECT COUNT(*) FROM set_discs d CROSS JOIN u.plays p ON p.album_key = d.disc_key"
+    " WHERE p.profile = wax_profile() AND d.album_key = albums.key) AS plays,"
     " (SELECT COUNT(DISTINCT album_disc) FROM tracks t WHERE t.album_id = albums.id) AS discs,"
     " (SELECT color FROM cover_colors c WHERE c.art_hash = albums.art_hash) AS cover_color"
 )
@@ -304,7 +308,7 @@ def _loudness() -> tuple[dict[str, float], dict[int, list]]:
     whose discs keep their own. For a client that turns loud ones down by itself."""
     loud = {r["album_key"]: round(r["lufs"], 2) for r in query("SELECT album_key, lufs FROM u.album_loudness WHERE abs(lufs) < 1000")}
     discs: dict[int, list] = {}
-    for r in query("SELECT DISTINCT t.album_id, t.album_disc, t.home_key FROM tracks t JOIN set_discs d ON d.disc_key = t.home_key ORDER BY 1, 2"):
+    for r in query("SELECT DISTINCT t.album_id, t.album_disc, t.home_key FROM set_discs d CROSS JOIN tracks t ON t.home_key = d.disc_key ORDER BY 1, 2"):
         if r["home_key"] in loud:
             discs.setdefault(r["album_id"], []).append([r["album_disc"], loud[r["home_key"]]])
     return loud, discs
@@ -356,7 +360,7 @@ def get_album(album_id: int) -> dict | None:
         " duration, codec, sample_rate, bits, path,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = tracks.path) AS liked,"
         " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = tracks.path) AS plays,"
-        " (SELECT COALESCE(SUM(l.listened), 0) FROM u.listens l WHERE l.profile = wax_profile() AND l.track_path = tracks.path) AS listened"
+        " (SELECT COALESCE(SUM(l.listened), 0) FROM u.listens l WHERE +l.profile = wax_profile() AND l.track_path = tracks.path) AS listened"
         " FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no, path",
         (album_id,),
     )
@@ -467,7 +471,7 @@ def list_tracks(sort: str = "artist", desc: bool = False, text: str = "", offset
         " t.codec, t.sample_rate, t.bits,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked,"
         " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = t.path) AS plays,"
-        " (SELECT MAX(played_at) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = t.path) AS last_played"
+        " (SELECT MAX(played_at) FROM u.plays p WHERE +p.profile = wax_profile() AND p.track_path = t.path) AS last_played"
         f" FROM tracks t JOIN albums a ON a.id = t.album_id{where}"  # nosec B608 - order is from TRACK_SORTS, values are bound
         f" ORDER BY {order} IS NULL, {order} {'DESC' if desc else 'ASC'}, name_order(a.title), t.album_disc, t.track_no, t.path"
         " LIMIT ? OFFSET ?",

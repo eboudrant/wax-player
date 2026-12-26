@@ -617,6 +617,27 @@ class PausePlayTest(logic.PlayerLogicTest):
         self.assertEqual(self.dev.told, ["Pause", "Pause", "Play"])
         self.assertEqual([e.by for e in self.pl.queue], owners, "not our queue: it stays with who made it")
 
+    def test_a_pause_as_an_album_starts_over_a_file_that_is_not_in_the_queue(self):
+        """Not between the two requests of a start, whatever was on before: the music played on."""
+        self.dev.uri = "http://127.0.0.1:8780/media/99.flac?e=99"
+        self.pl._poll()
+        self.assertTrue(self.pl._file_on)
+        real, threads = self.dev.call, []
+
+        def call(service_type, action, **args):
+            answer = real(service_type, action, **args)
+            if action == "SetAVTransportURI":
+                self.dev.transport = "STOPPED"
+                threads.append(threading.Thread(target=self.quietly(self.pl.pause)))
+                threads[0].start()
+                time.sleep(0.05)
+            return answer
+
+        with mock.patch.object(self.dev, "call", call):
+            self.pl.play_tracks([1, 2, 3], 1)
+            threads[0].join()
+        self.assertEqual(self.dev.transport, "PAUSED_PLAYBACK")
+
     def test_the_radio_over_a_file_that_is_not_in_the_queue(self):
         self.dev.uri, self.dev.transport = "http://127.0.0.1:8780/media/99.flac?e=99", "PAUSED_PLAYBACK"
         self.dev.source = "play"

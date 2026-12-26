@@ -201,6 +201,13 @@ class BadBody(ValueError):
         self.status = status
 
 
+class Server(http.server.ThreadingHTTPServer):
+    # connections that may wait to be taken: a page fetches each cover over its own, several pages and clients at once. Python's own number
+    # is 5: on Linux the next ones were let in a second late or more, elsewhere refused
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "wax-player"
     timeout = 60  # seconds for each part of a request to arrive; none for the answer (send_response): a paused player reads on later

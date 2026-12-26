@@ -207,11 +207,13 @@ class Player:
         self.listen_entry: int | None = None
         self.listened = 0.0
         self.counted = False
+        self._first_listen = True  # since the server started: the device may be in the middle of one that the start cut off
         # listening history (server/history.py): the open row of the current listen
         self.listen_id: int | None = None
         self.listen_pos = 0.0  # position of that listen at the last poll that saw it playing
         self.listen_dur = 0.0
         self.listen_heard = 0.0  # seconds heard since the row was opened
+        self._play_in: int | None = None  # the row in which the play was made: one track paused for long has two rows, and one play
         self._listen_saved = 0.0
         self._paused_since: float | None = None
         self._paused_at: float | None = None  # since when the device is paused, whether a listen was open or not
@@ -774,7 +776,7 @@ class Player:
             return None
         if action in ("pause", "play"):
             # a wax-player's file, no longer in the queue or another server's: it came by UPnP, and is driven by it
-            tell, state = (self._tell_file, self._file_state) if self._file_on else (self._tell_other, self._other_state)
+            tell, state = (self._file_teller(number), self._file_state) if self._file_on else (self._tell_other, self._other_state)
             self._command(action, tell, state, number)
         else:
             streammagic.control(self._dev(), action)
@@ -788,6 +790,18 @@ class Player:
             return False
         same = [str(other[k]).casefold() == str(track.get(k) or "").casefold() for k in ("title", "artist") if other[k] and (k == "title" or track.get(k))]
         return bool(other["title"]) and all(same)
+
+    def _file_teller(self, number: int):
+        """What says a pause or a play (`_command`) to the file that is on."""
+
+        def tell(action: str) -> bool:
+            with self.lock:  # not between the two requests that start a track: a pause would be lost
+                if number != self._commands:
+                    return False
+                self._tell_file(action)
+            return True
+
+        return tell
 
     def _tell_file(self, action: str) -> None:
         if action == "play":
@@ -883,14 +897,7 @@ class Player:
         number = self._new_command()
         if (done := self._device_control("pause", number)) is not None:
             return done
-
-        def tell(action):
-            with self.lock:  # not between the two requests that start a track: the pause would be lost
-                if number != self._commands:
-                    return False
-                self._tell_file(action)
-            return True
-
+        tell = self._file_teller(number)
         started = self._started
         self._pausing = number
         try:
@@ -1559,7 +1566,7 @@ class Player:
             return
         t = database.get_track(entry.track)
         if t and userdata.counts_as_play(self.listened, t["duration"]):
-            self.counted = True
+            self.counted, self._play_in = True, self.listen_id
             userdata.record_play(entry.track, self.device.name if self.device else "", profiles.chosen(entry.by), self.listen_id)
             self._listen_saved = 0.0  # save the row now, with counted set
 
@@ -1603,25 +1610,40 @@ class Player:
                     self._paused_since = None  # saved below
                 if self._paused_since is None:  # just paused: save where, so a restart resumes from here
                     self._paused_since = now
-                    history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted)
+                    history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self._play_in == self.listen_id)
                 if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") or now - self._paused_since > PAUSE_ENDS_LISTEN:
                     self._close_listen("stopped")
             return
         self._paused_since = None
         if self.listen_id is None and self.listen_entry != getattr(self, "_listen_missing", None):
             t = database.get_track(entry.track)
-            self.listen_id = history.open_listen(entry.track, self.position, self.device.name if self.device else "", by)
+            self.listen_heard = 0.0
+            self._go_on_after_a_start(entry, by, now)
+            if self.listen_id is None:
+                self.listen_id = history.open_listen(entry.track, self.position, self.device.name if self.device else "", by)
             if self.listen_id is None:
                 self._listen_missing = self.listen_entry  # no longer in the library: do not look it up every second
             self.listen_dur = self.duration or (t["duration"] if t else 0)
-            self.listen_heard, self._listen_saved = 0.0, now
+            self._listen_saved = now
         self.listen_pos = self.position
         if self.duration:
             self.listen_dur = self.duration
         self._heard(elapsed, entry)
         if self.listen_id is not None and now - self._listen_saved >= history.SAVE_EVERY:
-            history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted)
+            history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self._play_in == self.listen_id)
             self._listen_saved = now
+
+    def _go_on_after_a_start(self, entry: Entry, by: str, now: float) -> None:
+        """The server started again while the device played on: the same listen goes on, and makes one play at most."""
+        first, self._first_listen = self._first_listen, False
+        cut = history.cut_off(entry.track, self.position, self.device.name, by) if first and not self._started and self.device else None
+        if not cut:
+            return
+        self.listened, self.counted = cut["listened"], bool(cut["counted"])
+        if now - cut["ended_at"] <= PAUSE_ENDS_LISTEN:  # else a row of its own, as after any long pause
+            self.listen_id, self.listen_heard = cut["id"], cut["listened"]
+            self._play_in = cut["id"] if self.counted else None
+            history.update_listen(self.listen_id, self.position, self.listen_heard, self.counted)  # open again: another start may follow soon
 
     def _close_listen(self, outcome: str):
         """Close the open history row: finished when it was at the end of the track, else `outcome`."""
@@ -1633,7 +1655,7 @@ class Player:
             if outcome == "skipped" and self.listen_heard < history.PASS_THROUGH and not self.counted:
                 history.discard(self.listen_id)  # only passed through (Back, Next pressed quickly): not a listen
             else:
-                history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self.counted, outcome)
+                history.update_listen(self.listen_id, self.listen_pos, self.listen_heard, self._play_in == self.listen_id, outcome)
         finally:
             self.listen_id, self._paused_since = None, None
 

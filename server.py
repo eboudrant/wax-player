@@ -51,8 +51,6 @@ def main(argv=None):
     args = parse_args(argv)
     apply_args(args)
 
-    import http.server
-
     from server import (
         autoupdate,
         backup,
@@ -72,7 +70,7 @@ def main(argv=None):
         smaller,
         updates,
     )
-    from server.handler import Handler
+    from server.handler import Handler, Server
 
     if args.version:
         print(f"wax-player {config.VERSION}")
@@ -101,11 +99,10 @@ def main(argv=None):
     renderers.start()
     player.start()
     try:
-        httpd = http.server.ThreadingHTTPServer(("0.0.0.0", config.HTTP_PORT), Handler)
+        httpd = Server(("0.0.0.0", config.HTTP_PORT), Handler)
     except OSError as e:
         print(f"\n  cannot listen on port {config.HTTP_PORT}: {e.strerror}. Try another one with --port.\n")
         sys.exit(1)
-    httpd.daemon_threads = True
     ip = lan_ip()
     print(f"\n  wax-player {config.VERSION} is running")
     folders = ", ".join(r.display for r in libraries.roots())

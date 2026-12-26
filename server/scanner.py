@@ -14,6 +14,7 @@ Open pages reload the album list (grouping_count) only once the covers of what w
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -338,6 +339,7 @@ DISC_SUFFIX = re.compile(
 )
 
 
+@functools.lru_cache(4096)  # asked for every track, folder by folder: the same few names each time
 def strip_disc(name: str) -> tuple[str, int]:
     """'Their Law (CD1)' -> ('Their Law', 1); a name without a disc marker is returned as is, with 0."""
     m = DISC_SUFFIX.search(name)
@@ -346,6 +348,7 @@ def strip_disc(name: str) -> tuple[str, int]:
     return name[: m.start()].rstrip(" -_,([") or name, int(m.group(1) or m.group(2))
 
 
+@functools.lru_cache(4096)
 def album_folder(folder: str) -> tuple[str, int]:
     """'Artist - Album/CD2' -> ('Artist - Album', 2): disc subfolders belong to one album."""
     parent, _, last = folder.rpartition("/")
@@ -358,6 +361,7 @@ def album_folder(folder: str) -> tuple[str, int]:
 DISC_IN_NAME = re.compile(r"(?<![a-z0-9])(?:cd|disc|disk|disque)\s*[-_.#]?\s*(\d{1,2})(?!\d)", re.IGNORECASE)
 
 
+@functools.lru_cache(4096)
 def album_group(folder: str, title: str) -> tuple[str, str, int, bool]:
     """Where a track belongs: (grouping folder, album title, disc number or 0, grouped by the parent folder).
     Discs split over sibling folders ("Alive - CD1", "Singles 93-03 (CD1 - Virgin)") or titles ("Anthology [CD1]") make
