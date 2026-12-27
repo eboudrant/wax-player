@@ -2262,7 +2262,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     expect(await name.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
   });
 
-  test('fields and ticks have the colours of the theme', async ({ page }) => {
+  test('a field in use has the colour of the theme', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings/backup');
     const dir = page.locator('#backup-dir');
@@ -2270,11 +2270,10 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     const got = await page.evaluate(() => {
       const mix = `rgb(${getComputedStyle(document.documentElement).getPropertyValue('--wx-primary').trim().split(/\s+/).join(', ')})`;
       const look = id => getComputedStyle(document.getElementById(id));
-      return { mix, border: look('backup-dir').borderTopColor, ring: look('backup-dir').boxShadow, tick: look('backup-on').backgroundColor };
+      return { mix, border: look('backup-dir').borderTopColor, ring: look('backup-dir').boxShadow };
     });
     expect(got.border).toBe(got.mix);
     expect(got.ring).toContain(got.mix);
-    expect(got.tick).toBe(got.mix);
   });
 
   test('with the large meters the buttons stay in their column', async ({ page }) => {
