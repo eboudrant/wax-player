@@ -16,6 +16,7 @@ with the music, so a like, or a line of a playlist, was suddenly about another s
 - **A song that is gone while another has its name** no longer lends its like to that other one. What it has is kept, and is there again when the file comes back to the album, also when
   the album's folder has another name by then. In a playlist it is a track whose file is gone.
 - While a file of a folder is still being written, the files of it that the library knows wait too: half of an album numbered anew would show songs under names that are not theirs yet.
+  They wait for an hour at most.
 - A line of a playlist never follows a name that the file before it gave up.
 - A better copy of a song under the same name, or a title put right in it, changes nothing: the like stays.
 - No file is read for this beyond what a scan reads anyway, and none is changed. There is one new table, in the library's database, which can always be made again.
@@ -23,6 +24,7 @@ with the music, so a like, or a line of a playlist, was suddenly about another s
 **As before, and not changed here:**
 - What went to another song in the past stays there: only files that are read from now on are looked at.
 - A better copy that is also numbered anew, and the same song several times in an album: the data stays with the names.
+  Not as before, but rare: when a song of that album is deleted in the same scan, the data of its last song stays under a name that no file has any more, and shows nowhere.
 - A new song put under the name of a deleted one has the like of that one: it cannot be told from a better copy.
 - When the album's title in the tags is changed in the same moment as the numbers, the data stays with the names.
 - What is liked or played after a scan was stopped and before the next one has read the folder stays with the name, and may then be moved with it.
@@ -33,9 +35,10 @@ with the music, so a like, or a line of a playlist, was suddenly about another s
 
 ## Verification
 - Tests: a song put in at the front, two that swap, all in a circle, one taken out with the rest moving up, one that comes back later, tags written too, a better copy in the same place, one
-  deleted before or after, the folder renamed afterwards, two albums in one folder, the same song twice, a better copy numbered anew, titles put right, one track that gets another album too, one of two copies deleted, a file still being written, a scan that was stopped at three places, notes that are too old, an error in the middle. They look at the likes, the
+  deleted before or after, the folder renamed afterwards, two albums in one folder, the same song twice, a better copy numbered anew, titles put right, one track that gets another album too, one of two copies deleted, a file still being written, one written over with itself, one that never ends, a scan that was stopped at three places, notes that are too old, an error in the middle. They look at the likes, the
   plays and a playlist.
 - 1,600 invented libraries with songs put in, deleted and mixed at random, in one or three steps: nothing that was right before this change is wrong after it.
+  (A deletion together with a better copy is not among them: see above.)
 - 800 more, with a song that is several times in its album: much more is right than before, but not everything that was. Of what was right, 1 in 70 shows nowhere after one step, and after
   three steps 1 in 11 is on another song: what stayed with the names in one step does not find back in the next.
 - With 40,000 files on this machine: 0.03 s when one file changed, 0.3 s when all have new tags, 2.4 s when all are numbered anew.

@@ -823,6 +823,7 @@ def request_scan():
 
 # ── new music while it is being copied ──
 
+HOLD_MOST = 3600.0  # s: how long the known files of a folder wait for one that is still being written
 FILE_QUIET = 10.0  # a file written less than this long ago is still being copied
 FOLDER_QUIET = 30.0  # a folder where nothing arrived for this long: its copy is over, the album complete
 SCAN_RETRY = 60.0  # a full scan that failed (no music folder) is tried again after this long
@@ -830,6 +831,7 @@ RECHECK_SECONDS = 10.0  # a folder still arriving is looked at this often (longe
 CHECK_CHOICES = (0, 1, 5, 15, 60)  # minutes between folder checks offered in Settings (0: off)
 
 _watch_lock = threading.Lock()
+_held: dict[str, float] = {}  # a folder with such files -> since when its others wait for them
 _seen: dict[str, tuple[float, int]] = {}  # a new or changed file not read yet -> its (mtime, size) at the last look
 _arriving: dict[str, float] = {}  # a folder new music is coming into -> when something last arrived
 _dirs: dict[str, float] = {}  # every folder (virtual, "." for the primary one) -> its date at the last look
@@ -924,8 +926,9 @@ def _settle(changed: list[str], found: dict, removed: list[str], folders: set[st
     now = time.time()
     ready = []
     with _watch_lock:
-        for p in [p for p in _seen if p not in found and (folders is None or Path(p).parent.as_posix() in folders)]:
-            del _seen[p]  # gone before it was read
+        news = set(changed)
+        for p in [p for p in _seen if p not in news and (folders is None or Path(p).parent.as_posix() in folders)]:
+            del _seen[p]  # gone before it was read, or again just what the library knows (written over with itself, its date kept)
         for p in changed:
             sig = found[p]
             prev = _seen.get(p)
@@ -948,9 +951,13 @@ def _settle(changed: list[str], found: dict, removed: list[str], folders: set[st
 
 
 def _unread_folders() -> set[str]:
-    """Folders with a file whose copy is not done."""
+    """Folders with a file whose copy is not done. Not for longer than HOLD_MOST: a recording that never ends does not hold up the rest."""
+    now = time.time()
     with _watch_lock:
-        return {Path(p).parent.as_posix() for p in _seen}
+        folders = {Path(p).parent.as_posix() for p in _seen}
+        for f in [f for f in _held if f not in folders]:
+            del _held[f]
+        return {f for f in folders if now - _held.setdefault(f, now) < HOLD_MOST}
 
 
 def arriving_folders() -> set[str]:

@@ -582,6 +582,36 @@ class MovedTest(unittest.TestCase):
         self.assertWithTheMusic()
         self.assertFalse(moved.noted())
 
+    def test_a_folder_does_not_wait_for_ever(self):
+        p = self.everything()
+        file = self.music / "Ada - Orbits/02.flac"
+        text, when = file.read_text(), file.stat().st_mtime
+        file.write_text(text[:40])  # written over with itself, looked at in the middle
+        scanner.scan(settle=True)
+        file.write_text(text)
+        os.utime(file, (when, when))
+        scanner.scan(settle=True)
+        self.assertNotIn("Ada - Orbits", scanner._unread_folders())
+        self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
+        scanner.scan(settle=True)
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+
+        grows = self.music / "Ada - Orbits/99.flac"  # a recording that never ends
+        self.numbered("Dawn", "Glass", "Moon", "Rust")
+        for n in range(3):
+            grows.write_text("Tape|Orbits|Ada|99|" + "z" * n)
+            scanner.scan(settle=True)
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", None], "Rust's old name is gone, its new one waits")
+        self.assertEqual(database.query("SELECT title FROM tracks ORDER BY path")[0]["title"], "+New", "it waits")
+        with scanner._watch_lock:
+            scanner._held["Ada - Orbits"] -= scanner.HOLD_MOST
+        grows.write_text("Tape|Orbits|Ada|99|" + "z" * 9)
+        scanner.scan(settle=True)
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertEqual(database.query("SELECT title FROM tracks ORDER BY path")[0]["title"], "Dawn", "but not for ever")
+        self.assertWithTheMusic()
+
     def test_a_scan_that_was_stopped_is_made_good_by_the_next(self):
         p = self.everything()
         self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
