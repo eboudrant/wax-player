@@ -54,9 +54,9 @@ COMMANDS = {
     "incognito": ("on",),
     "sleep": ("minutes", "after"),
     "seek": ("position",),
-    "queue/remove": ("pos",),
-    "queue/move": ("pos", "to"),
-    "queue/jump": ("pos",),
+    "queue/remove": ("pos", "entry"),
+    "queue/move": ("pos", "to", "entry"),
+    "queue/jump": ("pos", "entry"),
     "queue/clear": (),
 }
 

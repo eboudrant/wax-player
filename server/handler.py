@@ -110,7 +110,8 @@ GET  /api/history?before=<id>&limit=n  listening history, newest first (each lis
 POST /api/history/<id>/play {"resume": bool} plays that track now, then the queue goes on
 GET  /api/history/usage     size of the history; POST /api/history/limit {"mb": 0|10|25|50|100|250} caps it (0: none)
 POST /api/player/queue/<op> add {"album_id"|"track_ids"|"playlist", "where": "next"|"end"}, remove {"pos"}, move {"pos", "to"},
-                            jump {"pos"}, clear (drops what comes after the current track)
+                            jump {"pos"}, clear (drops what comes after the current track). With "entry", a line's number, it is about that
+                            one, wherever it is by now
 """
 
 from __future__ import annotations
@@ -1400,11 +1401,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return pl.add_album(int(body["album_id"]), where)
             return pl.add([int(t) for t in body.get("track_ids", [])], where)
         if cmd == "queue/remove":
-            return pl.remove(int(body["pos"]))
+            return pl.remove(int(body.get("pos", -1)), int(body.get("entry") or 0))
         if cmd == "queue/move":
-            return pl.move(int(body["pos"]), int(body["to"]))
+            return pl.move(int(body["pos"]), int(body["to"]), int(body.get("entry") or 0))
         if cmd == "queue/jump":
-            return pl.jump(int(body["pos"]))
+            return pl.jump(int(body.get("pos", -1)), int(body.get("entry") or 0))
         if cmd == "queue/clear":
             return pl.clear_upcoming()
         raise ValueError(f"unknown command {cmd}")

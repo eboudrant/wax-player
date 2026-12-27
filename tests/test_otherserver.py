@@ -125,12 +125,15 @@ class OtherServerTest(unittest.TestCase):
     def test_the_buttons_go_to_its_owner(self):
         self.plays(track(894, "Song 2"))
         self.dev.calls.clear()
-        for command, body in (("next", {}), ("pause", {"x": 1}), ("queue/jump", {"pos": 2})):
+        for command, body in (("next", {}), ("pause", {"x": 1}), ("queue/jump", {"pos": 2, "entry": 7})):
             self.pl.tell_other(command, body)
         s = self.pl.tell_other("seek", {"position": 90})
         self.assertEqual(
             self.server.told,
-            [(f"/api/player/{c}", self.dev.udn, b) for c, b in (("next", {}), ("pause", {}), ("queue/jump", {"pos": 2}), ("seek", {"position": 90}))],
+            [
+                (f"/api/player/{c}", self.dev.udn, b)
+                for c, b in (("next", {}), ("pause", {}), ("queue/jump", {"pos": 2, "entry": 7}), ("seek", {"position": 90}))
+            ],
         )
         self.assertFalse({"Next", "Pause", "Seek", "Play", "Stop"} & set(self.dev.calls), "the device hears it from its owner only")
         self.assertEqual(round(s["position"]), 90, "where it goes, not where the device still is")

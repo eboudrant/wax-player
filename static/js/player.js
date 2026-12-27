@@ -882,7 +882,7 @@ document.addEventListener('keydown', e => {
 });
 
 // The server takes a place in the queue, and each change moves the places after it. So a tap is about an entry, by its lasting number, and one change
-// waits for the one before: its place is looked up in the queue as that one left it.
+// waits for the one before: its place is looked up in the queue as that one left it. The number goes with it: another device may have changed the queue just now.
 let _queueShown = null;  // the queue as the server last gave it: { index, items }
 let _queueTurn = Promise.resolve();
 const _queueKey = it => it.entry || it.pos;  // another server's queue may come without
@@ -895,7 +895,7 @@ function _queueChange(op, key, by = 0) {
     if (!it) return;  // gone meanwhile
     const to = it.pos + by;
     if (by && (to <= index || to >= items.length)) return;  // tapped once more than there are places
-    if (await _queueCommand(op, by ? { pos: it.pos, to } : { pos: it.pos })) await _loadQueue(true);
+    if (await _queueCommand(op, { pos: it.pos, ...(by ? { to } : {}), ...(it.entry ? { entry: it.entry } : {}) })) await _loadQueue(true);
   }).catch(() => {});  // said already
   return _queueTurn;
 }

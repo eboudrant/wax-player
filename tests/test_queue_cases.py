@@ -195,3 +195,27 @@ class QueueCasesTest(unittest.TestCase):
     def tearDown(self):
         with renderers._lock:
             renderers._devices.pop("uuid:scripted", None)
+
+    def test_a_line_by_its_number_wherever_it_is_by_now(self):
+        """A tap from a list that is a moment old: the queue was changed on another device meanwhile."""
+        with mock.patch.object(player.random, "shuffle"):
+            self.begin(chains=True)
+            pl = self.pl
+            pl.play_tracks([1, 2, 3, 4, 5], 0)
+            shown = [e.entry for e in pl.queue]
+            tracks = lambda: [e.track for e in pl.queue]  # noqa: E731
+            pl.remove(1)  # elsewhere
+            pl.remove(2, shown[2])
+            self.assertEqual(tracks(), [1, 4, 5], "the one that was tapped, not the one in its old place")
+            with self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+                pl.remove(2, shown[2])
+            pl.move(4, 3, shown[4])
+            self.assertEqual(tracks(), [1, 5, 4], "one place up")
+            pl.move(3, 9, shown[3])
+            self.assertEqual(tracks(), [1, 5, 4], "not past the end")
+            with self.assertRaisesRegex(UpnpError, "is playing"):
+                pl.remove(3, shown[0])
+            pl.jump(1, shown[3])
+            self.assertEqual(pl.queue[pl.index].track, 4)
+            pl.remove(1)
+            self.assertEqual(tracks(), [1, 4], "without a number the place counts, as for older clients")

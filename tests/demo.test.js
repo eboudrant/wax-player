@@ -62,6 +62,13 @@ test('queue edits: add next, move, remove, the playing track is protected', () =
   post('/api/player/queue/move', { pos: 1, to: 6 });
   assert.equal(get('/api/player/queue').items[6].id, 201);
   assert.equal(post('/api/player/queue/remove', { pos: 0 }).status, 409);
+  // with its number, a line is found wherever it is by now
+  const last = get('/api/player/queue').items.at(-1);
+  post('/api/player/queue/move', { pos: 3, to: 2, entry: last.entry });
+  assert.equal(get('/api/player/queue').items.at(-2).entry, last.entry);
+  post('/api/player/queue/remove', { pos: 1, entry: last.entry });
+  assert.ok(!get('/api/player/queue').items.some(i => i.entry === last.entry));
+  assert.equal(post('/api/player/queue/remove', { pos: 1, entry: last.entry }).status, 409);
   post('/api/player/queue/clear');
   q = get('/api/player/queue');
   assert.equal(q.items.length, 1);
