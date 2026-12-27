@@ -5,6 +5,7 @@
 
 let _backup = null;
 let _drivePoll = null;
+let _backupSummary = () => {};  // the line in the list of Settings, with the hour as it is now
 let _backupAll = false;  // the whole list of backups shown, not only the last three
 const _BACKUPS_SHOWN = 3;
 
@@ -12,7 +13,8 @@ function _backupWhen(t) {
   return new Date(t * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-async function renderBackupSettings() {
+/** `saved`: the fields that were just saved: they show what the server made of them. What is typed in another one stays. */
+async function renderBackupSettings(saved = [], opened = false) {
   const box = document.getElementById('backup-settings');
   if (!box) return;
   try {
@@ -32,8 +34,9 @@ async function renderBackupSettings() {
   const all = [...b.backups, ...(drive.backups || [])].sort((x, y) => y.created - x.created);
   const where = s.local_on && s.drive_on ? 'the folder and Google Drive' : s.drive_on ? 'Google Drive' : s.local_on ? 'the folder' : '';
   const day = st.last_ok ? new Date(st.last_ok * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
-  SettingsNav.summary('backup', st.error ? 'the last backup failed' : where ? `every day at ${s.time} · ${day ? `last ${day}` : 'none yet'}` : 'off',
+  _backupSummary = () => SettingsNav.summary('backup', st.error ? 'the last backup failed' : where ? `every day at ${s.time} · ${day ? `last ${day}` : 'none yet'}` : 'off',
     st.error ? '<span class="settings-badge">failed</span>' : '');
+  _backupSummary();
   const list = all.length
     ? all.map((x, i) => `
       <li class="${i >= _BACKUPS_SHOWN && !_backupAll ? 'hidden ' : ''}flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-outline-v/20 first:border-t-0">
@@ -45,6 +48,7 @@ async function renderBackupSettings() {
         <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" onclick="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
       </li>`).join('')
     : `<li class="py-2 text-sm text-outline">${lan ? 'None yet.' : 'Listed on your local network only.'}</li>`;
+  const typed = opened ? [] : [...box.querySelectorAll('input[type=text], input[type=password]')].filter(i => i.value !== i.defaultValue && !saved.includes(i.id)).map(i => [i.id, i.value]);
   box.innerHTML = `
     <div id="backup-now-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
       <i class="bi bi-cloud-arrow-up text-xl text-primary"></i>
@@ -65,7 +69,7 @@ async function renderBackupSettings() {
       </div>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
         <label class="flex items-center gap-2">at
-          <input id="backup-time" type="time" value="${esc(s.time)}" ${off} onchange="saveBackupSettings({ time: this.value })"
+          <input id="backup-time" type="time" value="${esc(s.time)}" ${off} onchange="saveSoon(this, saveBackupTime)"
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>
         <label class="flex items-center gap-2">keep the last
           <select id="backup-keep" ${off} onchange="saveBackupSettings({ keep: Number(this.value) })"
@@ -83,6 +87,7 @@ async function renderBackupSettings() {
       </div>
     </div>
     ${_driveCard(drive, s, st, off)}`;
+  for (const [id, value] of typed) if (document.getElementById(id)) document.getElementById(id).value = value;
   // the backups, to restore: in the page's Careful box (index.html #backup-restore), the last three, then all on demand
   document.getElementById('backup-list').innerHTML = list;
   const more = document.getElementById('backup-more');
@@ -207,13 +212,29 @@ async function disconnectDrive() {
 }
 
 async function saveBackupSettings(changes) {
+  let saved = [];
   try {
     await _filesPost('/api/backup/settings', changes);
+    if ('dir' in changes) saved = ['backup-dir'];
     toast('Backup settings saved', 'success');
   } catch (e) {
     toast(String(e.message), 'error');
   }
-  renderBackupSettings();
+  renderBackupSettings(saved);
+}
+
+/** The hour: nothing is drawn again, somebody may still be typing in it. */
+async function saveBackupTime(input) {
+  try {
+    await _filesPost('/api/backup/settings', { time: input.value }, { keepalive: true });
+    _backup.settings.time = input.value;
+    _backupSummary();
+    toast('Backup settings saved', 'success');
+    if (!input.isConnected) renderBackupSettings();  // another setting drew the card meanwhile, with the hour of before
+  } catch (e) {
+    toast(String(e.message), 'error');
+    renderBackupSettings();  // the hour as it was
+  }
 }
 
 async function backupNow(btn) {

@@ -22,6 +22,7 @@ async function loadAlbums() {
     _albumsLoaded = true;
     _albumsJson = json;
     albums = list;
+    if (before) refreshTrackList();
     renderLibrary();
     Selection.refresh();
     if (before) _announceNewAlbums(before, list);
@@ -70,12 +71,12 @@ function showRecentAlbums() {
 async function loadTags() {
   try {
     allTags = await apiGet('/api/tags');
-  } catch (e) {
-    allTags = [];
-  }
+  } catch (e) { /* those of before stay, and so does the filter */ }
   document.getElementById('tag-suggestions').innerHTML = allTags.map(t => `<option value="${esc(t.tag)}">`).join('');
-  if (tagFilter && !allTags.some(t => t.tag === tagFilter)) tagFilter = '';
+  const gone = tagFilter && !allTags.some(t => t.tag === tagFilter);  // its last album lost it
+  if (gone) tagFilter = '';
   renderChips();
+  if (gone) renderLibrary();
 }
 
 function renderChips() {
@@ -117,7 +118,7 @@ function onLikesChanged() {
 function _renderLikedTracks() {
   const box = document.getElementById('library-tracks');
   const q = (document.getElementById('filter-input')?.value || '').trim();
-  if (!likedOnly || q.length >= 2) return;
+  if (!likedOnly || q.length >= 2 || browseMode !== 'albums') return;
   box.classList.remove('hidden');
   box.innerHTML = likedTracks.length
     ? `<div class="flex items-baseline gap-3 mb-3">

@@ -12,6 +12,21 @@ async function renderSettings() {
     Admins.renderNote(Profiles.list(), Profiles.me());
     return;
   }
+  _renderFolders();
+  Profiles.renderSettings();
+  renderDeviceSettings();
+  renderHistorySettings();
+  renderDiscogsSettings();
+  Outside.render();
+  renderBackupSettings([], true);
+  renderDuplicates();
+  renderMoved();
+  AlbumSets.renderSummary();
+  Updates.render().then(Updates.opened);
+}
+
+/** The folders and the last scan. When they cannot be read, the other pages of Settings are there all the same. */
+async function _renderFolders() {
   let s;
   try {
     s = await apiGet('/api/libraries');
@@ -33,16 +48,6 @@ async function renderSettings() {
   const tracks = s.folders.reduce((n, f) => n + (f.tracks || 0), 0);
   SettingsNav.summary('folders', `${_count(s.folders.length, 'folder')} · ${tracks.toLocaleString()} tracks`);
   _renderScanSummary(s.scan);
-  Profiles.renderSettings();
-  renderDeviceSettings();
-  renderHistorySettings();
-  renderDiscogsSettings();
-  Outside.render();
-  renderBackupSettings();
-  renderDuplicates();
-  renderMoved();
-  AlbumSets.renderSummary();
-  Updates.render().then(Updates.opened);
 }
 
 // ── listening history: size and limit ────────────────────
@@ -266,7 +271,7 @@ function _meterSettingsHtml(d) {
         <label class="flex items-center gap-3" title="Move the needles later or earlier to match what you hear (the device keeps some sound before playing it)">
           <span>Timing</span>
           <input type="range" min="-1000" max="1000" step="10" value="${m.delay_ms}" class="np-volume w-32" style="--fill:${(m.delay_ms + 1000) / 20}%"
-            data-udn="${udn}" oninput="_showMeterDelay(this)" onchange="saveMeterSettings(this.dataset.udn, { delay_ms: Number(this.value) })" aria-label="Meter timing for ${esc(d.name)}">
+            data-udn="${udn}" oninput="_showMeterDelay(this)" onchange="saveSoon(this, i => saveMeterSettings(i.dataset.udn, { delay_ms: Number(i.value) }, i))" aria-label="Meter timing for ${esc(d.name)}">
           <span class="w-24 text-on-surface tabular-nums" data-delay-label>${_delayLabel(m.delay_ms)}</span>
         </label>
         <button class="text-primary hover:underline" data-udn="${udn}" data-name="${esc(d.name)}" onclick="Calibration.open(this.dataset.udn, this.dataset.name)"
@@ -274,13 +279,13 @@ function _meterSettingsHtml(d) {
         <label class="flex items-center gap-3" title="How far the needles go: lower it when they sit higher than the device's own meters, raise it when they sit lower">
           <span>Sensitivity</span>
           <input type="range" min="50" max="130" step="5" value="${m.sensitivity ?? 100}" class="np-volume w-32" style="--fill:${_sensitivityFill(m.sensitivity ?? 100)}"
-            data-udn="${udn}" oninput="_showMeterSensitivity(this)" onchange="saveMeterSettings(this.dataset.udn, { sensitivity: Number(this.value) })" aria-label="Meter sensitivity for ${esc(d.name)}">
+            data-udn="${udn}" oninput="_showMeterSensitivity(this)" onchange="saveSoon(this, i => saveMeterSettings(i.dataset.udn, { sensitivity: Number(i.value) }, i))" aria-label="Meter sensitivity for ${esc(d.name)}">
           <span class="w-10 text-on-surface tabular-nums" data-sensitivity-label>${m.sensitivity ?? 100}%</span>
         </label>
         <label class="flex items-center gap-2 ${['blue', 'amber', 'silver'].includes(WaxDesign.token(null, 'meter-face')) ? '' : 'hidden'}" title="The amplifier's rated power per channel: the watts scale of the meters that have one (this power at 0 dB)">
           <span>Rated power</span>
           <input type="number" min="1" max="5000" step="1" value="${m.power_w || 150}" class="w-20 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 px-2"
-            data-udn="${udn}" onchange="saveMeterSettings(this.dataset.udn, { power_w: Math.max(1, Math.min(5000, Math.round(Number(this.value) || 150))) })" aria-label="Rated power for ${esc(d.name)}">
+            data-udn="${udn}" onchange="this.value = Math.max(1, Math.min(5000, Math.round(Number(this.value) || 150))); saveMeterSettings(this.dataset.udn, { power_w: Number(this.value) })" aria-label="Rated power for ${esc(d.name)}">
           <span>W</span>
         </label>
         <span class="w-full" title="0 dB on the dial is digital full scale: mastered music swings around the middle, short of the red">The needles show the music's own level: the volume plays no part.</span>
@@ -300,15 +305,16 @@ function _showMeterSensitivity(input) {
   input.closest('label').querySelector('[data-sensitivity-label]').textContent = `${input.value}%`;
 }
 
-async function saveMeterSettings(udn, changes) {
+async function saveMeterSettings(udn, changes, input = null) {
   try {
-    const r = await fetch('/api/renderers/meters', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ udn, ...changes }) });
+    const r = await fetch('/api/renderers/meters', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ udn, ...changes }), keepalive: true });
     const body = await r.json();
     if (!r.ok) throw new Error(body.error || r.status);
+    if (input && !input.isConnected) renderDeviceSettings();  // drawn meanwhile, with the value of before
   } catch (e) {
     toast(String(e.message || 'Could not save'), 'error');
+    renderDeviceSettings();  // as it was; once saved, the page shows it already and the focus stays
   }
-  renderDeviceSettings();
   if (typeof pollPlayer === 'function') pollPlayer();  // the Now Playing screen takes it at once
 }
 
@@ -688,8 +694,8 @@ function _removalHelp(t) {
       : 'Duplicates are fixed from Review…: a copy you fix goes to a .wax-trash folder at the top of its music folder, after two confirmations. Your likes, tags and plays go to the copy you keep.';
 }
 
-async function _filesPost(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+async function _filesPost(path, body, more = {}) {
+  const r = await fetch(path, { ...more, method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `error ${r.status}`);
   return data;

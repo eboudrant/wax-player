@@ -210,7 +210,11 @@ async function playerCommand(cmd, body = {}) {
 /** The music of this page was paused or goes on, at once: shown so, then told to the server. Without an answer it is told when it is there again. */
 async function _pressedHere() {
   const sent = WaxZone.get();
-  if (playerState.zone === undefined || playerState.zone === sent) _applyState({ ...playerState });
+  if (playerState.zone === undefined || playerState.zone === sent) {
+    const at = _levelAt;
+    _applyState({ ...playerState });
+    _levelAt = at;  // nothing new was heard of the level
+  }
   const s = await BrowserPlayer.tell();
   if (s) _applyState(s, sent);
   _schedulePoll(600);
@@ -254,7 +258,10 @@ function cycleRepeat() {
 function toggleShuffle() {
   const on = !playerState?.shuffle;
   showPlayModes({ ...playerState, shuffle: on });
-  playerCommand('shuffle', { on });
+  _inQueueTurn(async () => {
+    await playerCommand('shuffle', { on });
+    _queueVersion = -1;  // dealt anew
+  });
 }
 
 function togglePlay() {
@@ -440,21 +447,52 @@ function initSeekBar() {
 
 let _volumeTimer = null;
 let _volumeTouched = 0;  // last local change: polls in flight still carry the old level for a moment
-let _volumeHeld = false;  // a finger on a volume slider: nothing moves it but the finger
+let _volumeHeld = false;  // a finger or the mouse button on a volume slider: nothing else moves it
+let _volumeWanted = 0;  // the last level this page asked for
+let _levelAt = 0;  // when the server last said the level of this page's device
+const LEVEL_FRESH = 6000;  // ms: older than this, somebody may have turned it down since (the page was hidden, the server away)
 const _maxVolume = () => playerState?.max_volume || 100;  // the device's limit, set in Settings
 
+/** The level a step, a notch or a swipe counts from: what this page asked for a moment ago, else what the device said a moment ago; never where a
+ *  slider was left, which may be far louder. null: not known now. It is asked for, and nothing is sent. */
+function _levelNow() {
+  if (_deviceUnseen()) return _askLevel();
+  if (Date.now() - _volumeTouched <= 2000) return _volumeWanted;
+  const level = playerState?.volume;
+  if (typeof level === 'number' && Date.now() - _levelAt < LEVEL_FRESH) return Math.min(level, _maxVolume());
+  return _askLevel();
+}
+
+/** Another tab of this browser chose another device, and this page has not heard of that one yet: what it shows is about the one before. */
+const _deviceUnseen = () => playerState?.zone !== undefined && playerState.zone !== WaxZone.get();
+
+function _askLevel() {
+  if (!_polling) _schedulePoll(0);  // one answer is waited for at a time
+  return null;
+}
+
+function volumeStep(delta) {
+  if (!playerState?.can_volume) return;
+  const level = _levelNow();
+  if (level !== null) setVolume(level + delta);
+}
+
 function setVolume(v) {
+  if (_deviceUnseen()) return void _askLevel();
   v = Math.max(0, Math.min(_maxVolume(), Math.round(Number(v))));
   const vol = document.getElementById('np-volume');
   vol.value = v;
   vol.style.setProperty('--fill', `${v / _maxVolume() * 100}%`);
   _volumeTouched = Date.now();
+  _volumeWanted = v;
   showVolumeOsd(v);
   if (typeof NowPlaying !== 'undefined') NowPlaying.showVolume(v);
   // sent while it moves, not only once it stops: at most every VOLUME_EVERY ms, the last value always
   clearTimeout(_volumeTimer);
+  const zone = WaxZone.get();
   const wait = Math.max(0, VOLUME_EVERY - (performance.now() - _volumeSentAt));
   _volumeTimer = setTimeout(() => {
+    if (WaxZone.get() !== zone) return;
     _volumeSentAt = performance.now();
     playerCommand('volume', { volume: v });
   }, wait);
@@ -484,12 +522,24 @@ function showVolumeOsd(v) {
 const TOUCH_VOLUME = { slow: 0.25, fast: 1.5, speed: 0.8, still: 6 };  // tuned on the iPad: 0.4 / 2.5 / 0.6 was too sensitive  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
 // how far (px) a finger may wander and still be a tap
 
+/** The mouse button is down on a volume slider. */
+function _holdVolume() {
+  _volumeHeld = true;
+  const over = new AbortController();
+  const end = () => {
+    over.abort();
+    _volumeHeld = false;
+  };
+  for (const type of ['pointerup', 'pointercancel', 'blur', 'contextmenu']) window.addEventListener(type, end, { signal: over.signal });  // let go anywhere
+  window.addEventListener('pointermove', e => { if (!e.buttons) end(); }, { signal: over.signal });  // or where the page did not hear of it
+}
+
 /**
  * Volume with a finger (an iPad, a phone), on the whole volume area (`zone`: the slider, its icons, the level): a swipe
  * in any direction, right or up louder, left or down quieter, by its distance and speed (fine when slow, further when
  * fast), sent while it moves; a tap on the slider sets the volume there (its end is the device's limit, Settings), a
  * tap on a button is that button's. The mouse keeps the browser's slider.
- * While held, no update from the device moves it.
+ * While held, no update from the device moves it, for the mouse too. Let go, it follows the device, also with the focus still on it.
  */
 function attachTouchVolume(input, zone = input) {
   if (!input || !zone || zone.dataset.touch) return;
@@ -501,6 +551,7 @@ function attachTouchVolume(input, zone = input) {
     if (drag) drag.touch = true;  // no click comes after this: a tap on a button is clicked below
   }, { passive: false });
   zone.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.target === input && e.button === 0 && !e.ctrlKey) _holdVolume();
     if (e.pointerType === 'mouse' || drag) return;
     if (!e.target.closest('button')) e.preventDefault();  // no jump to where the finger lands
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp,
@@ -512,7 +563,10 @@ function attachTouchVolume(input, zone = input) {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < TOUCH_VOLUME.still) return;  // still a tap
-    drag.moved = true;
+    drag.moved = true;  // no tap any more, also while the level is not known
+    const level = _levelNow();  // turned down on the device while the finger lay still: on from there. Its own steps of less than one stay
+    if (level === null) return void Object.assign(drag, { x: e.clientX, y: e.clientY, at: e.timeStamp });  // not known yet: this far does not count
+    if (Math.abs(level - drag.value) >= 1) drag.value = level;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     const now = e.timeStamp;  // when the finger was there, not when a busy page heard of it
@@ -539,9 +593,14 @@ function attachTouchVolume(input, zone = input) {
     const tapped = !drag.moved && e.type === 'pointerup' && drag.touch ? drag.button : null;
     drag = null;
     _volumeHeld = false;
-    _volumeTouched = Date.now();  // the device's next readings may still carry the level from before
     tapped?.click();
   };
+  input.addEventListener('keydown', e => {
+    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (!step) return;  // with ctrl or alt too: the browser's own step would count from the slider
+    e.preventDefault();
+    volumeStep(step);
+  });
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
 }
@@ -575,7 +634,7 @@ function initVolumeWheel(el = document.getElementById('np-volume-wrap')) {
     if (box && box.scrollHeight > box.clientHeight + 1) return;
     e.preventDefault();
     const step = e.deltaY ? wheelStep(w, e.deltaY, e.deltaMode > 0, e.timeStamp) : 0;  // sideways: nothing
-    if (step) setVolume(Number(document.getElementById('np-volume').value) + step);
+    if (step) volumeStep(step);
   }, { passive: false });
 }
 
@@ -603,6 +662,11 @@ function _applyState(s, sent) {
   if (!s || s.renderer === undefined) return;
   if (sent !== undefined && sent !== WaxZone.get()) return;
   if (s.zone !== undefined && s.zone !== WaxZone.get()) _zoneChanged(s.zone);
+  if (s.renderer?.udn !== playerState?.renderer?.udn) {  // another device: nothing meant for the one before reaches it
+    clearTimeout(_volumeTimer);
+    _volumeTouched = 0;
+  }
+  _levelAt = Date.now();
   const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
   if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
   if (BrowserPlayer.untold() && s.renderer?.udn === BrowserPlayer.udn) s.playing = BrowserPlayer.playing();  // it was paused here since
@@ -665,7 +729,7 @@ function _applyState(s, sent) {
   volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
   const max = s.max_volume || 100;
   if (vol.max !== String(max)) vol.max = max;  // the slider ends at the device's limit
-  if (s.volume !== null && !_volumeHeld && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
+  if (s.volume !== null && !_volumeHeld && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
   vol.style.setProperty('--fill', `${vol.value / max * 100}%`);
   document.getElementById('np-volume-wrap').title = max < 100 ? `Volume, up to ${max} (scroll to change)` : 'Volume (scroll to change)';
 
@@ -710,25 +774,35 @@ function _noteServerTime(s, sentAt, receivedAt) {
 
 let _toldNoPlace = false;  // said once, until the player answers again
 
+const POLL_PATIENCE = 10000;  // ms: an answer that never comes must not stop the page from asking again
+let _polling = 0;  // answers waited for
 async function pollPlayer() {
+  _polling += 1;
   try {
     const sent = WaxZone.get();
     const sentAt = Date.now();
-    const s = await apiGet('/api/player');
+    const s = await apiGet('/api/player', POLL_PATIENCE);
     _noteServerTime(s, sentAt, Date.now());
     _toldNoPlace = false;
     _applyState(s, sent);
+    _levelAt = Math.min(_levelAt, sentAt);  // an answer that took long, the computer asleep meanwhile
   } catch (e) {  // offline: keep the last state. Or no place for this browser (server/player.py NoPlace)
     if (e.status === 503 && e.said && !_toldNoPlace) {
       _toldNoPlace = true;
       toast(e.said, 'error');
     }
+  } finally {
+    _polling -= 1;
   }
   // a background tab only needs to notice a track change now and then
   _schedulePoll(document.hidden ? 15000 : playerState?.playing || BrowserPlayer.playing() ? 1000 : 4000);
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) _schedulePoll(0); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  _levelAt = 0;  // a hidden page hears of the device now and then only
+  _schedulePoll(0);
+});
 
 function _schedulePoll(ms) {
   clearTimeout(_playerPoll);
@@ -739,6 +813,8 @@ function _schedulePoll(ms) {
 
 let _queueVersion = -1;
 
+const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has failed, and the next one gets its turn. A device that wakes up takes some seconds
+
 async function _queueCommand(op, body = {}) {
   const sent = WaxZone.get();
   let r, s;
@@ -748,13 +824,16 @@ async function _queueCommand(op, body = {}) {
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout?.(QUEUE_PATIENCE),
     });
     s = await r.json();
   } catch (e) {
+    _queueVersion = -1;  // it may have been done all the same: the list is read again
     toast(failureText(e), 'error');  // no answer: said, as for the other commands
     return null;
   }
   if (!r.ok) {
+    _queueVersion = -1;
     toast(s.error || 'The queue could not be changed', 'error');
     return null;
   }
@@ -763,7 +842,7 @@ async function _queueCommand(op, body = {}) {
 }
 
 async function _queueAdd(body, where) {
-  const s = await _queueCommand('add', { ...body, where });
+  const s = await _inQueueTurn(() => _queueCommand('add', { ...body, where }));
   if (!s) return;
   const idle = !s.playing && !s.external;
   if (where === 'next') toast(idle ? 'Added to the queue: press play' : 'Plays next', 'success');
@@ -775,14 +854,15 @@ function queueAlbum(albumId, where) { _queueAdd({ album_id: albumId }, where); }
 function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where); }
 
 function _queueRowHtml(it, total, current = -1) {
+  const key = _queueKey(it);
   const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const cls = it.current ? 'current' : (it.played ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos - 1})" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos + 1})" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueRemove(${it.pos})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   return `
-    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${it.pos})" title="Play this track">
+    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${key})" title="Play this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([it.title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
@@ -795,16 +875,17 @@ function _queueRowHtml(it, total, current = -1) {
 async function _loadQueue(force = false) {
   let q;
   try {
-    q = await apiGet('/api/player/queue');
+    q = await apiGet('/api/player/queue', POLL_PATIENCE);
   } catch (e) {
-    return;  // the list stays; the next state that tells of a change asks again
+    return false;  // the list stays; the next state that tells of a change asks again
   }
-  if (!force && q.version === _queueVersion) return;
+  if (!force && q.version === _queueVersion) return true;
   _queueVersion = q.version;
+  _queueShown = q;
   const list = document.getElementById('queue-list');
   if (!q.items.length) {
     list.innerHTML = '<div class="text-center py-10 text-outline"><i class="bi bi-music-note-list text-4xl text-outline-v block mb-3"></i>The queue is empty. Use “Play next” or “Add to queue” on an album or a track.</div>';
-    return;
+    return true;
   }
   // the future only: what was played is in the History tab
   const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
@@ -826,6 +907,7 @@ async function _loadQueue(force = false) {
   });
   Keys.keep(list, () => { list.innerHTML = html; });
   list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+  return true;
 }
 
 let _queueTracks = [];  // what plays and what comes next, as the list shows it
@@ -878,17 +960,38 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && queueIsOpen() && !AppModal.top()) closeQueue();
 });
 
-async function queueJump(pos) {
-  if (await _queueCommand('jump', { pos })) _loadQueue(true);
+// The server takes a place in the queue, and each change moves the places after it. So a tap is about an entry, by its lasting number, and one change
+// waits for the one before: its place is looked up in the queue as that one left it.
+let _queueShown = null;  // the queue as the server last gave it: { index, items }
+let _queueTurn = Promise.resolve();
+
+/** Runs `change` when those before it are over; gives its answer. Not for another device than the one that was chosen when it was tapped. */
+function _inQueueTurn(change) {
+  const zone = WaxZone.get();
+  const mine = _queueTurn.then(() => (WaxZone.get() === zone ? change() : void toast('Another device was chosen: its queue was not changed')));
+  _queueTurn = mine.catch(() => {});  // said already
+  return mine;
 }
-async function queueMove(pos, to) {
-  if (await _queueCommand('move', { pos, to })) _loadQueue(true);
+
+const _queueKey = it => it.entry || it.pos;  // another server's queue may come without
+
+function _queueChange(op, key, by = 0) {
+  return _inQueueTurn(async () => {
+    if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return toast(UNREACHABLE, 'error');  // changed elsewhere, or the last answer was lost
+    const { items, index } = _queueShown;
+    const it = items.find(i => _queueKey(i) === key);
+    if (!it) return;  // gone meanwhile
+    const to = it.pos + by;
+    if (by && (to <= index || to >= items.length)) return;  // tapped once more than there are places
+    if (await _queueCommand(op, by ? { pos: it.pos, to } : { pos: it.pos })) await _loadQueue(true);
+  });
 }
-async function queueRemove(pos) {
-  if (await _queueCommand('remove', { pos })) _loadQueue(true);
-}
+
+const queueJump = key => _queueChange('jump', key);
+const queueMove = (key, by) => _queueChange('move', key, by);
+const queueRemove = key => _queueChange('remove', key);
 async function clearUpcoming() {
-  if (await _queueCommand('clear')) {
+  if (await _inQueueTurn(() => _queueCommand('clear'))) {
     toast('Cleared what comes next');
     _loadQueue(true);
   }
