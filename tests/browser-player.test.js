@@ -14,6 +14,7 @@ function page() {
   const made = [];
   const p = { noted: 0, up: true, status: 206, sent: [], toasts: [], said: null, takes: true, refuses: 502, length: 200, lost: false, zone: 'browser:client-0123456789' };
   let due = null;
+  let gate = null;  // an answer that is still on its way
   let answer = { active: true, cmd: 1, uri: A, load: 1, position: 0, next_uri: '/media/2.flac?e=2', want: 'PLAYING', seek: { seq: 0, to: 0 }, volume: null };
   class Audio {
     constructor() { Object.assign(this, { src: '', paused: true, ended: false, currentTime: 0, duration: 200, volume: 1, readyState: 4, error: null, on: {} }); made.push(this); }
@@ -41,7 +42,9 @@ function page() {
         if (p.lost) throw new TypeError('Failed to fetch');  // it was taken, and nobody hears of it
         return { ok: p.takes, status: p.takes ? 200 : p.refuses, json: async () => ({ error: p.takes ? '' : 'no' }) };
       }
-      return { ok: true, status: url === A ? p.status : 200, json: async () => answer };
+      const now = answer;
+      if (url === '/api/browser/sync') await gate;
+      return { ok: true, status: url === A ? p.status : 200, json: async () => now };
     },
   };
   vm.runInNewContext(`${code};globalThis.here = BrowserPlayer;`, box);
@@ -50,6 +53,7 @@ function page() {
   p.sync = async a => { answer = { ...answer, ...a }; await rest(); due?.(); await rest(); };
   p.heard = () => made.find(el => el.src && !el.paused)?.src;
   p.fetched = uri => made.some(el => el.src === uri);
+  p.holdAnswer = () => { let open; gate = new Promise(r => { open = r; }); return async () => { gate = null; open(); await rest(); }; };
   p.track = () => made.find(el => el.src === A);
   p.breaks = async (error, at) => { const el = p.track(); Object.assign(el, { currentTime: at, paused: true, error: { code: error } }); el.on.error.forEach(fn => fn({ target: el })); await rest(); };
   return p;
@@ -226,6 +230,30 @@ test('the last track ends while the server is away: a Play from before is not to
   p.up = true;
   await p.sync({ want: 'STOPPED' });
   assert.deepEqual([p.sent, p.said.state], [[], 'ENDED']);
+});
+
+test('Stop from elsewhere while the server is away: a Play pressed here before is not told', async () => {
+  const p = page();
+  await p.sync();
+  p.up = false;
+  await p.press('pause');
+  await p.press('resume');
+  p.up = true;
+  await p.sync({ cmd: 4, want: 'STOPPED' });
+  await p.sync();
+  assert.deepEqual([p.sent, p.heard()], [[], undefined]);
+});
+
+test('Pause just after Next: the answer about the new track was asked before it, and does not undo it', async () => {
+  const p = page();
+  await p.sync();
+  const answered = p.holdAnswer();
+  await p.sync({ cmd: 2, uri: '/media/7.flac?e=7', load: 2, next_uri: '' });
+  await p.press('pause');
+  await answered();
+  assert.deepEqual([p.heard(), p.sent], [undefined, ['pause']]);
+  await p.sync();
+  assert.equal(p.heard(), undefined);
 });
 
 test('while paused, the other buttons are not Play: volume, a place, the next one', async () => {

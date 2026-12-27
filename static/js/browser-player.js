@@ -211,15 +211,16 @@ const BrowserPlayer = (() => {
     return null;
   }
 
-  /** What the server wants, but for what was pressed here and it has not taken yet, or had not as this was asked. Another track set meanwhile
-   *  (from elsewhere, or none: it started again) is newer than that. */
+  /** What the server wants, but for what was pressed here and it has not taken yet, or had not as this was asked. A Stop or another track from
+   *  elsewhere is newer than that, when it was asked after the press; and so is a server that started again. */
   function _heldOver(d, asked) {
-    if (!d.active || d.uri !== curUri || d.load !== load) {
+    const since = asked === presses;
+    if (!d.active || !d.uri || (since && (d.uri !== curUri || d.load !== load || d.want === 'STOPPED'))) {
       held = '';
       return d;
     }
     if (held) tell().then(s => { if (s) syncSoon(); });
-    return held || asked !== presses ? { ...d, want } : d;
+    return held || !since ? { ...d, want } : d;
   }
 
   /** The music waits and the server does not answer: said once, until it does. */

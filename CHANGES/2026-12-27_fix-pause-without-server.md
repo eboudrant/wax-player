@@ -10,7 +10,8 @@ Three faults of the page as a player:
 
 - **Pause did nothing without the server.** The page asked the server, and paused when it was told to. Without an answer the music played on from what it had. Now the page pauses, or
   goes on, as the button is pressed, and tells the server. Without an answer it tells it again after each sync that is answered, until the server takes it. Until then what was pressed
-  here counts, and not what the server says of playing and pausing, unless another track was set meanwhile. All other buttons are for the server alone, as before.
+  here counts, and not what the server says of playing and pausing, unless it was stopped or another track was set meanwhile. When the server itself says no twice, that is told and
+  the server is followed. All other buttons are for the server alone, as before.
 - **A track picked up after a lost connection fetched the next one as well.** While the length of a track was not known yet, it was taken for almost over, so all of the next track came at
   once, beside the one that plays. On a slow line there was little left for that one. Now the length has to be known.
 - **A line where nothing moves said nothing.** Only a connection that breaks was told. Now it is also said when the sound waits and two syncs in a row had no answer, once until there is one.
@@ -31,7 +32,7 @@ What the server answers, and what is stored, has not changed. When the server it
   - One queue for all players: Pause and Play as before.
   - Mute for 40 s: the page says so after 7 s of silence, before it said nothing.
   - While paused: the volume changes and nothing plays; Next plays the next track.
-- Eleven new tests of the page's player: the server away, an answer that is lost, a no, a proxy, two presses, another track meanwhile, the lock screen, the last track, the other buttons.
+- Thirteen new tests of the page's player: the server away, an answer that is lost, a no, a proxy, two presses, another track or a Stop meanwhile, Pause just after Next, the lock screen, the last track, the other buttons.
   The one for the next track fails without the change.
 - All the Python and JavaScript tests.
 - Not tried: Safari, a real phone.
