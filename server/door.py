@@ -495,7 +495,8 @@ class DoorHandler(Handler):
         """A device asks to be let in. What it asks with goes into a cookie, out of the address line; whoever is not signed in does that first."""
         if self._query("ask"):
             asked = letin.asked(self._query("ask"), self._query("device"))
-            return self._go("/auth/device", self._cookie(ASKED, asked, letin.ASKING if asked else 0))
+            letin.leave(self._cookies[ASKER])  # who signed in for the question before is not who answers this one
+            return self._go("/auth/device", self._cookie(ASKED, asked, letin.ASKING if asked else 0), self._cookie(ASKER, "", 0))
         asked = letin.read(self._cookies[ASKED])
         if not asked:
             return self._words_page(*OVER)

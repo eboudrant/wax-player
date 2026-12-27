@@ -245,12 +245,16 @@ class QuestionTest(LetInTest):
         self.assertEqual(said, ["same-origin", "no-referrer", "same-origin"])
 
     def test_a_question_that_was_put_in_another_place(self):
-        """The cookie says another device by now: the press is for the one that was shown."""
+        """The cookie says another device by now: a press is never for that one, unseen."""
+        other = f"/auth/device?ask={'0' * 64}&device=Other"
         page = self.asked()
-        self.b.ask("GET", f"/auth/device?ask={'0' * 64}&device=Other")
-        code = way_back(self.press(page), test_signin.NAME)["code"]
-        self.assertEqual(self.join(code)["profile"]["id"], "main")
-        self.assertEqual(self.listed()[0]["name"], "Kitchen tablet")
+        self.b.ask("GET", other)
+        self.assertEqual((self.press(page), letin._codes), ("/auth/device?why=press", {}), "who signed in for the first alone")
+        self.b.sign_in()
+        page = self.begin()[2]
+        self.b.ask("GET", other)
+        self.assertEqual(self.join(way_back(self.press(page), test_signin.NAME)["code"])["profile"]["id"], "main")
+        self.assertEqual(self.listed()[0]["name"], "Kitchen tablet", "the one that was shown")
 
     def test_what_is_no_question(self):
         for q in ("", "?ask=", "?ask=abc&device=x", f"?device=x&ask={'G' * 64}"):
@@ -289,6 +293,18 @@ class QuestionTest(LetInTest):
         self.b.sign_in()
         self.b.ask("POST", "/auth/out", **HERE)
         self.assertIn(b"Sign in to listen", self.b.ask("GET", "/auth/device")[2], "signed out is signed out")
+
+    def test_the_next_question_after_another_account(self):
+        self.settings(people=[test_signin.KIM, {"address": "ada@example.com", "profile": profiles.add("Ada")}])
+        self.b.sign_in()
+        self.begin()
+        self.claims = {"email": "ada@example.com", "sub": "1002"}
+        self.google()
+        self.assertIn(b"ada@example.com", self.b.ask("GET", "/auth/device")[2])
+        page = self.begin(proof=secrets.token_urlsafe(32))[2]
+        self.assertIn(b"kim@example.com", page)
+        self.assertNotIn(door.ASKER, self.b.jar)
+        self.assertIn("code=", self.press(page))
 
     def test_the_question_is_gone_when_google_is_done(self):
         self.begin()
@@ -391,6 +407,51 @@ class CodeTest(LetInTest):
             page = self.asked(other, proof=secrets.token_urlsafe(32))
             self.assertEqual(self.ask(self.home, "POST", f"/api/outside/{path}", json.dumps(body), Content_Type="application/json")[0], 200)
             self.assertEqual((self.join(code), self.press(page, b=other)), ("unknown", "/auth/device?why=press"), path)
+
+    def test_nobody_comes_in_between_the_halves_of_a_removal(self):
+        """Somebody who presses without a pause, before and after each step of it."""
+        tried = []
+
+        def try_it():
+            self.proof, self.key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+            page = self.begin()[2]
+            code = way_back(self.press(page), test_signin.NAME) if b"Let this device in?" in page else None
+            tried.append(self.key if code and isinstance(self.join(code["code"]), dict) else "")
+
+        def between(module, name):
+            real = getattr(module, name)
+
+            def step(*args):
+                try_it()
+                try:
+                    return real(*args)
+                finally:
+                    try_it()
+
+            return mock.patch.object(module, name, step)
+
+        for everything in (True, False):
+            for full in (False, True):  # a disk that is full: each step comes all the same
+                tried.clear()
+                self.b.sign_in()
+                shown = next(s["id"] for s in signin.public()["browsers"])
+                body = {"all": True} if everything else {"id": shown}
+                real = signin._save
+
+                def save(name, d, full=full, real=real):
+                    if full and name == "signed-in.json":
+                        raise OSError("full")
+                    real(name, d)
+
+                with between(signin, "remove_browsers"), between(signin, "remove_browser"), between(letin, "end"), between(invitation, "remove_all"):
+                    with mock.patch.object(signin, "_save", save):
+                        status = self.ask(self.home, "POST", "/api/outside/browsers/remove", json.dumps(body), Content_Type="application/json")[0]
+                self.assertEqual(status, 500 if full else 200)
+                self.assertTrue(tried[0], "before it began")
+                self.assertEqual([k for k in tried[1:] if k], [], (everything, full))
+                self.key = tried[0]
+                self.assertEqual(self.get() == "signed_out", everything, "one that was let in before stays when only its browser is removed")
+                invitation.remove_all()
 
     def test_a_browser_that_is_removed_leaves_no_code(self):
         self.b.sign_in()

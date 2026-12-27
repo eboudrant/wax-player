@@ -970,14 +970,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 signin.remove_person(body.get("address"))
                 invitation.leave_person(body.get("address"))  # not when they are on the list still: "signed out" would not be true
             elif p == "/api/outside/browsers/remove" and body.get("all") is True:
-                letin.end()  # first: what comes in until then is removed with the rest
-                try:
-                    invitation.remove_all()
-                finally:
+                try:  # in this order: whoever is signed in can let a device in until the last moment
                     signin.remove_browsers()
+                finally:
+                    letin.end()
+                    invitation.remove_all()
             elif p == "/api/outside/browsers/remove":
-                letin.end(str(body.get("id") or "-"))
-                signin.remove_browser(body.get("id"))
+                try:
+                    signin.remove_browser(body.get("id"))
+                finally:
+                    letin.end(str(body.get("id") or "-"))
             elif p == "/api/outside/invite" and "take_back" in body:
                 invitation.end(str(body["take_back"]) or "-")
             elif p == "/api/outside/invite":
