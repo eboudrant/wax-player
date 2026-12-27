@@ -4508,6 +4508,37 @@ test.describe('Pages', () => {
     await expect(hour).toHaveValue('23:30');
   });
 
+  test('settings: an hour, then another setting at once: the page shows both', async ({ page }) => {
+    await mockApi(page);
+    const s = { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false, drive_on: true, drive_keep: 30 };
+    await page.route('**/api/backup/settings', async route => {
+      const b = route.request().postDataJSON();
+      if (b.time) await new Promise(r => setTimeout(r, 400));  // the hour arrives last
+      Object.assign(s, b);
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.route('**/api/backup', async route => route.fulfill({ json: { settings: { ...s }, folder: '/data/backups', keep_choices: [5, 10, 30, 90], local: true, backups: [], status: { running: false, last_ok: 0, last_size: 0, error: '' } } }));
+    await page.goto('/#settings/backup');
+    const hour = page.locator('#backup-time');
+    await hour.evaluate(el => { el.focus(); el.value = '23:30'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.locator('#backup-keep').selectOption('10');
+    await expect.poll(() => s).toMatchObject({ time: '23:30', keep: 10 });
+    await expect(hour).toHaveValue('23:30');
+    await expect(page.locator('#backup-keep')).toHaveValue('10');
+  });
+
+  test('settings: an hour is saved when the page goes right after', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/backup');
+    const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/backup/settings'), { timeout: 600 });
+    await page.locator('#backup-time').evaluate(el => {
+      el.value = '23:30';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect((await sent).postDataJSON()).toEqual({ time: '23:30' });
+  });
+
   test('settings: what is typed in Backup stays when something else is saved, and when it is refused', async ({ page }) => {
     await mockApi(page, { drive: { configured: false, client_id: '', connected: false, account: '', error: '', backups: [], pending: null } });
     await page.route('**/api/backup/drive/client', r => r.fulfill({ status: 400, json: { error: 'paste the client ID and its secret' } }));

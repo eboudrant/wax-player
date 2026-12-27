@@ -14,7 +14,7 @@ function _backupWhen(t) {
 }
 
 /** `saved`: the fields that were just saved: they show what the server made of them. What is typed in another one stays. */
-async function renderBackupSettings(saved = []) {
+async function renderBackupSettings(saved = [], opened = false) {
   const box = document.getElementById('backup-settings');
   if (!box) return;
   try {
@@ -48,7 +48,7 @@ async function renderBackupSettings(saved = []) {
         <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" onclick="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
       </li>`).join('')
     : `<li class="py-2 text-sm text-outline">${lan ? 'None yet.' : 'Listed on your local network only.'}</li>`;
-  const typed = [...box.querySelectorAll('input[type=text], input[type=password]')].filter(i => i.value !== i.defaultValue && !saved.includes(i.id)).map(i => [i.id, i.value]);
+  const typed = opened ? [] : [...box.querySelectorAll('input[type=text], input[type=password]')].filter(i => i.value !== i.defaultValue && !saved.includes(i.id)).map(i => [i.id, i.value]);
   box.innerHTML = `
     <div id="backup-now-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
       <i class="bi bi-cloud-arrow-up text-xl text-primary"></i>
@@ -226,10 +226,11 @@ async function saveBackupSettings(changes) {
 /** The hour: nothing is drawn again, somebody may still be typing in it. */
 async function saveBackupTime(input) {
   try {
-    await _filesPost('/api/backup/settings', { time: input.value });
+    await _filesPost('/api/backup/settings', { time: input.value }, { keepalive: true });
     _backup.settings.time = input.value;
     _backupSummary();
     toast('Backup settings saved', 'success');
+    if (!input.isConnected) renderBackupSettings();  // another setting drew the card meanwhile, with the hour of before
   } catch (e) {
     toast(String(e.message), 'error');
     renderBackupSettings();  // the hour as it was

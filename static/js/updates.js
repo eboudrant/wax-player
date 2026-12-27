@@ -552,10 +552,11 @@ docker rm wax-player</pre></details>`;
   /** The hour: only what says it is drawn again, somebody may still be typing in it. */
   async function setAutoTime(input) {
     try {
-      await _filesPost('/api/update/auto', { time: input.value });
+      await _filesPost('/api/update/auto', { time: input.value }, { keepalive: true });
       await load();
       _summary();
-      if ($('updates-part')) $('updates-part').innerHTML = _updatePart();
+      if (!input.isConnected) render();
+      else if ($('updates-part')) $('updates-part').innerHTML = _updatePart();
       toast(`New versions install by themselves, after ${state.auto.time}`, 'success');
     } catch (e) {
       toast(String(e.message), 'error');
