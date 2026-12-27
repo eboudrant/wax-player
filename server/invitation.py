@@ -291,6 +291,7 @@ def let_in(address: str, mark: str, name: str, key: str, code: str) -> dict:
                 raise Refused("unknown")
             if has_many(address, mark):
                 raise Refused("full")
+            signed = {x: s for x, s in signed.items() if signin.is_on_list(s["address"], s["mark"])}  # what a full disk left of others goes
             said = _in(now)  # before it is written down: nothing can go wrong after that
             _save(signed={**signed, k: d})  # also those that look too old: the clock may be wrong (`_late`)
         except OSError as e:

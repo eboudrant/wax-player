@@ -81,33 +81,44 @@ def read(cookie: str) -> tuple[str, str] | None:
     return None
 
 
-def signed_in_for_it(person: dict, ask: str) -> str:
-    """Somebody signed in only to answer this question: the cookie by which their browser is known, for that alone."""
+def signed_in_for_it(person: dict, ask: str, session: dict | None = None) -> str:
+    """Somebody signed in only to answer this question: the cookie by which their browser is known, for that alone. `session`: who was signed in there
+    already, for `end`."""
     token = secrets.token_urlsafe(32)
     with _lock:
-        _put(_people, signin._hash(token), {"address": person["address"], "mark": person["mark"], "ask": ask}, ASKING)
+        _put(
+            _people,
+            signin._hash(token),
+            {"address": person["address"], "mark": person["mark"], "ask": ask, "browser": (session or {}).get("session", "")},
+            ASKING,
+        )
     return token
 
 
 def who(token: str, session: dict | None, ask: str = "") -> dict | None:
-    """Who is asked: {"by": the browser, "address", "mark", "profile"}. `ask`: about this question, "": about whatever is open there. Who signed in for
-    the question goes before who was signed in already: they chose another account."""
+    """Who is asked: {"by": the browser, "browser": its session or "", "address", "mark", "profile"}. `ask`: about this question, "": about whatever
+    is open there. Who signed in for the question goes before who was signed in already: they chose another account."""
     by, d = signin._hash(token) if token else "", None
     with _lock:
         if by:
             d = _get(_people, by)
             d = d if d and ask in ("", d["ask"]) else None
     if not d and session and session.get("address"):
-        by, d = session["session"], {"address": session["address"], "mark": session["mark"]}
+        by, d = session["session"], {"address": session["address"], "mark": session["mark"], "browser": session["session"]}
     person = signin.still(d["address"], d["mark"]) if d else None
-    return {"by": by, **{k: person[k] for k in ("address", "mark", "profile")}} if person else None
+    return {"by": by, "browser": d["browser"], **{k: person[k] for k in ("address", "mark", "profile")}} if person else None
 
 
 def question(person: dict, ask: str, device: str) -> str:
     """The word for the page's two buttons. One question at a time in a browser."""
     word = secrets.token_urlsafe(32)
     with _lock:
-        _put(_questions, person["by"], {"word": signin._hash(word), "ask": ask, "device": device, "address": person["address"], "mark": person["mark"]}, ASKING)
+        _put(
+            _questions,
+            person["by"],
+            {"word": signin._hash(word), "ask": ask, "device": device, **{k: person[k] for k in ("address", "mark", "browser")}},
+            ASKING,
+        )
     return word
 
 
@@ -124,7 +135,7 @@ def answer(person: dict, word: str, yes: bool) -> str:
         _put(
             _codes,
             signin._hash(code),
-            {**{k: q[k] for k in ("ask", "device", "address", "mark")}, "by": person["by"], "good": time.monotonic() + GOOD, "used": False},
+            {**{k: q[k] for k in ("ask", "device", "address", "mark", "browser")}, "good": time.monotonic() + GOOD, "used": False},
             KEPT,
         )
         return _way_back(code=code)
@@ -141,10 +152,11 @@ def leave(token: str) -> None:
 
 
 def end(browser: str = "") -> None:
-    """Somebody at home removed everything, or this browser (as `signin.public` names it): what is under way ends too."""
+    """Somebody at home removed everything, or this browser (as `signin.public` names it): what is under way ends too,
+    also what was pressed there with another account."""
     with _lock:
         for kept in (_people, _questions, _codes):
-            for k in [k for k, d in kept.items() if not browser or d.get("by", k).startswith(browser)]:
+            for k in [k for k, d in kept.items() if not browser or d["browser"].startswith(browser)]:
                 del kept[k]
 
 

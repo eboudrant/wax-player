@@ -313,6 +313,23 @@ class QuestionTest(LetInTest):
         del self.b.jar[door.ASKED]
         self.assertEqual((self.b.back(asked)[1]["Location"], letin._people), ("/auth/device", {}))
 
+    def test_another_question_while_google_is_open(self):
+        """They signed in for the first device: that never lets the second one in."""
+        self.begin()
+        status, headers, _ = self.b.ask("GET", "/auth/google?for=device")
+        asked = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(headers["Location"]).query))
+        self.begin(device="Other", proof=secrets.token_urlsafe(32))
+        self.assertEqual((self.b.back(asked)[1]["Location"], letin._people), ("/auth/device?why=again", {}))
+        page = self.b.ask("GET", "/auth/device?why=again")[2]
+        self.assertIn(b"Begin again", page)
+        self.assertNotIn(b'name="word"', page)
+        self.google()
+        self.assertIn(b"Other", self.b.ask("GET", "/auth/device")[2])
+
+    def test_no_question_no_google(self):
+        self.assertEqual(self.b.ask("GET", "/auth/google?for=device")[1]["Location"], "/auth/device")
+        self.assertNotIn(door.START, self.b.jar)
+
     def test_another_account_that_is_not_on_the_list(self):
         self.b.sign_in()
         self.begin()
@@ -453,6 +470,17 @@ class CodeTest(LetInTest):
                 self.assertEqual(self.get() == "signed_out", everything, "one that was let in before stays when only its browser is removed")
                 invitation.remove_all()
 
+    def test_a_browser_that_is_removed_leaves_no_code_of_another_account(self):
+        self.settings(people=[test_signin.KIM, {"address": "ada@example.com", "profile": profiles.add("Ada")}])
+        self.b.sign_in()
+        shown = signin.public()["browsers"][0]["id"]
+        self.claims = {"email": "ada@example.com", "sub": "1002"}
+        code = self.code()
+        letin.end("0" * len(shown))
+        self.assertEqual(len(letin._codes), 1, "another browser")
+        self.ask(self.home, "POST", "/api/outside/browsers/remove", json.dumps({"id": shown}), Content_Type="application/json")
+        self.assertEqual(self.join(code), "unknown")
+
     def test_a_browser_that_is_removed_leaves_no_code(self):
         self.b.sign_in()
         code = way_back(self.press(self.begin()[2]), test_signin.NAME)["code"]
@@ -518,6 +546,14 @@ class WhoseItIsTest(LetInTest):
         signin.remove_person("Kim@example.com")
         invitation.leave_person("Kim@example.com")
         self.assertEqual(invitation._signed(), {})
+
+    def test_what_a_full_disk_left_goes_with_the_next_one(self):
+        self.let_in()
+        old = next(iter(invitation._signed()))
+        self.settings(people=[test_signin.KIM])  # off the list and on it again, and nobody could write the first half down
+        self.key = secrets.token_urlsafe(32)
+        self.let_in()
+        self.assertEqual((len(invitation._signed()), old in invitation._signed()), (1, False))
 
     def test_removed_at_home(self):
         self.let_in()

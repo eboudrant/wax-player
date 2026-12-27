@@ -57,7 +57,7 @@ KEY = "X-Wax-Key"  # of a device that came in with an invitation (server/invitat
 # __Host-: the browser takes such a cookie only over https, from this very name, and no other name of the same domain can set it
 START, SESSION, KNOWN, REFUSED = "__Host-wax_start", "__Host-wax_session", "__Host-wax_known", "__Host-wax_refused"
 ASKED, ASKER = "__Host-wax_asked", "__Host-wax_asker"  # a device that asks to be let in, and who signed in to answer that (server/letin.py)
-FOR_DEVICE = "device."  # before the secret in START: this sign-in is for that question
+FOR_DEVICE = "device."  # before the question and the secret in START: this sign-in is for that one alone
 KNOWN_DAYS = 400  # as long as a browser keeps a cookie
 # A browser that was here goes to this name by https only, also when somebody types it without: from the first visit on, nobody on the way can answer in
 # our place. It holds for every port of the name and outlasts the switch, so for half a year only, and for no other name of the domain.
@@ -538,23 +538,28 @@ class DoorHandler(Handler):
 
     def _start(self):
         for_device = self._query("for") == "device"
+        asked = letin.read(self._cookies[ASKED]) if for_device else None
+        if for_device and not asked:
+            return self._go("/auth/device")  # where it says that this is over
         try:
             to, secret = signin.begin()
         except signin.SignInError as e:
             return self._go(f"/auth/{'device' if for_device else ''}?why={e.why}")
-        return self._go(to, self._cookie(START, (FOR_DEVICE if for_device else "") + secret, signin.START_SECONDS))
+        return self._go(to, self._cookie(START, (f"{FOR_DEVICE}{asked[0]}." if asked else "") + secret, signin.START_SECONDS))
 
     def _back_from_google(self):
         """Always on to another address: this one holds a code, and stays in no history."""
         done = [self._cookie(START, "", 0)]
-        for_device, secret = self._cookies[START].startswith(FOR_DEVICE), self._cookies[START].removeprefix(FOR_DEVICE)
+        for_device, secret = self._cookies[START].startswith(FOR_DEVICE), self._cookies[START].rpartition(".")[2]
         try:
             if for_device:  # only to answer a question: this browser is signed in no more than before
                 asked = letin.read(self._cookies[ASKED])
                 if not asked:
-                    return self._go("/auth/device", *done)  # where it says that this is over
+                    return self._go("/auth/device", *done)
+                if self._cookies[START] != f"{FOR_DEVICE}{asked[0]}.{secret}":  # another device asked meanwhile: they did not sign in for that one
+                    return self._go("/auth/device?why=again", *done)
                 person = signin.finish_for_a_question(self._query("state"), self._query("code"), self._query("error"), secret, self._cookies[KNOWN])
-                return self._go("/auth/device", *done, self._cookie(ASKER, letin.signed_in_for_it(person, asked[0]), letin.ASKING))
+                return self._go("/auth/device", *done, self._cookie(ASKER, letin.signed_in_for_it(person, asked[0], self._who), letin.ASKING))
             browser = signin.browser_name(self.headers.get("User-Agent", ""))
             key, known = signin.finish(self._query("state"), self._query("code"), self._query("error"), secret, browser, self._cookies[KNOWN])
         except signin.SignInError as e:
