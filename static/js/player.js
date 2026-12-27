@@ -917,7 +917,7 @@ let _queueTracks = [];  // what plays and what comes next, as the list shows it
 /** Beside what it is about: everything after the current track, for Clear. */
 function _queueMenu(el) {
   PopMenu.toggle(el, 'queue', () => [
-    ...(OUTSIDE ? [] : [{ name: 'Save as a playlist', icon: 'bi-music-note-list', run: () => Playlists.save(_queueTracks) }]),
+    { name: 'Save as a playlist', icon: 'bi-music-note-list', run: () => Playlists.save(_queueTracks) },
     { name: 'Clear what comes next', icon: 'bi-trash3', run: () => clearUpcoming() },
   ]);
 }

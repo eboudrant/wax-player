@@ -4773,6 +4773,61 @@ test.describe('Pages', () => {
     expect(out).toEqual(['POST']);
   });
 
+  test('outside: playlists are there as at home; many tracks are saved in parts', async ({ page }) => {
+    await fromOutside(page, { live: true });
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/playlists')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
+    await page.goto('/#album/1');
+    await expect(page.locator('#view-album')).toBeVisible();
+    await page.click('#shortcuts-btn');
+    await expect(page.locator('[role=menu]')).toContainText('Add to a playlist');
+    await page.keyboard.press('Escape');
+    await page.goto('/#library/playlists');
+    await expect(page.locator('.browse-tab[data-mode="playlists"]')).toBeVisible();
+    await page.locator('[data-playlist]').first().click();
+    await expect(page.locator('.pl-line').first()).toBeVisible();
+    const n = await page.evaluate(() => fetch('/api/albums/1').then(r => r.json()).then(a => a.tracks[0].id));
+    await page.evaluate(n => { Playlists.save(Array.from({ length: 9000 }, () => n)); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('Saved as');
+    const id = sent[0][1].id;
+    expect(sent.map(([p, b]) => [p, b.track_ids?.length, b.once])).toEqual([['/api/playlists', undefined, undefined],
+      [`/api/playlists/${id}/add`, 4000, `${id}-0`], [`/api/playlists/${id}/add`, 4000, `${id}-4000`], [`/api/playlists/${id}/add`, 1000, `${id}-8000`]]);
+    expect(await page.evaluate(i => fetch(`/api/playlists/${i}`).then(r => r.json()).then(p => p.tracks), id)).toBe(9000);
+    const tracks = i => page.evaluate(i => fetch(`/api/playlists/${i}`).then(r => r.json()).then(p => p.tracks), i);
+    // the second part is refused: Save goes on from there. And one whose tracks are all gone keeps the others from nothing
+    let no = true;
+    await page.route('**/add', r => (no && r.request().postDataJSON().once.endsWith('-4000') ? r.fulfill({ status: 503, json: { error: 'too much at once: wait a moment' } }) : r.fallback()));
+    sent.length = 0;
+    await page.evaluate(n => { Playlists.save([...Array(4000).fill(n), ...Array(4000).fill(999999), ...Array(1000).fill(n)]); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('press Save again');
+    await expect(page.locator('#playlist-name')).toBeVisible();
+    expect(await tracks(sent[0][1].id)).toBe(4000);
+    no = false;
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#playlist-name')).toBeHidden();
+    await expect(page.locator('#toast-container')).toContainText('without 4,000 tracks');
+    expect(await tracks(sent[0][1].id)).toBe(5000);
+  });
+
+  test('another person chosen while a queue is saved: nothing is told to them, and their window stays', async ({ page }) => {
+    await fromOutside(page, { live: true });
+    await page.goto('/#library');
+    await expect(page.locator('#view-library')).toBeVisible();
+    let go;
+    await page.route('**/add', async r => { await new Promise(f => { go = f; }); return r.fallback(); });
+    await page.evaluate(() => { Playlists.save(Array(5000).fill(1)); });
+    await page.locator('#playlist-name-save').click();
+    await expect.poll(() => !!go).toBe(true);
+    await page.evaluate(() => { Playlists.again(); Playlists.make(); });
+    go();
+    await page.waitForTimeout(500);
+    await expect(page.locator('#playlist-name-title')).toHaveText('New playlist');
+    await expect(page.locator('#playlist-name')).toBeVisible();
+    await expect(page.locator('#toast-container')).not.toContainText(/saved|Saved/);
+  });
+
   test('outside: signed out somewhere else, the page leads to the sign-in', async ({ page }) => {
     await fromOutside(page);
     await page.goto('/#library');

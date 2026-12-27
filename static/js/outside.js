@@ -146,12 +146,14 @@ const Outside = (() => {
       <button class="btn-ghost-new" type="submit">Save</button>
     </form>`;
 
+  const SHARED = '<p class="basis-full text-xs text-outline mt-1">People with the same profile share its likes, history and playlists.</p>';
+
   const _addForm = first => (adding ? `
     <form id="outside-add" class="flex flex-wrap items-center gap-2 mt-3" onsubmit="event.preventDefault(); Outside.add(this)">
       <input id="outside-address" type="email" required placeholder="E-mail address at Google" aria-label="E-mail address at Google" autocomplete="off" spellcheck="false"
              class="${FIELD} flex-1 min-w-[12rem]">
       <select id="outside-profile" aria-label="Listens as" class="${FIELD} pr-8">${_profiles(first ? Profiles.me()?.id : '')}</select>
-      <button class="btn-ghost-new" type="submit">Add</button>
+      <button class="btn-ghost-new" type="submit">Add</button>${SHARED}
     </form>` : `<button id="outside-add" class="btn-ghost-new mt-3" onclick="Outside.more()"><i class="bi bi-plus-lg"></i> ${first ? 'Add yourself' : 'Add a person'}</button>`);
 
   function _people() {
@@ -167,7 +169,7 @@ const Outside = (() => {
           ${gone ? '<option value="" selected>No profile</option>' : ''}${_profiles(p.profile)}</select>
         <button class="btn-ghost-new btn-danger" aria-label="Remove ${esc(p.address)}" data-address="${esc(p.address)}" onclick="Outside.away(this.dataset.address)">Remove</button>
       </li>`;
-    }).join('')}</ul>`;
+    }).join('')}</ul>${!adding && new Set(state.people.map(p => p.profile)).size < state.people.length ? SHARED : ''}`;
   }
 
   // an older server has no devices

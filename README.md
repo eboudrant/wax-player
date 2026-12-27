@@ -116,7 +116,7 @@ Albums appear while the first scan reads them.
 - **Playback**: the music goes on with your phone asleep. Repeat, shuffle, a waveform to seek in, a volume limit per player.
 - **Queues**: one per player, or one that follows you from player to player.
 - **Now Playing**: a big cover and analog VU meters that move with the music.
-- **Playlists**: each person makes their own, from tracks and albums. At home only, for now.
+- **Playlists**: each person makes their own, from tracks and albums, at home and away.
 - **History**: every listen, and Play resumes a track where it stopped. Likes, tags and statistics too. Incognito records nothing.
 - **Profiles**: several people, one library. Each has their own likes, history, statistics and theme.
 - **Album pages**: story, label, release date and missing covers, found online. Box sets are grouped as one album.

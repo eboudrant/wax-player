@@ -31,8 +31,8 @@ import threading
 import time
 import urllib.parse
 
-from server import access, admins, browser, capabilities, config, hello, invitation, letin, outsidecheck, player, profiles, renderers, signin
-from server.handler import MAX_BODY_BYTES, Handler, Server
+from server import access, admins, browser, capabilities, config, hello, invitation, letin, outsidecheck, player, playlists, profiles, renderers, signin
+from server.handler import MAX_BODY_BYTES, MAX_QUEUE_BYTES, BadBody, Handler, Server
 
 OPEN: tuple[tuple[str, re.Pattern], ...] = (  # (method, the whole path)
     ("GET", re.compile(r"/auth|/auth/(?:google|callback|device)|/api/hello")),
@@ -52,6 +52,8 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("POST", re.compile(r"/auth/out|/api/(?:like|outbox|browser/(?:sync|select|bye))|/api/albums/\d{1,12}/tags|/api/history/\d{1,12}/play")),
     ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|volume|repeat|shuffle|sleep)")),
     ("POST", re.compile(r"/api/player/queue/(?:add|remove|move|jump|clear)")),
+    ("GET", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern})?")),  # of their own profile, as every way to one (playlists._mine)
+    ("POST", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern}/(?:add|remove|put_back|move|rename|delete|restore|purge))?")),
 )
 
 # what a visitor may say here in a header of ours. Not who listens, that they are an admin, or that they are another server of the house
@@ -116,8 +118,11 @@ MOST_HEADERS = 32 * 1024  # bytes of one request, before its body
 MOST_LINES = 60  # in the log, a minute, about people who are not signed in
 MOST_FILES = 8  # of those that are music
 MOST_HEAVY = 12  # of those that read a lot of the library, being made or waiting for their turn
-HEAVY = re.compile(r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue)")
+HEAVY = re.compile(
+    r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue|playlists(?:/[\w-]+)?)"
+)  # what is read; a change of a playlist: _playlists_post
 HEAVY_WAIT = 20.0  # seconds for such a turn
+BUSY = "too much at once: wait a moment"
 DRAWN = re.compile(r"/api/tracks/\d+/(?:waveform|meters)")
 MOST_DRAWN = 8  # of those, for one person: they are made one at a time for all of outside
 MOST_LISTENING = 6  # of those that say what plays (/api/events)
@@ -376,7 +381,12 @@ class DoorHandler(Handler):
             self.server.known(self.connection)
 
     def read_json(self) -> dict:
-        body = super().read_json()
+        try:
+            body = super().read_json()
+        except BadBody as e:
+            if e.status == 413:  # they hear why: unread, it would cut the answer off
+                self._take_body(MAX_QUEUE_BYTES)
+            raise
         self._stay()
         return body
 
@@ -405,10 +415,10 @@ class DoorHandler(Handler):
         else:
             self.send_json({"error": "sign in first", "sign_in": True}, 401)
 
-    def _take_body(self) -> None:
+    def _take_body(self, most: int = MAX_BODY_BYTES) -> None:
         """What was sent along, unread, would cut our answer off. A small one only, and not for long."""
         size = self.headers.get("Content-Length") or ""
-        if size.isdecimal() and 0 < int(size[:9]) <= MAX_BODY_BYTES:
+        if size.isdecimal() and 0 < int(size[:9]) <= most:
             left, until = int(size), time.monotonic() + (5 if self._who else REST)
             with contextlib.suppress(TimeoutError):  # they get their answer all the same
                 while left > 0 and (wait := until - time.monotonic()) > 0:
@@ -703,6 +713,24 @@ class DoorHandler(Handler):
         """A name that is not known here is looked for in the whole library."""
         return self._in_turn(lambda: super(DoorHandler, self)._outbox(body))
 
+    def _playlists_post(self, p: str, body: dict):
+        """A change may write every line of one anew."""
+        return self._in_turn(lambda: super(DoorHandler, self)._playlists_post(p, body))
+
+    def _from_playlist(self, body: dict, item=None):
+        """Only the reading goes in turn, not what the player does with it."""
+        who = self._person()
+        if not _heavy.enter(who):
+            raise playlists.PlaylistError(BUSY)
+        try:
+            self._reads = _reading.acquire(timeout=HEAVY_WAIT)
+            if not self._reads:
+                raise playlists.PlaylistError(BUSY)
+            return playlists.to_play(str(body["playlist"]), item, player.MOST_OUTSIDE)
+        finally:
+            self._read()
+            _heavy.leave(who)
+
     def _in_turn(self, answer):
         who = self._person()
         if not _heavy.enter(who):
@@ -721,7 +749,7 @@ class DoorHandler(Handler):
             _reading.release()
 
     def _later(self):
-        return self.send_json({"error": "too much at once: wait a moment"}, 503, headers={"Retry-After": "2"})
+        return self.send_json({"error": BUSY}, 503, headers={"Retry-After": "2"})
 
     def _page(self):
         """The page, told that it is outside and for whom, so that it shows what there is here (static/js/api.js OUTSIDE)."""
@@ -819,7 +847,8 @@ class DoorHandler(Handler):
 
     def _said_path(self) -> str:
         """For the log: without what comes after the path, which may be somebody's key."""
-        return _plain(getattr(self, "path", "").partition("?")[0])[:200]
+        path = _plain(getattr(self, "path", "").partition("?")[0])[:200]
+        return re.sub(r"(/api/playlists/)[^/]*", r"\1...", path)  # nor which playlist
 
     def log_message(self, fmt, *args):
         """A line of ours for whatever came, never their own words as they are."""
