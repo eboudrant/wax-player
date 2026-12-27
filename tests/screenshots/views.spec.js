@@ -1655,7 +1655,6 @@ test.describe('Player', () => {
     await page.route('**/api/renderers', r => r.fulfill({ json: list }));
     const top = page.locator('#renderer-btn i').first(), row = page.locator('#renderer-list [data-udn="browser:another-screen"]');
     await expect(top).toHaveClass(/bi-phone/);
-    await expect(page.locator('#npf-device i').first()).toHaveClass(/bi-phone/);
     await page.locator('#renderer-btn').click();
     await expect(row.locator('i').first()).toHaveClass(/bi-phone-fill text-primary/);
     await expect(row).toContainText('Plays on that phone');
@@ -1674,6 +1673,8 @@ test.describe('Player', () => {
     await expect(row).toBeDisabled();
     await expect(page.locator('#renderer-btn')).toHaveAttribute('title', 'Kitchen tablet is out of reach. Choose the device to play on');
     await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('device-picker-gone.png');
+    await page.evaluate(() => { AppModal.hide('renderer-modal'); openNowPlaying(); });
+    await expect(page.locator('#npf-device i').first()).toHaveClass(/bi-tablet-landscape-fill/);
   });
 
   /** The device picker's requests: what was sent, and devices that change as the server's would. */

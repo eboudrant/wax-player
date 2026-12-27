@@ -7,7 +7,8 @@ A phone that plays was shown as a speaker or a window. **Prompts summary:** an i
 - What a device is comes from what the server says of it already: the `model` of a client, or a browser's name ("Safari on iPad"). No answer and nothing stored changes.
 - The icons are Bootstrap's own, filled for the chosen one as the speaker is. The tablet lies down: upright it looks like the phone when it is small.
 - One that is gone cannot be chosen; it can again once it answers.
-- Limit: the browser of an Android tablet says only "Android", so it is shown as a phone.
+- Two limits: the browser of an Android tablet says only "Android", so it is shown as a phone. Safari on an iPad tells the server that it is a Mac, so the list of who is
+  signed in shows a laptop for it, as before; where the page itself plays, it knows better.
 - "Out of reach" is for a browser or a client on another screen that this page plays on: of others nothing is known. A player of the house keeps its own words (asleep, not answering).
 - A computer with a touch screen is a computer now. It was called "phone or tablet".
 
