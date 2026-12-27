@@ -27,6 +27,7 @@ POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|fal
 POST /api/outbox            {"server", "now", "before", "lines": [...]}: likes, tags and listens that a client tells later, each once (server/outbox.py)
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
+GET  /api/playlists, /api/playlists/<id>; POST /api/playlists, /api/playlists/<id>/<change>  this profile's playlists (server/playlists.py)
 GET  /api/stats?days=n      listening statistics (all time without days)
 GET  /api/stats/listening?days=n&zone=name&tz=minutes  history statistics: over time, when, what, skips
 GET  /api/stats/library     library statistics: size, formats, quality, decades, genres, folders
@@ -91,7 +92,7 @@ POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "power_w"?, "sensitivity"?
 Every request is about the profile its page chose (header X-Wax-Profile, or ?profile=): its likes, history, plays and
 stats; without one, or with one that does not exist, the first profile (server/profiles.py).
 GET  /api/profiles          who there is and who this request is about; POST {"name", "color"?} makes one, POST /api/profiles/<id>
-     {"name"?, "color"?, "admin"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like and no listen (LAN only)
+     {"name"?, "color"?, "admin"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like, listen or playlist (LAN only)
 Once an admin set a PIN, changes are an admin's but for those `anyone` lists (server/admins.py): 403 with "admin": true for the others.
 POST /api/admin/unlock {"pin"}: remembers this device; /lock forgets it; /pin {"pin", "current"?} sets or changes it, "" removes it. The
      page is given its token as a cookie; another client says {"token": true}, has it in the answer and sends it as X-Wax-Admin
@@ -167,6 +168,7 @@ from server import (
     outbox,
     outsidecheck,
     player,
+    playlists,
     profiles,
     renderers,
     scanner,
@@ -357,12 +359,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise BadBody("a bad Content-Length") from None
         if n <= 0:
             return {}
-        limit = MAX_QUEUE_BYTES if self.path.split("?")[0] in ("/api/player/play", "/api/player/queue/add") else MAX_BODY_BYTES
+        p = self.path.split("?")[0]
+        limit = MAX_QUEUE_BYTES if p in ("/api/player/play", "/api/player/queue/add") or p.startswith("/api/playlists") else MAX_BODY_BYTES
         if n > limit:
             raise BadBody("the request is too big", 413)
         try:
             data = json.loads(self.rfile.read(n))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise BadBody("the request is not JSON") from None
         if not isinstance(data, dict):
             raise BadBody("the request is not a JSON object")
@@ -570,6 +573,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._cover_image()
         if p == "/api/liked/tracks":
             return self.send_json(userdata.liked_tracks())
+        if p == "/api/playlists":
+            track = self._query("track")
+            return self.send_json(playlists.listing(self._query("deleted") == "1", int(track) if re.fullmatch(r"[0-9]{1,12}", track) else None), tagged=True)
+        if p.startswith("/api/playlists/"):
+            try:
+                return self.send_json(playlists.get(p.removeprefix("/api/playlists/")), tagged=True)
+            except KeyError:
+                return self._404()
         if p == "/api/library/duplicates":
             return self.send_json(duplicates.find())
         if p == "/api/library/moved":
@@ -715,6 +726,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._sets_post(p, body)
         if p == "/api/profiles" or p.startswith("/api/profiles/"):
             return self._profiles_post(p, body)
+        if p == "/api/playlists" or p.startswith("/api/playlists/"):
+            return self._playlists_post(p, body)
         if p == "/api/scan":
             covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
             boxsets.request_retry()  # and for box sets
@@ -1040,6 +1053,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except albumsets.SetError as e:
             return self.send_json({"error": str(e)}, e.status)
         return self.send_json({"album": album_id})
+
+    def _playlists_post(self, p: str, body: dict):
+        m = re.fullmatch(rf"/api/playlists(?:/({playlists.ID_RE.pattern})/({'|'.join(playlists.CHANGES)}))?", p)
+        if not m:
+            return self._404()
+        try:
+            return self.send_json(playlists.change(m.group(1), m.group(2), body) if m.group(1) else playlists.create(body))
+        except KeyError:
+            return self._404()
+        except playlists.PlaylistError as e:
+            return self.send_json({"error": str(e)}, e.status)
 
     def _profiles_post(self, p: str, body: dict):
         """The people who listen (server/profiles.py): one more, another name or colour, one made by mistake taken away."""

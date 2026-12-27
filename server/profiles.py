@@ -10,7 +10,7 @@ for every profile says so in an SQL comment, /* every profile */. Code running o
 what plays) passes the profile itself: a queue entry knows who put it there (player.Entry.by).
 
 A profile has a name and a colour (COLORS, drawn as a round letter: static/wax-design/tokens.css --wx-person-*); anyone can make one, up
-to MOST, and change its name. Only one that has nothing yet, no like and no listen, can be removed, so nothing recorded is ever lost here.
+to MOST, and change its name. Only one that has nothing yet, no like, no listen and no playlist, can be removed, so nothing recorded is ever lost here.
 Incognito, the theme, the meters' look and the cover's colours are each profile's too, in settings.json: main's stay where versions before profiles read them,
 the others' are in a dict by profile (`setting`, `keep`).
 
@@ -194,12 +194,12 @@ def _has_data(profile: str) -> bool:
 
     return any(
         database.query(f"SELECT 1 FROM u.{table} WHERE profile = ? LIMIT 1", (profile,))  # nosec B608 - a constant table name
-        for table in ("likes", "plays", "listens")
+        for table in ("likes", "plays", "listens", "playlists")
     )
 
 
 def remove(profile: str) -> None:
-    """A profile made by mistake: only while it has no like and no listen. Its id is never used again."""
+    """A profile made by mistake: only while it has no like, no listen and no playlist, not even a deleted one. Its id is never used again."""
     from server import database, renderers
 
     with _writing:
@@ -210,7 +210,7 @@ def remove(profile: str) -> None:
         _another_admin(profile)
         with database.lock():
             if _has_data(profile):
-                raise ProfileError("this profile has likes or listens: it stays", 409)
+                raise ProfileError("this profile has likes, listens or playlists: it stays", 409)
             c = database.conn()
             c.execute("DELETE FROM u.profiles WHERE id = ?", (profile,))
             c.execute("DELETE FROM u.last_changes WHERE profile = ?", (profile,))  # of likes it took back
