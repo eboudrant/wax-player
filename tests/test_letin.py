@@ -135,7 +135,7 @@ class QuestionTest(LetInTest):
         self.assertEqual(self.google(), "/auth/app")
         self.assertEqual(self.me(), 401, "this browser is signed in to nothing")
         status, headers, page = self.b.ask("GET", "/auth/app")
-        for part in (b"Let this device in?", "\u201cKitchen phone\u201d".encode(), profiles.public()[0]["name"].encode()):
+        for part in (b"Let this device in?", "\u201cKitchen phone\u201d".encode(), profiles.public()[0]["name"].encode(), b"kim@example.com"):
             self.assertIn(part, page)
         self.assertEqual((headers["Referrer-Policy"], headers["X-Frame-Options"], headers["Cache-Control"]), ("same-origin", "DENY", door.AS_IT_IS))
         self.assertIn(f"form-action 'self' {letin.SCHEME}:;", headers["Content-Security-Policy"])

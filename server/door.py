@@ -87,8 +87,11 @@ PAGES = {
     "not_ready": ("Closed at the moment", "Nobody can sign in here now. Ask the person whose music this is.", "", ""),
     "trouble": ("The sign-in does not work now", "Something has to be put right at home. Tell the person whose music this is.", "", "Try again"),
 }
-# The question of a device that asks to be let in: <device> and <who> are put in
-QUESTION = ("Let this device in?", "It calls itself <device>, and hears music as <who>. Only if you have just begun this on the device yourself.")
+# The question of a device that asks to be let in
+QUESTION = (
+    "Let this device in?",
+    "It calls itself <device>, and hears music as <who>, with the account <address>. Only if you have just begun this on the device yourself.",
+)
 ASKS = "A device asks to be let in. Sign in first, then you are asked."
 OVER = ("This is over", "It took too long, or was answered already. Begin again on the device.", "", "")
 FULL = ("There is no room for one more", f"You have let in {invitation.MOST_SIGNED} devices. One of them has to be removed first, at home.", "", "")
@@ -507,7 +510,9 @@ class DoorHandler(Handler):
         )
         note = "That did not count. Look once more, then press." if self._query("why") else ""
         self._referrer = "same-origin"  # with no-referrer the browser would not say where the press comes from
-        return self._words_page(title, words, note, f"Not {name}? Use another account", form, for_app=True, device=f"\u201c{asked[1]}\u201d", who=name)
+        return self._words_page(
+            title, words, note, "Use another account", form, for_app=True, device=f"\u201c{asked[1]}\u201d", who=name, address=person["address"]
+        )
 
     def _pressed(self):
         """Only from the question itself: another page cannot have its word, nor say that it is this one."""
@@ -583,7 +588,7 @@ class DoorHandler(Handler):
         parts = {
             "colors": _colors(),
             "title": html.escape(title),
-            "words": re.sub(r"&lt;(who|device)&gt;", shown, html.escape(words)),
+            "words": re.sub(r"&lt;(who|device|address)&gt;", shown, html.escape(words)),
             "note": f'<p class="note" role="status">{html.escape(note)}</p>' if note else "",
             "button": html.escape(button),
             "form": form,
