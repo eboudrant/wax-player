@@ -340,6 +340,10 @@ test('VU meters: precise position, the volume in dB, settings per device, never 
   const s = get('/api/player');
   assert.equal(s.clock.position, 12.25, 'the demo is its own clock: exact');
   assert.equal(s.server_time, s.clock.at);
+  clock.advance(10);  // the page counts on from the last answer, in seconds
+  const later = get('/api/player');
+  assert.ok(Math.abs(later.clock.at - s.clock.at - 10) < 1e-6 && Math.abs(later.server_time - s.server_time - 10) < 1e-6, 'its clock goes at the speed of the music');
+  assert.equal(later.clock.position, 22.25);
   assert.equal(s.volume_db, Math.round(20 * Math.log10(s.volume / 100) * 10) / 10);
   assert.deepEqual(s.meters, { delay_ms: 0, power_w: 150, sensitivity: 100 }, 'nothing about the volume: the needles show the music\'s own level');
   post('/api/player/volume', { volume: 10 });

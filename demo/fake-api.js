@@ -675,8 +675,8 @@
           ? { on: true, gain_db: t ? ((a.id * 37) % 9) - 4.5 : null, status: t ? 'ready' : 'off' }
           : { on: false, gain_db: null, status: 'off' },
         // the precise position (server/player.py PositionClock): exact here, the demo is its own clock
-        clock: t && s.playing ? { position: Math.round(position() * 1000) / 1000, at: now() / 1000, spread: 0 } : null,
-        server_time: now() / 1000,
+        clock: t && s.playing ? { position: Math.round(position() * 1000) / 1000, at: now(), spread: 0 } : null,
+        server_time: now(),
         connected: !!dev && dev.power !== 'standby',
         standby: !!dev && dev.power === 'standby',
         can_sleep: !!dev,
