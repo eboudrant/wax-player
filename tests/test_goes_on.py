@@ -22,10 +22,11 @@ class Client:
         self.client, self.tab, self.says = client, tab, says
         self.uri = self.next_uri = ""
         self.state, self.pos, self.cmd, self.load, self.seek = "STOPPED", 0.0, 0, -1, -1
+        self.volume = 80
         self.breaks = 0  # a track loaded, a jump, or silence
 
     def report(self) -> dict:
-        r = {"cmd": self.cmd, "uri": self.uri, "state": self.state, "position": self.pos, "duration": 200, "volume": 80}
+        r = {"cmd": self.cmd, "uri": self.uri, "state": self.state, "position": self.pos, "duration": 200, "volume": self.volume}
         return {**r, "load": self.load, "seek": self.seek} if self.says else r
 
     def ends(self):
@@ -267,6 +268,14 @@ class GoesOnTest(unittest.TestCase):
         both.uri, both.state, both.load, both.seek, both.cmd = c.uri, "PLAYING", c.load, c.seek, c.cmd
         self.assertFalse(self.sync(both)["active"], "the first that says so has it")
 
+    def test_the_volume_stays_that_of_the_tab_that_plays(self):
+        c, silent = Client(), Client(tab="tab-2")
+        c.volume, silent.volume = 20, 100
+        self.plays(c)
+        self.restart()
+        self.sync(silent)
+        self.assertEqual(self.sync(c)["volume"], 20)
+
     def test_a_tab_that_was_given_music_keeps_it(self):
         c, first = Client(), Client(tab="tab-2")
         self.plays(c)
@@ -369,6 +378,144 @@ class GoesOnTest(unittest.TestCase):
                 c.state = state
                 self.sync(c)
                 self.assertEqual(c.state, then)
+
+    def test_the_end_of_the_music_stays_the_end(self):
+        """A page says "ENDED" for hours: that alone starts nothing."""
+        for repeat in ("off", "one", "all"):
+            for tracks in ((1, 2, 3), (1, 2), (1,)):
+                with self.subTest(f"asleep after the track, repeat {repeat}, {len(tracks)} tracks"):
+                    self._forget()
+                    for f in (self.root / "queues").glob("*.json"):  # the one before had its own repeat
+                        f.unlink()
+                    c = Client()
+                    pl = self.plays(c, tracks)
+                    pl.repeat = repeat
+                    pl.set_sleep(after="track")
+                    c.pos = 199.0
+                    self.sync(c)
+                    pl._poll()
+                    self.sync(c)
+                    c.ends()
+                    self.assertEqual(c.state, "ENDED")
+                    self.sync(c)
+                    pl._poll()
+                    c.state = "ENDED"
+                    self.restart(away=60)
+                    self.sync(c)
+                    self.assertEqual(c.state, "STOPPED")
+
+    def test_a_track_that_is_over_and_of_which_nothing_is_written_down(self):
+        """In incognito nobody can tell whether the music had ended before: silent, and the queue as it was."""
+        c = Client()
+        self.plays(c)
+        database.conn().execute("DELETE FROM u.listens")
+        self.restart(away=5)
+        c.state = "ENDED"
+        self.assertEqual(self.sync(c)["uri"], "")
+
+    def test_a_track_added_after_the_end_waits_for_play(self):
+        c = Client()
+        pl = self.plays(c, (1, 2), 1, pos=199.0)
+        c.ends()
+        self.sync(c)
+        pl._poll()
+        self.assertTrue(pl.ended)
+        pl.add([4])
+        self.restart(away=60)
+        c.state = "ENDED"
+        self.assertEqual(self.sync(c)["uri"], "")
+        self.assertTrue(self.pl(c).ended, "nothing is changed by a page that is not taken by its word")
+
+    def test_music_in_another_browser_says_nothing_about_this_one(self):
+        c, o = Client(), Client(OTHER)
+        self.plays(c)
+        self.plays(o, (4, 5), 0)
+        self.restart(away=9 * 3600)
+        c_db = database.conn()
+        c_db.execute("UPDATE u.listens SET ended_at = ? WHERE title = 'Song 4'", (time.time(),))
+        c_db.commit()
+        c.state = "TRANSITIONING"
+        self.sync(c)
+        self.assertEqual(c.state, "PAUSED_PLAYBACK")
+
+    def test_either_the_listen_or_the_queue_says_when_the_server_was_there(self):
+        for listen, queue, then in ((60, 9000, "PLAYING"), (9000, 60, "PLAYING"), (9000, 9000, "PAUSED_PLAYBACK")):
+            with self.subTest(f"{listen} {queue}"):
+                self._forget()
+                c = Client()
+                self.plays(c)
+                self.restart(away=listen)
+                os.utime(next((self.root / "queues").glob("*.json")), (time.time() - queue,) * 2)
+                c.state = "TRANSITIONING"
+                self.sync(c)
+                self.assertEqual(c.state, then)
+
+    def test_what_is_told_to_be_quiet_is_told_so_as_a_command(self):
+        c = Client()
+        self.plays(c)
+        self.restart(away=9 * 3600)
+        c.state, had = "TRANSITIONING", c.cmd
+        self.assertEqual(self.sync(c)["cmd"], had + 1)
+
+    # ── what stays behind ──
+
+    def test_a_command_that_was_quicker_counts(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        pl = self.pl(c)
+        dev = browser.register(CLIENT, "Chrome on Mac")
+        saved, counters = (pl.index, pl.version), browser.counters
+
+        def meanwhile(report):  # after the first look, before the word is taken
+            dev.cmd += 1
+            return counters(report)
+
+        with mock.patch.object(browser, "counters", meanwhile):
+            self.assertFalse(pl.goes_on(dev, c.tab, c.report()))
+        self.assertEqual((pl.index, pl.version, dev.uri), (*saved, ""))
+        c.ends()  # and with another place than the saved one
+        browser.forget(dev.udn)
+        dev = browser.register(CLIENT, "Chrome on Mac")
+        with mock.patch.object(browser, "counters", meanwhile):
+            self.assertFalse(pl.goes_on(dev, c.tab, c.report()))
+        self.assertEqual((pl.index, pl.version), saved)
+
+    def test_the_place_that_moved_is_saved_and_the_poll_looks_at_once(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        c.ends()
+        pl = self.pl(c)
+        pl._wake.clear()
+        before, told = pl.version, pl._told
+        self.sync(c)
+        self.assertGreater(pl.version, before)
+        self.assertGreater(pl._told, told, "a poll that asked before is out of date")
+        self.assertTrue(pl._wake.is_set())
+
+    def test_the_end_that_was_is_over_when_a_page_plays_again(self):
+        c = Client()
+        pl = self.plays(c)
+        pl.ended = pl.user_stopped = True
+        self.restart()
+        self.sync(c)
+        pl = self.pl(c)
+        self.assertEqual((pl.ended, pl.user_stopped), (False, False))
+
+    def test_an_old_player_with_a_new_device_tells_the_next_track_again(self):
+        c = Client()
+        self.plays(c)
+        browser.forget(browser.udn_of(CLIENT))
+        self.assertTrue(self.sync(c)["next_uri"].startswith("/media/2.flac"))
+
+    def test_a_number_beyond_all_numbers(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        c.pos = 10**400
+        self.sync(c)
+        self.assertEqual((c.state, renderers.get(browser.udn_of(CLIENT)).position), ("PLAYING", 0.0))
 
     # ── both at once ──
 

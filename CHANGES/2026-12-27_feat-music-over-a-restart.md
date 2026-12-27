@@ -15,23 +15,25 @@ word, and the music goes on as it is, with the queue, the next track and the sam
 - Paused stays paused, at its place. The next track that began while the server was away is the one that plays, and the one after it is in the first answer already, so the joint has
   no gap.
 - **Nobody expects music the next morning.** A page that has gone quiet, waiting for the server or at the end of its track, sounds again only when the server was away for less than ten
-  minutes. That is known by the listens that were open and by when the queue was last saved. When the hour of the sleep timer passed meanwhile, the music is paused.
-- The tab that plays has the place, also when a silent tab of the same browser came first.
+  minutes. That is known by this browser's own listen that the start cut off, and by when its queue was last saved. When the hour of the sleep timer passed meanwhile, the music is paused.
+- **The end of the music stays the end.** A page says for hours that its track is over. The next one starts only when the start cut off the listen of that very track, so not after the
+  sleep timer, nor after the end of the queue, nor in incognito, where nothing is written down.
+- The tab that plays has the place, and its own volume, also when a silent tab of the same browser came first.
 - The same rule holds for a browser that the server had forgotten after an hour of silence.
 
 A network player plays on by itself, as before. The page that is open during the first update to this version is still the old one: that one time the music stops.
 
 ## Changes
 - `server/player.py`: `goes_on`; `server/browser.py`: `untouched`, `take_word`, `counters`; `server/handler.py`: a sync asks for it, choosing this browser does not.
-- `server/history.py`: `last_there`; `server/sleeptimer.py`: `missed`.
+- `server/history.py`: `cut_at`; `server/sleeptimer.py`: `missed`.
 - `static/js/browser-player.js`: the two numbers in the report. `static/js/player.js`: while music plays here, the page asks each second how it stands, also just after a restart.
 - `shared/cases/play-here.json`: two cases of a server that started again.
 
 ## Verification
 - A real server that stops and starts three times (away for 2, 6 and 6 s) under a Chromium without a window, muted, with invented music: no gap, no jump, also when it was away over
   the joint of two tracks; the queue and Pause follow.
-- 21 tests: in the middle of a track, at the joint, a place far from the saved one, paused, the track over, the queue changed or gone, one queue for all on another device, two browsers, tabs,
-  after an hour, foreign or made-up addresses, numbers that are none, another person, the sleep timer, long away, a sync and the poll at the same time.
+- 33 tests: in the middle of a track, at the joint, a place far from the saved one, paused, the track over, the queue changed or gone, one queue for all on another device, two browsers, tabs,
+  after an hour, foreign or made-up addresses, numbers that are none, another person, the sleep timer, the end of the queue, long away, a command that is quicker, a sync and the poll at the same time.
 - All the Python and JavaScript tests.
 - Not tried: Safari, a real phone, a real update by the launcher.
 

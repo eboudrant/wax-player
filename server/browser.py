@@ -104,6 +104,7 @@ class BrowserDevice(Device):
             self.cmd, self.load, self.seek_seq = counters(report)
             self.position = self.seek_to = max(0.0, _num(report.get("position")))
             self.duration = max(0.0, _num(report.get("duration")))
+            self.volume = None if report.get("volume") is None else max(0, min(100, _int(report["volume"])))  # its own, not that of a silent tab
             if playing:
                 self.want, self.transport = "PLAYING", str(report["state"])
             else:
@@ -214,7 +215,7 @@ def counters(report: dict) -> tuple[int, int, int] | None:
 def _num(v) -> float:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     return f if f == f and f not in (float("inf"), float("-inf")) else 0.0
 

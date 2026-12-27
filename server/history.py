@@ -56,13 +56,6 @@ LIMITS_MB = (0, 10, 25, 50, 100, 250)  # 0: no limit
 
 _cut: list[int] = []  # the listens that were open when the server stopped: a device may be in the middle of one still
 
-_cut_at = 0.0  # when the last of them was saved: the server was still there
-
-
-def last_there() -> float:
-    """When the server was surely there before this start, by the listens that were open (0: there was none)."""
-    return _cut_at
-
 
 def setup(c) -> None:
     """Create the table; once, copy the plays recorded before this history existed (one finished listen each).
@@ -81,8 +74,6 @@ def setup(c) -> None:
         c.execute("PRAGMA u.user_version = 1")
     # rows left open by a crash or a restart: the listen stopped where it was last saved
     _cut[:] = [r[0] for r in c.execute("SELECT id FROM u.listens /* every profile */ WHERE outcome = 'playing' ORDER BY id DESC LIMIT 100")]
-    global _cut_at
-    _cut_at = c.execute("SELECT MAX(ended_at) FROM u.listens /* every profile */ WHERE outcome = 'playing'").fetchone()[0] or 0.0
     c.execute("UPDATE u.listens /* every profile */ SET outcome = 'stopped' WHERE outcome = 'playing'")
     c.commit()
 
@@ -265,6 +256,18 @@ def resume_point(track_id: int, profile: str = profiles.MAIN) -> float:
         return 0.0
     pos, dur = rows[0]["position"], rows[0]["duration"]
     return pos if 10 <= pos < (dur or 0) - 10 else 0.0
+
+
+def cut_at(track_id: int, renderer: str, profile: str = profiles.MAIN) -> float:
+    """When the last start of the server cut off this device's listen of that track, as last saved. 0: it was not in one, or nothing is written
+    down of it (incognito)."""
+    ids = tuple(_cut)
+    rows = ids and database.query(
+        "SELECT MAX(l.ended_at) AS at FROM u.listens l JOIN tracks t ON t.path = l.track_path WHERE +l.profile = ? AND t.id = ? AND l.renderer = ?"
+        f" AND l.id IN ({','.join('?' * len(ids))})",  # nosec B608 - placeholders only
+        (profile, track_id, renderer, *ids),
+    )
+    return (rows[0]["at"] or 0.0) if rows else 0.0
 
 
 def cut_off(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> dict | None:

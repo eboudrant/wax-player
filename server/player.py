@@ -498,7 +498,9 @@ class Player:
         it, it goes on as it is, and the queue with it. False: anything else, and it is told that nothing plays.
 
         What has gone quiet meanwhile, waiting for the server or at the end of its track, sounds again only when the server was not away for
-        long: nobody expects music the next morning. Nor does it when the hour of the sleep timer has passed: then it is paused."""
+        long: nobody expects music the next morning. Nor does it when the hour of the sleep timer has passed: then it is paused.
+        A page says for hours that its track is over, also when that was the end of the music (the queue's, the sleep timer's). So the next track
+        starts only when the start cut off this browser's listen of that very track: it was not over yet when the server was last there."""
         state = report.get("state")
         if not dev.untouched or not browser.counters(report) or state not in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK", "ENDED"):
             return False
@@ -509,8 +511,13 @@ class Player:
             if pos is None:
                 return False
             was, self.device, self.index = self.index, dev, pos
-            quiet = state in ("TRANSITIONING", "ENDED") and time.time() - max(history.last_there(), self._kept_at) > AWAY_SHORT
-            quiet = quiet or self.sleep.missed
+            quiet = self.sleep.missed
+            if state in ("TRANSITIONING", "ENDED") and not quiet:
+                e = self.queue[was] if 0 <= was < len(self.queue) else self.queue[pos]
+                cut = history.cut_at(e.track, dev.name, profiles.chosen(e.by))
+                quiet = time.time() - max(cut, self._kept_at) > AWAY_SHORT
+                if state == "ENDED":
+                    quiet = quiet or self.ended or pos != was or not cut
             then = self._next_pos() if state == "ENDED" and not quiet else None
             try:
                 uri = self._item(pos)[0]
@@ -523,6 +530,7 @@ class Player:
                 self.version += 1
             self._told += 1  # a poll that asked before is out of date
             self.ended, self.user_stopped, self.sleep.missed = False, False, False
+            self.next_queued = None  # a device made anew was not told of it
             try:
                 if then is not None:
                     self._play_at(then)
