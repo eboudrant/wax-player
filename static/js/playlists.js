@@ -26,6 +26,7 @@ const Playlists = (() => {
   let more = null;      // the observer of the end of the lines
   let turn = Promise.resolve();  // the changes on their way, one after another
   let waiting = 0;      // how many
+  const unsent = [];    // those that wait for the ones before them
   let changes = 0;      // how many there have been
   let sure = null;      // the lines as they were before the changes on their way
   let failed = false;   // one of them was not done
@@ -41,7 +42,8 @@ const Playlists = (() => {
   /** The server's answer; when it says no, its own words are told. null: nothing was done. */
   async function _post(path, body = {}, headers = waxHeaders({ 'Content-Type': 'application/json' })) {
     try {
-      const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+      const text = JSON.stringify(body);  // finished too when the page is closed meanwhile; a browser does that up to 64 KB
+      const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers, body: text, keepalive: text.length < 30000 });
       const answer = await r.json().catch(() => ({}));
       if (r.ok) return answer;
       const words = answer.error && r.status !== 404;
@@ -54,13 +56,23 @@ const Playlists = (() => {
 
   /** The same after those that were asked before it, for the person who listens now. */
   async function _inTurn(path, body) {
-    const headers = waxHeaders({ 'Content-Type': 'application/json' });
+    const mine = { path, body, headers: waxHeaders({ 'Content-Type': 'application/json' }) };
     waiting++;
     changes++;
-    const answer = await (turn = turn.then(() => _post(path, body, headers)));
+    unsent.push(mine);
+    const answer = await (turn = turn.then(() => {
+      if (!unsent.includes(mine)) return null;  // the page was closed meanwhile, and is here again: it is read again
+      unsent.shift();
+      return _post(path, body, mine.headers);
+    }));
     waiting--;
     setTimeout(_catchUp);  // after whoever asked has seen the answer
     return answer;
+  }
+
+  /** The page is closed or loaded again: what still waits is sent now, all at once. */
+  function _sendAll() {
+    for (const { path, body, headers } of unsent.splice(0)) fetch(`/api/playlists${path}`, { method: 'POST', headers, body: JSON.stringify(body), keepalive: true }).catch(() => {});
   }
 
   // ── the tab ──────────────────────────────────────────────
@@ -478,6 +490,7 @@ const Playlists = (() => {
       document.activeElement?.scrollIntoView({ block: 'nearest' });
     });
     document.addEventListener('keydown', _escape);
+    window.addEventListener('pagehide', _sendAll);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && currentView === 'playlist' && page && !drag) _read(page.id, true);
     });

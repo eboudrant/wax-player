@@ -5539,6 +5539,7 @@ test.describe('playlists', () => {
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');  // the first place already
     await expect.poll(() => titles(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+    await expect.poll(() => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title))).toEqual([before[1], before[0], ...before.slice(2)]);
     await page.reload();  // as the server has it
     await expect.poll(() => titles(page)).toEqual([before[1], before[0], ...before.slice(2)]);
   });
