@@ -4136,6 +4136,12 @@ test.describe('Pages', () => {
     await page.reload();
     await expect(page.locator('#outside-browsers li').last()).toContainText('Not used outside for 90 days: it does not get in there any more.');
     await expect(page.getByRole('button', { name: 'Remove Hall tablet' })).toBeVisible();
+    await expect(page.locator('#outside-people')).toContainText('Signed in on 1 device.');  // the browser alone
+    Object.assign(outside, { on: false, open: false, people: [], browsers: [] });  // set-up not whole any more: it can be removed all the same
+    await page.reload();
+    await expect(page.locator('#outside-settings')).toContainText('Your router and proxy');
+    await page.getByRole('button', { name: 'Remove Hall tablet' }).click();
+    await expect(page.locator('#outside-browsers')).toHaveCount(0);
     expect(asked[0]).toMatch(/^Remove Kitchen tablet\? .+ can let it in again\. To keep them out, remove robin@example\.com from the list\.$/);
   });
 

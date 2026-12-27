@@ -39,7 +39,7 @@ listens as the profile that they have at the time, and is signed out once they a
 a server can do this; one from before answers that page with 401. `cases/sign-in.json` has every way back and every answer.
 **Is this my server?** (`"proves"` in `can`): a device that was in outside asks at home, before it uses what it finds there: `POST /api/outside/prove`
 `{"device", "random", "at"}`, and gets `{"proof"}`. `device` is the id that `/auth/join` answered; how the proof is worked out, and what `at` has to be, is under `proof` in
-`cases/invitation.json`. It compares in constant time. It gets the proof also when it was never outside for long, and while the port for outside is closed. Behind a container's
+`cases/invitation.json`. It compares in constant time. A device that came in outside once gets the proof also when it was not outside for a long time, and while the port for outside is closed. Behind a container's
 own network the server cannot tell, though `can` says `"proves"`: `hello` is proved by nothing, so never go by what is missing there.
 **What a client does without a proof**, the same whether there was none, no answer or a wrong one: with the right lasting name on this network it goes home, shows the library and
 plays, as nothing secret goes out for that. The admins' PIN, and what it gave, go out only after a proof on this network, or after the person said "I am at home" there. That yes

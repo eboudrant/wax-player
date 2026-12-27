@@ -232,6 +232,15 @@ const Outside = (() => {
     </div>`;
   }
 
+  /** Who is in. Also while the set-up is not whole (nobody on the list any more, say): whatever is left can be removed. */
+  const _in = () => `
+    <p class="${GROUP}">Signed in now</p>
+    <div id="outside-browsers">
+      <div class="${BOX}">${_listed() ? _list() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
+      ${_listed() ? `<p class="text-xs text-outline mt-2">Something here that nobody knows? Remove it${state.browsers.length ? ', then look at your Google account too' : ''}.</p>` : ''}
+      ${state.devices && _listed() > 1 ? '<button id="outside-all" class="btn-ghost-new btn-danger mt-3" onclick="Outside.allOut()">Remove all</button>' : ''}
+    </div>`;
+
   function _draw(saved = null) {
     const s = state;
     if (!s.pin) {
@@ -246,18 +255,13 @@ const Outside = (() => {
     // what is being typed elsewhere on the page stays
     const typed = [...$('outside-settings').querySelectorAll('input:not([type=checkbox])')].filter(i => i.value !== i.defaultValue && !saved?.contains(i)).map(i => [i.id, i.value]);
     const profile = $('outside-profile')?.value;
-    $('outside-settings').innerHTML = _switch(ready) + (!ready && !s.on ? `${_steps(address, client, people)}<span id="outside-invite" class="hidden"></span>` : `
+    $('outside-settings').innerHTML = _switch(ready) + (!ready && !s.on ? `${_steps(address, client, people)}${_listed() ? _in() : ''}<span id="outside-invite" class="hidden"></span>` : `
       <p class="${GROUP}">Who may come in</p>
       <div id="outside-people">
         <div class="${BOX}">${people ? _people() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
         <div class="flex flex-wrap items-center gap-x-2">${adding ? `<div class="basis-full">${_addForm(false)}</div>` : _addForm(false)}${_invite()}</div>
       </div>
-      <p class="${GROUP}">Signed in now</p>
-      <div id="outside-browsers">
-        <div class="${BOX}">${_listed() ? _list() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
-        ${_listed() ? `<p class="text-xs text-outline mt-2">Something here that nobody knows? Remove it${s.browsers.length ? ', then look at your Google account too' : ''}.</p>` : ''}
-        ${s.devices && _listed() > 1 ? '<button id="outside-all" class="btn-ghost-new btn-danger mt-3" onclick="Outside.allOut()">Remove all</button>' : ''}
-      </div>
+      ${_in()}
       <p class="${GROUP}">Set-up</p>
       <div id="outside-setup" class="${BOX}">
         <div class="flex items-center gap-3">
@@ -422,7 +426,7 @@ const Outside = (() => {
   /** Devices were invited for a profile, not for an address: they stay, and that is said. */
   function away(address) {
     const p = Profiles.list().find(x => x.id === state.people.find(x => x.address === address)?.profile);
-    const n = p ? _devices().filter(d => d.profile === p.id && !d.person).length : 0;
+    const n = p ? _devices().filter(d => d.profile === p.id && !d.person && !d.unused).length : 0;
     const stay = n ? ` ${_count(n, 'invited device')} still ${n > 1 ? 'listen' : 'listens'} as ${p.name}: remove ${n > 1 ? 'them' : 'it'} too, under Signed in now.` : '';
     return confirm(`Remove ${address}? They are signed out everywhere at once.${stay}`) && _tell('people/remove', { address });
   }

@@ -477,11 +477,12 @@ def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
     where that connection arrived, as the system says. They differ when somebody passes the question on, or something is in between (a proxy,
     Docker's bridge): no answer then, and the same "no" whatever is the reason. What it does not tell: whether somebody took this very address over
     and passes on what is said, or reads along. Only https could. A device that never leaves home has it too, and also while the port for outside is
-    closed: it lets nobody in, and is no use of the key, as whoever asks shows none. `public` lists everyone who can get one."""
+    closed: it lets nobody in, and is no use of the key, as whoever asks shows none. `public` lists everyone who can get one,
+    to be removed there; without a PIN that list is closed, so there is no proof either."""
     if not _may_ask(who):
         raise Refused("later")
     said = all(isinstance(v, str) for v in (device, random, at)) and is_secret(random)
-    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at:
+    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at or not admins.locked():
         raise Refused("no_proof")
     try:
         d = next((d for k, d in [*_devices().items(), *_signed().items()] if d["id"] == device and k not in _ended), None)
@@ -578,7 +579,7 @@ def public() -> dict:
             "made": d.get("made", 0),
             "waits": d.get("waits", 0),
             "unused": not d.get("waits") and not _alive(d),
-            **({"person": d["person"], "new": d.get("new") is True} if "person" in d else {}),
+            **({"person": d["person"], "new": d.get("new") is True and _alive(d)} if "person" in d else {}),
         }
         for d in devices
     ]

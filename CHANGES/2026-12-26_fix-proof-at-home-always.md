@@ -7,7 +7,8 @@ A device that never leaves home lost the proof that this is its server after 90 
 ## Design
 - `prove` no longer looks at the last use, nor at the switch "Open to the outside". It gives no access and is not a use of the key: whoever asks shows none.
 - Outside nothing changes: a key that nobody used for 90 days does not get in.
-- Such a device stays in the list at home, says so, and has its button Remove. Before, it was hidden there.
+- Such a device stays in the list at home, says so, and has its button Remove, also while the set-up is not whole. Before, it was hidden there. Without a PIN that list is
+  closed, so there is no proof either.
 - `hello` goes on naming `proves` always. It is proved by nothing, so a client must not go by what is missing in it.
 - `shared/README.md` says what a client does without a proof: the PIN of the admins, and what it gave, wait for a proof or for the person's word.
 

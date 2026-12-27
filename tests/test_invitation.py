@@ -755,6 +755,8 @@ class ProofTest(DeviceTest):
         right = proof(self.key, self.random, self.AT, database.server_id())
         with mock.patch.object(signin, "is_on", return_value=False):
             self.assertEqual(self.ask_for(), right, "the port for outside is closed")
+            with mock.patch.object(admins, "locked", return_value=False):
+                self.assertEqual(self.ask_for(), "no_proof", "without a PIN nobody can see it in the list, or remove it")
         kept = (config.DATA_DIR / "devices.json").read_text()
         with mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400):
             self.assertEqual(self.ask_for(), right)

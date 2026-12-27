@@ -547,6 +547,14 @@ class WhoseItIsTest(LetInTest):
         invitation.leave_person("Kim@example.com")
         self.assertEqual(invitation._signed(), {})
 
+    def test_one_that_was_not_used_for_long_is_still_listed(self):
+        one = self.let_in()["device"]
+        self.assertEqual([(d["new"], d["unused"]) for d in self.listed()], [(True, False)])
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400):
+            self.assertEqual([(d["id"], d["new"], d["unused"]) for d in self.listed()], [(one, False, True)])
+            invitation.remove(one)
+            self.assertEqual(self.listed(), [])
+
     def test_what_a_full_disk_left_goes_with_the_next_one(self):
         self.let_in()
         old = next(iter(invitation._signed()))
