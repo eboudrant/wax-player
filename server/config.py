@@ -12,8 +12,11 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.environ["DATA_DIR"]) if "DATA_DIR" in os.environ else BASE_DIR / "data"
 
 
+_from_env_file: list[str] = []  # the names that data/.env gave, not the real environment
+
+
 def _load_env_file(path: Path):
-    """Load a .env file into os.environ (setdefault: never overrides the real environment)."""
+    """Load a .env file into os.environ (never overrides the real environment)."""
     if not path.exists():
         return
     for line in path.read_text().splitlines():
@@ -21,7 +24,17 @@ def _load_env_file(path: Path):
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        key = key.strip()
+        if key not in os.environ:
+            os.environ[key] = value.strip().strip('"').strip("'")
+            _from_env_file.append(key)
+
+
+def forget_env_file() -> None:
+    """Before this process starts again (backup.start_again): its environment stays, and what data/.env said until now would count over what it says then."""
+    for key in _from_env_file:
+        os.environ.pop(key, None)
+    _from_env_file.clear()
 
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
