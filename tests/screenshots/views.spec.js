@@ -4063,7 +4063,7 @@ test.describe('Pages', () => {
     await expect(title).toHaveText('An invitation for Kim');
     await expect(title).toBeFocused();
     const how = page.locator('#invite-how');
-    await expect(how).toContainText('Scan it in wax-player on the device, not with its camera.');
+    await expect(how).toHaveText('Scan it in wax-player on the device, not with its camera.');
     expect((await how.boundingBox()).y).toBeLessThan((await code.boundingBox()).y);  // read before one points at it
     await expect(says).toBeEmpty();
     await expect(page.locator('#invite-more')).toHaveText('It works for 15 more minutes, once. Whoever scans it gets in as Kim.');
