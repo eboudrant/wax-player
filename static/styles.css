@@ -895,9 +895,9 @@ body.queue-open .queue-drawer { transform: none; visibility: visible; transition
   pointer-events: none;
   transition: opacity 0.25s ease;
 }
-/* the list ends above the player bar, so the last tracks stay reachable */
-body.has-now-playing #queue-list { padding-bottom: 96px; }
-body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
+/* each tab ends above the player bar, so its last lines stay reachable */
+body.has-now-playing .queue-drawer [role="tabpanel"] { padding-bottom: 96px; }
+body.has-now-playing.np-has-wave .queue-drawer [role="tabpanel"] { padding-bottom: 140px; }
 #np-queue.active { color: rgb(var(--wx-primary)); }
 /* wide screens: the drawer sits beside the page, which makes room for it */
 @media (min-width: 1024px) {

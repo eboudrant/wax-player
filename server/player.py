@@ -838,6 +838,8 @@ class Player:
             return self._edited()
 
     def jump(self, pos: int, entry: int = 0) -> dict:
+        with self.lock:
+            self._place(pos, entry)  # gone meanwhile: the device is not woken up for it
         self._new_command()
         self.wake()
         with self.lock:

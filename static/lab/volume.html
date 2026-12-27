@@ -105,6 +105,7 @@
   <script>
     // a pretend device: no request ever leaves this page
     playerState = { can_volume: true, max_volume: 50, volume: 25, renderer: { udn: 'lab', name: 'Lab' }, connected: true };
+    _levelAt = Infinity;  // the pretend device's level is always known
     let labSent = 0;
     const labT0 = performance.now();
     window.playerCommand = (cmd, body) => {

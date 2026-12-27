@@ -215,6 +215,9 @@ class QueueCasesTest(unittest.TestCase):
             self.assertEqual(tracks(), [1, 5, 4], "not past the end")
             with self.assertRaisesRegex(UpnpError, "is playing"):
                 pl.remove(3, shown[0])
+            with mock.patch.object(pl, "wake") as wake, self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+                pl.jump(1, shown[2])
+            wake.assert_not_called()
             pl.jump(1, shown[3])
             self.assertEqual(pl.queue[pl.index].track, 4)
             pl.remove(1)

@@ -144,13 +144,6 @@ const AlbumEdit = (() => {
     return out;
   }
 
-  function close() {
-    return new Promise(resolve => {
-      $('details-modal').addEventListener('modal:hidden', resolve, { once: true });
-      AppModal.hide('details-modal');
-    });
-  }
-
   async function save() {
     const body = changes();
     if (!Object.keys(body).length) {
@@ -162,17 +155,20 @@ const AlbumEdit = (() => {
     $('edit-error').textContent = '';
     const { id } = album;
     const looked = album.info?.fetched_at || 0;
+    const mine = seq;  // the form may be closed while this is saved, and be open for another album
     let saved;
     try {
       const r = await fetch(`/api/albums/${id}/details`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
       saved = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(saved.error || `error ${r.status}`);
     } catch (e) {
-      $('edit-error').textContent = e instanceof TypeError ? failureText(e) : e.message;
+      const why = e instanceof TypeError ? failureText(e) : e.message;
+      if (mine !== seq || !AppModal.getInstance('details-modal')) return toast(`The album details were not saved: ${why}`, 'error');
+      $('edit-error').textContent = why;
       btn.disabled = false;
       return;
     }
-    await close();
+    if (mine === seq) await AppModal.close('details-modal');
     show(saved);
     toast('Album details saved', 'success');
     await AlbumSets.reload();
@@ -204,7 +200,7 @@ const AlbumEdit = (() => {
 
   async function group(other) {
     const { id } = album;
-    await close();
+    await AppModal.close('details-modal');
     AlbumSets.open([id, other]);
   }
 
