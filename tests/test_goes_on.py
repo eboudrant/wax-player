@@ -679,6 +679,100 @@ class GoesOnTest(unittest.TestCase):
             self.assertEqual((d["want"], d["position"]), ("PAUSED_PLAYBACK", 70.0 if state == "STOPPED" else 95.0), state)
             self._forget()
 
+    def test_told_something_while_it_was_away_it_plays_on(self):
+        def moved(c, pl):
+            c.state = "TRANSITIONING"
+            pl.set_volume(30)
+
+        for name, before, told, at, uri in (
+            ("the volume", 30, lambda c, pl: pl.set_volume(30), 95.0, "/media/1"),
+            ("the volume, and it waits for data", 30, moved, 95.0, "/media/1"),
+            ("another place", 30, lambda c, pl: pl.seek(20), 20.0, "/media/1"),
+            ("another album", 125, lambda c, pl: pl.play_tracks([4, 5], 0), 0.0, "/media/4"),
+        ):
+            with self.subTest(name):
+                c = Client()
+                pl = self.plays(c)
+                dev = renderers.get(browser.udn_of(c.client))
+                told(c, pl)
+                c.pos = 95.0
+                dev.seen -= before + 100
+                dev.heard -= before + 100
+                d = self.sync(c)
+                self.assertEqual((d["want"], c.state, c.uri.split(".")[0]), ("PLAYING", "PLAYING", uri))
+                self.assertEqual(c.pos, at)
+                self._forget()
+
+    def test_a_play_it_was_given_while_silent_counts(self):
+        """Paused and silent for 100 seconds, then Play, and it comes back half a minute later."""
+        for command, title in ((lambda pl: pl.resume(), "Song 1"), (lambda pl: pl.play_tracks([4, 5], 0), "Song 4")):
+            c = Client()
+            pl = self.plays(c)
+            pl.pause()
+            self.sync(c)
+            dev = renderers.get(browser.udn_of(c.client))
+            dev.seen -= 100
+            dev.heard -= 100
+            command(pl)
+            dev.seen -= 30
+            dev.heard -= 30
+            self.assertEqual(self.sync(c)["want"], "PLAYING", title)
+            self.sync(c)
+            pl.poll_once()
+            self.assertEqual((pl.state()["playing"], pl.state()["track"]["title"]), (True, title))
+            self._forget()
+
+    def test_chosen_as_the_device_right_after_the_silence(self):
+        for state, want in (("PLAYING", "PLAYING"), ("STOPPED", "PAUSED_PLAYBACK")):
+            c = Client()
+            self.plays(c)
+            dev = self.away(c, 300)
+            c.state = state
+            c.uri = c.uri if state == "PLAYING" else ""
+            dev.sync(c.tab, {}, claim=True)  # it sends no report with it
+            self.assertEqual(self.sync(c)["want"], want)
+            self._forget()
+
+    def test_a_page_that_said_goodbye_does_not_play_on(self):
+        for state in ("PLAYING", "TRANSITIONING"):  # a page that the browser kept, and shows again
+            c = Client()
+            self.plays(c)
+            self.away(c, 300, bye=True)
+            c.state = state
+            self.assertEqual(self.sync(c)["want"], "PAUSED_PLAYBACK", state)
+            self._forget()
+
+    def test_its_track_was_over_before_it_heard_of_a_command(self):
+        for volume, want in ((None, "STOPPED"), (30, "PAUSED_PLAYBACK")):
+            c = Client()
+            pl = self.plays(c)
+            if volume:
+                pl.set_volume(volume)
+            c.next_uri = ""
+            c.ends()
+            self.away(c, 300)
+            self.assertEqual(self.sync(c)["want"], want)
+            self._forget()
+
+    def test_a_report_about_no_track_of_its_own_is_not_playing_on(self):
+        for state, uri in (("PLAYING", ""), ("TRANSITIONING", "/media/9.flac?e=x")):
+            c = Client()
+            self.plays(c)
+            c.state, c.uri = state, uri
+            self.away(c, 300)
+            self.assertEqual(self.sync(c)["want"], "PAUSED_PLAYBACK", state)
+            self._forget()
+
+    def test_the_pause_is_a_command_of_its_own(self):
+        """What the page reports before it has heard of it does not count."""
+        c = Client()
+        self.plays(c)
+        c.state = "PAUSED_PLAYBACK"
+        dev = self.away(c, 300)
+        cmd, late = dev.cmd, {**c.report(), "state": "PLAYING"}
+        self.assertEqual(dev.sync(c.tab, c.report())["cmd"], cmd + 1)
+        self.assertEqual((dev.sync(c.tab, late)["want"], dev.transport), ("PAUSED_PLAYBACK", "PAUSED_PLAYBACK"))
+
     def test_play_was_pressed_there_while_the_server_was_away(self):
         c = Client()
         pl = self.plays(c)

@@ -72,7 +72,8 @@ class BrowserDevice(Device):
         self.where = BROWSER[1]
         self.tab = ""  # the tab that plays
         self.seen = 0.0  # last sync from that tab, 0: it said that it closes
-        self.heard = 0.0  # the same, whatever it said
+        self.heard = 0.0  # its last report, or the last Play it was given since: from here on it is silent
+        self.closed = False  # it said that it closes, and reported nothing since
         self.cmd = 0  # bumped on every command
         self.uri = ""
         self.load = 0  # bumped when a track is set: the same URL set again starts over
@@ -138,7 +139,7 @@ class BrowserDevice(Device):
             elif action == "Play":
                 if self.transport != "PLAYING":
                     self.transport = "TRANSITIONING"  # until the page says it plays
-                self.want = "PLAYING"
+                self.want, self.heard = "PLAYING", time.time()
             elif action == "Pause":
                 self.want = self.transport = "PAUSED_PLAYBACK"
             elif action == "Stop":
@@ -172,14 +173,16 @@ class BrowserDevice(Device):
             if self.tab != tab:
                 return {"active": False}
             away = now - self.heard if self.heard else 0.0
-            self.seen = self.heard = now
+            self.seen = now
             self._warned = False
-            paused = away >= STALE and self.want == "PLAYING" and not self._plays_on(report, away)
+            paused = not claim and away >= STALE and self.want == "PLAYING" and not self._plays_on(report, away)
             if not claim and _int(report.get("cmd")) >= self.cmd and not (paused and report.get("state") == "STOPPED"):
                 self._take(report)
             if paused:  # opened again after a while: nobody asked for music. The place stays, Play goes on from there
                 self.want = self.transport = "PAUSED_PLAYBACK"
                 self.cmd += 1
+            if not claim:  # chosen as the device: it says with its next report whether it plays
+                self.heard, self.closed = now, False
             return {
                 "active": True,
                 "cmd": self.cmd,
@@ -195,15 +198,19 @@ class BrowserDevice(Device):
     def _plays_on(self, report: dict, away: float) -> bool:
         """This page played on by itself while it could not reach the server (`away`: for how long), or its track ended meanwhile."""
         uri, state = str(report.get("uri") or ""), report.get("state")
-        if _int(report.get("cmd")) < self.cmd or not uri or uri not in (self.uri, self.next_uri):
+        if self.closed or not uri:
             return False
-        return state in ("PLAYING", "ENDED") or (state == "TRANSITIONING" and away <= AWAY_SHORT)
+        if state == "PLAYING":  # it sounds, also when it was told something meanwhile that it has not heard yet: another track, the volume
+            return True
+        if uri not in (self.uri, self.next_uri):
+            return False
+        return (state == "TRANSITIONING" and away <= AWAY_SHORT) or (state == "ENDED" and _int(report.get("cmd")) >= self.cmd)
 
     def bye(self, tab: str):
         """The page that plays is closing (or reloading: it syncs again at once)."""
         with _lock:
             if tab == self.tab:
-                self.seen = 0.0
+                self.seen, self.closed = 0.0, True
 
     def _take(self, report: dict):
         uri = str(report.get("uri") or "")
