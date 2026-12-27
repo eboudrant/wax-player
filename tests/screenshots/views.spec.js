@@ -1218,6 +1218,14 @@ test.describe('Setup wizard', () => {
     await expect(page).toHaveScreenshot('setup-device.png');
   });
 
+  test('a double click on Next is one step', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await page.locator('#setup-next').dblclick();
+    await expect(page.locator('#setup-title')).toHaveText('Where do you listen?');
+    await page.waitForTimeout(200);
+    await expect(page.locator('#setup-title')).toHaveText('Where do you listen?');
+  });
+
   test('no device found: it can play in this browser meanwhile', async ({ page }) => {
     await openSetup(page, { folders: [FOLDER] });
     await page.route('**/api/renderers', r => r.fulfill({ json: { renderers: [], selected: '', queue_mode: 'device', searching: false, last_search: 0, filter: '', listener_error: '' } }));
@@ -4643,6 +4651,99 @@ test.describe('Pages', () => {
     await expect(page.locator('#remove-go')).toBeDisabled();  // exactly RESTORE
     await page.locator('#remove-typed').fill('RESTORE');
     await expect(page.locator('#remove-go')).toBeEnabled();
+  });
+
+  test('settings: an hour is saved once it is typed, and the field stays', async ({ page }) => {
+    await mockApi(page);
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/backup/')) sent.push(r.postDataJSON()); });
+    await page.goto('/#settings/backup');
+    const hour = page.locator('#backup-time');
+    await hour.focus();
+    for (const value of ['01:30', '', '11:30', '23:30']) {  // as a browser tells it, digit by digit
+      await hour.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, value);
+      await page.waitForTimeout(100);
+    }
+    await expect.poll(() => sent.length).toBe(1);
+    await expect(page.locator('[data-settings-sum="backup"]')).toHaveText(/^every day at 23:30/);
+    expect(sent).toEqual([{ time: '23:30' }]);
+    await expect(hour).toBeFocused();
+    await expect(hour).toHaveValue('23:30');
+    const now = await hour.inputValue();
+    await hour.evaluate(el => { el.focus(); el.value = ''; el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); });
+    await expect(hour, 'left empty: what is saved').toHaveValue(now);
+  });
+
+  test('settings: an hour, then another setting at once: the page shows both', async ({ page }) => {
+    await mockApi(page);
+    const s = { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false, drive_on: true, drive_keep: 30 };
+    await page.route('**/api/backup/settings', async route => {
+      const b = route.request().postDataJSON();
+      if (b.time) await new Promise(r => setTimeout(r, 400));  // the hour arrives last
+      Object.assign(s, b);
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.route('**/api/backup', async route => route.fulfill({ json: { settings: { ...s }, folder: '/data/backups', keep_choices: [5, 10, 30, 90], local: true, backups: [], status: { running: false, last_ok: 0, last_size: 0, error: '' } } }));
+    await page.goto('/#settings/backup');
+    const hour = page.locator('#backup-time');
+    await hour.evaluate(el => { el.focus(); el.value = '23:30'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.locator('#backup-keep').selectOption('10');
+    await expect.poll(() => s).toMatchObject({ time: '23:30', keep: 10 });
+    await expect(hour).toHaveValue('23:30');
+    await expect(page.locator('#backup-keep')).toHaveValue('10');
+  });
+
+  test('settings: an hour is saved when the page goes right after', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/backup');
+    await expect(page.locator('#backup-time')).toBeVisible();
+    const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/backup/settings'), { timeout: 600 });
+    await page.locator('#backup-time').evaluate(el => {
+      el.value = '23:30';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect((await sent).postDataJSON()).toEqual({ time: '23:30' });
+  });
+
+  test('settings: what is typed in Backup stays when something else is saved, and when it is refused', async ({ page }) => {
+    await mockApi(page, { drive: { configured: false, client_id: '', connected: false, account: '', error: '', backups: [], pending: null } });
+    await page.route('**/api/backup/drive/client', r => r.fulfill({ status: 400, json: { error: 'paste the client ID and its secret' } }));
+    await page.goto('/#settings/backup');
+    const again = () => page.waitForResponse(r => new URL(r.url()).pathname === '/api/backup');
+    await page.locator('#backup-dir').fill('/backups/one');
+    let drawn = again();
+    await page.locator('#backup-keep').selectOption('10');
+    await drawn;
+    await page.waitForTimeout(200);
+    await expect(page.locator('#backup-dir')).toHaveValue('/backups/one');
+    await page.locator('#drive-client-id').fill('1-fake.apps.googleusercontent.com');
+    drawn = again();
+    await page.locator('#backup-drive').locator('button', { hasText: 'Save' }).click();
+    await drawn;
+    await page.waitForTimeout(200);
+    await expect(page.locator('#drive-client-id')).toHaveValue('1-fake.apps.googleusercontent.com');
+    drawn = again();
+    await page.locator('button', { hasText: 'Use this folder' }).click();
+    await drawn;
+    await expect(page.locator('#backup-dir')).toHaveValue('');  // saved: what the server says it is
+  });
+
+  test('settings: a lost answer about the folders leaves the other pages', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/libraries', r => r.abort());
+    await page.goto('/#settings/devices');
+    await expect(page.locator('#settings-devices')).toContainText('Living Room');
+    await expect(page.locator('#settings-folders')).toContainText('Could not load the folders.');
+    await expect(page.locator('#backup-folder')).toContainText('/data/backups');
+  });
+
+  test('the first list of albums is lost: it is asked for again', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/albums', r => r.abort(), { times: 1 });
+    await page.goto('/#library');
+    await expect.poll(() => page.evaluate(() => albums.length)).toBeGreaterThan(0);
+    await expect(page.locator('#loading')).toBeHidden();
   });
 
   test('settings: Google Drive backups, connected with a code entered at google.com/device', async ({ page }) => {
