@@ -118,15 +118,15 @@ const AlbumSets = (() => {
 
   /** The albums matching the search, without the ones in the set already and other sets. */
   function search() {
-    const words = $('set-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = foldText($('set-search').value.trim()).split(/\s+/).filter(Boolean);
     const box = $('set-found');
     if (!words.length) {
       box.innerHTML = '';
       return;
     }
     const inside = new Set(draft.discs.map(d => d.id));
-    const found = albums.filter(a => !a.set && !a.arriving && !inside.has(a.id)
-      && words.every(w => `${a.title} ${a.artist} ${a.year || ''} ${a.folder}`.toLowerCase().includes(w)));
+    const says = a => foldText(`${a.title} ${a.artist} ${a.year || ''} ${a.folder}`);
+    const found = albums.filter(a => !a.set && !a.arriving && !inside.has(a.id) && words.every(w => says(a).includes(w)));
     box.innerHTML = found.length
       ? found.slice(0, 12).map(addRow).join('') + (found.length > 12 ? `<p class="text-xs text-outline py-2">${found.length - 12} more: type more words.</p>` : '')
       : '<p class="text-xs text-outline py-2">No album matches.</p>';
@@ -212,18 +212,31 @@ const AlbumSets = (() => {
 
   // ── saving, ungrouping ──
 
-  /** Close the step, and wait for it: the page gets its scroll position back then, before another one opens. */
-  function close() {
-    return new Promise(resolve => {
-      $('set-modal').addEventListener('modal:hidden', resolve, { once: true });
-      AppModal.hide('set-modal');
-    });
+  /** The step is still open for what was sent: it may have been closed while that was saved, or be open for something else now. */
+  const stillOpen = sent => draft === sent && !!AppModal.getInstance('set-modal');
+
+  /** Not done: said in the step, or in passing when it is gone. */
+  function refused(sent, e) {
+    if (!stillOpen(sent)) return toast(`The set was not changed: ${e.message}`, 'error');
+    $('set-error').textContent = e.message;
+    $('set-save').disabled = false;
+  }
+
+  /** Done: the step closes, and the album's page opens. Whoever closed the step meanwhile stays where they are. */
+  async function finish(sent, id, then = null) {
+    const here = stillOpen(sent);
+    if (here) await AppModal.close('set-modal');  // the page gets its place back before another one opens
+    await reload();
+    if (then) then(id);
+    else if (here) show(id);
+    else if (currentView === 'album') reloadAlbumPage();
   }
 
   async function save() {
     const btn = $('set-save');
     btn.disabled = true;
     $('set-error').textContent = '';
+    const sent = draft, then = done, title = $('set-title').value.trim();
     let r;
     try {
       r = await post(draft.set ? `/api/sets/${draft.set}` : '/api/sets', {
@@ -235,16 +248,11 @@ const AlbumSets = (() => {
         discs: draft.discs.map(d => ({ id: d.id, ref: d.ref, name: d.name })),
       });
     } catch (e) {
-      $('set-error').textContent = e.message;
-      btn.disabled = false;
-      return;
+      return refused(sent, e);
     }
-    await close();
     Selection.stop();
-    toast(draft.set ? 'Set saved' : `Grouped into “${$('set-title').value.trim()}”`, 'success');
-    await reload();
-    if (done) done(r.album);
-    else show(r.album);
+    toast(sent.set ? 'Set saved' : `Grouped into “${title}”`, 'success');
+    await finish(sent, r.album, then);
   }
 
   /** The album's page; from another album's page, in its place (that album may be a disc of the set now). */
@@ -260,17 +268,15 @@ const AlbumSets = (() => {
   }
 
   async function ungroup() {
-    const { set, title } = draft;
+    const sent = draft;
+    const { set, title } = sent;
     let r;
     try {
       r = await post(`/api/sets/${set}/ungroup`);
     } catch (e) {
-      $('set-error').textContent = e.message;
-      return;
+      return refused(sent, e);
     }
-    await close();
-    await reload();
-    show(r.albums[0]);
+    await finish(sent, r.albums[0]);
     actionToast({ label: 'Ungrouped', text: title, sub: `${plural(r.albums.length, 'album')} again`, key: `set:${set}`, actions: [['Undo', 'bi-arrow-counterclockwise', () => restore(set)]] });
   }
 

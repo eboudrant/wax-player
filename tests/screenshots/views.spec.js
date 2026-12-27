@@ -1218,6 +1218,14 @@ test.describe('Setup wizard', () => {
     await expect(page).toHaveScreenshot('setup-device.png');
   });
 
+  test('a double click on Next is one step', async ({ page }) => {
+    await openSetup(page, { folders: [FOLDER] });
+    await page.locator('#setup-next').dblclick();
+    await expect(page.locator('#setup-title')).toHaveText('Where do you listen?');
+    await page.waitForTimeout(200);
+    await expect(page.locator('#setup-title')).toHaveText('Where do you listen?');
+  });
+
   test('no device found: it can play in this browser meanwhile', async ({ page }) => {
     await openSetup(page, { folders: [FOLDER] });
     await page.route('**/api/renderers', r => r.fulfill({ json: { renderers: [], selected: '', queue_mode: 'device', searching: false, last_search: 0, filter: '', listener_error: '' } }));
@@ -4645,6 +4653,96 @@ test.describe('Pages', () => {
     await expect(page.locator('#remove-go')).toBeEnabled();
   });
 
+  test('settings: an hour is saved once it is typed, and the field stays', async ({ page }) => {
+    await mockApi(page);
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/backup/')) sent.push(r.postDataJSON()); });
+    await page.goto('/#settings/backup');
+    const hour = page.locator('#backup-time');
+    await hour.focus();
+    for (const value of ['01:30', '', '11:30', '23:30']) {  // as a browser tells it, digit by digit
+      await hour.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, value);
+      await page.waitForTimeout(100);
+    }
+    await expect.poll(() => sent.length).toBe(1);
+    await expect(page.locator('[data-settings-sum="backup"]')).toHaveText(/^every day at 23:30/);
+    expect(sent).toEqual([{ time: '23:30' }]);
+    await expect(hour).toBeFocused();
+    await expect(hour).toHaveValue('23:30');
+  });
+
+  test('settings: an hour, then another setting at once: the page shows both', async ({ page }) => {
+    await mockApi(page);
+    const s = { local_on: true, dir: '', keep: 30, time: '03:30', include_library: false, drive_on: true, drive_keep: 30 };
+    await page.route('**/api/backup/settings', async route => {
+      const b = route.request().postDataJSON();
+      if (b.time) await new Promise(r => setTimeout(r, 400));  // the hour arrives last
+      Object.assign(s, b);
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.route('**/api/backup', async route => route.fulfill({ json: { settings: { ...s }, folder: '/data/backups', keep_choices: [5, 10, 30, 90], local: true, backups: [], status: { running: false, last_ok: 0, last_size: 0, error: '' } } }));
+    await page.goto('/#settings/backup');
+    const hour = page.locator('#backup-time');
+    await hour.evaluate(el => { el.focus(); el.value = '23:30'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.locator('#backup-keep').selectOption('10');
+    await expect.poll(() => s).toMatchObject({ time: '23:30', keep: 10 });
+    await expect(hour).toHaveValue('23:30');
+    await expect(page.locator('#backup-keep')).toHaveValue('10');
+  });
+
+  test('settings: an hour is saved when the page goes right after', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/backup');
+    await expect(page.locator('#backup-time')).toBeVisible();
+    const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/backup/settings'), { timeout: 600 });
+    await page.locator('#backup-time').evaluate(el => {
+      el.value = '23:30';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect((await sent).postDataJSON()).toEqual({ time: '23:30' });
+  });
+
+  test('settings: what is typed in Backup stays when something else is saved, and when it is refused', async ({ page }) => {
+    await mockApi(page, { drive: { configured: false, client_id: '', connected: false, account: '', error: '', backups: [], pending: null } });
+    await page.route('**/api/backup/drive/client', r => r.fulfill({ status: 400, json: { error: 'paste the client ID and its secret' } }));
+    await page.goto('/#settings/backup');
+    const again = () => page.waitForResponse(r => new URL(r.url()).pathname === '/api/backup');
+    await page.locator('#backup-dir').fill('/backups/one');
+    let drawn = again();
+    await page.locator('#backup-keep').selectOption('10');
+    await drawn;
+    await page.waitForTimeout(200);
+    await expect(page.locator('#backup-dir')).toHaveValue('/backups/one');
+    await page.locator('#drive-client-id').fill('1-fake.apps.googleusercontent.com');
+    drawn = again();
+    await page.locator('#backup-drive').locator('button', { hasText: 'Save' }).click();
+    await drawn;
+    await page.waitForTimeout(200);
+    await expect(page.locator('#drive-client-id')).toHaveValue('1-fake.apps.googleusercontent.com');
+    drawn = again();
+    await page.locator('button', { hasText: 'Use this folder' }).click();
+    await drawn;
+    await expect(page.locator('#backup-dir')).toHaveValue('');  // saved: what the server says it is
+  });
+
+  test('settings: a lost answer about the folders leaves the other pages', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/libraries', r => r.abort());
+    await page.goto('/#settings/devices');
+    await expect(page.locator('#settings-devices')).toContainText('Living Room');
+    await expect(page.locator('#settings-folders')).toContainText('Could not load the folders.');
+    await expect(page.locator('#backup-folder')).toContainText('/data/backups');
+  });
+
+  test('the first list of albums is lost: it is asked for again', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/albums', r => r.abort(), { times: 1 });
+    await page.goto('/#library');
+    await expect.poll(() => page.evaluate(() => albums.length)).toBeGreaterThan(0);
+    await expect(page.locator('#loading')).toBeHidden();
+  });
+
   test('settings: Google Drive backups, connected with a code entered at google.com/device', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings/backup');
@@ -6042,5 +6140,161 @@ test.describe('playlists', () => {
     await page.evaluate(id => Profiles.choose(id), kim);
     await expect(page).toHaveURL(/#library\/playlists$/);
     await expect(page.locator('#browse-body')).toContainText('No playlists yet');
+  });
+});
+
+// ── what is kept right on the library's pages when answers come late, or not at all ──
+
+test.describe('library: late answers and lost ones', () => {
+  const answer = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  test('two tags one right after the other: both stay', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    const field = page.locator('#album-tags .tag-input');
+    await expect(field).toBeVisible();
+    await page.evaluate(() => { addAlbumTag(2, 'rainy day'); addAlbumTag(2, 'long drive'); });
+    await field.fill('half a wo');  // being typed when the answers come
+    await expect(page.locator('#album-tags .tag-chip')).toHaveText(['rainy day', 'long drive']);
+    await expect(field).toHaveValue('half a wo');
+    expect((await page.evaluate(() => apiGet('/api/albums/2'))).tags).toEqual(['rainy day', 'long drive']);
+  });
+
+  test('a tag saved late does not come onto the next album', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    await expect(page.locator('#album-tags')).toHaveAttribute('data-album-id', '2');
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/albums/2/tags', async route => { await held; return route.fallback(); });
+    await page.evaluate(() => addAlbumTag(2, 'rainy day'));
+    await page.goto('/#album/4');
+    await expect(page.locator('#album-tags')).toHaveAttribute('data-album-id', '4');
+    const saved = page.waitForResponse('**/api/albums/2/tags');
+    go();
+    await saved;
+    await expect.poll(() => page.evaluate(() => albums.find(a => a.id === 2).tags)).toEqual(['rainy day']);
+    await expect(page.locator('#album-tags')).toHaveAttribute('data-album-id', '4');
+    await expect(page.locator('#album-tags .tag-chip')).toHaveCount(0);
+    expect(await page.evaluate(() => _currentAlbum.id)).toBe(4);
+  });
+
+  test('the last album of a tag loses it: the wall is whole again', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    const all = await page.locator('#library-grid > *').count();
+    await page.evaluate(() => setTagFilter('own on vinyl'));
+    await expect(page.locator('#library-grid > *')).toHaveCount(1);
+    await page.evaluate(async () => { await apiPost('/api/albums/1/tags', { tags: [] }); await loadTags(); });
+    await expect(page.locator('#library-grid > *')).toHaveCount(all);
+  });
+
+  test('a heart stays when its list is drawn again', async ({ page }) => {
+    await openLibrary(page);
+    await page.route('**/api/like', route => answer(route, { ok: true }));
+    await page.goto('/#library/tracks');
+    const heart = page.locator('.tl-track .heart-btn:not(.liked)').first();
+    const which = await heart.getAttribute('data-like');
+    await page.evaluate(w => toggleLike('track', Number(w.split(':')[1]), document.querySelector(`.tl-track [data-like="${w}"]`)), which);
+    await expect(page.locator(`.tl-track [data-like="${which}"]`)).toHaveClass(/liked/);
+    await page.evaluate(() => _drawTrackList());
+    await expect(page.locator(`.tl-track [data-like="${which}"]`)).toHaveClass(/liked/);
+  });
+
+  test('Tracks: a page that does not come is asked for again by a tap, never over and over', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0, away = true;
+    await page.route('**/api/tracks?*', route => { asked++; return away ? answer(route, { error: 'away' }, 503) : route.fallback(); });
+    await page.goto('/#library/tracks');
+    const again = page.locator('#browse-body').getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(asked).toBe(1);
+    away = false;
+    await again.click();
+    await expect(page.locator('.tl-track').first()).toBeVisible();
+    await expect(again).toHaveCount(0);
+  });
+
+  test('History: the same for its next page', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0, away = true;
+    await page.route('**/api/history?*', async route => {
+      if (!route.request().url().includes('before=')) return answer(route, { items: FAKE.historyItems(), next_before: 5 });
+      asked++;
+      return away ? answer(route, { error: 'away' }, 503) : answer(route, { items: [], next_before: null });
+    });
+    await page.locator('#np-queue').click();
+    await page.locator('#drawer-tab-history').click();
+    const again = page.locator('#history-list').getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible();
+    await page.locator('#history-list').evaluate(el => { el.scrollTop = el.scrollHeight; });  // the end of the list lies above the player bar
+    await page.waitForTimeout(500);
+    expect(asked).toBe(1);
+    away = false;
+    await again.click();
+    await expect(again).toHaveCount(0);
+  });
+
+  test('Tracks follows a scan, and keeps its place meanwhile', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/tracks');
+    await expect(page.locator('.tl-track')).toHaveCount(72);
+    await page.route('**/api/albums', route => answer(route, FAKE.ALBUMS.slice(1)));
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/tracks?*', async route => {
+      await held;
+      return answer(route, { total: 1, offset: 0, tracks: [{ ...FAKE.tracksFor(FAKE.ALBUMS[1])[0], title: 'New Since The Scan', album_id: 2, album: 'x', added: 1 }] });
+    });
+    await page.evaluate(() => loadAlbums());
+    await expect(page.locator('.tl-track')).toHaveCount(72);  // not emptied while it is asked for
+    go();
+    await expect(page.locator('.tl-track')).toHaveCount(1);
+    await expect(page.locator('.tl-track')).toContainText('New Since The Scan');
+  });
+
+  test('Edit details closed while it saves: it is said, and the page shows it', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/albums/2/details', async route => { if (route.request().method() === 'POST') await held; return route.fallback(); });
+    await page.evaluate(() => AlbumEdit.open());
+    await page.locator('#edit-title').fill('Another Name');
+    await page.locator('#edit-save').click();
+    await page.evaluate(() => AppModal.close('details-modal'));
+    go();
+    await expect(page.getByText('Album details saved')).toBeVisible();
+    await expect(page.locator('#detail-body')).toContainText('Another Name');
+  });
+
+  test('Folders finds a name without its accents', async ({ page }) => {
+    const list = FAKE.ALBUMS.map((a, i) => (i > 1 ? a : { ...a, folder: `Fake Music/\u00c9t\u00e9 \u00e0 N\u00eemes/${i}` }));
+    await openLibrary(page, { albums: list });
+    await page.goto(`/#library/folders/${encodeURIComponent('Fake Music')}`);
+    const cards = page.locator('#browse-body button[data-path]');
+    await expect(cards).toHaveCount(2);  // that one and Club
+    await page.evaluate(() => { document.getElementById('filter-input').value = 'ete a nimes'; onFilterInput(); });
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('N\u00eemes');
+  });
+
+  test('Back before the album has come: once is enough', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => goBrowse('genres'));
+    await page.evaluate(() => goBrowse('folders'));
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/albums/3', async route => { await held; return answer(route, { error: 'away' }, 503); });
+    await page.evaluate(() => showAlbum(3));
+    await expect(page.locator('#view-album')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#library\/folders$/);
+    const said = page.waitForResponse('**/api/albums/3');
+    go();
+    await said;
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/#library\/folders$/);
   });
 });

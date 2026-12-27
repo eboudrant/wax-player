@@ -143,6 +143,7 @@ async function _setupDeviceStep() {
   }
   _setupButtons(selected ? 'Next <i class="bi bi-arrow-right"></i>' : 'Skip for now <i class="bi bi-arrow-right"></i>', true,
     selected ? '' : 'You can choose later with the speaker button');
+  clearTimeout(_setup.poll);  // one search at a time
   _setup.poll = setTimeout(_setupDeviceStep, r.searching ? 1000 : 4000);
 }
 
@@ -202,7 +203,8 @@ function setupBack() {
   _setupRender();
 }
 
-async function setupNext() {
+async function setupNext(e) {
+  if (e?.detail > 1) return;  // a double click: the button is the next step's already
   if (_setup.step < SETUP_STEPS.length - 1) {
     _setup.step++;
     _setupRender();

@@ -134,3 +134,25 @@ const FullScreen = (() => {
 })();
 
 function toggleFullscreen() { FullScreen.toggle(); }
+
+/** An hour that is typed changes with each digit, a slider with each arrow key: saved once it stays as it is, is left, or the page goes.
+ *  An hour half typed is empty: not saved. The page may draw the field anew meanwhile: `save` looks whether it `isConnected` still. */
+function saveSoon(input, save) {
+  clearTimeout(_savedSoon.get(input)?.timer);
+  _savedSoon.set(input, { save, timer: setTimeout(() => _saveNow(input), 800) });
+  input.onblur = () => _saveNow(input);
+}
+
+const _savedSoon = new Map();  // input -> what waits for it
+
+function _saveNow(input) {
+  const waits = _savedSoon.get(input);
+  if (!waits) return;
+  clearTimeout(waits.timer);
+  _savedSoon.delete(input);
+  if (input.value) waits.save(input);
+}
+
+const _saveAllNow = () => { for (const input of [..._savedSoon.keys()]) _saveNow(input); };
+window.addEventListener('pagehide', _saveAllNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) _saveAllNow(); });  // a phone may never say more than this

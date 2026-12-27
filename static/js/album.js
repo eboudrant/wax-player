@@ -336,7 +336,10 @@ function showLike(kind, id, liked) {
   if (kind === 'album') {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
-  } else Playlists.liked(id, liked);
+  } else {
+    for (const list of [_tl.tracks, _searchResults, likedTracks]) for (const t of list) if (t.id === id) t.liked = liked;  // drawn again from these
+    Playlists.liked(id, liked);
+  }
   return hearts;
 }
 
@@ -379,27 +382,50 @@ function _tagChosen(e) {
 
 let _currentAlbum = null;
 
-async function _saveAlbumTags(albumId, tags) {
-  try {
-    const album = await apiPost(`/api/albums/${albumId}/tags`, { tags });
-    _currentAlbum = album;
+let _tagsSaving = Promise.resolve();  // one change after the other: each is made to the tags that the one before left
+
+/** `change` makes the album's new tags from those it has. The answer may come when another album is on the page. */
+function _changeAlbumTags(albumId, change) {
+  const album = _currentAlbum;
+  if (album?.id !== albumId) return;
+  _tagsSaving = _tagsSaving.then(async () => {
+    let tags;
+    try {
+      ({ tags } = await apiPost(`/api/albums/${albumId}/tags`, { tags: change(album.tags) }));
+    } catch (e) {
+      toast('Could not save the tags', 'error');
+      return;
+    }
+    album.tags = tags;
     const a = albums.find(x => x.id === albumId);
-    if (a) a.tags = album.tags;
-    document.getElementById('album-tags').outerHTML = _tagEditorHtml(album);
-    document.querySelector('#album-tags .tag-input')?.focus();
-    if (typeof loadTags === 'function') loadTags();
-  } catch (e) {
-    toast('Could not save the tags', 'error');
-  }
+    if (a) a.tags = tags;
+    if (_currentAlbum?.id === albumId) {
+      _currentAlbum.tags = tags;
+      _drawAlbumTags();
+    }
+    loadTags();
+  });
+}
+
+/** The tags again. What is being typed there meanwhile stays. */
+function _drawAlbumTags() {
+  const box = document.getElementById('album-tags');
+  if (!box) return;
+  const typed = box.querySelector('.tag-input').value;
+  const at = document.activeElement;
+  const mine = at === document.body || box.contains(at);
+  box.outerHTML = _tagEditorHtml(_currentAlbum);
+  const input = document.querySelector('#album-tags .tag-input');
+  input.value = typed;
+  if (mine) input.focus();
 }
 
 function addAlbumTag(albumId, tag) {
-  const tags = [...(_currentAlbum?.tags || []), tag.trim()];
-  _saveAlbumTags(albumId, tags);
+  _changeAlbumTags(albumId, tags => [...tags, tag.trim()]);
 }
 
 function removeAlbumTag(albumId, tag) {
-  _saveAlbumTags(albumId, (_currentAlbum?.tags || []).filter(t => t !== tag));
+  _changeAlbumTags(albumId, tags => tags.filter(t => t !== tag));
 }
 
 async function copyAlbumPath(btn) {
@@ -444,17 +470,18 @@ async function openAlbumPage(id) {
   if (opening) CoverFlight.leave(id);
   navigateTo('album');
   window.scrollTo(0, 0);
+  const wanted = () => seq === _showSeq && location.hash === `#album/${id}`;  // paging fast: only the last album asked for; and not after a Back
   let album;
   try {
     album = await asked;
   } catch (e) {
-    if (seq === _showSeq) {
+    if (wanted()) {
       toast(failureText(e, 'Album not found'), 'error');
       closeAlbum();
     }
     return;
   }
-  if (seq !== _showSeq) return;  // paging fast: only the last album asked for is shown
+  if (!wanted()) return;
   if (album.set && album.id !== id) {  // an album grouped since: the server answers with its set
     history.replaceState(null, '', `#album/${album.id}`);
     _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === album.id));
@@ -513,6 +540,7 @@ function _navigateAlbum(delta) {
 
 document.addEventListener('keydown', e => {
   if (currentView !== 'album' || AppModal.top()) return;  // a dialog over the page (cover picker) handles its keys
+  if (NowPlaying.isOpen() || e.altKey || e.ctrlKey || e.metaKey) return;  // the page is under that screen; Alt or Command with an arrow is the browser's Back
   // arrows move the cursor in a text field, and seek on the focused seek bar: not the album
   if (e.target.closest?.('input, textarea, select, [role="slider"]')) return;
   if (e.key === 'ArrowLeft') _navigateAlbum(-1);
