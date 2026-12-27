@@ -4062,7 +4062,10 @@ test.describe('Pages', () => {
     await win.getByRole('button', { name: 'Kim' }).click();
     await expect(title).toHaveText('An invitation for Kim');
     await expect(title).toBeFocused();
-    await expect(says).toHaveText('Scan it with the device.');
+    const how = page.locator('#invite-how');
+    await expect(how).toContainText('Scan it in wax-player on the device, not with its camera.');
+    expect((await how.boundingBox()).y).toBeLessThan((await code.boundingBox()).y);  // read before one points at it
+    await expect(says).toBeEmpty();
     await expect(page.locator('#invite-more')).toHaveText('It works for 15 more minutes, once. Whoever scans it gets in as Kim.');
     expect(await code.evaluate(e => [e.getBoundingClientRect().width >= 264, ...['rect', 'path'].map(x => getComputedStyle(e.querySelector(x)).fill)])).toEqual([true, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)']);
     await expect(win).toHaveScreenshot('invite-code.png');
@@ -4081,6 +4084,7 @@ test.describe('Pages', () => {
     outside.devices = [{ id: 'd1', name: 'A device', profile: 'b2', made: at + 60, used: at + 60 }, { id: 'd2', name: 'Kitchen tablet', profile: 'c3', made: at - 86400, used: at - 60 }];
     outside.invitation = { ...outside.invitation, device: 'd1' };
     await expect(title).toHaveText('Kim’s device is in');
+    await expect(how).toBeEmpty();
     await expect(win).toHaveScreenshot('invite-in.png');
     await win.getByRole('button', { name: 'Done' }).click();
     await expect(win).toBeHidden();

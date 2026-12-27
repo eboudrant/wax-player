@@ -6,6 +6,9 @@ const Invite = (() => {
   const $ = id => document.getElementById(id);
   const MODAL = 'invite-modal';
   const LOOK = 2000;     // ms between two looks at the server
+  // Above the code, to be read before one points at it: a camera reads the code too, and can do nothing with it
+  const HOW = `<p class="text-lg font-semibold text-on-surface">Scan it in wax-player on the device, not with its camera.</p>
+    <p class="text-sm text-on-surface-v mt-1">There: Settings, This app, Scan an invitation</p>`;
   let who = null;        // the profile it is for
   let given = null;      // the invitation on the page: { id, minutes, until }, by this page's clock
   let device = null;     // the one that came in with it
@@ -24,6 +27,7 @@ const Invite = (() => {
             <h3 id="invite-title" class="font-headline font-bold text-2xl text-on-surface outline-none" tabindex="-1"></h3>
             <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
           </div>
+          <div id="invite-how" class="text-center mt-4 empty:hidden" role="status"></div>
           <div id="invite-picture" class="mt-5"></div>
           <p id="invite-says" class="text-sm font-semibold text-on-surface text-center mt-5 empty:hidden" role="status"></p>
           <p id="invite-more" class="text-sm text-on-surface-v text-center mt-1 empty:hidden"></p>
@@ -41,6 +45,7 @@ const Invite = (() => {
   /** One of the things the window shows. `more` changes with the minutes, so it is not read aloud each time. */
   function _show(title, picture, says = '', more = '', buttons = '') {
     $('invite-title').textContent = title;
+    $('invite-how').innerHTML = '';
     $('invite-picture').innerHTML = picture;
     $('invite-says').textContent = says;
     $('invite-more').textContent = more;
@@ -97,7 +102,7 @@ const Invite = (() => {
       }
       given = { id: made.id, minutes: Math.round(made.good / 60), until: Date.now() + made.good * 1000 };
       $('invite-picture').innerHTML = QR.svg(made.text, `The code of the invitation for ${who.name}`);
-      $('invite-says').textContent = 'Scan it with the device.';
+      $('invite-how').innerHTML = HOW;
       _minutes();
       timer = setTimeout(_look, LOOK);
     } catch (e) {
