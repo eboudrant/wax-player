@@ -618,6 +618,25 @@ test('playlists: each person has their own, a deleted one comes back for 30 days
   assert.equal(post(`/api/playlists/${p.id}/restore`).status, 404);
 });
 
+test('shuffled: a track from the history, or played next, has its place when the order comes back', () => {
+  for (const how of ['history', 'previous', 'next']) {
+    const { get, post } = setup();
+    post('/api/player/shuffle', { on: true });
+    post('/api/player/play', { album_id: 2, index: 2 });
+    const before = get('/api/player/queue').items.map(q => q.entry);
+    const playing = before[0];
+    assert.equal(get('/api/player').index, 0, 'the track asked for first, the others dealt after it');
+    if (how === 'history') post(`/api/history/${get('/api/history').items.find(h => h.outcome !== 'playing').id}/play`);
+    else if (how === 'previous') post('/api/player/previous');
+    else post('/api/player/queue/add', { track_ids: [101], where: 'next' });
+    post('/api/player/shuffle', { on: false });
+    const now = get('/api/player/queue').items.map(q => q.entry);
+    const came = now.findIndex(e => !before.includes(e));
+    assert.equal(now.length, before.length + 1, how);
+    assert.equal(came - now.indexOf(playing), how === 'previous' ? -1 : 1, how);
+  }
+});
+
 test('a playlist plays: from a line, shuffled, or after what is there', () => {
   const { get, post } = setup();
   const p = get('/api/playlists').playlists[0].id, tracks = get(`/api/playlists/${p}`).items.map(i => i.id);
