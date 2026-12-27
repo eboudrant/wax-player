@@ -4,8 +4,8 @@ An admin makes an invitation at home, for one profile; the page shows it as a sq
 address for outside, with a key that it made itself. From then on that key is who it is: no account, and never an admin's.
 
 - the text of the code: "wax-player://invite/1/<name for outside>/<secret>/<address at home, or ->/<lasting name, or ->", always the same parts, nothing
-  escaped. No https address on purpose: a browser would keep the secret in its history. Versions before wrote "wax-player 1 <the same with spaces>",
-  which clients read as well. The cases are in shared/cases/invitation.json.
+  escaped, and never an https address. Versions before wrote "wax-player 1 <the same with spaces>", which clients read as well. The cases are in
+  shared/cases/invitation.json.
 - an invitation is only in memory, as a hash: one at a time, good once, for GOOD seconds. It ends with the port, with the name for outside and with
   its profile (`end`), and at a restart.
 - the name for outside often leads nowhere at home. There a device takes the invitation at home's port, with hashes only, as that port speaks plain

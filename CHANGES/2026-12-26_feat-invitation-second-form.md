@@ -5,7 +5,7 @@ The square code of an invitation holds a text of its own form, which only a clie
 
 ## Design
 - `wax-player://invite/1/<name for outside>/<secret>/<address at home, or ->/<lasting name, or ->`, as `shared/cases/invitation.json` has it. The server makes this one only.
-- No https address: a browser would open it and keep the secret in its history.
+- It is no https address.
 - What a device sends to redeem an invitation is as before. An invitation is good for 15 minutes, so none in the old form is left after an update.
 - The code is as large as before for a usual name.
 
