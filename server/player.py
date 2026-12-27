@@ -602,11 +602,11 @@ class Player:
     @contextlib.contextmanager
     def _or_as_before(self):
         """(lock held) A change of the queue made for a track that is to play now: put back when the device refuses it or does not answer."""
-        queue, index, original, cursor = list(self.queue), self.index, self._original, self.history_cursor
+        queue, index, original, cursor, shuffle = list(self.queue), self.index, self._original, self.history_cursor, self.shuffle
         try:
             yield
         except UpnpError:
-            self.queue, self.index, self._original, self.history_cursor = queue, index, original, cursor
+            self.queue, self.index, self._original, self.history_cursor, self.shuffle = queue, index, original, cursor, shuffle
             self.version += 1
             raise
 
@@ -627,7 +627,8 @@ class Player:
                     e.by = profile
                 self.version += 1
 
-    def play_tracks(self, track_ids: list[int], start: int = 0) -> dict:
+    def play_tracks(self, track_ids: list[int], start: int | None = 0, shuffle: bool = False) -> dict:
+        """`shuffle`: switched on with it; as it was, otherwise. `start` None: from any of them when shuffled, else from the first."""
         if not track_ids:
             raise UpnpError("nothing to play")
         self._room_for(len(track_ids))
@@ -637,6 +638,9 @@ class Player:
             self.queue = _entries(track_ids)
             self.version += 1
             self.history_cursor = None
+            self.shuffle = self.shuffle or shuffle
+            if start is None:
+                start = random.randrange(len(self.queue)) if shuffle else 0
             start = max(0, min(start, len(self.queue) - 1))
             if self.shuffle:  # the track asked for first, the others after it in a random order
                 self._original = [e.entry for e in self.queue]

@@ -8,7 +8,24 @@ import time
 import unittest
 from unittest import mock
 
-from server import admins, browser, config, database, door, history, levelling, player, profiles, renderers, seektime, signin, smaller, userdata, waveform
+from server import (
+    admins,
+    browser,
+    config,
+    database,
+    door,
+    history,
+    levelling,
+    player,
+    playlists,
+    profiles,
+    renderers,
+    seektime,
+    signin,
+    smaller,
+    userdata,
+    waveform,
+)
 from server.handler import Handler
 from server.upnp.device import MEDIA_RENDERER, Device
 from tests import test_door, test_signin
@@ -354,6 +371,20 @@ class OutsideTest(test_door.Doors):
         self.assertTrue(old.exists(), "the one that comes back just now")
         there = lambda whose: [n for n in range(6) if player._queue_file(f"browser:{n}", whose).exists()]  # noqa: E731
         self.assertEqual((there("kim@example.com"), there("sam@example.com"), there("")), ([4, 5], [*range(6)], [*range(6)]))
+
+    def test_a_playlist_plays_for_its_own_person_only(self):
+        ours = playlists.create({"name": "Kim's", "track_ids": [2, 1]})["id"]
+        with profiles.use(self.sam):
+            theirs = playlists.create({"name": "Sam's", "track_ids": [1]})["id"]
+        self.sync("kim", C1)
+        self.sync("kim", C1, "select")
+        for path in ("/api/player/play", "/api/player/queue/add"):
+            status, state = self.out("kim", "POST", path, {"playlist": ours}, client=C1)
+            self.assertEqual((status, state["track"]["id"]), (200, 2))
+            for h in ({}, {"X_Wax_Profile": self.sam}):  # whatever the request says of who it is
+                self.assertEqual(self.out("kim", "POST", path, {"playlist": theirs}, client=C1, **h), (404, {"error": "not found"}))
+            self.assertEqual(self.out("kim", "POST", path, {"playlist": "z" * 32}, client=C1), (404, {"error": "not found"}))
+        self.assertNotEqual(self.out("kim", "GET", f"/api/playlists/{ours}")[0], 200, "to come")
 
     def test_a_queue_has_an_end(self):
         self.sync("kim", C1)

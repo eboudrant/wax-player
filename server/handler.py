@@ -102,13 +102,14 @@ GET  /api/player            playback state for the UI (with "now": what the devi
 GET  /api/events            the same state, sent each time it changes over a connection that stays open (server/events.py), ?every= seconds at most
 GET  /api/player/art        cover of that other source, fetched by the server
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
+                            or {"playlist": id, "item"?: from this line on, "shuffle"?: true}: a playlist of one's own (server/playlists.py)
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v};
                             sleep {"minutes": n} or {"after": "track"|"album"}, {} for off (server/sleeptimer.py)
 GET  /api/player/queue      queue entries with track and album info
 GET  /api/history?before=<id>&limit=n  listening history, newest first (each listen: times, position, outcome)
 POST /api/history/<id>/play {"resume": bool} plays that track now, then the queue goes on
 GET  /api/history/usage     size of the history; POST /api/history/limit {"mb": 0|10|25|50|100|250} caps it (0: none)
-POST /api/player/queue/<op> add {"album_id"|"track_ids", "where": "next"|"end"}, remove {"pos"}, move {"pos", "to"},
+POST /api/player/queue/<op> add {"album_id"|"track_ids"|"playlist", "where": "next"|"end"}, remove {"pos"}, move {"pos", "to"},
                             jump {"pos"}, clear (drops what comes after the current track)
 """
 
@@ -892,7 +893,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with pl.times.client(command):
                     # asked by another server for its pages: about our own music only, never passed on
                     told = None if pl.testing or self.headers.get(otherserver.FROM) else pl.tell_other(command, body)
-                    told = self._player_command(pl, command, body) if told is None else told
+                    try:
+                        told = self._player_command(pl, command, body) if told is None else told
+                    except playlists.NotHere:
+                        return self._404()
+                    except playlists.PlaylistError as e:
+                        raise UpnpError(str(e)) from None
                 return self.send_json(told)  # outside: a client that hung up does not make it "not done"
         except UpnpError as e:
             try:
@@ -1361,6 +1367,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise UpnpError("a device test is running: finish or stop it first")
         if cmd == "play":
             index = int(body.get("index", 0))
+            if "playlist" in body:
+                item = body.get("item")
+                ids, start = playlists.to_play(str(body["playlist"]), item)
+                return pl.play_tracks(ids, None if item is None else start, body.get("shuffle") is True)
             if "album_id" in body:
                 track_id = int(body["track_id"]) if "track_id" in body else None
                 return pl.play_album(int(body["album_id"]), index, track_id)
@@ -1384,6 +1394,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return pl.set_volume(int(body.get("volume", 0)))
         if cmd == "queue/add":
             where = "next" if body.get("where") == "next" else "end"
+            if "playlist" in body:
+                return pl.add(playlists.to_play(str(body["playlist"]))[0], where)
             if "album_id" in body:
                 return pl.add_album(int(body["album_id"]), where)
             return pl.add([int(t) for t in body.get("track_ids", [])], where)

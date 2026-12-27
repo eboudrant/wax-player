@@ -1,0 +1,46 @@
+{
+ "playlists": [
+  {
+   "id": "fake-playlist-0001",
+   "name": "Sunday morning",
+   "tracks": 8,
+   "duration": 1884,
+   "covers": [
+    "fake000000000000",
+    "fake000000000001",
+    "fake000000000002",
+    "fake000000000003"
+   ],
+   "created": 1796119200,
+   "changed": 1796119200,
+   "deleted_at": null,
+   "rev": 1
+  },
+  {
+   "id": "fake-playlist-0002",
+   "name": "For the train",
+   "tracks": 3,
+   "duration": 663,
+   "covers": [
+    "fake000000000005",
+    "fake000000000006"
+   ],
+   "created": 1795867200,
+   "changed": 1795867200,
+   "deleted_at": null,
+   "rev": 1
+  },
+  {
+   "id": "fake-playlist-0003",
+   "name": "To listen to again",
+   "tracks": 0,
+   "duration": 0,
+   "covers": [],
+   "created": 1795348800,
+   "changed": 1795348800,
+   "deleted_at": null,
+   "rev": 1
+  }
+ ],
+ "deleted": 1
+}
