@@ -555,11 +555,9 @@ function attachTouchVolume(input, zone = input) {
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < TOUCH_VOLUME.still) return;  // still a tap
     if (!drag.moved) {
       const level = _levelNow();  // held still, or picked up after a while: the level of now, not that of the slider
-      if (level === null) return;
+      if (level === null) return void Object.assign(drag, { x: e.clientX, y: e.clientY, at: e.timeStamp });  // not known yet: this far does not count
       drag.moved = true;
       drag.value = level;
-      Object.assign(drag, { x: e.clientX, y: e.clientY, at: e.timeStamp });
-      return;
     }
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
