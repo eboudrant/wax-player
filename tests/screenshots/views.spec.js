@@ -1641,6 +1641,40 @@ test.describe('Player', () => {
     await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('device-picker-group.png');
   });
 
+  test('a phone and a tablet have an icon of their own, and one that is gone says so', async ({ page }) => {
+    const list = JSON.parse(JSON.stringify(FAKE.RENDERERS));
+    const device = (model, name) => ({ udn: 'browser:another-screen', name, manufacturer: model, model, host: '', browser: true, rooms: [], selected: true });
+    const player = { connected: true };
+    const plays = (model, name) => {
+      player.renderer = device(model, name);
+      list.renderers = [...FAKE.RENDERERS.renderers.map(r => ({ ...r, selected: false })), player.renderer];
+      list.selected = player.renderer.udn;
+    };
+    plays('Phone', 'Kitchen phone');
+    await openLibrary(page, { player });
+    await page.route('**/api/renderers', r => r.fulfill({ json: list }));
+    const top = page.locator('#renderer-btn i').first(), row = page.locator('#renderer-list [data-udn="browser:another-screen"]');
+    await expect(top).toHaveClass(/bi-phone/);
+    await expect(page.locator('#npf-device i').first()).toHaveClass(/bi-phone/);
+    await page.locator('#renderer-btn').click();
+    await expect(row.locator('i').first()).toHaveClass(/bi-phone text-primary/);
+    await expect(row).toContainText('A phone');
+    await expect(row).not.toContainText('Out of reach');
+
+    for (const [model, name, icon] of [['Web browser', 'Safari on Mac', /bi-laptop/], ['Web browser', 'Safari on iPhone', /bi-phone/], ['Tablet', 'Kitchen tablet', /bi-tablet/]]) {
+      plays(model, name);
+      await page.evaluate(async () => { await pollPlayer(); await _refreshRendererList(); });
+      await expect(row).toContainText(name);
+      await expect(row.locator('i').first()).toHaveClass(icon);
+      await expect(top).toHaveClass(icon);
+    }
+    player.connected = false;  // closed, or it left the house
+    await page.evaluate(async () => { await pollPlayer(); await _refreshRendererList(); });
+    await expect(row).toContainText('Out of reach · A tablet');
+    await expect(page.locator('#renderer-btn')).toHaveAttribute('title', 'Kitchen tablet is out of reach. Choose the device to play on');
+    await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('device-picker-gone.png');
+  });
+
   /** The device picker's requests: what was sent, and devices that change as the server's would. */
   async function sleepy(page, player = {}) {
     const sent = [];

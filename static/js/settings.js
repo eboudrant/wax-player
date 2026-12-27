@@ -172,7 +172,7 @@ async function renderDeviceSettings() {
   box.innerHTML = r.renderers.map(d => `
     <details class="settings-device bg-surface-low rounded-lg" data-udn="${esc(d.udn)}" ${open.has(d.udn) ? 'open' : ''} ontoggle="deviceToggled(this)">
       <summary class="flex items-center gap-4 px-4 py-3">
-        <i class="bi bi-speaker text-xl text-primary"></i>
+        <i class="bi ${DeviceKinds.icon(DeviceKinds.of(d))} text-xl text-primary"></i>
         <span class="flex-1 min-w-0">
           <span class="block text-sm text-on-surface">${esc(d.name)} <span class="text-xs text-outline">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}</span></span>
           <span class="block text-xs text-outline" data-device-summary>${esc(_deviceSummary(d))}</span>

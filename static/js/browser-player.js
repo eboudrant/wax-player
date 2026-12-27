@@ -28,7 +28,6 @@ const BrowserPlayer = (() => {
     return os ? `${app} on ${os}` : app;
   }
   const name = guessName();
-  const mobile = /iPhone|iPad|Android/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 
   const probe = new Audio();
   const nativeAiff = !!(probe.canPlayType('audio/aiff') || probe.canPlayType('audio/x-aiff'));
@@ -383,7 +382,7 @@ const BrowserPlayer = (() => {
   const started = sync();  // done once the server has said whether music goes on here
 
   return {
-    udn, name, mobile, select, onState, syncSoon, started,
+    udn, name, select, onState, syncSoon, started,
     playing: () => active && want === 'PLAYING',
     /** The position heard here, more current than the server's (it syncs once a second). */
     position: () => (active && curUri ? cur.currentTime : null),

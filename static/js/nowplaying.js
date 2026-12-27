@@ -567,6 +567,7 @@ const NowPlaying = (() => {
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
     $('npf-device-name').textContent = here ? 'This browser' : r ? r.name : 'Choose a device';
+    $('npf-device').querySelector('i').className = `bi ${_deviceIcon(r)}`;
     $('npf-device').classList.toggle('offline', !!r && !s.connected);
     const vol = !!(s?.can_volume && s.volume !== null);
     $('npf-volume').classList.toggle('hidden', !vol);
