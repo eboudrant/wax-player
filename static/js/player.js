@@ -305,7 +305,7 @@ function _anchorTo(s, dur) {
     const diff = pos - expected;
     if (Math.abs(diff) < 2) {  // ease towards the device, never backwards
       pos = expected + diff * 0.25;
-      floor = _shownPos;
+      if (_shownPos - pos < 2) floor = _shownPos;  // more than that: it plays in this page and began again, whose clock knew it first
     }
   }
   _anchor = { key, pos, floor, at: now, dur, playing: !!s.playing, here: !!s.track && s.renderer?.udn === BrowserPlayer.udn };
