@@ -182,8 +182,10 @@ function _fadeTabs() {
   box.toggleAttribute('data-before', box.scrollLeft > 4);
   box.toggleAttribute('data-after', box.scrollLeft + box.offsetWidth < box.scrollWidth - 4);
 }
-document.getElementById('browse-tabs').addEventListener('scroll', _fadeTabs, { passive: true });
-window.addEventListener('resize', _fadeTabs);
+if (document.getElementById('browse-tabs')) {  // the lab has the lists without the bar
+  document.getElementById('browse-tabs').addEventListener('scroll', _fadeTabs, { passive: true });
+  window.addEventListener('resize', _fadeTabs);
+}
 
 function onSortChange(value) {
   if (browseMode === 'tracks') {

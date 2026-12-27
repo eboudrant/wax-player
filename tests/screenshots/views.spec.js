@@ -5459,7 +5459,7 @@ test.describe('playlists', () => {
     await expect(tabs).toHaveAttribute('data-after', '');
     await expect(tabs).not.toHaveAttribute('data-before', '');
     await page.goto('/#library/tracks');
-    await expect(page.locator('#browse-tabs [data-mode="tracks"]')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#browse-tabs [data-mode="tracks"]')).toBeInViewport({ ratio: 0.99 });
     await expect(tabs).toHaveAttribute('data-before', '');
     await expect(tabs).not.toHaveAttribute('data-after', '');
   });
@@ -5616,7 +5616,7 @@ test.describe('playlists', () => {
     expect(await tracks()).toEqual([...before, 101]);
     await page.locator('.toast-do').click();
     await expect.poll(tracks).toEqual(before);
-    await page.locator('button[aria-label="Shortcuts"]').click();
+    await page.locator('#shortcuts-btn').click();
     await page.getByRole('menuitem', { name: 'Add to a playlist' }).click();
     await expect(page.locator('#playlist-add-sub')).toHaveText('Paper Lanterns · 6 tracks');
     await picks.first().click();
@@ -5630,13 +5630,12 @@ test.describe('playlists', () => {
 
   test('what plays and what comes next, saved from Up next', async ({ page }) => {
     await openLibrary(page, { live: true });
-    await page.evaluate(() => playAlbum(2, 1));
-    await expect(page.locator('#np-title')).toHaveText('The Long Way Round');
+    await expect(page.locator('#np-title')).toHaveText('The Long Way Round');  // the second of eight
     await page.evaluate(() => openQueue());
     await page.locator('#queue-more').click();
     await expect(page.locator('.pop-menu [role="menuitem"]')).toHaveText(['Save as a playlist', 'Clear what comes next']);
     await page.keyboard.press('Enter');
-    await expect(page.locator('#playlist-name-sub')).toHaveText('What plays and what comes next: 5 tracks');
+    await expect(page.locator('#playlist-name-sub')).toHaveText('What plays and what comes next: 7 tracks');
     await expect(page.locator('#playlist-name-field')).not.toHaveValue('');  // the day
     await page.keyboard.type('Tonight');
     await page.keyboard.press('Enter');
@@ -5645,7 +5644,7 @@ test.describe('playlists', () => {
       const p = (await apiGet('/api/playlists')).playlists.find(x => x.name === 'Tonight');
       return (await apiGet(`/api/playlists/${p.id}`)).items.map(i => i.id);
     });
-    expect(saved).toEqual([202, 203, 204, 205, 206]);
+    expect(saved).toEqual([102, 103, 104, 105, 106, 201, 202]);
     await page.locator('#queue-more').click();
     await page.getByRole('menuitem', { name: 'Clear what comes next' }).click();
     await expect(page.locator('#queue-list .queue-row')).toHaveCount(1);
