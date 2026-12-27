@@ -5935,6 +5935,14 @@ test.describe('playlists', () => {
     await expect(page.locator('.pl-line')).toHaveCount(6);
   });
 
+  test('an answer about what plays that never comes: the page asks again', async ({ page }) => {
+    await page.addInitScript(() => { AbortSignal.timeout = () => { const c = new AbortController(); setTimeout(() => c.abort(new DOMException('', 'TimeoutError')), 300); return c.signal; }; });
+    await openLibrary(page);
+    let asked = 0;
+    await page.route('**/api/player', r => { if (++asked > 1) return r.fulfill({ json: FAKE.player({ volume: 12 }) }); });
+    await expect.poll(() => page.evaluate(() => playerState.volume), { timeout: 10000 }).toBe(12);
+  });
+
   test('several taken out of Up next quickly: those that were tapped, no others', async ({ page }) => {
     await openLibrary(page, { live: true });
     const wrote = [];

@@ -54,9 +54,10 @@ function waxHeaders(extra = {}) {
   return { 'X-Wax-Client': WAX_CLIENT, 'X-Wax-Zone': WaxZone.get(), ...(profile ? { 'X-Wax-Profile': profile } : {}), ...extra };
 }
 
-async function apiGet(path) {
+/** `patience`: ms after which no answer is a failure; without it, as long as the browser waits. */
+async function apiGet(path, patience = 0) {
   const who = WaxProfile.get();
-  const r = await fetch(path, { cache: 'no-store', headers: waxHeaders() });
+  const r = await fetch(path, { cache: 'no-store', headers: waxHeaders(), signal: patience ? AbortSignal.timeout?.(patience) : undefined });
   if (!r.ok) {
     if (OUTSIDE && r.status === 401) location.replace('/auth/?why=out');  // signed out meanwhile, here or at home
     const e = new Error(`${path}: ${r.status}`);
@@ -65,7 +66,7 @@ async function apiGet(path) {
     throw e;
   }
   const answer = await r.json();
-  return who === WaxProfile.get() ? answer : apiGet(path);  // another person chosen meanwhile: this was about the one before
+  return who === WaxProfile.get() ? answer : apiGet(path, patience);  // another person chosen meanwhile: this was about the one before
 }
 
 /** What to tell when a request failed: the server is not reachable (no answer at all), or it answered with an error. */

@@ -774,13 +774,14 @@ function _noteServerTime(s, sentAt, receivedAt) {
 
 let _toldNoPlace = false;  // said once, until the player answers again
 
+const POLL_PATIENCE = 10000;  // ms: an answer that never comes must not stop the page from asking again
 let _polling = 0;  // answers waited for
 async function pollPlayer() {
   _polling += 1;
   try {
     const sent = WaxZone.get();
     const sentAt = Date.now();
-    const s = await apiGet('/api/player');
+    const s = await apiGet('/api/player', POLL_PATIENCE);
     _noteServerTime(s, sentAt, Date.now());
     _toldNoPlace = false;
     _applyState(s, sent);
@@ -874,7 +875,7 @@ function _queueRowHtml(it, total, current = -1) {
 async function _loadQueue(force = false) {
   let q;
   try {
-    q = await apiGet('/api/player/queue');
+    q = await apiGet('/api/player/queue', POLL_PATIENCE);
   } catch (e) {
     return false;  // the list stays; the next state that tells of a change asks again
   }
