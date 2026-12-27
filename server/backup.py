@@ -400,6 +400,7 @@ def _same_server(user_db: Path) -> None:
 def _restart() -> None:
     """Start again with the same command, in this process (its sockets close: Python's are not inherited)."""
     print("  wax-player starts again", flush=True)
+    config.forget_env_file()
     os.execv(sys.executable, sys.orig_argv)  # nosec B606: wax-player's own command line, unchanged
 
 
@@ -452,6 +453,20 @@ def apply_pending() -> bool:
     _regroup_next_scan()
     print("  a backup was restored", flush=True)
     return True
+
+
+def _env_file() -> bytes:
+    try:
+        return (config.DATA_DIR / ".env").read_bytes()
+    except OSError:
+        return b""
+
+
+def at_start() -> None:
+    """A restore that waits is put in place. It can bring another data/.env, and this one was read already: once more from the start."""
+    before = _env_file()
+    if apply_pending() and _env_file() != before:
+        _restart()
 
 
 def _put_in_place(pending: Path) -> None:
