@@ -75,6 +75,7 @@ const BrowserPlayer = (() => {
   function report() {
     return {
       cmd, uri: curUri, state: state(), error,
+      load, seek: seekSeq,  // said back: a server that started again takes the music as it is (server/player.py goes_on)
       position: broken ?? (cur.currentTime || 0),
       duration: Number.isFinite(cur.duration) ? cur.duration : 0,
       volume: Math.round(cur.volume * 100),

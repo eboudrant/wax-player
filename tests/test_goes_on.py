@@ -1,0 +1,420 @@
+"""The server starts again while a browser, or another client that plays by itself, plays: its music goes on, when what it says is a place in its own
+queue. Anything else, and it is told that nothing plays, as before."""
+
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from server import browser, config, database, history, player, renderers
+
+CLIENT, OTHER = "client-0123456789", "client-9876543210"
+
+
+class Client:
+    """Plays what it is told, by the rules of shared/cases/play-here.json, and counts what is heard to break."""
+
+    def __init__(self, client=CLIENT, tab="tab-1", says=True):
+        self.client, self.tab, self.says = client, tab, says
+        self.uri = self.next_uri = ""
+        self.state, self.pos, self.cmd, self.load, self.seek = "STOPPED", 0.0, 0, -1, -1
+        self.breaks = 0  # a track loaded, a jump, or silence
+
+    def report(self) -> dict:
+        r = {"cmd": self.cmd, "uri": self.uri, "state": self.state, "position": self.pos, "duration": 200, "volume": 80}
+        return {**r, "load": self.load, "seek": self.seek} if self.says else r
+
+    def ends(self):
+        """The track is over: on to the next one, if it has one."""
+        if self.next_uri:
+            self.uri, self.next_uri, self.pos = self.next_uri, "", 0.0
+        else:
+            self.state = "ENDED"
+
+    def take(self, d: dict):
+        if not d["active"]:
+            self.breaks += self.state == "PLAYING"
+            self.uri, self.state = "", "STOPPED"
+            return
+        if d["uri"] != self.uri or d["load"] != self.load:
+            self.breaks += 1
+            self.pos = 0.0
+        elif d["seek"]["seq"] != self.seek:
+            self.breaks += 1
+            self.pos = d["seek"]["to"]
+        if d["want"] != "PLAYING" and self.state == "PLAYING":
+            self.breaks += 1
+        self.cmd, self.uri, self.load, self.next_uri, self.seek = d["cmd"], d["uri"], d["load"], d["next_uri"], d["seek"]["seq"]
+        self.state = d["want"] if d["uri"] else "STOPPED"
+
+
+class GoesOnTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        saved = (renderers.SETTINGS_FILE, config.DATA_DIR, player.POLL_ZONES, player.player)
+        self.addCleanup(self._back, saved)
+        renderers.SETTINGS_FILE, config.DATA_DIR, player.POLL_ZONES, player.player = self.root / "settings.json", self.root, False, None
+        self._forget()
+        database.connect(self.root / "library.db", self.root / "user.db")
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'A\x1fa', 'Album', 'Artist', 'A')")
+        for n in range(1, 6):
+            c.execute(
+                "INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+                " VALUES (?, ?, 'A', 0, 0, ?, 'Artist', 'Album', ?, 200, 1)",
+                (n, f"A/0{n}.flac", f"Song {n}", n),
+            )
+        c.commit()
+
+    def _back(self, saved):
+        self._forget()
+        renderers.SETTINGS_FILE, config.DATA_DIR, player.POLL_ZONES, player.player = saved
+
+    @staticmethod
+    def _forget():
+        player._zones.clear()
+        with renderers._lock:
+            for udn in [u for u in renderers._devices if u.startswith("browser:")]:
+                renderers._devices.pop(udn)
+                renderers._seen_at.pop(udn, None)
+
+    def sync(self, c: Client, claim=False, whose="") -> dict:
+        """As the handler does it (server/handler.py _browser)."""
+        pl = player.browser_zone(browser.udn_of(c.client, whose), bool(whose), whose)
+        dev = browser.register(c.client, "Chrome on Mac", "", whose)
+        if not claim:
+            pl.goes_on(dev, c.tab, c.report())
+        d = dev.sync(c.tab, c.report(), claim=claim)
+        c.take(d)
+        return d
+
+    def pl(self, c: Client, whose="") -> player.Player:
+        return player.browser_zone(browser.udn_of(c.client, whose), bool(whose), whose)
+
+    def plays(self, c: Client, tracks=(1, 2, 3), index=0, pos=70.0, whose="") -> player.Player:
+        self.sync(c, claim=True, whose=whose)
+        pl = self.pl(c, whose)
+        pl.device = renderers.get(browser.udn_of(c.client, whose))
+        pl.play_tracks(list(tracks), index)
+        self.sync(c, whose=whose)
+        for at in (1.0, pos):
+            c.pos = at
+            self.sync(c, whose=whose)
+            pl._poll()
+        self.sync(c, whose=whose)
+        self.assertEqual((c.state, bool(c.next_uri)), ("PLAYING", index + 1 < len(tracks)))
+        c.breaks = 0
+        return pl
+
+    def restart(self, away=5.0):
+        """The server stops, and starts again `away` seconds later."""
+        for pl in list(player._zones.values()):
+            pl._save_queue()
+        self._forget()
+        c = database.conn()
+        c.execute("UPDATE u.listens SET ended_at = ended_at - ?", (away,))
+        for f in (self.root / "queues").glob("*.json"):
+            os.utime(f, (time.time() - away,) * 2)
+        c.commit()
+        history.setup(c)
+
+    # ── it goes on ──
+
+    def test_in_the_middle_of_a_track_nothing_is_heard_and_the_listen_goes_on(self):
+        c = Client()
+        pl = self.plays(c)
+        pl.seek(90)
+        self.sync(c)
+        c.breaks, c.pos = 0, 100.0
+        self.sync(c)
+        pl._poll()
+        listens = database.query("SELECT id FROM u.listens")
+        self.restart()
+        c.pos = 112.0
+        d = self.sync(c)
+        self.assertEqual((c.breaks, c.state, d["volume"]), (0, "PLAYING", 80))
+        self.assertTrue(d["next_uri"].startswith("/media/2.flac"), "the next one is in the first answer already")
+        pl = self.pl(c)
+        pl._poll()
+        s = pl.state()
+        self.assertEqual((s["playing"], s["position"], s["track"]["title"], s["queue_length"]), (True, 112, "Song 1", 3))
+        self.assertEqual(database.query("SELECT id FROM u.listens"), listens, "one listen, not two")
+        self.assertEqual(database.query("SELECT outcome FROM u.listens")[0]["outcome"], "playing")
+        pl.pause()
+        self.sync(c)
+        self.assertEqual(c.state, "PAUSED_PLAYBACK", "a command reaches it")
+
+    def test_the_next_track_began_by_itself_while_the_server_was_away(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        c.ends()
+        c.pos = 8.0
+        d = self.sync(c)
+        self.assertEqual((c.breaks, c.uri.split("?")[0], d["next_uri"].split("?")[0]), (0, "/media/2.flac", "/media/3.flac"))
+        pl = self.pl(c)
+        pl._poll()
+        self.assertEqual((pl.index, pl.state()["track"]["title"], pl.state()["playing"]), (1, "Song 2", True))
+        c.ends()  # and the joint after it
+        self.sync(c)
+        pl._poll()
+        self.assertEqual((c.breaks, pl.index), (0, 2))
+
+    def test_a_place_that_is_neither_the_saved_one_nor_the_next(self):
+        c = Client()
+        pl = self.plays(c, (1, 2, 3, 4, 5), 3)
+        self.restart()
+        f = pl.queue_file
+        f.write_text(json.dumps({**json.loads(f.read_text()), "index": 0}))
+        self.sync(c)
+        pl = self.pl(c)
+        for _ in range(3):
+            pl._poll()
+            self.sync(c)
+        self.assertEqual((c.breaks, pl.index, pl.state()["track"]["title"]), (0, 3, "Song 4"))
+
+    def test_paused_meanwhile_it_stays_paused_at_its_place(self):
+        c = Client()
+        self.plays(c)
+        self.restart(away=9 * 3600)
+        c.state = "PAUSED_PLAYBACK"
+        self.sync(c)
+        pl = self.pl(c)
+        pl._poll()
+        self.assertEqual((c.breaks, c.state, pl.state()["position"], pl.state()["playing"]), (0, "PAUSED_PLAYBACK", 70, False))
+        pl.resume()
+        self.sync(c)
+        self.assertEqual((c.state, c.pos, c.breaks), ("PLAYING", 70, 0))
+
+    def test_the_track_was_over_and_the_page_had_no_next_one(self):
+        c = Client()
+        self.plays(c)
+        self.restart(away=60)
+        c.next_uri = ""
+        c.ends()
+        d = self.sync(c)
+        self.assertEqual((d["uri"].split("?")[0], d["want"]), ("/media/2.flac", "PLAYING"))
+        self.assertEqual(self.pl(c).index, 1)
+
+    def test_the_last_track_was_over(self):
+        c = Client()
+        self.plays(c, (1, 2), 1)
+        self.restart(away=60)
+        c.ends()
+        self.assertEqual(self.sync(c)["uri"], "")
+
+    def test_two_devices_go_on_each_with_its_own_queue(self):
+        a, b = Client(), Client(OTHER)
+        self.plays(a)
+        self.plays(b, (4, 5), 0)
+        self.restart()
+        self.sync(b)
+        self.sync(a)
+        self.assertEqual((a.breaks, b.breaks), (0, 0))
+        self.assertEqual([self.pl(c).state()["track"]["title"] for c in (a, b)], ["Song 1", "Song 4"])
+
+    def test_after_an_hour_of_silence_the_device_is_made_anew_and_goes_on_the_same_way(self):
+        c = Client()
+        player.end_browser(self.plays(c))
+        self.assertIsNone(renderers.get(browser.udn_of(CLIENT)))
+        self.sync(c)
+        self.assertEqual((c.breaks, c.state), (0, "PLAYING"))
+
+    # ── the queue meanwhile ──
+
+    def test_the_queue_was_changed_before_it_came_back(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        pl = self.pl(c)
+        pl.remove(1)
+        self.assertTrue(self.sync(c)["next_uri"].startswith("/media/3.flac"), "the next one is the new queue's")
+        self.assertEqual(c.breaks, 0)
+
+    def test_its_track_was_taken_from_the_queue(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        pl = self.pl(c)
+        with pl.lock:
+            pl._hand_over(stop=False)
+        self.assertEqual((self.sync(c)["uri"], c.state), ("", "STOPPED"))
+
+    def test_one_queue_for_all_that_is_on_another_device_by_now(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        renderers.save_settings(renderer_udn="uuid:speaker", queue_mode="shared")
+        self.assertEqual(self.sync(c)["uri"], "")
+
+    # ── tabs ──
+
+    def test_a_silent_tab_that_comes_first_makes_room_for_the_one_that_plays(self):
+        c, silent = Client(), Client(tab="tab-2")
+        self.plays(c)
+        self.restart()
+        self.sync(silent)
+        self.sync(c)
+        self.assertEqual((c.breaks, c.state), (0, "PLAYING"))
+        self.assertFalse(self.sync(silent)["active"])
+        both = Client(tab="tab-3")
+        both.uri, both.state, both.load, both.seek, both.cmd = c.uri, "PLAYING", c.load, c.seek, c.cmd
+        self.assertFalse(self.sync(both)["active"], "the first that says so has it")
+
+    def test_a_tab_that_was_given_music_keeps_it(self):
+        c, first = Client(), Client(tab="tab-2")
+        self.plays(c)
+        self.restart()
+        self.sync(first, claim=True)
+        pl = self.pl(c)
+        pl.device = renderers.get(browser.udn_of(CLIENT))
+        pl.play_tracks([4, 5], 0)
+        self.sync(c)
+        self.assertEqual((c.state, self.sync(first)["uri"].split("?")[0]), ("STOPPED", "/media/4.flac"))
+
+    # ── not taken ──
+
+    def test_only_the_very_address_that_the_server_gave(self):
+        c = Client()
+        self.plays(c)
+        self.restart()
+        right = c.uri
+        entry = right.split("e=")[1]
+        for uri in (
+            f"http://192.0.2.5:80{right}",
+            f"//192.0.2.5{right}",
+            f"{right}&x=1",
+            f"/x{right}",
+            f"/media/1.mp3?e={entry}",
+            f"/media/2.flac?e={entry}",
+            "/media/1.flac?e=999999",
+            "",
+            None,
+            7,
+            [right],
+        ):
+            c.uri, c.state = uri, "PLAYING"
+            self.assertEqual(self.sync(c)["uri"], "", uri)
+            self.assertTrue(renderers.get(browser.udn_of(CLIENT)).untouched, uri)
+            c.cmd = c.load = c.seek = 3
+        c.uri, c.state = right, "PLAYING"
+        self.assertEqual(self.sync(c)["uri"], right)
+
+    def test_the_numbers_have_to_be_numbers(self):
+        c = Client()
+        self.plays(c)
+        good = c.report()
+        for key in ("cmd", "load", "seek"):
+            for bad in (None, True, "3", 3.0, 3.5, -1, browser.COUNT_MOST + 1, 10**30, [3], float("nan")):
+                self.assertIsNone(browser.counters({**good, key: bad}), (key, bad))
+        self.assertIsNone(browser.counters({**good, "load": 0}))
+        self.assertEqual(browser.counters({**good, "seek": 0}), (good["cmd"], good["load"], 0))
+
+    def test_a_client_that_does_not_say_the_numbers_is_told_what_it_was_told_before(self):
+        c = Client(says=False)
+        self.plays(c)
+        self.restart()
+        d = self.sync(c)
+        self.assertEqual((d["cmd"], d["uri"], d["load"], d["want"], d["seek"]["seq"], d["next_uri"]), (0, "", 0, "STOPPED", 0, ""))
+
+    def test_another_person_has_another_queue(self):
+        c = Client()
+        self.plays(c, whose="kim@example.com")
+        self.restart()
+        for whose in ("lee@example.com", ""):
+            copy = Client()
+            copy.__dict__.update(c.__dict__)
+            self.assertEqual(self.sync(copy, whose=whose)["uri"], "", whose)
+        self.sync(c, whose="kim@example.com")
+        self.assertEqual((c.breaks, c.state), (0, "PLAYING"))
+
+    # ── nobody expects music ──
+
+    def test_the_hour_of_the_sleep_timer_passed_while_the_server_was_away(self):
+        for state in ("PLAYING", "ENDED"):
+            with self.subTest(state):
+                self._forget()
+                c = Client()
+                pl = self.plays(c)
+                pl.sleep.at = time.time() - 600
+                pl.version += 1
+                self.restart(away=900)
+                c.state = state
+                self.sync(c)
+                self.assertNotEqual(c.state, "PLAYING")
+                if state == "PLAYING":
+                    pl = self.pl(c)
+                    pl._poll()
+                    self.assertEqual((c.state, pl.state()["position"]), ("PAUSED_PLAYBACK", 70), "at its place")
+
+    def test_what_went_quiet_sounds_again_only_when_the_server_was_away_for_a_short_time(self):
+        for state, away, then in (
+            ("TRANSITIONING", 60, "PLAYING"),
+            ("TRANSITIONING", 9 * 3600, "PAUSED_PLAYBACK"),
+            ("ENDED", 60, "PLAYING"),
+            ("ENDED", 9 * 3600, "STOPPED"),
+            ("PLAYING", 9 * 3600, "PLAYING"),
+        ):
+            with self.subTest(f"{state} after {away} s"):
+                self._forget()
+                c = Client()
+                self.plays(c)
+                self.restart(away=away)
+                c.state = state
+                self.sync(c)
+                self.assertEqual(c.state, then)
+
+    # ── both at once ──
+
+    def test_a_sync_and_the_poll_at_the_same_time(self):
+        c = Client()
+        self.plays(c)
+        for _ in range(30):
+            self.restart()
+            pl, stop = self.pl(c), threading.Event()
+            pl.restore()
+
+            def poll(pl=pl, stop=stop):
+                while not stop.is_set():
+                    pl.poll_once()
+
+            threads = [threading.Thread(target=poll, daemon=True) for _ in range(2)]
+            for t in threads:
+                t.start()
+            told = threading.Thread(target=self.sync, args=(c,), daemon=True)
+            told.start()
+            told.join(5)
+            self.assertFalse(told.is_alive(), "each waits for the other")
+            stop.set()
+            for t in threads:
+                t.join(5)
+                self.assertFalse(t.is_alive())
+            pl.poll_once()
+            self.assertEqual((c.breaks, c.state, pl.state()["playing"]), (0, "PLAYING", True))
+
+    def test_the_request_goes_the_same_way(self):
+        """server/handler.py: a sync asks the player, choosing this browser does not."""
+        from server import handler
+
+        c = Client()
+        self.plays(c)
+        self.restart()
+        h = mock.Mock(spec=handler.Handler)
+        h._place.side_effect = lambda client: player.browser_zone(browser.udn_of(client))
+        h._person.return_value, h._outside.return_value = "", False
+        body = {"client": CLIENT, "tab": "tab-1", "name": "x", "report": c.report()}
+        with mock.patch.object(player.Player, "goes_on") as asked:
+            handler.Handler._browser(h, True, body)
+            asked.assert_not_called()
+        self._forget()
+        self.assertEqual(handler.Handler._browser(h, False, body)["uri"], c.uri)
+
+
+if __name__ == "__main__":
+    unittest.main()

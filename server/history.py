@@ -56,6 +56,13 @@ LIMITS_MB = (0, 10, 25, 50, 100, 250)  # 0: no limit
 
 _cut: list[int] = []  # the listens that were open when the server stopped: a device may be in the middle of one still
 
+_cut_at = 0.0  # when the last of them was saved: the server was still there
+
+
+def last_there() -> float:
+    """When the server was surely there before this start, by the listens that were open (0: there was none)."""
+    return _cut_at
+
 
 def setup(c) -> None:
     """Create the table; once, copy the plays recorded before this history existed (one finished listen each).
@@ -74,6 +81,8 @@ def setup(c) -> None:
         c.execute("PRAGMA u.user_version = 1")
     # rows left open by a crash or a restart: the listen stopped where it was last saved
     _cut[:] = [r[0] for r in c.execute("SELECT id FROM u.listens /* every profile */ WHERE outcome = 'playing' ORDER BY id DESC LIMIT 100")]
+    global _cut_at
+    _cut_at = c.execute("SELECT MAX(ended_at) FROM u.listens /* every profile */ WHERE outcome = 'playing'").fetchone()[0] or 0.0
     c.execute("UPDATE u.listens /* every profile */ SET outcome = 'stopped' WHERE outcome = 'playing'")
     c.commit()
 

@@ -23,6 +23,7 @@ class SleepTimer:
         self.at: float | None = None  # the hour it sleeps at
         self.after = ""  # or at the end of the "track" or the "album" that plays then
         self.reached = False  # that end has come
+        self.missed = False  # its hour passed while the server was away (restore)
 
     @property
     def armed(self) -> bool:
@@ -68,13 +69,17 @@ class SleepTimer:
 
     def restore(self, saved) -> None:
         self.cancel()
+        self.missed = False
         if not isinstance(saved, dict):
             return
         at, after = saved.get("at"), saved.get("after")
         if after in AFTER:
             self.after = after
-        elif isinstance(at, (int, float)) and not isinstance(at, bool) and time.time() - at < TRIES:  # else its hour passed while we were away
-            self.at = float(at)
+        elif isinstance(at, (int, float)) and not isinstance(at, bool):
+            if time.time() - at < TRIES:
+                self.at = float(at)
+            else:
+                self.missed = True  # its hour passed while we were away
 
     def json(self) -> dict | None:
         if not self.armed:
