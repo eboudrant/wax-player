@@ -166,10 +166,12 @@ const Calibration = (() => {
   }
 
   async function save() {
+    const mine = round;
+    const who = name;
     try {
       const r = await _post('/api/calibration/save', { token: run.token });
-      toast(`Timing of ${name} set to ${r.delay_ms} ms`, 'success');
-      AppModal.hide('calibrate-modal');
+      toast(`Timing of ${who} set to ${r.delay_ms} ms`, 'success');
+      if (mine === round) AppModal.hide('calibrate-modal');
       if (typeof renderDeviceSettings === 'function') renderDeviceSettings();
       pollPlayer();
     } catch (e) {
@@ -177,11 +179,18 @@ const Calibration = (() => {
     }
   }
 
-  function open(udn_, name_) {
+  /** The window is closed, or opened for another device before it was gone: clicks that play stop, and the music comes back. */
+  function _leave() {
+    if (run?.state === 'playing') stop();
+    run = null;
     round++;
+    clearTimeout(poll);
+  }
+
+  function open(udn_, name_) {
+    _leave();
     udn = udn_;
     name = name_;
-    run = null;
     $('calibrate-title').textContent = `Timing of ${name}`;
     _intro();
     AppModal.show('calibrate-modal');
@@ -190,8 +199,7 @@ const Calibration = (() => {
   function init() {
     const modal = $('calibrate-modal');
     if (!modal) return;
-    // closed while the clicks play: stop them, the music comes back
-    modal.addEventListener('modal:hidden', () => { if (run && run.state === 'playing') stop(); run = null; round++; clearTimeout(poll); });
+    modal.addEventListener('modal:hidden', _leave);
     document.addEventListener('keydown', e => {
       if (!run || run.state !== 'playing' || AppModal.top() !== 'calibrate-modal') return;
       if (e.key === ' ' || e.key === 'Enter') {

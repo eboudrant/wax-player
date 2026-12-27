@@ -72,14 +72,17 @@ const DeviceTest = (() => {
         </div>
       </div>`;
     document.body.appendChild(el);
-    el.addEventListener('modal:hidden', () => {
-      clearTimeout(poll);
-      round++;
-      if (run?.state === 'running') {
-        _post('stop', { token: run.token }).then(() => toast('Test stopped: your music is back')).catch(() => {});
-      }
-      run = null;
-    });
+    el.addEventListener('modal:hidden', _leave);
+  }
+
+  /** The window is closed, or opened for another device before it was gone: the test that runs stops with it. */
+  function _leave() {
+    clearTimeout(poll);
+    round++;
+    if (run?.state === 'running') {
+      _post('stop', { token: run.token }).then(() => toast('Test stopped: your music is back')).catch(() => {});
+    }
+    run = null;
   }
 
   function _post(cmd, body, udn = device.udn) {
@@ -322,6 +325,7 @@ const DeviceTest = (() => {
     const { udn } = device;
     let began;
     run = null;
+    document.querySelectorAll('#devicetest-body button:not([data-dismiss])').forEach(b => { b.disabled = true; });  // a double click is one start; every way on draws them anew
     $('devicetest-title').textContent = 'Test this device';
     try {
       began = await _post('start', step ? { step } : {}, udn);
@@ -343,11 +347,14 @@ const DeviceTest = (() => {
   async function answer(value) {
     if (!run?.ask) return;
     const ask = run.ask.id;
+    const mine = round;
     document.querySelectorAll('#devicetest-ask button').forEach(b => { b.disabled = true; });
     try {
       const r = await _post('answer', { token: run.token, ask, value });
+      if (mine !== round) return;
       if (run) run = r;
     } catch (e) {
+      if (mine !== round) return;
       toast(e.message, 'error');
       shown = '';  // the buttons again
     }
@@ -359,13 +366,15 @@ const DeviceTest = (() => {
     if (!run) return;
     clearTimeout(poll);
     const token = run.token;
+    const mine = round;
     run = null;  // closing the page asks nothing more
     try { await _post('stop', { token }); } catch (e) { /* already over */ }
-    AppModal.hide(MODAL);
+    if (mine === round) AppModal.hide(MODAL);
     toast('Test stopped: your music is back');
   }
 
   async function _load(udn) {
+    _leave();
     const all = await apiGet('/api/renderers').catch(() => null);
     device = all?.renderers.find(r => r.udn === udn);
     if (!device) toast('Could not load the device', 'error');
@@ -375,8 +384,6 @@ const DeviceTest = (() => {
 
   async function open(udn) {
     if (!await _load(udn)) return;
-    round++;
-    run = null;
     $('devicetest-title').textContent = 'Test this device';
     _first();
     AppModal.show(MODAL, { staticBackdrop: true });  // a tap beside it must not end the test

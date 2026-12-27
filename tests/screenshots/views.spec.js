@@ -3374,6 +3374,48 @@ test.describe('Device test', () => {
     await expect.poll(() => stopped).toEqual([{ udn: 'uuid:fake-1', token: 't1' }]);
     await expect(page.locator('#devicetest-body')).toContainText('Studio');  // the second one's, as it was opened
   });
+
+  /** The test of the first device runs and asks something. */
+  async function askedSomething(page) {
+    const run = { token: 't1', state: 'running', step: 'flac', results: {}, sound: null, ask: { id: 'q1', kind: 'beeps' } };
+    const said = { starts: 0, stopped: [], late: null };
+    await mockApi(page);
+    await page.route('**/api/devicetest/start', r => {
+      said.starts++;
+      return said.starts > 1 ? r.fulfill({ status: 409, json: { error: 'a device test is running' } }) : r.fulfill({ json: run });
+    });
+    await page.route('**/api/devicetest?*', r => r.fulfill({ json: run }));
+    await page.route('**/api/devicetest/stop', r => { said.stopped.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+    await page.route('**/api/devicetest/answer', async r => { await said.late; return r.fulfill({ json: run }); });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device').first().locator('summary').click();
+    await page.locator('[data-part="test"] button', { hasText: 'Test this device' }).first().click();
+    return said;
+  }
+
+  test('a double click on Start is one start, and the test goes on', async ({ page }) => {
+    const said = await askedSomething(page);
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).evaluate(b => { b.click(); b.click(); });
+    await expect(page.locator('#devicetest-ask')).toContainText('How many beeps');
+    expect([said.starts, said.stopped]).toEqual([1, []]);
+  });
+
+  test('closed and opened for another device at once, with an answer on its way: the first test stops, the second window stays', async ({ page }) => {
+    const said = await askedSomething(page);
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
+    let answer;
+    said.late = new Promise(go => { answer = go; });
+    await page.locator('#devicetest-ask button', { hasText: '3' }).click();
+    await page.evaluate(() => { AppModal.hide('devicetest-modal'); DeviceTest.open('uuid:fake-2'); });
+    await expect.poll(() => said.stopped).toEqual([{ udn: 'uuid:fake-1', token: 't1' }]);
+    const heard = page.waitForResponse('**/api/devicetest/answer');
+    answer();
+    await heard;
+    await page.waitForTimeout(400);  // longer than the time to the next look at the test
+    await expect(page.locator('#devicetest-modal')).toBeVisible();
+    await expect(page.locator('#devicetest-body')).toContainText('Studio');
+    expect(said.stopped.length).toBe(1);
+  });
 });
 
 test.describe('Timing calibration', () => {
