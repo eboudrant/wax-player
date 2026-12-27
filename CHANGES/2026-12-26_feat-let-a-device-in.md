@@ -11,6 +11,7 @@ A device comes in at the port for outside with an invitation, which is made at h
 - The device belongs to the person, not only to a profile: it listens as the profile they have now, and is out once they are off the list. Ten for each person.
 - They are kept in a part of `devices.json` of their own. An older version does not read it, so it lets none of them in: they sign in again after going back.
 - In the list at home a new one is on top and marked, until somebody presses Seen.
+- "Remove all" at home also ends what is under way.
 - Nothing changes for browsers and for invited devices.
 
 ## Changes
@@ -25,4 +26,4 @@ A device comes in at the port for outside with an invitation, which is made at h
 - Not tried: on a real device, and with the real Google.
 
 ## Files modified
-`server/letin.py`, `server/door.py`, `server/invitation.py`, `server/signin.py`, `server/handler.py`, `server/hello.py`, `static/sign-in.html`, `static/js/outside.js`, `shared/README.md`, `shared/cases/sign-in.json`, `tests/test_letin.py`, `tests/screenshots/views.spec.js`
+`server/letin.py`, `server/door.py`, `server/invitation.py`, `server/signin.py`, `server/handler.py`, `server/hello.py`, `static/sign-in.html`, `static/js/outside.js`, `shared/README.md`, `shared/cases/sign-in.json`, `tests/test_letin.py`, `tests/screenshots/views.spec.js`, two pictures
