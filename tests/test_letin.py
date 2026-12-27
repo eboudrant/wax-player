@@ -371,6 +371,13 @@ class CodeTest(LetInTest):
         self.assertEqual((self.join(code), len(self.listed())), (said, 1))
         self.assertEqual(self.join(code, key=secrets.token_urlsafe(32)), "unknown")
 
+    def test_removed_while_the_disk_is_full(self):
+        code = self.code()
+        one = self.join(code)["device"]
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")), self.assertRaises(OSError):
+            invitation.remove(one)
+        self.assertEqual((self.join(code), self.get()), ("used", "signed_out"))
+
     def test_an_error_before_it_is_written_down(self):
         code = self.code()
         with mock.patch.object(invitation, "_in", side_effect=OSError("away")):
