@@ -1,5 +1,6 @@
 """What somebody who signed in finds at the port for outside (server/door.py): the music, what is theirs, their own browser, and nothing of the house."""
 
+import gzip
 import json
 import os
 import socket
@@ -84,6 +85,27 @@ class OutsideTest(test_door.Doors):
     GETS = """/ /api/hello /api/status /api/setup /api/profiles /api/albums /api/albums/1 /api/tracks /api/catalog /api/search?q=song /api/tags
         /api/liked/tracks
         /api/history /api/stats /api/stats/library /api/stats/listening /api/playing /api/renderers /api/player /api/player/queue /auth/me""".split()
+
+    def test_one_person_has_so_many_browsers(self):
+        mine = [f"browser-of-sam-{n:02d}" for n in range(player.EACH_BROWSERS + 1)]
+        with mock.patch.object(player, "_syncs", return_value=True):  # all have their page open
+            for c in mine[:-1]:
+                self.assertEqual(self.out("sam", "GET", "/api/player", client=c)[0], 200)
+            status, said = self.out("sam", "GET", "/api/player", client=mine[-1])
+            self.assertGreaterEqual(status, 400)
+            self.assertIn("too many of your browsers", said["error"])
+            self.assertEqual(self.out("kim", "GET", "/api/player", client=C1)[0], 200, "there is room for another person")
+        self.assertEqual(self.out("sam", "GET", "/api/player", client=mine[-1])[0], 200, "one that is closed makes room")
+
+    def test_the_page_is_the_same_packed(self):
+        cookie = f"{door.SESSION}=sam"
+        status, plain, page = self.ask(self.door, "GET", "/", Cookie=cookie)
+        self.assertEqual((status, plain.get("Content-Encoding")), (200, None))
+        status, headers, packed = self.ask(self.door, "GET", "/", Cookie=cookie, Accept_Encoding="gzip")
+        self.assertEqual((status, headers["Content-Encoding"]), (200, "gzip"))
+        self.assertIn("Accept-Encoding", headers["Vary"])
+        self.assertEqual(gzip.decompress(packed), page)
+        self.assertLess(len(packed), len(page))
 
     def test_nothing_of_the_house_in_any_answer(self):
         with profiles.use(self.sam):

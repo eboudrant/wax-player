@@ -47,7 +47,6 @@ CREATE INDEX IF NOT EXISTS u.listens_track ON listens(track_path);
 CREATE INDEX IF NOT EXISTS u.listens_album ON listens(album_key);
 """
 
-OUTCOMES = ("playing", "finished", "skipped", "stopped")
 SAVE_EVERY = 30.0  # seconds between updates of the open row
 END_MARGIN = 5.0  # seconds before the end of a track where one that stops has finished it
 PASS_THROUGH = 5.0  # a track skipped before this many seconds was only passed through (Back, Next): not kept
