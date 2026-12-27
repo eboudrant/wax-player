@@ -4319,9 +4319,21 @@ test.describe('Pages', () => {
     await page.goto('/#settings');
     await expect(page.locator('[data-settings-cat="outside"]')).toContainText('Wax Everywhere');
     await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Listen away from home · open, 0 signed in');
-    const sum = await page.locator('[data-settings-sum="outside"]').evaluate(e => e.scrollWidth <= e.clientWidth);
-    expect(sum, 'the whole line can be read').toBe(true);
-    for (const words of ['outside', 'everywhere', 'away from home']) {
+    const cut = await page.evaluate(async () => {  // the whole line can be read in each theme, with the largest letters too
+      const line = document.querySelector('[data-settings-sum="outside"]'), found = [];
+      const largest = WaxDesign.textSizes.reduce((a, b) => (b.scale > a.scale ? b : a)).id;
+      for (const theme of WaxDesign.themes) for (const size of ['default', largest]) {
+        WaxDesign.apply(theme.id, { save: false });
+        WaxDesign.setTextSize(size);
+        await new Promise(r => setTimeout(r, 50));  // its fonts begin to load
+        await document.fonts.ready;
+        if (line.scrollWidth > line.clientWidth || line.scrollHeight > line.clientHeight + 1) found.push(`${theme.id} ${size}`);
+      }
+      WaxDesign.setTextSize('default');
+      return found;
+    });
+    expect(cut).toEqual([]);
+    for (const words of ['outside', 'everywhere', 'listen away from home']) {
       await page.fill('#settings-find', words);
       for (const found of ['Open to the outside', 'Who may come in from outside', 'Invite a device']) await expect(page.locator('#settings-results')).toContainText(found);
     }

@@ -1058,7 +1058,7 @@ const _count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 const SettingsNav = (() => {
   const PAGES = { devices: 'Devices', profiles: 'Profiles', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
     history: 'Listening history', backup: 'Backup', services: 'Services', outside: 'Wax Everywhere', updates: 'Updates' };
-  const WORDS = { outside: 'outside away from home' };  // other words for a whole page: one that has a name says what it is about
+  const WORDS = { outside: 'outside listen away from home' };  // other words for a whole page: one that has a name says what it is about
   const ICONS = { devices: 'bi-speaker', profiles: 'bi-people', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
     history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', outside: 'bi-door-open', updates: 'bi-arrow-repeat' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it

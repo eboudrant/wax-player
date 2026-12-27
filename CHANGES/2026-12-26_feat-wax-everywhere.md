@@ -5,6 +5,7 @@ What the settings called "Outside" is called "Wax Everywhere". **Prompts summary
 
 ## Design
 - The list of settings: "Wax Everywhere", and under it "Listen away from home · open, 2 signed in". Beside a badge ("new device", "error") there is no room for both: it says how things are.
+- Where a theme's font is wide or the letters are large, that line takes a second one, so that its end can be read. The other lines of the list stay as they are.
 - The page's title, the messages and the guide use the name. Plain words stay plain: "Open to the outside", "Who may come in", "The address for outside".
 - "Find a setting" finds the page by its name, by "outside" and by "away from home".
 - Nothing else is renamed: `#settings/outside`, `/api/outside`, `OUTSIDE`, the guide's address and the files.
@@ -18,5 +19,5 @@ What the settings called "Outside" is called "Wax Everywhere". **Prompts summary
 - `tests/test_outside_switch.py` reads the message; page tests read the line in the list, with and without a badge, and search by all three. New pictures of the page.
 
 ## Files modified
-- `static/index.html`, `static/js/settings.js`, `static/js/outside.js`, `static/js/invite.js`, `server/admins.py`, `server/config.py`, `server/door.py`, `server/outsidecheck.py`,
+- `static/index.html`, `static/styles.css`, `static/js/settings.js`, `static/js/outside.js`, `static/js/invite.js`, `server/admins.py`, `server/config.py`, `server/door.py`, `server/outsidecheck.py`,
   `docs/listen-from-outside.md`, `README.md`, `tests/test_outside_switch.py`, `tests/screenshots/views.spec.js`, pictures
