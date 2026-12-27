@@ -224,6 +224,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         removed += dropped
         if settle:
             changed = _settle(changed, found, removed, folders)
+        waiting = _unread_folders() if settle else set()
+        # nor the others of such a folder that the library knows: half of an album numbered anew would show songs under names that are not theirs yet
+        changed = [p for p in changed if p not in known or Path(p).parent.as_posix() not in waiting]
         if not quiet:
             _set(phase="reading tags", total=len(changed), done=0)
 
@@ -231,6 +234,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         cue_lock = threading.Lock()
         replaced: set[str] = set()  # albums with a track whose sound is another one now
         pending: list[tuple] = []
+        moved.note(changed)
 
         def flush():
             with database.lock():
@@ -282,21 +286,25 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 c.commit()
 
         if quiet:  # the folder check: only what changed, nothing shown
-            if changed or removed:
+            ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
+            if changed or removed or ready:
                 rebuild_albums(announce=False)
-                if came := moved.follow():
-                    rebuild_albums(announce=False)
-                    folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
+            came = moved.follow(waiting) if changed or removed or ready else set()
+            if came:
+                rebuild_albums(announce=False)
+                folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
+            if changed or removed or ready:
                 database.rebuild_search_index()
             arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
-            if changed or removed or arts:
+            if changed or removed or ready or arts:
                 albums_changed()  # once the covers are made: a page that reloads now shows a new album with its cover
             # read, and nothing more coming into their folders: a copy over before this look (the files kept their dates)
             complete = {Path(p).parent.as_posix() for p in changed} - arriving_folders() if settle else set()
             return {"files": len(found), "probed": len(changed), "removed": len(removed), "art_updated": arts, "complete": len(complete)}
         _set(phase="grouping albums")
         boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
-        if changed or removed or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+        ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
+        if changed or removed or ready or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
             albums = rebuild_albums()
             database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
         else:
@@ -304,7 +312,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if spelling.follow_albums():
             albums = rebuild_albums()
             database.rebuild_search_index()
-        if (changed or removed) and moved.follow():
+        if (changed or removed or ready) and moved.follow(waiting):
             albums = rebuild_albums()
             database.rebuild_search_index()
         playlists.follow()
@@ -815,6 +823,7 @@ def request_scan():
 
 # ── new music while it is being copied ──
 
+HOLD_MOST = 3600.0  # s: how long the known files of a folder wait for one that is still being written
 FILE_QUIET = 10.0  # a file written less than this long ago is still being copied
 FOLDER_QUIET = 30.0  # a folder where nothing arrived for this long: its copy is over, the album complete
 SCAN_RETRY = 60.0  # a full scan that failed (no music folder) is tried again after this long
@@ -822,6 +831,7 @@ RECHECK_SECONDS = 10.0  # a folder still arriving is looked at this often (longe
 CHECK_CHOICES = (0, 1, 5, 15, 60)  # minutes between folder checks offered in Settings (0: off)
 
 _watch_lock = threading.Lock()
+_held: dict[str, float] = {}  # a folder with such files -> since when its others wait for them
 _seen: dict[str, tuple[float, int]] = {}  # a new or changed file not read yet -> its (mtime, size) at the last look
 _arriving: dict[str, float] = {}  # a folder new music is coming into -> when something last arrived
 _dirs: dict[str, float] = {}  # every folder (virtual, "." for the primary one) -> its date at the last look
@@ -916,8 +926,9 @@ def _settle(changed: list[str], found: dict, removed: list[str], folders: set[st
     now = time.time()
     ready = []
     with _watch_lock:
-        for p in [p for p in _seen if p not in found and (folders is None or Path(p).parent.as_posix() in folders)]:
-            del _seen[p]  # gone before it was read
+        news = set(changed)
+        for p in [p for p in _seen if p not in news and (folders is None or Path(p).parent.as_posix() in folders)]:
+            del _seen[p]  # gone before it was read, or again just what the library knows (written over with itself, its date kept)
         for p in changed:
             sig = found[p]
             prev = _seen.get(p)
@@ -937,6 +948,16 @@ def _settle(changed: list[str], found: dict, removed: list[str], folders: set[st
             if folder in _arriving:
                 _arriving[folder] = now
     return ready
+
+
+def _unread_folders() -> set[str]:
+    """Folders with a file whose copy is not done. Not for longer than HOLD_MOST: a recording that never ends does not hold up the rest."""
+    now = time.time()
+    with _watch_lock:
+        folders = {Path(p).parent.as_posix() for p in _seen}
+        for f in [f for f in _held if f not in folders]:
+            del _held[f]
+        return {f for f in folders if now - _held.setdefault(f, now) < HOLD_MOST}
 
 
 def arriving_folders() -> set[str]:
