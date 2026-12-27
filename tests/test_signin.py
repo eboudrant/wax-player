@@ -131,6 +131,25 @@ class SignInTest(test_door.Doors):
         status, _, said = (b or self.b).ask("GET", "/auth/me")
         return json.loads(said) if status == 200 else status
 
+    def test_the_list_is_away(self):
+        self.b.sign_in()
+        mark = signin._people()[0]["mark"]
+        self.assertTrue(signin.is_on_list("Kim@Example.com", mark))
+        self.assertFalse(signin.is_on_list("Kim@Example.com", "another"))
+        (config.DATA_DIR / "google-signin.json").unlink()
+        with self.assertRaises(signin.Unreadable):  # nobody can say that they are not on it
+            signin.is_on_list("kim@example.com", mark)
+        self.assertEqual(self.me(), 401)
+
+    def test_who_it_is_could_not_be_written_down(self):
+        asked = self.b.to_google()
+        secret = self.b.jar["__Host-" + door.START.removeprefix("__Host-")]
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            with self.assertRaises(signin.SignInError) as e:
+                signin.finish_for_a_question(asked["state"], self.a_code(asked), "", secret)
+        self.assertEqual(e.exception.why, "trouble")
+        self.assertEqual(self.me(), 401)
+
     def test_in_and_out(self):
         self.assertEqual(self.b.ask("GET", "/")[1]["Location"], f"https://{NAME}/auth/")
         self.assertIn(f'<a href="https://{NAME}/auth/google">'.encode(), self.b.ask("GET", "/auth/")[2], "whoever came by plain http goes on with https")

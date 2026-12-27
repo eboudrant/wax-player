@@ -277,6 +277,20 @@ class DeviceTest(test_outside.OutsideTest):
             self.assertEqual(self.dev_get("/auth/out", method="POST")[0], 500)
         self.assertEqual(self.dev_get("/api/albums")[0], 401)
 
+    def test_the_data_folder_is_away(self):
+        self.join(self.invite(), other := secrets.token_urlsafe(32))
+        secret = self.invite()
+        with mock.patch.object(config, "DATA_DIR", config.DATA_DIR / "away"):
+            with mock.patch.object(signin, "is_on", return_value=True):
+                with self.assertRaises(invitation.Refused) as e:
+                    invitation.by_key(other)
+                self.assertEqual(e.exception.why, "trouble", "not signed out: nobody knows")
+                with self.assertRaises(invitation.Refused) as e:
+                    invitation.came_with(signin._hash(secret), signin._hash(other))
+                self.assertEqual(e.exception.why, "trouble")
+            self.assertFalse(config.DATA_DIR.exists(), "and none is made anew")
+        self.assertEqual(self.dev_get("/api/albums", other)[0], 200, "all is as it was")
+
     def test_it_signs_itself_out(self):
         secret = self.invite()
         self.join(secret)
@@ -444,6 +458,13 @@ class AtHomeTest(DeviceTest):
     def restart(self):
         invitation.forget()
         signin._read.clear()
+
+    def test_it_could_not_be_written_down_at_home(self):
+        secret = self.invite()
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual(self.reserve(secret)[1]["why"], "trouble")
+        self.assertEqual(self.waits(), [])
+        self.assertEqual(self.reserve(secret)[0], 200, "it is still good")
 
     def test_taken_at_home_and_in_outside(self):
         for c in CASES["hash"]["cases"]:
