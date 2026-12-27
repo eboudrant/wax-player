@@ -171,7 +171,7 @@ const BrowserPlayer = (() => {
     want = d.want;
     if (want === 'PLAYING') {
       if (cur.paused) play();
-    } else if (!cur.paused) cur.pause();
+    } else cur.pause();  // also when it says it is paused: an AIFF says so while its header is on the way
     cmd = d.cmd;
   }
 

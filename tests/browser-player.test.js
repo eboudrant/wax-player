@@ -21,8 +21,8 @@ function page() {
     addEventListener(name, fn) { (this.on[name] ||= []).push(fn); }
     removeAttribute() { this.src = ''; }
     load() { Object.assign(this, { readyState: p.slow ? 0 : 4, currentTime: 0, paused: true, error: null, duration: p.length }); }
-    play() { this.paused = false; return Promise.resolve(); }
-    pause() { this.paused = true; }
+    play() { if (p.header) { this.waits = true; return new Promise(() => {}); } this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; this.waits = false; }
     canPlayType() { return 'maybe'; }
   }
   const store = { getItem: () => 'client-0123456789', setItem() {} };
@@ -371,6 +371,15 @@ test('the next track failed while it was fetched ahead: at its turn it is fetche
   track.on.ended.forEach(fn => fn({ target: track }));
   assert.deepEqual([p.next().error, p.next().paused], [null, false]);
   assert.equal(p.sent.length, 0);
+});
+
+test('Pause from another screen while an AIFF still reads its header: it does not start', async () => {
+  const p = page();
+  p.header = true;  // it says "paused" until its header is here
+  await p.sync();
+  assert.deepEqual([p.track().paused, p.track().waits], [true, true]);
+  await p.sync({ cmd: 2, want: 'PAUSED_PLAYBACK' });
+  assert.equal(p.track().waits, false);
 });
 
 test('while paused, the other buttons are not Play: volume, a place, the next one', async () => {
