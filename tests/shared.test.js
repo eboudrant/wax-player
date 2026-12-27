@@ -282,6 +282,24 @@ test('where the track is: the cases, on the page\'s own code', () => {
   }
 });
 
+test('a song that plays in this page starts again: the bar goes back with it', () => {
+  const clock = { now: 0, own: 31 };
+  const page = vm.createContext({
+    Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, BrowserPlayer: { udn: 'browser:x', position: () => clock.own },
+  });
+  vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/player.js'), 'utf8'), page);
+  page._showPosition = () => {};
+  const shown = (now, own, position) => {
+    Object.assign(clock, { now, own });
+    page._anchorTo({ track: { id: 1 }, index: 0, renderer: { udn: 'browser:x' }, position, playing: true }, 63);
+    return vm.runInContext('_shownPos = _expected()', page);
+  };
+  assert.equal(shown(0, 31, 31), 31);
+  assert.equal(shown(1000, 30.5, 30.5), 31, 'a small step back: it stands still');
+  assert.equal(shown(2000, 0.4, 0.4), 0.4, 'Play again, from the start');
+  assert.equal(shown(3000, 1.4, 1.4), 1.4);
+});
+
 test('Now Playing\'s sizes: the cases, on the page\'s own code', () => {
   const NpLayout = require('../static/js/np-layout.js');
   const { measures, cases } = json('cases/now-playing.json');

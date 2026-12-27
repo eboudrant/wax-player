@@ -53,9 +53,11 @@ const BrowserPlayer = (() => {
   let active = false;
   let blocked = false;  // the browser refused to start without a click
   let error = '';
+  let goal = null;  // { el, t }: where that element starts once it knows its file: until then its own clock says 0
   let broken = null;  // the second where the current track broke off, until it is known why (onError)
   let lost = false;  // because the server is not there
   let retried = '';  // the track and place already tried again: a second time there, it is the file
+  let told = '';  // the place where the lost connection was said: once is enough, and it is no try of the file
   let held = '';  // "pause" or "resume": done here as it was pressed, and the server has not taken it yet (press)
   let refused = 0;  // how often it said no to it
   let telling = null;  // the promise of `tell`, while it is being told
@@ -78,11 +80,15 @@ const BrowserPlayer = (() => {
     return want;
   }
 
+  function place() {
+    return broken ?? (goal?.el === cur ? goal.t : cur.currentTime || 0);
+  }
+
   function report() {
     return {
       cmd, uri: curUri, state: state(), error,
       load, seek: seekSeq,  // said back: a server that started again takes the music as it is (server/player.py goes_on)
-      position: broken ?? (cur.currentTime || 0),
+      position: place(),
       duration: Number.isFinite(cur.duration) ? cur.duration : 0,
       volume: Math.round(cur.volume * 100),
     };
@@ -92,6 +98,7 @@ const BrowserPlayer = (() => {
 
   /** Loads `uri` in a slot; returns the element, a new one when the track needs the other kind of player. */
   function setSrc(el, uri) {
+    if (goal?.el === el) goal = null;
     const pcm = needsPcm(uri);
     if (el instanceof PcmPlayer !== pcm) {
       el.pause();
@@ -109,9 +116,15 @@ const BrowserPlayer = (() => {
   }
 
   function startAt(el, t) {
+    if (goal?.el === el) goal = null;
+    if (el.readyState >= 1) { el.currentTime = t; return; }
     if (!t) return;
-    if (el.readyState >= 1) el.currentTime = t;
-    else el.addEventListener('loadedmetadata', () => { el.currentTime = t; }, { once: true });
+    const mine = goal = { el, t };
+    el.addEventListener('loadedmetadata', () => {
+      if (goal !== mine) return;  // another track or another place since
+      goal = null;
+      el.currentTime = t;
+    }, { once: true });
   }
 
   function play() {
@@ -286,7 +299,7 @@ const BrowserPlayer = (() => {
    *  it does not know when it happens at the start, so the server is asked. */
   async function onError(e) {
     if (e.target !== cur || !curUri || !cur.error || broken !== null) return;
-    const [uri, count, code, at] = [curUri, load, cur.error.code, cur.currentTime || 0];
+    const [uri, count, code, at] = [curUri, load, cur.error.code, place()];
     broken = at;
     let there = true;
     try {
@@ -295,13 +308,13 @@ const BrowserPlayer = (() => {
       there = !isProxys(r.status);
     } catch (err) { there = false; }
     if (curUri !== uri || load !== count || broken === null) return;  // another track meanwhile
-    const place = `${uri} ${Math.floor(at)}`;
+    const here = `${uri} ${Math.floor(at)}`;
     if (!there) {
       lost = true;
-      if (retried !== place) sayLost();
-      retried = place;
-    } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== place) {
-      retried = place;
+      if (told !== here) sayLost();
+      told = here;
+    } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== here) {
+      retried = here;
       goOn();
     } else {
       broken = null;
@@ -471,6 +484,6 @@ const BrowserPlayer = (() => {
     /** Pause or Play was pressed here, and the server does not know yet. */
     untold: () => !!held,
     /** The position heard here, more current than the server's (it syncs once a second). */
-    position: () => (active && curUri ? cur.currentTime : null),
+    position: () => (active && curUri ? place() : null),
   };
 })();
