@@ -324,6 +324,11 @@ const DeviceTest = (() => {
       _found(await apiGet('/api/renderers').catch(() => null));  // it may have gone to sleep since the page was opened
       return (step ? _first : _intro)(device.power === 'standby' ? '' : e.message);
     }
+    if (!AppModal.getInstance(MODAL)) {  // closed meanwhile: nobody would answer its questions
+      _post('stop', { token: run.token }).catch(() => {});
+      run = null;
+      return;
+    }
     _running();
     poll = setTimeout(_poll, 300);
   }
