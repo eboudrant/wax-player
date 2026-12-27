@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from server import admins, browser, config, database, door, history, player, profiles, renderers, seektime, signin, smaller, userdata, waveform
+from server import admins, browser, config, database, door, history, levelling, player, profiles, renderers, seektime, signin, smaller, userdata, waveform
 from server.handler import Handler
 from server.upnp.device import MEDIA_RENDERER, Device
 from tests import test_door, test_signin
@@ -86,7 +86,7 @@ class OutsideTest(test_door.Doors):
                 status, said = self.out("kim", "GET", path, client=C1)
                 self.assertEqual(status, 200, path)
                 said = said.decode() if isinstance(said, bytes) else json.dumps(said)
-                for word in ("secret-music", str(self.root), "living", "192.0.2.7", "Sam the second", self.sam):
+                for word in ("secret-music", str(self.root), "living", "192.0.2.7", "Sam the second", self.sam, f"{C1}@"):
                     self.assertNotIn(word, said, path)
         self.assertEqual(self.out("kim", "GET", "/api/status")[1]["admin"], {"pin": True, "device": False, "may": False})
         self.assertEqual([i["track_id"] for i in self.out("kim", "GET", "/api/history")[1]["items"]], [1], "their own, all the same")
@@ -131,7 +131,7 @@ class OutsideTest(test_door.Doors):
         self.sync("kim", C1)
         with mock.patch.object(player.Path, "write_text", side_effect=OSError(28, "No space left on device", "/volume9/secret-music/x")):
             self.out("kim", "POST", "/api/player/play", {"album_id": 1}, client=C1)
-            pl = player.existing_zone(f"browser:{C1}")
+            pl = player.existing_zone(browser.udn_of(C1, KIM))
             pl._save_queue()
             self.assertEqual(self.out("kim", "GET", "/api/player", client=C1)[1]["error"], "could not save the queue: No space left on device")
 
@@ -230,24 +230,89 @@ class OutsideTest(test_door.Doors):
         self.assertIn("/media/1", self.sync("kim", C1)[1]["uri"])
         self.assertEqual(self.out("kim", "GET", "/api/player")[0], 503, "a client that does not say which it is gets no other's")
 
-    def test_nobody_gets_the_browser_of_another(self):
-        home = {"X_Wax_Client": C3, "Content_Type": "application/json"}
-        self.assertEqual(self.ask(self.home, "POST", "/api/browser/sync", json.dumps({"client": C3, "tab": "h"}), **home)[0], 200)
+    def at_home(self, path, body, client):
+        status, _, said = self.ask(
+            self.home, "POST", path, json.dumps(body), X_Wax_Client=client, X_Wax_Zone=f"browser:{client}", Content_Type="application/json"
+        )
+        return status, json.loads(said)
+
+    def sync_at_home(self, client):
+        self.assertEqual(self.at_home("/api/browser/sync", {"client": client, "tab": "h", "name": "Phone", "report": {}}, client)[0], 200)
+
+    def test_the_same_client_at_home_and_outside(self):
+        """It goes out of the house, and comes back: each place has its own music, and says nothing of the other. So has another person."""
+        for mode in ("device", "shared"):  # "shared": what plays at home is this client, for everybody there
+            renderers.save_settings(queue_mode=mode)
+            here = {"client": C1, "tab": "h", "name": "Phone", "report": {}}
+            self.assertEqual(self.at_home("/api/browser/select", here, C1)[0], 200)
+            self.assertEqual(self.at_home("/api/player/play", {"track_ids": [1, 2, 1]}, C1)[1]["queue_length"], 3)
+            for who, track in (("kim", 1), ("sam", 2)):  # while it still plays at home, as far as is known there
+                self.assertEqual(self.out(who, "GET", "/api/player", client=C1)[1]["queue_length"], 0, who)
+                status, state = self.sync(who, C1, "select")
+                self.assertEqual((status, state["queue_length"], state["zone"], state["renderer"]["udn"]), (200, 0, f"browser:{C1}", f"browser:{C1}"))
+                status, state = self.out(who, "POST", "/api/player/play", {"track_ids": [track]}, client=C1)
+                self.assertEqual((status, state["track"]["id"]), (200, track))
+                self.assertIn(f"/media/{track}", self.sync(who, C1)[1]["uri"])
+                [mine] = self.out(who, "GET", "/api/renderers", client=C1)[1]["renderers"]
+                self.assertEqual((mine["udn"], mine["selected"]), (f"browser:{C1}", True))
+            status, headers, said = self.ask(self.home, "GET", "/api/player", X_Wax_Client=C1, X_Wax_Zone=f"browser:{C1}")
+            self.assertEqual((status, json.loads(said)["queue_length"]), (200, 3), "home is as it was")
+            self.assertEqual(self.at_home("/api/browser/sync", here, C1)[0], 200)
+            self.assertEqual(self.sync("kim", C1, "bye")[0], 200)
+            self.assertTrue(renderers.get(browser.udn_of(C1)).seen, "gone outside, not at home")
+            self.assertTrue(renderers.get(browser.udn_of(C1, SAM)).seen, "nor for the other")
+            for who, theirs in (("kim", 1), ("sam", 1)):
+                self.assertEqual(self.out(who, "GET", "/api/player", client=C1)[1]["queue_length"], theirs)
+            for u in (browser.udn_of(C1), browser.udn_of(C1, KIM), browser.udn_of(C1, SAM)):
+                player.end_browser(player._zones[u])
+            for f in (self.root / "queues").glob("*.json"):
+                f.unlink()
+
+    def test_no_request_names_a_device_outside(self):
+        """Not at home either, also where one queue is for all."""
         self.sync("kim", C1)
-        for client in (C1, C3):
-            self.assertEqual(self.out("sam", "GET", "/api/player", client=client)[0], 503, client)
-            self.assertEqual(self.sync("sam", client)[0], 503, client)
-            self.assertEqual(self.sync("sam", client, "bye")[0], 200)
-            self.assertTrue(renderers.get(browser.udn_of(client)).seen, "it was not said to have gone")
-        self.sync("kim", C1, "bye")
-        self.assertFalse(renderers.get(browser.udn_of(C1)).seen)
+        self.sync("kim", C1, "select")
+        self.out("kim", "POST", "/api/player/play", {"track_ids": [1]}, client=C1)
+        inside = browser.udn_of(C1, KIM)
+        theirs, was = player.existing_zone(inside), renderers.load_settings()
+        version = theirs.version
+        for mode in ("device", "shared"):
+            renderers.save_settings(queue_mode=mode)
+            for client in (C1, C3, inside.partition(":")[2]):
+                for h in ({"X_Wax_Client": client}, {"X_Wax_Client": client, "X_Wax_Zone": inside}):
+                    self.assertNotEqual(json.loads(self.ask(self.home, "GET", "/api/player", **h)[2])["queue_length"], 1, h)
+                    for what, more in (("select", {}), ("power", {"on": False}), ("max_volume", {"max_volume": 5}), ("idle_sleep", {"minutes": 10}),
+                                       ("levelling", {"on": True}), ("meters", {"delay_ms": 5}), ("volume_again", {})):  # fmt: skip
+                        body = json.dumps({"udn": inside, **more})
+                        self.assertEqual(
+                            self.ask(self.home, "POST", f"/api/renderers/{what}", body, Content_Type="application/json", **h)[0], 404, (mode, what)
+                        )
+            with self.assertRaises(player.UpnpError):
+                player.choose(C1, player.zone(self.dev.udn), inside)
+            self.assertNotIn("@", str(self.ask(self.home, "GET", "/api/renderers", X_Wax_Client=C1)[2]))
+        self.assertEqual((renderers.load_settings(), theirs.version), ({**was, "queue_mode": "shared"}, version))
+        self.at_home("/api/browser/bye", {"client": inside.partition(":")[2], "tab": "t"}, C1)
+        self.assertTrue(renderers.get(inside).seen, "it was not said to have gone")
+
+    def test_what_was_set_for_a_client_at_home_holds_outside(self):
+        for what, body in (("max_volume", {"max_volume": 40}), ("levelling", {"on": True}), ("meters", {"delay_ms": 70}), ("idle_sleep", {"minutes": 10})):
+            self.sync_at_home(C1)
+            self.assertEqual(self.at_home(f"/api/renderers/{what}", {"udn": f"browser:{C1}", **body}, C1)[0], 200, what)
+        self.sync("kim", C1)
+        state = self.sync("kim", C1, "select")[1]
+        self.assertEqual((state["max_volume"], state["meters"]["delay_ms"]), (40, 70))
+        [mine] = self.out("kim", "GET", "/api/renderers", client=C1)[1]["renderers"]
+        self.assertEqual((mine["max_volume"], mine["levelling"], mine["meters"]["delay_ms"], mine["idle_sleep"]), (40, False, 70, 10), "not levelled twice")
+        self.assertEqual((levelling.enabled(browser.udn_of(C1)), levelling.enabled(browser.udn_of(C1, KIM))), (True, False))
+        self.out("kim", "POST", "/api/player/volume", {"volume": 90}, client=C1)
+        self.assertEqual(renderers.get(browser.udn_of(C1, KIM)).volume, 40)
 
     def test_another_profile_from_the_owner(self):
         """What is in the queue already is the new one's, also when nothing is pressed."""
         self.sync("kim", C1)
         self.sync("kim", C1, "select")
         self.out("kim", "POST", "/api/player/play", {"album_id": 1}, client=C1)
-        pl = player.existing_zone(f"browser:{C1}")
+        pl = player.existing_zone(browser.udn_of(C1, KIM))
         self.assertEqual({e.by for e in pl.queue}, {"main"})
         was = pl.version
         self.sync("kim", C1)
@@ -261,14 +326,14 @@ class OutsideTest(test_door.Doors):
         self.sync("kim", C1)
         self.sync("kim", C1, "select")
         self.out("kim", "POST", "/api/player/play", {"album_id": 1}, client=C1)
-        pl = player._zones[f"browser:{C1}"]
+        pl = player._zones[browser.udn_of(C1, KIM)]
         pl._save_queue()
-        for who, theirs in (("sam", 0), ("kim", 2)):
-            player.end_browser(player._zones[f"browser:{C1}"])
+        self.assertEqual(json.loads(pl.queue_file.read_text())["udn"], f"browser:{C1}", "as versions before wrote it")
+        player.end_browser(pl)
+        for who, address, theirs in (("sam", SAM, 0), ("kim", KIM, 2)):
             self.sync(who, C1)
             self.sync(who, C1, "select")
-            self.assertEqual(len(player._zones[f"browser:{C1}"].queue), theirs, who)
-        player.end_browser(player._zones[f"browser:{C1}"])
+            self.assertEqual(len(player._zones[browser.udn_of(C1, address)].queue), theirs, who)
         self.assertEqual(player.zone(f"browser:{C1}").queue, [], "nor a browser at home that says it is this one")
 
     def test_only_the_last_queues_are_kept(self):
@@ -399,7 +464,7 @@ class OutsideTest(test_door.Doors):
         for n in range(player.EACH_BROWSERS):
             self.sync("kim", f"browser-of-kim-{n}")
         self.assertEqual(self.sync("kim", "one-more-browser")[0], 503)
-        self.assertIsNotNone(player.existing_zone(f"browser:{C2}"))
+        self.assertIsNotNone(player.existing_zone(browser.udn_of(C2, SAM)))
 
     def test_a_copy_is_asked_for_by_name(self):
         with mock.patch.object(smaller, "get", side_effect=TimeoutError) as get, mock.patch.object(smaller, "size", return_value=1000):

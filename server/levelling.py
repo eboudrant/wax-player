@@ -40,6 +40,7 @@ def _plausible_gain(gain: float) -> bool:
 
 
 def enabled(udn: str) -> bool:
+    """Off for a client outside, also when it is on for it at home: it takes its volume along, turned down already, and would be levelled twice."""
     return bool(renderers.load_settings().get("levelling", {}).get(udn, False))
 
 

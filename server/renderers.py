@@ -143,9 +143,14 @@ def keep_settings_copy() -> None:
         _keep_copy(_known["text"])
 
 
+def said(udn: str) -> str:
+    """A client as it knows itself: outside it is a device of its own (browser.udn_of), with the settings that it has at home (not levelling)."""
+    return udn.partition("@")[0] if udn.startswith("browser:") else udn
+
+
 def max_volume(udn: str) -> int:
     """Highest volume wax-player sets on this device (100: no limit). Other controls (the knob, the app) are free."""
-    v = load_settings().get("max_volume", {}).get(udn, 100)
+    v = load_settings().get("max_volume", {}).get(said(udn), 100)
     return v if isinstance(v, int) and 1 <= v <= 100 else 100
 
 
@@ -170,7 +175,7 @@ IDLE_SLEEP_DEFAULT = 20
 
 
 def idle_sleep(udn: str) -> int:
-    v = load_settings().get("idle_sleep", {}).get(udn, IDLE_SLEEP_DEFAULT)
+    v = load_settings().get("idle_sleep", {}).get(said(udn), IDLE_SLEEP_DEFAULT)
     return v if v in IDLE_SLEEP else IDLE_SLEEP_DEFAULT
 
 
@@ -272,7 +277,7 @@ def step_for_db(udn: str, db: float, top: int = 100) -> int | None:
 def meter_settings(udn: str) -> dict:
     """VU meters of the Now Playing screen, per device: when the sound leaves the device (delay_ms, set by ear or by the
     calibration), the amplifier's rated power (power_w, the blue face's watts) and how far the needles go (sensitivity)."""
-    saved = load_settings().get("meters", {}).get(udn, {})
+    saved = load_settings().get("meters", {}).get(said(udn), {})
     out = dict(METER_DEFAULTS)
     if isinstance(saved.get("delay_ms"), int) and -2000 <= saved["delay_ms"] <= 2000:
         out["delay_ms"] = saved["delay_ms"]

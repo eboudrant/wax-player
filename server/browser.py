@@ -21,11 +21,13 @@ samples itself (static/js/pcm-player.js, Web Audio). A track the browser still c
 
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
 import time
 
 from server import renderers, streammagic
+from server.renderers import said
 from server.upnp.device import AVT, MEDIA_RENDERER, RC, Device, Service, UpnpError, hms, seconds
 
 STALE = 120.0  # seconds without a sync: the page is gone. Long: a hidden tab syncs as little as once a minute
@@ -39,8 +41,14 @@ CLIENT_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _lock = threading.Lock()
 
 
-def udn_of(client: str) -> str:
-    return f"browser:{client}"
+def udn_of(client: str, whose: str = "") -> str:
+    """`whose`: somebody who signed in from outside. There it is a device of its own, beside the one that the same client may be at home: neither takes the
+    other's music or queue, and no request may name it (is_outside): a client's id has no @."""
+    return f"browser:{client}" + (f"@{hashlib.sha256(whose.encode()).hexdigest()[:16]}" if whose else "")
+
+
+def is_outside(udn) -> bool:
+    return isinstance(udn, str) and udn != said(udn)
 
 
 def is_browser(dev: Device | None) -> bool:
@@ -48,9 +56,9 @@ def is_browser(dev: Device | None) -> bool:
 
 
 class BrowserDevice(Device):
-    def __init__(self, client: str, name: str):
+    def __init__(self, client: str, name: str, whose: str = ""):
         svc = {t: Service(t, "", "") for t in (AVT, RC)}
-        super().__init__(f"browser:{client}", udn_of(client), name, "Web browser", "", MEDIA_RENDERER, svc)
+        super().__init__(f"browser:{client}", udn_of(client, whose), name, "Web browser", "", MEDIA_RENDERER, svc)
         self.client = client
         self.where = BROWSER[1]
         self.tab = ""  # the tab that plays
@@ -70,7 +78,7 @@ class BrowserDevice(Device):
         self._warned = False
 
     def to_json(self) -> dict:
-        return {**super().to_json(), "browser": True}
+        return {**super().to_json(), "udn": said(self.udn), "browser": True}
 
     @property
     def alive(self) -> bool:
@@ -194,14 +202,14 @@ def forget(udn: str) -> None:
             renderers._seen_at.pop(udn, None)
 
 
-def register(client: str, name: str, kind: str = "") -> BrowserDevice:
+def register(client: str, name: str, kind: str = "", whose: str = "") -> BrowserDevice:
     """The device of this browser, created on its first sync (also after a restart, so the saved choice comes back)."""
     if not CLIENT_RE.fullmatch(client or ""):
         raise ValueError("bad browser id")
-    udn = udn_of(client)
+    udn = udn_of(client, whose)
     dev = renderers.get(udn)
     if not isinstance(dev, BrowserDevice):
-        dev = BrowserDevice(client, _clean_name(name))
+        dev = BrowserDevice(client, _clean_name(name), whose)
         streammagic._known[udn] = False  # never probed as a Cambridge device
         _forget_old(keep=udn)
         with renderers._lock:

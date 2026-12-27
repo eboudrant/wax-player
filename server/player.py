@@ -318,7 +318,7 @@ class Player:
         if 0 <= index < len(entries):  # a track before it has left the library: the place moves with the tracks
             index = min(sum(e.track in paths for e in entries[:index]), len(kept) - 1)
         data = {
-            "udn": self.udn or "",
+            "udn": browser.said(self.udn or ""),
             "index": index,
             "paths": [paths[e.track] for e in kept],
             "entries": [e.entry for e in kept],
@@ -1910,7 +1910,7 @@ class Player:
             else:
                 playing = self.transport in ("PLAYING", "TRANSITIONING") and (not self.external or track is not None)
             state = {
-                "zone": self.zone_udn(),  # the device this state is about (also before it is found again)
+                "zone": browser.said(self.zone_udn()),  # the device this state is about (also before it is found again)
                 "renderer": dev.to_json() if dev else None,
                 "transport": self.transport,
                 "playing": playing,
@@ -2046,6 +2046,7 @@ def _short(text: str) -> str:
 
 def _queue_file(udn: str, whose: str = "") -> Path:
     """`whose`: somebody who signed in from outside. Theirs has another name, so nobody else is given it, also after a restart."""
+    udn = browser.said(udn)
     return config.DATA_DIR / "queues" / (f"{_short(whose)}-{_short(udn)}.json" if whose else f"{_short(udn)}.json")
 
 
@@ -2077,11 +2078,9 @@ def _syncs(udn: str) -> bool:
 
 def browser_zone(udn: str, outside: bool = False, whose: str = "") -> Player | None:
     """The player of a browser, made when there is room. None: MAX_BROWSERS of them have their page open, or half of that from outside
-    (server/access.py). `whose`: who signed in there, who gets no one else's and not all of them."""
+    (server/access.py). `whose`: who signed in there; the udn is theirs alone (browser.udn_of), and they do not get all of the places."""
     gone = None
     with _zones_lock:
-        if whose and udn in _zones and _zones[udn].whose != whose:
-            return None
         if udn not in _zones:
             others = [pl for u, pl in _zones.items() if u.startswith("browser:")]
             theirs = [pl for pl in others if pl.outside]
@@ -2217,7 +2216,7 @@ def choose(client: str, current: Player, udn: str) -> dict:
     """A page chooses the device to play on (see the modes above); returns that device's state."""
     udn = renderers.plays_for(udn)
     dev = renderers.get(udn)
-    if not dev:
+    if not dev or browser.is_outside(udn):
         raise UpnpError("renderer not found, search again")
     _moved_to.pop(udn, None)
     shared = queue_mode() == "shared"
