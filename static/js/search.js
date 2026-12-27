@@ -43,8 +43,7 @@ function _trackResultHtml(t) {
       <div class="flex items-center gap-2">
         <span class="track-actions-always" onclick="event.stopPropagation()">
           ${heartButton('track', t.id, !!t.liked)}
-          <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
-          <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
+          ${Playlists.trackButtons(t.id)}
         </span>
         <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>
       </div>

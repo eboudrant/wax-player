@@ -279,6 +279,7 @@ body { overscroll-behavior: none; }
   margin: 0 auto;
 }
 .app-modal-lg { max-width: 700px; }
+.app-modal-small .app-modal-dialog { max-width: 440px; }
 
 .app-modal-content {
   border: 1px solid rgb(var(--wx-outline-v) / 0.2);
@@ -316,13 +317,20 @@ body { overscroll-behavior: none; }
   }
 }
 
+/* a name or a question: a small window on a phone too, high enough for the keyboard under it */
+@media (max-width: 639px) {
+  .app-modal.app-modal-small.app-modal-visible { padding: 4rem 1rem 1rem; align-items: flex-start; }
+  .app-modal-small .app-modal-dialog { min-height: 0; }
+  body .app-modal.app-modal-small .app-modal-content { min-height: 0; border: 1px solid rgb(var(--wx-outline-v) / 0.4) !important; border-radius: var(--wx-radius-xl) !important; }
+}
+
 /* ── THE KEYBOARD ON CARDS AND ROWS (keys.js) ───────────────
    the title has the focus, the ring goes round what it stands for; what a mouse sees when it is over a row, a keyboard sees too */
 [data-act] { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
 .queue-drawer [data-act] { scroll-margin: 3rem 0; }
 [data-act="row"]:focus { outline: none; }
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
-:is([data-album-id], .queue-row, .track-row, .tl-track):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
 #library-grid > :not(.wall-card):has([data-act="row"]:focus-visible) { outline-offset: 6px; }
 .wall-card:has(:focus-visible) .wall-card-inner { transform: rotateY(180deg); }
 body.selecting .wall-card:has(:focus-visible) .wall-card-inner { transform: none; }
@@ -478,6 +486,8 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
 .app-toast.closing { pointer-events: none; }
 .toast-text { flex: 1; min-width: 0; }
 .toast-close { width: 24px; height: 24px; flex-shrink: 0; border-radius: var(--wx-radius-full); color: rgb(var(--wx-outline)); font-size: calc(0.65rem * var(--wx-scale)); }
+.toast-do { flex-shrink: 0; padding: 0.15rem 0.5rem; font-weight: 600; color: rgb(var(--wx-primary)); }
+.toast-do:hover { color: rgb(var(--wx-on-surface)); }
 .toast-close:hover { color: rgb(var(--wx-on-surface)); background: rgb(var(--wx-surface-top)); }
 .app-toast.success { border-color: rgb(var(--wx-success)); }
 .app-toast.error   { border-color: rgb(var(--wx-danger)); }
@@ -937,22 +947,97 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
   color: rgb(var(--wx-primary));
 }
 
-.queue-section:has(.queue-clear) { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-.queue-clear {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: -0.75rem -0.5rem -0.75rem 0;  /* room for a finger, the line as high as before */
-  padding: 0.75rem 0.5rem;
-  font-size: var(--wx-text-xs);
-  text-transform: none;
-  letter-spacing: normal;
+.queue-section:has(.queue-more) { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.queue-more {
+  margin: -0.75rem -0.25rem -0.75rem 0;  /* room for a finger, the line as high as before */
+  padding: 0.6rem 0.75rem;
+  font-size: var(--wx-text-base);
+  line-height: 1;
   color: rgb(var(--wx-on-surface-v));
 }
-.queue-clear:hover { color: rgb(var(--wx-on-surface)); }
+.queue-more:hover { color: rgb(var(--wx-on-surface)); }
 
 /* ── search ─────────────────────────────────────────────── */
 .track-actions-always { display: inline-flex; gap: 2px; }
+
+/* a track's three buttons; one with a menu of them where there is little room: a phone, the drawer */
+.track-menu { display: none; }
+.drawer-tracks .track-wide { display: none; }
+.drawer-tracks .track-menu { display: inline-flex; }
+@media (max-width: 639px) {
+  .track-wide { display: none; }
+  .track-menu { display: inline-flex; }
+}
+
+/* ── playlists (playlists.js) ───────────────────────────── */
+.pl-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  width: 100%;
+  font-size: var(--wx-text-3xl);
+  color: rgb(var(--wx-on-surface));
+  border: 1px dashed rgb(var(--wx-outline));
+  border-radius: var(--wx-radius-lg);
+}
+.browse-card:hover .pl-new { border-color: rgb(var(--wx-primary)); color: rgb(var(--wx-primary)); }
+.pl-cover .browse-mosaic { height: 100%; border-radius: 0; box-shadow: none; }
+.pl-cover .browse-mosaic .bi { font-size: calc(4rem * var(--wx-scale)); }
+.pl-deleted {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 3rem;
+  padding: 1rem 0.25rem;
+  font-size: var(--wx-text-sm);
+  color: rgb(var(--wx-on-surface-v));
+  border-top: 1px solid rgb(var(--wx-outline-v) / 0.4);
+}
+.pl-deleted:hover { color: rgb(var(--wx-primary)); }
+/* one of several, in a dialog or a list: a small cover, its name, what can be done */
+.pl-pick { display: flex; align-items: center; gap: 0.9rem; width: 100%; padding: 0.5rem; text-align: left; border-radius: var(--wx-radius-lg); color: rgb(var(--wx-on-surface)); }
+button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
+@media (max-width: 639px) { div.pl-pick { flex-wrap: wrap; } div.pl-pick > :last-child { width: 100%; } }
+.pl-covers { flex: none; width: 48px; }
+.pl-covers .browse-mosaic, .pl-covers .pl-new { border-radius: var(--wx-radius-md); box-shadow: none; }
+.pl-covers .pl-new { font-size: var(--wx-text-base); }
+.pl-covers .browse-mosaic .bi { font-size: var(--wx-text-lg); }
+.pl-gone {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+  padding: 0.75rem 1rem;
+  font-size: var(--wx-text-sm);
+  color: rgb(var(--wx-on-surface-v));
+  background: rgb(var(--wx-surface-low));
+  border-radius: var(--wx-radius-lg);
+}
+.pl-gone button { font-weight: 600; color: rgb(var(--wx-on-surface)); }
+.pl-gone button:hover { color: rgb(var(--wx-primary)); }
+.pl-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 40px minmax(0, 1fr) auto auto 28px;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.15);
+  cursor: pointer;
+}
+.pl-line:last-child { border-bottom: none; }
+.pl-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }
+.pl-line.current .pl-title { color: rgb(var(--wx-primary)); }
+.pl-line.gone { cursor: default; }
+.pl-line.gone > :not(.pl-out, .pl-handle) { opacity: 0.45; }
+.pl-handle { height: 40px; color: rgb(var(--wx-outline)); cursor: grab; touch-action: none; }  /* a finger on it moves the line, not the page */
+.pl-handle:hover { color: rgb(var(--wx-on-surface)); }
+.pl-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.pl-dragging .pl-line { transition: transform 0.15s; }
+.pl-dragging .pl-line.dragged { z-index: 2; transition: none; background: rgb(var(--wx-surface-top)); border-radius: var(--wx-radius-lg); box-shadow: var(--wx-elevation-5); }
+@media (max-width: 639px) { .pl-line { gap: 0.5rem; grid-template-columns: 22px 40px minmax(0, 1fr) auto auto 28px; } }
+@media (prefers-reduced-motion: reduce) { .pl-dragging .pl-line { transition: none; } }
 
 /* ── browse: tabs, genre / tag / folder cards, the track list ── */
 .browse-tab {
@@ -966,6 +1051,10 @@ body.has-now-playing.np-has-wave #queue-list { padding-bottom: 140px; }
   white-space: nowrap;
   transition: color 0.15s, border-color 0.15s;
 }
+#browse-tabs { --before: 0px; --after: 0px; }
+#browse-tabs[data-before] { --before: 2rem; }
+#browse-tabs[data-after] { --after: 2rem; }
+#browse-tabs:is([data-before], [data-after]) { mask-image: linear-gradient(to right, transparent, currentColor var(--before), currentColor calc(100% - var(--after)), transparent); }
 .browse-tab:hover { color: rgb(var(--wx-on-surface)); }
 .browse-tab.active { color: rgb(var(--wx-primary)); border-bottom-color: rgb(var(--wx-primary)); }
 .browse-card { display: flex; flex-direction: column; text-align: left; min-width: 0; }

@@ -1,14 +1,14 @@
 // ─────────────────────────────────────────────────────────────────
 //  TOASTS: one stack at the bottom of the screen, newest at the bottom. Three show; older ones fold into a
 //  "+N more" chip that spreads the stack open. A toast is swiped away (left or right, finger or mouse), closed with its
-//  x, or leaves on its own: notifications (a new album, with Go to and Play) after 30 s, feedback after 4 s, errors
+//  x, or leaves on its own: notifications (a new album, with Go to and Play) after 30 s, feedback after 4 s (8 s with a button, as Undo), errors
 //  after 8 s; the clocks stop while the pointer or a finger is on the stack. The same toast twice refreshes the first.
 //  toast(msg, type) and actionToast({...}) (helpers.js) come here.
 // ─────────────────────────────────────────────────────────────────
 
 const Toasts = (() => {
   const SHOWN = 3;
-  const TIMEOUTS = { info: 4000, success: 4000, error: 8000, notify: 30000 };
+  const TIMEOUTS = { done: 8000, info: 4000, success: 4000, error: 8000, notify: 30000 };
   const items = [];  // oldest first: { el, key, kind, remaining, started, timer }
   let paused = false;
   let expanded = false;
@@ -28,7 +28,9 @@ const Toasts = (() => {
     // the clocks stop while the pointer or a finger is on the stack
     box.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') _pause(true); });
     box.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') _pause(false); });
-    window.addEventListener('resize', () => { if (items.length) _place(); });
+    const again = () => { if (items.length) _place(); };
+    window.addEventListener('resize', again);
+    document.addEventListener('modal:hidden', again, true);  // under a dialog that fills a phone the player bar is lower
     box.addEventListener('keydown', e => {
       if (e.key === 'Escape' && items.length) { e.stopPropagation(); _close(items[items.length - 1], 0); }
     });
@@ -137,7 +139,7 @@ const Toasts = (() => {
   }
 
   /**
-   * Show a toast. kind: info, success, error (feedback: a line of text) or notify (a cover, a label, two lines and
+   * Show a toast. kind: info, success, error (feedback: a line of text), done (that, with a button: Undo) or notify (a cover, a label, two lines and
    * buttons: [label, icon, fn]). key: the same key refreshes the toast already up instead of adding one. onDismiss: called
    * when the owner closes it (its x, a swipe, Esc, Clear all), not when it times out or a button is pressed. stacked: the
    * buttons on a line of their own, for a title that must be read whole.
@@ -172,7 +174,7 @@ const Toasts = (() => {
           ${actions.map(([name, icon], i) => `<button class="action-toast-btn ${i === actions.length - 1 ? 'primary' : ''}" data-i="${i}"><i class="bi ${icon}"></i> ${esc(name)}</button>`).join('')}
           ${stacked ? '' : '<button class="action-toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>'}
         </div><span class="toast-life" aria-hidden="true"></span>`
-      : `<span class="toast-text"></span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>`;
+      : `<span class="toast-text"></span>${actions.map(([name], i) => `<button class="toast-do" data-i="${i}">${esc(name)}</button>`).join('')}<button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>`;
     if (!rich) el.querySelector('.toast-text').textContent = text;
     const t = { el, key, kind, remaining: timeout || TIMEOUTS[kind] || TIMEOUTS.info, started: 0, timer: 0, swiping: false, onDismiss };
     el.style.setProperty('--life', `${t.remaining}ms`);

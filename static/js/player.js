@@ -679,6 +679,7 @@ function _markCurrentTrack() {
     if (on) title?.setAttribute('aria-current', 'true');
     else title?.removeAttribute('aria-current');
   });
+  Playlists.mark();
 }
 
 // ── the server's clock: the VU meters place the precise position (state.clock) on this page's time ──
@@ -795,14 +796,14 @@ async function _loadQueue(force = false) {
   const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
   const upcoming = items.filter(it => it.pos > q.index).length;
   const total = q.items.length;
-  // beside what it clears
-  const clear = '<button id="queue-clear" class="queue-clear" onclick="clearUpcoming()" title="Remove everything after the current track"><i class="bi bi-trash3"></i> Clear</button>';
+  _queueTracks = items.map(it => it.id);
+  const more = '<button id="queue-more" class="queue-more" onclick="_queueMenu(this)" title="More" aria-label="Save or clear what comes next" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>';
   let html = '';
   let last = null;
   items.forEach(it => {
     if (it.pos === q.index) html += '<div class="queue-section">Now playing</div>';
-    if (it.pos === q.index + 1) html += `<div class="queue-section"><span>Up next · ${upcoming}</span>${clear}</div>`;
-    if (q.index < 0 && it.pos === 0) html += `<div class="queue-section"><span>Queued · ${items.length}</span>${clear}</div>`;
+    if (it.pos === q.index + 1) html += `<div class="queue-section"><span>Up next · ${upcoming}</span>${more}</div>`;
+    if (q.index < 0 && it.pos === 0) html += `<div class="queue-section"><span>Queued · ${items.length}</span>${more}</div>`;
     if (it.disc_name && (it.album_id !== last?.album_id || it.disc_no !== last?.disc_no)) {  // a set or a box set: which disc plays next
       html += `<div class="queue-disc">Disc ${it.disc_no}${_discTitle(it.disc_name, it.album) ? ` · ${esc(it.disc_name)}` : ''}</div>`;
     }
@@ -811,6 +812,16 @@ async function _loadQueue(force = false) {
   });
   Keys.keep(list, () => { list.innerHTML = html; });
   list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+}
+
+let _queueTracks = [];  // what plays and what comes next, as the list shows it
+
+/** Beside what it is about: everything after the current track, for Clear. */
+function _queueMenu(el) {
+  PopMenu.toggle(el, 'queue', () => [
+    ...(OUTSIDE ? [] : [{ name: 'Save as a playlist', icon: 'bi-music-note-list', run: () => Playlists.save(_queueTracks) }]),
+    { name: 'Clear what comes next', icon: 'bi-trash3', run: () => clearUpcoming() },
+  ]);
 }
 
 function queueIsOpen() {

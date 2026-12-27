@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────────────────────────
 //  BROWSE: the library by albums, artists, genres, tags, folders, or as one long track list
-//  Routes: #library, #library/artists[/<artist>], #library/genres[/<genre>], #library/tags[/<tag>],
+//  Routes: #library, #library/playlists[/deleted] (playlists.js), #library/artists[/<artist>], #library/genres[/<genre>], #library/tags[/<tag>],
 //          #library/folders[/<path>], #library/tracks
 // ─────────────────────────────────────────────────────────────────
 
-const BROWSE_MODES = ['albums', 'artists', 'genres', 'tags', 'folders', 'tracks'];
+const BROWSE_MODES = ['albums', 'playlists', 'artists', 'genres', 'tags', 'folders', 'tracks'];
 let browseMode = 'albums';
 let browseValue = '';  // the genre (its key), tag or folder being looked at; '' for the list of them
 const NO_GENRE = '~none';  // the place for albums without a genre tag
@@ -16,13 +16,13 @@ function browseHash(mode = browseMode, value = browseValue) {
 
 /** Hash -> browse state, from the router. Keeps each place's scroll position, like the views do. */
 function setBrowse(mode, value = '') {
-  if (!BROWSE_MODES.includes(mode)) mode = 'albums';
+  if (!BROWSE_MODES.includes(mode) || (OUTSIDE && mode === 'playlists')) mode = 'albums';
   if (mode === browseMode && value === browseValue) return;
   const onScreen = currentView === 'library';
   if (onScreen) _viewScroll[browseHash()] = window.scrollY;
   browseMode = mode;
   browseValue = value;
-  if (!albums.length && mode !== 'tracks') return;  // not loaded yet: loadAlbums() renders
+  if (!albums.length && mode !== 'tracks' && mode !== 'playlists') return;  // not loaded yet: loadAlbums() renders
   renderLibrary();
   if (mode === 'albums') searchTracks(document.getElementById('filter-input').value);
   if (onScreen) window.scrollTo(0, _viewScroll[browseHash()] || 0);
@@ -120,7 +120,7 @@ function browseAlbumFilter() {
 
 /** True when the page shows a list of genres, tags or tracks rather than an album grid. */
 function browseIsList() {
-  return browseMode === 'tracks' || (['artists', 'genres', 'tags'].includes(browseMode) && browseValue === '');
+  return browseMode === 'tracks' || browseMode === 'playlists' || (['artists', 'genres', 'tags'].includes(browseMode) && browseValue === '');
 }
 
 // ── the header: tabs, sort options per place ─────────────
@@ -144,9 +144,10 @@ function _renderBrowseChrome() {
     b.classList.toggle('active', on);
     b.setAttribute('aria-current', on ? 'page' : 'false');
   });
+  _showTab();
   const select = document.getElementById('sort-select');
-  const sorts = browseMode === 'tracks' ? TRACK_SORTS : browseIsList() ? GROUP_SORTS : ALBUM_SORTS;
-  const value = browseMode === 'tracks' ? trackSort : browseIsList() ? (browseMode === 'artists' ? artistSort : groupSort) : sortMode;
+  const sorts = browseMode === 'tracks' ? TRACK_SORTS : browseMode === 'playlists' ? Playlists.SORTS : browseIsList() ? GROUP_SORTS : ALBUM_SORTS;
+  const value = browseMode === 'tracks' ? trackSort : browseMode === 'playlists' ? Playlists.sort() : browseIsList() ? (browseMode === 'artists' ? artistSort : groupSort) : sortMode;
   const html = sorts.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
   if (select.innerHTML !== html) select.innerHTML = html;
   select.value = value;
@@ -161,15 +162,36 @@ function _renderBrowseChrome() {
   document.getElementById('view-toggle').style.visibility = browseIsList() ? 'hidden' : '';
   document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
   document.getElementById('filter-input').placeholder = {
-    tracks: 'Search tracks…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
+    tracks: 'Search tracks…', playlists: 'Search playlists…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
     artists: browseValue ? undefined : 'Find an artist…',
   }[browseMode] || 'Search tracks, albums, artists, folders…';
 }
+
+/** Seven tabs are wider than a phone: the chosen one comes into view, and the names fade at an edge with more behind it (styles.css). */
+let _tabShown = '';
+function _showTab() {
+  const box = document.getElementById('browse-tabs'), on = box.querySelector('.active');
+  if (on && _tabShown !== browseMode && box.offsetWidth) {
+    _tabShown = browseMode;
+    box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.offsetWidth - on.offsetWidth) / 2;
+  }
+  _fadeTabs();
+}
+function _fadeTabs() {
+  const box = document.getElementById('browse-tabs');
+  box.toggleAttribute('data-before', box.scrollLeft > 4);
+  box.toggleAttribute('data-after', box.scrollLeft + box.offsetWidth < box.scrollWidth - 4);
+}
+document.getElementById('browse-tabs').addEventListener('scroll', _fadeTabs, { passive: true });
+window.addEventListener('resize', _fadeTabs);
 
 function onSortChange(value) {
   if (browseMode === 'tracks') {
     const def = TRACK_SORTS.find(s => s[0] === value);
     setTrackSort(value, def ? def[2] : false);
+  } else if (browseMode === 'playlists') {
+    Playlists.setSort(value);
+    renderLibrary();
   } else if (browseIsList()) {
     if (browseMode === 'artists') {
       artistSort = value;
@@ -266,6 +288,10 @@ function renderBrowseBody() {
   }
   if (browseMode === 'tracks') {
     renderTrackList();
+    return false;
+  }
+  if (browseMode === 'playlists') {
+    Playlists.draw();
     return false;
   }
   if (browseMode === 'artists') {
@@ -408,8 +434,7 @@ function _tlRowHtml(t, i) {
       <span class="flex items-center justify-end gap-1">
         <span class="track-actions" onclick="event.stopPropagation()">
           ${heartButton('track', t.id, !!t.liked)}
-          <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
-          <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
+          ${Playlists.trackButtons(t.id)}
         </span>
         <span class="font-label text-xs text-outline tabular-nums w-12 text-right">${fmtDuration(t.duration)}</span>
       </span>
