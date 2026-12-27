@@ -9,7 +9,7 @@ The server keeps playlists and plays them. Now they are on the page: a tab in th
 - **A playlist's page is built like an album's.** A line is moved by its handle, with the mouse, a finger or the arrow keys. The cross removes it at once, with Undo.
 - **A change is shown at once and says which line it is about.** When the server's answer is not the next version, somebody changed the playlist elsewhere: it is read again. Quick changes are sent one after
   another; one that fails goes back to how it was, and the page stays. When the page is
-  closed or loaded again, what still waits is sent at once.
+  closed or loaded again, what still waits is sent at once; of the moves of one line only the last.
 - **A track whose file is gone stays, dimmed.** One line on top says that it is skipped, and can remove it.
 - **"Add to a playlist"** is beside "Add to queue". On a phone and in the drawer the buttons of a track are one button now, with a menu of three: there was no room for one more. A tick shows a
   playlist that has the track already; it can be added again.

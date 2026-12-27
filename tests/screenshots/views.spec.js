@@ -5600,10 +5600,24 @@ test.describe('playlists', () => {
   test('of two changes the second fails; left and here again while one is on its way', async ({ page }) => {
     await openOne(page);
     const lines = page.locator('.pl-line'), before = await titles(page);
-    let answers = 1;
-    await page.route('**/api/playlists/**', r => (r.request().method() === 'GET' ? (answers > 0 ? r.fallback() : r.abort()) : answers-- > 0 ? r.fallback() : r.abort()));
+    let answers = 1, both;
+    const clicked = new Promise(done => { both = done; });
+    await page.route('**/api/playlists/**', async r => {
+      const ok = r.request().method() === 'GET' ? answers > 0 : answers-- > 0;
+      await clicked;
+      return ok ? r.fallback() : r.abort();
+    });
     await page.locator('.pl-out').first().click();
     await page.locator('.pl-out').first().click();
+    await expect(lines).toHaveCount(before.length - 2);
+    // a line is held when the failure comes: it is let go, and nothing else is moved instead
+    const h = await page.locator('.pl-handle').nth(2).boundingBox();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2 - 40, { steps: 4 });
+    both();
+    await expect(lines).toHaveCount(before.length - 1);
+    await page.mouse.up();
     await expect.poll(() => titles(page)).toEqual(before.slice(1));  // the first is done, the second is not
     await page.unroute('**/api/playlists/**');
     let go;

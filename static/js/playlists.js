@@ -41,8 +41,7 @@ const Playlists = (() => {
   const place = id => `#playlist/${id}`;
 
   /** The server's answer; when it says no, its own words are told. null: nothing was done. */
-  async function _post(path, body = {}, headers = waxHeaders({ 'Content-Type': 'application/json' })) {
-    const who = person;
+  async function _post(path, body = {}, headers = waxHeaders({ 'Content-Type': 'application/json' }), who = person) {
     try {
       const text = JSON.stringify(body);  // finished too when the page is closed meanwhile; a browser does that up to 64 KB
       const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers, body: text, keepalive: text.length < 30000,
@@ -67,16 +66,17 @@ const Playlists = (() => {
     const answer = await (turn = turn.then(() => {
       if (!unsent.includes(mine)) return null;  // the page was closed meanwhile, and is here again: it is read again
       unsent.shift();
-      return _post(path, body, mine.headers);
+      return _post(path, body, mine.headers, who);
     }));
     waiting--;
     setTimeout(_catchUp);  // after whoever asked has seen the answer
     return who === person ? answer : null;
   }
 
-  /** The page is closed or loaded again: what still waits is sent now, all at once. */
+  /** The page is closed or loaded again: what still waits is sent now, all at once: of the moves of one line only the last, as they may arrive in any order. */
   function _sendAll() {
-    for (const { path, body, headers } of unsent.splice(0)) fetch(`/api/playlists${path}`, { method: 'POST', headers, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+    const all = unsent.splice(0), line = u => u.path.endsWith('/move') && `${u.path} ${u.body.items}`;
+    for (const { path, body, headers } of all.filter((u, i) => !line(u) || !all.slice(i + 1).some(v => line(v) === line(u)))) fetch(`/api/playlists${path}`, { method: 'POST', headers, body: JSON.stringify(body), keepalive: true }).catch(() => {});
   }
 
   // ── the tab ──────────────────────────────────────────────
@@ -379,6 +379,7 @@ const Playlists = (() => {
       return answer;
     }
     if (!flow.waiting && flow.failed) {
+      if (drag) _drop(false);  // its places are those of the lines that go now
       p.items = flow.sure;
       _drawPage();
     }
