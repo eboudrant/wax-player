@@ -16,6 +16,9 @@ When the server started again, or made this device anew after a long silence, it
 says so, with the numbers it holds (`load`, `seek`), and is taken by its word when that is a place in its own queue (Player.goes_on): its music
 is not cut. Without these numbers, or with anything else, it is told that nothing plays.
 
+A page that was away for two minutes or more and is opened again gets its track back, paused: nobody asked for music. One that played on by itself
+while it could not reach the server goes on (`_plays_on`).
+
 One device per browser (an id kept in its localStorage). Among the tabs of that browser, the one that selected it
 plays; another tab takes over only when that one has stopped syncing (closed). Media URLs are relative: the page
 fetches them from the same server it was loaded from, at home or through a tunnel.
@@ -36,6 +39,7 @@ from server.upnp.device import AVT, MEDIA_RENDERER, RC, Device, Service, UpnpErr
 
 STALE = 120.0  # seconds without a sync: the page is gone. Long: a hidden tab syncs as little as once a minute
 # (Chrome slows down timers of background tabs); a page that closes says so at once (POST /api/browser/bye)
+AWAY_SHORT = 600.0  # seconds without the server after which a browser that has gone quiet does not start to sound again by itself
 FORGET = 3600.0  # a browser that has not synced for an hour leaves the registry (unless selected)
 COUNT_MOST = 1_000_000_000  # of the numbers a page says back: far from where a client's own numbers end
 STATES = {"PLAYING", "PAUSED_PLAYBACK", "STOPPED", "TRANSITIONING"}
@@ -67,7 +71,8 @@ class BrowserDevice(Device):
         self.client = client
         self.where = BROWSER[1]
         self.tab = ""  # the tab that plays
-        self.seen = 0.0  # last sync from that tab
+        self.seen = 0.0  # last sync from that tab, 0: it said that it closes
+        self.heard = 0.0  # the same, whatever it said
         self.cmd = 0  # bumped on every command
         self.uri = ""
         self.load = 0  # bumped when a track is set: the same URL set again starts over
@@ -101,6 +106,7 @@ class BrowserDevice(Device):
             if not self.untouched:
                 return False
             self.tab, self.seen, self.uri = tab, time.time(), uri
+            self.heard = self.seen
             self.cmd, self.load, self.seek_seq = counters(report)
             self.position = self.seek_to = max(0.0, _num(report.get("position")))
             self.duration = max(0.0, _num(report.get("duration")))
@@ -165,10 +171,15 @@ class BrowserDevice(Device):
                 self.tab = tab
             if self.tab != tab:
                 return {"active": False}
-            self.seen = now
+            away = now - self.heard if self.heard else 0.0
+            self.seen = self.heard = now
             self._warned = False
-            if not claim and _int(report.get("cmd")) >= self.cmd:
+            paused = away >= STALE and self.want == "PLAYING" and not self._plays_on(report, away)
+            if not claim and _int(report.get("cmd")) >= self.cmd and not (paused and report.get("state") == "STOPPED"):
                 self._take(report)
+            if paused:  # opened again after a while: nobody asked for music. The place stays, Play goes on from there
+                self.want = self.transport = "PAUSED_PLAYBACK"
+                self.cmd += 1
             return {
                 "active": True,
                 "cmd": self.cmd,
@@ -180,6 +191,13 @@ class BrowserDevice(Device):
                 "seek": {"seq": self.seek_seq, "to": self.seek_to},
                 "volume": self.volume,
             }
+
+    def _plays_on(self, report: dict, away: float) -> bool:
+        """This page played on by itself while it could not reach the server (`away`: for how long), or its track ended meanwhile."""
+        uri, state = str(report.get("uri") or ""), report.get("state")
+        if _int(report.get("cmd")) < self.cmd or not uri or uri not in (self.uri, self.next_uri):
+            return False
+        return state in ("PLAYING", "ENDED") or (state == "TRANSITIONING" and away <= AWAY_SHORT)
 
     def bye(self, tab: str):
         """The page that plays is closing (or reloading: it syncs again at once)."""
