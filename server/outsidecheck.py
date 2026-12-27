@@ -1,5 +1,5 @@
 """
-wax-player: where the address for outside leads (Settings > Outside)
+wax-player: where the address for outside leads (Settings > Wax Everywhere)
 A proxy or a router may still send that name to home's port, or nowhere. So this server asks its own address, as a browser would, with a number
 that nobody else knows, and looks at which of its two ports that number arrives. What the answer says does not matter: anybody could write it.
 - It asks the name typed in Settings and no other: each of its addresses by https, and by http at port 80 and at home's port, for a door

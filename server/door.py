@@ -1,6 +1,6 @@
 """
 wax-player: a second port, for outside only (OUTSIDE_PORT)
-Off, until an admin turns it on (Settings > Outside), and only with an admin PIN. Whoever signs in (server/signin.py) finds the music, their
+Off, until an admin turns it on (Settings > Wax Everywhere), and only with an admin PIN. Whoever signs in (server/signin.py) finds the music, their
 own likes, history and statistics, and plays in their own browser. No settings, no way into files or folders, no device of the house: that is
 home's. A track is named by its path inside the library, as everywhere.
 
@@ -843,7 +843,7 @@ def start() -> None:
 
 
 def follow() -> None:
-    """Opens or closes the port, as the owner has it now (Settings > Outside). A port that is taken is said, and home goes on without it."""
+    """Opens or closes the port, as the owner has it now (Settings > Wax Everywhere). A port that is taken is said, and home goes on without it."""
     with _following:
         try:
             signin.without_a_pin()

@@ -242,7 +242,7 @@ def set_pin(pin, current=None) -> str:
             try:
                 _outside().without_a_pin()  # the last PIN's door does not open with this one
             except OSError as e:
-                raise AdminError(f"no PIN was set, because Settings > Outside could not be turned off first ({e})", 500) from None
+                raise AdminError(f"no PIN was set, because Settings > Wax Everywhere could not be turned off first ({e})", 500) from None
         salt = secrets.token_bytes(16)
         _links.clear()
         d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "devices": {}}
@@ -256,7 +256,7 @@ def remove_pin(current) -> None:
     with _lock:
         _check(current)
         if _outside().is_switched_on():
-            raise AdminError("turn off Settings > Outside first: without a PIN it cannot be open", 409)
+            raise AdminError("turn off Settings > Wax Everywhere first: without a PIN it cannot be open", 409)
         _file().unlink(missing_ok=True)
         _links.clear()
 

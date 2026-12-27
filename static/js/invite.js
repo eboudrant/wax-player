@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  INVITE A DEVICE (Settings > Outside, server/invitation.py): who it is for, then a square code that is good once, for some minutes. The window
+//  INVITE A DEVICE (Settings > Wax Everywhere, server/invitation.py): who it is for, then a square code that is good once, for some minutes. The window
 //  sees by itself when a device came in. Closing it ends the invitation.
 // ─────────────────────────────────────────────────────────────────
 const Invite = (() => {

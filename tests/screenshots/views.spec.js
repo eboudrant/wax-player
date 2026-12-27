@@ -4013,7 +4013,7 @@ test.describe('Pages', () => {
     await page.goto('/#settings/outside');
     await expect(page.locator('#outside-people')).toContainText('Signed in on 2 devices.');
     await expect(page.locator('#outside-people li').nth(1).locator('select')).toHaveValue('');  // its profile is gone: nobody gets in
-    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Open, 2 signed in');
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Listen away from home · open, 2 signed in');
     await expect(page).toHaveScreenshot('settings-outside.png', { fullPage: true });
     await page.locator('#outside-browsers button').first().click();
     await expect(page.locator('#outside-people')).toContainText('Signed in on 1 device.');
@@ -4090,7 +4090,7 @@ test.describe('Pages', () => {
     await expect(win).toBeHidden();
     expect(sent.at(-1)[1]).toEqual({ profile: 'b2' });  // there was nothing to take back
     await expect(page.locator('#outside-browsers li')).toContainText(['Kim’s device', 'Safari on Mac', 'Kitchen tablet']);  // the last used first
-    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Open, 3 signed in');
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Listen away from home · open, 3 signed in');
     await page.evaluate(() => WaxDesign.apply('silver-hifi'));
     await expect(page).toHaveScreenshot('settings-outside-devices.png', { fullPage: true });
     await page.getByRole('button', { name: 'Remove Kim’s device' }).click();
@@ -4122,6 +4122,7 @@ test.describe('Pages', () => {
     await expect(line).toContainText('Kitchen tablet');  // on top, though the browser was used later
     await expect(line).toContainText('New. Let in from outside by');
     await expect(page.locator('#outside-people')).toContainText('Signed in on 2 devices.');
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Open, 2 signed in');  // beside the badge there is room for this alone
     await page.locator('#outside-browsers').evaluate(e => e.scrollIntoView({ block: 'center' }));  // not under the player's bar
     await expect(page.locator('#outside-browsers')).toHaveScreenshot('settings-outside-new-device.png');
     await page.getByRole('button', { name: 'Seen: Kitchen tablet' }).click();
@@ -4170,7 +4171,7 @@ test.describe('Pages', () => {
     await expect(page.locator('#invite-modal')).toHaveScreenshot('invite-waits.png');
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('#outside-browsers li')).toContainText(['Kim. Waits for its first time outside, until December 30']);
-    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Open, 0 signed in');
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Listen away from home · open, 0 signed in');
     await page.getByRole('button', { name: 'Remove Kim’s device' }).click();
     await expect(page.locator('#outside-browsers')).toContainText('Nobody.');
   });
@@ -4287,7 +4288,7 @@ test.describe('Pages', () => {
     await expect(page.locator('#outside-guide')).toHaveAttribute('href', /listen-from-outside\.md$/);
     await expect(box).toContainText('It closed by itself, because there was no admin PIN any more.');
     await expect(page.locator('#outside-switch, #outside-people, #outside-setup')).toHaveCount(0);
-    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Closed');
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Listen away from home · closed');
     await expect(box).toHaveScreenshot('outside-pin-first.png');
     await box.getByRole('button', { name: 'Set an admin PIN' }).click();
     await expect(page.locator('#pin-title')).toHaveText('Set an admin PIN');
@@ -4305,11 +4306,25 @@ test.describe('Pages', () => {
     await page.reload();
     await expect(box).toContainText('forbids it, with OUTSIDE');
     await expect(box.locator('input')).toBeEnabled();  // it can still be turned off
-    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Closed');
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Listen away from home · closed');
     Object.assign(outside, { on: false, why: 'update' });
     await page.reload();
     await expect(box.locator('input')).toBeDisabled();
     await expect(box).not.toContainText('turn it on');
+  });
+
+  test('outside: found by its name, by the one it had, and by what it is for', async ({ page }) => {
+    await mockApi(page, { outside: { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
+      way_back: '', people: [{ address: 'robin@example.com', profile: 'main', came: true }], browsers: [], devices: [], invitation: null, client: true } });
+    await page.goto('/#settings');
+    await expect(page.locator('[data-settings-cat="outside"]')).toContainText('Wax Everywhere');
+    await expect(page.locator('[data-settings-sum="outside"]')).toHaveText('Listen away from home · open, 0 signed in');
+    const sum = await page.locator('[data-settings-sum="outside"]').evaluate(e => e.scrollWidth <= e.clientWidth);
+    expect(sum, 'the whole line can be read').toBe(true);
+    for (const words of ['outside', 'everywhere', 'away from home']) {
+      await page.fill('#settings-find', words);
+      for (const found of ['Open to the outside', 'Who may come in from outside', 'Invite a device']) await expect(page.locator('#settings-results')).toContainText(found);
+    }
   });
 
   test('outside: a server without such a port shows nothing of it', async ({ page }) => {
@@ -4318,8 +4333,10 @@ test.describe('Pages', () => {
     await expect(page.locator('[data-settings-page="outside"]')).toBeHidden();
     await expect(page.locator('[data-settings-cat="outside"]')).toBeHidden();
     await page.goto('/#settings');
-    await page.fill('#settings-find', 'google account');
-    await expect(page.locator('#settings-results')).not.toContainText('outside');
+    for (const words of ['google account', 'everywhere', 'away from home']) {
+      await page.fill('#settings-find', words);
+      await expect(page.locator('#settings-results')).not.toContainText(/outside|Everywhere/);
+    }
   });
 
   /** The page as the port for outside gives it (server/door.py _page). */

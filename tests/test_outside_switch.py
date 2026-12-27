@@ -1,4 +1,4 @@
-"""The switch of the port for outside (Settings > Outside): it alone opens it, and never without an admin PIN."""
+"""The switch of the port for outside (Settings > Wax Everywhere): it alone opens it, and never without an admin PIN."""
 
 import json
 import os
@@ -121,7 +121,7 @@ class SwitchTest(test_door.Doors):
             if not port_open:
                 door.stop()  # as when another program has the port
             status, said = self.post("/api/admin/pin", {"pin": "", "current": "1234"})
-            self.assertEqual((status, "Outside" in said["error"], admins.locked()), (409, True, True))
+            self.assertEqual((status, "Settings > Wax Everywhere" in said["error"], admins.locked()), (409, True, True))
         self.assertEqual(self.post("/api/admin/pin", {"pin": "5678", "current": "1234", "token": True})[0], 200, "another one is fine")
         signin.switch(False)
         self.token = admins.unlock("5678")

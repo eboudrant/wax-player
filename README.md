@@ -236,7 +236,7 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 Never open port 8780 to the internet: it has no login. Two ways instead:
 
 - **Only you listen away from home:** Tailscale or a VPN, with nothing open.
-- **Others too, or any browser:** Settings > Outside opens a second port, 8782, for a proxy or a tunnel with https. Everybody signs in with Google there, and
+- **Others too, or any browser:** Settings > Wax Everywhere opens a second port, 8782, for a proxy or a tunnel with https. Everybody signs in with Google there, and
   only people on your list get in. It is off until an admin with a PIN turns it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
 
 Should somebody reach port 8780 from outside all the same, they can see your library and play. wax-player then refuses only to change the music folders,
@@ -244,7 +244,7 @@ remove files, list, change or restore backups, install updates, and change the s
 where they come from. Once the second port has been used, it refuses them altogether, again when it can tell.
 
 A name of your own works at home over https. Over plain http, use the IP address or a local name (`nas.local`), or set `ALLOWED_HOSTS`.
-Once Settings > Outside has been turned on, a name of your own has to be in `ALLOWED_HOSTS` over https too.
+Once Settings > Wax Everywhere has been turned on, a name of your own has to be in `ALLOWED_HOSTS` over https too.
 
 ## Configuration
 
@@ -272,7 +272,7 @@ The wizard and Settings cover the usual choices. For the rest, set environment v
 | `RENDERER_FILTER` | | List only the players whose maker, model or name contains this; empty lists every one |
 | `RENDERER_HOSTS` | | Addresses of Cambridge StreamMagic players to ask directly, comma separated. Other players have to answer discovery |
 | `BONJOUR` | `1` | Say on the local network where this server is, for clients on it to list it. `0`: say nothing |
-| `ALLOWED_HOSTS` | | Names of your own that open wax-player over plain http, comma separated (`music.example.com`). Addresses, local names and https need nothing; https does once Settings > Outside has been turned on |
+| `ALLOWED_HOSTS` | | Names of your own that open wax-player over plain http, comma separated (`music.example.com`). Addresses, local names and https need nothing; https does once Settings > Wax Everywhere has been turned on |
 | `PUBLIC_HOST` | auto | The address players fetch music and covers from (default: this machine's address on the network) |
 | `FFPROBE` / `FFMPEG` | on the `PATH` | Where ffmpeg's tools are |
 
