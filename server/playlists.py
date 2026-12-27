@@ -250,6 +250,8 @@ def follow() -> None:
             "SELECT DISTINCT p.track_path AS old, o.new FROM u.playlist_tracks p"
             " JOIN u.old_names o ON o.kind = 'track' AND o.old = p.track_path AND p.added <= o.at"
             " JOIN tracks t ON t.path = o.new WHERE NOT EXISTS (SELECT 1 FROM tracks h WHERE h.path = p.track_path)"
+            # a line that came to this name with its file: what was said of the name until then is about the file before it
+            " AND o.at > COALESCE((SELECT MAX(b.at) FROM u.old_names b WHERE b.kind = 'track' AND b.new = p.track_path), 0)"
         ):
             news.setdefault(r["old"], set()).add(r["new"])
         for old, new in news.items():

@@ -224,6 +224,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         removed += dropped
         if settle:
             changed = _settle(changed, found, removed, folders)
+        waiting = _unread_folders() if settle else set()
         if not quiet:
             _set(phase="reading tags", total=len(changed), done=0)
 
@@ -231,7 +232,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         cue_lock = threading.Lock()
         replaced: set[str] = set()  # albums with a track whose sound is another one now
         pending: list[tuple] = []
-        before = moved.before([rel for rel in changed if rel in known])
+        moved.note(changed)
 
         def flush():
             with database.lock():
@@ -285,9 +286,11 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if quiet:  # the folder check: only what changed, nothing shown
             if changed or removed:
                 rebuild_albums(announce=False)
-                if came := moved.follow(before, changed):
-                    rebuild_albums(announce=False)
-                    folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
+            came = moved.follow(waiting) if changed or removed or moved.noted() else set()
+            if came:
+                rebuild_albums(announce=False)
+                folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
+            if changed or removed or came:
                 database.rebuild_search_index()
             arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
             if changed or removed or arts:
@@ -305,7 +308,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if spelling.follow_albums():
             albums = rebuild_albums()
             database.rebuild_search_index()
-        if (changed or removed) and moved.follow(before, changed):
+        if (changed or removed or moved.noted()) and moved.follow(waiting):
             albums = rebuild_albums()
             database.rebuild_search_index()
         playlists.follow()
@@ -938,6 +941,12 @@ def _settle(changed: list[str], found: dict, removed: list[str], folders: set[st
             if folder in _arriving:
                 _arriving[folder] = now
     return ready
+
+
+def _unread_folders() -> set[str]:
+    """Folders with a file whose copy is not done."""
+    with _watch_lock:
+        return {Path(p).parent.as_posix() for p in _seen}
 
 
 def arriving_folders() -> set[str]:

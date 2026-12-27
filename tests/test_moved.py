@@ -367,6 +367,124 @@ class MovedTest(unittest.TestCase):
         self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
         self.assertWithTheMusic()
 
+    def test_a_song_deleted_after_the_others_were_numbered_anew(self):
+        p = self.everything()
+        self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
+        self.scan()
+        moon = self.music / "Ada - Orbits/04.flac"
+        text, when = moon.read_text(), moon.stat().st_mtime
+        moon.unlink()
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", None, "Rust"], "never the song that had its name before")
+        moon.write_text(text)
+        os.utime(moon, (when, when))
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+
+    def test_deleted_first_and_moved_up_by_a_later_scan(self):
+        p = self.everything()
+        (self.music / "Ada - Orbits/02.flac").unlink()
+        self.scan()
+        self.numbered("Dawn", "Moon", "Rust")
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", None, "Moon", "Rust"])
+        self.assertWithTheMusic(("Moon",))
+
+    def test_the_folder_renamed_after_a_song_went(self):
+        p = self.everything()
+        dawn = (self.music / "Ada - Orbits/01.flac").read_text()
+        self.numbered("Glass", "Moon", "Rust")
+        self.scan()
+        (self.music / "Ada - Orbits").rename(self.music / "Orbits (2)")
+        self.scan()
+        self.assertEqual(self.lines(p), [None, "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+        (self.music / "Orbits (2)/09.flac").write_text(dawn)
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"], "back, in the album under its new name")
+
+    def test_two_albums_in_one_folder(self):
+        folder = self.music / "Both"
+        folder.mkdir()
+
+        def put(*songs):
+            for f in folder.glob("*"):
+                f.unlink()
+            for n, (song, album) in enumerate(songs, 1):
+                f = folder / f"{n:02d}.flac"
+                f.write_text(f"{song}|{album}|Ada|{n}|{'x' * 20 * len(song)}{song}")
+                os.utime(f, (NOW - 900 * n,) * 2)
+
+        songs = [("Dawn", "Orbits"), ("Glasses", "Orbits"), ("Kitesong", "Tides"), ("Loom", "Tides")]
+        put(*songs)
+        self.scan()
+        p = playlists.create({"name": "All", "track_ids": [r["id"] for r in database.query("SELECT id FROM tracks ORDER BY path")]})["id"]
+        put(("Overture", "Orbits"), *songs)
+        self.scan()
+        self.assertEqual(self.lines(p), [s for s, _ in songs])
+
+    def test_the_same_song_twice_in_an_album(self):
+        self.album("Ada - Orbits", songs=("Dawn", "Glass", "Moon"))
+        folder = self.music / "Ada - Orbits"
+        (folder / "04.flac").write_text((folder / "02.flac").read_text())
+        self.scan()
+        rows = database.query("SELECT id, path FROM tracks ORDER BY path")
+        p = playlists.create({"name": "All", "track_ids": [r["id"] for r in rows]})["id"]
+        files = [f.read_text() for f in sorted(folder.glob("*.flac"))]
+        for n, text in enumerate(["New|Orbits|Ada|1|yyy", *files], 1):
+            (folder / f"{n:02d}.flac").write_text(text)
+            os.utime(folder / f"{n:02d}.flac", (NOW - 700 - n,) * 2)
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Glass"])
+        self.assertEqual(
+            [i["id"] for i in playlists.get(p)["items"]], [r["id"] for r in database.query("SELECT id FROM tracks WHERE title != 'New' ORDER BY path")]
+        )
+
+    def test_nothing_goes_where_it_is_not_known_who_was_there(self):
+        """Two copies became one: which of the two it is nobody can say. So that name keeps what it has, and no other song's is added to it."""
+        self.album("Ada - Orbits", songs=("Dawn", "Glass", "Moon"))
+        folder = self.music / "Ada - Orbits"
+        dawn, glass, moon = (f.read_text() for f in sorted(folder.glob("*.flac")))
+        (folder / "04.flac").write_text(glass)
+        self.scan()
+        with database.lock():
+            for r in database.query("SELECT path FROM tracks ORDER BY path"):
+                database.conn().execute("INSERT INTO u.likes (profile, kind, key, created) VALUES ('', 'track', ?, 1)", (r["path"],))
+            database.conn().commit()
+        for n, text in enumerate([glass, dawn, "New|Orbits|Ada|1|yyy", moon], 1):
+            (folder / f"{n:02d}.flac").write_text(text)
+            os.utime(folder / f"{n:02d}.flac", (NOW - 700 - n,) * 2)
+        self.scan()
+        self.assertEqual(database.query("SELECT COUNT(*) AS n FROM u.likes /* every profile */")[0]["n"], 4, "no two of them became one")
+        self.assertEqual([r["key"] for r in database.query("SELECT key FROM u.likes /* every profile */ WHERE key NOT IN (SELECT path FROM tracks)")], [])
+
+    def test_a_file_still_being_written_holds_the_folder_back(self):
+        p = self.everything()
+        self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
+        late = self.music / "Ada - Orbits/03.flac"
+        when = late.stat().st_mtime
+        os.utime(late)
+        scanner.scan(settle=True)
+        self.assertTrue(moved.noted(), "looked at when all of it is read")
+        os.utime(late, (when - 60, when - 60))
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+        self.assertFalse(moved.noted())
+
+    def test_a_scan_that_was_stopped_is_made_good_by_the_next(self):
+        p = self.everything()
+        self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
+        with mock.patch.object(moved, "follow", side_effect=RuntimeError("stopped")):
+            try:
+                self.scan()
+            except RuntimeError:
+                pass
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+
     def test_a_track_taken_out_long_before_the_move(self):
         self.album("Orbits", songs=("Dawn", "Glass", "Moon", "Extra"))
         self.scan()

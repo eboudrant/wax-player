@@ -195,11 +195,6 @@ def move_tracks(c, moves: dict[str, str]) -> None:
     _move_tracks(c, moves)
 
 
-def set_track_aside(c, path: str, name: str) -> None:
-    """The track is gone and another file has its name now: what it has is kept under a name of its own, as of any track that is gone."""
-    _move_tracks(c, {path: name})
-
-
 def _move_tracks(c, moves: dict[str, str]) -> None:
     for old, new in moves.items():
         c.execute(
