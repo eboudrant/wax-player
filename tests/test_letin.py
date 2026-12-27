@@ -497,7 +497,7 @@ class CodeTest(LetInTest):
 
     def test_its_key_takes_no_invitation(self):
         self.let_in()
-        secret = invitation.invite("main", {})["text"].split(" ")[3]
+        secret = invitation.invite("main", {})["text"].split("/")[5]
         for ask in (lambda: invitation.redeem(secret, self.key, "x"), lambda: invitation.reserve(signin._hash(secret), signin._hash(self.key), "x")):
             with self.assertRaises(invitation.Refused) as e:
                 ask()
