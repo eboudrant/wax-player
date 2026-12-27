@@ -255,7 +255,7 @@ const BrowserPlayer = (() => {
   }
 
   function swap() {
-    if (!nextLoaded) nxt = setSrc(nxt, nextUri);  // not fetched yet (a short track, a seek to the end)
+    if (!nextLoaded || nxt.error) nxt = setSrc(nxt, nextUri);  // not fetched yet (a short track, a seek to the end), or it failed: now as the current one, which is heard of
     [cur, nxt] = [nxt, cur];
     curUri = nextUri;
     nextUri = '';

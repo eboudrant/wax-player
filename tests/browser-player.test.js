@@ -56,6 +56,7 @@ function page() {
   p.fetched = uri => made.some(el => el.src === uri);
   p.holdAnswer = () => { let open; gate = new Promise(r => { open = r; }); return async () => { gate = null; open(); await rest(); }; };
   p.track = () => made.find(el => el.src === A);
+  p.next = () => made.find(el => el.src === '/media/2.flac?e=2');
   p.breaks = async (error, at) => { const el = p.track(); Object.assign(el, { currentTime: at, paused: true, error: { code: error } }); el.on.error.forEach(fn => fn({ target: el })); await rest(); };
   return p;
 }
@@ -356,6 +357,20 @@ test('Pause just after Next: the answer about the new track was asked before it,
   assert.deepEqual([p.heard(), p.sent], [undefined, ['pause']]);
   await p.sync();
   assert.equal(p.heard(), undefined);
+});
+
+test('the next track failed while it was fetched ahead: at its turn it is fetched again, and plays', async () => {
+  const p = page();
+  await p.sync();
+  p.track().currentTime = 180;
+  await p.sync();
+  assert.ok(p.fetched('/media/2.flac?e=2'));
+  p.next().error = { code: UNSUPPORTED };  // the server was away: the browser calls it that
+  const track = p.track();
+  Object.assign(track, { ended: true });
+  track.on.ended.forEach(fn => fn({ target: track }));
+  assert.deepEqual([p.next().error, p.next().paused], [null, false]);
+  assert.equal(p.sent.length, 0);
 });
 
 test('while paused, the other buttons are not Play: volume, a place, the next one', async () => {
