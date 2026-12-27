@@ -1363,7 +1363,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if cmd == "play":
             index = int(body.get("index", 0))
             if "playlist" in body:
-                item = None if body.get("item") is None else int(body["item"])
+                item = body.get("item")
                 ids, start = playlists.to_play(str(body["playlist"]), item)
                 return pl.play_tracks(ids, None if item is None else start, body.get("shuffle") is True)
             if "album_id" in body:

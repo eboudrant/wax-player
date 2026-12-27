@@ -268,7 +268,8 @@
       if (!p) return { status: 404, error: 'not found' };
       const lines = p.lines.filter(l => l.removed_at === null), here = lines.filter(l => trackById.has(l.track));
       if (!here.length) return { status: 409, error: lines.length ? 'the files of this playlist are gone' : 'this playlist is empty' };
-      const at = item === undefined || item === null ? 0 : lines.findIndex(l => l.item === item);
+      if ((item ?? null) !== null && !Number.isInteger(item)) return { status: 409, error: 'item must be a number' };
+      const at = (item ?? null) === null ? 0 : lines.findIndex(l => l.item === item);
       if (at < 0) return { status: 409, error: 'this track is not in the playlist any more' };
       const start = lines.slice(0, at).filter(l => trackById.has(l.track)).length;
       if (start === here.length) return { status: 409, error: 'the file of this track is gone, and nothing comes after it' };
@@ -853,12 +854,12 @@
           if (list && (s.shuffle || body.shuffle === true)) {  // the track asked for first, or any of them, the others after it in a random order
             s.original = s.queue.map(q => q.entry);
             s.shuffle = true;
-            const first = s.queue.splice(body.shuffle === true && body.item === undefined ? Math.floor(Math.random() * s.queue.length) : index, 1);
+            const first = s.queue.splice(body.shuffle === true && (body.item ?? null) === null ? Math.floor(Math.random() * s.queue.length) : index, 1);
             for (let i = s.queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s.queue[i], s.queue[j]] = [s.queue[j], s.queue[i]]; }
             s.queue.unshift(...first);
             index = 0;
           }
-          if (body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
+          if (!list && body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
           s.version += 1;
           startAt(Math.min(index, s.queue.length - 1));
           return playerState();
@@ -1323,7 +1324,7 @@
 
     // ── routing ───────────────────────────────────────────
     const ok = body => ({ status: 200, body });
-    const err = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
+    const err = (status, error, extra = {}) => ({ status, body: { ...extra, error } });
 
     /** What a client tells later (server/outbox.py): each line once. The pretend history takes no listens, and `older` knows only of other lines. */
     const told = new Map();  // the line's id -> true; and when each like and tag was last changed
@@ -1598,7 +1599,7 @@
         return ok(renderers());
       }
       if (path.startsWith('/api/player/')) {
-        const no = body.playlist !== undefined && playlistToPlay(body.playlist, body.item);
+        const no = body.playlist !== undefined && playlistToPlay(body.playlist, path === '/api/player/play' ? body.item : null);
         if (no.error) return no.status === 404 ? err(404, no.error) : err(no.status, no.error, playerState());
         try {
           return ok(command(path.slice('/api/player/'.length), body));

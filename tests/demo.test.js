@@ -631,6 +631,7 @@ test('a playlist plays: from a line, shuffled, or after what is there', () => {
   post('/api/player/shuffle', { on: false });
   assert.deepEqual(queue(), here);
   const empty = get('/api/playlists').playlists.find(x => !x.tracks).id;
-  assert.equal(post('/api/player/play', { playlist: empty }).status, 409);
+  const no = post('/api/player/play', { playlist: empty });
+  assert.deepEqual([no.status, no.body.error], [409, 'this playlist is empty']);
   assert.equal(post('/api/player/play', { playlist: 'no-such-playlist-1' }).status, 404);
 });

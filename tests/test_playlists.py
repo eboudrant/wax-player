@@ -527,7 +527,8 @@ class RequestTest(Base):
                 self.assertEqual(self.ask("POST", path, {"playlist": p}, X_Wax_Profile=self.sam)[:2], (404, {"error": "not found"}), "somebody else's")
                 self.assertEqual(self.ask("POST", path, {"playlist": empty})[0], 409)
             self.assertEqual(self.ask("POST", play, {"playlist": p, "item": 9})[0], 409)
-            self.assertEqual(self.ask("POST", play, {"playlist": p, "item": "x"})[0], 400)
+            for bad in ("x", "2", True, 2.5, float("inf"), -1, [1]):
+                self.assertEqual(self.ask("POST", play, {"playlist": p, "item": bad})[0], 409, bad)
         pl.play_tracks.assert_not_called()
         pl.add.assert_not_called()
 

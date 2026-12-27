@@ -27,7 +27,7 @@ POST /api/playlists/<id>/add   {"track_ids" or "album_id", "after"?, "once"?}: a
 as long as what it made is still there.
 Each answer is the playlist as in the list; for a new one and for `add` also `added`, the numbers of the new lines, and `missing`, how many of
 the tracks are not in the library any more. `rev` goes up by one with each change: a page that sees it jump reads the playlist again.
-A line that is gone already is no error, and what is put after a line that is gone goes to the end.
+A line that is gone already is no error. What is put after a line taken out within the hour goes to where that was, else to the end.
 """
 
 from __future__ import annotations
@@ -174,7 +174,7 @@ def get(playlist: str) -> dict:
         return {**_brief(c, row), "items": [{**dict(r), "liked": bool(r["liked"])} for r in items]}
 
 
-def to_play(playlist: str, item: int | None = None) -> tuple[list[int], int]:
+def to_play(playlist: str, item=None) -> tuple[list[int], int]:
     """The numbers of its tracks for the queue, those whose file is gone left out, and where that line is among them (its next one, when its own
     file is gone). NotHere: there is no such playlist of this profile."""
     items = get(playlist)["items"]
@@ -185,6 +185,7 @@ def to_play(playlist: str, item: int | None = None) -> tuple[list[int], int]:
         raise PlaylistError("the files of this playlist are gone", 409)
     if item is None:
         return [i["id"] for i in here], 0
+    item = _whole(item, "item")
     at = next((n for n, i in enumerate(items) if i["item"] == item), None)
     if at is None:
         raise PlaylistError("this track is not in the playlist any more", 409)
@@ -304,7 +305,7 @@ def _put(c, playlist: str, rows: list, first: int, once: str) -> list[int]:
 
 
 def _order(c, playlist: str, moved: list[int], after: int | None) -> bool:
-    """These lines, in this order, right after that one (0: at the start; one that is gone, or None: at the end). Whether anything changed."""
+    """These lines, in this order, right after that one (0: at the start; one gone for good, or None: at the end). Whether anything changed."""
     before = [r[0] for r in c.execute("SELECT item FROM u.playlist_tracks WHERE playlist = ? ORDER BY place", (playlist,))]
     going = set(moved)
     stay = [i for i in before if i not in going]
