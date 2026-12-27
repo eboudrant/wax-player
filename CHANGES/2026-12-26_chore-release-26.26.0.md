@@ -1,13 +1,13 @@
 # Release 26.26.0
 
 ## Intent
-The code of an invitation has a form of its own, and a device can tell at home that this is its server. **Prompts summary:** prepare the release with both; the notes say what a person sees.
+The code of an invitation has a form of its own, and a device can tell at home that this is its server. **Prompts summary:** prepare the release with both; the notes are one neutral line.
 
 ## Design
 - 26.26.0: something new is in it, so the second number goes up.
 - Kind: normal. This version can go back to 26.25.0. `data/devices.json` gets one more value for each device; 26.25.0 does not use it.
 - An invitation that is open while the server updates ends, as at every restart: the page offers a new code.
-- The proof at home is not in the notes: nobody sees it.
+- The invitations are not in the release notes yet, and the proof at home is not either: nobody sees it.
 - The Base stays base-2026.1.
 
 ## Changes
