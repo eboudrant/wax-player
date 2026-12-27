@@ -30,6 +30,10 @@ unless the answer is 401 with `X-Wax-Why: signed_out`, and never sends it on to 
 At home that name may lead nowhere. Then, before the secret was sent anywhere, a device that knows the server at home by its lasting name takes the invitation there: `POST
 http://<address at home>/api/outside/reserve` `{"invitation", "key", "device"}`, the first two as hashes (SHA-256 over the 43 characters, as 64 small hex digits), never themselves.
 The answer, `{"ends", "profile"}`, says until when it can come in outside, by the same `/auth/join`; until then its key opens nothing.
+**Is this my server?** (`"proves"` in `can`): a device that was in outside asks at home, before it uses what it finds there: `POST /api/outside/prove`
+`{"device", "random", "at"}`, and gets `{"proof"}`. `device` is the id it was told when it came in; how the proof is worked out, and what `at` has to be, is under `proof` in
+`cases/invitation.json`. It compares in constant time. Any other answer: it is not proved, and nothing more is known, as a server in a container's own network cannot tell. The proof
+says who answers now; that port still speaks plain http.
 
 **Changing the API**: fields are added, never renamed or removed, because a client can be older than the server. When something new
 matters to a client, the server also names it in `can` (`GET /api/hello`).
