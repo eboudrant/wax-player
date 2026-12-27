@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import binascii
 import collections
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -560,16 +561,26 @@ def change(which, profile=None, name=None, seen=False) -> None:
         _save(*({k: anew(d) if d["id"] == which else d for k, d in kept.items()} for kept in lists))
 
 
+def _may_wait(w: dict) -> bool:
+    """Not over, or it cannot be told now, as google-signin.json is away: that hides nobody from the list, least of all those that are in."""
+    try:
+        return not _over_for(w)
+    except OSError:
+        return True
+
+
 def public() -> dict:
     """For the settings page: never a key, a hash or the text. `waits`: until when a device that was not in yet can come, else 0. `person`: who let
     it in, for those only. `unused`: too long not used outside, it does not get in there any more; `prove` still answers it, so it can be removed here."""
+    waiting = []
+    with contextlib.suppress(OSError):
+        waiting = [(k, w) for k, w in _waiting().items() if k not in _ended and _may_wait(w)]  # before the devices, as in by_session
     try:
-        kept = _waiting()  # before the devices, as in by_session
         devices = [d for k, d in _devices().items() if k not in _ended]
         devices += [{**now, "person": d["address"]} for k, d in _signed().items() if k not in _ended and (now := _as_now(d))]
-        devices += [{**w, "used": w["made"], "waits": w["ends"]} for k, w in kept.items() if k not in _ended and not _over_for(w)]
     except OSError:
         devices = []
+    devices += [{**w, "used": w["made"], "waits": w["ends"]} for _, w in waiting]
     with _lock:
         o = _open if _open and _state(_open) != "old" else None
         invitation = {"id": o["id"], "profile": o["profile"], "ends": o["ends"], "device": o.get("device", "")} if o else None

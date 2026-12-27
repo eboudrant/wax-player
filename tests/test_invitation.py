@@ -773,6 +773,21 @@ class ProofTest(DeviceTest):
             self.at_home("/api/outside/device", {"id": self.device, "remove": True})
             self.assertEqual((self.ask_for(), invitation.public()["devices"]), ("no_proof", []))
 
+    def test_whoever_gets_a_proof_is_listed_when_a_file_is_away(self):
+        secret, key = self.invite(), secrets.token_urlsafe(32)
+        self.at_home("/api/outside/reserve", {"invitation": signin._hash(secret), "key": signin._hash(key), "device": "Hall"})
+        listed = {d["id"] for d in invitation.public()["devices"]}
+        self.assertEqual(len(listed), 2)
+        right, there = self.ask_for(), config.DATA_DIR / "google-signin.json"
+        for broken in ("{", None):
+            there.write_text(broken) if broken else there.unlink()
+            self.assertEqual((self.ask_for(), {d["id"] for d in invitation.public()["devices"]}), (right, listed), broken)
+        with mock.patch.object(invitation, "_waiting", side_effect=OSError):
+            self.assertEqual([d["id"] for d in invitation.public()["devices"]], [self.device])
+        for one in listed:
+            self.assertEqual(self.at_home("/api/outside/device", {"id": one, "remove": True})[0], 200)
+        self.assertEqual((self.ask_for(), invitation.public()["devices"]), ("no_proof", []))
+
     def test_who_took_it_at_home_and_was_never_outside(self):
         secret, key = self.invite(), secrets.token_urlsafe(32)
         said = {"invitation": signin._hash(secret), "key": signin._hash(key), "device": "Hall"}
