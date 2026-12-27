@@ -27,9 +27,7 @@ Owner: GitHub `eboudrant`.
 - Images: `docker.yml` publishes `eboudrant/wax-player` on Docker Hub (amd64 + arm64, tags `main` and the short sha) after
   each merge to `main`; `release.yml` (run by hand with a version) tags `vX.Y.Z`, makes the GitHub release and pushes
   `X.Y.Z` and `latest`. Both need the `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` repo secrets, as on More'Wax.
-- Remote access later via the owner's existing Cloudflare Tunnel (terminated on another host on the LAN):
-  e.g. `player.example.com -> http://<nas-ip>:8780`. Requests then arrive from the tunnel host's IP, so any
-  LAN-bypass auth must rely on Cloudflare headers, not the peer IP.
+- From outside: only port 8782 (`server/door.py`), through a proxy or a tunnel, with a Google sign-in. Port 8780 has no sign-in: no proxy or tunnel leads there.
 - Port 8780 (media/API), 8781 (UPnP event callback). Avoid DSM ports 5000/5001 and Synology Media Server DLNA ports.
 
 Full phased plan: `docs/PLAN.md`.
@@ -95,13 +93,13 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 `server/door.py` (a second port for outside, off until an admin turns it on, and never open without an admin PIN: everything is refused there before a route is looked for, but for what `OPEN` and `INSIDE`
 name; a new endpoint stays closed there until it is written down; port 8780 stays home's, without a sign-in), `tests/test_door.py`,
 `server/signin.py` (signing in with Google at that port: the people on the list, each with one profile, and their sessions; `data/google-signin.json`, `data/signed-in.json`, 0600,
-never in a backup, the secret never in a page; `static/sign-in.html`; set at home in Settings > Outside, `static/js/outside.js`, `/api/outside`, whose switch opens and
+never in a backup, the secret never in a page; `static/sign-in.html`; set at home in Settings > Wax Everywhere, `static/js/outside.js`, `/api/outside`, whose switch opens and
 closes the port, `door.follow`: `signin.is_on` is the one question whether it may be open; `OUTSIDE=0` forbids it; `tests/test_outside_switch.py`), `tests/test_signin.py` against a pretend Google,
 `server/invitation.py` + `static/js/invite.js` (devices let in by a square code: one invitation at a time, in memory, 15 minutes, once; the device's own key comes as `X-Wax-Key`, its hash in
 `data/devices.json`, 0600, in no backup; "signed_out" only when it is sure, else "trouble"; at home, where the name may lead nowhere, a device takes it by hashes (`reserve`) and comes in outside within 30 days; `shared/cases/invitation.json`; `static/js/qr.js` makes the code, our own), `tests/test_invitation.py`,
 from outside (`tests/test_outside.py`): each as their own profile, playing in their own browser only (`player.browser_zone`, `Player.whose`), nothing of the house in an answer (no folder's
 place, no device, nobody else), and a share each of answers, music and copies (`door.Each`, `DoorServer`). In the page `OUTSIDE` (`static/js/api.js`) and `data-home` on what is for home only: a new
-button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from Settings > Outside and the README; `server/outsidecheck.py` asks that address with a number of its own and looks at which port it arrives, home or outside, never "all is well" when it could not see,
+button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from Settings > Wax Everywhere and the README; `server/outsidecheck.py` asks that address with a number of its own and looks at which port it arrives, home or outside, never "all is well" when it could not see,
 `server/playlists.py` + `static/js/playlists.js` (playlists, each profile's own: `u.playlists`, `u.playlist_tracks`; a change says what is done to which line, by its number `item`, never
 how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/playlists.json` runs on the server and on `demo/fake-api.js`; a track's buttons in every list are `Playlists.trackButtons`), `tests/test_playlists.py`,
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
