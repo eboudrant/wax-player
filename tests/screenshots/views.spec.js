@@ -5597,8 +5597,32 @@ test.describe('playlists', () => {
     await expect(page.locator('.pl-line .heart-btn[data-like="track:203"]')).toHaveClass(/liked/);
   });
 
-  test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {
+  test('of two changes the second fails; left and here again while one is on its way', async ({ page }) => {
     await openOne(page);
+    const lines = page.locator('.pl-line'), before = await titles(page);
+    let answers = 1;
+    await page.route('**/api/playlists/**', r => (r.request().method() === 'GET' ? (answers > 0 ? r.fallback() : r.abort()) : answers-- > 0 ? r.fallback() : r.abort()));
+    await page.locator('.pl-out').first().click();
+    await page.locator('.pl-out').first().click();
+    await expect.poll(() => titles(page)).toEqual(before.slice(1));  // the first is done, the second is not
+    await page.unroute('**/api/playlists/**');
+    let go;
+    const held = new Promise(done => { go = done; });
+    await page.route('**/fake-playlist-0001/remove', async r => { await held; return r.fallback(); });
+    await page.locator('.pl-out').first().click();
+    await expect(lines).toHaveCount(before.length - 2);
+    await page.goto('/#playlist/fake-playlist-0002');
+    await expect(lines).toHaveCount(3);
+    await page.goto('/#playlist/fake-playlist-0001');
+    await expect(page.locator('#playlist-title')).toHaveText('Sunday morning');
+    go();
+    await expect.poll(() => titles(page)).toEqual(before.slice(2));
+  });
+
+  test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {
+    await openTab(page);
+    await page.locator('[data-playlist="fake-playlist-0001"]').click();
+    await expect(page.locator('#playlist-title')).toHaveText('Sunday morning');
     const lines = page.locator('.pl-line'), n = await lines.count();
     await page.evaluate(() => apiPost('/api/playlists/fake-playlist-0001/remove', { items: [2] }));
     await page.locator('#playlist-body [aria-label="Rename"]').click();

@@ -8,6 +8,7 @@
 const Playlists = (() => {
   const $ = id => document.getElementById(id);
   const AGAIN_AFTER = 2000;  // ms: the tab drawn again sooner (somebody types in the search) does not ask the server
+  const PATIENCE = 20000;    // ms: a change without an answer by then has failed, and the next one gets its turn
   const PART = 300;          // lines drawn at a time: more come while scrolling
   const EDGE = 90;           // px: a line dragged this near to the top or the bottom scrolls the page
   const SORTS = [['changed', 'Recent'], ['name', 'Name']];
@@ -28,8 +29,8 @@ const Playlists = (() => {
   let waiting = 0;      // how many
   const unsent = [];    // those that wait for the ones before them
   let changes = 0;      // how many there have been
-  let sure = null;      // the lines as they were before the changes on their way
-  let failed = false;   // one of them was not done
+  const flows = new Map();  // a playlist's page -> { waiting, failed, sure } while changes of it are on their way
+  let person = 0;       // one more with each change of who listens: an answer for another one says nothing
   let stale = false;    // the server may know something else than this page: read it when nothing is on its way
   let naming = null;    // what to do with the name in the dialog
   let answering = null; // what to do when the question is answered with yes
@@ -41,22 +42,25 @@ const Playlists = (() => {
 
   /** The server's answer; when it says no, its own words are told. null: nothing was done. */
   async function _post(path, body = {}, headers = waxHeaders({ 'Content-Type': 'application/json' })) {
+    const who = person;
     try {
       const text = JSON.stringify(body);  // finished too when the page is closed meanwhile; a browser does that up to 64 KB
-      const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers, body: text, keepalive: text.length < 30000 });
+      const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers, body: text, keepalive: text.length < 30000,
+        signal: AbortSignal.timeout?.(PATIENCE) });
       const answer = await r.json().catch(() => ({}));
+      if (who !== person) return null;
       if (r.ok) return answer;
       const words = answer.error && r.status !== 404;
       toast(words ? answer.error[0].toUpperCase() + answer.error.slice(1) : failureText({ status: r.status }, 'It is not there any more'), 'error');
     } catch (e) {
-      toast(failureText(e), 'error');
+      if (who === person) toast(failureText(e), 'error');
     }
     return null;
   }
 
   /** The same after those that were asked before it, for the person who listens now. */
   async function _inTurn(path, body) {
-    const mine = { path, body, headers: waxHeaders({ 'Content-Type': 'application/json' }) };
+    const who = person, mine = { path, body, headers: waxHeaders({ 'Content-Type': 'application/json' }) };
     waiting++;
     changes++;
     unsent.push(mine);
@@ -67,7 +71,7 @@ const Playlists = (() => {
     }));
     waiting--;
     setTimeout(_catchUp);  // after whoever asked has seen the answer
-    return answer;
+    return who === person ? answer : null;
   }
 
   /** The page is closed or loaded again: what still waits is sent now, all at once. */
@@ -166,7 +170,7 @@ const Playlists = (() => {
   }
 
   async function bringBack(id) {
-    const p = await _post(`/${id}/restore`);
+    const p = await _inTurn(`/${id}/restore`);
     if (!p) return _changed();
     _told(`${p.name} is back`, 'Open', () => open(id));
     _changed();
@@ -176,7 +180,7 @@ const Playlists = (() => {
     const p = deleted?.playlists.find(x => x.id === id);
     if (!p) return;
     _ask(`Delete ${p.name} for good?`, 'It cannot be brought back.', 'Delete for good', async () => {
-      if (await _post(`/${id}/purge`)) toast(`${p.name} is gone`);
+      if (await _inTurn(`/${id}/purge`)) toast(`${p.name} is gone`);
       _changed();
     });
   }
@@ -238,15 +242,11 @@ const Playlists = (() => {
     return true;
   }
 
-  /** Reads the open playlist again when something was amiss and nothing is on its way. Cannot it be had, `back` are its lines again. */
-  async function _catchUp(back) {
+  /** Reads the open playlist again when something was amiss and nothing is on its way. Cannot it be had, the next change tries again. */
+  async function _catchUp() {
     if (!stale || waiting || drag || !page || currentView !== 'playlist') return;
     stale = false;
-    const p = page;
-    if (await _read(p.id, true) === false && back && page === p) {
-      p.items = back;
-      _drawPage();
-    }
+    if (await _read(page.id, true) === false) stale = true;
   }
 
   /** This playlist was changed from somewhere else in the app. */
@@ -361,30 +361,40 @@ const Playlists = (() => {
   const play = (how = {}) => page && playerCommand('play', { playlist: page.id, ...how });
   const queue = () => page && _queueAdd({ playlist: page.id }, 'end');
 
-  /** A change of the open playlist, shown already: `page.items` is as it will be, `before` as it was. */
-  async function _tell(what, body, before) {
-    const p = page;
-    if (!waiting) { sure = before; failed = false; }
+  /** A change of the open playlist: `apply` makes the new lines of the old ones. Shown at once; what was not done goes back when all have their answer. */
+  async function _change(what, body, apply) {
+    const p = page, flow = flows.get(p) || { waiting: 0, failed: false, sure: p.items };  // sure: the lines as the server has confirmed them
+    flows.set(p, flow);
+    flow.waiting++;
+    const playable = p.items.some(i => i.id !== null);
+    p.items = apply(p.items);
+    if (playable !== p.items.some(i => i.id !== null)) _drawPage(); else _drawLines();
     const answer = await _inTurn(`/${p.id}/${what}`, body);
     _changed();
-    if (page !== p) return answer;
-    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev)) stale = true;
-    if (!answer) failed = true;
-    if (stale) {
-      _catchUp(failed && sure);
+    if (answer) flow.sure = apply(flow.sure);
+    else flow.failed = true;
+    if (!--flow.waiting) flows.delete(p);
+    if (page !== p) {  // left, and maybe here again with what the server knew before
+      _touched(p.id);
       return answer;
     }
-    const covers = String(p.covers) !== String(answer.covers);
-    Object.assign(p, answer);
-    if (covers) document.querySelector('#playlist-body .pl-cover').innerHTML = _mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON);
+    if (!flow.waiting && flow.failed) {
+      p.items = flow.sure;
+      _drawPage();
+    }
+    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev)) stale = true;
+    if (answer) {
+      const covers = String(p.covers) !== String(answer.covers);
+      Object.assign(p, answer);
+      if (covers) document.querySelector('#playlist-body .pl-cover').innerHTML = _mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON);
+    }
+    _catchUp();
     return answer;
   }
 
   async function _takeOut(items, words) {
-    const { id } = page, was = page.items, before = was.some(i => i.id !== null);
-    page.items = page.items.filter(i => !items.includes(i.item));
-    if (before !== page.items.some(i => i.id !== null)) _drawPage(); else _drawLines();
-    if (!await _tell('remove', { items }, was)) return;
+    const { id } = page;
+    if (!await _change('remove', { items }, lines => lines.filter(i => !items.includes(i.item)))) return;
     _told(words, 'Undo', async () => {
       if (await _inTurn(`/${id}/put_back`, { items })) _touched(id);
       _changed();
@@ -400,14 +410,13 @@ const Playlists = (() => {
 
   let drag = null;  // { rows, row, from, to, h, y, scroll, at, moved, timer }
 
-  /** The line `from` goes to the place `to`. */
+  /** The line `from` goes to the place `to`: behind the one that is before it then. */
   function _move(from, to) {
-    const before = page.items;
-    page.items = [...before];
-    const [line] = page.items.splice(from, 1);
-    page.items.splice(to, 0, line);
-    _drawLines();
-    _tell('move', { items: [line.item], after: to ? page.items[to - 1].item : 0 }, before);
+    const { item } = page.items[from], others = page.items.filter(i => i.item !== item), after = to ? others[to - 1].item : 0;
+    _change('move', { items: [item], after }, lines => {
+      const rest = lines.filter(i => i.item !== item), at = after ? rest.findIndex(i => i.item === after) + 1 : 0;
+      return [...rest.slice(0, at), ...lines.filter(i => i.item === item), ...rest.slice(at)];
+    });
   }
 
   function _follow() {
@@ -580,7 +589,7 @@ const Playlists = (() => {
   function remove() {
     const p = page;
     _ask(`Delete ${p.name}?`, 'You can bring it back for 30 days.', 'Delete', async () => {
-      if (!await _post(`/${p.id}/delete`)) return;
+      if (!await _inTurn(`/${p.id}/delete`)) return;
       askedAt = 0;
       if (page?.id === p.id && currentView === 'playlist') {
         page = null;
@@ -588,7 +597,7 @@ const Playlists = (() => {
         location.replace('#library/playlists');  // Back does not lead to a page that is gone
       } else _changed();
       _told(`${p.name} is deleted`, 'Undo', async () => {
-        await _post(`/${p.id}/restore`);
+        await _inTurn(`/${p.id}/restore`);
         _changed();
       });
     });
@@ -683,6 +692,7 @@ const Playlists = (() => {
 
   /** Another person listens here now (profiles.js): their own ones. */
   function again() {
+    person++;
     seq++;
     opened++;
     lists = deleted = null;

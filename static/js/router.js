@@ -25,7 +25,7 @@ function navigateTo(view) {
   if (view === 'stats') renderStats();
   if (view === 'settings' && leaving !== 'settings') renderSettings();  // a move between its pages (#settings/<page>) loads nothing again
   if (leaving !== view && view !== 'album' && view !== 'playlist') window.scrollTo(0, _viewScroll[_scrollKey(view)] || 0);
-  if (leaving === 'playlist' && view === 'library' && browseMode === 'playlists') Playlists.draw();
+  if (leaving !== 'library' && view === 'library' && browseMode === 'playlists') Playlists.draw();
   CoverFlight.home(cover);
   if (leaving === 'album' && view === 'library' && _currentAlbum) Keys.home(_currentAlbum.id);
 }
