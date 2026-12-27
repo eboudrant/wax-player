@@ -1727,6 +1727,7 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .settings-cat-text { flex: 1; min-width: 0; }
 .settings-cat-name { display: block; font-size: var(--wx-text-sm); font-weight: 600; }
 .settings-cat-sum { display: block; font-size: var(--wx-text-xs); color: rgb(var(--wx-outline)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-cat-sum[data-settings-sum="outside"] { white-space: normal; }  /* what it is for, then how it is: a wide font or large letters take a second line, not the end of it */
 .settings-cat-sum:empty::before { content: "\2026"; }
 .settings-chev { color: rgb(var(--wx-outline-v)); }
 .settings-badge { display: inline-block; padding: 0 0.5rem; border-radius: var(--wx-radius-full); font-size: var(--wx-text-2xs); font-weight: 700;

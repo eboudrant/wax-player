@@ -1057,7 +1057,8 @@ const _count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 
 const SettingsNav = (() => {
   const PAGES = { devices: 'Devices', profiles: 'Profiles', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
-    history: 'Listening history', backup: 'Backup', services: 'Services', outside: 'Outside', updates: 'Updates' };
+    history: 'Listening history', backup: 'Backup', services: 'Services', outside: 'Wax Everywhere', updates: 'Updates' };
+  const WORDS = { outside: 'outside listen away from home' };  // other words for a whole page: one that has a name says what it is about
   const ICONS = { devices: 'bi-speaker', profiles: 'bi-people', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
     history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', outside: 'bi-door-open', updates: 'bi-arrow-repeat' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
@@ -1144,7 +1145,7 @@ const SettingsNav = (() => {
     if (b) b.innerHTML = badge;
   }
 
-  /** Whether this server has this page (Outside: outside.js). */
+  /** Whether this server has this page (Wax Everywhere: outside.js). */
   function has(page, there) {
     if (there !== missing.has(page)) return;
     if (there) missing.delete(page);
@@ -1169,7 +1170,7 @@ const SettingsNav = (() => {
     const words = norm(query).split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     return INDEX.map(([name, page, target, other]) => {
-      const title = norm(name), all = `${title} ${norm(page ? PAGES[page] : '')} ${other}`;
+      const title = norm(name), all = `${title} ${norm(page ? PAGES[page] : '')} ${WORDS[page] || ''} ${other}`;
       if (!words.every(w => all.includes(w)) || (page && !_pages().includes(page))) return null;
       if (target.startsWith('#') && document.querySelector(target)?.classList.contains('hidden')) return null;  // not there now (an empty trash)
       return { name, page, target, score: words.filter(w => title.includes(w)).length };

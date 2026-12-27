@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  OUTSIDE (Settings > Outside, server/signin.py, server/door.py): the port where everybody signs in with Google, who may come in and as whom,
+//  WAX EVERYWHERE (Settings > Wax Everywhere, server/signin.py, server/door.py): the port where everybody signs in with Google, who may come in and as whom,
 //  and the browsers that are signed in. At home only, an admin's, and only with an admin PIN.
 // ─────────────────────────────────────────────────────────────────
 const Outside = (() => {
@@ -241,16 +241,19 @@ const Outside = (() => {
       ${state.devices && _listed() > 1 ? '<button id="outside-all" class="btn-ghost-new btn-danger mt-3" onclick="Outside.allOut()">Remove all</button>' : ''}
     </div>`;
 
+  /** Its line in the list: what it is for, as the name does not say so, and how it is. Beside a badge there is room for how it is alone. */
+  const _summary = (now, badge = '') => SettingsNav.summary('outside', badge ? now : `Listen away from home · ${now[0].toLowerCase()}${now.slice(1)}`, badge);
+
   function _draw(saved = null) {
     const s = state;
     if (!s.pin) {
-      SettingsNav.summary('outside', 'Closed');
+      _summary('Closed');
       $('outside-settings').innerHTML = _pinFirst() + '<span id="outside-invite" class="hidden"></span>';
       return;
     }
     const address = !!s.host, client = !!(s.client_id && s.has_secret), people = s.people.length > 0;
     const ready = address && client && people;
-    SettingsNav.summary('outside', !s.on || s.forbidden ? 'Closed' : s.open ? `Open, ${_signedIn()} signed in` : 'Could not be opened',
+    _summary(!s.on || s.forbidden ? 'Closed' : s.open ? `Open, ${_signedIn()} signed in` : 'Could not be opened',
       s.on && !s.open && !s.forbidden ? '<span class="settings-badge">error</span>' : _devices().some(d => d.new) ? '<span class="settings-badge">new device</span>' : '');
     // what is being typed elsewhere on the page stays
     const typed = [...$('outside-settings').querySelectorAll('input:not([type=checkbox])')].filter(i => i.value !== i.defaultValue && !saved?.contains(i)).map(i => [i.id, i.value]);

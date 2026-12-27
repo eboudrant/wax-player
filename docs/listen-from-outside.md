@@ -1,9 +1,10 @@
-# Listen when you are away from home
+# Wax Everywhere: listen when you are away from home
 
 > **New, and tried in one way so far:** with Google and a Cloudflare Tunnel, from a computer and from a phone away from home. The other ways in step 4 are written
 > from their makers' pages and not tried yet. If only you listen away from home, [Tailscale or a VPN](../README.md#away-from-home) does it with nothing open.
 
 You open `https://music.example.com` on any phone or computer, sign in with your Google account, and your music plays there. An evening, once.
+In wax-player this is called **Wax Everywhere**, and so is its page in the settings. In app-2026.26 and before, that page is called *Outside*.
 
 `music.example.com` stands for a name of your own everywhere on this page. `192.168.1.20` stands for your NAS.
 
@@ -46,9 +47,9 @@ The name is no secret. Certificates are listed in public, so strangers will find
 
 ## 1. Give wax-player the address
 
-Nothing is open yet: the switch in **Settings > Outside** stays off until steps 2 and 3 are done. That page is an admin's, and there at home only.
+Nothing is open yet: the switch in **Settings > Wax Everywhere** stays off until steps 2 and 3 are done. That page is an admin's, and there at home only.
 
-In **Settings > Outside**, under *The address for outside*, type `https://music.example.com` and **Save**. Under *Google* appears a line like
+In **Settings > Wax Everywhere**, under *The address for outside*, type `https://music.example.com` and **Save**. Under *Google* appears a line like
 `https://music.example.com/auth/callback`. You need it in the next step.
 
 ## 2. Make a sign-in at Google
@@ -56,13 +57,13 @@ In **Settings > Outside**, under *The address for outside*, type `https://music.
 Free, and made once. Google changes these pages now and then, so a word may differ.
 
 1. Open [console.cloud.google.com](https://console.cloud.google.com) and make a new project. Any name.
-2. Open **Google Auth Platform**, at [console.cloud.google.com/auth/clients](https://console.cloud.google.com/auth/clients) (Settings > Outside leads there too). The first time it asks for an app name (any), your e-mail address, and the audience:
+2. Open **Google Auth Platform**, at [console.cloud.google.com/auth/clients](https://console.cloud.google.com/auth/clients) (Settings > Wax Everywhere leads there too). The first time it asks for an app name (any), your e-mail address, and the audience:
    - **External**: you, and later others from your list.
    - **Personal**, if Google offers it: only the account that makes this can ever sign in. That is one more lock if nobody else will listen, but it
      cannot be changed later: for others you would make a new project.
-3. **Clients > Create client**, type **Web application**. As the **authorized redirect URI**, paste the line from Settings > Outside, exactly as it is.
+3. **Clients > Create client**, type **Web application**. As the **authorized redirect URI**, paste the line from Settings > Wax Everywhere, exactly as it is.
 4. **Create**. Google shows a **client ID** and a **client secret**. The secret is shown **this once only**: leave the page open until it is saved.
-5. In **Settings > Outside**, paste both and **Save**. Or press **Download JSON** at Google, before you close that page, and choose the file there: it fills in both, and tells you if Google
+5. In **Settings > Wax Everywhere**, paste both and **Save**. Or press **Download JSON** at Google, before you close that page, and choose the file there: it fills in both, and tells you if Google
    does not have the line of step 3. The secret is in the file, so delete it from your downloads afterwards.
 
 You need no scopes, no logo and no verification. wax-player asks Google for the e-mail address and nothing else. An app that asks for no more
@@ -70,7 +71,7 @@ than that also lets in accounts that are not among Google's "test users": **the 
 
 ## 3. Say who may come in
 
-In **Settings > Outside**, **Add yourself**: the e-mail address of your Google account, and your profile. Each address is one profile.
+In **Settings > Wax Everywhere**, **Add yourself**: the e-mail address of your Google account, and your profile. Each address is one profile.
 
 Leave the switch off for now.
 
@@ -200,7 +201,7 @@ The NAS itself asks Google when somebody signs in, so it has to reach the intern
 here. If you use a name of your own at home, write it down first, or it stops working when the switch goes on (and from a page opened by that name, the switch refuses): a line `- ALLOWED_HOSTS=home.example.com` in the project's
 file. It has to be another name than the one for outside.
 
-In **Settings > Outside**, turn on **Open to the outside**. wax-player then asks its own address, and says under the switch where it leads:
+In **Settings > Wax Everywhere**, turn on **Open to the outside**. wax-player then asks its own address, and says under the switch where it leads:
 
 | It says | What to do |
 |---|---|
@@ -221,19 +222,19 @@ It sees the way from inside your home only, so the phone comes in every case. Ta
 | Sign in with a Google account that is **not** on your list | *This account is not on the list*. With the audience **Personal**, Google refuses it itself: that is right too |
 | Sign in with yours | your library. Play something |
 | Open **Stats**, and look for **Settings** | your own stats; there are no settings |
-| At home, in Settings > Outside, press **Remove** beside this phone | within a few seconds the phone is back at *Sign in to listen* |
+| At home, in Settings > Wax Everywhere, press **Remove** beside this phone | within a few seconds the phone is back at *Sign in to listen* |
 | Open every other name or address that ever led to wax-player | the same: nothing answers |
 
-Do this again whenever you change something on the router or the proxy, and press **Check the address** in Settings > Outside too. A browser that was
+Do this again whenever you change something on the router or the proxy, and press **Check the address** in Settings > Wax Everywhere too. A browser that was
 at your address once goes there by `https` only, for half a year, at every port. So `http://music.example.com:8780` tells you nothing in it any more: use
 a browser that has never been there. The address with the number goes on telling the truth in any, but only for a number like `203.0.113.7`: if your
 name leads to an IPv6 address too, one with colons, the name has to be looked at as well.
 
 ## From day to day
 
-- **Somebody else:** give them a profile (Settings > Profiles), then **Add a person** in Settings > Outside. Tags belong to everybody: whoever comes in can add
+- **Somebody else:** give them a profile (Settings > Profiles), then **Add a person** in Settings > Wax Everywhere. Tags belong to everybody: whoever comes in can add
   and remove them.
-- **A lost phone:** Settings > Outside, **Remove** beside it, under *Signed in now*. Then look at your Google account too.
+- **A lost phone:** Settings > Wax Everywhere, **Remove** beside it, under *Signed in now*. Then look at your Google account too.
 - **Taking somebody off the list** signs them out of every browser at once. What else is listed under *Signed in now* has its own **Remove**.
 - **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
 - A browser stays signed in until nobody has used it for 90 days.
@@ -261,7 +262,7 @@ answer outside like that again too.
 
 Not in a chat, a forum, an issue or a picture:
 
-- the **client secret**. If it got out: in Google's **Clients**, open yours, **Add secret**, paste the new one in Settings > Outside, then disable and delete the old one there;
+- the **client secret**. If it got out: in Google's **Clients**, open yours, **Add secret**, paste the new one in Settings > Wax Everywhere, then disable and delete the old one there;
 - the files `google-signin.json`, `signed-in.json`, `devices.json` and `admin.json` in wax-player's data folder. No backup has them, so after moving to another machine you set this
   page up again. If you copy the whole data folder instead, both machines know the same browsers: use **Remove all** on the one you give away;
 - an address that contains `/auth/callback?`, if the browser ever stops there while signing in: it holds a code.
@@ -270,19 +271,19 @@ Not in a chat, a forum, an issue or a picture:
 
 | What you see | What to do |
 |---|---|
-| Google says `redirect_uri_mismatch` | The line at Google is not exactly the one in Settings > Outside. A change there can take from five minutes to a few hours |
+| Google says `redirect_uri_mismatch` | The line at Google is not exactly the one in Settings > Wax Everywhere. A change there can take from five minutes to a few hours |
 | Google says `client_user_mismatch` | The audience is **Personal**, and this is another account than the one that made the project |
 | Google says `deleted_client` or `invalid_client` | The client is gone, or the ID is wrong. Google deletes one that nobody used for six months. Paste the ID again under *Address and Google*, or make a new client |
 | *The sign-in does not work now* | Mostly the client secret is wrong: paste it again. A full disk can cause it too |
 | *Google does not answer* | The NAS does not reach Google. Whoever is signed in goes on listening |
-| *Closed at the moment* | wax-player cannot use its settings for outside. Look at Settings > Outside, then turn the switch off and on |
+| *Closed at the moment* | wax-player cannot use its settings for outside. Look at Settings > Wax Everywhere, then turn the switch off and on |
 | *Google has not confirmed this address* | Confirm it in that Google account |
 | *This account is not on the list* | Compare the address it shows with the one in the list; capitals do not matter. If they are the same: is the person's profile still there? If so, **Remove** them and add them again |
 | *Too many tries* | Wait a few minutes. Strangers can cause it too; who is signed in goes on listening |
-| Settings > Outside says *Could not be opened* | Something else uses port 8782. Add `- OUTSIDE_PORT=8783` to the file, and send the proxy there |
+| Settings > Wax Everywhere says *Could not be opened* | Something else uses port 8782. Add `- OUTSIDE_PORT=8783` to the file, and send the proxy there |
 | The browser warns about the certificate | The proxy uses another one: on a Synology, *Bring them together* in step 4 |
-| Settings > Outside says *It closed by itself* | The file with the admin PIN was gone. Set a PIN, look at who may come in, then turn the switch on again |
-| Settings > Outside says *An update left it closed* | It is opened by the switch alone now, and only with an admin PIN. Look at who may come in, then turn it on again |
+| Settings > Wax Everywhere says *It closed by itself* | The file with the admin PIN was gone. Set a PIN, look at who may come in, then turn the switch on again |
+| Settings > Wax Everywhere says *An update left it closed* | It is opened by the switch alone now, and only with an admin PIN. Look at who may come in, then turn it on again |
 | An error page of the proxy, 502 or 504 | It does not reach wax-player. Is the switch on? Is the port 8782, the address right, the firewall open? |
 | At home: *from outside, open wax-player by the address made for that*, or the browser cannot connect | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
 | At home: *wax-player does not know this address* | A name of your own that you use at home has to be written down once this is on: `- ALLOWED_HOSTS=home.example.com` |
