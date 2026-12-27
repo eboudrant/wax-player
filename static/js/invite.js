@@ -6,7 +6,7 @@ const Invite = (() => {
   const $ = id => document.getElementById(id);
   const MODAL = 'invite-modal';
   const LOOK = 2000;     // ms between two looks at the server
-  // Above the code, to be read before one points at it: a camera reads the code too, and can do nothing with it
+  // Above the code, to be read before one points at it
   const HOW = `<p class="text-lg font-semibold text-on-surface">Scan it in wax-player on the device, not with its camera.</p>
     <p class="text-sm text-on-surface-v mt-1">There: Settings, This app, Scan an invitation</p>`;
   let who = null;        // the profile it is for

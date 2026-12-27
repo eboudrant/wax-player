@@ -1776,6 +1776,7 @@ input.wx-switch:disabled { opacity: 0.5; cursor: not-allowed; }
   color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); font-weight: 600; }
 /* an invitation for a device (invite.js): the code is black on white with a white edge in every theme, as cameras read it */
 .invite-dialog { max-width: 420px; }
+#invite-says:empty + #invite-more { margin-top: 1.25rem; }  /* nothing between the code and this line */
 .wx-qr, .invite-square { display: block; width: 100%; max-width: 304px; margin: 0 auto; aspect-ratio: 1; border-radius: var(--wx-radius-lg); }
 .wx-qr rect { fill: rgb(var(--wx-white)); }
 .wx-qr path { fill: rgb(var(--wx-black)); }
