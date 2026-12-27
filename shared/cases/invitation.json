@@ -574,6 +574,35 @@
    }
   ]
  },
+ "proof": {
+  "about": "How a device tells at home that this is its server (POST /api/outside/prove). `shared` is HMAC-SHA256 with the key's 43 characters over \"wax-player home 1\". `proof` is HMAC-SHA256 with the 32 bytes of `shared` over four lines, a line break between and none at the end: \"wax-player prove 1\", `random`, `at`, `server`. Both as small hex digits. `random`: 32 new random bytes for each question, written as a key is. `at`: the number address and port that the device is connected to, taken from the open connection, never a name, as `192.168.1.20:8780`, the port always written, also 80. Only addresses in 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 get a proof. `server`: the lasting name that the device was told when it came in, not the one it hears now.",
+  "cases": [
+   {
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "shared": "b1ec5e326a18b9ec0191fbbbc87cb1d21f6167fc5367c738b4ac45ecba521518",
+    "random": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "at": "192.168.1.20:8780",
+    "server": "0123456789abcdef0123456789abcdef",
+    "proof": "fbf00d6dca3f09dfe66bfc7b53782457c8b27f1d56054e543c6bb618fff67779"
+   },
+   {
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "shared": "b1ec5e326a18b9ec0191fbbbc87cb1d21f6167fc5367c738b4ac45ecba521518",
+    "random": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "at": "10.0.0.5:80",
+    "server": "0123456789abcdef0123456789abcdef",
+    "proof": "b654258f0e2317b33be0304689615286ee940b268e49f2372c8bf4b523c7f113"
+   },
+   {
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "shared": "b1ec5e326a18b9ec0191fbbbc87cb1d21f6167fc5367c738b4ac45ecba521518",
+    "random": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "at": "192.168.1.20:8780",
+    "server": "a-server",
+    "proof": "472d3c256872f27d1173df15a02d93ac04413ca87772d2b6bd9d205dfe82a768"
+   }
+  ]
+ },
  "answers": {
   "about": "What a request with a device's key means (header X-Wax-Key). Only `signed_out` makes a device forget its key.",
   "cases": [

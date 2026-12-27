@@ -325,7 +325,10 @@ class DoorHandler(Handler):
                         self._stay()
                     if not self.path_only().startswith("/auth"):  # there they may be signing out
                         self.wfile = _WhileSignedIn(self.wfile, self._who)
-                    (invitation if self._device else signin).used(self._who["session"])
+                    if self._device:
+                        invitation.used(self._who["session"], key)
+                    else:
+                        signin.used(self._who["session"])
                     if not self._device and self.path_only() in ("/", "/auth/me"):  # answers that nothing keeps
                         self._renew = self._cookies[SESSION]
                 return True

@@ -1,9 +1,12 @@
 """An invitation lets a device in at the port for outside, with a key of its own (server/invitation.py)."""
 
+import hashlib
+import hmac
 import json
 import re
 import secrets
 import socket
+import sqlite3
 import threading
 import time
 import unittest
@@ -685,10 +688,124 @@ class AtHomeTest(DeviceTest):
             self.assertEqual(self.reserve(secret, secrets.token_urlsafe(32))[1]["why"], "later")
 
 
+def proof(key, random, at, server) -> str:
+    """As a device works it out."""
+    mac = lambda k, text: hmac.new(k, text.encode(), hashlib.sha256)  # noqa: E731
+    return mac(mac(key.encode(), "wax-player home 1").digest(), f"wax-player prove 1\n{random}\n{at}\n{server}").hexdigest()
+
+
+class ProofTest(DeviceTest):
+    """A device that came in outside asks at home whether this is its server."""
+
+    AT = "192.168.1.20:8780"
+
+    def setUp(self):
+        super().setUp()
+        self.random = secrets.token_urlsafe(32)
+        self.device = self.join(self.invite())[1]["device"]
+
+    def ask_for(self, own=("192.168.1.20", 8780), who="192.168.1.30", **other) -> str:
+        """The proof, or why not."""
+        said = {"device": self.device, "random": self.random, "at": self.AT, **other}
+        try:
+            return invitation.prove(said["device"], said["random"], said["at"], own, who)["proof"]
+        except invitation.Refused as e:
+            return e.why
+
+    def test_the_cases(self):
+        for c in CASES["proof"]["cases"]:
+            self.assertEqual((invitation.shared(c["key"]), proof(*(c[k] for k in ("key", "random", "at", "server")))), (c["shared"], c["proof"]))
+            d = {"id": "case", "name": "A", "profile": self.sam, "made": 0, "used": int(time.time()), "shared": c["shared"]}
+            invitation._save({signin._hash(c["key"]): d})
+            ip, _, port = c["at"].partition(":")
+            with mock.patch.object(database, "server_id", return_value=c["server"]):
+                self.assertEqual(self.ask_for((ip, int(port)), device="case", random=c["random"], at=c["at"]), c["proof"])
+
+    def test_the_right_server_proves_it(self):
+        self.assertEqual(self.ask_for(), proof(self.key, self.random, self.AT, database.server_id()))
+        kept = (config.DATA_DIR / "devices.json").read_text()
+        self.assertNotIn(self.key, kept)
+        self.assertNotIn(invitation.shared(self.key), json.dumps(invitation.public()))
+
+    def test_no_proof_and_never_why(self):
+        for wrong in (
+            {"at": "192.168.1.21:8780"}, {"at": "192.168.1.20:80"}, {"at": "192.168.1.20"}, {"at": "nas.local:8780"}, {"at": self.AT + "\n"}, {"at": None},
+            {"own": ("192.168.1.21", 8780)}, {"own": ("172.17.0.2", 8780)}, {"own": ("127.0.0.1", 8780)}, {"own": ("8.8.8.8", 80), "at": "8.8.8.8:80"},
+            {"own": ("127.0.0.1", 8780), "at": "127.0.0.1:8780"}, {"device": "0" * 16}, {"device": None}, {"device": ["a"]}, {"random": "short"},
+            {"random": None},
+        ):  # fmt: skip
+            invitation._asked.clear()
+            self.assertEqual(self.ask_for(**wrong), "no_proof", wrong)
+        invitation._asked.clear()
+        for what in (
+            mock.patch.object(signin, "is_on", return_value=False), mock.patch.object(profiles, "exists", return_value=False),
+            mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400), mock.patch.object(invitation, "_kept", side_effect=OSError),
+            mock.patch.object(profiles, "exists", side_effect=sqlite3.OperationalError),
+            mock.patch.object(database, "server_id", side_effect=sqlite3.OperationalError),
+        ):  # fmt: skip
+            with what:
+                self.assertEqual(self.ask_for(), "no_proof")
+        self.assertNotEqual(self.ask_for(), "no_proof")
+        with mock.patch.object(invitation, "_save", side_effect=OSError), self.assertRaises(OSError):
+            invitation.remove(self.device)
+        self.assertEqual(self.ask_for(), "no_proof", "removed, also when that could not be written down")
+        self.at_home("/api/outside/device", {"id": self.device, "remove": True})
+        self.assertEqual(self.ask_for(), "no_proof")
+
+    def test_who_took_it_at_home_and_was_never_outside(self):
+        secret, key = self.invite(), secrets.token_urlsafe(32)
+        said = {"invitation": signin._hash(secret), "key": signin._hash(key), "device": "Hall"}
+        self.assertEqual(self.at_home("/api/outside/reserve", said)[0], 200)
+        (waits,) = (d["id"] for d in invitation.public()["devices"] if d["waits"])
+        self.assertEqual(self.ask_for(device=waits), "no_proof")
+        self.assertEqual(self.join(secret, key)[0], 200)
+        self.assertEqual(self.ask_for(device=waits), proof(key, self.random, self.AT, database.server_id()))
+
+    def test_one_that_came_in_with_a_version_before(self):
+        k = signin._hash(self.key)
+        for broken in ({}, {"shared": None}, {"shared": "f" * 63}, {"shared": "f" * 64}):
+            invitation._noted.clear()
+            invitation._save({k: {**{x: v for x, v in invitation._devices()[k].items() if x != "shared"}, **broken}})
+            self.assertNotEqual(self.ask_for(), proof(self.key, self.random, self.AT, database.server_id()))
+            self.assertEqual(self.dev_get("/api/albums")[0], 200)  # from outside, with its key
+            self.assertEqual(self.ask_for(), proof(self.key, self.random, self.AT, database.server_id()))
+        with mock.patch.object(invitation, "_save") as saved:
+            invitation._noted.clear()
+            self.assertEqual(self.dev_get("/api/albums")[0], 200)
+            saved.assert_not_called()  # once is enough
+
+    def test_so_many_questions(self):
+        self.assertEqual([self.ask_for() for _ in range(11)].count("later"), 1)
+        self.assertNotEqual(self.ask_for(who="192.168.1.31"), "later", "another one is not kept waiting")
+        with mock.patch.object(invitation.time, "monotonic", return_value=time.monotonic() + 61):
+            self.assertNotEqual(self.ask_for(), "later")
+            self.assertEqual(len(invitation._asked), 1, "who asked long ago is forgotten")
+        invitation._asked.clear()
+        start, got = time.monotonic(), []
+        for after in (0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 55, 61, 61, 61, 61, 61, 61):
+            with mock.patch.object(invitation.time, "monotonic", return_value=start + after):
+                got.append(self.ask_for() != "later")
+        self.assertEqual(got, [True] * 10 + [False] + [True] * 5 + [False], "ten in any minute")
+
+    def test_over_the_wire(self):
+        at = "{}:{}".format(*self.home)
+        said = {"device": self.device, "random": self.random, "at": at}
+        self.assertEqual(self.at_home("/api/outside/prove", said)[1]["why"], "no_proof", "this machine itself is no address of a home")
+        with mock.patch.object(invitation, "home_address", lambda h: h["Host"]):
+            self.assertEqual(self.at_home("/api/outside/prove", said), (200, {"proof": proof(self.key, self.random, at, database.server_id())}))
+            other = {**said, "at": "192.168.1.20:8780"}  # what a request says of itself counts for nothing
+            self.assertEqual(self.at_home("/api/outside/prove", other, Host="192.168.1.20:8780")[0], 404)
+            self.assertEqual(self.at_home("/api/outside/prove", said, X_Forwarded_For="203.0.113.9")[0], 403)
+            status, _, answer = self.ask(self.door, "POST", "/api/outside/prove", json.dumps(said), Content_Type="application/json", X_Wax_Key=self.key)
+            self.assertNotEqual(status, 200, answer)
+        self.assertIn("proves", json.loads(self.ask(self.home, "GET", "/api/hello")[2])["can"])
+
+
 for name in [n for n in dir(test_outside.OutsideTest) if n.startswith("test_")]:
     setattr(DeviceTest, name, None)  # those of the place it borrows
 for name in [n for n in vars(DeviceTest) if n.startswith("test_")]:
     setattr(AtHomeTest, name, None)
+    setattr(ProofTest, name, None)
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,10 +13,12 @@ address for outside, with a key that it made itself. From then on that key is wh
   ends with the switch, the PIN, the name for outside and its profile (`tidy`).
 - a device's key: 32 random bytes of its own, sent with every request as X-Wax-Key. Here only its hash. It ends after signin.DAYS without use, and at
   once when it is removed.
+- at home a device asks for a proof that this is the server it knows, before it uses what it finds there (`prove`). Both have the key, so no more is
+  needed than a value made of it, which is noted when the key comes: only outside, by https.
 - "signed_out" is said only when this is sure: the device then forgets its key. A file that cannot be read, or a clock that is wrong, is "trouble".
 
 data/devices.json (0600), in no backup, and nothing of a key goes to a page:
-{"devices": {hash of the key: {"id", "name", "profile", "made", "used", "late"}},
+{"devices": {hash of the key: {"id", "name", "profile", "made", "used", "late", "shared": for `prove`, once the key was here}},
  "waiting": {hash of the key: {"id", "name", "profile", "made", "invitation": the hash of its secret, "opened", "ends"}}}
 A file of its own: a version from before that is gone back to writes signed-in.json without what it does not know.
 """
@@ -26,9 +28,12 @@ from __future__ import annotations
 import base64
 import binascii
 import collections
+import hashlib
+import hmac
 import ipaddress
 import re
 import secrets
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -41,6 +46,7 @@ RESERVED = 30 * 86400  # seconds for a device that took it at home
 MOST_DEVICES = 50
 MOST_WAITING = 10
 MOST_BODY = 2048
+MOST_PROOFS = 10  # a minute, for each address that asks
 NAME_LENGTH = 40
 LATE = 7 * 86400  # a key that was not used for signin.DAYS is deleted so much later, if the clock still says so
 AT_HOME = (".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal")  # names that only a home gives out
@@ -50,6 +56,7 @@ WHY = {  # what a device is told, and with which status. The sentences are for p
     "old": (410, "this invitation is too old: ask for a new one"),
     "used": (410, "this invitation was used already: ask for a new one"),
     "unknown": (410, "this invitation is not good any more: ask for a new one"),
+    "no_proof": (404, "there is no proof for this"),
     "later": (429, "too much at once: wait a moment"),
     "trouble": (503, "this server cannot tell right now: try again"),
     "signed_out": (401, "this device is signed out"),
@@ -60,6 +67,7 @@ _open: dict | None = None  # the invitation there is: {"id", "hash", "profile", 
 _over: collections.deque[tuple[str, str]] = collections.deque(maxlen=50)  # (hash, why) of those before
 _ended: set[str] = set()  # keys that were removed, also when that could not be written down
 _noted: dict[str, float] = {}
+_asked: dict[str, collections.deque[float]] = {}  # address: when it asked for a proof, the last minute
 
 
 class Refused(Exception):
@@ -219,7 +227,7 @@ def redeem(secret, key, name) -> dict:
                 raise Refused("later")
             now = int(time.time())
             who = (ours["id"], ours["name"]) if only else (secrets.token_hex(8), device_name(name))  # an admin may have named it meanwhile
-            d = {"id": who[0], "name": who[1], "profile": ours["profile"], "made": now, "used": now}
+            d = {"id": who[0], "name": who[1], "profile": ours["profile"], "made": now, "used": now, "shared": shared(key)}
             _save({**devices, k: d}, {x: w for x, w in waiting.items() if x != k})
         except OSError as e:
             print(f"  outside: a device could not be let in, its key cannot be written down ({e})")
@@ -363,21 +371,65 @@ def _late(k: str, d: dict) -> bool:
     return False
 
 
-def used(k: str) -> None:
-    """Notes that this key is in use, now and then."""
+def used(k: str, key: str = "") -> None:
+    """Notes that this key is in use, now and then; and what `prove` needs of it, once: it came in with a version that did not know that."""
     now = int(time.time())
     try:
         d = _devices().get(k)
+        new = {"shared": shared(key)} if d and key and d.get("shared") != shared(key) else {}
         # both ways: a time that a wrong clock noted is written anew
-        if not d or (abs(now - d["used"]) < signin.USED_EVERY and "late" not in d) or abs(now - _noted.get(k, 0)) < signin.USED_EVERY / 12:
+        if not d or (abs(now - d["used"]) < signin.USED_EVERY and "late" not in d and not new) or abs(now - _noted.get(k, 0)) < signin.USED_EVERY / 12:
             return
         with _lock:
             _noted[k] = now
             devices = _devices()
             if k in devices and k not in _ended:
-                _save({**devices, k: {**{x: v for x, v in devices[k].items() if x != "late"}, "used": now}})
+                _save({**devices, k: {**{x: v for x, v in devices[k].items() if x != "late"}, "used": now, **new}})
     except OSError as e:
         print(f"  outside: a device's last use could not be written down ({e})")
+
+
+# ── the proof at home ──
+
+
+def shared(key: str) -> str:
+    """What the server keeps of a key for `prove`. Not its hash, which goes over plain http when an invitation is taken at home."""
+    return _mac(key.encode(), "wax-player home 1")
+
+
+def _mac(key: bytes, text: str) -> str:
+    return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+
+
+def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
+    """To a device that found a server at home: that this is the one it knows. `at` is the number address and port that it is connected to, `own`
+    where that connection arrived, as the system says. They differ when somebody passes the question on, or something is in between (a proxy,
+    Docker's bridge): no answer then, and the same "no" whatever is the reason. What it does not tell: whether somebody took this very address over
+    and passes on what is said, or reads along. Only https could."""
+    if not _may_ask(who):
+        raise Refused("later")
+    said = all(isinstance(v, str) for v in (device, random, at)) and is_secret(random)
+    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at or not signin.is_on():
+        raise Refused("no_proof")
+    try:
+        d = next((d for k, d in _devices().items() if d["id"] == device and k not in _ended), None)
+        if d and _alive(d) and profiles.exists(d["profile"]) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
+            return {"proof": _mac(bytes.fromhex(d["shared"]), "\n".join(("wax-player prove 1", random, at, database.server_id())))}
+    except (OSError, sqlite3.Error):
+        pass
+    raise Refused("no_proof")
+
+
+def _may_ask(who: str) -> bool:
+    now = time.monotonic()
+    with _lock:
+        for other in [a for a, times in _asked.items() if now - times[-1] >= 60]:
+            del _asked[other]
+        times = _asked.setdefault(who, collections.deque(maxlen=MOST_PROOFS))
+        if len(times) == MOST_PROOFS and now - times[0] < 60:
+            return False
+        times.append(now)
+        return True
 
 
 def name_of(who: dict) -> str:
@@ -446,3 +498,4 @@ def forget() -> None:
     _over.clear()
     _ended.clear()
     _noted.clear()
+    _asked.clear()
