@@ -21,8 +21,8 @@ function page() {
     addEventListener(name, fn) { (this.on[name] ||= []).push(fn); }
     removeAttribute() { this.src = ''; }
     load() { Object.assign(this, { readyState: p.slow ? 0 : 4, currentTime: 0, paused: true, error: null, duration: p.length }); }
-    play() { this.paused = false; return Promise.resolve(); }
-    pause() { this.paused = true; }
+    play() { if (p.header) { this.waits = true; return new Promise(() => {}); } this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; this.waits = false; }
     canPlayType() { return 'maybe'; }
   }
   const store = { getItem: () => 'client-0123456789', setItem() {} };
@@ -56,6 +56,7 @@ function page() {
   p.fetched = uri => made.some(el => el.src === uri);
   p.holdAnswer = () => { let open; gate = new Promise(r => { open = r; }); return async () => { gate = null; open(); await rest(); }; };
   p.track = () => made.find(el => el.src === A);
+  p.next = () => made.find(el => el.src === '/media/2.flac?e=2');
   p.breaks = async (error, at) => { const el = p.track(); Object.assign(el, { currentTime: at, paused: true, error: { code: error } }); el.on.error.forEach(fn => fn({ target: el })); await rest(); };
   return p;
 }
@@ -356,6 +357,29 @@ test('Pause just after Next: the answer about the new track was asked before it,
   assert.deepEqual([p.heard(), p.sent], [undefined, ['pause']]);
   await p.sync();
   assert.equal(p.heard(), undefined);
+});
+
+test('the next track failed while it was fetched ahead: at its turn it is fetched again, and plays', async () => {
+  const p = page();
+  await p.sync();
+  p.track().currentTime = 180;
+  await p.sync();
+  assert.ok(p.fetched('/media/2.flac?e=2'));
+  p.next().error = { code: UNSUPPORTED };  // the server was away: the browser calls it that
+  const track = p.track();
+  Object.assign(track, { ended: true });
+  track.on.ended.forEach(fn => fn({ target: track }));
+  assert.deepEqual([p.next().error, p.next().paused], [null, false]);
+  assert.equal(p.sent.length, 0);
+});
+
+test('Pause from another screen while an AIFF still reads its header: it does not start', async () => {
+  const p = page();
+  p.header = true;  // it says "paused" until its header is here
+  await p.sync();
+  assert.deepEqual([p.track().paused, p.track().waits], [true, true]);
+  await p.sync({ cmd: 2, want: 'PAUSED_PLAYBACK' });
+  assert.equal(p.track().waits, false);
 });
 
 test('while paused, the other buttons are not Play: volume, a place, the next one', async () => {

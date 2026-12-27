@@ -1992,6 +1992,125 @@ test.describe('Player', () => {
     await expect(page.locator('#browse-body h2')).toBeInViewport();
   });
 
+  test('after a click on the volume slider it follows the device again, and the wheel counts from there', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    const vol = page.locator('#np-volume');
+    await vol.click();
+    await expect(vol).toBeFocused();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.evaluate(() => { _volumeTouched = 0; _applyState({ ...playerState, volume: 10 }); });  // turned down on the device, a while later
+    await expect(vol).toHaveValue('10');
+    await page.mouse.wheel(0, -100);
+    await expect.poll(() => sent.at(-1)).toBe(11);
+  });
+
+  test('while the mouse holds the volume slider, the device does not move it', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    await page.route('**/api/player/volume', r => r.fulfill({ json: {} }));
+    const vol = page.locator('#np-volume');
+    await vol.hover();
+    await page.mouse.down();
+    const held = await vol.inputValue();
+    const told = () => page.evaluate(() => { _volumeTouched = 0; _applyState({ ...playerState, volume: 3 }); });
+    await told();
+    await expect(vol).toHaveValue(held);
+    await page.mouse.up();
+    await told();
+    await expect(vol).toHaveValue('3');
+  });
+
+  test('volume: a step counts from the level the device has now, never from where a slider was left', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    let level = 32;
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', r => r.fulfill({ json: FAKE.player({ volume: level }) }));
+    const vol = page.locator('#np-volume');
+    const old = change => page.evaluate(c => { _volumeTouched = 0; _applyState({ ...playerState, ...c }); }, change);
+    const notch = async () => { const n = sent.length; await page.mouse.wheel(0, -100); await expect.poll(() => sent.length).toBe(n + 1); return sent.at(-1); };
+
+    await vol.hover();
+    await page.mouse.down({ button: 'right' });  // its release may never come: the system's menu takes it
+    level = 10;
+    await old({ volume: 10 });
+    await expect(vol).toHaveValue('10');
+    expect(await notch(), 'after a right click').toBe(11);
+    await page.mouse.up({ button: 'right' });
+
+    await old({ volume: 32 });
+    await page.mouse.down();  // held still, while it is turned down on the device
+    await expect.poll(() => sent.length).toBe(2);  // the click's own level
+    await old({ volume: 10 });
+    await page.mouse.up();
+    expect(await notch(), 'let go after a while').toBe(11);
+
+    await old({ volume: 32 });
+    const before = sent.length;
+    await page.evaluate(() => {
+      _levelAt = 0;  // the page was hidden, and it was turned down meanwhile
+      document.getElementById('np-volume-wrap').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => page.evaluate(() => playerState.volume)).toBe(10);  // asked for at once
+    await page.waitForTimeout(200);
+    expect(sent.length, 'nothing is sent from an old level').toBe(before);
+    expect(await notch(), 'the next one counts from the level of now').toBe(11);
+
+    await page.evaluate(() => { setVolume(48); _applyState({ ...playerState, volume: 10, renderer: { ...playerState.renderer, udn: 'uuid:another' } }); });
+    await page.waitForTimeout(300);
+    expect(sent.at(-1), 'a level meant for one device does not reach another').not.toBe(48);
+    expect(await page.evaluate(() => _levelNow())).toBe(10);
+
+    const quiet = async (what, why) => { const n = sent.length; await page.evaluate(what); await page.waitForTimeout(300); expect(sent.length, why).toBe(n); };
+    await vol.focus();
+    for (const [key, to] of [['PageUp', 20], ['Control+ArrowUp', 11]]) {
+      await old({ volume: 10 });
+      await page.evaluate(() => { document.getElementById('np-volume').value = 40; });  // where it was left
+      await page.keyboard.press(key);
+      await expect.poll(() => sent.at(-1), key).toBe(to);
+    }
+    await quiet(() => {
+      const other = WaxZone.get;
+      _volumeTouched = 0;
+      WaxZone.get = () => 'uuid:another';  // chosen in another tab, not heard of here yet
+      volumeStep(1);
+      setVolume(48);
+      WaxZone.get = other;
+    }, 'nothing is sent to a device this page does not show');
+  });
+
+  test('volume with a finger: on from the level of now, and no tap while it is not known', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', () => {});  // no answer
+    const finger = (type, dx, before = '') => page.evaluate(([type, dx, before]) => {
+      if (before === 'turned down') { _volumeTouched = 0; _applyState({ ...playerState, volume: 10 }); }
+      if (before === 'not known') { _volumeTouched = 0; _levelAt = 0; }
+      const input = document.getElementById('np-volume'), r = input.getBoundingClientRect();
+      input.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true, clientX: r.left + r.width * 0.8 + dx, clientY: r.top + r.height / 2 }));
+    }, [type, dx, before]);
+
+    await finger('pointerdown', 0, 'not known');
+    await finger('pointermove', -30);
+    await finger('pointerup', -30);
+    await page.waitForTimeout(300);
+    expect(sent, 'a swipe while the level is not known').toEqual([]);
+
+    await finger('pointerdown', 0, 'turned down');
+    await page.evaluate(() => { _applyState({ ...playerState, volume: 40 }); });
+    await finger('pointermove', 20);
+    await expect.poll(() => sent.at(-1)).toBeGreaterThan(39);
+    await finger('pointermove', 32, 'turned down');  // the finger lay still meanwhile
+    await expect.poll(() => sent.at(-1)).toBeLessThan(20);
+    await finger('pointerup', 32);
+  });
+
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
     test.skip(!isDesktop(page), 'the volume slider is desktop only');
     await openLibrary(page);
@@ -2165,6 +2284,26 @@ test.describe('Now Playing screen', () => {
     await expect.poll(() => asked).toBe(2);
     await page.waitForTimeout(2300);
     expect(asked).toBe(2);
+  });
+
+  test('a lost answer about the levels is asked for again', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0;
+    await page.route('**/api/tracks/*/meters', route => (++asked === 1 ? route.abort() : route.fallback()));
+    await page.locator('#np-title').click();
+    await expect.poll(() => asked).toBe(2);
+  });
+
+  test('a track without a waveform is asked about once', async ({ page }) => {
+    let asked = 0;
+    await mockApi(page);
+    await page.route('**/api/tracks/*/waveform', route => { asked += 1; return route.fulfill({ status: 404, json: { error: 'not found' } }); });
+    await page.goto('/#library');
+    await expect.poll(() => asked).toBe(1);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) Waveform.update(playerState); });
+    await page.waitForTimeout(200);
+    expect(asked).toBe(1);
   });
 
   test('the waveform is drawn again only when its played part moves, not on every frame', async ({ page }) => {
@@ -2889,6 +3028,30 @@ test.describe('Device test', () => {
     await expect(page.locator('[data-step="aiff"]')).toContainText('does not work');
     await expect(box).toHaveScreenshot('devicetest-result.png');
     expect(answers.map(a => [a.udn, a.token, a.ask, a.value])).toEqual([['uuid:fake-1', 't', 'q0', '4'], ['uuid:fake-1', 't', 'q1', 'high']]);
+  });
+
+  test('closed while the test is still starting: it is stopped, nobody would answer it', async ({ page }) => {
+    await mockApi(page);
+    let go;
+    const held = new Promise(r => { go = r; });
+    const stopped = [];
+    await page.route('**/api/devicetest/**', async r => {
+      const what = new URL(r.request().url()).pathname.split('/').pop();
+      if (what === 'stop') stopped.push(r.request().postDataJSON().token);
+      if (what === 'start') await held;
+      await r.fulfill({ json: { token: 't', state: 'running', step: 'flac', steps: {}, ask: null } });
+    });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').first().click();
+    await page.evaluate(() => { DeviceTest.open(document.querySelector('.settings-device').dataset.udn); });
+    await expect(page.locator('#devicetest-modal')).toBeVisible();
+    const starting = page.waitForRequest('**/api/devicetest/start');
+    await page.evaluate(() => { DeviceTest.start(); });
+    await starting;
+    await page.evaluate(() => AppModal.hide('devicetest-modal'));
+    await expect(page.locator('#devicetest-modal')).toBeHidden();
+    go();
+    await expect.poll(() => stopped).toEqual(['t']);
   });
 
   test('the report is shown whole before GitHub opens, and a firmware can be added', async ({ page }) => {
@@ -5904,5 +6067,161 @@ test.describe('playlists', () => {
     await page.evaluate(id => Profiles.choose(id), kim);
     await expect(page).toHaveURL(/#library\/playlists$/);
     await expect(page.locator('#browse-body')).toContainText('No playlists yet');
+  });
+});
+
+// ── what is kept right on the library's pages when answers come late, or not at all ──
+
+test.describe('library: late answers and lost ones', () => {
+  const answer = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  test('two tags one right after the other: both stay', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    const field = page.locator('#album-tags .tag-input');
+    await expect(field).toBeVisible();
+    await page.evaluate(() => { addAlbumTag(2, 'rainy day'); addAlbumTag(2, 'long drive'); });
+    await field.fill('half a wo');  // being typed when the answers come
+    await expect(page.locator('#album-tags .tag-chip')).toHaveText(['rainy day', 'long drive']);
+    await expect(field).toHaveValue('half a wo');
+    expect((await page.evaluate(() => apiGet('/api/albums/2'))).tags).toEqual(['rainy day', 'long drive']);
+  });
+
+  test('a tag saved late does not come onto the next album', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    await expect(page.locator('#album-tags')).toHaveAttribute('data-album-id', '2');
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/albums/2/tags', async route => { await held; return route.fallback(); });
+    await page.evaluate(() => addAlbumTag(2, 'rainy day'));
+    await page.goto('/#album/4');
+    await expect(page.locator('#album-tags')).toHaveAttribute('data-album-id', '4');
+    const saved = page.waitForResponse('**/api/albums/2/tags');
+    go();
+    await saved;
+    await expect.poll(() => page.evaluate(() => albums.find(a => a.id === 2).tags)).toEqual(['rainy day']);
+    await expect(page.locator('#album-tags')).toHaveAttribute('data-album-id', '4');
+    await expect(page.locator('#album-tags .tag-chip')).toHaveCount(0);
+    expect(await page.evaluate(() => _currentAlbum.id)).toBe(4);
+  });
+
+  test('the last album of a tag loses it: the wall is whole again', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    const all = await page.locator('#library-grid > *').count();
+    await page.evaluate(() => setTagFilter('own on vinyl'));
+    await expect(page.locator('#library-grid > *')).toHaveCount(1);
+    await page.evaluate(async () => { await apiPost('/api/albums/1/tags', { tags: [] }); await loadTags(); });
+    await expect(page.locator('#library-grid > *')).toHaveCount(all);
+  });
+
+  test('a heart stays when its list is drawn again', async ({ page }) => {
+    await openLibrary(page);
+    await page.route('**/api/like', route => answer(route, { ok: true }));
+    await page.goto('/#library/tracks');
+    const heart = page.locator('.tl-track .heart-btn:not(.liked)').first();
+    const which = await heart.getAttribute('data-like');
+    await page.evaluate(w => toggleLike('track', Number(w.split(':')[1]), document.querySelector(`.tl-track [data-like="${w}"]`)), which);
+    await expect(page.locator(`.tl-track [data-like="${which}"]`)).toHaveClass(/liked/);
+    await page.evaluate(() => _drawTrackList());
+    await expect(page.locator(`.tl-track [data-like="${which}"]`)).toHaveClass(/liked/);
+  });
+
+  test('Tracks: a page that does not come is asked for again by a tap, never over and over', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0, away = true;
+    await page.route('**/api/tracks?*', route => { asked++; return away ? answer(route, { error: 'away' }, 503) : route.fallback(); });
+    await page.goto('/#library/tracks');
+    const again = page.locator('#browse-body').getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(asked).toBe(1);
+    away = false;
+    await again.click();
+    await expect(page.locator('.tl-track').first()).toBeVisible();
+    await expect(again).toHaveCount(0);
+  });
+
+  test('History: the same for its next page', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0, away = true;
+    await page.route('**/api/history?*', async route => {
+      if (!route.request().url().includes('before=')) return answer(route, { items: FAKE.historyItems(), next_before: 5 });
+      asked++;
+      return away ? answer(route, { error: 'away' }, 503) : answer(route, { items: [], next_before: null });
+    });
+    await page.locator('#np-queue').click();
+    await page.locator('#drawer-tab-history').click();
+    const again = page.locator('#history-list').getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible();
+    await page.locator('#history-list').evaluate(el => { el.scrollTop = el.scrollHeight; });  // the end of the list lies above the player bar
+    await page.waitForTimeout(500);
+    expect(asked).toBe(1);
+    away = false;
+    await again.click();
+    await expect(again).toHaveCount(0);
+  });
+
+  test('Tracks follows a scan, and keeps its place meanwhile', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#library/tracks');
+    await expect(page.locator('.tl-track')).toHaveCount(72);
+    await page.route('**/api/albums', route => answer(route, FAKE.ALBUMS.slice(1)));
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/tracks?*', async route => {
+      await held;
+      return answer(route, { total: 1, offset: 0, tracks: [{ ...FAKE.tracksFor(FAKE.ALBUMS[1])[0], title: 'New Since The Scan', album_id: 2, album: 'x', added: 1 }] });
+    });
+    await page.evaluate(() => loadAlbums());
+    await expect(page.locator('.tl-track')).toHaveCount(72);  // not emptied while it is asked for
+    go();
+    await expect(page.locator('.tl-track')).toHaveCount(1);
+    await expect(page.locator('.tl-track')).toContainText('New Since The Scan');
+  });
+
+  test('Edit details closed while it saves: it is said, and the page shows it', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/albums/2/details', async route => { if (route.request().method() === 'POST') await held; return route.fallback(); });
+    await page.evaluate(() => AlbumEdit.open());
+    await page.locator('#edit-title').fill('Another Name');
+    await page.locator('#edit-save').click();
+    await page.evaluate(() => AppModal.close('details-modal'));
+    go();
+    await expect(page.getByText('Album details saved')).toBeVisible();
+    await expect(page.locator('#detail-body')).toContainText('Another Name');
+  });
+
+  test('Folders finds a name without its accents', async ({ page }) => {
+    const list = FAKE.ALBUMS.map((a, i) => (i > 1 ? a : { ...a, folder: `Fake Music/\u00c9t\u00e9 \u00e0 N\u00eemes/${i}` }));
+    await openLibrary(page, { albums: list });
+    await page.goto(`/#library/folders/${encodeURIComponent('Fake Music')}`);
+    const cards = page.locator('#browse-body button[data-path]');
+    await expect(cards).toHaveCount(2);  // that one and Club
+    await page.evaluate(() => { document.getElementById('filter-input').value = 'ete a nimes'; onFilterInput(); });
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('N\u00eemes');
+  });
+
+  test('Back before the album has come: once is enough', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => goBrowse('genres'));
+    await page.evaluate(() => goBrowse('folders'));
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/albums/3', async route => { await held; return answer(route, { error: 'away' }, 503); });
+    await page.evaluate(() => showAlbum(3));
+    await expect(page.locator('#view-album')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#library\/folders$/);
+    const said = page.waitForResponse('**/api/albums/3');
+    go();
+    await said;
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/#library\/folders$/);
   });
 });

@@ -194,7 +194,25 @@ class OutsideTest(test_door.Doors):
         asked = [(m, p) for p in sorted(test_door.routes()) for m in ("GET", "POST") if (m, p) not in there]
         asked += [
             ("GET", p)
-            for p in ("/static/lab/", "/static/lab/index.html", "/api/player/art", "/api/albums/1/covers", "/api/albums/1/details", "/api/albums/01x")
+            for p in (
+                "/static/lab/",
+                "/static/lab/index.html",
+                "/static/%6cab/index.html",
+                "/static/x/../lab/index.html",
+                "/static/./lab/index.html",
+                "/static//lab/index.html",
+            )
+        ]
+        asked += [
+            ("GET", p)
+            for p in (
+                "/static/LAB/index.html",
+                "/static/js/..%2flab/index.html",
+                "/api/player/art",
+                "/api/albums/1/covers",
+                "/api/albums/1/details",
+                "/api/albums/01x",
+            )
         ]
         asked += [
             ("GET", p) for p in ("/api/tracks/1234567890123/waveform", "/api/backup/download/x.zip", "/calibration/clicks.wav", "/api/outside", "/api/settings")
