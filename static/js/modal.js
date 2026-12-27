@@ -165,6 +165,16 @@ const AppModal = (() => {
     inst.closing = end;
   }
 
+  /** Close it and wait until it has gone: the page is at its place again then. At once when it was closed already. */
+  function close(id) {
+    const inst = _instances[id];
+    if (!inst || !(inst.visible || inst.closing)) return Promise.resolve();
+    return new Promise(resolve => {
+      inst.el.addEventListener('modal:hidden', resolve, { once: true });
+      hide(id);
+    });
+  }
+
   function getInstance(id) {
     const inst = _instances[id];
     if (!inst || !inst.visible) return null;
@@ -173,5 +183,5 @@ const AppModal = (() => {
 
   const top = () => _stack[_stack.length - 1] || null;
 
-  return { show, hide, getInstance, top };
+  return { show, hide, close, getInstance, top };
 })();

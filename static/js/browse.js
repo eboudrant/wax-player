@@ -22,7 +22,7 @@ function setBrowse(mode, value = '') {
   if (onScreen) _viewScroll[browseHash()] = window.scrollY;
   browseMode = mode;
   browseValue = value;
-  if (!albums.length && mode !== 'tracks' && mode !== 'playlists') return;  // not loaded yet: loadAlbums() renders
+  if (!_albumsLoaded && mode !== 'tracks' && mode !== 'playlists') return;  // not loaded yet: loadAlbums() renders
   renderLibrary();
   if (mode === 'albums') searchTracks(document.getElementById('filter-input').value);
   if (onScreen) window.scrollTo(0, _viewScroll[browseHash()] || 0);
@@ -334,7 +334,7 @@ function renderBrowseBody() {
   const parts = browseValue ? browseValue.split('/') : [];
   const crumbs = [['Folders', browseHash('folders', '')]];
   parts.slice(0, -1).forEach((p, i) => crumbs.push([p, browseHash('folders', parts.slice(0, i + 1).join('/'))]));
-  const shown = folders.filter(f => !q || f.name.toLowerCase().includes(q));
+  const shown = folders.filter(f => !q || foldText(f.name).includes(foldText(q)));
   const total = here.length + folders.reduce((n, f) => n + f.albums.length, 0);
   box.innerHTML = (browseValue ? _browseHeaderHtml(crumbs.length > 1 ? crumbs : [crumbs[0]], parts[parts.length - 1], `${total} albums`) : '') +
     (shown.length ? `<div class="${_CARD_GRID} ${here.length ? 'mb-12' : ''}">${shown.map(f =>
@@ -345,7 +345,7 @@ function renderBrowseBody() {
 // ── tracks: the whole library, sorted on the server, loaded a page at a time while scrolling ──
 
 const TRACK_PAGE = 200;
-const _tl = { key: '', tracks: [], total: 0, loading: false, seq: 0 };
+const _tl = { key: '', tracks: [], total: 0, loading: false, failed: false, seq: 0 };
 let _tlObserver = null;
 
 function _tlKey() {
@@ -357,6 +357,7 @@ async function _loadTrackPage() {
   const key = _tlKey();
   if (key !== _tl.key) Object.assign(_tl, { key, tracks: [], total: 0 });
   _tl.loading = true;
+  _tl.failed = false;
   const seq = ++_tl.seq;
   try {
     const params = new URLSearchParams({ sort: trackSort, offset: _tl.tracks.length, limit: TRACK_PAGE, q: _filterText() });
@@ -367,7 +368,42 @@ async function _loadTrackPage() {
     _tl.total = r.total;
     _tl.loaded = true;
   } catch (e) {
-    toast('Could not load the tracks', 'error');
+    if (seq === _tl.seq) _tl.failed = true;  // its button asks again, never the list by itself
+  } finally {
+    if (seq === _tl.seq) _tl.loading = false;
+  }
+  if (browseMode === 'tracks') _drawTrackList();
+}
+
+/** The library changed: as many tracks as there were are asked for again, and the list stays as it is until they are here. */
+async function refreshTrackList() {
+  if (browseMode !== 'tracks' || !_tl.loaded || _tl.key !== _tlKey()) {
+    _tl.key = '';  // read anew when it is looked at
+    return;
+  }
+  const key = _tl.key, had = _tl.tracks.length;
+  const seq = ++_tl.seq;
+  _tl.loading = true;
+  const tracks = [];
+  let total;
+  try {
+    do {
+      const params = new URLSearchParams({ sort: trackSort, offset: tracks.length, limit: Math.max(TRACK_PAGE, Math.min(500, had - tracks.length)), q: _filterText() });
+      if (trackDesc) params.set('desc', '1');
+      const r = await apiGet(`/api/tracks?${params}`);
+      if (seq !== _tl.seq) return;
+      if (key !== _tlKey()) {
+        _tl.key = '';  // read anew when it is looked at
+        return;
+      }
+      tracks.push(...r.tracks);
+      total = r.total;
+      if (!r.tracks.length) break;
+    } while (tracks.length < Math.min(had, total));
+    Object.assign(_tl, { tracks, total, failed: false });
+  } catch (e) {
+    if (seq === _tl.seq) _tl.key = '';  // the next look reads it anew
+    return;
   } finally {
     if (seq === _tl.seq) _tl.loading = false;
   }
@@ -377,7 +413,7 @@ async function _loadTrackPage() {
 function renderTrackList() {
   if (_tl.key !== _tlKey()) {
     _tl.seq++;  // a page still loading for the old order is dropped
-    Object.assign(_tl, { key: _tlKey(), tracks: [], total: 0, loading: false, loaded: false });
+    Object.assign(_tl, { key: _tlKey(), tracks: [], total: 0, loading: false, loaded: false, failed: false });
     _drawTrackList();
     _loadTrackPage();
   } else {
@@ -447,7 +483,7 @@ function _drawTrackList() {
   const box = document.getElementById('browse-body');
   const count = _tl.loaded ? `${_tl.total.toLocaleString()} track${_tl.total === 1 ? '' : 's'}` : '';
   const empty = _tl.loaded && !_tl.total ? `<p class="text-sm text-outline py-6">No track matches “${esc(_filterText())}”.</p>` : '';
-  const spinner = !_tl.loaded || _tl.tracks.length < _tl.total
+  const spinner = _tl.failed ? moreFailedHtml('_loadTrackPage()') : !_tl.loaded || _tl.tracks.length < _tl.total
     ? '<div id="tl-more" class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>' : '';
   Keys.keep(box, () => { box.innerHTML = `
     <div class="flex items-baseline gap-3 mb-4">

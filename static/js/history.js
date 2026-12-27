@@ -5,7 +5,7 @@
 
 const DRAWER_TABS = ['history', 'album', 'queue'];  // the past, what plays now, what comes next
 let drawerTab = DRAWER_TABS.includes(localStorage.getItem('wp.drawerTab')) ? localStorage.getItem('wp.drawerTab') : 'queue';
-const _hist = { items: [], next: null, loading: false, key: '' };
+const _hist = { items: [], next: null, loading: false, failed: false, key: '' };
 let _histObserver = null;
 
 function setDrawerTab(tab) {
@@ -100,7 +100,8 @@ function _drawHistory() {
     }
     html += _historyRowHtml(it);
   }
-  if (_hist.next) html += '<div id="history-more" class="py-4 text-center text-xs text-outline">Loading…</div>';
+  if (_hist.next && _hist.failed) html += moreFailedHtml('_loadHistoryPage()');
+  else if (_hist.next) html += '<div id="history-more" class="py-4 text-center text-xs text-outline">Loading…</div>';
   Keys.keep(list, () => { list.innerHTML = html; });
   const more = document.getElementById('history-more');
   if (more) {
@@ -117,8 +118,9 @@ async function _loadHistoryPage() {
     const r = await apiGet(`/api/history?before=${_hist.next}&limit=50`);
     _hist.items.push(...r.items);
     _hist.next = r.next_before;
+    _hist.failed = false;
   } catch (e) {
-    toast('Could not load the history', 'error');
+    _hist.failed = true;  // its button asks again, never the list by itself
   } finally {
     _hist.loading = false;
   }
@@ -140,6 +142,7 @@ async function loadHistory(force = false) {
     _hist.key = key;
     _hist.items = r.items;
     _hist.next = r.next_before;
+    _hist.failed = false;
   } catch (e) {
     document.getElementById('history-list').innerHTML = '<p class="text-danger text-sm py-4 px-2">Could not load the history.</p>';
     return;
