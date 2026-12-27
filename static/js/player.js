@@ -440,7 +440,7 @@ function initSeekBar() {
 
 let _volumeTimer = null;
 let _volumeTouched = 0;  // last local change: polls in flight still carry the old level for a moment
-let _volumeHeld = false;  // a finger on a volume slider: nothing moves it but the finger
+let _volumeHeld = false;  // a finger or the mouse button on a volume slider: nothing else moves it
 const _maxVolume = () => playerState?.max_volume || 100;  // the device's limit, set in Settings
 
 function setVolume(v) {
@@ -484,12 +484,25 @@ function showVolumeOsd(v) {
 const TOUCH_VOLUME = { slow: 0.25, fast: 1.5, speed: 0.8, still: 6 };  // tuned on the iPad: 0.4 / 2.5 / 0.6 was too sensitive  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
 // how far (px) a finger may wander and still be a tap
 
+/** The mouse button is down on a volume slider. */
+function _holdVolume() {
+  _volumeHeld = true;
+  const over = new AbortController();
+  const end = () => {
+    over.abort();
+    _volumeHeld = false;
+    _volumeTouched = Date.now();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, end, { signal: over.signal });  // let go anywhere
+}
+
 /**
  * Volume with a finger (an iPad, a phone), on the whole volume area (`zone`: the slider, its icons, the level): a swipe
  * in any direction, right or up louder, left or down quieter, by its distance and speed (fine when slow, further when
  * fast), sent while it moves; a tap on the slider sets the volume there (its end is the device's limit, Settings), a
  * tap on a button is that button's. The mouse keeps the browser's slider.
- * While held, no update from the device moves it.
+ * While held, no update from the device moves it, for the mouse too. Let go, it follows the device, also with the focus still on it: the wheel and
+ * the buttons count from where it stands.
  */
 function attachTouchVolume(input, zone = input) {
   if (!input || !zone || zone.dataset.touch) return;
@@ -501,6 +514,7 @@ function attachTouchVolume(input, zone = input) {
     if (drag) drag.touch = true;  // no click comes after this: a tap on a button is clicked below
   }, { passive: false });
   zone.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.target === input) _holdVolume();
     if (e.pointerType === 'mouse' || drag) return;
     if (!e.target.closest('button')) e.preventDefault();  // no jump to where the finger lands
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp,
@@ -665,7 +679,7 @@ function _applyState(s, sent) {
   volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
   const max = s.max_volume || 100;
   if (vol.max !== String(max)) vol.max = max;  // the slider ends at the device's limit
-  if (s.volume !== null && !_volumeHeld && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
+  if (s.volume !== null && !_volumeHeld && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
   vol.style.setProperty('--fill', `${vol.value / max * 100}%`);
   document.getElementById('np-volume-wrap').title = max < 100 ? `Volume, up to ${max} (scroll to change)` : 'Volume (scroll to change)';
 

@@ -41,12 +41,12 @@ const NowPlaying = (() => {
   async function _loadLevels(trackId) {
     if (loading?.trackId === trackId || levels?.trackId === trackId) return;
     const mine = loading = { trackId };
-    let data = null, later = false;
+    let data = null, later = true;  // no answer: asked again
     try {
       const r = await fetch(`/api/tracks/${trackId}/meters`);
       if (r.ok) data = await r.json();
-      later = r.status === 503;  // too much at once, from outside: asked again
-    } catch (e) { /* the needles stay down */ }
+      later = [502, 503, 504].includes(r.status);  // too much at once from outside, or a proxy before a server that is away
+    } catch (e) { /* the needles stay down meanwhile */ }
     if (later) await new Promise(done => setTimeout(done, 2000));  // then `update` asks again, for the track that plays by then
     if (loading !== mine) return;  // another track meanwhile
     loading = null;
@@ -571,7 +571,7 @@ const NowPlaying = (() => {
     $('npf-device').classList.toggle('offline', !!r && !s.connected);
     const vol = !!(s?.can_volume && s.volume !== null);
     $('npf-volume').classList.toggle('hidden', !vol);
-    if (vol && !_volumeHeld && Date.now() - _volumeTouched > 2000 && document.activeElement !== $('npf-volume-range')) showVolume(s.volume);
+    if (vol && !_volumeHeld && Date.now() - _volumeTouched > 2000) showVolume(s.volume);
     $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
     $('npf-meters-note').classList.toggle('hidden', !now);
     _fitIfChanged();

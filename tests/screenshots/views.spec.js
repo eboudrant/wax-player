@@ -1984,6 +1984,37 @@ test.describe('Player', () => {
     await expect(page.locator('#browse-body h2')).toBeInViewport();
   });
 
+  test('after a click on the volume slider it follows the device again, and the wheel counts from there', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    const vol = page.locator('#np-volume');
+    await vol.click();
+    await expect(vol).toBeFocused();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.evaluate(() => { _volumeTouched = 0; _applyState({ ...playerState, volume: 10 }); });  // turned down on the device, a while later
+    await expect(vol).toHaveValue('10');
+    await page.mouse.wheel(0, -100);
+    await expect.poll(() => sent.at(-1)).toBe(11);
+  });
+
+  test('while the mouse holds the volume slider, the device does not move it', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    await page.route('**/api/player/volume', r => r.fulfill({ json: {} }));
+    const vol = page.locator('#np-volume');
+    await vol.hover();
+    await page.mouse.down();
+    const held = await vol.inputValue();
+    const told = () => page.evaluate(() => { _volumeTouched = 0; _applyState({ ...playerState, volume: 3 }); });
+    await told();
+    await expect(vol).toHaveValue(held);
+    await page.mouse.up();
+    await told();
+    await expect(vol).toHaveValue('3');
+  });
+
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
     test.skip(!isDesktop(page), 'the volume slider is desktop only');
     await openLibrary(page);
@@ -2157,6 +2188,26 @@ test.describe('Now Playing screen', () => {
     await expect.poll(() => asked).toBe(2);
     await page.waitForTimeout(2300);
     expect(asked).toBe(2);
+  });
+
+  test('a lost answer about the levels is asked for again', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0;
+    await page.route('**/api/tracks/*/meters', route => (++asked === 1 ? route.abort() : route.fallback()));
+    await page.locator('#np-title').click();
+    await expect.poll(() => asked).toBe(2);
+  });
+
+  test('a track without a waveform is asked about once', async ({ page }) => {
+    let asked = 0;
+    await mockApi(page);
+    await page.route('**/api/tracks/*/waveform', route => { asked += 1; return route.fulfill({ status: 404, json: { error: 'not found' } }); });
+    await page.goto('/#library');
+    await expect.poll(() => asked).toBe(1);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) Waveform.update(playerState); });
+    await page.waitForTimeout(200);
+    expect(asked).toBe(1);
   });
 
   test('the waveform is drawn again only when its played part moves, not on every frame', async ({ page }) => {
@@ -2881,6 +2932,30 @@ test.describe('Device test', () => {
     await expect(page.locator('[data-step="aiff"]')).toContainText('does not work');
     await expect(box).toHaveScreenshot('devicetest-result.png');
     expect(answers.map(a => [a.udn, a.token, a.ask, a.value])).toEqual([['uuid:fake-1', 't', 'q0', '4'], ['uuid:fake-1', 't', 'q1', 'high']]);
+  });
+
+  test('closed while the test is still starting: it is stopped, nobody would answer it', async ({ page }) => {
+    await mockApi(page);
+    let go;
+    const held = new Promise(r => { go = r; });
+    const stopped = [];
+    await page.route('**/api/devicetest/**', async r => {
+      const what = new URL(r.request().url()).pathname.split('/').pop();
+      if (what === 'stop') stopped.push(r.request().postDataJSON().token);
+      if (what === 'start') await held;
+      await r.fulfill({ json: { token: 't', state: 'running', step: 'flac', steps: {}, ask: null } });
+    });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').first().click();
+    await page.evaluate(() => { DeviceTest.open(document.querySelector('.settings-device').dataset.udn); });
+    await expect(page.locator('#devicetest-modal')).toBeVisible();
+    const starting = page.waitForRequest('**/api/devicetest/start');
+    await page.evaluate(() => { DeviceTest.start(); });
+    await starting;
+    await page.evaluate(() => AppModal.hide('devicetest-modal'));
+    await expect(page.locator('#devicetest-modal')).toBeHidden();
+    go();
+    await expect.poll(() => stopped).toEqual(['t']);
   });
 
   test('the report is shown whole before GitHub opens, and a firmware can be added', async ({ page }) => {
