@@ -4106,7 +4106,7 @@ test.describe('Pages', () => {
     const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
       way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }],
       browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at + 7200 }],
-      devices: [{ id: 'd1', name: 'Kitchen phone', profile: 'main', made: at, used: at, waits: 0, person: 'robin@example.com', new: true }], invitation: null, client: true };
+      devices: [{ id: 'd1', name: 'Kitchen tablet', profile: 'main', made: at, used: at, waits: 0, person: 'robin@example.com', new: true }], invitation: null, client: true };
     await mockApi(page, { outside });
     const sent = [], asked = [];
     await page.route('**/api/outside/device', r => {
@@ -4116,20 +4116,22 @@ test.describe('Pages', () => {
       if (body.remove) outside.devices = [];
       return r.fulfill({ json: outside });
     });
-    page.on('dialog', d => { asked.push(d.message()); d.accept(); });
+    page.on('dialog', d => { asked.push(d.message()); return d.message().startsWith('Sign out') ? d.dismiss() : d.accept(); });
     await page.goto('/#settings/outside');
     const line = page.locator('#outside-browsers li').first();
-    await expect(line).toContainText('Kitchen phone');  // on top, though the browser was used later
+    await expect(line).toContainText('Kitchen tablet');  // on top, though the browser was used later
     await expect(line).toContainText('New. Let in from outside by');
     await expect(page.locator('#outside-people')).toContainText('Signed in on 2 devices.');
     await expect(page.locator('#outside-browsers')).toHaveScreenshot('settings-outside-new-device.png');
-    await page.getByRole('button', { name: 'Seen: Kitchen phone' }).click();
-    await expect(page.locator('#outside-browsers li').last()).toContainText('Kitchen phone');
+    await page.getByRole('button', { name: 'Seen: Kitchen tablet' }).click();
+    await expect(page.locator('#outside-browsers li').last()).toContainText('Kitchen tablet');
     await expect(page.locator('#outside-browsers')).not.toContainText('New.');
-    await page.getByRole('button', { name: 'Remove Kitchen phone' }).click();
+    await page.getByRole('button', { name: 'Sign out Safari on Mac' }).click();
+    expect(asked.pop()).toMatch(/can sign in again\. A device that they let in stays: remove it too if you do not know it\.$/);
+    await page.getByRole('button', { name: 'Remove Kitchen tablet' }).click();
     await expect(page.locator('#outside-browsers li')).toHaveCount(1);
     expect(sent).toEqual([{ id: 'd1', seen: true }, { id: 'd1', remove: true }]);
-    expect(asked[0]).toMatch(/^Remove Kitchen phone\? .+ can let it in again\. To keep them out, remove robin@example\.com from the list\.$/);
+    expect(asked[0]).toMatch(/^Remove Kitchen tablet\? .+ can let it in again\. To keep them out, remove robin@example\.com from the list\.$/);
   });
 
   test('outside: a device takes its invitation at home, and waits for its first time outside', async ({ page }) => {

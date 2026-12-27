@@ -20,7 +20,8 @@ address for outside, with a key that it made itself. From then on that key is wh
 
 data/devices.json (0600), in no backup, and nothing of a key goes to a page:
 {"devices": {hash of the key: {"id", "name", "profile", "made", "used", "late", "shared": for `prove`, once the key was here}},
- "signed": {hash of the key: {"id", "name", "address", "mark", "made", "used", "late", "shared", "new": until an admin has seen it}},
+ "signed": {hash of the key: {"id", "name", "address", "mark", "made", "used", "late", "shared", "code": the hash of what it came with,
+  "new": until an admin has seen it}},
  "waiting": {hash of the key: {"id", "name", "profile", "made", "invitation": the hash of its secret, "opened", "ends"}}}
 A file of its own: a version from before that is gone back to writes signed-in.json without what it does not know.
 """
@@ -59,6 +60,7 @@ WHY = {  # what a device is told, and with which status. The sentences are for p
     "old": (410, "this invitation is too old: ask for a new one"),
     "used": (410, "this invitation was used already: ask for a new one"),
     "unknown": (410, "this invitation is not good any more: ask for a new one"),
+    "full": (409, "there is no room for one more device: remove one first"),
     "no_proof": (404, "there is no proof for this"),
     "later": (429, "too much at once: wait a moment"),
     "trouble": (503, "this server cannot tell right now: try again"),
@@ -266,30 +268,36 @@ def redeem(secret, key, name) -> dict:
         return _in(d)
 
 
-def let_in(address: str, mark: str, name: str, key: str, again: bool) -> dict:
-    """The device that this person of the list let in (server/letin.py) is in, with the answer of `redeem`. `again`: it asks once more."""
+def came_with(code: str, k: str) -> dict | None:
+    """The answer once more, for a device that is in with this code and this key (both as hashes)."""
+    try:
+        d = _signed().get(k)
+        return _in(now) if d and d.get("code") == code and k not in _ended and _alive(d) and (now := _as_now(d)) else None
+    except OSError:
+        raise Refused("trouble") from None
+
+
+def let_in(address: str, mark: str, name: str, key: str, code: str) -> dict:
+    """The device that this person of the list let in (server/letin.py) is in, with the answer of `redeem`. `code`: what it came with, as a hash."""
     k = signin._hash(key)
     with _lock:
         try:
             signed = _signed()
-            if again:
-                if not (there := signed.get(k)) or k in _ended or not _alive(there) or not (now := _as_now(there)):
-                    raise Refused("used")
-                return _in(now)
             if k in signed or k in _devices() or k in _waiting() or k in _ended:  # a key is made new each time
                 raise Refused("unclear")
             d = {"id": secrets.token_hex(8), "name": device_name(name), "address": address, "mark": mark, "made": int(time.time())}
-            d = {**d, "used": d["made"], "shared": shared(key), "new": True}
+            d = {**d, "used": d["made"], "shared": shared(key), "code": code, "new": True}
             if not (now := _as_now(d)):
                 raise Refused("unknown")
             if has_many(address, mark):
-                raise Refused("later")
-            _save(signed={**{x: s for x, s in signed.items() if _alive(s)}, k: d})
+                raise Refused("full")
+            said = _in(now)  # before it is written down: nothing can go wrong after that
+            _save(signed={**signed, k: d})  # also those that look too old: the clock may be wrong (`_late`)
         except OSError as e:
             print(f"  outside: a device could not be let in, its key cannot be written down ({e})")
             raise Refused("trouble") from None
         print(f"  outside: {signin.hidden(address)} let a device in")
-        return _in(now)
+        return said
 
 
 def has_many(address: str, mark: str) -> bool:

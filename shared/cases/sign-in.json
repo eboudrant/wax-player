@@ -1,5 +1,5 @@
 {
- "about": "A device that is let in by a person who signs in outside (server/letin.py). The device makes a proof and a key, 32 random bytes each as base64url without '=', keeps them, and opens `open` in the system's own sheet for signing in. The way back is one of `ways_back`. `from` is compared before anything else: with another name, or none, the device sends nothing and goes on waiting. Then it sends `join` to the server it began with, and to no other.",
+ "about": "A device that is let in by a person who signs in outside (server/letin.py). The device makes a proof and a key, 32 random bytes each as base64url without '=', keeps them, and opens `open` in the system's own browser for signing in. The way back is one of `ways_back`. `from` is compared before anything else: with another name, or none, the device sends nothing. Then it sends `join` to the server it began with, and to no other.",
  "device": {
   "name": "music.example.com",
   "calls_itself": "Kitchen & \"phone\"",
@@ -7,9 +7,9 @@
   "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"
  },
  "ask": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
- "open": "https://music.example.com/auth/app?ask=ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0&device=Kitchen%20%26%20%22phone%22",
+ "open": "https://music.example.com/auth/device?ask=ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0&device=Kitchen%20%26%20%22phone%22",
  "ways_back": {
-  "about": "Begun with the name `device.name`. `code`: go on with it. `no`: the person said no, the attempt is over. null: not for this attempt. Drop it, send nothing, go on waiting.",
+  "about": "Begun with the name `device.name`. `code`: go on with it. `no`: the person said no, the attempt is over. null: not for this attempt. Send nothing. Whether the attempt goes on then is the device's matter.",
   "cases": [
    {
     "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.com",
@@ -135,7 +135,7 @@
   }
  },
  "answers": {
-  "about": "What a device does with another answer, by its `why`. `again`: begin anew, with a new proof and a new key. `retry`: the same request once more, later.",
+  "about": "What a device does with another answer, by its `why`. `again`: begin anew, with a new proof and a new key. `retry`: the same request once more, later. `stop`: this person has let in as many devices as they may: one has to be removed first.",
   "cases": [
    {
     "status": 400,
@@ -161,6 +161,11 @@
     "status": 429,
     "why": "later",
     "do": "retry"
+   },
+   {
+    "status": 409,
+    "why": "full",
+    "do": "stop"
    },
    {
     "status": 503,

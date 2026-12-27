@@ -35,8 +35,8 @@ from server import access, admins, browser, capabilities, config, hello, invitat
 from server.handler import MAX_BODY_BYTES, Handler, Server
 
 OPEN: tuple[tuple[str, re.Pattern], ...] = (  # (method, the whole path)
-    ("GET", re.compile(r"/auth|/auth/(?:google|callback|app)|/api/hello")),
-    ("POST", re.compile(r"/auth/(?:join|app)")),
+    ("GET", re.compile(r"/auth|/auth/(?:google|callback|device)|/api/hello")),
+    ("POST", re.compile(r"/auth/(?:join|device)")),
 )
 # What there is for who signed in. A place of the page that asks for something else here shows it not (static/js/api.js OUTSIDE)
 INSIDE: tuple[tuple[str, re.Pattern], ...] = (
@@ -57,7 +57,7 @@ KEY = "X-Wax-Key"  # of a device that came in with an invitation (server/invitat
 # __Host-: the browser takes such a cookie only over https, from this very name, and no other name of the same domain can set it
 START, SESSION, KNOWN, REFUSED = "__Host-wax_start", "__Host-wax_session", "__Host-wax_known", "__Host-wax_refused"
 ASKED, ASKER = "__Host-wax_asked", "__Host-wax_asker"  # a device that asks to be let in, and who signed in to answer that (server/letin.py)
-FOR_APP = "app."  # before the secret in START: this sign-in is for that question
+FOR_DEVICE = "device."  # before the secret in START: this sign-in is for that question
 KNOWN_DAYS = 400  # as long as a browser keeps a cookie
 # A browser that was here goes to this name by https only, also when somebody types it without: from the first visit on, nobody on the way can answer in
 # our place. It holds for every port of the name and outlasts the switch, so for half a year only, and for no other name of the domain.
@@ -439,7 +439,7 @@ class DoorHandler(Handler):
                 return self._back_from_google()
             if p == "/auth/join":
                 return self._join()
-            if p == "/auth/app":
+            if p == "/auth/device":
                 return self._pressed() if self.command == "POST" else self._question()
             if p == "/auth/me":
                 more = {"device": invitation.name_of(self._who)} if self._device else {}
@@ -447,6 +447,8 @@ class DoorHandler(Handler):
             if p == "/auth/out":
                 self._take_body()
                 gone = {} if self._device else {"Set-Cookie": self._cookie(SESSION, "", 0)}
+                if self._cookies[ASKER]:  # nor does who signed in for a question stay behind
+                    letin.leave(self._cookies[ASKER])
                 try:
                     (invitation if self._device else signin).leave(self._who["session"])
                 except OSError as e:
@@ -493,25 +495,29 @@ class DoorHandler(Handler):
         """A device asks to be let in. What it asks with goes into a cookie, out of the address line; whoever is not signed in does that first."""
         if self._query("ask"):
             asked = letin.asked(self._query("ask"), self._query("device"))
-            return self._go("/auth/app", self._cookie(ASKED, asked, letin.ASKING if asked else 0))
+            return self._go("/auth/device", self._cookie(ASKED, asked, letin.ASKING if asked else 0))
         asked = letin.read(self._cookies[ASKED])
         if not asked:
             return self._words_page(*OVER)
-        person = letin.who(self._cookies[ASKER], self._who)
+        person = letin.who(self._cookies[ASKER], self._who, asked[0])
         if not person:
-            return self._sign_in_page(for_app=True)
-        if invitation.has_many(person["address"], person["mark"]):
-            return self._words_page(*FULL)
+            return self._sign_in_page(for_device=True)
+        try:
+            if invitation.has_many(person["address"], person["mark"]):
+                return self._words_page(*FULL)
+        except OSError:  # the list of devices cannot be read
+            return self._words_page(*PAGES["trouble"], for_device=True)
         title, words = QUESTION
         name = next((p["name"] for p in profiles.public() if p["id"] == person["profile"]), "")
         form = (
-            f'<form method="post" action="/auth/app"><input type="hidden" name="word" value="{letin.question(person, *asked)}">'
+            f'<form method="post" action="/auth/device"><input type="hidden" name="word" value="{letin.question(person, *asked)}">'
             '<button name="answer" value="yes">Let it in</button><button name="answer" value="no">No</button></form>'
         )
-        note = "That did not count. Look once more, then press." if self._query("why") else ""
+        why = self._query("why")  # of the press, or of another account that could not be used
+        note = "That did not count. Look once more, then press." if why == "press" else PAGES[why][2] or f"{PAGES[why][0]}." if PAGES.get(why) and why else ""
         self._referrer = "same-origin"  # with no-referrer the browser would not say where the press comes from
         return self._words_page(
-            title, words, note, "Use another account", form, for_app=True, device=f"\u201c{asked[1]}\u201d", who=name, address=person["address"]
+            title, words, note, "Use another account", form, for_device=True, device=f"\u201c{asked[1]}\u201d", who=name, address=person["address"]
         )
 
     def _pressed(self):
@@ -525,32 +531,35 @@ class DoorHandler(Handler):
         person = letin.who(self._cookies[ASKER], self._who)
         to = letin.answer(person, said.get("word", ""), said["answer"] == "yes") if person and here and said.get("answer") in ("yes", "no") else ""
         if not to:
-            return self._go("/auth/app?why=again")
+            return self._go("/auth/device?why=press")
         letin.leave(self._cookies[ASKER])
         return self._go(to, self._cookie(ASKED, "", 0), self._cookie(ASKER, "", 0))
 
     def _start(self):
-        for_app = self._query("for") == "app"
+        for_device = self._query("for") == "device"
         try:
             to, secret = signin.begin()
         except signin.SignInError as e:
-            return self._go(f"/auth/{'app' if for_app else ''}?why={e.why}")
-        return self._go(to, self._cookie(START, (FOR_APP if for_app else "") + secret, signin.START_SECONDS))
+            return self._go(f"/auth/{'device' if for_device else ''}?why={e.why}")
+        return self._go(to, self._cookie(START, (FOR_DEVICE if for_device else "") + secret, signin.START_SECONDS))
 
     def _back_from_google(self):
         """Always on to another address: this one holds a code, and stays in no history."""
         done = [self._cookie(START, "", 0)]
-        for_app, secret = self._cookies[START].startswith(FOR_APP), self._cookies[START].removeprefix(FOR_APP)
+        for_device, secret = self._cookies[START].startswith(FOR_DEVICE), self._cookies[START].removeprefix(FOR_DEVICE)
         try:
-            if for_app:  # only to answer a question: this browser is signed in no more than before
+            if for_device:  # only to answer a question: this browser is signed in no more than before
+                asked = letin.read(self._cookies[ASKED])
+                if not asked:
+                    return self._go("/auth/device", *done)  # where it says that this is over
                 person = signin.finish_for_a_question(self._query("state"), self._query("code"), self._query("error"), secret, self._cookies[KNOWN])
-                return self._go("/auth/app", *done, self._cookie(ASKER, letin.signed_in_for_it(person), letin.ASKING))
+                return self._go("/auth/device", *done, self._cookie(ASKER, letin.signed_in_for_it(person, asked[0]), letin.ASKING))
             browser = signin.browser_name(self.headers.get("User-Agent", ""))
             key, known = signin.finish(self._query("state"), self._query("code"), self._query("error"), secret, browser, self._cookies[KNOWN])
         except signin.SignInError as e:
             if e.address:  # shown once, to this browser only: never in the address line
                 done.append(self._cookie(REFUSED, base64.urlsafe_b64encode(e.address[:254].encode()).decode().rstrip("="), 60))
-            return self._go(f"/auth/{'app' if for_app else ''}?why={e.why}", *done)
+            return self._go(f"/auth/{'device' if for_device else ''}?why={e.why}", *done)
         if self._who:  # signed in already: the session before this one is not left lying about
             with contextlib.suppress(OSError):
                 signin.leave(self._who["session"])
@@ -572,16 +581,16 @@ class DoorHandler(Handler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _sign_in_page(self, for_app: bool = False):
+    def _sign_in_page(self, for_device: bool = False):
         why = self._query("why")
         title, words, note, button = PAGES.get(why, PAGES[""])
         who = ""
         if self._cookies[REFUSED] and why == "not_listed":
             with contextlib.suppress(ValueError):
                 who = base64.urlsafe_b64decode(self._cookies[REFUSED] + "=" * (-len(self._cookies[REFUSED]) % 4)).decode()
-        return self._words_page(title, words, note or (ASKS if for_app and title == ASK[0] else ""), button, for_app=for_app, who=who)
+        return self._words_page(title, words, note or (ASKS if for_device and title == ASK[0] else ""), button, for_device=for_device, who=who)
 
-    def _words_page(self, title: str, words: str, note: str, button: str, form: str = "", for_app: bool = False, **names: str):
+    def _words_page(self, title: str, words: str, note: str, button: str, form: str = "", for_device: bool = False, **names: str):
         """One of ours. `names`: what is put into the words. It is somebody else's text, an address or what a device calls itself."""
         shown = lambda m: f"<b><!--email_off-->{html.escape(names[m[1]])}<!--/email_off--></b>" if names.get(m[1]) else "somebody else"  # noqa: E731
         page = re.sub(r"<!--.*?-->\n?|/\*.*?\*/\n?", "", (config.STATIC_DIR / "sign-in.html").read_text(encoding="utf-8"), flags=re.S)
@@ -592,7 +601,7 @@ class DoorHandler(Handler):
             "note": f'<p class="note" role="status">{html.escape(note)}</p>' if note else "",
             "button": html.escape(button),
             "form": form,
-            "to": html.escape(f"{self._home()}/auth/google{'?for=app' if for_app else ''}"),
+            "to": html.escape(f"{self._home()}/auth/google{'?for=device' if for_device else ''}"),
             "kind": "question" if form else "google" if button == GOOGLE else "plain" if button else "none",
         }
         body = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m[1]], page).encode()  # in one go: nothing that is put in is looked at again

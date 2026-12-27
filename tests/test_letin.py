@@ -70,20 +70,20 @@ class CasesTest(unittest.TestCase):
 class LetInTest(test_signin.SignInTest):
     def setUp(self):
         super().setUp()
-        for m in (invitation, letin):
-            m.forget()
+        invitation.forget()
+        letin.end()
         self.proof, self.key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
 
-    def begin(self, b=None, device="Kitchen phone", proof=None):
+    def begin(self, b=None, device="Kitchen tablet", proof=None):
         b = b or self.b
         q = urllib.parse.urlencode({"ask": hashlib.sha256((proof or self.proof).encode()).hexdigest(), "device": device})
-        status, headers, _ = b.ask("GET", f"/auth/app?{q}")
-        self.assertEqual((status, headers["Location"]), (303, "/auth/app"), "out of the address line")
-        return b.ask("GET", "/auth/app")
+        status, headers, _ = b.ask("GET", f"/auth/device?{q}")
+        self.assertEqual((status, headers["Location"]), (303, "/auth/device"), "out of the address line")
+        return b.ask("GET", "/auth/device")
 
     def google(self, b=None):
         b = b or self.b
-        status, headers, _ = b.ask("GET", "/auth/google?for=app")
+        status, headers, _ = b.ask("GET", "/auth/google?for=device")
         asked = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(headers["Location"]).query))
         return b.back(asked)[1]["Location"]
 
@@ -94,14 +94,14 @@ class LetInTest(test_signin.SignInTest):
 
     def press(self, page, answer="yes", b=None, **h):
         body = urllib.parse.urlencode({"word": page if isinstance(page, str) else self.word(page), "answer": answer})
-        status, headers, _ = (b or self.b).ask("POST", "/auth/app", body, **{**HERE, **h})
+        status, headers, _ = (b or self.b).ask("POST", "/auth/device", body, **{**HERE, **h})
         return headers["Location"] if status == 303 else status
 
     def asked(self, b=None, **kw) -> bytes:
         """The question, for a browser that was signed out."""
         self.begin(b, **kw)
-        self.assertEqual(self.google(b), "/auth/app")
-        return (b or self.b).ask("GET", "/auth/app")[2]
+        self.assertEqual(self.google(b), "/auth/device")
+        return (b or self.b).ask("GET", "/auth/device")[2]
 
     def code(self, **kw) -> str:
         return way_back(self.press(self.asked(**kw)), test_signin.NAME)["code"]
@@ -131,12 +131,12 @@ class QuestionTest(LetInTest):
     def test_one_who_is_away_lets_a_phone_in(self):
         status, headers, page = self.begin()
         self.assertEqual(status, 200)
-        self.assertIn(b"/auth/google?for=app", page)
+        self.assertIn(b"/auth/google?for=device", page)
         self.assertIn(b"asks to be let in", page)
-        self.assertEqual(self.google(), "/auth/app")
+        self.assertEqual(self.google(), "/auth/device")
         self.assertEqual(self.me(), 401, "this browser is signed in to nothing")
-        status, headers, page = self.b.ask("GET", "/auth/app")
-        for part in (b"Let this device in?", "\u201cKitchen phone\u201d".encode(), profiles.public()[0]["name"].encode(), b"kim@example.com"):
+        status, headers, page = self.b.ask("GET", "/auth/device")
+        for part in (b"Let this device in?", "\u201cKitchen tablet\u201d".encode(), profiles.public()[0]["name"].encode(), b"kim@example.com"):
             self.assertIn(part, page)
         self.assertEqual((headers["Referrer-Policy"], headers["X-Frame-Options"], headers["Cache-Control"]), ("same-origin", "DENY", door.AS_IT_IS))
         self.assertIn(f"form-action 'self' {letin.SCHEME}:;", headers["Content-Security-Policy"])
@@ -148,9 +148,9 @@ class QuestionTest(LetInTest):
         said = self.join(code)
         self.assertEqual((said["profile"]["id"], set(said)), ("main", {"server", "profile", "device"}))
         self.assertEqual(self.join(code), said, "an answer that got lost")
-        self.assertEqual(self.get(), {"address": "kim@example.com", "profile": "main", "device": "Kitchen phone"})
+        self.assertEqual(self.get(), {"address": "kim@example.com", "profile": "main", "device": "Kitchen tablet"})
         one = self.listed()[0]
-        self.assertEqual((one["person"], one["new"], one["name"], one["id"]), ("kim@example.com", True, "Kitchen phone", said["device"]))
+        self.assertEqual((one["person"], one["new"], one["name"], one["id"]), ("kim@example.com", True, "Kitchen tablet", said["device"]))
         kept = (self.root / invitation.FILE).read_text()
         for secret in (self.key, self.proof, code):
             self.assertNotIn(secret, kept)
@@ -169,8 +169,8 @@ class QuestionTest(LetInTest):
         self.b.sign_in()
         self.begin()
         self.claims = {"email": "ada@example.com", "sub": "1002"}
-        self.assertEqual(self.google(), "/auth/app")
-        said = self.join(way_back(self.press(self.b.ask("GET", "/auth/app")[2]), test_signin.NAME)["code"])
+        self.assertEqual(self.google(), "/auth/device")
+        said = self.join(way_back(self.press(self.b.ask("GET", "/auth/device")[2]), test_signin.NAME)["code"])
         self.assertEqual((said["profile"]["id"], self.get()["address"]), (two, "ada@example.com"))
         self.assertEqual(self.me()["address"], "kim@example.com", "who was signed in here still is")
 
@@ -178,42 +178,42 @@ class QuestionTest(LetInTest):
         page = self.asked()
         self.assertEqual(way_back(self.press(page, "no"), test_signin.NAME), {"no": True})
         self.assertEqual((self.listed(), letin._codes), ([], {}))
-        self.assertIn(b"This is over", self.b.ask("GET", "/auth/app")[2])
+        self.assertIn(b"This is over", self.b.ask("GET", "/auth/device")[2])
 
     def test_the_press_counts_only_from_the_question(self):
         page = self.asked()
         for h in ({"Origin": "null"}, {"Origin": "https://example.org"}, {"Sec_Fetch_Site": "cross-site"}, {"Sec_Fetch_Site": "same-site"}):
             self.assertEqual(self.press(page, **h), 403, h)
         self.assertEqual(
-            self.b.ask("POST", "/auth/app", f"word={self.word(page)}&answer=yes", Content_Type=HERE["Content_Type"])[1]["Location"],
-            "/auth/app?why=again",
+            self.b.ask("POST", "/auth/device", f"word={self.word(page)}&answer=yes", Content_Type=HERE["Content_Type"])[1]["Location"],
+            "/auth/device?why=press",
             "it does not say where it comes from",
         )
         for kw in ({"answer": "maybe"}, {"answer": ""}, {"Content_Type": "text/plain"}):
-            self.assertEqual(self.press(page, **kw), "/auth/app?why=again", kw)
+            self.assertEqual(self.press(page, **kw), "/auth/device?why=press", kw)
         for word in ("", "x" * 43, self.word(page)[:-1]):
-            self.assertEqual(self.press(word), "/auth/app?why=again", word)
-        self.assertEqual(self.press("w" * 2000), "/auth/app?why=again")
+            self.assertEqual(self.press(word), "/auth/device?why=press", word)
+        self.assertEqual(self.press("w" * 2000), "/auth/device?why=press")
         self.assertEqual(letin._codes, {})
-        self.assertIn(b"That did not count", self.b.ask("GET", "/auth/app?why=again")[2])
-        self.assertEqual(self.press(page), "/auth/app?why=again", "a newer question is open")
+        self.assertIn(b"That did not count", self.b.ask("GET", "/auth/device?why=press")[2])
+        self.assertEqual(self.press(page), "/auth/device?why=press", "a newer question is open")
 
     def test_the_press_counts_once_and_in_this_browser(self):
         page, other = self.asked(), test_signin.Browser(self)
         self.asked(other, proof=secrets.token_urlsafe(32))
-        self.assertEqual(self.press(page, b=other), "/auth/app?why=again", "somebody else's word")
+        self.assertEqual(self.press(page, b=other), "/auth/device?why=press", "somebody else's word")
         jar = dict(self.b.jar)
         self.assertIn("code=", self.press(page))
         self.b.jar = jar
-        self.assertEqual(self.press(page), "/auth/app?why=again")
-        self.assertEqual(self.press(page, b=test_signin.Browser(self)), "/auth/app?why=again", "nobody's browser")
+        self.assertEqual(self.press(page), "/auth/device?why=press")
+        self.assertEqual(self.press(page, b=test_signin.Browser(self)), "/auth/device?why=press", "nobody's browser")
 
     def test_once_also_for_who_stays_signed_in(self):
         self.b.sign_in()
         page, jar = self.begin()[2], dict(self.b.jar)
         self.assertIn("code=", self.press(page))
         self.b.jar = jar
-        self.assertEqual(self.press(page), "/auth/app?why=again")
+        self.assertEqual(self.press(page), "/auth/device?why=press")
         self.assertEqual(len(letin._codes), 1)
 
     def test_after_the_press_the_browser_is_nobodys(self):
@@ -237,7 +237,7 @@ class QuestionTest(LetInTest):
         c = http.client.HTTPConnection(*self.door, timeout=10)
         self.addCleanup(c.close)
         said = []
-        for path in ("/auth/app", "/auth/me", "/auth/app"):  # on one line
+        for path in ("/auth/device", "/auth/me", "/auth/device"):  # on one line
             c.request("GET", path, headers={"Cookie": "; ".join(f"{k}={v}" for k, v in self.b.jar.items())})
             r = c.getresponse()
             r.read()
@@ -247,16 +247,16 @@ class QuestionTest(LetInTest):
     def test_a_question_that_was_put_in_another_place(self):
         """The cookie says another device by now: the press is for the one that was shown."""
         page = self.asked()
-        self.b.ask("GET", f"/auth/app?ask={'0' * 64}&device=Other")
+        self.b.ask("GET", f"/auth/device?ask={'0' * 64}&device=Other")
         code = way_back(self.press(page), test_signin.NAME)["code"]
         self.assertEqual(self.join(code)["profile"]["id"], "main")
-        self.assertEqual(self.listed()[0]["name"], "Kitchen phone")
+        self.assertEqual(self.listed()[0]["name"], "Kitchen tablet")
 
     def test_what_is_no_question(self):
         for q in ("", "?ask=", "?ask=abc&device=x", f"?device=x&ask={'G' * 64}"):
             b = test_signin.Browser(self)
-            b.ask("GET", f"/auth/app{q}")
-            self.assertIn(b"This is over", b.ask("GET", "/auth/app")[2], q)
+            b.ask("GET", f"/auth/device{q}")
+            self.assertIn(b"This is over", b.ask("GET", "/auth/device")[2], q)
         page = self.asked(device='<b>Update</b>\u202e\n "press"')
         self.assertIn("\u201c&lt;b&gt;Update&lt;/b&gt; &quot;press&quot;\u201d".encode(), page)
         self.assertNotIn(b"<b>Update", page)
@@ -265,13 +265,13 @@ class QuestionTest(LetInTest):
     def test_who_is_not_on_the_list(self):
         self.begin()
         self.claims = {"email": "zoe@example.com"}
-        self.assertEqual(self.google(), "/auth/app?why=not_listed")
-        page = self.b.ask("GET", "/auth/app?why=not_listed")[2]
+        self.assertEqual(self.google(), "/auth/device?why=not_listed")
+        page = self.b.ask("GET", "/auth/device?why=not_listed")[2]
         self.assertIn(b"zoe@example.com", page)
-        self.assertIn(b"for=app", page)
-        self.assertEqual(self.press("x" * 43), "/auth/app?why=again")
+        self.assertIn(b"for=device", page)
+        self.assertEqual(self.press("x" * 43), "/auth/device?why=press")
         self.claims = {}
-        self.assertEqual(self.google(), "/auth/app", "another account")
+        self.assertEqual(self.google(), "/auth/device", "another account")
 
     def test_the_cookie_of_the_question_opens_nothing_else(self):
         self.asked()
@@ -280,24 +280,59 @@ class QuestionTest(LetInTest):
             self.b.jar = {name: token}
             self.assertEqual(self.b.ask("GET", "/api/albums")[0], 401, name)
 
+    def test_who_signed_in_for_one_question_is_not_asked_another(self):
+        self.asked()
+        page = self.begin(proof=secrets.token_urlsafe(32))[2]
+        self.assertIn(b"Sign in to listen", page)
+        self.assertEqual(self.google(), "/auth/device")
+        self.assertIn(b"Let this device in?", self.b.ask("GET", "/auth/device")[2])
+        self.b.sign_in()
+        self.b.ask("POST", "/auth/out", **HERE)
+        self.assertIn(b"Sign in to listen", self.b.ask("GET", "/auth/device")[2], "signed out is signed out")
+
+    def test_the_question_is_gone_when_google_is_done(self):
+        self.begin()
+        status, headers, _ = self.b.ask("GET", "/auth/google?for=device")
+        asked = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(headers["Location"]).query))
+        del self.b.jar[door.ASKED]
+        self.assertEqual((self.b.back(asked)[1]["Location"], letin._people), ("/auth/device", {}))
+
+    def test_another_account_that_is_not_on_the_list(self):
+        self.b.sign_in()
+        self.begin()
+        self.claims = {"email": "zoe@example.com"}
+        self.assertEqual(self.google(), "/auth/device?why=not_listed")
+        page = self.b.ask("GET", "/auth/device?why=not_listed")[2]
+        self.assertIn(b"This account is not on the list.", page)
+        self.assertIn(b"kim@example.com", page)
+
+    def test_a_list_of_devices_that_cannot_be_read(self):
+        self.b.sign_in()
+        (self.root / invitation.FILE).write_text("{")
+        self.assertIn(b"does not work now", self.begin()[2])
+
     def test_its_time(self):
         page = self.asked()
         with mock.patch.object(letin.time, "monotonic", return_value=time.monotonic() + letin.ASKING):
-            self.assertEqual(self.press(page), "/auth/app?why=again")
+            self.assertEqual(self.press(page), "/auth/device?why=press")
         self.assertEqual(signin.is_on(), True)
 
     def test_a_question_ends_with_the_door(self):
         page = self.asked()
         self.settings(people=signin._people(), opened="another")
-        self.assertEqual(self.press(page), "/auth/app?why=again")
+        self.assertEqual(self.press(page), "/auth/device?why=press")
         page = self.asked()
         self.settings(people=[])
-        self.assertEqual(self.press(page), "/auth/app?why=again", "off the list between the question and the press")
+        self.assertEqual(self.press(page), "/auth/device?why=press", "off the list between the question and the press")
 
     def test_not_more_than_so_many_are_kept(self):
-        for _ in range(letin.MOST + 5):
-            letin.signed_in_for_it({"address": "a", "mark": "b"})
+        for n in range(letin.MOST + 5):
+            letin.signed_in_for_it({"address": f"a{n}", "mark": "b"}, "")
         self.assertEqual(len(letin._people), letin.MOST)
+        for _ in range(letin.MOST):
+            letin.signed_in_for_it({"address": "one", "mark": "b"}, "")
+        said = [d["address"] for d in letin._people.values()]
+        self.assertEqual((said.count("one"), len(said)), (letin.MOST_EACH, letin.MOST), "one person pushes out their own")
 
 
 class CodeTest(LetInTest):
@@ -328,6 +363,36 @@ class CodeTest(LetInTest):
         self.assertEqual(self.join(code, secret="s" * 43), "unclear")
         self.assertEqual(self.join(secrets.token_urlsafe(32)), "unknown")
         self.assertIsInstance(self.join(code), dict, "none of it used the code up")
+
+    def test_an_answer_that_got_lost_with_a_restart(self):
+        code = self.code()
+        said = self.join(code)
+        letin.end()
+        self.assertEqual((self.join(code), len(self.listed())), (said, 1))
+        self.assertEqual(self.join(code, key=secrets.token_urlsafe(32)), "unknown")
+
+    def test_an_error_before_it_is_written_down(self):
+        code = self.code()
+        with mock.patch.object(invitation, "_in", side_effect=OSError("away")):
+            self.assertEqual(self.join(code), "trouble")
+        self.assertEqual(self.listed(), [])
+        self.assertIsInstance(self.join(code), dict)
+
+    def test_remove_all_ends_what_is_under_way(self):
+        for path, body in (("browsers/remove", {"all": True}), ("device", {"remove_all": True})):
+            code, other = self.code(), test_signin.Browser(self)
+            page = self.asked(other, proof=secrets.token_urlsafe(32))
+            self.assertEqual(self.ask(self.home, "POST", f"/api/outside/{path}", json.dumps(body), Content_Type="application/json")[0], 200)
+            self.assertEqual((self.join(code), self.press(page, b=other)), ("unknown", "/auth/device?why=press"), path)
+
+    def test_a_browser_that_is_removed_leaves_no_code(self):
+        self.b.sign_in()
+        code = way_back(self.press(self.begin()[2]), test_signin.NAME)["code"]
+        self.ask(self.home, "POST", "/api/outside/browsers/remove", json.dumps({"id": "0" * 16}), Content_Type="application/json")
+        self.assertEqual(len(letin._codes), 1, "another one")
+        shown = signin.public()["browsers"][0]["id"]
+        self.ask(self.home, "POST", "/api/outside/browsers/remove", json.dumps({"id": shown}), Content_Type="application/json")
+        self.assertEqual(self.join(code), "unknown")
 
     def test_a_key_that_is_there_already(self):
         self.let_in()
@@ -368,7 +433,7 @@ class CodeTest(LetInTest):
         with mock.patch.object(invitation, "MOST_SIGNED", 1):
             waits = self.code()
             self.let_in()
-            self.assertEqual(self.join(waits, key=secrets.token_urlsafe(32)), "later")
+            self.assertEqual(self.join(waits, key=secrets.token_urlsafe(32)), "full")
             self.assertIn(b"no room for one more", self.asked())
 
 
@@ -390,6 +455,13 @@ class WhoseItIsTest(LetInTest):
         self.let_in()
         status, _, said = self.ask(self.home, "POST", "/api/outside/people/remove", json.dumps({"address": "kim@example.com"}), Content_Type="application/json")
         self.assertEqual((status, json.loads(said)["devices"], invitation._signed(), self.get()), (200, [], {}, "signed_out"))
+
+    def test_who_could_not_be_removed_stays(self):
+        self.let_in()
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            status = self.ask(self.home, "POST", "/api/outside/people/remove", json.dumps({"address": "kim@example.com"}), Content_Type="application/json")[0]
+        self.assertEqual(status, 500)
+        self.assertIsInstance(self.get(), dict, "still on the list")
 
     def test_the_profile_is_the_persons_of_now(self):
         self.let_in()
@@ -432,6 +504,13 @@ class WhoseItIsTest(LetInTest):
             self.assertEqual(self.get(), "signed_out")
         self.assertEqual(invitation._signed(), {})
 
+    def test_a_wrong_clock_throws_nobody_out(self):
+        self.let_in()
+        first, self.key, self.proof = self.key, secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400):
+            self.let_in()
+        self.assertIsInstance(self.get(key=first), dict, "the clock is right again")
+
     def test_a_version_before_does_not_know_it(self):
         """Gone back to one that knows no such device: it writes the file without them, and lets none of them in."""
         self.let_in()
@@ -446,7 +525,7 @@ class WhoseItIsTest(LetInTest):
 
     def test_home_does_not_have_these_pages(self):
         access.own_door = False
-        self.assertNotEqual(self.ask(self.home, "GET", "/auth/app")[0], 200)
+        self.assertNotEqual(self.ask(self.home, "GET", "/auth/device")[0], 200)
 
 
 for cls in (QuestionTest, CodeTest, WhoseItIsTest):  # not the tests of the sign-in once more

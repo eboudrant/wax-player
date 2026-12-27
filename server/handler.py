@@ -153,6 +153,7 @@ from server import (
     hello,
     history,
     invitation,
+    letin,
     levelling,
     libraries,
     libstats,
@@ -966,16 +967,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif p == "/api/outside/people":
                 signin.put_person(body.get("address"), body.get("profile"))
             elif p == "/api/outside/people/remove":
-                try:
-                    signin.remove_person(body.get("address"))
-                finally:
-                    invitation.leave_person(body.get("address"))
+                signin.remove_person(body.get("address"))
+                invitation.leave_person(body.get("address"))  # not when they are on the list still: "signed out" would not be true
             elif p == "/api/outside/browsers/remove" and body.get("all") is True:
+                letin.end()  # first: what comes in until then is removed with the rest
                 try:
                     invitation.remove_all()
                 finally:
                     signin.remove_browsers()
             elif p == "/api/outside/browsers/remove":
+                letin.end(str(body.get("id") or "-"))
                 signin.remove_browser(body.get("id"))
             elif p == "/api/outside/invite" and "take_back" in body:
                 invitation.end(str(body["take_back"]) or "-")
@@ -985,6 +986,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(invitation.invite(body.get("profile"), self.headers), headers={"Cache-Control": "no-store"})
             elif p == "/api/outside/device":
                 if body.get("remove_all") is True:
+                    letin.end()
                     invitation.remove_all()
                 elif body.get("remove") is True:
                     invitation.remove(body.get("id"))

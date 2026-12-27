@@ -31,7 +31,7 @@ CAN: tuple[str, ...] = (
 # queue_auto: the setting Queue may be "auto", and /api/playing says which devices play (server/player.py now_playing)
 # invitations: a device comes in at the port for outside with an invitation and a key of its own, X-Wax-Key (server/invitation.py)
 # proves: at home, such a device can tell that this is its server, /api/outside/prove (server/invitation.py)
-# signs_in: a person of the list can let a device in from outside, /auth/app at that port (server/letin.py)
+# signs_in: a person of the list can let a device in from outside, /auth/device at that port (server/letin.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
 

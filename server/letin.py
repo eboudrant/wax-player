@@ -1,16 +1,16 @@
 """
 wax-player: a device that a person of the list lets in, for the port for outside (server/door.py)
-The device opens /auth/app in a browser. There the person signs in as always (server/signin.py), and is asked "Let this device in?". One press, and
+The device opens /auth/device in a browser. There the person signs in as always (server/signin.py), and is asked "Let this device in?". One press, and
 the device gets a code, which it changes for a place of its own in the list (server/invitation.py), with a key that it made itself.
 
 - what the device asks with: `ask`, the hash of a proof that it keeps, and the name it calls itself. Both wait in a cookie of the browser. They are
   what anybody may have put in a link, so they only choose what the question says.
 - who is asked: whoever is signed in in this browser. Who was not, signs in for this question alone: the browser gets a cookie that is good for the
-  question and nothing else, for ASKING seconds, and stays signed out.
+  question and nothing else, not even for the next one, for ASKING seconds, and stays signed out.
 - the press counts once, from the question itself: a word that is only in that page, for this browser, this person, this `ask` and this name.
 - the code: one use, GOOD seconds, only for who has the proof. It goes to the one way back there is, WAY_BACK, which no request can change; beside it
   the name of this server (`from`): a device that began with another name sends nothing. Somebody between the two would get in without it.
-- all of it is only in memory, as hashes, and ends with the opening of the door it was made in.
+- all of it is only in memory, as hashes, and ends with the opening of the door it was made in, and when everything is removed at home (`end`).
 The shapes are in shared/cases/sign-in.json.
 """
 
@@ -32,8 +32,9 @@ SCHEME = "io.github.eboudrant.wax-player"  # the standard's form of such a name:
 WAY_BACK = f"{SCHEME}:/in"
 ASKING = 600  # seconds from the question to the press, with the sign-in at Google in between
 GOOD = 120  # seconds for a code
-KEPT = 900  # seconds that a code is known after it was made: an answer that got lost is given again
+KEPT = 900  # seconds that a code is known after it was made: "used" and "old" are said so long
 MOST = 100  # of each kind at once; the oldest leaves. Only who is on the list makes any
+MOST_EACH = 10  # for one person: nobody pushes out what is somebody else's
 
 _lock = threading.RLock()
 _people: collections.OrderedDict[str, dict] = collections.OrderedDict()  # hash of a browser's cookie -> who signed in there for the question
@@ -46,6 +47,9 @@ def _put(kept: collections.OrderedDict, k: str, v: dict, seconds: float) -> None
     for old in [x for x, d in kept.items() if d["until"] <= now]:
         del kept[old]
     kept.pop(k, None)
+    theirs = [x for x, d in kept.items() if d["address"] == v["address"]]
+    for old in theirs[: max(0, len(theirs) - MOST_EACH + 1)]:
+        del kept[old]
     while len(kept) >= MOST:
         kept.popitem(last=False)
     kept[k] = {**v, "until": now + seconds, "opened": signin.opened(signin._settings())}
@@ -77,21 +81,22 @@ def read(cookie: str) -> tuple[str, str] | None:
     return None
 
 
-def signed_in_for_it(person: dict) -> str:
-    """Somebody signed in only to answer the question: the cookie by which their browser is known, for that alone."""
+def signed_in_for_it(person: dict, ask: str) -> str:
+    """Somebody signed in only to answer this question: the cookie by which their browser is known, for that alone."""
     token = secrets.token_urlsafe(32)
     with _lock:
-        _put(_people, signin._hash(token), {"address": person["address"], "mark": person["mark"]}, ASKING)
+        _put(_people, signin._hash(token), {"address": person["address"], "mark": person["mark"], "ask": ask}, ASKING)
     return token
 
 
-def who(token: str, session: dict | None) -> dict | None:
-    """Who is asked: {"by": the browser, "address", "mark", "profile"}. Who signed in for the question goes before who was signed in already: they
-    chose another account."""
+def who(token: str, session: dict | None, ask: str = "") -> dict | None:
+    """Who is asked: {"by": the browser, "address", "mark", "profile"}. `ask`: about this question, "": about whatever is open there. Who signed in for
+    the question goes before who was signed in already: they chose another account."""
     by, d = signin._hash(token) if token else "", None
     with _lock:
         if by:
             d = _get(_people, by)
+            d = d if d and ask in ("", d["ask"]) else None
     if not d and session and session.get("address"):
         by, d = session["session"], {"address": session["address"], "mark": session["mark"]}
     person = signin.still(d["address"], d["mark"]) if d else None
@@ -116,7 +121,12 @@ def answer(person: dict, word: str, yes: bool) -> str:
         if not yes:
             return _way_back(no="1")
         code = secrets.token_urlsafe(32)
-        _put(_codes, signin._hash(code), {**{k: q[k] for k in ("ask", "device", "address", "mark")}, "good": time.monotonic() + GOOD, "key": ""}, KEPT)
+        _put(
+            _codes,
+            signin._hash(code),
+            {**{k: q[k] for k in ("ask", "device", "address", "mark")}, "by": person["by"], "good": time.monotonic() + GOOD, "used": False},
+            KEPT,
+        )
         return _way_back(code=code)
 
 
@@ -130,6 +140,14 @@ def leave(token: str) -> None:
         _people.pop(signin._hash(token), None)
 
 
+def end(browser: str = "") -> None:
+    """Somebody at home removed everything, or this browser (as `signin.public` names it): what is under way ends too."""
+    with _lock:
+        for kept in (_people, _questions, _codes):
+            for k in [k for k, d in kept.items() if not browser or d.get("by", k).startswith(browser)]:
+                del kept[k]
+
+
 # ── the device ──
 
 
@@ -141,22 +159,18 @@ def redeem(code, proof, key) -> dict:
     with _lock:
         if not signin.is_on():
             raise invitation.Refused("trouble")
+        if there := invitation.came_with(given, k):  # its answer got lost, maybe with a restart since
+            return there
         d = _get(_codes, given)
         if not d:
             raise invitation.Refused("unknown")
         if not secrets.compare_digest(d["ask"], hashlib.sha256(proof.encode()).hexdigest()):
             del _codes[given]  # somebody else has it: it is worth nothing to anybody now
             raise invitation.Refused("unknown")
-        if d["key"] not in ("", k):
+        if d["used"]:
             raise invitation.Refused("used")
-        if not d["key"] and time.monotonic() >= d["good"]:
+        if time.monotonic() >= d["good"]:
             raise invitation.Refused("old")
-        said = invitation.let_in(d["address"], d["mark"], d["device"], key, again=bool(d["key"]))
-        d["key"] = k
+        said = invitation.let_in(d["address"], d["mark"], d["device"], key, given)
+        d["used"] = True
         return said
-
-
-def forget() -> None:
-    """For the tests: as after a start."""
-    for kept in (_people, _questions, _codes):
-        kept.clear()

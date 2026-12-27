@@ -182,7 +182,7 @@ const Outside = (() => {
   /** With an invitation, or (`person`) let in from outside by somebody on the list. That one is on top until an admin has seen it. */
   function _device(d) {
     const p = Profiles.list().find(x => x.id === d.profile);
-    if (d.person) return { ...d, icon: 'bi-phone', name: deviceName(d, p),
+    if (d.person) return { ...d, icon: 'bi-person-check', name: deviceName(d, p),
       says: `${d.new ? '<span class="text-amber">New.</span> ' : ''}Let in from outside by ${esc(_who(d.person))}, ${day(d.made)}${d.used > d.made ? `. Last used ${_when(d.used)}` : ''}` };
     return { ...d, icon: 'bi-qr-code', name: deviceName(d, p),
       says: p ? `${esc(p.name)}. ${d.waits ? `Waits for its first time outside, until ${day(d.waits)}` : d.used > d.made ? `Last used ${_when(d.used)}` : `Invited ${_when(d.made)}`}` : '<span class="text-amber">The profile is gone: it does not get in.</span>' };
@@ -388,8 +388,11 @@ const Outside = (() => {
 
   function out(id) {
     const b = state.browsers.find(x => x.id === id);
-    if (b && confirm(`Sign out ${b.browser || 'this browser'}? ${_who(b.address)} can sign in again.`)) _tell('browsers/remove', { id });
+    if (b && confirm(`Sign out ${b.browser || 'this browser'}? ${_who(b.address)} can sign in again.${_letIn(b.address)}`)) _tell('browsers/remove', { id });
   }
+
+  /** A browser that was lost may have let a device in: that one has its own way in. */
+  const _letIn = address => (_devices().some(d => d.person === address) ? ' A device that they let in stays: remove it too if you do not know it.' : '');
 
   /** Whether it was removed. */
   async function removeDevice(id, name, person = '') {
