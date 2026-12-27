@@ -4730,6 +4730,9 @@ test.describe('Pages', () => {
     expect(sent).toEqual([{ time: '23:30' }]);
     await expect(hour).toBeFocused();
     await expect(hour).toHaveValue('23:30');
+    const now = await hour.inputValue();
+    await hour.evaluate(el => { el.focus(); el.value = ''; el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); });
+    await expect(hour, 'left empty: what is saved').toHaveValue(now);
   });
 
   test('settings: an hour, then another setting at once: the page shows both', async ({ page }) => {
@@ -5029,6 +5032,17 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
     await page.locator('#toast-container').getByText('Undo').click();
     await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+
+    // closed before the answer: its page shows an album, not a set that is no more
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/sets/*/ungroup', async route => { await held; return route.fallback(); });
+    await page.getByRole('button', { name: 'Edit set' }).click();
+    await page.locator('#set-ungroup').click();
+    await page.evaluate(() => { AppModal.close('set-modal'); });
+    await expect(page.locator('#set-modal')).toBeHidden();
+    go();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
   });
 
   test('covers selected on the wall, in the order they are tapped', async ({ page }) => {
@@ -6314,6 +6328,19 @@ test.describe('library: late answers and lost ones', () => {
     await expect(page.locator('.tl-track')).toContainText('New Since The Scan');
   });
 
+  test('Edit details: "Group them" closes it before the step that groups', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    const other = await page.evaluate(() => apiGet('/api/albums/4'));
+    await page.evaluate(() => { AlbumEdit.open(); });
+    await page.locator('#edit-title').fill(other.title);
+    await page.locator('#edit-artist').fill(other.artist);
+    await page.getByText('Group them').click();
+    await expect(page.locator('#set-modal')).toBeVisible();
+    await expect(page.locator('#details-modal')).toBeHidden();
+  });
+
   test('Edit details closed while it saves: it is said, and the page shows it', async ({ page }) => {
     await openLibrary(page, { live: true });
     await page.goto('/#album/2');
@@ -6321,7 +6348,7 @@ test.describe('library: late answers and lost ones', () => {
     let go;
     const held = new Promise(r => { go = r; });
     await page.route('**/api/albums/2/details', async route => { if (route.request().method() === 'POST') await held; return route.fallback(); });
-    await page.evaluate(() => AlbumEdit.open());
+    await page.evaluate(() => { AlbumEdit.open(); });
     await page.locator('#edit-title').fill('Another Name');
     await page.locator('#edit-save').click();
     await page.evaluate(() => AppModal.close('details-modal'));

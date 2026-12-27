@@ -149,8 +149,13 @@ function _saveNow(input) {
   const waits = _savedSoon.get(input);
   if (!waits) return;
   clearTimeout(waits.timer);
+  if (!input.value && document.activeElement === input) return;  // emptied to type another one
   _savedSoon.delete(input);
-  if (input.value) waits.save(input);
+  if (!input.value) input.value = input.defaultValue;  // left empty: what is saved
+  else {
+    input.defaultValue = input.value;
+    waits.save(input);
+  }
 }
 
 const _saveAllNow = () => { for (const input of [..._savedSoon.keys()]) _saveNow(input); };

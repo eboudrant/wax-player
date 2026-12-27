@@ -391,7 +391,11 @@ async function refreshTrackList() {
       const params = new URLSearchParams({ sort: trackSort, offset: tracks.length, limit: Math.max(TRACK_PAGE, Math.min(500, had - tracks.length)), q: _filterText() });
       if (trackDesc) params.set('desc', '1');
       const r = await apiGet(`/api/tracks?${params}`);
-      if (seq !== _tl.seq || key !== _tlKey()) return;
+      if (seq !== _tl.seq) return;
+      if (key !== _tlKey()) {
+        _tl.key = '';  // read anew when it is looked at
+        return;
+      }
       tracks.push(...r.tracks);
       total = r.total;
       if (!r.tracks.length) break;
