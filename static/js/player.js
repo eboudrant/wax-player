@@ -187,6 +187,7 @@ async function playerCommand(cmd, body = {}) {
     return;
   }
   _wakingToast(cmd);
+  if (playerState?.renderer?.udn === BrowserPlayer.udn && BrowserPlayer.press(cmd)) return _pressedHere();
   try {
     const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
@@ -201,8 +202,17 @@ async function playerCommand(cmd, body = {}) {
     }
     _applyState(s, sent);
   } catch (e) {
-    toast('The player did not respond', 'error');
+    toast(failureText(e), 'error');
   }
+  _schedulePoll(600);
+}
+
+/** The music of this page was paused or goes on, at once: shown so, then told to the server. Without an answer it is told when it is there again. */
+async function _pressedHere() {
+  const sent = WaxZone.get();
+  if (playerState.zone === undefined || playerState.zone === sent) _applyState({ ...playerState });
+  const s = await BrowserPlayer.tell();
+  if (s) _applyState(s, sent);
   _schedulePoll(600);
 }
 
@@ -595,6 +605,7 @@ function _applyState(s, sent) {
   if (s.zone !== undefined && s.zone !== WaxZone.get()) _zoneChanged(s.zone);
   const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
   if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
+  if (BrowserPlayer.untold() && s.renderer?.udn === BrowserPlayer.udn) s.playing = BrowserPlayer.playing();  // it was paused here since
   playerState = s;
   likesSaid(s);
   _tellError(s);
