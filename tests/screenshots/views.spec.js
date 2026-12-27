@@ -5799,6 +5799,36 @@ test.describe('playlists', () => {
     await page.evaluate(() => { const down = document.querySelectorAll('#queue-list .queue-row')[1].querySelector('[title="Move down"]'); for (let i = 0; i < 9; i++) down.click(); });
     await expect.poll(() => state.items.at(-1).entry).toBe(all[5]);  // to the end, and no further
     expect(wrote.length).toBe(3);
+
+    // done, but its answer was lost: the next tap must not count from the old places
+    state = { index: 1, version: 90, items: (await page.evaluate(() => apiGet('/api/player/queue'))).items };
+    await page.evaluate(() => pollPlayer());
+    await expect.poll(() => page.evaluate(() => _queueVersion)).toBe(90);
+    const left = state.items.map(i => i.entry);
+    let lost = true;
+    await page.route('**/api/player/queue/remove', async r => {
+      if (!lost) return r.fallback();
+      lost = false;
+      const { pos } = r.request().postDataJSON();
+      const items = state.items.filter((_, i) => i !== pos);
+      wrote.push(state.items[pos].entry);
+      state = { index: 1, version: 91, items: items.map((x, i) => ({ ...x, pos: i })) };
+      return r.fulfill({ status: 502, json: {} });
+    });
+    await page.evaluate(() => { for (const n of [1, 2]) document.querySelectorAll('#queue-list .queue-row')[n].querySelector('[title="Remove"]').click(); });
+    await expect.poll(() => wrote.slice(3)).toEqual(left.slice(2, 4));
+
+    // right after Shuffle: the one that was tapped, wherever it was dealt
+    await expect.poll(() => page.evaluate(() => _queueShown.version)).toBe(state.version);
+    await page.route('**/api/player/shuffle', async r => {
+      await new Promise(done => setTimeout(done, 150));
+      const [a, b, ...rest] = state.items;
+      state = { index: 1, version: state.version + 1, items: [a, b, ...rest.reverse()].map((x, i) => ({ ...x, pos: i })) };
+      return r.fulfill({ json: now() });
+    });
+    const next = state.items[2].entry;
+    await page.evaluate(() => { toggleShuffle(); document.querySelectorAll('#queue-list .queue-row')[1].querySelector('[title="Remove"]').click(); });
+    await expect.poll(() => wrote[5]).toBe(next);
   });
 
   test('what plays and what comes next, saved from Up next', async ({ page }) => {

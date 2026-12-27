@@ -254,7 +254,10 @@ function cycleRepeat() {
 function toggleShuffle() {
   const on = !playerState?.shuffle;
   showPlayModes({ ...playerState, shuffle: on });
-  playerCommand('shuffle', { on });
+  _inQueueTurn(async () => {
+    await playerCommand('shuffle', { on });
+    _queueVersion = -1;  // dealt anew
+  });
 }
 
 function togglePlay() {
@@ -739,6 +742,8 @@ function _schedulePoll(ms) {
 
 let _queueVersion = -1;
 
+const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has failed, and the next one gets its turn. A device that wakes up takes some seconds
+
 async function _queueCommand(op, body = {}) {
   const sent = WaxZone.get();
   let r, s;
@@ -748,13 +753,16 @@ async function _queueCommand(op, body = {}) {
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout?.(QUEUE_PATIENCE),
     });
     s = await r.json();
   } catch (e) {
+    _queueVersion = -1;  // it may have been done all the same: the list is read again
     toast(failureText(e), 'error');  // no answer: said, as for the other commands
     return null;
   }
   if (!r.ok) {
+    _queueVersion = -1;
     toast(s.error || 'The queue could not be changed', 'error');
     return null;
   }
@@ -763,7 +771,7 @@ async function _queueCommand(op, body = {}) {
 }
 
 async function _queueAdd(body, where) {
-  const s = await _queueCommand('add', { ...body, where });
+  const s = await _inQueueTurn(() => _queueCommand('add', { ...body, where }));
   if (!s) return;
   const idle = !s.playing && !s.external;
   if (where === 'next') toast(idle ? 'Added to the queue: press play' : 'Plays next', 'success');
@@ -885,10 +893,18 @@ document.addEventListener('keydown', e => {
 // waits for the one before: its place is looked up in the queue as that one left it.
 let _queueShown = null;  // the queue as the server last gave it: { index, items }
 let _queueTurn = Promise.resolve();
+
+/** Runs `change` when those before it are over; gives its answer. */
+function _inQueueTurn(change) {
+  const mine = _queueTurn.then(change);
+  _queueTurn = mine.catch(() => {});  // said already
+  return mine;
+}
+
 const _queueKey = it => it.entry || it.pos;  // another server's queue may come without
 
 function _queueChange(op, key, by = 0) {
-  _queueTurn = _queueTurn.then(async () => {
+  return _inQueueTurn(async () => {
     if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return toast(UNREACHABLE, 'error');  // changed elsewhere, or the last answer was lost
     const { items, index } = _queueShown;
     const it = items.find(i => _queueKey(i) === key);
@@ -896,15 +912,14 @@ function _queueChange(op, key, by = 0) {
     const to = it.pos + by;
     if (by && (to <= index || to >= items.length)) return;  // tapped once more than there are places
     if (await _queueCommand(op, by ? { pos: it.pos, to } : { pos: it.pos })) await _loadQueue(true);
-  }).catch(() => {});  // said already
-  return _queueTurn;
+  });
 }
 
 const queueJump = key => _queueChange('jump', key);
 const queueMove = (key, by) => _queueChange('move', key, by);
 const queueRemove = key => _queueChange('remove', key);
 async function clearUpcoming() {
-  if (await _queueCommand('clear')) {
+  if (await _inQueueTurn(() => _queueCommand('clear'))) {
     toast('Cleared what comes next');
     _loadQueue(true);
   }
