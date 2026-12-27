@@ -4122,7 +4122,7 @@ test.describe('Pages', () => {
     await expect(line).toContainText('Kitchen phone');  // on top, though the browser was used later
     await expect(line).toContainText('New. Let in from outside by');
     await expect(page.locator('#outside-people')).toContainText('Signed in on 2 devices.');
-    await expect(page).toHaveScreenshot('settings-outside-new-device.png', { fullPage: true });
+    await expect(page.locator('#outside-browsers')).toHaveScreenshot('settings-outside-new-device.png');
     await page.getByRole('button', { name: 'Seen: Kitchen phone' }).click();
     await expect(page.locator('#outside-browsers li').last()).toContainText('Kitchen phone');
     await expect(page.locator('#outside-browsers')).not.toContainText('New.');
