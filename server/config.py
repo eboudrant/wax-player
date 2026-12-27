@@ -31,7 +31,7 @@ def _load_env_file(path: Path):
 
 
 def forget_env_file() -> None:
-    """Before this process starts again (backup.start_again): its environment stays, and what data/.env said until now would count over what it says then."""
+    """Before this process starts again (backup._restart): its environment stays, and what data/.env said until now would count over what it says then."""
     for key in _from_env_file:
         os.environ.pop(key, None)
     _from_env_file.clear()
