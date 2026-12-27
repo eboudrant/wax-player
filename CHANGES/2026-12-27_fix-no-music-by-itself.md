@@ -11,7 +11,8 @@ A page that plays was cut off (the browser ended, the battery was empty), and mu
 - **A Play that it was given while it was silent** counts: the two minutes begin anew with it.
 - A page that is loaded again plays on, as before: that takes seconds, not minutes. After a goodbye and two minutes, only one that
   really sounds goes on: a client may have played on somewhere else meanwhile. What it reports is what its audio does.
-- A page that is chosen as the device sends no report with that: the next one decides.
+- A page that is chosen as the device sends no report with that: the next one decides whether its own music goes on. The music of the device that
+  played until then comes along, as always.
 - What is pressed right after the page is there again comes after the pause, and counts.
 - As before: when the last track that a page had ended while the server was away for more than two minutes, the music stays stopped.
 

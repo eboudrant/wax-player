@@ -10,9 +10,29 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import browser, config, database, history, player, renderers
+from server import browser, config, database, history, player, renderers, streammagic
+from server.upnp.device import AVT, MEDIA_RENDERER, Device, Service
 
 CLIENT, OTHER = "client-0123456789", "client-9876543210"
+
+
+class Room(Device):
+    """Another device of the house."""
+
+    def __init__(self):
+        super().__init__("http://127.0.0.1:1/d", "uuid:room", "Room", "Maker", "", MEDIA_RENDERER, {AVT: Service(AVT, "", "")})
+        self.transport, self.uri = "STOPPED", ""
+
+    def call(self, service_type, action, **args):
+        if action == "SetAVTransportURI":
+            self.uri = args["CurrentURI"]
+        if action in ("Play", "Pause", "Stop"):
+            self.transport = {"Play": "PLAYING", "Pause": "PAUSED_PLAYBACK", "Stop": "STOPPED"}[action]
+        if action == "GetTransportInfo":
+            return {"CurrentTransportState": self.transport}
+        if action == "GetPositionInfo":
+            return {"TrackURI": self.uri, "RelTime": "0:00:40", "TrackDuration": "0:03:20"}
+        return {}
 
 
 class Client:
@@ -732,6 +752,39 @@ class GoesOnTest(unittest.TestCase):
             dev.sync(c.tab, {}, claim=True)  # it sends no report with it
             self.assertEqual(self.sync(c)["want"], want)
             self._forget()
+
+    def test_chosen_while_a_room_plays_the_music_comes_here(self):
+        """Not its own old music, which nobody asked for, and not silence."""
+        for bye in (True, False):
+            with self.subTest(bye=bye), mock.patch.dict(streammagic._known, {"uuid:room": False}):
+                pl = self.plays(Client())
+                dev = self.away(Client(), 300, bye)
+                room, there = Room(), player.zone("uuid:room")
+                with renderers._lock:
+                    renderers._devices["uuid:room"] = room
+                there.device = room
+                ours = mock.patch.object(player.Player, "_is_our_host", lambda s, u: True)
+                with ours, mock.patch.object(player.Player, "_base_url", lambda s: "" if browser.is_browser(s.device) else "http://127.0.0.1:8780"):
+                    there.play_tracks([4, 5], 0)
+                    there.poll_once()
+                    c = Client(tab="tab-2")
+                    dev.sync(c.tab, {}, claim=True)
+                    player.choose(c.client, there, dev.udn)
+                    d = self.sync(c)
+                    self.assertEqual((d["want"], d["uri"].split(".")[0], room.transport), ("PLAYING", "/media/4", "STOPPED"))
+                    self.assertEqual([e.track for e in pl.queue], [4, 5])
+                with renderers._lock:
+                    renderers._devices.pop("uuid:room")
+                self._forget()
+
+    def test_a_goodbye_is_over_with_the_next_report(self):
+        c = Client()
+        self.plays(c)
+        renderers.get(browser.udn_of(c.client)).bye(c.tab)
+        self.assertEqual(self.sync(c)["want"], "PLAYING")
+        c.state = "TRANSITIONING"
+        self.away(c, 300)
+        self.assertEqual((self.sync(c)["want"], c.breaks), ("PLAYING", 0))
 
     def test_after_a_goodbye_only_what_sounds_goes_on(self):
         """A client that went on somewhere else and comes back with its music, and a page that the browser kept and shows again."""

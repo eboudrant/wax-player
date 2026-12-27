@@ -181,8 +181,10 @@ class BrowserDevice(Device):
             if paused:  # opened again after a while: nobody asked for music. The place stays, Play goes on from there
                 self.want = self.transport = "PAUSED_PLAYBACK"
                 self.cmd += 1
-            if not claim:  # chosen as the device: it says with its next report whether it plays
+            if not claim:
                 self.heard, self.closed = now, False
+            elif away >= STALE and self.want == "PLAYING":  # chosen as the device: its next report says whether it plays. Until then it is
+                self.transport = "PAUSED_PLAYBACK"  # not taken for busy, else the music of the device before would not come here
             return {
                 "active": True,
                 "cmd": self.cmd,
