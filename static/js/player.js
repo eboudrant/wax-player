@@ -786,9 +786,9 @@ function _queueRowHtml(it, total, current = -1) {
       ${art}
       <div class="min-w-0">
         <p ${rowKey([it.title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
-        <p class="text-xs text-on-surface-v truncate">${esc(it.artist)} · ${esc(it.album)} · ${fmtDuration(it.duration)}</p>
+        <p class="text-xs text-on-surface-v truncate">${esc(it.artist)} · ${esc(it.album)}</p>
       </div>
-      <div class="flex items-center">${Profiles.byMark(it.by)}${buttons}</div>
+      <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${fmtDuration(it.duration)}</span>${buttons}</div>
     </div>`;
 }
 

@@ -197,7 +197,7 @@ function _idleSleepHtml(d) {
   return `
     <div data-part="idle" class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
       <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Sleep when idle</span> · after this long with nothing playing, paused included</span>
-      <select class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface px-2 py-1" data-udn="${esc(d.udn)}"
+      <select class="settings-select" data-udn="${esc(d.udn)}"
         onchange="saveIdleSleep(this.dataset.udn, Number(this.value))" aria-label="Sleep when idle: ${esc(d.name)}">
         ${IDLE_SLEEP.map(m => `<option value="${m}" ${m === d.idle_sleep ? 'selected' : ''}>${m ? `${m} min` : 'Never'}</option>`).join('')}
       </select>

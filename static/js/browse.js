@@ -272,8 +272,8 @@ function _browseHeaderHtml(crumbs, title, count) {
   return `
     <div class="mb-8">
       <div class="flex flex-wrap items-center gap-2 mb-2">${path}</div>
-      <div class="flex items-baseline gap-3 min-w-0">
-        <h2 class="font-headline font-bold text-3xl text-on-surface truncate">${esc(title)}</h2>
+      <div class="flex flex-wrap items-baseline gap-x-3 min-w-0">
+        <h2 class="font-headline font-bold text-3xl text-on-surface truncate max-w-full">${esc(title)}</h2>
         <span class="font-label text-xs text-outline uppercase tracking-widest shrink-0">${esc(count)}</span>
       </div>
     </div>`;
