@@ -234,9 +234,9 @@ name leads to an IPv6 address too, one with colons, the name has to be looked at
 
 - **Somebody else:** give them a profile (Settings > Profiles), then **Add a person** in Settings > Wax Everywhere. Tags belong to everybody: whoever comes in can add
   and remove them. Two people with the same profile share its likes, history and playlists.
-- **A lost phone:** Settings > Wax Everywhere, **Remove** beside it, under *Signed in now*. Until then whoever holds it can also change your playlists: a deleted one can come back for 30
-  days, a track taken out for an hour. Remove is for the outside only: at home nobody needs to sign in, so if the phone
-  knows your Wi-Fi password, change that too. Then look at your Google account.
+- **A lost phone:** Settings > Wax Everywhere, **Remove** beside it, under *Signed in now*. Until then whoever holds it can also change or delete your playlists, for good
+  too. A backup from before has them. Remove is for the outside only: at home nobody needs to sign in, so if the phone knows your Wi-Fi password, change that too. Then
+  look at your Google account.
 - **Taking somebody off the list** signs them out of every browser at once. What else is listed under *Signed in now* has its own **Remove**.
 - **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
 - A browser stays signed in until nobody has used it for 90 days.
