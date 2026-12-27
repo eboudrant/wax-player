@@ -13,6 +13,19 @@ import shutil
 import signal
 import sys
 
+NEEDS = (3, 12)  # as pyproject.toml says. This file itself is to be read by an older one too, or nobody is told
+
+
+def _right_python() -> None:
+    """A Mac's own python3 is years older than that, and would stop at the first line it does not know."""
+    if sys.version_info >= NEEDS:
+        return
+    need, have = (".".join(map(str, v)) for v in (NEEDS, sys.version_info[:3]))
+    print("\n  wax-player needs Python %s or later, and this is Python %s (%s)." % (need, have, sys.executable), file=sys.stderr)
+    print("    macOS:  brew install python", file=sys.stderr)
+    print("    others: https://www.python.org/downloads/\n", file=sys.stderr)
+    sys.exit(1)
+
 
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="wax-player", description="Self-hosted music library and UPnP/DLNA player.")
@@ -61,6 +74,7 @@ def _more_files() -> None:
 
 
 def main(argv=None):
+    _right_python()
     args = parse_args(argv)
     apply_args(args)
 
