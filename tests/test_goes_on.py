@@ -733,13 +733,14 @@ class GoesOnTest(unittest.TestCase):
             self.assertEqual(self.sync(c)["want"], want)
             self._forget()
 
-    def test_a_page_that_said_goodbye_does_not_play_on(self):
-        for state in ("PLAYING", "TRANSITIONING"):  # a page that the browser kept, and shows again
+    def test_after_a_goodbye_only_what_sounds_goes_on(self):
+        """A client that went on somewhere else and comes back with its music, and a page that the browser kept and shows again."""
+        for state, want in (("PLAYING", "PLAYING"), ("TRANSITIONING", "PAUSED_PLAYBACK"), ("ENDED", "PAUSED_PLAYBACK")):
             c = Client()
             self.plays(c)
             self.away(c, 300, bye=True)
             c.state = state
-            self.assertEqual(self.sync(c)["want"], "PAUSED_PLAYBACK", state)
+            self.assertEqual((self.sync(c)["want"], c.breaks), (want, 0), state)
             self._forget()
 
     def test_its_track_was_over_before_it_heard_of_a_command(self):

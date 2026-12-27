@@ -9,7 +9,8 @@ A page that plays was cut off (the browser ended, the battery was empty), and mu
 - **A page that played on by itself** while it could not reach the server goes on, also when it was told something meanwhile (the volume, another album) and hears of it only now.
   One that waits for data goes on when it was away for ten minutes at most, as after a restart of the server.
 - **A Play that it was given while it was silent** counts: the two minutes begin anew with it.
-- A page that is loaded again plays on, as before: that takes seconds, not minutes. A page that said goodbye and is shown again after two minutes does not.
+- A page that is loaded again plays on, as before: that takes seconds, not minutes. After a goodbye and two minutes, only one that
+  really sounds goes on: a client may have played on somewhere else meanwhile. What it reports is what its audio does.
 - A page that is chosen as the device sends no report with that: the next one decides.
 - What is pressed right after the page is there again comes after the pause, and counts.
 - As before: when the last track that a page had ended while the server was away for more than two minutes, the music stays stopped.

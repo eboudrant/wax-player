@@ -198,11 +198,9 @@ class BrowserDevice(Device):
     def _plays_on(self, report: dict, away: float) -> bool:
         """This page played on by itself while it could not reach the server (`away`: for how long), or its track ended meanwhile."""
         uri, state = str(report.get("uri") or ""), report.get("state")
-        if self.closed or not uri:
-            return False
-        if state == "PLAYING":  # it sounds, also when it was told something meanwhile that it has not heard yet: another track, the volume
-            return True
-        if uri not in (self.uri, self.next_uri):
+        if state == "PLAYING":  # it sounds: also when it said goodbye (it was somewhere else meanwhile), or was told something it has not heard yet
+            return bool(uri)
+        if self.closed or uri not in (self.uri, self.next_uri):
             return False
         return (state == "TRANSITIONING" and away <= AWAY_SHORT) or (state == "ENDED" and _int(report.get("cmd")) >= self.cmd)
 
