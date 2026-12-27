@@ -96,7 +96,7 @@ const Admins = (() => {
       if (after) after();
       pollStatus();
     } catch (e) {
-      if (mine === opened) _wrong('wax-player cannot be reached');
+      if (mine === opened) _wrong(UNREACHABLE);
     } finally {
       $('pin-save').disabled = false;
     }

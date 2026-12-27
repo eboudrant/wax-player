@@ -69,10 +69,17 @@ async function apiGet(path) {
 }
 
 /** What to tell when a request failed: the server is not reachable (no answer at all), or it answered with an error. */
+const UNREACHABLE = 'wax-player cannot be reached';
+
 function failureText(e, notFound = 'Not found') {
   if (e?.status === 404) return notFound;
   if (e?.status) return `wax-player had a problem (${e.status}): try again`;
-  return 'wax-player cannot be reached: is the server running?';
+  return `${UNREACHABLE}: is the server running?`;
+}
+
+/** The same for an answer that says in its own words what is wrong. TypeError: no answer at all. */
+function ownWords(e) {
+  return e instanceof TypeError ? UNREACHABLE : e.message;
 }
 
 async function apiPost(path, body = {}) {
