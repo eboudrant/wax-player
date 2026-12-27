@@ -4,8 +4,9 @@ Each belongs to one profile, and only that one sees it: for any other it is not 
 the profile sees its playlists, as with the likes.
 
 Kept in user.db, so in every backup. A line names its track by path, as a like does, and follows it when its folder is renamed or moved, when
-a duplicate copy goes away, and when accents are spelled the other way (`follow`: also what an older version of wax-player moved meanwhile). It has a copy of title, artist, album and length: a track that is gone
-from the disk stays in its place, without a number (`id` null), and is itself again when the file is back.
+a duplicate copy goes away, when accents are spelled the other way, and (`follow`) what an older version of wax-player moved meanwhile. It has
+a copy of title, artist, album and length: a track that is gone from the disk stays in its place, without a number (`id` null), and is itself
+again when the file is back.
 
 A change says what is done, never how the playlist looks afterwards: "add these after line 12", "take out line 7". Two pages or devices that
 change the same playlist do not undo each other's work, and nothing has to be asked. Lines have numbers of their own, never used again in
