@@ -1,0 +1,106 @@
+{
+ "id": "fake-playlist-0001",
+ "name": "Sunday morning",
+ "tracks": 8,
+ "duration": 1884,
+ "covers": [
+  "fake000000000000",
+  "fake000000000001",
+  "fake000000000002",
+  "fake000000000003"
+ ],
+ "created": 1796119200,
+ "changed": 1796119200,
+ "deleted_at": null,
+ "rev": 1,
+ "items": [
+  {
+   "item": 1,
+   "id": 101,
+   "title": "Harbour Lights Out",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "album_id": 1,
+   "art_hash": "fake000000000000",
+   "duration": 180,
+   "liked": false
+  },
+  {
+   "item": 2,
+   "id": 203,
+   "title": "Paper Boats",
+   "artist": "Mara Lindqvist",
+   "album": "Night Ferry",
+   "album_id": 2,
+   "art_hash": "fake000000000001",
+   "duration": 262,
+   "liked": false
+  },
+  {
+   "item": 3,
+   "id": 305,
+   "title": "Northern Window",
+   "artist": "Velvet Static",
+   "album": "Glass Orchard",
+   "album_id": 3,
+   "art_hash": "fake000000000002",
+   "duration": 344,
+   "liked": false
+  },
+  {
+   "item": 4,
+   "id": 402,
+   "title": "The Long Way Round",
+   "artist": "Otto Brandt Trio",
+   "album": "Copper Skies",
+   "album_id": 4,
+   "art_hash": "fake000000000003",
+   "duration": 221,
+   "liked": false
+  },
+  {
+   "item": 5,
+   "id": 104,
+   "title": "Kettle Song",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "album_id": 1,
+   "art_hash": "fake000000000000",
+   "duration": 303,
+   "liked": false
+  },
+  {
+   "item": 6,
+   "id": null,
+   "title": "Lamp Oil",
+   "artist": "Mara Quist",
+   "album": "Small Hours",
+   "duration": 214,
+   "album_id": null,
+   "art_hash": "",
+   "liked": false
+  },
+  {
+   "item": 7,
+   "id": 501,
+   "title": "Harbour Lights Out",
+   "artist": "Sunday Circuits",
+   "album": "Low Tide Radio",
+   "album_id": 5,
+   "art_hash": "fake000000000004",
+   "duration": 180,
+   "liked": false
+  },
+  {
+   "item": 8,
+   "id": 101,
+   "title": "Harbour Lights Out",
+   "artist": "The Quiet Harbour",
+   "album": "Paper Lanterns",
+   "album_id": 1,
+   "art_hash": "fake000000000000",
+   "duration": 180,
+   "liked": false
+  }
+ ]
+}

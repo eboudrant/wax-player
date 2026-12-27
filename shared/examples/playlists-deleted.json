@@ -1,0 +1,20 @@
+{
+ "playlists": [
+  {
+   "id": "fake-playlist-0004",
+   "name": "Old favourites",
+   "tracks": 2,
+   "duration": 401,
+   "covers": [
+    "fake000000000007",
+    "fake000000000008"
+   ],
+   "created": 1792670400,
+   "changed": 1792670400,
+   "deleted_at": 1795694400,
+   "rev": 1,
+   "days_left": 25
+  }
+ ],
+ "deleted": 1
+}

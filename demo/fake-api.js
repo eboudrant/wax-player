@@ -219,7 +219,139 @@
     const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: s.profile?.admin !== false }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))];
     const isAdmin = () => profiles().find(p => p.id === who).admin;
     const admin = () => ({ pin: !!s.pin, device: !!s.pin && !!s.pinKnown, may: !s.pin || (!!s.pinKnown && isAdmin()) });
-    const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id));
+    const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id) || playlistsOf(o).length);
+
+    // ── playlists (server/playlists.py): each person's own ──
+    const PLAYLIST_DAYS = 30, PLAYLIST_LINES_BACK = 3600, PLAYLISTS_MOST = 500, PLAYLIST_LINES = 50000, PLAYLIST_NAME = 200;
+    /** Of this profile, those that can still come back too: { id, name, created, changed, rev, next, deleted_at, lines: [{ item, track, removed_at, once, was? }] }.
+        `was`: { title, artist, album, duration } of a track whose file is gone. */
+    function playlistsOf(o = mine()) {
+      if (!o.playlists) o.playlists = o === s ? (D.PLAYLISTS || []).map(p => ({ created: p.changed, rev: 1, deleted_at: null, ...p, next: p.tracks.length + 1, lines: p.tracks.map((x, i) => ({ item: i + 1, removed_at: null, once: '', ...(typeof x === 'number' ? { track: x } : { track: null, was: x }) })) })) : [];
+      const t = now();
+      o.playlists = o.playlists.filter(p => p.deleted_at === null || p.deleted_at > t - PLAYLIST_DAYS * 86400);
+      for (const p of o.playlists) p.lines = p.lines.filter(l => l.removed_at === null || l.removed_at > t - PLAYLIST_LINES_BACK);
+      return o.playlists;
+    }
+
+    function playlistBrief(p) {
+      const lines = p.lines.filter(l => l.removed_at === null), covers = [];
+      for (const l of lines) {
+        const art = trackById.has(l.track) && albumNow(trackById.get(l.track).album_id).art_hash;
+        if (art && !covers.includes(art) && covers.length < 4) covers.push(art);
+      }
+      return { id: p.id, name: p.name, tracks: lines.length, duration: lines.reduce((n, l) => n + ((trackById.get(l.track) || l.was)?.duration || 0), 0), covers, created: p.created, changed: p.changed, deleted_at: p.deleted_at, rev: p.rev,
+        ...(p.deleted_at === null ? {} : { days_left: Math.max(0, Math.ceil((p.deleted_at - now()) / 86400 + PLAYLIST_DAYS)) }) };
+    }
+
+    function playlistsAnswer(deleted, track) {
+      const all = playlistsOf(), at = deleted ? 'deleted_at' : 'changed';
+      return {
+        playlists: all.filter(p => (p.deleted_at !== null) === deleted).sort((a, b) => b[at] - a[at])
+          .map(p => ({ ...playlistBrief(p), ...(track === null ? {} : { has: p.lines.some(l => l.removed_at === null && l.track === track) }) })),
+        deleted: all.filter(p => p.deleted_at !== null).length,
+      };
+    }
+
+    const playlistHere = (id, deleted = false) => playlistsOf().find(p => p.id === id && (deleted === null || (p.deleted_at !== null) === deleted));
+
+    function playlistPage(p) {
+      return { ...playlistBrief(p), items: p.lines.filter(l => l.removed_at === null).map(l => {
+        const t = trackById.get(l.track), a = t && albumNow(t.album_id);
+        return t ? { item: l.item, id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: mine().likedTracks.includes(t.id) }
+          : { item: l.item, id: null, title: '', artist: '', album: '', duration: 0, ...l.was, album_id: null, art_hash: '', liked: false };
+      }) };
+    }
+
+    /** What a playlist gives the queue: { ids, start }, or { status, error }. */
+    function playlistToPlay(id, item) {
+      const p = playlistHere(id);
+      if (!p) return { status: 404, error: 'not found' };
+      const lines = p.lines.filter(l => l.removed_at === null), here = lines.filter(l => trackById.has(l.track));
+      if (!here.length) return { status: 409, error: lines.length ? 'the files of this playlist are gone' : 'this playlist is empty' };
+      if ((item ?? null) !== null && !Number.isInteger(item)) return { status: 409, error: 'item must be a number' };
+      const at = (item ?? null) === null ? 0 : lines.findIndex(l => l.item === item);
+      if (at < 0) return { status: 409, error: 'this track is not in the playlist any more' };
+      const start = lines.slice(0, at).filter(l => trackById.has(l.track)).length;
+      if (start === here.length) return { status: 409, error: 'the file of this track is gone, and nothing comes after it' };
+      return { ids: here.map(l => l.track), start };
+    }
+
+    function playlistsPost(path, body) {
+      const bad = (status, error) => ({ status, body: { error } }), t = now();
+      const m = path.match(/^\/api\/playlists(?:\/([\w-]{16,64})\/(add|remove|put_back|move|rename|delete|restore|purge))?$/);
+      if (!m) return bad(404, 'not found');
+      const [, id, what] = m, all = playlistsOf();
+      const named = () => String(body.name ?? '').trim().replace(/\s+/g, ' ');
+      const wrongName = () => (!named() ? bad(400, 'a playlist needs a name') : named().length > PLAYLIST_NAME ? bad(400, `a name has ${PLAYLIST_NAME} characters at most`) : null);
+      const asked = () => (body.album_id !== undefined && body.album_id !== null ? albumTrackIds(body.album_id) : body.track_ids || []);
+      const full = n => all.reduce((sum, p) => sum + p.lines.length, 0) + n > PLAYLIST_LINES;
+      const isFull = () => bad(409, `your playlists can have ${PLAYLIST_LINES.toLocaleString('en-US')} tracks in all, deleted ones too: delete one for good to make room`);
+      const put = (p, ids, once) => ids.map(track => { p.lines.push({ item: p.next, track, removed_at: null, once }); return p.next++; });
+      /** These lines, in this order, right after that one (0: at the start; one that is gone, or none: at the end). */
+      const order = (p, items, after) => {
+        const before = p.lines.map(l => l.item).join(), going = items.map(i => p.lines.find(l => l.item === i)), stay = p.lines.filter(l => !going.includes(l));
+        const own = going.some(l => l.item === after), i = stay.findIndex(l => l.item === after);
+        const at = after === 0 ? 0 : own ? p.lines.slice(0, p.lines.findIndex(l => l.item === after)).filter(l => !going.includes(l)).length : i < 0 ? stay.length : i + 1;
+        p.lines = [...stay.slice(0, at), ...going, ...stay.slice(at)];
+        return p.lines.map(l => l.item).join() !== before;
+      };
+      const answer = (p, did, more = {}) => {
+        if (did) { p.rev += 1; p.changed = t; }
+        changed();
+        return ok({ ...playlistBrief(p), ...more });
+      };
+      if (!id) {
+        const wrong = wrongName(), there = body.id && all.find(p => p.id === body.id);
+        if (wrong) return wrong;
+        if (there) return there.deleted_at === null ? answer(there, false, { added: [], missing: 0 }) : bad(409, 'choose another id');
+        const ids = asked(), here = ids.filter(i => trackById.has(i));
+        if (ids.length && !here.length) return bad(404, 'not in the library any more');
+        if (all.length >= PLAYLISTS_MOST) return bad(409, `you can have ${PLAYLISTS_MOST} playlists, deleted ones too: delete one for good to make room`);
+        if (full(here.length)) return isFull();
+        s.nextPlaylist = (s.nextPlaylist || 0) + 1;
+        const p = { id: body.id || `demo-playlist-${String(s.nextPlaylist).padStart(4, '0')}`, name: named(), created: t, changed: t, rev: 1, next: 1, deleted_at: null, lines: [] };
+        all.push(p);
+        return answer(p, false, { added: put(p, here, ''), missing: ids.length - here.length });
+      }
+      const p = playlistHere(id, what === 'purge' ? true : what === 'delete' || what === 'restore' ? null : false);
+      if (!p) return bad(404, 'not found');
+      const items = [...new Set(body.items || [])];
+      if (what === 'purge') {
+        mine().playlists = all.filter(x => x !== p);
+        changed();
+        return ok({ id, purged: true });
+      }
+      if (what === 'rename') {
+        const wrong = wrongName(), did = p.name !== named();
+        if (wrong) return wrong;
+        p.name = named();
+        return answer(p, did);
+      }
+      if (what === 'delete' || what === 'restore') {
+        const did = (p.deleted_at === null) === (what === 'delete');
+        if (did) p.deleted_at = what === 'delete' ? t : null;
+        return answer(p, did);
+      }
+      if (what === 'remove' || what === 'put_back') {
+        const lines = p.lines.filter(l => items.includes(l.item) && (l.removed_at === null) === (what === 'remove'));
+        for (const l of lines) l.removed_at = what === 'remove' ? t : null;
+        return answer(p, lines.length > 0);
+      }
+      if (what === 'move') {
+        if (!Number.isInteger(body.after)) return bad(400, 'after must be a number');
+        const going = items.filter(i => p.lines.some(l => l.item === i && l.removed_at === null));
+        return answer(p, going.length > 0 && order(p, going, body.after));
+      }
+      const before = body.once ? p.lines.filter(l => l.once === body.once).map(l => l.item) : [];
+      if (before.length) return answer(p, false, { added: before, missing: 0 });
+      const ids = asked(), here = ids.filter(i => trackById.has(i));
+      if (!ids.length) return bad(400, 'say which tracks: track_ids or album_id');
+      if (!here.length) return bad(404, 'not in the library any more');
+      if (full(here.length)) return isFull();
+      const added = put(p, here, body.once || '');
+      if (body.after !== undefined && body.after !== null) order(p, added, body.after);
+      return answer(p, true, { added, missing: ids.length - here.length });
+    }
 
     function profilesAnswer() {
       return { profiles: profiles().map(p => ({ ...p, empty: p.id !== MAIN && !hasData(mine(p.id)) })), profile: who, colors: PERSON_COLORS, most: MOST_PROFILES, admin: admin() };
@@ -246,7 +378,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove))$/;
+    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove))$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });
@@ -714,11 +846,20 @@
       if (['play', 'resume', 'next', 'previous', 'queue/jump'].includes(cmd) && s.asleep?.[s.selected]) s.asleep = { ...s.asleep, [s.selected]: false };  // it wakes up
       switch (cmd) {
         case 'play': {
-          const ids = body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
+          const list = body.playlist !== undefined ? playlistToPlay(body.playlist, body.item) : null;
+          const ids = list ? list.ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
           s.queue = entries(ids);
           s.cursor = null;
-          let index = Number(body.index || 0);
-          if (body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
+          let index = list ? list.start : Number(body.index || 0);
+          if (list && (s.shuffle || body.shuffle === true)) {  // the track asked for first, or any of them, the others after it in a random order
+            s.original = s.queue.map(q => q.entry);
+            s.shuffle = true;
+            const first = s.queue.splice(body.shuffle === true && (body.item ?? null) === null ? Math.floor(Math.random() * s.queue.length) : index, 1);
+            for (let i = s.queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s.queue[i], s.queue[j]] = [s.queue[j], s.queue[i]]; }
+            s.queue.unshift(...first);
+            index = 0;
+          }
+          if (!list && body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
           s.version += 1;
           startAt(Math.min(index, s.queue.length - 1));
           return playerState();
@@ -827,7 +968,7 @@
           return playerState();
         }
         case 'queue/add': {
-          const ids = body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
+          const ids = body.playlist !== undefined ? playlistToPlay(body.playlist).ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
           const add = entries(ids);
           if (!s.queue.length) {
             s.queue = add;
@@ -1183,7 +1324,7 @@
 
     // ── routing ───────────────────────────────────────────
     const ok = body => ({ status: 200, body });
-    const err = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
+    const err = (status, error, extra = {}) => ({ status, body: { ...extra, error } });
 
     /** What a client tells later (server/outbox.py): each line once. The pretend history takes no listens, and `older` knows only of other lines. */
     const told = new Map();  // the line's id -> true; and when each like and tag was last changed
@@ -1266,6 +1407,8 @@
         }
         if (path === '/api/tags') return ok(tags());
         if (path === '/api/catalog') return ok(catalog());
+        if (path === '/api/playlists') return ok(playlistsAnswer(params.get('deleted') === '1', /^\d{1,12}$/.test(params.get('track') || '') ? Number(params.get('track')) : null));
+        if ((m = path.match(/^\/api\/playlists\/([\w-]+)$/))) return playlistHere(m[1]) ? ok(playlistPage(playlistHere(m[1]))) : err(404, 'not found');
         if (path === '/api/liked/tracks') {
           return ok(mine().likedTracks.map(id => trackById.get(id)).filter(Boolean).map(t => {
             const a = albumNow(t.album_id);
@@ -1332,6 +1475,7 @@
       if (path === '/api/sets' || path.startsWith('/api/sets/')) return setsPost(path, body);
       if (path === '/api/profiles' || path.startsWith('/api/profiles/')) return profilesPost(path, body);
       if (path === '/api/outbox') return outbox(body);
+      if (path === '/api/playlists' || path.startsWith('/api/playlists/')) return playlistsPost(path, body);
       if (path === '/api/like') {
         const id = Number(body.id), list = body.kind === 'album' ? mine().likedAlbums : body.kind === 'track' ? mine().likedTracks : null;
         if (!list) return err(400, 'kind must be album or track');
@@ -1455,6 +1599,8 @@
         return ok(renderers());
       }
       if (path.startsWith('/api/player/')) {
+        const no = body.playlist !== undefined && playlistToPlay(body.playlist, path === '/api/player/play' ? body.item : null);
+        if (no.error) return no.status === 404 ? err(404, no.error) : err(no.status, no.error, playerState());
         try {
           return ok(command(path.slice('/api/player/'.length), body));
         } catch (e) {

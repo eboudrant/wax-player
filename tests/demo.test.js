@@ -596,3 +596,42 @@ test('the sleep timer: in some minutes, after the track, after the album', () =>
   assert.equal(post('/api/player/resume').body.track.album_id, 1);
   assert.equal(post('/api/player/sleep', { after: 'year' }).status, 400);
 });
+
+test('playlists: each person has their own, a deleted one comes back for 30 days', () => {
+  const { api, clock, get, post } = setup();
+  assert.deepEqual([get('/api/playlists').playlists.length, get('/api/playlists').deleted], [3, 1]);
+  const p = post('/api/playlists', { name: 'Mine', album_id: 2 }).body;
+  assert.equal(p.tracks, 6);
+  assert.equal(get('/api/playlists', 'track=201').playlists.find(x => x.id === p.id).has, true);
+  const sam = post('/api/profiles', { name: 'Sam' }).body.made;
+  const asSam = (method, path, body) => api.handle(method, path, new URLSearchParams({ profile: sam }), body);
+  assert.deepEqual(asSam('GET', '/api/playlists').body, { playlists: [], deleted: 0 });
+  for (const what of ['rename', 'delete', 'purge']) assert.equal(asSam('POST', `/api/playlists/${p.id}/${what}`, { name: 'x' }).status, 404);
+  assert.equal(asSam('POST', '/api/player/play', { playlist: p.id }).status, 404);
+  post(`/api/playlists/${p.id}/delete`);
+  const gone = () => get('/api/playlists', 'deleted=1').playlists.find(x => x.id === p.id);
+  assert.equal(gone().days_left, 30);
+  clock.advance(29.5 * 86400);
+  assert.equal(gone().days_left, 1);
+  clock.advance(86400);
+  assert.equal(gone(), undefined);
+  assert.equal(post(`/api/playlists/${p.id}/restore`).status, 404);
+});
+
+test('a playlist plays: from a line, shuffled, or after what is there', () => {
+  const { get, post } = setup();
+  const p = get('/api/playlists').playlists[0].id, tracks = get(`/api/playlists/${p}`).items.map(i => i.id);
+  assert.ok(tracks.includes(null), 'the file of one is gone');
+  const queue = () => get('/api/player/queue').items.map(i => i.id), here = tracks.filter(Boolean);
+  assert.equal(post('/api/player/play', { playlist: p, item: 7 }).body.track.id, 501);
+  assert.deepEqual(queue(), here);
+  assert.equal(post('/api/player/queue/add', { playlist: p }).body.queue_length, 14);
+  const s = post('/api/player/play', { playlist: p, shuffle: true }).body;
+  assert.deepEqual([s.shuffle, s.index, queue().sort()], [true, 0, [...here].sort()]);
+  post('/api/player/shuffle', { on: false });
+  assert.deepEqual(queue(), here);
+  const empty = get('/api/playlists').playlists.find(x => !x.tracks).id;
+  const no = post('/api/player/play', { playlist: empty });
+  assert.deepEqual([no.status, no.body.error], [409, 'this playlist is empty']);
+  assert.equal(post('/api/player/play', { playlist: 'no-such-playlist-1' }).status, 404);
+});

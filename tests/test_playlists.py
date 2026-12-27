@@ -1,5 +1,6 @@
 """Playlists (server/playlists.py): each profile's own, changed by what is done and not by how they look afterwards, and what is taken away can come back."""
 
+import contextlib
 import http.client
 import http.server
 import json
@@ -385,6 +386,22 @@ class PlaylistTest(Base):
             self.assertEqual(self.lines(p), [i for i in model if i not in out])
 
 
+class PlayTest(Base):
+    def test_what_goes_in_the_queue(self):
+        p = self.make(11, 12, 11, 13)["id"]
+        self.assertEqual(playlists.to_play(p), ([11, 12, 11, 13], 0))
+        self.assertEqual(playlists.to_play(p, 3), ([11, 12, 11, 13], 2), "that line, not the first of the same track")
+        self.sql("DELETE FROM tracks WHERE id = 12")
+        self.assertEqual((playlists.to_play(p), playlists.to_play(p, 2)), (([11, 11, 13], 0), ([11, 11, 13], 1)), "a file that is gone is left out")
+        playlists.change(p, "remove", {"items": [1]})
+        self.refused(409, playlists.to_play, p, 1)
+        self.sql("DELETE FROM tracks WHERE id = 13")
+        self.refused(409, playlists.to_play, p, 4)
+        self.sql("DELETE FROM tracks")
+        self.refused(409, playlists.to_play, p)
+        self.refused(409, playlists.to_play, self.make()["id"])
+
+
 class RequestTest(Base):
     def setUp(self):
         super().setUp()
@@ -461,6 +478,59 @@ class RequestTest(Base):
                     self.assertEqual(self.ask("POST", f"/api/playlists/{p}/{what}", {})[:2], (404, {"error": "not found"}), "also when it asks nothing right")
         with profiles.use(self.sam):
             self.assertEqual((self.ids(theirs), playlists.listing()["deleted"]), ([11], 1))
+
+    def test_the_rules_that_every_client_follows(self):
+        cases = json.loads((Path(__file__).parent.parent / "shared/cases/playlists.json").read_text(encoding="utf-8"))
+        number = {"a": 11, "b": 12, "c": 13, "d": 21}
+        p = self.ask("POST", "/api/playlists", {"name": "One", "track_ids": [number[t] for t in cases["tracks"]]})[1]
+        at, rev = f"/api/playlists/{p['id']}", p["rev"]
+        for step in cases["steps"]:
+            body = dict(step["with"])
+            if "tracks" in body:
+                body["track_ids"] = [number[t] for t in body.pop("tracks")]
+            with self.subTest(step=step):
+                status, said, _ = self.ask("POST", f"{at}/{step['do']}", body)
+                self.assertEqual(status, step.get("status", 200))
+                if status != 200:
+                    continue
+                if step["do"] != "purge":
+                    self.assertEqual(said["rev"], rev + (not step.get("same")))
+                    rev = said["rev"]
+                    self.assertEqual((said.get("added"), said["name"]), (step.get("added"), step.get("name", said["name"])))
+                page = self.ask("GET", at)
+                self.assertEqual([i["item"] for i in page[1]["items"]] if page[0] == 200 else None, step["then"])
+
+    def test_play_shuffle_and_add(self):
+        pl = mock.Mock(testing=False)
+        pl.tell_other.return_value = None
+        pl.times.client.return_value = contextlib.nullcontext()
+        pl.play_tracks.return_value = pl.add.return_value = pl.state.return_value = {"queue_length": 3}
+        p, empty = self.make(11, 12, 13)["id"], self.make()["id"]
+        gone = self.make(11)["id"]
+        playlists.change(gone, "delete", {})
+        play, add = "/api/player/play", "/api/player/queue/add"
+        with mock.patch.object(Handler, "_zone", lambda self: pl):
+            for body, asked in (
+                ({}, ([11, 12, 13], None, False)),
+                ({"item": 2}, ([11, 12, 13], 1, False)),
+                ({"shuffle": True}, ([11, 12, 13], None, True)),
+                ({"shuffle": True, "item": 3}, ([11, 12, 13], 2, True)),
+            ):
+                self.assertEqual(self.ask("POST", play, {"playlist": p, **body})[0], 200)
+                pl.play_tracks.assert_called_with(*asked)
+            self.assertEqual(self.ask("POST", add, {"playlist": p, "where": "next"})[0], 200)
+            pl.add.assert_called_with([11, 12, 13], "next")
+            pl.reset_mock()
+            for path in (play, add):
+                for bad in (gone, "z" * 32, "", None, 7, ["x"], {"id": p}):
+                    self.assertEqual(self.ask("POST", path, {"playlist": bad})[:2], (404, {"error": "not found"}), (path, bad))
+                self.assertEqual(self.ask("POST", path, {"playlist": p}, X_Wax_Profile=self.sam)[:2], (404, {"error": "not found"}), "somebody else's")
+                self.assertEqual(self.ask("POST", path, {"playlist": empty})[0], 409)
+            self.assertEqual(self.ask("POST", play, {"playlist": p, "item": 9})[0], 409)
+            for bad in ("x", "2", True, 2.5, float("inf"), -1, [1]):
+                self.assertEqual(self.ask("POST", play, {"playlist": p, "item": bad})[0], 409, bad)
+        pl.play_tracks.assert_not_called()
+        pl.add.assert_not_called()
 
     def test_no_place_on_the_disk_in_any_answer(self):
         p = self.make(11, 12)["id"]
