@@ -1,7 +1,7 @@
 # The invitation's code has a form of its own
 
 ## Intent
-The square code of an invitation holds a text of its own form, which only a client of wax-player reads. **Prompts summary:** the server's half of the second form, after the cases.
+The square code of an invitation holds its text in the second form that clients of wax-player read. **Prompts summary:** the server's half of the second form, after the cases.
 
 ## Design
 - `wax-player://invite/1/<name for outside>/<secret>/<address at home, or ->/<lasting name, or ->`, as `shared/cases/invitation.json` has it. The server makes this one only.
@@ -16,4 +16,4 @@ The square code of an invitation holds a text of its own form, which only a clie
 - `tests/test_invitation.py` against the shared cases; `tests/qr.test.js`: two codes of the new form, read back letter for letter by a real decoder.
 
 ## Files modified
-- `server/invitation.py`, `shared/README.md`, `tests/test_invitation.py`, `tests/qr.test.js`
+- `server/invitation.py`, `shared/README.md`, `tests/test_invitation.py`, `tests/qr.test.js`, `tests/screenshots/views.spec.js` and the pictures of the code
