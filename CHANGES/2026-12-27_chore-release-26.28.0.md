@@ -5,13 +5,12 @@ Playlists, and corrections for music that plays in a browser. **Prompts summary:
 
 ## Design
 - 26.28.0: something new is in it, so the second number goes up.
-- Kind: normal, to be confirmed by the owner before the release.
+- Kind: normal.
 - **Stored data:** two new tables in `user.db` (`playlists`, `playlist_tracks`) and one in `library.db` (`read_tracks`, what files were before a scan reads them again). Nothing that is there is changed.
   In Docker the data is backed up before the new version opens it, as at each update.
 - **Going back to 26.27.0** works: it leaves the new tables alone and shows no playlists. They are there again after the next way forward, and their lines follow what the older version saw moved.
 - The Base stays base-2026.1: nothing of the image or the launcher changed.
 - The notes say nothing of what is only for people who work on wax-player: tidier checks, old tools.
-- To merge after the pull request on the bar that goes back, which the notes name.
 
 ## Changes
 - The release notes and the plugin's version. The list of certified devices was looked at again: nothing changed.
