@@ -179,7 +179,8 @@ function _wakingToast(cmd) {
   if (playerState?.standby && PLAYS.has(cmd)) toast(`Waking ${playerState.renderer.name}…`);
 }
 
-async function playerCommand(cmd, body = {}) {
+/** `patience`: ms after which no answer is a failure, for a command that others wait for. */
+async function playerCommand(cmd, body = {}, patience = 0) {
   if (OUTSIDE && !playerState?.renderer && cmd === 'play' && !await BrowserPlayer.select()) return;
   if (!playerState?.renderer && cmd === 'play') {
     openRendererPicker();
@@ -191,6 +192,7 @@ async function playerCommand(cmd, body = {}) {
   try {
     const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
+      signal: patience ? AbortSignal.timeout?.(patience) : undefined,
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
@@ -259,7 +261,7 @@ function toggleShuffle() {
   const on = !playerState?.shuffle;
   showPlayModes({ ...playerState, shuffle: on });
   _inQueueTurn(async () => {
-    await playerCommand('shuffle', { on });
+    await playerCommand('shuffle', { on }, QUEUE_PATIENCE);
     _queueVersion = -1;  // dealt anew
   });
 }
@@ -813,7 +815,7 @@ function _schedulePoll(ms) {
 
 let _queueVersion = -1;
 
-const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has failed, and the next one gets its turn. A device that wakes up takes some seconds
+const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has failed, and the next one gets its turn
 
 async function _queueCommand(op, body = {}) {
   const sent = WaxZone.get();
@@ -824,7 +826,7 @@ async function _queueCommand(op, body = {}) {
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout?.(QUEUE_PATIENCE),
+      signal: op === 'jump' ? undefined : AbortSignal.timeout?.(QUEUE_PATIENCE),
     });
     s = await r.json();
   } catch (e) {
@@ -983,6 +985,10 @@ function _queueChange(op, key, by = 0) {
     if (!it) return;  // gone meanwhile
     const to = it.pos + by;
     if (by && (to <= index || to >= items.length)) return;  // tapped once more than there are places
+    if (op === 'jump') {  // moves nobody's place, and may take long, a device that wakes up: the next change, or the right track after a wrong tap, goes at once
+      _queueCommand(op, { pos: it.pos }).then(s => s && _loadQueue(true)).catch(() => {});
+      return;
+    }
     if (await _queueCommand(op, by ? { pos: it.pos, to } : { pos: it.pos })) await _loadQueue(true);
   });
 }

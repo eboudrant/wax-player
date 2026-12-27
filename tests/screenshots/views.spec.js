@@ -6048,8 +6048,8 @@ test.describe('playlists', () => {
   });
 
   test('an answer about what plays that never comes: the page asks again', async ({ page }) => {
-    await page.addInitScript(() => { AbortSignal.timeout = () => { const c = new AbortController(); setTimeout(() => c.abort(new DOMException('', 'TimeoutError')), 300); return c.signal; }; });
     await openLibrary(page);
+    await page.evaluate(() => { AbortSignal.timeout = () => { const c = new AbortController(); setTimeout(() => c.abort(new DOMException('', 'TimeoutError')), 300); return c.signal; }; });
     let asked = 0;
     await page.route('**/api/player', r => { if (++asked > 1) return r.fulfill({ json: FAKE.player({ volume: 12 }) }); });
     await expect.poll(() => page.evaluate(() => playerState.volume), { timeout: 10000 }).toBe(12);
@@ -6118,6 +6118,15 @@ test.describe('playlists', () => {
     await page.route('**/api/player/queue/add', r => { added.push(1); return r.fulfill({ json: now() }); });
     await page.evaluate(() => { const get = WaxZone.get; toggleShuffle(); queueAlbum(1, 'end'); WaxZone.get = () => 'uuid:another'; return _queueTurn.then(() => { WaxZone.get = get; }); });
     expect(added).toEqual([]);
+
+    // a track that takes long to start (its device wakes up) holds up nothing
+    let wake;
+    const asleep = new Promise(r => { wake = r; });
+    const jumps = [];
+    await page.route('**/api/player/queue/jump', async r => { jumps.push(r.request().postDataJSON().pos); await asleep; return r.fulfill({ json: now() }).catch(() => {}); });
+    await page.evaluate(() => { const [a, b] = _queueShown.items; queueJump(a.entry); queueJump(b.entry); });
+    await expect.poll(() => jumps).toEqual([0, 1]);
+    wake();
   });
 
   test('what plays and what comes next, saved from Up next', async ({ page }) => {
