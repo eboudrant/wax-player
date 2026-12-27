@@ -5892,7 +5892,8 @@ test.describe('library: late answers and lost ones', () => {
     await page.locator('#np-queue').click();
     await page.locator('#drawer-tab-history').click();
     const again = page.locator('#history-list').getByRole('button', { name: 'Try again' });
-    await again.scrollIntoViewIfNeeded();
+    await expect(again).toBeVisible();
+    await page.locator('#history-list').evaluate(el => { el.scrollTop = el.scrollHeight; });  // the end of the list lies above the player bar
     await page.waitForTimeout(500);
     expect(asked).toBe(1);
     away = false;

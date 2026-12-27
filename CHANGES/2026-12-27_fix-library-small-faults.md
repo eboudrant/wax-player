@@ -11,11 +11,12 @@
 - **Tracks and History**: a page that did not come says so, with "Try again". Before, Tracks stood still or asked many times a second.
 - **Tracks after a scan**: read anew, as many as there were, in place. The list stays until they are here.
 - **Edit details, Edit set, Ungroup** closed while they save: the result is said, and nobody is taken to another page. `AppModal.close` waits for a dialog that is open, and not for one that is not.
+- **History and Album in the drawer** end above the player bar, as Up next does: their last lines lay under it.
 - Small ones: folders and "Add a disc" find names without their accents; the Liked chip shows its tracks on Albums only; tabs work in an empty library; Back before an album has come goes back once;
   Alt or Command with an arrow is the browser's, not the next album.
 
 ## Changes
-- `album.js`, `browse.js`, `library.js`, `history.js`, `albumedit.js`, `albumsets.js`, `modal.js`, `api.js` in `static/js/`
+- `album.js`, `browse.js`, `library.js`, `history.js`, `albumedit.js`, `albumsets.js`, `modal.js`, `api.js` in `static/js/`; `static/styles.css`
 
 ## Verification
 - Page tests, "library: late answers and lost ones" (10).
