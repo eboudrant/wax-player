@@ -13,6 +13,7 @@
 
 ## Verification
 - `tests/screenshots/views.spec.js`: both cases, fails on the code before.
+- `tests/test_playlists.py`: `tracks` counts the lines whose files are gone too, which this rests on.
 
 ## Files modified
-- `static/js/playlists.js`, `tests/screenshots/views.spec.js`
+- `static/js/playlists.js`, `tests/screenshots/views.spec.js`, `tests/test_playlists.py`
