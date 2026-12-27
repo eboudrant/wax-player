@@ -85,7 +85,8 @@ class OutsideTest(test_door.Doors):
 
     GETS = """/ /api/hello /api/status /api/setup /api/profiles /api/albums /api/albums/1 /api/tracks /api/catalog /api/search?q=song /api/tags
         /api/liked/tracks
-        /api/history /api/stats /api/stats/library /api/stats/listening /api/playing /api/renderers /api/player /api/player/queue /auth/me""".split()
+        /api/history /api/stats /api/stats/library /api/stats/listening /api/playing /api/renderers /api/player /api/player/queue
+        /api/playlists /auth/me""".split()
 
     def test_one_person_has_so_many_browsers(self):
         mine = [f"browser-of-sam-{n:02d}" for n in range(player.EACH_BROWSERS + 1)]
@@ -98,10 +99,9 @@ class OutsideTest(test_door.Doors):
             self.assertEqual(self.out("kim", "GET", "/api/player", client=C1)[0], 200, "there is room for another person")
         self.assertEqual(self.out("sam", "GET", "/api/player", client=mine[-1])[0], 200, "one that is closed makes room")
 
-    def test_what_is_closed_here_is_not_said_to_be_there(self):
-        self.assertEqual(self.out("sam", "GET", "/api/playlists")[0], 403)
-        can = self.out("sam", "GET", "/api/hello")[1]["can"]
-        self.assertEqual(can, [c for c in hello.CAN if c != "playlists"])
+    def test_what_it_can_do_is_said_to_who_is_in(self):
+        self.assertEqual(json.loads(self.ask(self.door, "GET", "/api/hello")[2]), {"app": "wax-player", "api": hello.API}, "a stranger")
+        self.assertEqual(self.out("sam", "GET", "/api/hello")[1]["can"], list(hello.CAN))
         at_home = json.loads(self.ask(self.home, "GET", "/api/hello")[2])["can"]
         self.assertEqual(at_home, list(hello.CAN))
 
@@ -190,7 +190,7 @@ class OutsideTest(test_door.Doors):
             ("GET", "/media/1"),
             ("GET", "/api/files/1"),
         }
-        there |= {("POST", f"/api/{p}") for p in ("like", "outbox", "browser/sync", "browser/select", "browser/bye")}
+        there |= {("POST", f"/api/{p}") for p in ("like", "outbox", "playlists", "browser/sync", "browser/select", "browser/bye")}
         asked = [(m, p) for p in sorted(test_door.routes()) for m in ("GET", "POST") if (m, p) not in there]
         asked += [
             ("GET", p)
@@ -432,7 +432,159 @@ class OutsideTest(test_door.Doors):
             for h in ({}, {"X_Wax_Profile": self.sam}):  # whatever the request says of who it is
                 self.assertEqual(self.out("kim", "POST", path, {"playlist": theirs}, client=C1, **h), (404, {"error": "not found"}))
             self.assertEqual(self.out("kim", "POST", path, {"playlist": "z" * 32}, client=C1), (404, {"error": "not found"}))
-        self.assertNotEqual(self.out("kim", "GET", f"/api/playlists/{ours}")[0], 200, "to come")
+
+    ONE = "one-made-by-chance-1"
+    CHANGES = (("add", {"track_ids": [1]}), ("remove", {"items": [1]}), ("put_back", {"items": [1]}), ("move", {"items": [2], "after": 0}),
+               ("rename", {"name": "Mine now"}), ("delete", {}), ("restore", {}), ("purge", {}))  # fmt: skip
+
+    def every_way(self, playlist):
+        """Each address of a playlist, and the two that play it."""
+        yield "GET", f"/api/playlists/{playlist}", None
+        for what, body in self.CHANGES:
+            yield "POST", f"/api/playlists/{playlist}/{what}", body
+        for path in ("/api/player/play", "/api/player/queue/add"):
+            yield "POST", path, {"playlist": playlist}
+
+    def as_device(self, method, path, body, key="k", profile=None):
+        who = {"session": "s", "device": "d1", "address": "", "profile": profile or self.sam}
+        with (
+            mock.patch.object(door.invitation, "by_key", lambda k: who if k == key else None),
+            mock.patch.object(door.invitation, "by_session", lambda _: who),
+            mock.patch.object(door.invitation, "used"),
+        ):
+            data = None if body is None else json.dumps(body)
+            status, _, said = self.ask(self.door, method, path, data, Content_Type="application/json", X_Wax_Key="k", X_Wax_Client="a-device-of-sam-1")
+            return status, json.loads(said)
+
+    def test_all_changes_are_tried(self):
+        self.assertEqual(tuple(w for w, _ in self.CHANGES), playlists.CHANGES)
+
+    def test_playlists_of_ones_own(self):
+        """All that home can do with them, as somebody who signed in and as a device that was let in."""
+        self.sync("kim", C1)
+        for who, ask in (("kim", lambda *a: self.out("kim", *a, client=C1)), ("device", self.as_device)):
+            name = f"list-of-{who}-0123456789"
+            status, made = ask("POST", "/api/playlists", {"name": "Sunday", "id": name, "track_ids": [1, 2]})
+            self.assertEqual((status, made["tracks"], made["added"]), (200, 2, [1, 2]), who)
+            self.assertEqual([p["id"] for p in ask("GET", "/api/playlists", None)[1]["playlists"]], [name])
+            for what, body in self.CHANGES:
+                if what == "restore":
+                    self.assertEqual(ask("GET", f"/api/playlists/{name}", None), (404, {"error": "not found"}), "deleted")
+                    self.assertEqual([p["id"] for p in ask("GET", "/api/playlists?deleted=1", None)[1]["playlists"]], [name])
+                if what == "purge":
+                    self.assertEqual([i["item"] for i in ask("GET", f"/api/playlists/{name}", None)[1]["items"]], [2, 1, 3])
+                    ask("POST", f"/api/playlists/{name}/delete", {})
+                self.assertEqual(ask("POST", f"/api/playlists/{name}/{what}", body)[0], 200, (who, what))
+            self.assertEqual(ask("GET", "/api/playlists", None)[1], {"playlists": [], "deleted": 0})
+
+    def test_a_playlist_of_somebody_else_is_not_there(self):
+        """To the letter the same as one that never was, whoever asks and whatever they say of who they are; and nothing happens to it."""
+        for c, who in ((C1, "kim"), (C2, "sam")):
+            self.sync(who, c)
+        ours = playlists.create({"name": "Kim's", "track_ids": [1, 2]})["id"]
+        gone = playlists.create({"name": "Gone", "track_ids": [1, 2]})["id"]
+        playlists.change(gone, "delete", {})
+        before = playlists.get(ours), playlists.listing(deleted=True)
+        asks = (
+            lambda *a: self.out("sam", *a, client=C2),
+            lambda *a: self.out("sam", *a, client=C2, X_Wax_Profile="main", X_Wax_Admin=self.token),
+            self.as_device,
+        )
+        for ask in asks:
+            for theirs in (ours, gone, "never-made-by-anybody"):
+                for method, path, body in self.every_way(theirs):
+                    self.assertEqual(ask(method, path, body), (404, {"error": "not found"}), (method, path))
+            self.assertEqual(ask("GET", "/api/playlists?track=1", None)[1], {"playlists": [], "deleted": 0})
+            self.assertEqual(ask("GET", "/api/playlists?deleted=1", None)[1], {"playlists": [], "deleted": 0})
+            for theirs in (ours, gone):
+                self.assertEqual(ask("POST", "/api/playlists", {"name": "x", "id": theirs}), (409, {"error": "choose another id"}))
+        for method, path, body in self.every_way(ours):  # nor is a page of one's own from before a way to it
+            status, headers, said = self.ask(self.door, method, path, body and json.dumps(body), Cookie=f"{door.SESSION}=sam", If_None_Match="*",
+                                             Content_Type="application/json", X_Wax_Client=C2)  # fmt: skip
+            self.assertEqual((status, said, headers.get("ETag")), (404, b'{"error": "not found"}', None), path)
+        self.assertEqual((playlists.get(ours), playlists.listing(deleted=True)), before)
+
+    def test_playlists_are_shut_for_strangers_and_other_websites(self):
+        ours = playlists.create({"name": "Kim's", "track_ids": [1, 2]})["id"]
+        before = playlists.get(ours)
+        every = [("GET", "/api/playlists", None), ("GET", "/api/playlists?deleted=1", None), ("POST", "/api/playlists", {"name": "x"}),
+                 *self.every_way(ours), *self.every_way("never-made-by-anybody")]  # fmt: skip
+        with mock.patch.object(playlists, "_mine", side_effect=AssertionError("asked for a stranger")):
+            for method, path, body in every:
+                data = body if body is None else json.dumps(body)
+                for h in ({}, {"X_Wax_Profile": "main", "X_Wax_Admin": self.token}, {"Cookie": f"{door.SESSION}=nobody"}):
+                    status, _, said = self.ask(self.door, method, path, data, Content_Type="application/json", **h)
+                    self.assertEqual((status, json.loads(said)), (401, {"error": "sign in first", "sign_in": True}), path)
+                if method == "POST":
+                    status, said = self.out("kim", method, path, body, client=C1, Origin="https://elsewhere.example")
+                    self.assertEqual((status, said), (403, {"error": "this did not come from wax-player's own page"}), path)
+        self.assertEqual(self.out("kim", "GET", f"/api/playlists/{ours}")[1], before)
+        self.addCleanup(signin._ended.clear)
+        self.assertEqual(self.out("kim", "POST", "/auth/out", {})[0], 200)
+        for method, path, body in every:
+            self.assertEqual(self.out("kim", method, path, body)[0], 401, "signed out")
+        self.assertEqual(playlists.get(ours), before)
+
+    def test_no_other_word_of_a_playlist_answers(self):
+        for method, tail in (("POST", "/share"), ("POST", "/add/x"), ("POST", ""), ("GET", "/add"), ("GET", "/x"), ("DELETE", "")):
+            self.assertEqual(self.out("kim", method, f"/api/playlists/{self.ONE}{tail}", None if method == "GET" else {})[0], 403, (method, tail))
+        for bad in ("short", "x" * 65, "..%2f..%2fdata%2fuser", self.ONE + "%0a"):
+            self.assertEqual(self.out("kim", "GET", f"/api/playlists/{bad}")[0], 403, bad)
+
+    def test_a_playlist_says_nothing_of_the_house(self):
+        ours = self.out("kim", "POST", "/api/playlists", {"name": "Sunday", "track_ids": [1, 2]})[1]["id"]
+        c = database.conn()
+        c.execute("DELETE FROM tracks WHERE id = 2")
+        c.commit()
+        with mock.patch("builtins.print") as told:
+            said = [self.out("kim", "GET", p)[1] for p in (f"/api/playlists/{ours}", "/api/playlists", "/api/playlists?track=1")]
+            said += [self.out("kim", "POST", f"/api/playlists/{ours}/{what}", body)[1] for what, body in self.CHANGES[:5]]
+        self.assertEqual([i["id"] for i in said[0]["items"]], [1, None])
+        self.assertEqual(set(said[0]["items"][1]), {"item", "id", "title", "artist", "album", "album_id", "art_hash", "duration", "liked"})
+        for no in ("secret-music", "volume9", ".flac", "A/0"):
+            self.assertNotIn(no, json.dumps(said))
+        lines = [str(call.args[0]) for call in told.call_args_list]
+        self.assertTrue(any("/api/playlists/.../rename" in x for x in lines), lines)
+        self.assertFalse([x for x in lines if ours in x])
+        headers = self.ask(self.door, "GET", "/api/playlists", Cookie=f"{door.SESSION}=kim")[1]
+        self.assertIn("private", headers["Cache-Control"])
+        self.assertIn("Cookie", headers["Vary"])
+
+    def test_a_change_of_a_playlist_has_its_size_and_its_turn(self):
+        ours = playlists.create({"name": "Sunday", "track_ids": [1, 2]})["id"]
+
+        def body(size):  # of many tracks that are not there, and one that is
+            return json.dumps({"track_ids": [1]}).ljust(size)
+
+        def ask(where, size):
+            h = {"Cookie": f"{door.SESSION}=kim"} if where == self.door else {}
+            status, _, said = self.ask(where, "POST", f"/api/playlists/{ours}/add", body(size), Content_Type="application/json", **h)
+            return status, json.loads(said).get("error")
+
+        self.assertEqual(ask(self.door, 64 * 1024), (200, None))
+        for size in (64 * 1024 + 1, 900_000):
+            self.assertEqual(ask(self.door, size), (413, "the request is too big"))
+            self.assertEqual(ask(self.home, size), (200, None))
+        self.sync("kim", C1)
+        before = playlists.get(ours)
+        busy = [("GET", "/api/playlists", None), ("POST", "/api/playlists", {"name": "x"}), *self.every_way(ours)]
+        with mock.patch.object(door, "HEAVY_WAIT", 0.02), door._reading:
+            for method, path, what in busy:
+                status, said = self.out("kim", method, path, what, client=C1)
+                self.assertEqual((status, said["error"]), (409 if "player" in path else 503, door.BUSY), path)
+        self.settles(lambda: (door._reading._value, dict(door._heavy._now)), (1, {}), "every turn given back")
+        self.assertEqual(playlists.get(ours), before)
+        with mock.patch.object(door, "MOST_HEAVY", 0), mock.patch.object(door, "_heavy", door.Each(0)):
+            self.assertEqual({self.out("kim", m, p, b, client=C1)[1]["error"] for m, p, b in busy}, {door.BUSY})
+
+    def test_a_long_playlist_is_not_read_to_be_refused(self):
+        self.sync("kim", C1)
+        ours = playlists.create({"name": "Long", "track_ids": [1, 2, 1, 2]})["id"]
+        for path in ("/api/player/play", "/api/player/queue/add"):
+            with mock.patch.object(player, "MOST_OUTSIDE", 3), mock.patch.object(playlists, "get", side_effect=AssertionError("read")):
+                status, said = self.out("kim", "POST", path, {"playlist": ours}, client=C1)
+            self.assertEqual((status, said["error"]), (409, "from outside, a queue holds 3 tracks at most"))
+        self.settles(lambda: door._reading._value, 1, "the turn given back")
 
     def test_a_queue_has_an_end(self):
         self.sync("kim", C1)

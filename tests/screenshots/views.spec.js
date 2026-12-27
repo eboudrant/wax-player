@@ -4773,6 +4773,33 @@ test.describe('Pages', () => {
     expect(out).toEqual(['POST']);
   });
 
+  test('outside: playlists are there as at home; many tracks are saved in parts', async ({ page }) => {
+    await fromOutside(page, { live: true });
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/playlists')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
+    await page.goto('/#album/1');
+    await expect(page.locator('#view-album')).toBeVisible();
+    await page.click('#shortcuts-btn');
+    await expect(page.locator('[role=menu]')).toContainText('Add to a playlist');
+    await page.keyboard.press('Escape');
+    await page.goto('/#library/playlists');
+    await expect(page.locator('.browse-tab[data-mode="playlists"]')).toBeVisible();
+    await page.locator('[data-playlist]').first().click();
+    await expect(page.locator('.pl-line').first()).toBeVisible();
+    const n = await page.evaluate(() => fetch('/api/albums/1').then(r => r.json()).then(a => a.tracks[0].id));
+    await page.evaluate(n => { Playlists.save(Array.from({ length: 9000 }, () => n)); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('Saved as');
+    const id = sent[0][1].id;
+    expect(sent.map(([p, b]) => [p, b.track_ids.length, b.once])).toEqual([['/api/playlists', 4000, undefined],
+      [`/api/playlists/${id}/add`, 4000, `${id}-4000`], [`/api/playlists/${id}/add`, 1000, `${id}-8000`]]);
+    expect(await page.evaluate(i => fetch(`/api/playlists/${i}`).then(r => r.json()).then(p => p.tracks), id)).toBe(9000);
+    await page.route('**/add', r => r.fulfill({ status: 503, json: { error: 'too much at once: wait a moment' } }));
+    await page.evaluate(n => { Playlists.save(Array.from({ length: 5000 }, () => n)); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('has only the first 4,000 tracks');
+  });
+
   test('outside: signed out somewhere else, the page leads to the sign-in', async ({ page }) => {
     await fromOutside(page);
     await page.goto('/#library');

@@ -11,6 +11,7 @@ const Playlists = (() => {
   const PATIENCE = 20000;    // ms: a change without an answer by then has failed, and the next one gets its turn
   const PART = 300;          // lines drawn at a time: more come while scrolling
   const EDGE = 90;           // px: a line dragged this near to the top or the bottom scrolls the page
+  const AT_ONCE = 4000;      // tracks in one request: outside it may have 64 KB
   const SORTS = [['changed', 'Recent'], ['name', 'Name']];
   const ICON = 'bi-music-note-list';
 
@@ -566,10 +567,20 @@ const Playlists = (() => {
   function make(what = null, title = 'New playlist', sub = '', name = '') {
     const id = chance();  // sent twice, as an answer was lost: one playlist
     _name(title, sub, name, what ? 'Save' : 'Create', async name => {
-      const p = await _post('', { name, id, ...what });
+      const ids = what?.track_ids || [];
+      let p = await _post('', { name, id, ...what, ...(ids.length > AT_ONCE ? { track_ids: ids.slice(0, AT_ONCE) } : {}) });
       if (!p) return false;
+      let missing = p.missing, done = AT_ONCE;
+      for (; done < ids.length; done += AT_ONCE) {  // the same `once` when Save is pressed again
+        const more = await _post(`/${id}/add`, { track_ids: ids.slice(done, done + AT_ONCE), once: `${id}-${done}` });
+        if (!more) break;
+        p = more;
+        missing += more.missing;
+      }
+      p = { ...p, missing };
       _changed();
-      if (what) _told(`Saved as ${p.name}${_without(p)}`, 'Open', () => open(p.id));
+      if (done < ids.length) _told(`${p.name} has only the first ${plural(p.tracks, 'track')}`, 'Open', () => open(p.id));
+      else if (what) _told(`Saved as ${p.name}${_without(p)}`, 'Open', () => open(p.id));
       else open(p.id);
       return true;
     });
@@ -675,11 +686,11 @@ const Playlists = (() => {
   function trackButtons(id) {
     return `<button class="track-action track-wide" onclick="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
       <button class="track-action track-wide" onclick="queueTracks([${id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
-      <button data-home class="track-action track-wide" onclick="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
+      <button class="track-action track-wide" onclick="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
       <button class="track-action track-menu" onclick="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>`;
   }
 
-  const forAdding = run => (OUTSIDE ? [] : [{ name: 'Add to a playlist', icon: ICON, run }]);
+  const forAdding = run => [{ name: 'Add to a playlist', icon: ICON, run }];
 
   function trackMenu(el, id) {
     PopMenu.toggle(el, `track:${id}`, () => [
