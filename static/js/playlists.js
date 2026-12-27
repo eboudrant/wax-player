@@ -693,6 +693,7 @@ const Playlists = (() => {
 
   /** Another person listens here now (profiles.js): their own ones. */
   function again() {
+    if (drag) _drop(false);
     person++;
     seq++;
     opened++;
@@ -705,6 +706,7 @@ const Playlists = (() => {
       fromApp = false;
       location.replace('#library/playlists');
     } else page = null;
+    for (const id of ['playlist-body', 'playlist-add-list']) if ($(id)) $(id).innerHTML = '';
     if (_onTab()) draw();
   }
 

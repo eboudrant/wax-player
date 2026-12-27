@@ -5519,7 +5519,7 @@ test.describe('playlists', () => {
     const moved = [];
     page.on('request', r => { if (r.url().endsWith('/move')) moved.push(r.postDataJSON()); });
     const handle = page.locator('.pl-handle').nth(1);
-    await page.evaluate(() => document.querySelector('.pl-line').scrollIntoView({ block: 'center' }));
+    await page.evaluate(() => document.querySelectorAll('.pl-line')[2].scrollIntoView({ block: 'center' }));  // far from where the page scrolls along
     const from = await handle.boundingBox(), to = await page.locator('.pl-handle').nth(3).boundingBox();
     await page.mouse.move(from.x + 8, from.y + 20);
     await page.mouse.down();
