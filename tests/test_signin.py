@@ -516,6 +516,22 @@ class SignInTest(test_door.Doors):
         self.assertEqual(len(signin._sessions()), 2)
         self.assertEqual(set(signin._sessions()), newest)
 
+    def test_browsers_come_by_https_only(self):
+        """From the first page on, at every step of the way in. Not with what the page asks for then, nor at home."""
+
+        def told(headers):
+            return headers.get_all("Strict-Transport-Security")
+
+        only = ["max-age=15552000"]
+        self.assertEqual(told(self.b.ask("GET", "/auth/")[1]), only)
+        self.assertEqual(told(self.b.ask("GET", "/", Sec_Fetch_Mode="navigate")[1]), only)
+        self.assertEqual(told(self.b.ask("GET", "/auth/google")[1]), only)
+        self.b.sign_in()
+        status, headers, _ = self.b.ask("GET", "/")
+        self.assertEqual((status, told(headers)), (200, only))
+        self.assertIsNone(told(self.b.ask("GET", "/api/albums")[1]))
+        self.assertIsNone(told(self.ask(self.home, "GET", "/")[1]), "at home it is http")
+
     def test_the_page(self):
         status, headers, said = self.b.ask("GET", "/auth/?why=not_listed")
         self.assertEqual((status, headers["X-Frame-Options"], headers["Cache-Control"]), (200, "DENY", "no-store, no-transform"))

@@ -85,7 +85,7 @@ const Outside = (() => {
     const says = {
       home: old[c.port] || `${host} leads to port ${state.home_port}, the one for home, without a sign-in. Send it to port ${state.port} now, then check again.`,
       outside: `${host} leads to port ${state.port}, as it should. This was seen from home: check it once with a phone too, its Wi-Fi off.`,
-      partly: c.port ? `Not all of it could be checked: ${host} leads to port ${state.port}, but something answers at its port ${c.port} too. On a phone, its Wi-Fi off, http://${host}:${c.port} must not open.`
+      partly: c.port ? `Not all of it could be checked: ${host} leads to port ${state.port}, but something answers at its port ${c.port} too. On a phone, its Wi-Fi off, in a browser that was never at your address, http://${host}:${c.port} must not open.`
         : `Not all of it could be checked: one way to ${host} leads to port ${state.port}, another could not be looked at from here. ${phone}`,
       inside: `Could not be checked: here at home, ${host} leads straight into the house. From outside it may lead elsewhere. ${phone}`,
       other: `Could not be checked: something else answers at ${host} from here${c.status ? ` (${c.status})` : ''}. It may be your router's own page, or a proxy that does not reach port ${state.port}. ${phone}`,

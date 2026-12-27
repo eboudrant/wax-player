@@ -35,7 +35,9 @@ account gets in here too. If only you listen away from home, Tailscale does it w
    when that file is damaged and no PIN is taken any more.
 3. **Turn on 2-Step Verification** for your Google account: [myaccount.google.com/security](https://myaccount.google.com/security).
 4. **Have a name that leads to your home.** A domain of yours, or a free one from the NAS: **Control Panel > External Access > DDNS**. A number such
-   as `203.0.113.7` does not work: Google wants a name and https.
+   as `203.0.113.7` does not work: Google wants a name and https. Best is a name that you use for nothing else: a browser that was at it once goes there
+   by `https` only, for half a year, whatever the port. A page of the NAS that you open as `http://` with this same name, like `http://music.example.com:5000`,
+   then no longer opens in it. By the NAS's IP address it does.
 5. **Check that name.** It has to lead to your home's public number, the one that a "what is my IP" page shows, and to follow it when it changes (that is what DDNS
    does). If the router itself says that its internet address is another one, your provider shares one number among several homes: then no port can be
    opened, and only a tunnel works. Cloudflare's needs a domain that is at Cloudflare, and a tunnel you have made there.
@@ -205,7 +207,7 @@ In **Settings > Outside**, turn on **Open to the outside**. wax-player then asks
 | *leads to port 8782, as it should* | Go on with the phone |
 | *leads to port 8780*, with or without *https*, or *Port 8780 answers* | **Turn to the router and the proxy now**, before anything else: step 4, and *Before you begin*. Then **Check the address** |
 | *Could not be checked*, or *Not all of it could be checked* | Mostly no fault, but no all-clear either: many homes cannot see themselves from outside. The phone tells |
-| *something answers at its port 8780 too* | On the phone, `http://music.example.com:8780` must not open. If it does, take that way away |
+| *something answers at its port 8780 too* | On the phone, in a browser that has never been at your address, `http://music.example.com:8780` must not open. If it does, take that way away |
 | *does not find the name* | Made a short while ago? Your home may take up to an hour to know it, while it works elsewhere: check again later. Else look at the spelling, then at *Before you begin*: does the name lead to your home yet? |
 | *something else answers*, with 502, 503 or 504 | The proxy does not reach port 8782: look at its rule, and at the firewall. With another number it may be the router's own page |
 | *Browsers will not trust its certificate* | The proxy shows another one: step 4 |
@@ -214,15 +216,18 @@ It sees the way from inside your home only, so the phone comes in every case. Ta
 
 | Try this | It has to say |
 |---|---|
+| **First of all,** open `http://203.0.113.7:8780`, with your home's public number in its place (at home, a "what is my IP" page shows it), then `http://music.example.com:8780` | the browser cannot connect, both times. **If wax-player answers, even with a refusal,** something still leads to port 8780: take that away now |
 | Open `https://music.example.com` | *Sign in to listen* |
 | Sign in with a Google account that is **not** on your list | *This account is not on the list*. With the audience **Personal**, Google refuses it itself: that is right too |
 | Sign in with yours | your library. Play something |
 | Open **Stats**, and look for **Settings** | your own stats; there are no settings |
 | At home, in Settings > Outside, press **Remove** beside this phone | within a few seconds the phone is back at *Sign in to listen* |
-| Open `http://203.0.113.7:8780`, with your home's public number in its place (at home, a "what is my IP" page shows it), then `http://music.example.com:8780` | the browser cannot connect, both times. **If wax-player answers, even with a refusal,** something still leads to port 8780: take that away now |
 | Open every other name or address that ever led to wax-player | the same: nothing answers |
 
-Do this again whenever you change something on the router or the proxy, and press **Check the address** in Settings > Outside too.
+Do this again whenever you change something on the router or the proxy, and press **Check the address** in Settings > Outside too. A browser that was
+at your address once goes there by `https` only, for half a year, at every port. So `http://music.example.com:8780` tells you nothing in it any more: use
+a browser that has never been there. The address with the number goes on telling the truth in any, but only for a number like `203.0.113.7`: if your
+name leads to an IPv6 address too, one with colons, the name has to be looked at as well.
 
 ## From day to day
 
@@ -279,5 +284,5 @@ Not in a chat, a forum, an issue or a picture:
 | Settings > Outside says *It closed by itself* | The file with the admin PIN was gone. Set a PIN, look at who may come in, then turn the switch on again |
 | Settings > Outside says *An update left it closed* | It is opened by the switch alone now, and only with an admin PIN. Look at who may come in, then turn it on again |
 | An error page of the proxy, 502 or 504 | It does not reach wax-player. Is the switch on? Is the port 8782, the address right, the firewall open? |
-| At home: *from outside, open wax-player by the address made for that* | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
+| At home: *from outside, open wax-player by the address made for that*, or the browser cannot connect | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
 | At home: *wax-player does not know this address* | A name of your own that you use at home has to be written down once this is on: `- ALLOWED_HOSTS=home.example.com` |

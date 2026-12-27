@@ -56,6 +56,9 @@ KEY = "X-Wax-Key"  # of a device that came in with an invitation (server/invitat
 # __Host-: the browser takes such a cookie only over https, from this very name, and no other name of the same domain can set it
 START, SESSION, KNOWN, REFUSED = "__Host-wax_start", "__Host-wax_session", "__Host-wax_known", "__Host-wax_refused"
 KNOWN_DAYS = 400  # as long as a browser keeps a cookie
+# A browser that was here goes to this name by https only, also when somebody types it without: from the first visit on, nobody on the way can answer in
+# our place. It holds for every port of the name and outlasts the switch, so for half a year only, and for no other name of the domain.
+ONLY_HTTPS = f"max-age={180 * 86400}"
 # What the sign-in page says: the title, the words (<who> is the refused address), a note over the button, the button ("": none)
 ASK = ("Sign in to listen", "Only people on the list of this server get in. Google tells it only your e-mail address.")
 GOOGLE = "Sign in with Google"
@@ -496,6 +499,7 @@ class DoorHandler(Handler):
     def _go(self, to: str, *cookies: str):
         self.send_response(303)
         self.send_header("Location", to)
+        self.send_header("Strict-Transport-Security", ONLY_HTTPS)
         for c in cookies:
             self.send_header("Set-Cookie", c)
         self.send_header("Cache-Control", "no-store")
@@ -523,6 +527,7 @@ class DoorHandler(Handler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Security-Policy", PAGE_MAY)
+        self.send_header("Strict-Transport-Security", ONLY_HTTPS)
         if self._cookies[REFUSED]:
             self.send_header("Set-Cookie", self._cookie(REFUSED, "", 0))
         self.send_header("Cache-Control", AS_IT_IS)
@@ -638,6 +643,7 @@ class DoorHandler(Handler):
         if packed:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Strict-Transport-Security", ONLY_HTTPS)
         self.send_header("Cache-Control", AS_IT_IS)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
