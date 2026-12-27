@@ -966,7 +966,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif p == "/api/outside/people":
                 signin.put_person(body.get("address"), body.get("profile"))
             elif p == "/api/outside/people/remove":
-                signin.remove_person(body.get("address"))
+                try:
+                    signin.remove_person(body.get("address"))
+                finally:
+                    invitation.leave_person(body.get("address"))
             elif p == "/api/outside/browsers/remove" and body.get("all") is True:
                 try:
                     invitation.remove_all()
@@ -986,7 +989,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif body.get("remove") is True:
                     invitation.remove(body.get("id"))
                 else:
-                    invitation.change(body.get("id"), body.get("profile"), body.get("name"))
+                    invitation.change(body.get("id"), body.get("profile"), body.get("name"), body.get("seen") is True)
             else:
                 return self._404()
         except (signin.SetupError, outsidecheck.Busy) as e:

@@ -31,6 +31,11 @@ unless the answer is 401 with `X-Wax-Why: signed_out`, and never sends it on to 
 At home that name may lead nowhere. Then, before the secret was sent anywhere, a device that knows the server at home by its lasting name takes the invitation there: `POST
 http://<address at home>/api/outside/reserve` `{"invitation", "key", "device"}`, the first two as hashes (SHA-256 over the 43 characters, as 64 small hex digits), never themselves.
 The answer, `{"ends", "profile"}`, says until when it can come in outside, by the same `/auth/join`; until then its key opens nothing.
+**Let in by a person** (`"signs_in"` in `can`): a device away from home comes in without an invitation. It makes a proof and a key, 32 random bytes each, and opens
+`https://<name>/auth/app?ask=<SHA-256 of the proof's 43 characters, 64 small hex digits>&device=<its name>` in the system's sheet for signing in, never in a page of its own. There
+a person of the list signs in and presses. The way back has a code and `from`, the server's name: with another name than the one it began with, the device sends nothing, or
+somebody in between would get in. Then `POST /auth/join` `{"code", "proof", "key"}` within two minutes, answered as with an invitation. The device belongs to that person: it
+listens as the profile that they have at the time, and is signed out once they are off the list. `cases/sign-in.json` has every way back and every answer.
 **Is this my server?** (`"proves"` in `can`): a device that was in outside asks at home, before it uses what it finds there: `POST /api/outside/prove`
 `{"device", "random", "at"}`, and gets `{"proof"}`. `device` is the id that `/auth/join` answered; how the proof is worked out, and what `at` has to be, is under `proof` in
 `cases/invitation.json`. It compares in constant time. Any other answer: it is not proved, and nothing more is known, as a server in a container's own network cannot tell. It

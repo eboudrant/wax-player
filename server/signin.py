@@ -218,6 +218,20 @@ def _person(address: str) -> dict | None:
     return there[0] if len(there) == 1 and profiles.exists(there[0]["profile"]) else None
 
 
+def still(address: str, mark: str) -> dict | None:
+    """The person with this address, when they are on the list as they were: whoever left it and is there again has another mark."""
+    person = _person(address)
+    return person if person and mark and person.get("mark") == mark else None
+
+
+def is_on_list(address: str, mark: str) -> bool:
+    """The same, whatever their profile is. Unreadable: it cannot be told now."""
+    d = _settings(True)
+    if "on" not in d:
+        raise Unreadable("google-signin.json is away")
+    return any(p["address"].lower() == address.lower() and p.get("mark") == mark for p in _people())
+
+
 def hidden(address: str) -> str:
     """An address as the log has it."""
     name, _, at = address.partition("@")
@@ -257,14 +271,7 @@ def begin() -> tuple[str, str]:
 def finish(state: str, code: str, error: str, secret: str, browser: str, known: str = "") -> tuple[str, str]:
     """Google's answer, in the browser that asked: a session's key, and the one by which the browser is known from now on
     (`known`: the one it has). SignInError when it is worth nothing, or the person is not on the list."""
-    if not is_on():
-        raise SignInError("not_ready")
-    if not secret or not hmac.compare_digest(state.encode(), _made_from(secret, "state").encode()):
-        raise SignInError("again")
-    if error or not code:
-        raise SignInError("stopped")
-    known = known if _hash(known) in _sessions(what="known") else ""
-    who = _identity(code[:2048], secret, _hash(known) if known else "")
+    known, who = _who_came(state, code, error, secret, known)
     try:
         key, known = _come_in(who, browser[:60], known or secrets.token_urlsafe(32))
     except OSError as e:
@@ -274,16 +281,45 @@ def finish(state: str, code: str, error: str, secret: str, browser: str, known: 
     return key, known
 
 
+def finish_for_a_question(state: str, code: str, error: str, secret: str, known: str = "") -> dict:
+    """The same, but this browser stays signed out: only who it is, {"address", "mark", ...}, for server/letin.py."""
+    who = _who_came(state, code, error, secret, known)[1]
+    try:
+        with _lock:
+            return _listed(who)
+    except OSError as e:
+        print(f"  sign-in: it could not be written down ({e})")
+        raise SignInError("trouble") from None
+
+
+def _who_came(state: str, code: str, error: str, secret: str, known: str) -> tuple[str, dict]:
+    """(`known`, or "" when it is none of ours; who Google says it is)."""
+    if not is_on():
+        raise SignInError("not_ready")
+    if not secret or not hmac.compare_digest(state.encode(), _made_from(secret, "state").encode()):
+        raise SignInError("again")
+    if error or not code:
+        raise SignInError("stopped")
+    known = known if _hash(known) in _sessions(what="known") else ""
+    return known, _identity(code[:2048], secret, _hash(known) if known else "")
+
+
+def _listed(who: dict) -> dict:
+    """The person of the list that Google's answer is about. At their first time the account's number is noted, and their mark made."""
+    there = person = _person(who["address"])
+    if not person or person.get("number") not in (None, "", who["number"]):
+        print(f"  sign-in: {hidden(who['address'])} is not on the list")
+        raise SignInError("not_listed", who["address"])
+    if not person.get("number") or not person.get("mark"):
+        person = {**person, "number": who["number"], "mark": secrets.token_hex(8)}
+        d = _settings(True)
+        _save("google-signin.json", {**d, "people": [person if p is there else p for p in d["people"]]})
+    return person
+
+
 def _come_in(who: dict, browser: str, known: str) -> tuple[str, str]:
     with _lock:  # nobody leaves the list between the look at it and the session
-        there = person = _person(who["address"])
-        if not person or person.get("number") not in (None, "", who["number"]):
-            print(f"  sign-in: {hidden(who['address'])} is not on the list")
-            raise SignInError("not_listed", who["address"])
-        if not person.get("number") or not person.get("mark"):
-            person = {**person, "number": who["number"], "mark": secrets.token_hex(8)}
-            d = _settings(True)
-            _save("google-signin.json", {**d, "people": [person if p is there else p for p in d["people"]]})
+        person = _listed(who)
         key, now = secrets.token_urlsafe(32), int(time.time())
         kept = _alive(_sessions(True), now)
         theirs = sorted((k for k, s in kept.items() if s["address"] == person["address"]), key=lambda k: kept[k]["used"])
@@ -505,7 +541,7 @@ def by_session(session: str) -> dict | None:
     person = _person(s["address"]) if s else None
     if not person or not s.get("mark") or s["mark"] != person.get("mark"):  # off the list, or on it again since: they sign in anew
         return None
-    return {"session": session, "address": person["address"], "profile": person["profile"]}
+    return {"session": session, "address": person["address"], "mark": person["mark"], "profile": person["profile"]}
 
 
 def used(session: str) -> None:

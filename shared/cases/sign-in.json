@@ -1,0 +1,172 @@
+{
+ "about": "A device that is let in by a person who signs in outside (server/letin.py). The device makes a proof and a key, 32 random bytes each as base64url without '=', keeps them, and opens `open` in the system's own sheet for signing in. The way back is one of `ways_back`. `from` is compared before anything else: with another name, or none, the device sends nothing and goes on waiting. Then it sends `join` to the server it began with, and to no other.",
+ "device": {
+  "name": "music.example.com",
+  "calls_itself": "Kitchen & \"phone\"",
+  "proof": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"
+ },
+ "ask": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+ "open": "https://music.example.com/auth/app?ask=ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0&device=Kitchen%20%26%20%22phone%22",
+ "ways_back": {
+  "about": "Begun with the name `device.name`. `code`: go on with it. `no`: the person said no, the attempt is over. null: not for this attempt. Drop it, send nothing, go on waiting.",
+  "cases": [
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.com",
+    "is": {
+     "code": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"
+    }
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?from=music.example.com&code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "is": {
+     "code": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"
+    },
+    "why": "in the other order"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.com&later=1",
+    "is": {
+     "code": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"
+    },
+    "why": "a word from a later version"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=Music.Example.com",
+    "is": {
+     "code": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"
+    },
+    "why": "a name has no large and small letters"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?no=1&from=music.example.com",
+    "is": {
+     "no": true
+    }
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.org",
+    "is": null,
+    "why": "another server: somebody passed the question on"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.com.example.org",
+    "is": null,
+    "why": "a name that only begins like it"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=",
+    "is": null,
+    "why": "no name"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "is": null,
+    "why": "no name"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?no=1&from=music.example.org",
+    "is": null,
+    "why": "another server's no ends nothing"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?no=1",
+    "is": null,
+    "why": "no name"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.org&from=music.example.com",
+    "is": null,
+    "why": "twice"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8&code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.com",
+    "is": null,
+    "why": "twice"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&no=1&from=music.example.com",
+    "is": null,
+    "why": "yes and no"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?no=0&from=music.example.com",
+    "is": null,
+    "why": "no answer"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl&from=music.example.com",
+    "is": null,
+    "why": "too short"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8%3D&from=music.example.com",
+    "is": null,
+    "why": "too long"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in?from=music.example.com",
+    "is": null,
+    "why": "no answer"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/in",
+    "is": null,
+    "why": "nothing"
+   },
+   {
+    "uri": "io.github.eboudrant.wax-player:/out?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.com",
+    "is": null,
+    "why": "another place"
+   },
+   {
+    "uri": "https://music.example.com/in?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&from=music.example.com",
+    "is": null,
+    "why": "no way back"
+   }
+  ]
+ },
+ "join": {
+  "about": "POST https://<name>/auth/join, Content-Type: application/json, no redirect followed. 200 is the answer that an invitation has. The same request again has the same answer.",
+  "body": {
+   "code": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+   "proof": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"
+  }
+ },
+ "answers": {
+  "about": "What a device does with another answer, by its `why`. `again`: begin anew, with a new proof and a new key. `retry`: the same request once more, later.",
+  "cases": [
+   {
+    "status": 400,
+    "why": "unclear",
+    "do": "again"
+   },
+   {
+    "status": 410,
+    "why": "old",
+    "do": "again"
+   },
+   {
+    "status": 410,
+    "why": "used",
+    "do": "again"
+   },
+   {
+    "status": 410,
+    "why": "unknown",
+    "do": "again"
+   },
+   {
+    "status": 429,
+    "why": "later",
+    "do": "retry"
+   },
+   {
+    "status": 503,
+    "why": "trouble",
+    "do": "retry"
+   }
+  ]
+ }
+}
