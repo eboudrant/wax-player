@@ -19,4 +19,4 @@
 - All Python tests.
 
 ## Files modified
-- `server/door.py`, `server/config.py`, `server/backup.py`, `server.py`, `tests/test_backup.py`, `tests/test_outside.py`
+- `server/door.py`, `server/config.py`, `server/backup.py`, `server.py`, `tests/test_backup.py`, `tests/test_outside.py`, `tests/docker-update-smoke.sh` (it breaks the server on purpose, at that line)
