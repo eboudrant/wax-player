@@ -90,13 +90,15 @@ Images are for `linux/amd64` and `linux/arm64`; the tag `main` follows the main 
 ### From the source (macOS, Linux, Windows)
 
 ```bash
+brew install python ffmpeg   # macOS; Debian/Ubuntu: sudo apt install python3 ffmpeg; Windows: Python from python.org, winget install ffmpeg
+python3 --version            # 3.12 or later, or it does not start
 git clone https://github.com/eboudrant/wax-player.git
 cd wax-player
-brew install ffmpeg          # macOS; Debian/Ubuntu: sudo apt install ffmpeg; Windows: winget install ffmpeg
 python3 server.py --music ~/Music
 ```
 
-It needs Python 3.12 or later and `ffmpeg`, a free tool that reads the music files. Other options: `--data DIR` (default
+It needs Python 3.12 or later (the one that comes with macOS can be older) and `ffmpeg`, a free tool that reads the music files.
+This is the main branch, a little ahead of the last release. Other options: `--data DIR` (default
 `./data`), `--port 8780`, `--offline` (no look-ups online, no check for new versions), `--version`. On macOS, allow the Terminal to find devices on the
 local network when it asks.
 
@@ -114,6 +116,7 @@ Albums appear while the first scan reads them.
 - **Playback**: the music goes on with your phone asleep. Repeat, shuffle, a waveform to seek in, a volume limit per player.
 - **Queues**: one per player, or one that follows you from player to player.
 - **Now Playing**: a big cover and analog VU meters that move with the music.
+- **Playlists**: each person makes their own, from tracks and albums. At home only, for now.
 - **History**: every listen, and Play resumes a track where it stopped. Likes, tags and statistics too. Incognito records nothing.
 - **Profiles**: several people, one library. Each has their own likes, history, statistics and theme.
 - **Album pages**: story, label, release date and missing covers, found online. Box sets are grouped as one album.
@@ -196,7 +199,7 @@ Your music and your data are in your own folders, outside the container. How upd
 
 ### Backups
 
-Every day at 03:30, wax-player saves your own data in a zip of a few MB: likes, tags, plays, history, chosen covers, settings
+Every day at 03:30, wax-player saves your own data in a zip of a few MB: likes, tags, playlists, plays, history, chosen covers, settings
 and queues. Never the music. The last 30 are kept in `data/backups`. Settings > Backup changes the hour, the number and the
 folder, and has **Back up now** and **Restore**. Your current data is backed up before a restore and, in Docker, before a new version
 opens it.
