@@ -225,6 +225,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if settle:
             changed = _settle(changed, found, removed, folders)
         waiting = _unread_folders() if settle else set()
+        # nor the others of such a folder that the library knows: half of an album numbered anew would show songs under names that are not theirs yet
+        changed = [p for p in changed if p not in known or Path(p).parent.as_posix() not in waiting]
         if not quiet:
             _set(phase="reading tags", total=len(changed), done=0)
 
@@ -284,23 +286,25 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 c.commit()
 
         if quiet:  # the folder check: only what changed, nothing shown
-            if changed or removed:
+            ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
+            if changed or removed or ready:
                 rebuild_albums(announce=False)
-            came = moved.follow(waiting) if changed or removed or moved.noted() else set()
+            came = moved.follow(waiting) if changed or removed or ready else set()
             if came:
                 rebuild_albums(announce=False)
                 folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
-            if changed or removed or came:
+            if changed or removed or ready:
                 database.rebuild_search_index()
             arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
-            if changed or removed or arts:
+            if changed or removed or ready or arts:
                 albums_changed()  # once the covers are made: a page that reloads now shows a new album with its cover
             # read, and nothing more coming into their folders: a copy over before this look (the files kept their dates)
             complete = {Path(p).parent.as_posix() for p in changed} - arriving_folders() if settle else set()
             return {"files": len(found), "probed": len(changed), "removed": len(removed), "art_updated": arts, "complete": len(complete)}
         _set(phase="grouping albums")
         boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
-        if changed or removed or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+        ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
+        if changed or removed or ready or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
             albums = rebuild_albums()
             database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
         else:
@@ -308,7 +312,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if spelling.follow_albums():
             albums = rebuild_albums()
             database.rebuild_search_index()
-        if (changed or removed or moved.noted()) and moved.follow(waiting):
+        if (changed or removed or ready) and moved.follow(waiting):
             albums = rebuild_albums()
             database.rebuild_search_index()
         playlists.follow()
