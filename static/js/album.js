@@ -128,7 +128,7 @@ function _renderAlbumBody(album) {
             title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
         </div>
         <div class="flex flex-wrap gap-1.5">
-          ${album.arriving ? `<span class="arriving-chip" title="The album is still being copied to the music folder: more tracks may come">
+          ${album.arriving ? `<span class="info-chip arriving-chip" title="The album is still being copied to the music folder: more tracks may come">
             <i class="bi bi-arrow-down-circle"></i> Arriving · ${album.track_count} track${album.track_count === 1 ? '' : 's'} so far</span>` : ''}
           ${album.year ? _chip(album.year) : ''}
           ${album.format ? _chip(album.format) : ''}

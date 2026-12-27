@@ -284,7 +284,7 @@ const Outside = (() => {
     try {
       state = await _filesPost(`/api/outside/${what}`, body);
     } catch (e) {
-      toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');  // TypeError: no answer at all
+      toast(ownWords(e), 'error');
       return false;
     }
     if (done) toast(done, 'success');
@@ -308,7 +308,7 @@ const Outside = (() => {
       const { check: found } = await _filesPost('/api/outside/check', {});
       if (state) state.check = found;  // another state than before, when something else was changed meanwhile
     } catch (e) {
-      toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');
+      toast(ownWords(e), 'error');
     } finally {
       checking = false;
       show();

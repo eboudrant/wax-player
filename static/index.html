@@ -242,7 +242,7 @@
           <label class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <i class="bi bi-collection-play text-xl text-primary"></i>
             <span class="flex-1 min-w-[10rem] text-sm text-on-surface">Queue</span>
-            <select id="queue-mode" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setQueueMode(this)">
+            <select id="queue-mode" class="settings-select" onchange="setQueueMode(this)">
               <option value="auto">Automatic</option>
               <option value="device">A queue per device</option>
               <option value="shared">One queue for every device</option>
@@ -277,23 +277,23 @@
           <div id="settings-theme" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-palette text-xl text-primary"></i>
             <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
-            <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+            <select id="theme-select" class="settings-select" onchange="setTheme(this)"></select>
           </div>
           <div id="settings-meter-look" class="hidden flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-speedometer2 text-xl text-primary"></i>
             <label for="meter-look-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Meters <span class="text-xs text-outline">· this theme has two</span></label>
-            <select id="meter-look-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setMeterLook(this)"></select>
+            <select id="meter-look-select" class="settings-select" onchange="setMeterLook(this)"></select>
           </div>
           <div id="settings-cover-colors" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-droplet-half text-xl text-primary"></i>
             <label for="cover-colors-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">The cover's colour in the player
               <span class="block text-xs text-outline">Behind what plays, and in the text of the album's details.</span></label>
-            <select id="cover-colors-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setCoverColors(this)"></select>
+            <select id="cover-colors-select" class="settings-select" onchange="setCoverColors(this)"></select>
           </div>
           <div id="settings-text-size" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-fonts text-xl text-primary"></i>
             <label for="text-size-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Text size <span class="text-xs text-outline">· this browser</span></label>
-            <select id="text-size-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTextSizeSetting(this)"></select>
+            <select id="text-size-select" class="settings-select" onchange="setTextSizeSetting(this)"></select>
           </div>
         </div>
       </section>
@@ -334,7 +334,7 @@
           <div id="settings-scan-check" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-binoculars text-xl text-primary"></i>
             <label for="scan-check" class="flex-1 min-w-[10rem] text-sm text-on-surface">Look for new music</label>
-            <select id="scan-check" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setScanCheck(this)"
+            <select id="scan-check" class="settings-select" onchange="setScanCheck(this)"
               title="Only the folders' dates are read, then the files of a folder that changed; set it off if your NAS should let its disks sleep"></select>
             <p class="w-full text-xs text-outline">Only the folders' dates are read. Set it off if your NAS should let its disks sleep.
               <span id="scan-arriving" class="text-primary-dim"></span></p>
@@ -392,7 +392,7 @@
           <i class="bi bi-clock-history text-xl text-primary"></i>
           <p id="history-usage" class="flex-1 min-w-[12rem] text-sm text-on-surface"></p>
           <label class="flex items-center gap-2 text-xs text-outline">Keep up to
-            <select id="history-limit" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setHistoryLimit(this)"></select>
+            <select id="history-limit" class="settings-select" onchange="setHistoryLimit(this)"></select>
           </label>
           <p class="w-full text-xs text-outline">A lower limit asks first when it would remove listens.</p>
         </div>
