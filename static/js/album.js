@@ -336,7 +336,7 @@ function showLike(kind, id, liked) {
   if (kind === 'album') {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
-  }
+  } else Playlists.liked(id, liked);
   return hearts;
 }
 

@@ -2,7 +2,8 @@
 //  PLAYLISTS (server/playlists.py): each person's own. The Library's Playlists tab and its place for deleted ones, a playlist's page
 //  (#playlist/<id>), "Add to a playlist" for a track or an album, "Save as a playlist" in Up next.
 //  A change says what is done to which line (its `item`, not its place) and is shown at once. When the server's answer is not the next `rev`,
-//  something else has changed the playlist too: it is read again.
+//  something else has changed the playlist too: it is read again. Changes are sent one after another, and a read that one of them has overtaken
+//  is made again.
 // ─────────────────────────────────────────────────────────────────
 const Playlists = (() => {
   const $ = id => document.getElementById(id);
@@ -21,7 +22,14 @@ const Playlists = (() => {
   let shown = 0;        // how many of its lines are drawn
   let opened = 0;
   let fromApp = false;  // its page was opened from inside the app: Back goes back in history
+  let afresh = false;   // opened anew: from its top, not where it was left
   let more = null;      // the observer of the end of the lines
+  let turn = Promise.resolve();  // the changes on their way, one after another
+  let waiting = 0;      // how many
+  let changes = 0;      // how many there have been
+  let sure = null;      // the lines as they were before the changes on their way
+  let failed = false;   // one of them was not done
+  let stale = false;    // the server may know something else than this page: read it when nothing is on its way
   let naming = null;    // what to do with the name in the dialog
   let answering = null; // what to do when the question is answered with yes
   let adding = null;    // { what: { track_ids } or { album_id }, name } for the dialog
@@ -31,9 +39,9 @@ const Playlists = (() => {
   const place = id => `#playlist/${id}`;
 
   /** The server's answer; when it says no, its own words are told. null: nothing was done. */
-  async function _post(path, body = {}) {
+  async function _post(path, body = {}, headers = waxHeaders({ 'Content-Type': 'application/json' })) {
     try {
-      const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+      const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
       const answer = await r.json().catch(() => ({}));
       if (r.ok) return answer;
       const words = answer.error && r.status !== 404;
@@ -42,6 +50,17 @@ const Playlists = (() => {
       toast(failureText(e), 'error');
     }
     return null;
+  }
+
+  /** The same after those that were asked before it, for the person who listens now. */
+  async function _inTurn(path, body) {
+    const headers = waxHeaders({ 'Content-Type': 'application/json' });
+    waiting++;
+    changes++;
+    const answer = await (turn = turn.then(() => _post(path, body, headers)));
+    waiting--;
+    setTimeout(_catchUp);  // after whoever asked has seen the answer
+    return answer;
   }
 
   // ── the tab ──────────────────────────────────────────────
@@ -102,8 +121,9 @@ const Playlists = (() => {
     if (mine !== seq) return;
     const before = JSON.stringify([lists, deleted]);
     lists = now || lists || false;
-    deleted = gone || deleted;
-    if (browseMode === 'playlists' && (JSON.stringify([lists, deleted]) !== before || !now)) draw();
+    if (askedFor === 'deleted') deleted = gone || deleted || false;
+    if (!now) askedAt = Date.now();  // after a slow failure too: not at once again
+    if (_onTab() && (JSON.stringify([lists, deleted]) !== before)) draw();
   }
 
   /** Something was changed here: the tab is read again when it is looked at next, now if it is. */
@@ -117,6 +137,7 @@ const Playlists = (() => {
   let deleted = null;  // GET /api/playlists?deleted=1
 
   function _drawDeleted(box) {
+    const q = foldText(_filterText()), list = (deleted?.playlists || []).filter(p => !q || foldText(p.name).includes(q));
     const row = p => `
       <div class="pl-pick" data-playlist="${esc(p.id)}">
         ${_mosaic(p)}
@@ -128,7 +149,8 @@ const Playlists = (() => {
       </div>`;
     box.innerHTML = `${_browseHeaderHtml([['Playlists', browseHash('playlists', '')]], 'Deleted playlists', '')}
       <p class="text-sm text-on-surface-v -mt-4 mb-5">They stay here for 30 days, then they are gone. Their tracks stay in your library.</p>
-      ${!deleted ? '' : deleted.playlists.length ? `<div class="bg-surface-low rounded-lg p-2 max-w-3xl">${deleted.playlists.map(row).join('')}</div>` : '<p class="text-sm text-outline">Nothing here.</p>'}`;
+      ${deleted === null ? '' : !deleted ? '<p class="text-sm text-danger">Could not load the playlists.</p>'
+        : list.length ? `<div class="bg-surface-low rounded-lg p-2 max-w-3xl">${list.map(row).join('')}</div>` : `<p class="text-sm text-outline">${q ? 'Nothing matches.' : 'Nothing here.'}</p>`}`;
   }
 
   async function bringBack(id) {
@@ -151,7 +173,7 @@ const Playlists = (() => {
 
   function open(id) {
     if (location.hash === place(id)) return;
-    fromApp = true;
+    fromApp = afresh = true;
     location.hash = place(id);  // routeFromHash calls show()
   }
 
@@ -164,37 +186,67 @@ const Playlists = (() => {
 
   async function show(id) {
     if (location.hash !== place(id)) history.replaceState(null, '', place(id));  // startup may have set #library
-    if (page?.id !== id) {
+    const same = page?.id === id, from = currentView;
+    stale = false;
+    if (!same) {
       page = null;
       shown = 0;
       $('playlist-body').innerHTML = '';
     }
     navigateTo('playlist');
-    window.scrollTo(0, 0);
-    if (await _read(id)) Keys.goTo($('playlist-body').querySelector('.album-back'));
+    if (!same || afresh) window.scrollTo(0, 0);
+    else if (from !== 'playlist') window.scrollTo(0, _viewScroll.playlist || 0);  // else Now Playing was over it: it is where it was
+    afresh = false;
+    if (await _read(id, same)) Keys.goTo($('playlist-body').querySelector('.album-back'));
   }
 
-  /** The playlist from the server. `quiet`: a page that is there stays when it cannot be had. */
+  /** The playlist from the server. `quiet`: a page that is there stays when it cannot be had. null: something else came between. */
   async function _read(id, quiet = false) {
-    const mine = ++opened;
+    const mine = ++opened, at = changes;
     let p;
     try {
       p = await apiGet(`/api/playlists/${encodeURIComponent(id)}`);
     } catch (e) {
-      if (mine !== opened || currentView !== 'playlist' || (quiet && e.status !== 404)) return false;
+      if (mine !== opened || currentView !== 'playlist') return null;
+      if (quiet && e.status !== 404) return false;
       toast(failureText(e, 'This playlist is not there any more'), 'error');
       page = null;
       location.hash = '#library/playlists';
       return false;
     }
-    if (mine !== opened || currentView !== 'playlist' || drag) return false;
+    if (mine !== opened || currentView !== 'playlist') return null;
+    if (page && (drag || waiting || at !== changes)) {  // it was read before a change was made here
+      stale = true;
+      _catchUp();
+      return null;
+    }
     if (quiet && page?.id === id && JSON.stringify(p) === JSON.stringify(page)) return true;
     page = p;
     _drawPage();
     return true;
   }
 
+  /** Reads the open playlist again when something was amiss and nothing is on its way. Cannot it be had, `back` are its lines again. */
+  async function _catchUp(back) {
+    if (!stale || waiting || drag || !page || currentView !== 'playlist') return;
+    stale = false;
+    const p = page;
+    if (await _read(p.id, true) === false && back && page === p) {
+      p.items = back;
+      _drawPage();
+    }
+  }
+
+  /** This playlist was changed from somewhere else in the app. */
+  function _touched(id) {
+    if (page?.id !== id) return;
+    stale = true;
+    _catchUp();
+  }
+
   function _drawPage() {
+    const body = $('playlist-body'), at = body.contains(document.activeElement) ? document.activeElement : null;
+    const line = at?.closest('.pl-line')?.dataset.entry, label = at && (at.getAttribute('aria-label') || at.title), seen = at?.matches(':focus-visible');
     const p = page, y = window.scrollY, here = p.items.some(i => i.id !== null);
     $('playlist-body').innerHTML = `
       <div class="mb-6"><button class="album-back" onclick="Playlists.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button></div>
@@ -203,7 +255,7 @@ const Playlists = (() => {
         <div class="min-w-0 space-y-5">
           <div>
             <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">Playlist</p>
-            <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words">${esc(p.name)}</h3>
+            <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" id="playlist-title">${esc(p.name)}</h3>
           </div>
           <div id="playlist-facts" class="flex flex-wrap gap-1.5"></div>
           <div class="flex flex-wrap items-center gap-2">
@@ -218,6 +270,10 @@ const Playlists = (() => {
       <div id="playlist-lines" class="mt-10"></div>`;
     _drawLines();
     window.scrollTo(0, y);
+    if (!at) return;  // what had the focus has it again
+    const again = (line && body.querySelector(`.pl-line[data-entry="${line}"]`)) || body;
+    const el = label && [...again.querySelectorAll('button, [data-act]')].find(x => (x.getAttribute('aria-label') || x.title) === label);
+    (el || body.querySelector('.album-back')).focus({ preventScroll: true, focusVisible: seen });
   }
 
   function _facts() {
@@ -229,7 +285,7 @@ const Playlists = (() => {
     const gone = i.id === null;
     const art = i.art_hash ? `<img src="/art/${esc(i.art_hash)}-300.jpg" alt="" loading="lazy" class="w-10 h-10 rounded object-cover">`
       : '<span class="w-10 h-10 rounded bg-surface flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>';
-    const sub = gone ? 'Its file is gone' : [i.artist, i.album].filter(Boolean).map(esc).join(' · ');
+    const sub = gone ? 'Its file is gone' : [i.artist && artistLink(i.artist), esc(i.album)].filter(Boolean).join(' · ');
     return `
       <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="Play from here"`}>
         <button class="pl-handle" title="Move" aria-label="Move ${esc(i.title)}: arrow keys, up or down"><i class="bi bi-grip-vertical"></i></button>
@@ -277,20 +333,33 @@ const Playlists = (() => {
   /** The line that plays: every line of that track, as a queue does not say which playlist it came from. */
   function mark() {
     const id = playerState?.track?.id;
-    document.querySelectorAll('.pl-line[data-track-id]').forEach(row => row.classList.toggle('current', Number(row.dataset.trackId) === id));
+    document.querySelectorAll('.pl-line[data-track-id]').forEach(row => {
+      const on = Number(row.dataset.trackId) === id, title = row.querySelector('[data-act="row"]');
+      row.classList.toggle('current', on);
+      if (on) title.setAttribute('aria-current', 'true');
+      else title.removeAttribute('aria-current');
+    });
+  }
+
+  /** A heart was tapped (album.js showLike), here or in another list: the lines drawn later know it. */
+  function liked(id, on) {
+    for (const i of page?.items || []) if (i.id === id) i.liked = on;
   }
 
   const play = (how = {}) => page && playerCommand('play', { playlist: page.id, ...how });
   const queue = () => page && _queueAdd({ playlist: page.id }, 'end');
 
-  /** A change of the open playlist, shown already (`page.items` is as it will be). */
-  async function _tell(what, body) {
+  /** A change of the open playlist, shown already: `page.items` is as it will be, `before` as it was. */
+  async function _tell(what, body, before) {
     const p = page;
-    const answer = await _post(`/${p.id}/${what}`, body);
+    if (!waiting) { sure = before; failed = false; }
+    const answer = await _inTurn(`/${p.id}/${what}`, body);
     _changed();
     if (page !== p) return answer;
-    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev)) {
-      await _read(p.id);
+    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev)) stale = true;
+    if (!answer) failed = true;
+    if (stale) {
+      _catchUp(failed && sure);
       return answer;
     }
     const covers = String(p.covers) !== String(answer.covers);
@@ -300,12 +369,12 @@ const Playlists = (() => {
   }
 
   async function _takeOut(items, words) {
-    const { id } = page, before = page.items.some(i => i.id !== null);
+    const { id } = page, was = page.items, before = was.some(i => i.id !== null);
     page.items = page.items.filter(i => !items.includes(i.item));
     if (before !== page.items.some(i => i.id !== null)) _drawPage(); else _drawLines();
-    if (!await _tell('remove', { items })) return;
+    if (!await _tell('remove', { items }, was)) return;
     _told(words, 'Undo', async () => {
-      if (await _post(`/${id}/put_back`, { items }) && page?.id === id && currentView === 'playlist') _read(id);
+      if (await _inTurn(`/${id}/put_back`, { items })) _touched(id);
       _changed();
     });
   }
@@ -317,14 +386,16 @@ const Playlists = (() => {
 
   // ── the order: a line is dragged by its handle, or moved with the arrow keys while the handle has the focus ──
 
-  let drag = null;  // { rows, row, from, to, h, y, scroll, at, timer }
+  let drag = null;  // { rows, row, from, to, h, y, scroll, at, moved, timer }
 
   /** The line `from` goes to the place `to`. */
   function _move(from, to) {
+    const before = page.items;
+    page.items = [...before];
     const [line] = page.items.splice(from, 1);
     page.items.splice(to, 0, line);
     _drawLines();
-    _tell('move', { items: [line.item], after: to ? page.items[to - 1].item : 0 });
+    _tell('move', { items: [line.item], after: to ? page.items[to - 1].item : 0 }, before);
   }
 
   function _follow() {
@@ -343,7 +414,7 @@ const Playlists = (() => {
   function _scrollAlong() {
     const bar = $('now-playing')?.getBoundingClientRect();
     const bottom = bar?.height ? Math.min(bar.top, innerHeight) : innerHeight;
-    const by = drag.at < EDGE + 60 ? -1 : drag.at > bottom - EDGE ? 1 : 0;
+    const by = !drag.moved ? 0 : drag.at < EDGE + 60 ? -1 : drag.at > bottom - EDGE ? 1 : 0;
     if (by) {
       window.scrollBy(0, by * 9);
       _follow();
@@ -358,7 +429,13 @@ const Playlists = (() => {
     document.body.classList.remove('pl-dragging');
     row.classList.remove('dragged');
     rows.forEach(r => { r.style.transform = ''; });
-    if (keep && to !== from) _move(from, to);
+    if (keep && to !== from) return _move(from, to);
+    const end = $('playlist-more');
+    if (end) {  // it may have come near meanwhile: looked at again
+      more.unobserve(end);
+      more.observe(end);
+    }
+    _catchUp();
   }
 
   function _listen() {
@@ -368,7 +445,7 @@ const Playlists = (() => {
       if (!handle || e.button !== 0 || drag) return;
       const rows = [...box.querySelectorAll('.pl-line')], row = handle.closest('.pl-line'), from = rows.indexOf(row);
       handle.setPointerCapture(e.pointerId);
-      drag = { rows, row, from, to: from, h: row.offsetHeight, y: e.clientY, at: e.clientY, scroll: window.scrollY, timer: 0 };
+      drag = { rows, row, from, to: from, h: row.offsetHeight, y: e.clientY, at: e.clientY, scroll: window.scrollY, moved: false, timer: 0 };
       row.classList.add('dragged');
       document.body.classList.add('pl-dragging');
       drag.timer = requestAnimationFrame(_scrollAlong);
@@ -376,7 +453,8 @@ const Playlists = (() => {
     box.addEventListener('pointermove', e => {
       if (!drag) return;
       drag.at = e.clientY;
-      _follow();
+      drag.moved ||= Math.abs(drag.at - drag.y) > 4;  // a press alone moves nothing
+      if (drag.moved) _follow();
     });
     box.addEventListener('pointerup', () => { if (drag) _drop(true); });
     box.addEventListener('pointercancel', () => { if (drag) _drop(false); });
@@ -399,15 +477,16 @@ const Playlists = (() => {
       $('playlist-say').textContent = `${page.items[to].title}: ${to + 1} of ${page.items.length}`;
       document.activeElement?.scrollIntoView({ block: 'nearest' });
     });
+    document.addEventListener('keydown', _escape);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && currentView === 'playlist' && page && !drag) _read(page.id, true);
+    });
   }
 
-  document.addEventListener('keydown', e => {
+  function _escape(e) {
     if (drag && e.key === 'Escape') { _drop(false); return; }
     if (currentView === 'playlist' && e.key === 'Escape' && !AppModal.top() && !queueIsOpen() && !e.target.closest?.('input, select')) close();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && currentView === 'playlist' && page && !drag) _read(page.id, true);
-  });
+  }
 
   // ── a name, and a question ───────────────────────────────
 
@@ -454,6 +533,9 @@ const Playlists = (() => {
     Toasts.show({ text, kind: 'done', key: 'playlist', actions: [[button, '', run]] });
   }
 
+  /** Tracks that have left the library since the page showed them are not in it: that is said. */
+  const _without = p => (p.missing ? `, without ${plural(p.missing, 'track')} no longer in the library` : '');
+
   /** A new one, empty or with `what`: { track_ids } or { album_id }. The page of an empty one opens. */
   function make(what = null, title = 'New playlist', sub = '', name = '') {
     const id = chance();  // sent twice, as an answer was lost: one playlist
@@ -461,7 +543,7 @@ const Playlists = (() => {
       const p = await _post('', { name, id, ...what });
       if (!p) return false;
       _changed();
-      if (what) _told(`Saved as ${p.name}`, 'Open', () => open(p.id));
+      if (what) _told(`Saved as ${p.name}${_without(p)}`, 'Open', () => open(p.id));
       else open(p.id);
       return true;
     });
@@ -470,12 +552,13 @@ const Playlists = (() => {
   function rename() {
     const p = page;
     _name('Rename the playlist', '', p.name, 'Save', async name => {
-      const answer = await _post(`/${p.id}/rename`, { name });
+      const answer = await _inTurn(`/${p.id}/rename`, { name });
       if (!answer) return false;
       _changed();
       if (page?.id === p.id) {
-        Object.assign(page, answer);
-        _drawPage();
+        page.name = $('playlist-title').textContent = answer.name;
+        if (answer.rev === page.rev + 1) page.rev = answer.rev;
+        else if (answer.rev !== page.rev) _touched(p.id);  // changed elsewhere too
       }
       return true;
     });
@@ -542,13 +625,14 @@ const Playlists = (() => {
   async function addTo(el) {
     const id = el.dataset.playlist, { what, once } = adding;
     el.disabled = true;
-    const p = await _post(`/${id}/add`, { ...what, once });
+    const p = await _inTurn(`/${id}/add`, { ...what, once });
     el.disabled = false;
     if (!p) return;
     AppModal.hide('playlist-add');
     _changed();
-    _told(`Added to ${p.name}`, 'Undo', async () => {
-      await _post(`/${id}/remove`, { items: p.added });
+    _touched(id);
+    _told(`Added to ${p.name}${_without(p)}`, 'Undo', async () => {
+      if (await _inTurn(`/${id}/remove`, { items: p.added })) _touched(id);
       _changed();
     });
   }
@@ -590,6 +674,7 @@ const Playlists = (() => {
     opened++;
     lists = deleted = null;
     askedAt = 0;
+    Toasts.close('playlist');  // its Undo is about somebody else's
     for (const id of ['playlist-add', 'playlist-name', 'playlist-ask']) AppModal.hide(id);
     if (currentView === 'playlist') {
       page = null;
@@ -599,9 +684,9 @@ const Playlists = (() => {
     if (_onTab()) draw();
   }
 
-  _listen();
+  if ($('playlist-body')) _listen();  // the lab has the buttons of a track, not the page
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addTo, addToNew, save,
-    trackButtons, trackMenu, forAdding, mark, again, setSort: setSortBy, SORTS, sort: () => sort,
+    trackButtons, trackMenu, forAdding, mark, liked, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();

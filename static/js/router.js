@@ -21,6 +21,7 @@ function navigateTo(view) {
   document.querySelectorAll('.bottom-nav-item, .nav-link-top').forEach(a => {
     if (a.dataset.view) a.classList.toggle('active', a.dataset.view === navView);
   });
+  if (view === 'library') _showTab();  // it could not be measured while another page was there
   if (view === 'stats') renderStats();
   if (view === 'settings' && leaving !== 'settings') renderSettings();  // a move between its pages (#settings/<page>) loads nothing again
   if (leaving !== view && view !== 'album' && view !== 'playlist') window.scrollTo(0, _viewScroll[_scrollKey(view)] || 0);

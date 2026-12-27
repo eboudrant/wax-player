@@ -5458,7 +5458,9 @@ test.describe('playlists', () => {
     const tabs = page.locator('#browse-tabs');
     await expect(tabs).toHaveAttribute('data-after', '');
     await expect(tabs).not.toHaveAttribute('data-before', '');
-    await page.goto('/#library/tracks');
+    await page.goto('/#album/1');
+    await expect(page.locator('#detail-body .track-row').first()).toBeVisible();
+    await page.goto('/#library/tracks');  // from another page: it could not be measured there
     await expect(page.locator('#browse-tabs [data-mode="tracks"]')).toBeInViewport({ ratio: 0.99 });
     await expect(tabs).toHaveAttribute('data-before', '');
     await expect(tabs).not.toHaveAttribute('data-after', '');
@@ -5547,6 +5549,73 @@ test.describe('playlists', () => {
     const n = await page.locator('.pl-line').count();
     await page.locator('.pl-out').first().click();
     await expect(page.locator('.pl-line')).toHaveCount(n);  // one less, and the one from elsewhere
+  });
+
+  test('quick changes come in their order, and one that fails goes back without leaving the page', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page);
+    let slow = 0;
+    await page.route('**/fake-playlist-0001/move', async r => {  // the first is the slowest
+      await new Promise(done => setTimeout(done, slow++ ? 0 : 400));
+      return r.fallback();
+    });
+    await page.locator('.pl-handle').first().focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    const after = [...before.slice(1, 4), before[0], ...before.slice(4)];
+    await expect.poll(() => titles(page)).toEqual(after);
+    await expect(page.locator('.pl-line').nth(3).locator('.pl-handle')).toBeInViewport({ ratio: 1 });
+    const known = () => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title));
+    await expect.poll(known).toEqual(after);
+    await page.route('**/api/playlists/**', r => r.abort());
+    await page.route('**/api/playlists', r => r.abort());
+    await page.locator('.pl-out').first().click();
+    await expect(told(page).last()).toBeVisible();
+    await expect.poll(() => titles(page)).toEqual(after);  // the line is there again
+    await expect(page).toHaveURL(/#playlist\/fake-playlist-0001$/);
+  });
+
+  test('a press on a handle moves nothing, near the bars neither; a like stays when the lines are drawn again', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page);
+    const moved = [];
+    page.on('request', r => { if (r.url().endsWith('/move')) moved.push(1); });
+    const handle = page.locator('.pl-handle').nth(2);
+    await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
+    await handle.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 90));  // so near to the top that a dragged line would scroll the page
+    const at = await handle.boundingBox(), y = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(at.x + 8, at.y + 15);
+    await page.mouse.down();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.scrollY)).toBe(y);
+    await page.mouse.up();
+    expect(await titles(page)).toEqual(before);
+    expect(moved).toEqual([]);
+    await page.evaluate(() => showLike('track', 203, true));  // a heart tapped anywhere
+    await page.locator('.pl-out').first().click();
+    await expect(page.locator('.pl-line')).toHaveCount(before.length - 1);
+    await expect(page.locator('.pl-line .heart-btn[data-like="track:203"]')).toHaveClass(/liked/);
+  });
+
+  test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {
+    await openOne(page);
+    const lines = page.locator('.pl-line'), n = await lines.count();
+    await page.evaluate(() => apiPost('/api/playlists/fake-playlist-0001/remove', { items: [2] }));
+    await page.locator('#playlist-body [aria-label="Rename"]').click();
+    await page.locator('#playlist-name-field').fill('Slow morning');
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#playlist-title')).toHaveText('Slow morning');
+    await expect(lines).toHaveCount(n - 1);
+    await page.evaluate(() => Playlists.addAlbum(1));
+    await page.locator('#playlist-add-list [data-playlist="fake-playlist-0001"]').click();
+    await expect(lines).toHaveCount(n - 1 + 6);
+    await page.locator('.toast-do').click();
+    await expect(lines).toHaveCount(n - 1);
+    await page.evaluate(() => NowPlaying.openScreen());
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#np-full')).toBeHidden();
+    await page.waitForTimeout(300);  // a second step back would come now
+    await expect(page).toHaveURL(/#playlist\/fake-playlist-0001$/);
   });
 
   test('rename, delete with a question, and the way back', async ({ page }) => {

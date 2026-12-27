@@ -326,7 +326,7 @@ body { overscroll-behavior: none; }
 
 /* ── THE KEYBOARD ON CARDS AND ROWS (keys.js) ───────────────
    the title has the focus, the ring goes round what it stands for; what a mouse sees when it is over a row, a keyboard sees too */
-[data-act] { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
+[data-act], .pl-handle { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
 .queue-drawer [data-act] { scroll-margin: 3rem 0; }
 [data-act="row"]:focus { outline: none; }
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
@@ -1028,6 +1028,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 }
 .pl-line:last-child { border-bottom: none; }
 .pl-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }
+.pl-line.current { background: rgb(var(--wx-surface-high)); border-radius: var(--wx-radius-md); }
 .pl-line.current .pl-title { color: rgb(var(--wx-primary)); }
 .pl-line.gone { cursor: default; }
 .pl-line.gone > :not(.pl-out, .pl-handle) { opacity: 0.45; }
