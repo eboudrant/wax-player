@@ -10,7 +10,7 @@ for every profile says so in an SQL comment, /* every profile */. Code running o
 what plays) passes the profile itself: a queue entry knows who put it there (player.Entry.by).
 
 A profile has a name and a colour (COLORS, drawn as a round letter: static/wax-design/tokens.css --wx-person-*); anyone can make one, up
-to MOST, and change its name. Only one that has nothing yet, no like and no listen, can be removed, so nothing recorded is ever lost here.
+to MOST, and change its name. Only one that has nothing yet, no like, no listen and no playlist, can be removed, so nothing recorded is ever lost here.
 Incognito, the theme, the meters' look and the cover's colours are each profile's too, in settings.json: main's stay where versions before profiles read them,
 the others' are in a dict by profile (`setting`, `keep`).
 

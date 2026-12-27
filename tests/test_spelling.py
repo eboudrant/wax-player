@@ -111,8 +111,10 @@ class FollowTest(unittest.TestCase):
         plain = next(r["key"] for r in database.query("SELECT key FROM albums") if r["key"].isascii())
         self.mac_data("Plain/01 One.flac", plain)
         self.mac_data(nfd("Gone/Été.flac"), nfd("Gone\x1fété"))  # an album that is no longer there keeps its data
-        before = {t: database.query(f"SELECT * FROM u.{t}") for t in ("likes", "plays", "listens", "album_tags", "album_covers", "playlist_tracks")}
+        before = {t: database.query(f"SELECT * FROM u.{t}") for t in ("likes", "plays", "listens", "album_tags", "album_covers")}
+        lines = database.query("SELECT playlist, track_path FROM u.playlist_tracks ORDER BY 1")
         scanner.scan()
+        self.assertEqual(database.query("SELECT playlist, track_path FROM u.playlist_tracks ORDER BY 1"), lines)
         self.assertEqual(before, {t: database.query(f"SELECT * FROM u.{t}") for t in before})
 
     def test_what_the_library_spelling_has_already_wins(self):

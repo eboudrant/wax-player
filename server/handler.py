@@ -91,7 +91,7 @@ POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "power_w"?, "sensitivity"?
 Every request is about the profile its page chose (header X-Wax-Profile, or ?profile=): its likes, history, plays and
 stats; without one, or with one that does not exist, the first profile (server/profiles.py).
 GET  /api/profiles          who there is and who this request is about; POST {"name", "color"?} makes one, POST /api/profiles/<id>
-     {"name"?, "color"?, "admin"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like and no listen (LAN only)
+     {"name"?, "color"?, "admin"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like, listen or playlist (LAN only)
 Once an admin set a PIN, changes are an admin's but for those `anyone` lists (server/admins.py): 403 with "admin": true for the others.
 POST /api/admin/unlock {"pin"}: remembers this device; /lock forgets it; /pin {"pin", "current"?} sets or changes it, "" removes it. The
      page is given its token as a cookie; another client says {"token": true}, has it in the answer and sends it as X-Wax-Admin
@@ -364,7 +364,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise BadBody("the request is too big", 413)
         try:
             data = json.loads(self.rfile.read(n))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise BadBody("the request is not JSON") from None
         if not isinstance(data, dict):
             raise BadBody("the request is not a JSON object")

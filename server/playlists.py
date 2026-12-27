@@ -4,7 +4,7 @@ Each belongs to one profile, and only that one sees it: for any other it is not 
 the profile sees its playlists, as with the likes.
 
 Kept in user.db, so in every backup. A line names its track by path, as a like does, and follows it when its folder is renamed or moved, when
-a duplicate copy goes away, and when accents are spelled the other way. It has a copy of title, artist, album and length: a track that is gone
+a duplicate copy goes away, and when accents are spelled the other way (`follow`: also what an older version of wax-player moved meanwhile). It has a copy of title, artist, album and length: a track that is gone
 from the disk stays in its place, without a number (`id` null), and is itself again when the file is back.
 
 A change says what is done, never how the playlist looks afterwards: "add these after line 12", "take out line 7". Two pages or devices that
@@ -21,7 +21,8 @@ POST /api/playlists            {"name", "track_ids" or "album_id"?, "id"?}: a ne
 POST /api/playlists/<id>/add   {"track_ids" or "album_id", "after"?, "once"?}: at the end, or after that line (0: at the start)
      .../remove {"items"}  .../put_back {"items"}  .../move {"items", "after"}  .../rename {"name"}  .../delete  .../restore
      .../purge                 a deleted one goes for good, to make room. Nothing else takes one away before its 30 days
-`id` and `once` are 16 to 64 letters, digits, "-" and "_", made by chance by who asks: a request sent twice, as its answer was lost, counts once.
+`id` and `once` are 16 to 64 letters, digits, "-" and "_", made by chance by who asks: a request sent twice, as its answer was lost, counts once,
+as long as what it made is still there.
 Each answer is the playlist as in the list; for a new one and for `add` also `added`, the numbers of the new lines, and `missing`, how many of
 the tracks are not in the library any more. `rev` goes up by one with each change: a page that sees it jump reads the playlist again.
 A line that is gone already is no error, and what is put after a line that is gone goes to the end.
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS u.playlist_tracks (
     item       INTEGER NOT NULL,
     place      INTEGER NOT NULL,           -- among all the lines, those taken out too: they come back where they were
     track_path TEXT NOT NULL,
-    title      TEXT NOT NULL,              -- these four as they were when it was added, for a track that is gone
+    title      TEXT NOT NULL,              -- these four as they were last seen, for a track that is gone
     artist     TEXT NOT NULL,
     album      TEXT NOT NULL,
     duration   REAL NOT NULL,
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS u.playlist_tracks (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS u.playlist_tracks_place ON playlist_tracks(playlist, place);
 CREATE INDEX IF NOT EXISTS u.playlist_tracks_path ON playlist_tracks(track_path);
+CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_at) WHERE removed_at IS NOT NULL;
 """
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
@@ -235,6 +237,29 @@ def tidy(c) -> None:
     )
     c.execute("DELETE FROM u.playlists /* every profile */ WHERE deleted_at <= ?", (now - KEEP_DAYS * 86400,))
     c.execute("DELETE FROM u.playlist_tracks WHERE removed_at <= ?", (now - KEEP_LINES,))
+
+
+def follow() -> None:
+    """After a scan. Lines whose track has another name by now, that did not go with it (an older version does not know playlists), find it
+    by the names that were given up. And what a line says of its track is as the library shows it."""
+    with database.lock():
+        c = database.conn()
+        news: dict[str, set[str]] = {}
+        for r in c.execute(
+            "SELECT DISTINCT p.track_path AS old, o.new FROM u.playlist_tracks p"
+            " JOIN u.old_names o ON o.kind = 'track' AND o.old = p.track_path AND p.added <= o.at"
+            " JOIN tracks t ON t.path = o.new WHERE NOT EXISTS (SELECT 1 FROM tracks h WHERE h.path = p.track_path)"
+        ):
+            news.setdefault(r["old"], set()).add(r["new"])
+        for old, new in news.items():
+            if len(new) == 1:
+                c.execute("UPDATE u.playlist_tracks SET track_path = ? WHERE track_path = ?", (*new, old))
+        c.execute(
+            "UPDATE u.playlist_tracks AS p SET title = s.title, artist = s.artist, album = s.album, duration = s.duration"  # nosec B608 - a constant
+            f" FROM (SELECT t.path, t.title, {database.ARTIST} AS artist, a.title AS album, t.duration FROM tracks t JOIN albums a ON a.id = t.album_id) s"
+            " WHERE s.path = p.track_path AND (p.title, p.artist, p.album, p.duration) IS NOT (s.title, s.artist, s.album, s.duration)"
+        )
+        c.commit()
 
 
 def _put(c, playlist: str, rows: list, first: int, once: str) -> list[int]:

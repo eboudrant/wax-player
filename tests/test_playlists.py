@@ -102,7 +102,7 @@ class PlaylistTest(Base):
 
     def test_names(self):
         self.assertEqual(playlists.create({"name": "  Late \n night\ud83d "})["name"], "Late night")
-        for bad in ("", "  ", None, 7, ["x"], "x" * 201):
+        for bad in ("", "  ", "\u200b\u202e\0", None, 7, ["x"], "x" * 201):
             self.refused(400, playlists.create, {"name": bad})
         self.make(name="Same")
         self.make(name="Same")
@@ -305,6 +305,41 @@ class PlaylistTest(Base):
             database.conn().commit()
         self.assertEqual(self.ids(p), [31, 12])
 
+    def test_what_moved_while_an_older_version_ran_is_found_by_the_names_given_up(self):
+        p = self.make(11, 12, 13)["id"]
+        for old, new in (("1/01.flac", "9/01.flac"), ("1/02.flac", "9/02.flac")):
+            self.sql("UPDATE tracks SET path = ? WHERE path = ?", new, old)
+            self.sql("INSERT INTO u.old_names VALUES ('track', ?, ?, ?)", old, new, time.time() + 1)
+        self.assertEqual(self.ids(p), [None, None, 13])
+        self.sql("INSERT INTO u.old_names VALUES ('track', '1/02.flac', '2/02.flac', ?)", time.time() + 1)
+        self.sql("INSERT INTO u.old_names VALUES ('track', '1/03.flac', '2/03.flac', ?)", time.time() + 1)
+        playlists.follow()
+        self.assertEqual(self.ids(p), [11, None, 13], "not when two fit, nor when it is still there")
+        self.sql("UPDATE u.old_names SET at = 1")
+        q = self.make(21)["id"]
+        self.sql("INSERT INTO u.old_names VALUES ('track', '2/01.flac', '3/01.flac', 1)")
+        self.sql("DELETE FROM tracks WHERE id = 21")
+        playlists.follow()
+        self.assertEqual(self.ids(q), [None], "that name meant another track, before this line was made")
+
+    def test_a_line_says_what_the_library_shows(self):
+        p = self.make(11)["id"]
+        self.sql("UPDATE tracks SET title = 'Better', duration = 250, edit_artist = 'Ada' WHERE id = 11")
+        playlists.follow()
+        self.assertEqual(playlists.listing()["playlists"][0]["duration"], 250)
+        self.sql("DELETE FROM tracks WHERE id = 11")
+        playlists.follow()
+        gone = playlists.get(p)["items"][0]
+        self.assertEqual((gone["id"], gone["title"], gone["artist"], gone["duration"]), (None, "Better", "Ada", 250))
+
+    def test_an_error_half_way_leaves_all_as_it_was(self):
+        p = self.make(11, 12)["id"]
+        with mock.patch.object(playlists, "_order", side_effect=OSError("disk")), self.assertRaises(OSError):
+            playlists.change(p, "add", {"track_ids": [21], "after": 1})
+        got = playlists.get(p)
+        self.assertEqual(([i["id"] for i in got["items"]], got["rev"]), ([11, 12], 1))
+        self.assertEqual(playlists.change(p, "add", {"track_ids": [21]})["added"], [3])
+
     def test_a_backup_has_them(self):
         p = self.make(11, 12)["id"]
         made = backup.make_zip(self.root / "backups", include_library=False, dbs=(self.root / "library.db", self.root / "user.db"))
@@ -402,6 +437,10 @@ class RequestTest(Base):
         ):
             self.assertEqual(self.ask("POST", path, {"track_ids": [11]})[0], 404, path)
         self.assertEqual(self.ask("POST", "/api/playlists", {"name": ""})[0], 400)
+        c = http.client.HTTPConnection(*self.httpd.server_address, timeout=10)
+        c.request("POST", "/api/playlists", "[" * 400_000, {"Content-Type": "application/json"})
+        self.assertEqual(c.getresponse().status, 400)
+        c.close()
         self.assertEqual(self.ask("GET", f"/api/playlists/{'x' * 16}")[0], 404)
         self.assertEqual(self.ask("GET", "/api/playlists?track=abc")[1]["playlists"], [])
 

@@ -24,7 +24,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from server import art, config, covers, database, libraries, loudness, moved, spelling, tags, userdata
+from server import art, config, covers, database, libraries, loudness, moved, playlists, spelling, tags, userdata
 
 _state_lock = threading.Lock()
 _state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
@@ -307,6 +307,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if (changed or removed) and moved.follow():
             albums = rebuild_albums()
             database.rebuild_search_index()
+        playlists.follow()
         _set(phase="cover art")
         arts = refresh_art(libs)
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}

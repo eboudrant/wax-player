@@ -123,6 +123,9 @@ class MovedTest(unittest.TestCase):
         self.assertEqual(playlists.get(kept)["items"][0]["title"], "Glass")
         self.assertIsNotNone(playlists.get(kept)["items"][0]["id"])
         self.assertEqual(len(moved.listing()["albums"]), 1, "told in Settings")
+        database.conn().execute("UPDATE u.playlist_tracks SET track_path = 'Ada - Orbits/02.flac'")  # as an older version would have left it
+        self.scan()
+        self.assertIsNotNone(playlists.get(kept)["items"][0]["id"])
 
     def test_the_folder_above_is_renamed(self):
         self.album("Ada/Orbits")
