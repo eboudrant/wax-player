@@ -23,7 +23,8 @@ The server keeps playlists and plays them. Now they are on the page: a tab in th
 ## Verification
 - Page tests of every step, on a desktop and a phone: the order by mouse and keys, Undo, a name with HTML in it, a change made elsewhere, another person.
 - Looked at in a browser on invented data, at the width of a desktop and of a phone.
-- Not tried on a real phone, nor with a playlist of thousands of lines.
+- A playlist of 5,000 lines on this machine: a line moved or removed is drawn in 27 to 90 ms.
+- Not tried on a real phone.
 
 ## Files modified
 - `static/index.html`, `static/styles.css`, `static/js/playlists.js` (new), `static/js/album.js`, `browse.js`, `keys.js`, `library.js`, `player.js`, `profiles.js`, `router.js`, `search.js`,

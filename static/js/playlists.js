@@ -166,6 +166,7 @@ const Playlists = (() => {
     if (location.hash !== place(id)) history.replaceState(null, '', place(id));  // startup may have set #library
     if (page?.id !== id) {
       page = null;
+      shown = 0;
       $('playlist-body').innerHTML = '';
     }
     navigateTo('playlist');
