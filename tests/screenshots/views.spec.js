@@ -4809,6 +4809,45 @@ test.describe('Pages', () => {
     await expect(page.locator('#playlist-name')).toBeHidden();
     await expect(page.locator('#toast-container')).toContainText('without 4,000 tracks');
     expect(await tracks(sent[0][1].id)).toBe(5000);
+    // some of the first part are gone, which it said before Save was pressed again
+    no = true;
+    await page.evaluate(n => { Playlists.save([...Array(3988).fill(n), ...Array(12).fill(999999), ...Array(1000).fill(n)]); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#playlist-name-save')).toBeEnabled();
+    no = false;
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('without 12 tracks');
+  });
+
+  test('outside: closed while it saves, and a part is refused; the window open by then is about something else', async ({ page }) => {
+    await fromOutside(page, { live: true });
+    await page.goto('/#library');
+    await expect(page.locator('#view-library')).toBeVisible();
+    const n = await page.evaluate(() => fetch('/api/albums/1').then(r => r.json()).then(a => a.tracks[0].id));
+    let go, status = 503;
+    await page.route('**/add', async r => {
+      await new Promise(f => { go = f; });
+      return status === 503 ? r.fulfill({ status, json: { error: 'too much at once: wait a moment' } }) : r.fallback();
+    });
+    for (status of [503, 200]) {
+      go = null;
+      await page.evaluate(n => { Playlists.save(Array(5000).fill(n)); }, n);
+      await page.locator('#playlist-name-field').fill(`Long ${status}`);
+      await page.locator('#playlist-name-save').click();
+      await expect.poll(() => !!go).toBe(true);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => { Playlists.make(); });
+      await page.locator('#playlist-name-field').fill('Another');
+      const first = go;
+      go = null;
+      first();
+      if (status === 200) { await expect.poll(() => !!go).toBe(true); go(); }
+      await expect(page.locator('#toast-container')).toContainText(status === 503 ? 'Not all of Long 503 is saved' : 'Saved as Long 200');
+      await expect(page.locator('#playlist-name')).toBeVisible();
+      await expect(page.locator('#playlist-name-field')).toHaveValue('Another');
+      await expect(page.locator('#playlist-name-save')).toBeEnabled();
+      await page.keyboard.press('Escape');
+    }
   });
 
   test('another person chosen while a queue is saved: nothing is told to them, and their window stays', async ({ page }) => {

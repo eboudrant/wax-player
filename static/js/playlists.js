@@ -537,7 +537,9 @@ const Playlists = (() => {
     const name = $('playlist-name-field').value.trim(), save = $('playlist-name-save');
     if (!name || save.disabled) return;
     save.disabled = true;  // once
-    if (await naming(name)) AppModal.hide('playlist-name');
+    const mine = naming, done = await mine(name);
+    if (naming !== mine) return;  // closed meanwhile, and open for something else
+    if (done) AppModal.hide('playlist-name');
     else save.disabled = false;
   }
 
@@ -567,28 +569,29 @@ const Playlists = (() => {
   /** A new one, empty or with `what`: { track_ids } or { album_id }. The page of an empty one opens. */
   function make(what = null, title = 'New playlist', sub = '', name = '') {
     const id = chance();  // sent twice, as an answer was lost: one playlist
-    _name(title, sub, name, what ? 'Save' : 'Create', async name => {
+    const save = async name => {
       const ids = what?.track_ids || [], parts = OUTSIDE && ids.length > AT_ONCE, who = person;
       let p = await _post('', { name, id, ...(parts ? {} : what) });
       if (!p) return false;
-      for (let at = 0, missing = 0; parts && at < ids.length; at += AT_ONCE) {
+      for (let at = 0; parts && at < ids.length; at += AT_ONCE) {
         const some = ids.slice(at, at + AT_ONCE);
         // the same `once` when Save is pressed again: what is there already counts once
-        const more = await _post(`/${id}/add`, { track_ids: some, once: `${id}-${at}` }, undefined, who, { ...p, missing: some.length });
+        const more = await _post(`/${id}/add`, { track_ids: some, once: `${id}-${at}` }, undefined, who, p);
         if (who !== person) return false;
         if (!more) {
+          const there = naming === save && $('playlist-name').classList.contains('app-modal-visible');
           _changed();
-          _told('Not all of it is saved yet: press Save again', 'Open', () => { AppModal.hide('playlist-name'); open(id); });
+          _told(there ? 'Not all of it is saved yet: press Save again' : `Not all of ${p.name} is saved`, 'Open', () => { if (there) AppModal.hide('playlist-name'); open(id); });
           return false;
         }
-        missing += more.missing;
-        p = { ...more, missing };
+        p = { ...more, missing: Math.max(0, ids.length - more.tracks) };  // counted at the end: a part that was there already does not say what it lacked
       }
       _changed();
       if (what) _told(`Saved as ${p.name}${_without(p)}`, 'Open', () => open(p.id));
       else open(p.id);
       return true;
-    });
+    };
+    _name(title, sub, name, what ? 'Save' : 'Create', save);
   }
 
   function rename() {
