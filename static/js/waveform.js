@@ -13,6 +13,7 @@ const Waveform = (() => {
   const SPLIT = 0.68;  // the bars above the base line; the reflection below takes the rest
   let wave = null;      // { trackId, points }: one shape, drawn in every seek bar
   let loadingId = null;
+  let none = null;  // the track that has no waveform: the state comes each second, and the server would look at the file each time
 
   // the colours of the played part, the hovered part ahead, the hovered part behind, the rest: the canvas's own
   // wax-design tokens (--wx-wave-*, styles.css), so each seek bar takes the colours of the theme it is in
@@ -38,16 +39,18 @@ const Waveform = (() => {
   const el = id => document.getElementById(id);
 
   async function _load(trackId) {
-    if (loadingId === trackId || wave?.trackId === trackId) return;
+    if (loadingId === trackId || wave?.trackId === trackId || none === trackId) return;
     loadingId = trackId;
-    let data = null;
+    let data = null, there = false;
     try {
       const r = await fetch(`/api/tracks/${trackId}/waveform`);
       if (r.ok) data = await r.json();
+      there = ![502, 503, 504].includes(r.status);  // the server's own word
     } catch (e) { /* plain seek line */ }
     if (loadingId !== trackId) return;  // the track changed meanwhile
     loadingId = null;
     wave = data && Array.isArray(data.points) && data.points.length ? { trackId, points: data.points } : null;
+    if (!wave && there) none = trackId;
     _mode();
   }
 

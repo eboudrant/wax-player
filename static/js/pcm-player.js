@@ -34,6 +34,7 @@ class PcmPlayer extends EventTarget {
     this._sources = [];
     this._abort = null;
     this._header = null;
+    this._ask = null;  // the play() that counts: a pause, another file or a later play() takes its place
   }
 
   get src() { return this._src; }
@@ -60,6 +61,7 @@ class PcmPlayer extends EventTarget {
 
   load() {
     this._stop();
+    this._ask = null;
     this.paused = true;
     this.ended = false;
     this.readyState = 0;
@@ -71,12 +73,14 @@ class PcmPlayer extends EventTarget {
 
   async play() {
     if (!this._src) throw new DOMException('no source', 'NotSupportedError');
+    const mine = this._ask = {};
     const ctx = PcmPlayer.context();
     if (ctx.state !== 'running') {
       await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 400))]);
       if (ctx.state !== 'running') throw new DOMException('a click is needed to play', 'NotAllowedError');
     }
     await this._header;
+    if (this._ask !== mine) return;  // paused, or another file, while the header came
     if (this.error) throw new DOMException(this.error.message, 'NotSupportedError');
     if (!this.paused) return;
     if (this.ended) { this._pos = 0; this.ended = false; }
@@ -86,6 +90,7 @@ class PcmPlayer extends EventTarget {
   }
 
   pause() {
+    this._ask = null;
     if (this.paused) return;
     this._pos = this.currentTime;
     this._stop();
@@ -98,8 +103,10 @@ class PcmPlayer extends EventTarget {
   async _readHeader(url) {
     try {
       const r = await fetch(url, { headers: { Range: 'bytes=0-131071' } });
-      if (!r.ok) throw this._fail(2, `HTTP ${r.status}`);
-      const v = new DataView(await r.arrayBuffer());
+      const bytes = r.ok ? await r.arrayBuffer() : null;
+      if (url !== this._src) return;  // another file meanwhile: a fault of this one is not its
+      if (!bytes) throw this._fail(2, `HTTP ${r.status}`);
+      const v = new DataView(bytes);
       const tag = o => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
       if (v.byteLength < 12 || tag(0) !== 'FORM' || !['AIFF', 'AIFC'].includes(tag(8))) throw this._fail(4, 'not an AIFF file');
       let fmt = null;
@@ -176,6 +183,8 @@ class PcmPlayer extends EventTarget {
     this._abort = abort;
     let scheduled = 0;  // frames scheduled since startFrame
     const total = f.frames - startFrame;
+    if (!total) return this._finish();  // at the very end: there is nothing to ask the server for
+    let all = false;  // everything there is has been scheduled: a file can hold less than its header says
     let t0 = null;
     let pending = new Uint8Array(0);
     const chunkFrames = f.rate;  // about a second per buffer
@@ -199,7 +208,7 @@ class PcmPlayer extends EventTarget {
       this._sources.push(src);
       src.onended = () => {
         this._sources = this._sources.filter(s => s !== src);
-        if (gen === this._gen && scheduled >= total && !this._sources.length) this._finish();
+        if (gen === this._gen && all && !this._sources.length) this._finish();
       };
     };
     try {
@@ -229,7 +238,8 @@ class PcmPlayer extends EventTarget {
         if (done) break;
       }
       reader.cancel().catch(() => {});
-      if (gen === this._gen && !this._sources.length && scheduled >= total) this._finish();
+      all = true;
+      if (gen === this._gen && !this._sources.length) this._finish();
     } catch (e) {
       if (gen !== this._gen || e.name === 'AbortError') return;
       this._fail(2, e.message);

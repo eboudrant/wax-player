@@ -2,7 +2,10 @@
 
 import http.server
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -119,6 +122,24 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(backup.apply_pending(), "once")
         self.c = database.connect(self.data / "library.db", self.data / "user.db")
         self.assertEqual(len(self.c.execute("SELECT * FROM u.likes").fetchall()), 1)
+
+    def test_the_restored_env_file_counts_at_once(self):
+        """The real server.py twice: with a restore that brings another data/.env, then without."""
+        root = Path(__file__).resolve().parents[1]
+        data = Path(self.tmp.name) / "whole"
+        (data / backup.PENDING).mkdir(parents=True)
+        (data / ".env").write_text("MUSIC_DIR_DISPLAY=/old/music\nOUTSIDE=1\n")
+        (data / backup.PENDING / ".env").write_text("MUSIC_DIR_DISPLAY=/new/music\nHTTP_PORT=1\n")
+        (data / backup.PENDING / "manifest.json").write_text("{}")
+        say = "import os, runpy, sys; from server import database, config\n"
+        say += "database.connect = lambda *a: (print('SAID', config.MUSIC_DIR_DISPLAY, os.environ.get('OUTSIDE'), config.HTTP_PORT), sys.exit(0))\n"
+        say += "sys.argv = ['server.py']; runpy.run_path('server.py', run_name='__main__')"
+        env = {k: v for k, v in os.environ.items() if k not in ("MUSIC_DIR_DISPLAY", "OUTSIDE")}
+        env |= {"DATA_DIR": str(data), "HTTP_PORT": "8799", "FFMPEG": sys.executable, "FFPROBE": sys.executable}
+        out = subprocess.run([sys.executable, "-c", say], cwd=root, env=env, capture_output=True, text=True, timeout=30)
+        said = [line for line in out.stdout.splitlines() if line.startswith("SAID")]
+        self.assertEqual(said, ["SAID /new/music None 8799"], out.stdout + out.stderr)  # the real environment still wins over the file
+        self.assertEqual(out.stdout.count("wax-player starts again"), 1, "once")
 
     def _asked_for_a_restore(self):
         """A backup with the queue at 3, then other data (the queue at 9, no like, no cover, another setting), and the restore asked for."""

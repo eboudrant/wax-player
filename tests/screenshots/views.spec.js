@@ -1984,6 +1984,125 @@ test.describe('Player', () => {
     await expect(page.locator('#browse-body h2')).toBeInViewport();
   });
 
+  test('after a click on the volume slider it follows the device again, and the wheel counts from there', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    const vol = page.locator('#np-volume');
+    await vol.click();
+    await expect(vol).toBeFocused();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.evaluate(() => { _volumeTouched = 0; _applyState({ ...playerState, volume: 10 }); });  // turned down on the device, a while later
+    await expect(vol).toHaveValue('10');
+    await page.mouse.wheel(0, -100);
+    await expect.poll(() => sent.at(-1)).toBe(11);
+  });
+
+  test('while the mouse holds the volume slider, the device does not move it', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    await page.route('**/api/player/volume', r => r.fulfill({ json: {} }));
+    const vol = page.locator('#np-volume');
+    await vol.hover();
+    await page.mouse.down();
+    const held = await vol.inputValue();
+    const told = () => page.evaluate(() => { _volumeTouched = 0; _applyState({ ...playerState, volume: 3 }); });
+    await told();
+    await expect(vol).toHaveValue(held);
+    await page.mouse.up();
+    await told();
+    await expect(vol).toHaveValue('3');
+  });
+
+  test('volume: a step counts from the level the device has now, never from where a slider was left', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    let level = 32;
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', r => r.fulfill({ json: FAKE.player({ volume: level }) }));
+    const vol = page.locator('#np-volume');
+    const old = change => page.evaluate(c => { _volumeTouched = 0; _applyState({ ...playerState, ...c }); }, change);
+    const notch = async () => { const n = sent.length; await page.mouse.wheel(0, -100); await expect.poll(() => sent.length).toBe(n + 1); return sent.at(-1); };
+
+    await vol.hover();
+    await page.mouse.down({ button: 'right' });  // its release may never come: the system's menu takes it
+    level = 10;
+    await old({ volume: 10 });
+    await expect(vol).toHaveValue('10');
+    expect(await notch(), 'after a right click').toBe(11);
+    await page.mouse.up({ button: 'right' });
+
+    await old({ volume: 32 });
+    await page.mouse.down();  // held still, while it is turned down on the device
+    await expect.poll(() => sent.length).toBe(2);  // the click's own level
+    await old({ volume: 10 });
+    await page.mouse.up();
+    expect(await notch(), 'let go after a while').toBe(11);
+
+    await old({ volume: 32 });
+    const before = sent.length;
+    await page.evaluate(() => {
+      _levelAt = 0;  // the page was hidden, and it was turned down meanwhile
+      document.getElementById('np-volume-wrap').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => page.evaluate(() => playerState.volume)).toBe(10);  // asked for at once
+    await page.waitForTimeout(200);
+    expect(sent.length, 'nothing is sent from an old level').toBe(before);
+    expect(await notch(), 'the next one counts from the level of now').toBe(11);
+
+    await page.evaluate(() => { setVolume(48); _applyState({ ...playerState, volume: 10, renderer: { ...playerState.renderer, udn: 'uuid:another' } }); });
+    await page.waitForTimeout(300);
+    expect(sent.at(-1), 'a level meant for one device does not reach another').not.toBe(48);
+    expect(await page.evaluate(() => _levelNow())).toBe(10);
+
+    const quiet = async (what, why) => { const n = sent.length; await page.evaluate(what); await page.waitForTimeout(300); expect(sent.length, why).toBe(n); };
+    await vol.focus();
+    for (const [key, to] of [['PageUp', 20], ['Control+ArrowUp', 11]]) {
+      await old({ volume: 10 });
+      await page.evaluate(() => { document.getElementById('np-volume').value = 40; });  // where it was left
+      await page.keyboard.press(key);
+      await expect.poll(() => sent.at(-1), key).toBe(to);
+    }
+    await quiet(() => {
+      const other = WaxZone.get;
+      _volumeTouched = 0;
+      WaxZone.get = () => 'uuid:another';  // chosen in another tab, not heard of here yet
+      volumeStep(1);
+      setVolume(48);
+      WaxZone.get = other;
+    }, 'nothing is sent to a device this page does not show');
+  });
+
+  test('volume with a finger: on from the level of now, and no tap while it is not known', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', () => {});  // no answer
+    const finger = (type, dx, before = '') => page.evaluate(([type, dx, before]) => {
+      if (before === 'turned down') { _volumeTouched = 0; _applyState({ ...playerState, volume: 10 }); }
+      if (before === 'not known') { _volumeTouched = 0; _levelAt = 0; }
+      const input = document.getElementById('np-volume'), r = input.getBoundingClientRect();
+      input.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true, clientX: r.left + r.width * 0.8 + dx, clientY: r.top + r.height / 2 }));
+    }, [type, dx, before]);
+
+    await finger('pointerdown', 0, 'not known');
+    await finger('pointermove', -30);
+    await finger('pointerup', -30);
+    await page.waitForTimeout(300);
+    expect(sent, 'a swipe while the level is not known').toEqual([]);
+
+    await finger('pointerdown', 0, 'turned down');
+    await page.evaluate(() => { _applyState({ ...playerState, volume: 40 }); });
+    await finger('pointermove', 20);
+    await expect.poll(() => sent.at(-1)).toBeGreaterThan(39);
+    await finger('pointermove', 32, 'turned down');  // the finger lay still meanwhile
+    await expect.poll(() => sent.at(-1)).toBeLessThan(20);
+    await finger('pointerup', 32);
+  });
+
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
     test.skip(!isDesktop(page), 'the volume slider is desktop only');
     await openLibrary(page);
@@ -2157,6 +2276,26 @@ test.describe('Now Playing screen', () => {
     await expect.poll(() => asked).toBe(2);
     await page.waitForTimeout(2300);
     expect(asked).toBe(2);
+  });
+
+  test('a lost answer about the levels is asked for again', async ({ page }) => {
+    await openLibrary(page);
+    let asked = 0;
+    await page.route('**/api/tracks/*/meters', route => (++asked === 1 ? route.abort() : route.fallback()));
+    await page.locator('#np-title').click();
+    await expect.poll(() => asked).toBe(2);
+  });
+
+  test('a track without a waveform is asked about once', async ({ page }) => {
+    let asked = 0;
+    await mockApi(page);
+    await page.route('**/api/tracks/*/waveform', route => { asked += 1; return route.fulfill({ status: 404, json: { error: 'not found' } }); });
+    await page.goto('/#library');
+    await expect.poll(() => asked).toBe(1);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) Waveform.update(playerState); });
+    await page.waitForTimeout(200);
+    expect(asked).toBe(1);
   });
 
   test('the waveform is drawn again only when its played part moves, not on every frame', async ({ page }) => {
@@ -2881,6 +3020,30 @@ test.describe('Device test', () => {
     await expect(page.locator('[data-step="aiff"]')).toContainText('does not work');
     await expect(box).toHaveScreenshot('devicetest-result.png');
     expect(answers.map(a => [a.udn, a.token, a.ask, a.value])).toEqual([['uuid:fake-1', 't', 'q0', '4'], ['uuid:fake-1', 't', 'q1', 'high']]);
+  });
+
+  test('closed while the test is still starting: it is stopped, nobody would answer it', async ({ page }) => {
+    await mockApi(page);
+    let go;
+    const held = new Promise(r => { go = r; });
+    const stopped = [];
+    await page.route('**/api/devicetest/**', async r => {
+      const what = new URL(r.request().url()).pathname.split('/').pop();
+      if (what === 'stop') stopped.push(r.request().postDataJSON().token);
+      if (what === 'start') await held;
+      await r.fulfill({ json: { token: 't', state: 'running', step: 'flac', steps: {}, ask: null } });
+    });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device summary').first().click();
+    await page.evaluate(() => { DeviceTest.open(document.querySelector('.settings-device').dataset.udn); });
+    await expect(page.locator('#devicetest-modal')).toBeVisible();
+    const starting = page.waitForRequest('**/api/devicetest/start');
+    await page.evaluate(() => { DeviceTest.start(); });
+    await starting;
+    await page.evaluate(() => AppModal.hide('devicetest-modal'));
+    await expect(page.locator('#devicetest-modal')).toBeHidden();
+    go();
+    await expect.poll(() => stopped).toEqual(['t']);
   });
 
   test('the report is shown whole before GitHub opens, and a firmware can be added', async ({ page }) => {

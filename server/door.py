@@ -40,7 +40,11 @@ OPEN: tuple[tuple[str, re.Pattern], ...] = (  # (method, the whole path)
 )
 # What there is for who signed in. A place of the page that asks for something else here shows it not (static/js/api.js OUTSIDE)
 INSIDE: tuple[tuple[str, re.Pattern], ...] = (
-    ("GET", re.compile(r"/|/index\.html|/auth/me|/static/(?!lab(?:/|$)).+|/art/[\w.-]+")),
+    ("GET", re.compile(r"/|/index\.html|/auth/me|/art/[\w.-]+")),
+    (
+        "GET",
+        re.compile(r"/static/(?!(?i:lab)(?:/|$))[\w-][\w.-]*(?:/[\w-][\w.-]*)*"),
+    ),  # the page's files by their plain names; the component lab is for home only
     ("GET", re.compile(r"/api/(?:hello|status|setup|profiles|albums|tracks|catalog|search|tags|liked/tracks|history|stats(?:/library|/listening)?)")),
     ("GET", re.compile(r"/api/albums/\d{1,12}|/api/tracks/\d{1,12}/(?:waveform|meters)")),
     ("GET", re.compile(r"/api/(?:playing|renderers|events|player|player/queue)")),
