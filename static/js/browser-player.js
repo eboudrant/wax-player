@@ -19,6 +19,7 @@ const BrowserPlayer = (() => {
   const client = WAX_CLIENT;  // one device per browser (api.js)
   const tab = stored(sessionStorage, 'wp.browserTab');  // kept across reloads of this tab
   const udn = `browser:${client}`;
+  const TELL_MS = 8000;  // so long a Pause or Play waits for an answer before it is said again
 
   function guessName() {
     const ua = navigator.userAgent;
@@ -56,6 +57,10 @@ const BrowserPlayer = (() => {
   let broken = null;  // the second where the current track broke off, until it is known why (onError)
   let lost = false;  // because the server is not there
   let retried = '';  // the track and place already tried again: a second time there, it is the file
+  let held = '';  // "pause" or "resume": done here as it was pressed, and the server has not said yet that it knows (press)
+  let telling = false;  // it is being told, or was
+  let alone = false;  // the server does not answer, and that was said
+  let unanswered = 0;  // syncs in a row
   let moves = 0;  // tracks that began by themselves
   let syncing = false;
   let lastSync = 0;
@@ -155,12 +160,61 @@ const BrowserPlayer = (() => {
     cmd = d.cmd;
   }
 
+  /** Pause or Play pressed for the music of this page: it stops or goes on at once, also while the server cannot be reached; then the server is told
+   *  (tell). false: nothing here to pause or play, the server knows better. */
+  function press(what) {
+    if (!active || !curUri || want !== (what === 'pause' ? 'PLAYING' : 'PAUSED_PLAYBACK')) return false;
+    held = what;
+    want = what === 'pause' ? 'PAUSED_PLAYBACK' : 'PLAYING';
+    if (what === 'pause') cur.pause();
+    else play();
+    return true;
+  }
+
+  /** Tells the server what was pressed: its answer, or null when it gave none. Then the next sync that is answered tells it again. */
+  async function tell() {
+    const what = held;
+    telling = true;
+    const abort = new AbortController();
+    const limit = setTimeout(() => abort.abort(), TELL_MS);
+    let r = null, s = null;
+    try {
+      r = await fetch(`/api/player/${what}`, {
+        method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json', 'X-Wax-Zone': udn }), body: '{}', signal: abort.signal,
+      });
+      s = await r.json();
+    } catch (e) { /* no answer, or a proxy's for a server that is away */ }
+    clearTimeout(limit);
+    if (held === what && !r?.ok) {
+      telling = false;
+      if (r && s && r.status < 500) held = '';  // it said no: what it says next is done
+    }
+    return s && { ok: r.ok, state: s };
+  }
+
+  /** What the server wants, but for what was pressed here: its word is from before that, until it has a later command. */
+  function _heldOver(d) {
+    if (!held) return d;
+    if (!d.active || d.uri !== curUri || d.cmd !== cmd) {
+      held = '';
+      return d;
+    }
+    if (!telling) tell().then(() => syncSoon());
+    return { ...d, want };
+  }
+
+  /** The music waits and the server does not answer: said once, until it does. */
+  function sayLost() {
+    if (!alone) toast('The connection to wax-player was lost: the music goes on when it is back', 'error');
+    alone = true;
+  }
+
   // The next track is fetched in the last 30 s of this one, not at once: a preloading media element can keep its
   // connection open for the whole track, and Chrome allows 6 connections to a server for all its tabs together. When
   // they are all taken, the page's syncs wait, and the server takes the browser for gone.
   function loadNextSoon() {
     if (!nextUri || nextLoaded) return;
-    const left = (Number.isFinite(cur.duration) ? cur.duration : 0) - (cur.currentTime || 0);
+    const left = Number.isFinite(cur.duration) ? cur.duration - (cur.currentTime || 0) : Infinity;  // not known yet: it only starts, on a slow line
     if (!curUri || left < 30 || cur.ended) {
       nxt = setSrc(nxt, nextUri);
       nextLoaded = true;
@@ -221,7 +275,7 @@ const BrowserPlayer = (() => {
     const place = `${uri} ${Math.floor(at)}`;
     if (!there) {
       lost = true;
-      if (retried !== place) toast('The connection to wax-player was lost: the music goes on when it is back', 'error');
+      if (retried !== place) sayLost();
       retried = place;
     } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== place) {
       retried = place;
@@ -288,8 +342,12 @@ const BrowserPlayer = (() => {
         });
         const d = r.ok ? await r.json() : null;
         late = !!d && moves !== before && d.cmd === asked;  // the next track began meanwhile: this answer is about the last one
-        if (d && !late) apply(d);
-      } catch (e) { /* offline or too slow: the next sync tries again */ }
+        if (d) { alone = false; unanswered = 0; }
+        if (d && !late) apply(_heldOver(d));
+      } catch (e) {  // offline or too slow: the next sync tries again
+        unanswered += 1;  // one alone can be a busy line
+        if (unanswered > 1 && active && want === 'PLAYING' && !cur.ended && cur.readyState < 3) sayLost();
+      }
       clearTimeout(limit);
       syncing = false;
       loadNextSoon();
@@ -336,6 +394,7 @@ const BrowserPlayer = (() => {
   /** A command for this browser's own device, also while the page shows another one (lock screen, media keys). */
   function ownCommand(cmd, body = {}) {
     if (WaxZone.get() === udn) return playerCommand(cmd, body);
+    if (press(cmd)) return tell().then(() => syncSoon(100));
     return fetch(`/api/player/${cmd}`, {
       method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json', 'X-Wax-Zone': udn }), body: JSON.stringify(body),
     }).then(() => syncSoon(100)).catch(() => {});
@@ -383,7 +442,7 @@ const BrowserPlayer = (() => {
   const started = sync();  // done once the server has said whether music goes on here
 
   return {
-    udn, name, mobile, select, onState, syncSoon, started,
+    udn, name, mobile, select, onState, syncSoon, started, press, tell,
     playing: () => active && want === 'PLAYING',
     /** The position heard here, more current than the server's (it syncs once a second). */
     position: () => (active && curUri ? cur.currentTime : null),

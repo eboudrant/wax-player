@@ -184,6 +184,7 @@ async function playerCommand(cmd, body = {}) {
     return;
   }
   _wakingToast(cmd);
+  if (playerState?.renderer?.udn === BrowserPlayer.udn && BrowserPlayer.press(cmd)) return _pressedHere(cmd);
   try {
     const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
@@ -198,8 +199,18 @@ async function playerCommand(cmd, body = {}) {
     }
     _applyState(s, sent);
   } catch (e) {
-    toast('The player did not respond', 'error');
+    toast(failureText(e), 'error');
   }
+  _schedulePoll(600);
+}
+
+/** The music of this page was paused or goes on, at once: shown so, then told to the server. Without an answer it is told when it is there again. */
+async function _pressedHere(cmd) {
+  const sent = WaxZone.get();
+  _applyState({ ...playerState, playing: cmd === 'resume' });
+  const said = await BrowserPlayer.tell();
+  if (said && !said.ok && said.state.error) toast(_toldError = said.state.error, 'error');
+  if (said) _applyState(said.state, sent);
   _schedulePoll(600);
 }
 
