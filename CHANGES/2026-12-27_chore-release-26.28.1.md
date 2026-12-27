@@ -6,7 +6,7 @@ Corrections only, the volume first. **Prompts summary:** prepare the next releas
 ## Design
 - 26.28.1: nothing new is in it, so the third number goes up.
 - Kind: normal.
-- **Stored data:** nothing changed, no table, no field. The API is as it was. Going back to 26.28.0 needs nothing.
+- **Stored data:** nothing changed, no table, no field. The API has the same addresses and fields. One answer is new: a jump in Up next to a track that is gone meanwhile is refused, where another track played before. Going back to 26.28.0 needs nothing.
 - The Base stays base-2026.1: nothing of the image or the launcher changed.
 
 ## Changes
