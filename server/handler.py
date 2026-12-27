@@ -816,7 +816,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(player.choose(self._client(), now, udn))
             if p == "/api/browser/bye":
                 client = str(body.get("client", ""))
-                dev = renderers.get(browser.udn_of(client, self._person())) if self._may_say_bye(client) else None
+                known = browser.CLIENT_RE.fullmatch(client) and self._may_say_bye(client)
+                dev = renderers.get(browser.udn_of(client, self._person())) if known else None
                 if isinstance(dev, browser.BrowserDevice):
                     dev.bye(str(body.get("tab", "")))
                 return self.send_json({"ok": True})

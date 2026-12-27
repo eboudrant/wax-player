@@ -27,6 +27,7 @@ import threading
 import time
 
 from server import renderers, streammagic
+from server.renderers import said
 from server.upnp.device import AVT, MEDIA_RENDERER, RC, Device, Service, UpnpError, hms, seconds
 
 STALE = 120.0  # seconds without a sync: the page is gone. Long: a hidden tab syncs as little as once a minute
@@ -48,11 +49,6 @@ def udn_of(client: str, whose: str = "") -> str:
 
 def is_outside(udn) -> bool:
     return isinstance(udn, str) and udn != said(udn)
-
-
-def said(udn: str) -> str:
-    """As the client knows itself, wherever it is."""
-    return udn.partition("@")[0] if udn.startswith("browser:") else udn
 
 
 def is_browser(dev: Device | None) -> bool:

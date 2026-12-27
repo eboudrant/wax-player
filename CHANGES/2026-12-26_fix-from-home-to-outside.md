@@ -1,4 +1,4 @@
-# From home to outside, the music goes on
+# A client that comes from home to outside is let play
 
 ## Intent
 A client that played at home and then came through the port for outside with the same id was refused: "too many of your browsers are playing". It had only one.
@@ -11,14 +11,15 @@ A client that played at home and then came through the port for outside with the
   of one place change nothing at the other. The queues' files were apart already, and keep their names.
 - No request can name such a device: a client's id has no `@`, and one that says such a name is told that there is none, also at home with one queue for
   all. What is answered says the id as the client knows it (`browser.said`).
-- At home nothing takes over any more what was playing outside, nor the other way round. That too was so after each restart already.
+- What was set for the client at home (highest volume, levelling, meters) holds outside too, as it cannot be set there.
+- Each place has its own queue: none goes along. At home nothing takes over any more what was playing outside, nor the other way round. That too was so after each restart already.
 
 ## Changes
-- `server/browser.py`: `udn_of`, `is_outside`, `said`, `register`. `server/player.py`, `server/door.py`, `server/handler.py`: they ask by it.
+- `server/browser.py`: `udn_of`, `is_outside`, `register`. `server/renderers.py`: `said`, the settings of a device; `server/levelling.py`. `server/player.py`, `server/door.py`, `server/handler.py`: they ask by it.
 
 ## Verification
 - Tests: one client at home, outside, and outside as somebody else, all playing, with a queue for each device and with one for all; a request from home that
   names a device outside. All the Python tests pass.
 
 ## Files modified
-- `server/browser.py`, `server/player.py`, `server/door.py`, `server/handler.py`, `tests/test_outside.py`
+- `server/browser.py`, `server/renderers.py`, `server/levelling.py`, `server/player.py`, `server/door.py`, `server/handler.py`, `tests/test_outside.py`

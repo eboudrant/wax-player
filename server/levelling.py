@@ -40,7 +40,7 @@ def _plausible_gain(gain: float) -> bool:
 
 
 def enabled(udn: str) -> bool:
-    return bool(renderers.load_settings().get("levelling", {}).get(udn, False))
+    return bool(renderers.load_settings().get("levelling", {}).get(renderers.said(udn), False))
 
 
 def set_enabled(udn: str, on: bool) -> None:

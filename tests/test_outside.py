@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from server import admins, browser, config, database, door, history, player, profiles, renderers, seektime, signin, smaller, userdata, waveform
+from server import admins, browser, config, database, door, history, levelling, player, profiles, renderers, seektime, signin, smaller, userdata, waveform
 from server.handler import Handler
 from server.upnp.device import MEDIA_RENDERER, Device
 from tests import test_door, test_signin
@@ -236,6 +236,9 @@ class OutsideTest(test_door.Doors):
         )
         return status, json.loads(said)
 
+    def sync_at_home(self, client):
+        self.assertEqual(self.at_home("/api/browser/sync", {"client": client, "tab": "h", "name": "Phone", "report": {}}, client)[0], 200)
+
     def test_the_same_client_at_home_and_outside(self):
         """It goes out of the house, and comes back: each place has its own music, and says nothing of the other. So has another person."""
         for mode in ("device", "shared"):  # "shared": what plays at home is this client, for everybody there
@@ -288,6 +291,21 @@ class OutsideTest(test_door.Doors):
                 player.choose(C1, player.zone(self.dev.udn), inside)
             self.assertNotIn("@", str(self.ask(self.home, "GET", "/api/renderers", X_Wax_Client=C1)[2]))
         self.assertEqual((renderers.load_settings(), theirs.version), ({**was, "queue_mode": "shared"}, version))
+        self.at_home("/api/browser/bye", {"client": inside.partition(":")[2], "tab": "t"}, C1)
+        self.assertTrue(renderers.get(inside).seen, "it was not said to have gone")
+
+    def test_what_was_set_for_a_client_at_home_holds_outside(self):
+        for what, body in (("max_volume", {"max_volume": 40}), ("levelling", {"on": True}), ("meters", {"delay_ms": 70}), ("idle_sleep", {"minutes": 10})):
+            self.sync_at_home(C1)
+            self.assertEqual(self.at_home(f"/api/renderers/{what}", {"udn": f"browser:{C1}", **body}, C1)[0], 200, what)
+        self.sync("kim", C1)
+        state = self.sync("kim", C1, "select")[1]
+        self.assertEqual((state["max_volume"], state["meters"]["delay_ms"]), (40, 70))
+        [mine] = self.out("kim", "GET", "/api/renderers", client=C1)[1]["renderers"]
+        self.assertEqual((mine["max_volume"], mine["levelling"], mine["meters"]["delay_ms"], mine["idle_sleep"]), (40, True, 70, 10))
+        self.assertTrue(levelling.enabled(browser.udn_of(C1, KIM)))
+        self.out("kim", "POST", "/api/player/volume", {"volume": 90}, client=C1)
+        self.assertEqual(renderers.get(browser.udn_of(C1, KIM)).volume, 40)
 
     def test_another_profile_from_the_owner(self):
         """What is in the queue already is the new one's, also when nothing is pressed."""
@@ -310,6 +328,7 @@ class OutsideTest(test_door.Doors):
         self.out("kim", "POST", "/api/player/play", {"album_id": 1}, client=C1)
         pl = player._zones[browser.udn_of(C1, KIM)]
         pl._save_queue()
+        self.assertEqual(json.loads(pl.queue_file.read_text())["udn"], f"browser:{C1}", "as versions before wrote it")
         player.end_browser(pl)
         for who, address, theirs in (("sam", SAM, 0), ("kim", KIM, 2)):
             self.sync(who, C1)
