@@ -233,7 +233,7 @@ header. Let the user press Play.
 
 ## Upgrade
 
-wax-player backs the data up by itself at the first start of a new version. To have one of your own
+In Docker, wax-player backs the data up by itself at the first start of a new version. A native install does not. Otherwise back up
 first: Settings > Backup > **Back up now** (or a plain copy of the data folder with the server stopped; while it runs, `sqlite3 user.db ".backup user-backup.db"`). `user.db` holds the likes, tags, plays and history;
 `library.db` is a cache that a scan rebuilds.
 

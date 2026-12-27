@@ -11,7 +11,8 @@ Some texts were older than the code. A person who installs wax-player for the fi
 
 ## Changes
 - `README.md`: Wax Everywhere in the list of what it does; where to see which files were left out; `OUTSIDE` and `OUTSIDE_PORT`; what `METADATA_ONLINE=0` and
-  `--offline` really stop; four files of the data folder that no backup has; two repeats less.
+  `--offline` really stop; four files of the data folder that no backup has; the backup before a new version is
+  made in Docker only; one repeat less.
 - `skills/install-wax-player/SKILL.md`: listening away from home as it is now; no version numbers from before the first public release; missing albums.
 - `docs/install-synology.md`: a line for missing albums.
 - `docs/PLAN.md`, `CLAUDE.md`: port 8782 for outside, and the page's new name.

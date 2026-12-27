@@ -134,7 +134,7 @@ wax-player only reads your music files. The one exception is a duplicate copy yo
 - **Playlists**: there are none, neither its own nor from `.m3u` files. There is a queue for each player, and likes and tags.
 - **The same music in several rooms**: wax-player does not group players. Different players can play different music, but not
   the same music in step. Speakers that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
-- **A login at home**: there is none ([Away from home](#away-from-home) says what to use elsewhere). Profiles keep people's likes apart, and an
+- **A login at home**: there is none, so never open port 8780 to the internet ([Away from home](#away-from-home) says what to use instead). Profiles keep people's likes apart, and an
   admin's PIN protects settings, but neither keeps anybody out.
 
 ## Help
@@ -198,7 +198,7 @@ Your music and your data are in your own folders, outside the container. How upd
 
 Every day at 03:30, wax-player saves your own data in a zip of a few MB: likes, tags, plays, history, chosen covers, settings
 and queues. Never the music. The last 30 are kept in `data/backups`. Settings > Backup changes the hour, the number and the
-folder, and has **Back up now** and **Restore**. Your current data is backed up before a restore, and before a new version
+folder, and has **Back up now** and **Restore**. Your current data is backed up before a restore and, in Docker, before a new version
 opens it.
 
 ### Backups to Google Drive
@@ -262,7 +262,7 @@ The wizard and Settings cover the usual choices. For the rest, set environment v
 | `SCAN_INTERVAL_MIN` | `60` | Full rescan every so many minutes (0: at the start and on demand only) |
 | `SCAN_CHECK_MIN` | `5` | Look for new music by the folders' dates (0: off, to let a NAS's disks sleep; also in Settings > Folders and scans) |
 | `SCAN_WORKERS` | `8` | Files read at the same time |
-| `METADATA_ONLINE` | `1` | Look up album information and missing covers online. `0` (as `--offline`): none of that, and no check for new versions. Backups to Google Drive and Wax Everywhere have their own switches |
+| `METADATA_ONLINE` | `1` | Look up album information and missing covers online. `0` (as `--offline`): none of that, no check for new versions and no **Update** button. Backups to Google Drive and Wax Everywhere have their own switches |
 | `METADATA_LANG` | `en` | Wikipedia's language for the album stories (English as the fallback) |
 | `WAVEFORM` | `1` | The waveform seek bar (cached in `data/waveform`, up to `WAVEFORM_CACHE_MB`, default 100) |
 | `METERS_CACHE_MB` | `100` | Room for the VU meters' levels in `data/meters` |
