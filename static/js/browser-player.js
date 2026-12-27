@@ -29,7 +29,6 @@ const BrowserPlayer = (() => {
     return os ? `${app} on ${os}` : app;
   }
   const name = guessName();
-  const mobile = /iPhone|iPad|Android/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 
   const probe = new Audio();
   const nativeAiff = !!(probe.canPlayType('audio/aiff') || probe.canPlayType('audio/x-aiff'));
@@ -466,7 +465,7 @@ const BrowserPlayer = (() => {
   const started = sync();  // done once the server has said whether music goes on here
 
   return {
-    udn, name, mobile, select, onState, syncSoon, started, press, tell,
+    udn, name, select, onState, syncSoon, started, press, tell,
     playing: () => active && want === 'PLAYING',
     /** Pause or Play was pressed here, and the server does not know yet. */
     untold: () => !!held,

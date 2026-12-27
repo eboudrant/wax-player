@@ -191,9 +191,8 @@ const Outside = (() => {
 
   /** Browsers and devices together, the last used first. */
   function _list() {
-    const icon = b => (/iPhone|Android/.test(b.browser) ? 'bi-phone' : /iPad/.test(b.browser) ? 'bi-tablet' : 'bi-laptop');
     const all = [..._devices().map(d => ({ ..._device(d), out: 'takeOut', label: 'Remove' })),
-      ...state.browsers.map(b => ({ ...b, icon: icon(b), name: b.browser || 'A browser', says: `${esc(_who(b.address))}. Last used ${_when(b.used)}`, out: 'out', label: 'Sign out' }))];
+      ...state.browsers.map(b => ({ ...b, icon: DeviceKinds.icon(DeviceKinds.named(b.browser || '')), name: b.browser || 'A browser', says: `${esc(_who(b.address))}. Last used ${_when(b.used)}`, out: 'out', label: 'Sign out' }))];
     return `<ul class="divide-y divide-outline-v/20">${all.sort((a, b) => !!b.new - !!a.new || b.used - a.used).map(x => `
       <li class="flex ${x.new ? 'flex-wrap sm:flex-nowrap' : ''} items-center gap-3 py-3 first:pt-0 last:pb-0">
         <i class="bi ${x.icon} text-xl text-primary"></i>
