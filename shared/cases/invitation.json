@@ -1,5 +1,6 @@
 {
- "about": "The text of an invitation's square code (server/invitation.py text), and what a device reads in it: the name for outside (always https, port 443), the secret, and the address at home (always http) with the server's lasting name, or neither. `newer`: made by a later version, and the device's own program is too old. `none`: this is no invitation.",
+ "about": "The text of an invitation's square code (server/invitation.py text), and what a device reads in it: the name for outside (always https, port 443), the secret, and the address at home (always http) with the server's lasting name, or neither. It has two forms with the same six parts, `wax-player 1 ...` with a space between and `wax-player://invite/1/...` with a slash, and a device reads both. Nothing is escaped, and there is one way to write each. `newer`: made by a later version, and the device's own program is too old. `none`: this is no invitation. A text of more than `longest` characters is none, whatever is in it.",
+ "longest": 1024,
  "at_home": {
   "networks": [
    "10.0.0.0/8",
@@ -50,12 +51,53 @@
    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
    "home": "nas.local:8780",
    "server": "0123456789abcdef0123456789abcdef"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": null,
+   "server": null
+  },
+  {
+   "text": "wax-player://invite/1/xn--mnchen-3ya.example/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "name": "xn--mnchen-3ya.example",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": null,
+   "server": null
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/0123456789abcdef0123456789abcdef",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": "192.168.1.20:8780",
+   "server": "0123456789abcdef0123456789abcdef"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/10.0.0.5:80/0123456789abcdef0123456789abcdef",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": "10.0.0.5:80",
+   "server": "0123456789abcdef0123456789abcdef"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/nas.local:8780/0123456789abcdef0123456789abcdef",
+   "name": "music.example.com",
+   "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "home": "nas.local:8780",
+   "server": "0123456789abcdef0123456789abcdef"
   }
  ],
  "newer": [
   "wax-player 2 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
   "wax-player 2 anything",
-  "wax-player 12 anything"
+  "wax-player 12 anything",
+  "wax-player://invite/2/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+  "wax-player://invite/2/anything",
+  "wax-player://invite/12/anything",
+  "wax-player://invite/2/../1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+  "wax-player 2 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "wax-player://invite/2/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
  ],
  "none": [
   {
@@ -245,6 +287,282 @@
   {
    "text": "wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:8780 a_b",
    "because": "a letter that a lasting name never has"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/-",
+   "because": "an address at home without the lasting name"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/0123456789abcdef0123456789abcdef",
+   "because": "a lasting name without an address at home"
+  },
+  {
+   "text": "wax-player://invite/1/Music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a capital in the name"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com./AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a dot at the end"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com:443/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a port"
+  },
+  {
+   "text": "wax-player://invite/1/192.168.1.20/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a number address"
+  },
+  {
+   "text": "wax-player://invite/1/localhost/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "no dot"
+  },
+  {
+   "text": "wax-player://invite/1/münchen.example/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "letters that are not written as xn--"
+  },
+  {
+   "text": "wax-player://invite/1/music..example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "an empty part"
+  },
+  {
+   "text": "wax-player://invite/1/-music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a part that begins with a hyphen"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/8.8.8.8:8780/0123456789abcdef0123456789abcdef",
+   "because": "not an address of a home"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/music.example.com:8780/0123456789abcdef0123456789abcdef",
+   "because": "not a name of a home"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20/0123456789abcdef0123456789abcdef",
+   "because": "no port"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:0/0123456789abcdef0123456789abcdef",
+   "because": "no such port"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:65536/0123456789abcdef0123456789abcdef",
+   "because": "no such port"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.001.20:8780/0123456789abcdef0123456789abcdef",
+   "because": "a number written another way"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/127.0.0.1:8780/0123456789abcdef0123456789abcdef",
+   "because": "the device itself"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh/-/-",
+   "because": "42 characters"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8A/-/-",
+   "because": "44 characters"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh=/-/-",
+   "because": "padding"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh+/-/-",
+   "because": "base64, not base64url"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9/-/-",
+   "because": "a last character with bits that mean nothing"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/172.32.0.1:8780/0123456789abcdef0123456789abcdef",
+   "because": "not an address of a home"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/100.64.0.5:8780/0123456789abcdef0123456789abcdef",
+   "because": "a VPN's address, which another device may not reach"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/169.254.1.5:8780/0123456789abcdef0123456789abcdef",
+   "because": "an address nobody gave out"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.001.020:8780/0123456789abcdef0123456789abcdef",
+   "because": "a number written another way"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.300:8780/0123456789abcdef0123456789abcdef",
+   "because": "no address"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:08780/0123456789abcdef0123456789abcdef",
+   "because": "a port written another way"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/nas:8780/0123456789abcdef0123456789abcdef",
+   "because": "a name without an ending of a home"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/NAS.local:8780/0123456789abcdef0123456789abcdef",
+   "because": "a capital in the name"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/nas.local.:8780/0123456789abcdef0123456789abcdef",
+   "because": "a dot at the end"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/.local:8780/0123456789abcdef0123456789abcdef",
+   "because": "no name before the ending"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/nas.localhost:8780/0123456789abcdef0123456789abcdef",
+   "because": "the device itself"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/[fd00::1]:8780/0123456789abcdef0123456789abcdef",
+   "because": "IPv6 is not written here"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "because": "a lasting name of 65 characters"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/A123456789ABCDEFA123456789ABCDEF",
+   "because": "a capital in the lasting name"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/a_b",
+   "because": "a letter that a lasting name never has"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "because": "four parts"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-",
+   "because": "five parts"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-/-",
+   "because": "seven parts"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-/",
+   "because": "a slash at the end"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com//AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "two slashes"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-\n",
+   "because": "a line break at the end"
+  },
+  {
+   "text": " wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a space before"
+  },
+  {
+   "text": "Wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a capital"
+  },
+  {
+   "text": "wax-player://Invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a capital"
+  },
+  {
+   "text": "wax-player:/invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "one slash"
+  },
+  {
+   "text": "wax-player:invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "no slashes"
+  },
+  {
+   "text": "wax-player:///invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "three slashes"
+  },
+  {
+   "text": "wax-player://join/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "something else than an invitation"
+  },
+  {
+   "text": "wax-player://invite:80/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a port after the word"
+  },
+  {
+   "text": "wax-player://a@invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a name before the word"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-?a=1",
+   "because": "a question"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-?",
+   "because": "an empty question"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-#a",
+   "because": "an anchor"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20%3A8780/0123456789abcdef0123456789abcdef",
+   "because": "something is escaped"
+  },
+  {
+   "text": "wax-player://invite/1/music%2Eexample.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "something is escaped"
+  },
+  {
+   "text": "wax-player://invite/1/../1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a way back"
+  },
+  {
+   "text": "wax-player://invite/01/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a number written another way"
+  },
+  {
+   "text": "wax-player://invite/0/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "there is no version 0"
+  },
+  {
+   "text": "wax-player://invite//music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "no version"
+  },
+  {
+   "text": "wax-player 1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "half of each form"
+  },
+  {
+   "text": "wax-player://invite/1/music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "half of each form"
+  },
+  {
+   "text": "https://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "because": "a web address"
+  },
+  {
+   "text": "wax-player://invite/2/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "because": "1025 characters"
+  },
+  {
+   "text": "wax-player 2 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "because": "1025 characters"
+  },
+  {
+   "text": "wax-player 0 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "there is no version 0"
+  },
+  {
+   "text": "wax-player 01 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a number written another way"
+  },
+  {
+   "text": "wax-player 1٢ music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -",
+   "because": "a digit of another script"
   }
  ],
  "hash": {

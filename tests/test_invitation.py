@@ -19,7 +19,8 @@ CASES = json.loads((Path(__file__).parent.parent / "shared/cases/invitation.json
 class TextTest(unittest.TestCase):
     def test_what_is_written_is_what_the_cases_say(self):
         for c in CASES["good"]:
-            self.assertEqual(invitation.text(c["name"], c["secret"], c["home"] or "", c["server"] or ""), c["text"])
+            written = invitation.text(c["name"], c["secret"], c["home"] or "", c["server"] or "")
+            self.assertIn(c["text"], (written, "wax-player://invite/" + written.removeprefix("wax-player ").replace(" ", "/")))
             self.assertTrue(invitation.is_secret(c["secret"]))
             self.assertTrue(signin.NAME.fullmatch(c["name"]))
             if c["home"]:
@@ -29,10 +30,12 @@ class TextTest(unittest.TestCase):
     @staticmethod
     def read(text: str):
         """As a device reads it: (name, secret, home, server), "newer" or "none"."""
-        m = re.fullmatch(r"wax-player ([1-9]\d*) (.+)", text)
-        if m and m[1] != "1":
+        m = re.fullmatch(r"wax-player ([1-9][0-9]*) (.+)", text) or re.fullmatch(r"wax-player://invite/([1-9][0-9]*)/(.+)", text)
+        if not m or len(text) > CASES["longest"]:
+            return "none"
+        if m[1] != "1":
             return "newer"
-        p = m[2].split(" ") if m else []
+        p = m[2].split("/" if "://" in text else " ")
         if len(p) != 4 or not signin.NAME.fullmatch(p[0]) or not invitation.is_secret(p[1]):
             return "none"
         if p[2:] == ["-", "-"]:
