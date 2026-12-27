@@ -200,7 +200,7 @@ const AlbumEdit = (() => {
 
   async function group(other) {
     const { id } = album;
-    await close();
+    await AppModal.close('details-modal');
     AlbumSets.open([id, other]);
   }
 
