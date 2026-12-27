@@ -144,7 +144,7 @@ def keep_settings_copy() -> None:
 
 
 def said(udn: str) -> str:
-    """A client as it knows itself: outside it is a device of its own (browser.udn_of), with the settings that it has at home."""
+    """A client as it knows itself: outside it is a device of its own (browser.udn_of), with the settings that it has at home (not levelling)."""
     return udn.partition("@")[0] if udn.startswith("browser:") else udn
 
 
@@ -415,7 +415,7 @@ def status(selected: str | None = None, own: str = "", queue_mode: str = "device
                     "max_volume": max_volume(d.udn),
                     "idle_sleep": idle_sleep(d.udn),
                     "meters": meter_settings(d.udn),
-                    "levelling": bool(load_settings().get("levelling", {}).get(said(d.udn))),  # server/levelling.py
+                    "levelling": bool(load_settings().get("levelling", {}).get(d.udn)),  # server/levelling.py
                 }
                 for d in all_devices()
                 if listed(d)

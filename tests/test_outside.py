@@ -302,8 +302,8 @@ class OutsideTest(test_door.Doors):
         state = self.sync("kim", C1, "select")[1]
         self.assertEqual((state["max_volume"], state["meters"]["delay_ms"]), (40, 70))
         [mine] = self.out("kim", "GET", "/api/renderers", client=C1)[1]["renderers"]
-        self.assertEqual((mine["max_volume"], mine["levelling"], mine["meters"]["delay_ms"], mine["idle_sleep"]), (40, True, 70, 10))
-        self.assertTrue(levelling.enabled(browser.udn_of(C1, KIM)))
+        self.assertEqual((mine["max_volume"], mine["levelling"], mine["meters"]["delay_ms"], mine["idle_sleep"]), (40, False, 70, 10), "not levelled twice")
+        self.assertEqual((levelling.enabled(browser.udn_of(C1)), levelling.enabled(browser.udn_of(C1, KIM))), (True, False))
         self.out("kim", "POST", "/api/player/volume", {"volume": 90}, client=C1)
         self.assertEqual(renderers.get(browser.udn_of(C1, KIM)).volume, 40)
 
