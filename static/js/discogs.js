@@ -5,16 +5,35 @@
 let _discogsPoll = null;
 let _discogsChange = false;  // the token field again, over a saved token
 
-async function renderDiscogsSettings() {
+/** The token's field has something in it, or is about to. */
+function _discogsInUse() {
+  const token = document.getElementById('discogs-token');
+  return !!token && (!!token.value || token === document.activeElement);
+}
+
+/** Only while the page shows, and never over a token being typed, or about to be. */
+function _discogsLater() {
+  clearTimeout(_discogsPoll);
+  _discogsPoll = setTimeout(() => {
+    if (currentView !== 'settings') return;
+    if (_discogsInUse()) _discogsLater();
+    else renderDiscogsSettings(true);
+  }, 5000);
+}
+
+/** `again`: only to say how far the search is. No answer then, or a token begun while it was on its way: the next time tells. */
+async function renderDiscogsSettings(again = false) {
   const box = document.getElementById('discogs-settings');
   clearTimeout(_discogsPoll);
   let d;
   try {
     d = await apiGet('/api/discogs');
   } catch (e) {
+    if (again) return _discogsLater();
     box.innerHTML = '<p class="text-danger text-sm">Could not load the Discogs settings.</p>';
     return;
   }
+  if (again && _discogsInUse()) return _discogsLater();
   const off = d.local ? '' : 'disabled';
   const s = d.search || {};
   const looking = s.running ? `Looking for missing links: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} albums, ${s.found.toLocaleString()} found`
@@ -46,15 +65,7 @@ async function renderDiscogsSettings() {
       </form>` : ''}
       ${d.local ? '' : '<p class="text-xs text-amber">The token can only be changed from your local network.</p>'}
     </div>`;
-  if (s.running) {
-    const again = () => {  // only while the page shows, and never over a token being typed, or about to be
-      const token = document.getElementById('discogs-token');
-      if (currentView !== 'settings') return;
-      if (token && (token.value || token === document.activeElement)) _discogsPoll = setTimeout(again, 5000);
-      else renderDiscogsSettings();
-    };
-    _discogsPoll = setTimeout(again, 5000);
-  }
+  if (s.running) _discogsLater();
 }
 
 function changeDiscogsToken() {

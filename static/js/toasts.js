@@ -140,7 +140,8 @@ const Toasts = (() => {
 
   /**
    * Show a toast. kind: info, success, error (feedback: a line of text), done (that, with a button: Undo) or notify (a cover, a label, two lines and
-   * buttons: [label, icon, fn]). key: the same key refreshes the toast already up instead of adding one. onDismiss: called
+   * buttons: [label, icon, fn]). key: the same key refreshes the toast already up instead of adding one; its
+   * words stay and its buttons do what the new ones do, so one key always says the same, with as many buttons. onDismiss: called
    * when the owner closes it (its x, a swipe, Esc, Clear all), not when it times out or a button is pressed. stacked: the
    * buttons on a line of their own, for a title that must be read whole.
    */

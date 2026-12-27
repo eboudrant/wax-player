@@ -4920,6 +4920,32 @@ test.describe('Pages', () => {
     await asked;  // and then it goes on
   });
 
+  test('settings: Discogs, a token begun while an answer is on its way stays, and a lost answer is not the end', async ({ page }) => {
+    await mockApi(page);
+    const json = { configured: true, username: 'kim', local: true, online: true, error: 'The token was refused', search: { running: true, done: 1, total: 9, found: 0 } };
+    let asked = 0, go;
+    await page.route('**/api/discogs', async r => {
+      asked += 1;
+      if (asked === 2) return r.abort();
+      if (asked === 3) await new Promise(f => { go = f; });
+      return r.fulfill({ json });
+    });
+    await page.clock.install();
+    await page.goto('/#settings/services');
+    const token = page.locator('#discogs-token');
+    await expect(token).toBeVisible();
+    await page.clock.runFor(5500);
+    await expect.poll(() => asked).toBe(2);
+    await expect(token).toBeVisible();  // the answer was lost: the page stays as it was
+    await expect.poll(async () => { await page.clock.runFor(1000); return !!go; }).toBe(true);
+    await token.fill('not-a-real-token');
+    const answered = page.waitForResponse('**/api/discogs');
+    go();
+    await answered;
+    await page.clock.runFor(1000);
+    await expect(token).toHaveValue('not-a-real-token');
+  });
+
   test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {
     await mockApi(page, { discogs: { configured: false, username: '' } });
     await page.goto('/#settings/services');
