@@ -49,7 +49,7 @@ class CasesTest(unittest.TestCase):
             self.assertEqual(invitation.WHY[c["why"]][0], c["status"])
 
     def test_a_cookie_that_is_none(self):
-        good = letin.asked(CASES["ask"], "Phone")
+        good = letin.asked(CASES["ask"], "Tablet")
         for bad in (
             "",
             ".",
@@ -57,14 +57,14 @@ class CasesTest(unittest.TestCase):
             good + "=",
             good + "A",
             good[1:],
-            CASES["ask"].upper() + ".UGhvbmU",
+            CASES["ask"].upper() + ".VGFibGV0",
             CASES["ask"] + ".====",
             CASES["ask"] + ".__79",
             good + "x" * 500,
         ):
             self.assertIsNone(letin.read(bad), bad)
         for bad in ("", None, 5, "x" * 64, CASES["ask"] + "a", CASES["ask"] + "\n"):
-            self.assertEqual(letin.asked(bad, "Phone"), "")
+            self.assertEqual(letin.asked(bad, "Tablet"), "")
 
 
 class LetInTest(test_signin.SignInTest):
@@ -128,7 +128,7 @@ class LetInTest(test_signin.SignInTest):
 
 
 class QuestionTest(LetInTest):
-    def test_one_who_is_away_lets_a_phone_in(self):
+    def test_one_who_is_away_lets_a_device_in(self):
         status, headers, page = self.begin()
         self.assertEqual(status, 200)
         self.assertIn(b"/auth/google?for=device", page)
@@ -226,7 +226,7 @@ class QuestionTest(LetInTest):
         self.asked()
         token = self.b.jar[door.ASKER]
         person = letin.who(token, None)
-        word = letin.question(person, "0" * 64, "Phone")
+        word = letin.question(person, "0" * 64, "Tablet")
         self.assertEqual(letin.answer({**person, "mark": "another"}, word, True), "")
         self.assertEqual(letin.answer({**person, "address": "ada@example.com"}, word, True), "")
         self.settings(people=[{**signin._people()[0], "mark": "another"}])
