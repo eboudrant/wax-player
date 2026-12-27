@@ -11,7 +11,8 @@ A device that came in outside, with a key of its own, meets a server at home tha
 - `at` has to be the address and port where the connection arrived, as the system says (`getsockname`), and one of a home. So somebody in the Wi-Fi who passes the question on gets
   no answer. Nor is there one behind Docker's bridge or a proxy: the device then knows no more than before.
 - Every "no" is the same, 404 `no_proof`. At most 10 questions a minute for each address.
-- It says who answers now. Plain http can still be read and changed by somebody in between: that is as before.
+- Its limit: who takes over the server's own address and port, and can reach the server too, can pass the question on and gets an answer. Plain http can still be read and changed by
+  somebody in between. Both are as before.
 
 ## Changes
 - `server/invitation.py`: `shared`, `prove`; `used` notes `shared` once for a device that came in with a version before. `server/handler.py`, `server/admins.py`, `server/door.py`.

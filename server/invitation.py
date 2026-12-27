@@ -32,6 +32,7 @@ import hmac
 import ipaddress
 import re
 import secrets
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -374,7 +375,7 @@ def used(k: str, key: str = "") -> None:
     now = int(time.time())
     try:
         d = _devices().get(k)
-        new = {"shared": shared(key)} if d and key and "shared" not in d else {}
+        new = {"shared": shared(key)} if d and key and d.get("shared") != shared(key) else {}
         # both ways: a time that a wrong clock noted is written anew
         if not d or (abs(now - d["used"]) < signin.USED_EVERY and "late" not in d and not new) or abs(now - _noted.get(k, 0)) < signin.USED_EVERY / 12:
             return
@@ -402,7 +403,8 @@ def _mac(key: bytes, text: str) -> str:
 def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
     """To a device that found a server at home: that this is the one it knows. `at` is the number address and port that it is connected to, `own`
     where that connection arrived, as the system says. They differ when somebody passes the question on, or something is in between (a proxy,
-    Docker's bridge): no answer then, and the same "no" whatever is the reason. It says who answers now, not that nobody reads along."""
+    Docker's bridge): no answer then, and the same "no" whatever is the reason. What it does not tell: whether somebody took this very address over
+    and passes on what is said, or reads along. Only https could."""
     if not _may_ask(who):
         raise Refused("later")
     said = all(isinstance(v, str) for v in (device, random, at)) and is_secret(random)
@@ -410,11 +412,11 @@ def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
         raise Refused("no_proof")
     try:
         d = next((d for k, d in _devices().items() if d["id"] == device and k not in _ended), None)
-    except OSError:
-        d = None
-    if not d or not _alive(d) or not profiles.exists(d["profile"]) or not re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
-        raise Refused("no_proof")
-    return {"proof": _mac(bytes.fromhex(d["shared"]), "\n".join(("wax-player prove 1", random, at, database.server_id())))}
+        if d and _alive(d) and profiles.exists(d["profile"]) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
+            return {"proof": _mac(bytes.fromhex(d["shared"]), "\n".join(("wax-player prove 1", random, at, database.server_id())))}
+    except (OSError, sqlite3.Error):
+        pass
+    raise Refused("no_proof")
 
 
 def _may_ask(who: str) -> bool:

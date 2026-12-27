@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import socket
+import sqlite3
 import threading
 import time
 import unittest
@@ -738,6 +739,8 @@ class ProofTest(DeviceTest):
         for what in (
             mock.patch.object(signin, "is_on", return_value=False), mock.patch.object(profiles, "exists", return_value=False),
             mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400), mock.patch.object(invitation, "_kept", side_effect=OSError),
+            mock.patch.object(profiles, "exists", side_effect=sqlite3.OperationalError),
+            mock.patch.object(database, "server_id", side_effect=sqlite3.OperationalError),
         ):  # fmt: skip
             with what:
                 self.assertEqual(self.ask_for(), "no_proof")
@@ -759,10 +762,12 @@ class ProofTest(DeviceTest):
 
     def test_one_that_came_in_with_a_version_before(self):
         k = signin._hash(self.key)
-        invitation._save({k: {x: v for x, v in invitation._devices()[k].items() if x != "shared"}})
-        self.assertEqual(self.ask_for(), "no_proof")
-        self.assertEqual(self.dev_get("/api/albums")[0], 200)  # from outside, with its key
-        self.assertEqual(self.ask_for(), proof(self.key, self.random, self.AT, database.server_id()))
+        for broken in ({}, {"shared": None}, {"shared": "f" * 63}, {"shared": "f" * 64}):
+            invitation._noted.clear()
+            invitation._save({k: {**{x: v for x, v in invitation._devices()[k].items() if x != "shared"}, **broken}})
+            self.assertNotEqual(self.ask_for(), proof(self.key, self.random, self.AT, database.server_id()))
+            self.assertEqual(self.dev_get("/api/albums")[0], 200)  # from outside, with its key
+            self.assertEqual(self.ask_for(), proof(self.key, self.random, self.AT, database.server_id()))
         with mock.patch.object(invitation, "_save") as saved:
             invitation._noted.clear()
             self.assertEqual(self.dev_get("/api/albums")[0], 200)

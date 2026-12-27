@@ -575,7 +575,7 @@
   ]
  },
  "proof": {
-  "about": "How a device tells at home that this is its server (POST /api/outside/prove). `shared` is HMAC-SHA256 with the key's 43 characters over \"wax-player home 1\". `proof` is HMAC-SHA256 with the 32 bytes of `shared` over four lines, a line break between and none at the end: \"wax-player prove 1\", `random`, `at`, `server`. Both as small hex digits. `random`: 32 new random bytes for each question, written as a key is. `at`: the number address and port that the device is connected to, taken from the open connection, never a name. `server`: the lasting name that the device was told when it came in, not the one it hears now.",
+  "about": "How a device tells at home that this is its server (POST /api/outside/prove). `shared` is HMAC-SHA256 with the key's 43 characters over \"wax-player home 1\". `proof` is HMAC-SHA256 with the 32 bytes of `shared` over four lines, a line break between and none at the end: \"wax-player prove 1\", `random`, `at`, `server`. Both as small hex digits. `random`: 32 new random bytes for each question, written as a key is. `at`: the number address and port that the device is connected to, taken from the open connection, never a name, as `192.168.1.20:8780`, the port always written, also 80. Only addresses in 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 get a proof. `server`: the lasting name that the device was told when it came in, not the one it hears now.",
   "cases": [
    {
     "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
