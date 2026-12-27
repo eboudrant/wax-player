@@ -149,6 +149,7 @@ const Toasts = (() => {
     key = key || `${kind}:${label}:${text}:${sub}`;
     const same = items.find(t => t.key === key);
     if (same) {  // shown again: its time again, and it comes down to the newest place
+      Object.assign(same, { actions, onDismiss });  // its button is about what was done last
       _stop(same);
       same.remaining = timeout || TIMEOUTS[kind] || TIMEOUTS.info;
       items.splice(items.indexOf(same), 1);
@@ -176,9 +177,9 @@ const Toasts = (() => {
         </div><span class="toast-life" aria-hidden="true"></span>`
       : `<span class="toast-text"></span>${actions.map(([name], i) => `<button class="toast-do" data-i="${i}">${esc(name)}</button>`).join('')}<button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>`;
     if (!rich) el.querySelector('.toast-text').textContent = text;
-    const t = { el, key, kind, remaining: timeout || TIMEOUTS[kind] || TIMEOUTS.info, started: 0, timer: 0, swiping: false, onDismiss };
+    const t = { el, key, kind, remaining: timeout || TIMEOUTS[kind] || TIMEOUTS.info, started: 0, timer: 0, swiping: false, actions, onDismiss };
     el.style.setProperty('--life', `${t.remaining}ms`);
-    el.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { actions[Number(b.dataset.i)][2](); _close(t); }; });
+    el.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { t.actions[Number(b.dataset.i)][2](); _close(t); }; });
     el.querySelector('.action-toast-close, .toast-close').onclick = () => _close(t, 0);
     _swipe(t);
     items.push(t);

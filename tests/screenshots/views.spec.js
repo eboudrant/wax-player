@@ -1341,6 +1341,33 @@ test.describe('Album', () => {
     await expect(page.locator('#detail-body img').first()).toHaveAttribute('src', /fake000000000011/);
   });
 
+  test('a cover on its way for one album leaves the picker open for another', async ({ page }) => {
+    await openAlbum(page, 1);
+    let go;
+    await page.route('**/api/albums/1/cover', async r => { await new Promise(f => { go = f; }); return r.fallback(); });
+    await page.locator('.cover-edit-btn').click();
+    await page.locator('#cover-src-musicbrainz .cover-choice').first().click();
+    await expect.poll(() => !!go).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { location.hash = '#album/3'; });
+    await expect.poll(() => page.evaluate(() => _currentAlbum?.id)).toBe(3);
+    await page.evaluate(() => { openCoverPicker(); });
+    go();
+    await expect(page.locator('#toast-container')).toContainText('Cover updated');
+    await expect(page.locator('#cover-modal.active')).toBeVisible();
+  });
+
+  test('the same message twice: its Undo is about what was done last', async ({ page }) => {
+    await openAlbum(page, 1);
+    await page.evaluate(() => {
+      window.undone = [];
+      for (const what of ['first', 'second']) actionToast({ label: 'Not a set', text: 'It is not suggested again', key: 'same', actions: [['Undo', '', () => { window.undone.push(what); }]] });
+    });
+    await expect(page.locator('.app-toast')).toHaveCount(1);
+    await page.locator('.app-toast .action-toast-btn').click();
+    expect(await page.evaluate(() => window.undone)).toEqual(['second']);
+  });
+
   test('Discogs: a chip to the album there, its covers last in the picker, its message when it refuses', async ({ page }) => {
     await openAlbum(page, 2);  // MusicBrainz does not know this one
     const chip = page.locator('#detail-body .discogs-chip');
@@ -4873,6 +4900,24 @@ test.describe('Pages', () => {
     await expect(page.locator('#view-library')).toBeVisible();
     await page.route('**/api/player*', r => r.fulfill({ status: 401, json: { error: 'sign in first', sign_in: true } }));
     await expect(page).toHaveURL(/\/auth\/\?why=out$/);
+  });
+
+  test('settings: Discogs, a field about to be pasted into is left alone while links are looked for', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/discogs', r => r.fulfill({ json: { configured: true, username: 'kim', local: true, online: true, error: '', search: { running: true, done: 1, total: 9, found: 0 } } }));
+    await page.clock.install();
+    await page.goto('/#settings/services');
+    await page.getByRole('button', { name: 'Change token' }).click();
+    const token = page.locator('#discogs-token');
+    await expect(token).toBeFocused();
+    await token.evaluate(el => { el.dataset.same = 'yes'; });
+    await page.clock.runFor(11000);
+    await expect(token).toBeFocused();
+    await expect(token).toHaveAttribute('data-same', 'yes');
+    const asked = page.waitForRequest('**/api/discogs');
+    await token.evaluate(el => el.blur());
+    await page.clock.runFor(6000);
+    await asked;  // and then it goes on
   });
 
   test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {

@@ -47,9 +47,13 @@ async function renderDiscogsSettings() {
       ${d.local ? '' : '<p class="text-xs text-amber">The token can only be changed from your local network.</p>'}
     </div>`;
   if (s.running) {
-    _discogsPoll = setTimeout(() => {  // only while the page shows, and never over a token being typed
-      if (currentView === 'settings' && !document.getElementById('discogs-token')?.value) renderDiscogsSettings();
-    }, 5000);
+    const again = () => {  // only while the page shows, and never over a token being typed, or about to be
+      const token = document.getElementById('discogs-token');
+      if (currentView !== 'settings') return;
+      if (token && (token.value || token === document.activeElement)) _discogsPoll = setTimeout(again, 5000);
+      else renderDiscogsSettings();
+    };
+    _discogsPoll = setTimeout(again, 5000);
   }
 }
 
