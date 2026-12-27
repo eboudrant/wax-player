@@ -671,13 +671,13 @@ class DoorHandler(Handler):
         return super().send_json(data, status, tagged, headers)
 
     def _place(self, client: str) -> player.Player | None:
-        pl = player.browser_zone(browser.udn_of(client), True, self._person())
+        pl = player.browser_zone(browser.udn_of(client, self._person()), True, self._person())
         if pl:
             pl.listens_as(self._profile())
         return pl
 
     def _may_say_bye(self, client: str) -> bool:
-        pl = player.existing_zone(browser.udn_of(client))
+        pl = player.existing_zone(browser.udn_of(client, self._person()))
         return bool(pl) and pl.whose == self._person()
 
     def _zone(self) -> player.Player:
@@ -696,11 +696,11 @@ class DoorHandler(Handler):
     def _renderers(self) -> dict:
         own = self._zone().zone_udn()
         there = renderers.status(own, own, "device", False)
-        keep = {k: there[k] for k in ("selected", "queue_mode", "queue_auto")}
+        keep = {"selected": browser.said(there["selected"]), "queue_mode": there["queue_mode"], "queue_auto": there["queue_auto"]}
         mine = [
             {**r, "capabilities": capabilities.of(dev), "tested": None, "certified": None, "ask_test": False, "power": ""}
             for r in there["renderers"]
-            if r["udn"] == own and (dev := renderers.get(own))
+            if r["udn"] == browser.said(own) and (dev := renderers.get(own))
         ]
         return {**keep, "renderers": mine, "searching": False, "last_search": 0, "filter": "", "listener_error": ""}
 

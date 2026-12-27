@@ -814,7 +814,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(player.choose(self._client(), now, udn))
             if p == "/api/browser/bye":
                 client = str(body.get("client", ""))
-                dev = renderers.get(browser.udn_of(client)) if self._may_say_bye(client) else None
+                dev = renderers.get(browser.udn_of(client, self._person())) if self._may_say_bye(client) else None
                 if isinstance(dev, browser.BrowserDevice):
                     dev.bye(str(body.get("tab", "")))
                 return self.send_json({"ok": True})
@@ -1280,7 +1280,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._place(client) is None:  # its player follows it (and gets back its queue after a restart)
             full = "too many browsers are playing: close wax-player in one of them, or choose another device"
             raise player.NoPlace(full) if self._outside() else UpnpError(full)
-        dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")))
+        dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")), self._person())
         desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
         if select:
             return self._play_here(client, dev)
