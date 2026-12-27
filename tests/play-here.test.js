@@ -94,3 +94,10 @@ test('the page: a track that ends between a question and its answer does not com
   assert.equal(p.said().uri, answer.next_uri);
   assert.equal(p.playing()[0].src, answer.next_uri);
 });
+
+test('the page says back the numbers of the last answer: a server that started again needs them to let the music go on', async () => {
+  const p = page();
+  await p.sync({ active: true, cmd: 4, uri: '/media/1.flac?e=a', load: 2, position: 0, next_uri: '', want: 'PLAYING', seek: { seq: 7, to: 30 }, volume: null });
+  await p.sync();
+  assert.deepEqual([p.said().cmd, p.said().load, p.said().seek], [4, 2, 7]);
+});

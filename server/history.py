@@ -258,6 +258,18 @@ def resume_point(track_id: int, profile: str = profiles.MAIN) -> float:
     return pos if 10 <= pos < (dur or 0) - 10 else 0.0
 
 
+def cut_at(track_id: int, renderer: str, profile: str = profiles.MAIN) -> float:
+    """When the last start of the server cut off this device's listen of that track, as last saved. 0: it was not in one, or nothing is written
+    down of it (incognito)."""
+    ids = tuple(_cut)
+    rows = ids and database.query(
+        "SELECT MAX(l.ended_at) AS at FROM u.listens l JOIN tracks t ON t.path = l.track_path WHERE +l.profile = ? AND t.id = ? AND l.renderer = ?"
+        f" AND l.id IN ({','.join('?' * len(ids))})",  # nosec B608 - placeholders only
+        (profile, track_id, renderer, *ids),
+    )
+    return (rows[0]["at"] or 0.0) if rows else 0.0
+
+
 def cut_off(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> dict | None:
     """The listen that the last start of the server cut off, when the device is still in it: {"id", "listened", "counted", "ended_at"}.
     Not one that had ended by itself, and not when the device is before the place where it was: the track plays anew."""

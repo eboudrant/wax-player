@@ -23,13 +23,14 @@ class SleepTimer:
         self.at: float | None = None  # the hour it sleeps at
         self.after = ""  # or at the end of the "track" or the "album" that plays then
         self.reached = False  # that end has come
+        self.missed = 0.0  # its hour, when that passed while the server was away (restore)
 
     @property
     def armed(self) -> bool:
         return self.at is not None or bool(self.after)
 
     def cancel(self) -> None:
-        self.at, self.after, self.reached = None, "", False
+        self.at, self.after, self.reached, self.missed = None, "", False, 0.0
 
     def set(self, minutes: float | None = None, after: str = "") -> None:
         if after:
@@ -40,7 +41,7 @@ class SleepTimer:
             if not 1 <= float(minutes or 0) <= MAX_MINUTES:
                 raise ValueError(f"minutes must be between 1 and {MAX_MINUTES}")
             self.at, self.after = time.time() + float(minutes) * 60, ""
-        self.reached = False
+        self.reached, self.missed = False, 0.0
 
     def ends_here(self) -> bool:
         """(player's lock held) The music stops after the current track, whatever follows it in the queue."""
@@ -64,6 +65,8 @@ class SleepTimer:
     # ── kept with the queue, and gone with it to another device ──
 
     def saved(self) -> dict | None:
+        if self.missed:  # until the music goes on: the server may start once more before that
+            return {"at": self.missed, "after": ""}
         return {"at": self.at, "after": self.after} if self.armed else None
 
     def restore(self, saved) -> None:
@@ -73,8 +76,11 @@ class SleepTimer:
         at, after = saved.get("at"), saved.get("after")
         if after in AFTER:
             self.after = after
-        elif isinstance(at, (int, float)) and not isinstance(at, bool) and time.time() - at < TRIES:  # else its hour passed while we were away
-            self.at = float(at)
+        elif isinstance(at, (int, float)) and not isinstance(at, bool):
+            if time.time() - at < TRIES:
+                self.at = float(at)
+            else:
+                self.missed = float(at)  # its hour passed while we were away
 
     def json(self) -> dict | None:
         if not self.armed:

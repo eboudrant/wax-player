@@ -47,7 +47,8 @@ POST /api/settings/theme  {"theme"?: "black-hifi"|"blue-glow"|..., "meters"?: "d
                           theme, for every page, the look of its meters when it has two, and how much of the cover's colour what plays
                           takes (server/appearance.py)
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
-POST /api/browser/sync      {"client", "tab", "name", "kind", "report": {...}}: what the page plays -> what it should play
+POST /api/browser/sync      {"client", "tab", "name", "kind", "report": {...}}: what the page plays -> what it should play. With `load` and `seek`
+                            (the last answer's `load` and `seek.seq`) in the report, its music goes on when the server started again
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /devicetest/<file>        a sound of the device test (server/testsounds.py)
@@ -1292,11 +1293,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         client = str(body.get("client", ""))
         if not browser.CLIENT_RE.fullmatch(client):
             raise ValueError("bad browser id")
-        if self._place(client) is None:  # its player follows it (and gets back its queue after a restart)
+        pl = self._place(client)
+        if pl is None:  # its player follows it (and gets back its queue after a restart)
             full = "too many browsers are playing: close wax-player in one of them, or choose another device"
             raise player.NoPlace(full) if self._outside() else UpnpError(full)
         dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")), self._person())
-        desired = dev.sync(str(body.get("tab", ""))[:64], report, claim=select)
+        tab = str(body.get("tab", ""))[:64]
+        if not select:
+            pl.goes_on(dev, tab, report)
+        desired = dev.sync(tab, report, claim=select)
         if select:
             return self._play_here(client, dev)
         return desired
