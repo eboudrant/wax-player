@@ -2036,6 +2036,7 @@ test.describe('Player', () => {
 
     await old({ volume: 32 });
     await page.mouse.down();  // held still, while it is turned down on the device
+    await expect.poll(() => sent.length).toBe(2);  // the click's own level
     await old({ volume: 10 });
     await page.mouse.up();
     expect(await notch(), 'let go after a while').toBe(11);
