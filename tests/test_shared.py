@@ -94,6 +94,13 @@ class SharedTest(unittest.TestCase):
         self.ask("POST", "/api/albums/1/tags", {"tags": ["car"]})
         self.ask("POST", "/api/like", {"kind": "track", "id": 1, "liked": True})
         history.open_listen(1, 0, "Living Room")
+        ours = {"name": "Sunday", "track_ids": [1, 1, 10], "id": "fake-playlist-0001"}
+        self.assertEqual(wrong(self.ask("POST", "/api/playlists", ours), "PlaylistAdded", "a new playlist"), [])
+        self.ask("POST", "/api/playlists", {**ours, "id": "fake-playlist-0002"})
+        self.ask("POST", "/api/playlists/fake-playlist-0002/delete", {"sure": True})
+        c = database.conn()
+        c.execute("UPDATE u.playlist_tracks SET track_path = 'gone.flac' WHERE item = 2")
+        c.commit()
         outline = {"duration": 3.0, "points": [0, 180, 255]}
         levels = {"rate": 20, "duration": 3.0, "frames": 1, "levels": "yMjc3A=="}
         with (  # no music here

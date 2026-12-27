@@ -63,6 +63,27 @@ test('the fake API answers in the shapes of api.json', () => {
   assert.deepEqual(wrong(demo, 'ServerUpdate', 'the demo'), []);
 });
 
+test('the pretend server changes a playlist by the rules that every client follows', () => {
+  const api = fakeApi(), none = new URLSearchParams(), { tracks, steps } = json('cases/playlists.json');
+  const number = { a: 101, b: 102, c: 103, d: 201 };
+  const made = api.handle('POST', '/api/playlists', none, { name: 'One', track_ids: tracks.map(t => number[t]) }).body;
+  assert.deepEqual(wrong(made, 'PlaylistAdded', 'a new playlist'), []);
+  let rev = made.rev;
+  for (const step of steps) {
+    const { tracks: some, ...body } = step.with, what = JSON.stringify(step);
+    const r = api.handle('POST', `/api/playlists/${made.id}/${step.do}`, none, some ? { ...body, track_ids: some.map(t => number[t]) } : body);
+    assert.equal(r.status, step.status || 200, what);
+    if (r.status !== 200) continue;
+    if (step.do !== 'purge') {
+      assert.equal(r.body.rev, rev + (step.same ? 0 : 1), what);
+      rev = r.body.rev;
+      assert.deepEqual([r.body.added, r.body.name], [step.added, step.name || r.body.name], what);
+    }
+    const page = api.handle('GET', `/api/playlists/${made.id}`, none, {});
+    assert.deepEqual(page.status === 200 ? page.body.items.map(i => i.item) : null, step.then, what);
+  }
+});
+
 test('the pretend server takes what a client tells later, each line once', () => {
   const api = fakeApi(), none = new URLSearchParams();
   const { id, key, tracks } = api.handle('GET', '/api/catalog', none, {}).body.albums[0];

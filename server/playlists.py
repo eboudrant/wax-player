@@ -19,6 +19,7 @@ GET  /api/playlists?track=n    {"playlists", "deleted"}: mine, the last changed 
 GET  /api/playlists?deleted=1  those that can still come back, each with `days_left`
 GET  /api/playlists/<id>       one with its lines
 POST /api/playlists            {"name", "track_ids" or "album_id"?, "id"?}: a new one
+POST /api/player/play          {"playlist": id, "item"?, "shuffle"?} and queue/add {"playlist": id, "where"?}: `to_play`
 POST /api/playlists/<id>/add   {"track_ids" or "album_id", "after"?, "once"?}: at the end, or after that line (0: at the start)
      .../remove {"items"}  .../put_back {"items"}  .../move {"items", "after"}  .../rename {"name"}  .../delete  .../restore
      .../purge                 a deleted one goes for good, to make room. Nothing else takes one away before its 30 days
@@ -86,6 +87,10 @@ class PlaylistError(ValueError):
         self.status = status
 
 
+class NotHere(KeyError):
+    """There is no such playlist, or not of this profile, or it is deleted: the answer never says which."""
+
+
 # ── reading ───────────────────────────────────────────────
 
 
@@ -145,12 +150,12 @@ def listing(deleted: bool = False, track_id: int | None = None) -> dict:
 
 def _mine(c, playlist: str, deleted: bool | None = False):
     """The one way to a playlist, for whatever is done with it: this profile's own. `deleted`: one that can still come back, None: either.
-    KeyError: there is none, or it is somebody else's. The answer never says which."""
+    NotHere: there is none, or it is somebody else's. The answer never says which."""
     row = c.execute("SELECT * FROM u.playlists WHERE id = ? AND profile = wax_profile()", (playlist,)).fetchone()
     if not row or (row["deleted_at"] is not None and row["deleted_at"] <= time.time() - KEEP_DAYS * 86400):
-        raise KeyError(playlist)
+        raise NotHere(playlist)
     if deleted is not None and deleted != (row["deleted_at"] is not None):
-        raise KeyError(playlist)
+        raise NotHere(playlist)
     return row
 
 
@@ -167,6 +172,26 @@ def get(playlist: str) -> dict:
             (playlist,),
         ).fetchall()
         return {**_brief(c, row), "items": [{**dict(r), "liked": bool(r["liked"])} for r in items]}
+
+
+def to_play(playlist: str, item: int | None = None) -> tuple[list[int], int]:
+    """The numbers of its tracks for the queue, those whose file is gone left out, and where that line is among them (its next one, when its own
+    file is gone). NotHere: there is no such playlist of this profile."""
+    items = get(playlist)["items"]
+    here = [i for i in items if i["id"] is not None]
+    if not items:
+        raise PlaylistError("this playlist is empty", 409)
+    if not here:
+        raise PlaylistError("the files of this playlist are gone", 409)
+    if item is None:
+        return [i["id"] for i in here], 0
+    at = next((n for n, i in enumerate(items) if i["item"] == item), None)
+    if at is None:
+        raise PlaylistError("this track is not in the playlist any more", 409)
+    start = sum(i["id"] is not None for i in items[:at])
+    if start == len(here):
+        raise PlaylistError("the file of this track is gone, and nothing comes after it", 409)
+    return [i["id"] for i in here], start
 
 
 # ── what a request says ───────────────────────────────────
@@ -329,7 +354,7 @@ def _mark(c, playlist: str, items: list[int], out: bool) -> bool:
 
 
 def change(playlist: str, what: str, body: dict) -> dict:
-    """KeyError: there is no such playlist of this profile."""
+    """NotHere: there is no such playlist of this profile."""
     with database.lock():
         c = database.conn()
         tidy(c)

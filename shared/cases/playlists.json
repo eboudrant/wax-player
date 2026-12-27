@@ -1,0 +1,31 @@
+{
+  "about": "What each change makes of a playlist: server/playlists.py and the demo's fake API are both tested with it. It begins with the tracks a, b, c, b, which are its lines 1 to 4. `then`: its lines afterwards, by number. A refused request changes nothing.",
+  "tracks": ["a", "b", "c", "b"],
+  "steps": [
+    { "do": "add", "with": { "tracks": ["d"] }, "then": [1, 2, 3, 4, 5], "added": [5], "why": "at the end" },
+    { "do": "add", "with": { "tracks": ["c", "a"], "after": 0 }, "then": [6, 7, 1, 2, 3, 4, 5], "added": [6, 7], "why": "at the start, in their order" },
+    { "do": "remove", "with": { "items": [1, 3] }, "then": [6, 7, 2, 4, 5] },
+    { "do": "remove", "with": { "items": [1] }, "then": [6, 7, 2, 4, 5], "same": true, "why": "gone already: no error, and nothing has changed" },
+    { "do": "move", "with": { "items": [5], "after": 7 }, "then": [6, 7, 5, 2, 4] },
+    { "do": "put_back", "with": { "items": [1] }, "then": [6, 7, 5, 1, 2, 4], "why": "at its place, after what was put there meanwhile" },
+    { "do": "put_back", "with": { "items": [3] }, "then": [6, 7, 5, 1, 2, 3, 4] },
+    { "do": "move", "with": { "items": [4, 6], "after": 2 }, "then": [7, 5, 1, 2, 4, 6, 3], "why": "several, in the order that is asked for" },
+    { "do": "move", "with": { "items": [1, 2], "after": 2 }, "then": [7, 5, 1, 2, 4, 6, 3], "same": true, "why": "after one of themselves: where it was" },
+    { "do": "move", "with": { "items": [7], "after": 99 }, "then": [5, 1, 2, 4, 6, 3, 7], "why": "after a line that is not there: to the end" },
+    { "do": "add", "with": { "tracks": ["d"], "after": 1, "once": "a-mark-made-by-chance" }, "then": [5, 1, 8, 2, 4, 6, 3, 7], "added": [8] },
+    { "do": "add", "with": { "tracks": ["d"], "after": 1, "once": "a-mark-made-by-chance" }, "then": [5, 1, 8, 2, 4, 6, 3, 7], "added": [8], "same": true, "why": "sent twice, as the answer was lost" },
+    { "do": "rename", "with": { "name": "  A  new\nname " }, "then": [5, 1, 8, 2, 4, 6, 3, 7], "name": "A new name" },
+    { "do": "rename", "with": { "name": "A new name" }, "then": [5, 1, 8, 2, 4, 6, 3, 7], "same": true },
+    { "do": "rename", "with": { "name": " " }, "status": 400 },
+    { "do": "add", "with": { "tracks": [] }, "status": 400 },
+    { "do": "purge", "with": {}, "status": 404, "why": "it has to be deleted first" },
+    { "do": "burn", "with": {}, "status": 404 },
+    { "do": "delete", "with": {}, "then": null },
+    { "do": "add", "with": { "tracks": ["a"] }, "status": 404, "why": "deleted" },
+    { "do": "delete", "with": {}, "then": null, "same": true },
+    { "do": "restore", "with": {}, "then": [5, 1, 8, 2, 4, 6, 3, 7], "why": "with its order" },
+    { "do": "delete", "with": {}, "then": null },
+    { "do": "purge", "with": {}, "then": null },
+    { "do": "restore", "with": {}, "status": 404, "why": "gone for good" }
+  ]
+}
