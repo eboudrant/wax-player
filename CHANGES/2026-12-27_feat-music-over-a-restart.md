@@ -15,9 +15,11 @@ word, and the music goes on as it is, with the queue, the next track and the sam
 - Paused stays paused, at its place. The next track that began while the server was away is the one that plays, and the one after it is in the first answer already, so the joint has
   no gap.
 - **Nobody expects music the next morning.** A page that has gone quiet, waiting for the server or at the end of its track, sounds again only when the server was away for less than ten
-  minutes. That is known by this browser's own listen that the start cut off, and by when its queue was last saved. When the hour of the sleep timer passed meanwhile, the music is paused.
+  minutes. That is known by this browser's own listen that the start cut off, and by when its queue was last saved. When the hour of the sleep timer passed meanwhile, the music is paused, also when the server starts a
+  second time before the page is back.
 - **The end of the music stays the end.** A page says for hours that its track is over. The next one starts only when the start cut off the listen of that very track, so not after the
-  sleep timer, nor after the end of the queue, nor in incognito, where nothing is written down.
+  sleep timer, nor after the end of the queue, nor in incognito, where nothing is written down. A listen knows a browser by its name only: two of one name
+  with the same track last can be taken for each other, so the queue of this one must have been saved lately too.
 - The tab that plays has the place, and its own volume, also when a silent tab of the same browser came first.
 - The same rule holds for a browser that the server had forgotten after an hour of silence.
 
@@ -32,7 +34,7 @@ A network player plays on by itself, as before. The page that is open during the
 ## Verification
 - A real server that stops and starts three times (away for 2, 6 and 6 s) under a Chromium without a window, muted, with invented music: no gap, no jump, also when it was away over
   the joint of two tracks; the queue and Pause follow.
-- 33 tests: in the middle of a track, at the joint, a place far from the saved one, paused, the track over, the queue changed or gone, one queue for all on another device, two browsers, tabs,
+- 35 tests: in the middle of a track, at the joint, a place far from the saved one, paused, the track over, the queue changed or gone, one queue for all on another device, two browsers, tabs,
   after an hour, foreign or made-up addresses, numbers that are none, another person, the sleep timer, the end of the queue, long away, a command that is quicker, a sync and the poll at the same time.
 - All the Python and JavaScript tests.
 - Not tried: Safari, a real phone, a real update by the launcher.

@@ -511,13 +511,15 @@ class Player:
             if pos is None:
                 return False
             was, self.device, self.index = self.index, dev, pos
-            quiet = self.sleep.missed
+            quiet = bool(self.sleep.missed)
             if state in ("TRANSITIONING", "ENDED") and not quiet:
                 e = self.queue[was] if 0 <= was < len(self.queue) else self.queue[pos]
                 cut = history.cut_at(e.track, dev.name, profiles.chosen(e.by))
                 quiet = time.time() - max(cut, self._kept_at) > AWAY_SHORT
                 if state == "ENDED":
                     quiet = quiet or self.ended or pos != was or not cut
+                    # two browsers can have one name, and the same track last: this queue was saved when the track began, at the latest
+                    quiet = quiet or time.time() - self._kept_at > AWAY_SHORT + (database.get_track(e.track) or {"duration": 0})["duration"]
             then = self._next_pos() if state == "ENDED" and not quiet else None
             try:
                 uri = self._item(pos)[0]
@@ -526,10 +528,10 @@ class Player:
             if uri != report["uri"] or (state == "ENDED" and then is None) or not dev.take_word(tab, report, uri, state != "PAUSED_PLAYBACK" and not quiet):
                 self.index = was
                 return False
-            if pos != was:
-                self.version += 1
+            if pos != was or self.sleep.missed:
+                self.version += 1  # saved
             self._told += 1  # a poll that asked before is out of date
-            self.ended, self.user_stopped, self.sleep.missed = False, False, False
+            self.ended, self.user_stopped, self.sleep.missed = False, False, 0.0
             self.next_queued = None  # a device made anew was not told of it
             try:
                 if then is not None:
@@ -675,7 +677,7 @@ class Player:
         self.transport = "TRANSITIONING"  # until a poll sees the new track: a resume seek must not hit the previous one
         self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
-        self._slept, self.sleep.missed = None, False
+        self._slept, self.sleep.missed = None, 0.0
         self._started += 1
         self._untold, self._silent_start = self.queue[pos].entry, None
         self.was_playing = False  # what played before it says nothing about this one

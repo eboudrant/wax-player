@@ -362,6 +362,39 @@ class GoesOnTest(unittest.TestCase):
                     pl._poll()
                     self.assertEqual((c.state, pl.state()["position"]), ("PAUSED_PLAYBACK", 70), "at its place")
 
+    def test_the_hour_that_passed_is_known_until_the_music_goes_on(self):
+        c = Client()
+        pl = self.plays(c)
+        pl.sleep.at = time.time() - 600
+        pl.version += 1
+        self.restart(away=900)
+        self.pl(c).add([5])  # the queue is saved before the page is back
+        self.restart()
+        self.sync(c)
+        self.assertEqual(c.state, "PAUSED_PLAYBACK")
+        pl = self.pl(c)
+        pl._poll()
+        self.assertIsNone(pl.state()["sleep"], "no timer is shown")
+        pl.resume()
+        self.sync(c)
+        pl._poll()
+        self.sync(c)
+        self.restart()  # and then it is over: once is enough
+        c.breaks = 0
+        self.sync(c)
+        self.assertEqual((c.breaks, c.state), (0, "PLAYING"))
+
+    def test_another_browser_of_the_same_name_starts_nothing_here(self):
+        c, o = Client(), Client(OTHER)
+        pl = self.plays(c, (1, 2, 3))
+        self.plays(o, (1, 2, 3))
+        pl._close_listen("stopped")
+        self.restart(away=5)
+        os.utime(self.pl(c).queue_file, (time.time() - 9 * 3600,) * 2)
+        self._forget()
+        c.state = "ENDED"
+        self.assertEqual(self.sync(c)["uri"], "")
+
     def test_what_went_quiet_sounds_again_only_when_the_server_was_away_for_a_short_time(self):
         for state, away, then in (
             ("TRANSITIONING", 60, "PLAYING"),
