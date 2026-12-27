@@ -231,6 +231,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         cue_lock = threading.Lock()
         replaced: set[str] = set()  # albums with a track whose sound is another one now
         pending: list[tuple] = []
+        before = moved.before([rel for rel in changed if rel in known])
 
         def flush():
             with database.lock():
@@ -284,7 +285,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if quiet:  # the folder check: only what changed, nothing shown
             if changed or removed:
                 rebuild_albums(announce=False)
-                if came := moved.follow():
+                if came := moved.follow(before, changed):
                     rebuild_albums(announce=False)
                     folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
                 database.rebuild_search_index()
@@ -304,7 +305,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if spelling.follow_albums():
             albums = rebuild_albums()
             database.rebuild_search_index()
-        if (changed or removed) and moved.follow():
+        if (changed or removed) and moved.follow(before, changed):
             albums = rebuild_albums()
             database.rebuild_search_index()
         playlists.follow()

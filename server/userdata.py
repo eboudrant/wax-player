@@ -184,12 +184,24 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
 
 
 def move_tracks(c, moves: dict[str, str]) -> None:
-    """A copy of an album goes away: what its tracks have (likes, plays, listens) goes to the same tracks of the copy kept.
-    `moves`: track path -> the kept one's. `c` is the library connection, inside the caller's lock."""
+    """What tracks have (likes, plays, listens, places in playlists) goes to the same tracks under another name: of a folder renamed, or of the
+    copy kept when another goes away. `moves`: track path -> its new one, all at once: files numbered anew take each other's names.
+    `c` is the library connection, inside the caller's lock."""
+    moves = {old: new for old, new in moves.items() if old != new}
     _new_names(c, "track", list(moves.items()))
+    if moves.keys() & set(moves.values()):  # by way of a name that no file has
+        _move_tracks(c, {old: f"{old}\x1fmoving" for old in moves})
+        moves = {f"{old}\x1fmoving": new for old, new in moves.items()}
+    _move_tracks(c, moves)
+
+
+def set_track_aside(c, path: str, name: str) -> None:
+    """The track is gone and another file has its name now: what it has is kept under a name of its own, as of any track that is gone."""
+    _move_tracks(c, {path: name})
+
+
+def _move_tracks(c, moves: dict[str, str]) -> None:
     for old, new in moves.items():
-        if old == new:
-            continue
         c.execute(
             "INSERT OR IGNORE INTO u.likes (profile, kind, key, created) SELECT profile, kind, ?, created FROM u.likes WHERE kind = 'track' AND key = ?",
             (new, old),

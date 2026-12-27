@@ -262,6 +262,111 @@ class MovedTest(unittest.TestCase):
         self.assertEqual(moved.listing()["albums"], [], "the folder is where it was")
         self.assertEqual(self.gone(), 0)
 
+    def lines(self, playlist):
+        return [(i["title"] if i["id"] is not None else None) for i in playlists.get(playlist)["items"]]
+
+    def numbered(self, *names):
+        """The files of Ada's album in this order from now on: 01, 02... A name with a "+" is a new song."""
+        folder = self.music / "Ada - Orbits"
+        songs = {f.read_text().split("|")[0]: f.read_text() for f in folder.glob("*.flac")}
+        times = {f.read_text().split("|")[0]: f.stat().st_mtime for f in folder.glob("*.flac")}
+        for f in folder.glob("*.flac"):
+            f.unlink()
+        for n, name in enumerate(names, 1):
+            text = songs.get(name) or f"{name}|Orbits|Ada|{n}|{'y' * (200 + n)}"
+            f = folder / f"{n:02d}.flac"
+            f.write_text(text)
+            os.utime(f, (times.get(name, NOW - 500),) * 2)
+
+    def everything(self):
+        """A like and a playlist of all four, and the plays of each."""
+        self.album("Ada - Orbits", songs=("Dawn", "Glass", "Moon", "Rust"))
+        self.scan()
+        rows = database.query("SELECT id, path, title, home_key FROM tracks ORDER BY path")
+        with database.lock():
+            c = database.conn()
+            for r in rows[1:3]:  # Glass and Moon
+                c.execute("INSERT INTO u.likes (profile, kind, key, created) VALUES ('', 'track', ?, 1)", (r["path"],))
+            for r in rows:
+                c.execute(
+                    "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at) VALUES (?, ?, ?, '', '', 9, 1)",
+                    (r["path"], r["home_key"], r["title"]),
+                )
+            c.commit()
+        return playlists.create({"name": "All", "track_ids": [r["id"] for r in rows]})["id"]
+
+    def assertWithTheMusic(self, liked=("Glass", "Moon")):
+        got = database.query("SELECT t.title FROM u.likes l /* every profile */ JOIN tracks t ON t.path = l.key ORDER BY t.title")
+        self.assertEqual(tuple(r["title"] for r in got), liked)
+        for r in database.query("SELECT t.title, p.title AS was FROM u.plays p /* every profile */ JOIN tracks t ON t.path = p.track_path"):
+            self.assertEqual(r["title"], r["was"])
+
+    def test_files_numbered_anew(self):
+        for names, lines, liked in (
+            (("+New", "Dawn", "Glass", "Moon", "Rust"), ["Dawn", "Glass", "Moon", "Rust"], ("Glass", "Moon")),
+            (("Dawn", "Moon", "Glass", "Rust"), ["Dawn", "Glass", "Moon", "Rust"], ("Glass", "Moon")),
+            (("Rust", "Dawn", "Glass", "Moon"), ["Dawn", "Glass", "Moon", "Rust"], ("Glass", "Moon")),
+            (("Glass", "Moon", "Rust"), [None, "Glass", "Moon", "Rust"], ("Glass", "Moon")),
+            (("Dawn", "Moon", "Rust"), ["Dawn", None, "Moon", "Rust"], ("Moon",)),
+        ):
+            with self.subTest(names):
+                shutil.rmtree(self.music / "Ada - Orbits", ignore_errors=True)
+                for table in ("likes", "plays", "playlists", "playlist_tracks", "old_names", "last_changes"):
+                    database.conn().execute(f"DELETE FROM u.{table} /* every profile */")
+                database.conn().execute("DELETE FROM tracks")
+                database.conn().execute("DELETE FROM gone_tracks")
+                p = self.everything()
+                self.numbered(*names)
+                self.scan()
+                self.assertEqual(self.lines(p), lines)
+                self.assertWithTheMusic(liked)
+                self.scan()
+                self.assertEqual(self.lines(p), lines, "and it stays so")
+
+    def test_a_song_whose_name_another_took_is_known_again_when_it_is_back(self):
+        p = self.everything()
+        dawn = (self.music / "Ada - Orbits/01.flac").read_text()
+        self.numbered("Glass", "Moon", "Rust")
+        self.scan()
+        self.assertEqual(self.lines(p), [None, "Glass", "Moon", "Rust"])
+        back = self.music / "Ada - Orbits/09.flac"
+        back.write_text(dawn)
+        os.utime(back, (NOW - 9999,) * 2)
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+
+    def test_another_copy_of_a_song_or_new_tags_in_its_place_move_nothing(self):
+        p = self.everything()
+        f = self.music / "Ada - Orbits/02.flac"
+        f.write_text(f.read_text() + "x" * 70)  # a better copy: another size, another length
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+        f.write_text(f.read_text().replace("Glass|", "Glazz|"))  # the same size: only the title
+        os.utime(f, (NOW, NOW))
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glazz", "Moon", "Rust"])
+        self.assertEqual(database.query("SELECT 1 FROM u.old_names"), [])
+
+    def test_numbered_anew_and_the_tags_written_too(self):
+        p = self.everything()
+
+        def longer(libs, vpath, *more):  # the size changes with the tags, the length does not
+            t = _probed(libs, vpath, *more)
+            return {**t, "duration": {"Dawn": 100.5, "Glass": 200.25, "Moon": 300.0, "Rust": 90.0}.get(t["title"], 50)}
+
+        with mock.patch.object(scanner, "_probe_one", longer):
+            for f in (self.music / "Ada - Orbits").glob("*.flac"):
+                os.utime(f, (NOW - 5000,) * 2)
+            self.scan()
+            self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
+            for n, f in enumerate(sorted((self.music / "Ada - Orbits").glob("*.flac"))):
+                f.write_text(f.read_text() + "tag" * (n + 1))
+            self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+
     def test_a_track_taken_out_long_before_the_move(self):
         self.album("Orbits", songs=("Dawn", "Glass", "Moon", "Extra"))
         self.scan()

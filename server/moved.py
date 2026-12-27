@@ -5,7 +5,8 @@ from the folder: a renamed folder would come back as a new album with none of it
 So a scan writes down what leaves the library (`gone_tracks`: size, length, title), and after each change looks for the same
 files elsewhere: an album that is gone and one album that is there, every track the same, and no other that fits as well. The
 owner's data then goes to it. The two can come in any order (copied first, deleted later) and days apart (KEEP_DAYS).
-Files renamed inside their album: the same, track by track.
+Files renamed inside their album: the same, track by track. When they are numbered anew they take each other's names (02 becomes 03,
+03 becomes 04): the scan hands over what the files with those names were before (`before`), so the data goes with the music, not the name.
 Files are never read for this, nor touched. When two albums fit, nothing moves: the data stays under the old key.
 Both tables are in library.db: a library made again from nothing only forgets what went before.
 """
@@ -111,23 +112,41 @@ def _follow_album(c, old: str, new: str, was: list, now: list) -> None:
     userdata.move_album_keys(c, {old: {new}})
 
 
-def follow() -> set[str]:
+def before(paths: list[str]) -> dict[str, dict]:
+    """What the library knows of these files, before a scan reads them again."""
+    return {
+        r["path"]: r
+        for i in range(0, len(paths), 500)
+        for r in database.query(
+            f"SELECT {_FIELDS} FROM tracks WHERE home_key != '' AND path IN ({','.join('?' * len(paths[i : i + 500]))})",  # nosec B608 - a constant
+            tuple(paths[i : i + 500]),
+        )
+    }
+
+
+def follow(read: dict[str, dict] | None = None, changed: list[str] | tuple = ()) -> set[str]:
     """After the albums are grouped: the owner's data follows what moved. Returns the folders of the albums it went to; the
-    caller groups the albums again when there are any (a correction or a set may be among it)."""
+    caller groups the albums again when there are any (a correction or a set may be among it).
+    `changed`: the files this scan has read, `read`: what they were (`before`)."""
     with database.lock():
         c = database.conn()
         c.execute("DELETE FROM gone_tracks WHERE path IN (SELECT path FROM tracks) OR gone_at < ?", (time.time() - KEEP_DAYS * 86400,))
         gone = _by_album(c.execute(f"SELECT {_FIELDS}, gone_at FROM gone_tracks").fetchall())  # nosec B608 - a constant
-        if not gone:
+        if not gone and not read:
             c.commit()
             return set()
         here = _by_album(c.execute(f"SELECT {_FIELDS} FROM tracks WHERE home_key != ''").fetchall())  # nosec B608 - a constant
         folders: set[str] = set()
 
+        now_there = {t["path"]: t for tracks in here.values() for t in tracks} if read else {}
+        other = _by_album(
+            t for p, t in (read or {}).items() if p in now_there and now_there[p]["home_key"] == t["home_key"] and _sound(now_there[p]) != _sound(t)
+        )
+        for key in here.keys() & (gone.keys() | other.keys()):
+            _follow_renamed(c, gone.get(key, []), other.get(key, []), here[key], set(changed))
         lost, found = defaultdict(list), defaultdict(list)
         for key, tracks in gone.items():
             if key in here:
-                _follow_renamed(c, tracks, here[key])
                 continue
             last = max(t["gone_at"] for t in tracks)
             tracks = [t for t in tracks if t["gone_at"] >= last - TOGETHER]
@@ -152,13 +171,31 @@ def follow() -> set[str]:
     return folders
 
 
-def _follow_renamed(c, was: list, now: list) -> None:
-    """Files renamed inside their album: each to the one track of the same sound."""
-    lost, found = defaultdict(list), defaultdict(list)
-    for tracks, by in ((was, lost), (now, found)):
-        for t in tracks:
-            by[_sound(t)].append(t["path"])
-    pairs = {olds[0]: found[s][0] for s, olds in lost.items() if len(olds) == 1 and len(found.get(s, [])) == 1}
+def _follow_renamed(c, gone: list, other: list, now: list, changed: set[str]) -> None:
+    """Files renamed inside their album: each to the one track of the same sound, or, when its tags were written too, of the same length and title.
+    `gone`: their names are no longer there. `other`: another file has their name now."""
+    left, free = {t["path"]: t for t in (*gone, *other)}, {t["path"]: t for t in now}
+    names = {t["path"] for t in other}
+    pairs: dict[str, str] = {}
+    for alike, only_new in ((lambda t: (*_sound(t), t["title"]), False), (_sound, False), (lambda t: (round(t["duration"], 2), t["title"]), True)):
+        lost, found = defaultdict(list), defaultdict(list)
+        for tracks, by in ((left, lost), (free, found)):
+            for p, t in tracks.items():
+                by[alike(t)].append(p)
+        for what, olds in lost.items():
+            news = found.get(what, [])
+            # a copy that was there all the time takes only what a deleted file had
+            if len(olds) == len(news) == 1 and (news[0] in changed or not (only_new or olds[0] in names)):
+                pairs[olds[0]] = news[0]
+                del left[olds[0]], free[news[0]]
+    now_at = time.time()
+    for p in names & left.keys() & {new for old, new in pairs.items() if old != new}:  # its file is gone, and its name went to another one that was here
+        aside, t = f"{p}\x1f{now_at:.6f}", left[p]
+        userdata.set_track_aside(c, p, aside)
+        c.execute(
+            f"INSERT OR REPLACE INTO gone_tracks ({_FIELDS}, gone_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",  # nosec B608 - a constant
+            (aside, *(t[f] for f in _FIELDS.split(", ")[1:]), now_at),
+        )
     userdata.move_tracks(c, pairs)
     c.executemany("DELETE FROM gone_tracks WHERE path = ?", [(p,) for p in pairs])
 
