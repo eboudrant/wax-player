@@ -4141,7 +4141,7 @@ test.describe('Pages', () => {
       const body = r.request().postDataJSON();
       if (no) return r.fulfill({ status: 400, json: { error: no } });
       outside.invitation = body.profile ? { id: `i${++n}`, profile: body.profile, ends: 0, device: '' } : null;
-      return r.fulfill({ json: body.profile ? { id: `i${n}`, ends: 0, good: 900, text: `wax-player://invite/1/music.example.com/${'A'.repeat(43)} - -` } : outside });
+      return r.fulfill({ json: body.profile ? { id: `i${n}`, ends: 0, good: 900, text: `wax-player://invite/1/music.example.com/${'A'.repeat(43)}/-/-` } : outside });
     });
     await page.goto('/#settings/outside');
     const says = page.locator('#invite-says'), more = page.locator('#invite-more'), code = page.locator('#invite-modal .wx-qr'), again = page.getByRole('button', { name: 'New code' });
