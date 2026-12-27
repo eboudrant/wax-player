@@ -25,6 +25,8 @@ POST /api/playlists/<id>/add   {"track_ids" or "album_id", "after"?, "once"?}: a
      .../purge                 a deleted one goes for good, to make room. Nothing else takes one away before its 30 days
 `id` and `once` are 16 to 64 letters, digits, "-" and "_", made by chance by who asks: a request sent twice, as its answer was lost, counts once,
 as long as what it made is still there.
+Outside (server/door.py) it is all there too, for the profile of whoever signed in: a request has 64 KB at most, so many tracks come in parts, each
+`add` with its own `once`; reading and changing go in turn; and a playlist of more than 20,000 tracks does not go into a queue.
 Each answer is the playlist as in the list; for a new one and for `add` also `added`, the numbers of the new lines, and `missing`, how many of
 the tracks are not in the library any more. `rev` goes up by one with each change: a page that sees it jump reads the playlist again.
 A line that is gone already is no error. What is put after a line taken out within the hour goes to where that was, else to the end.
@@ -174,9 +176,16 @@ def get(playlist: str) -> dict:
         return {**_brief(c, row), "items": [{**dict(r), "liked": bool(r["liked"])} for r in items]}
 
 
-def to_play(playlist: str, item=None) -> tuple[list[int], int]:
+def to_play(playlist: str, item=None, most: int | None = None) -> tuple[list[int], int]:
     """The numbers of its tracks for the queue, those whose file is gone left out, and where that line is among them (its next one, when its own
-    file is gone). NotHere: there is no such playlist of this profile."""
+    file is gone). `most`: with more it is refused before they are read. NotHere: there is no such playlist of this profile."""
+    if most is not None:
+        with database.lock():
+            c = database.conn()
+            _mine(c, playlist)
+            here = "SELECT COUNT(*) FROM u.playlist_tracks p JOIN tracks t ON t.path = p.track_path WHERE p.playlist = ? AND p.removed_at IS NULL"
+            if c.execute(here, (playlist,)).fetchone()[0] > most:
+                raise PlaylistError(f"from outside, a queue holds {most} tracks at most", 409)
     items = get(playlist)["items"]
     here = [i for i in items if i["id"] is not None]
     if not items:
