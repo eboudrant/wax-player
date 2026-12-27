@@ -228,7 +228,7 @@ const AlbumSets = (() => {
     if (here) await AppModal.close('set-modal');  // the page gets its place back before another one opens
     await reload();
     if (then) then(id);
-    else if (here || (currentView === 'album' && _currentAlbum?.id === sent.set && id !== sent.set)) show(id);  // the page of a set that is no more
+    else if (here || (currentView === 'album' && _currentAlbum?.set && !albums.some(a => a.id === _currentAlbum.id))) show(id);  // the page of a set that is no more
     else if (currentView === 'album') reloadAlbumPage();
   }
 
