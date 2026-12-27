@@ -57,6 +57,7 @@ const BrowserPlayer = (() => {
   let broken = null;  // the second where the current track broke off, until it is known why (onError)
   let lost = false;  // because the server is not there
   let retried = '';  // the track and place already tried again: a second time there, it is the file
+  let told = '';  // the place where the lost connection was said: once is enough, and it is no try of the file
   let held = '';  // "pause" or "resume": done here as it was pressed, and the server has not taken it yet (press)
   let refused = 0;  // how often it said no to it
   let telling = null;  // the promise of `tell`, while it is being told
@@ -115,8 +116,9 @@ const BrowserPlayer = (() => {
   }
 
   function startAt(el, t) {
-    if (!t) return;
+    if (goal?.el === el) goal = null;
     if (el.readyState >= 1) { el.currentTime = t; return; }
+    if (!t) return;
     const mine = goal = { el, t };
     el.addEventListener('loadedmetadata', () => {
       if (goal !== mine) return;  // another track or another place since
@@ -309,8 +311,8 @@ const BrowserPlayer = (() => {
     const here = `${uri} ${Math.floor(at)}`;
     if (!there) {
       lost = true;
-      if (retried !== here) sayLost();
-      retried = here;
+      if (told !== here) sayLost();
+      told = here;
     } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== here) {
       retried = here;
       goOn();

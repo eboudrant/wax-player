@@ -112,6 +112,55 @@ test('the connection goes once more before the file is there: the place is kept'
   assert.deepEqual([p.track().currentTime, p.track().paused, p.sent.length], [73, false, 0]);
 });
 
+test('the server was away, then the line breaks while the file loads: that is the first try of the file, not a reason to skip', async () => {
+  const p = page();
+  await p.sync();
+  p.up = false;
+  await p.breaks(NETWORK, 73);
+  Object.assign(p, { up: true, slow: true });
+  await p.sync();
+  await p.sync();
+  p.slow = false;
+  await p.breaks(NETWORK, 0);
+  assert.deepEqual([p.sent.length, p.track().currentTime, p.track().paused], [0, 73, false]);
+  await p.breaks(NETWORK, 73);
+  assert.deepEqual(p.sent, ['next'], 'at the same place again, with the server there: it is the file');
+});
+
+test('back to the start of the track (Previous): while it plays, and while its file loads', async () => {
+  const p = page();
+  await p.sync();
+  p.track().currentTime = 73;
+  await p.sync({ cmd: 2, seek: { seq: 1, to: 0 } });
+  assert.deepEqual([p.track().currentTime, p.here.position()], [0, 0]);
+  p.up = false;
+  await p.breaks(NETWORK, 73);
+  Object.assign(p, { up: true, slow: true });
+  await p.sync();
+  await p.sync();
+  await p.sync({ cmd: 3, seek: { seq: 2, to: 0 } });
+  assert.equal(p.here.position(), 0);
+  const el = p.track();
+  el.readyState = 4;
+  el.on.loadedmetadata.splice(0).forEach(fn => fn());
+  assert.equal(el.currentTime, 0);
+});
+
+test('another place just before the file says it is there: that one counts', async () => {
+  const p = page();
+  await p.sync();
+  p.up = false;
+  await p.breaks(NETWORK, 73);
+  Object.assign(p, { up: true, slow: true });
+  await p.sync();
+  await p.sync();
+  const el = p.track();
+  el.readyState = 1;
+  await p.sync({ cmd: 2, seek: { seq: 1, to: 20 } });
+  el.on.loadedmetadata.splice(0).forEach(fn => fn());
+  assert.deepEqual([el.currentTime, p.here.position()], [20, 20]);
+});
+
 test('another track while the file is not there yet: it starts at its start', async () => {
   const p = page();
   await p.sync();

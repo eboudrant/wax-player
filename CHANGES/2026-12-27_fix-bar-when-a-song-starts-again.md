@@ -13,12 +13,16 @@ server. A place that was still to be set no longer reaches the next track, when 
 connection that breaks once more before the file is there no longer sends the track back to its start.
 A player on the network was not affected.
 
+Two more things of the same place, seen by the second reader:
+- Previous, more than three seconds into a track, means its start. In the browser nothing happened: a place of 0 was taken for "no place".
+- That the server was away no longer counts as the one try that a file gets before it is skipped.
+
 ## Changes
 - `static/js/player.js`: `_anchorTo`; `static/js/browser-player.js`: `place`, `startAt`, `onError`
 
 ## Verification
 - `tests/shared.test.js`: a song starts again at 31 seconds. Without the correction it fails. The cases of `shared/cases/position.json` pass as before.
-- `tests/browser-player.test.js`: a track that broke off, before its file is there again; the connection gone once more, another place, or another track, in that moment.
+- `tests/browser-player.test.js`: a track that broke off, before its file is there again; the connection gone once more, another place, the start, or another track, in that moment.
 - In a real browser, with an invented library: Play twice on a playlist.
 
 ## Files modified
