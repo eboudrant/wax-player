@@ -315,9 +315,9 @@ def _only_gone(was: dict, now: dict, albums: set[str]) -> dict[str, str]:
 def _done(c, was: dict) -> set[str]:
     """Albums whose tracks have their new names in the owner's data already, though this library does not know: the two are two files, and one can be
     of a moment before the other (the power went, a backup was put back). Moved again, everything would go one song too far."""
-    albums = set()
+    albums, now_is = set(), time.time()  # a move from later than now was made while the clock was wrong: it says nothing
     for p, t in was.items():
-        for r in c.execute("SELECT new, at FROM u.old_names WHERE kind = 'track' AND old = ? AND at >= ?", (p, t["since"])).fetchall():
+        for r in c.execute("SELECT new, at FROM u.old_names WHERE kind = 'track' AND old = ? AND at BETWEEN ? AND ?", (p, t["since"], now_is)).fetchall():
             albums.add(t["home_key"])
             if ASIDE in r["new"]:
                 _keep(c, r["new"], t, r["at"])

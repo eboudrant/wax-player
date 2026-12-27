@@ -625,6 +625,18 @@ class MovedTest(unittest.TestCase):
         self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"], "set aside once, and back")
         self.assertWithTheMusic()
 
+    def test_a_move_made_while_the_clock_was_ahead_holds_nothing_back(self):
+        p = self.everything()
+        self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
+        self.scan()
+        with database.lock():
+            database.conn().execute("UPDATE u.old_names SET at = at + 7200")
+            database.conn().commit()
+        self.numbered("Dawn", "Glass", "Moon", "Rust")
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+
     def test_a_folder_does_not_wait_for_ever(self):
         p = self.everything()
         file = self.music / "Ada - Orbits/02.flac"

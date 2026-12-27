@@ -39,7 +39,7 @@ with the music, so a like, or a line of a playlist, was suddenly about another s
   deleted before or after, the folder renamed afterwards, two albums in one folder, the same song twice, a better copy numbered anew, titles put right, one track that gets another album too, one of two copies deleted, a file still being written, one written over with itself, one that never ends, a scan that was stopped at three places, notes that are too old, an error in the middle, a library that is a moment behind the owner's data. They look at the likes, the
   plays and a playlist.
 - 1,600 invented libraries with songs put in, deleted and mixed at random, in one or three steps: nothing that was right before this change is wrong after it.
-  The same with a better copy among them, together with a song put in, deleted or mixed.
+- With better copies among them, together with a song put in, deleted or mixed: the same after one step. After three, 1 in 7 of what was right is not, for the reason of the next line.
 - 800 more, with a song that is several times in its album: after one step nothing that was right is wrong. After three steps 1 in 9 of what was
   right is not: each of these was on another song on the way before this change too, and came right again by chance.
 - Not found by it: a library's database from before the scan had begun, next to the owner's data from after it. The power going was tried with the databases put together, not for real.
