@@ -1,6 +1,7 @@
 """A device that a person lets in from outside (server/letin.py): the question, the press, the code, and whose the device is afterwards."""
 
 import hashlib
+import http.client
 import json
 import re
 import secrets
@@ -207,6 +208,42 @@ class QuestionTest(LetInTest):
         self.assertEqual(self.press(page), "/auth/app?why=again")
         self.assertEqual(self.press(page, b=test_signin.Browser(self)), "/auth/app?why=again", "nobody's browser")
 
+    def test_once_also_for_who_stays_signed_in(self):
+        self.b.sign_in()
+        page, jar = self.begin()[2], dict(self.b.jar)
+        self.assertIn("code=", self.press(page))
+        self.b.jar = jar
+        self.assertEqual(self.press(page), "/auth/app?why=again")
+        self.assertEqual(len(letin._codes), 1)
+
+    def test_after_the_press_the_browser_is_nobodys(self):
+        for answer in ("yes", "no"):
+            page, token = self.asked(), self.b.jar[door.ASKER]
+            self.press(page, answer)
+            self.assertEqual((letin._people, letin.who(token, None)), ({}, None))
+
+    def test_who_left_the_list_and_is_there_again_begins_anew(self):
+        self.asked()
+        token = self.b.jar[door.ASKER]
+        person = letin.who(token, None)
+        word = letin.question(person, "0" * 64, "Phone")
+        self.assertEqual(letin.answer({**person, "mark": "another"}, word, True), "")
+        self.assertEqual(letin.answer({**person, "address": "ada@example.com"}, word, True), "")
+        self.settings(people=[{**signin._people()[0], "mark": "another"}])
+        self.assertIsNone(letin.who(token, None))
+
+    def test_only_the_question_says_where_one_comes_from(self):
+        self.asked()
+        c = http.client.HTTPConnection(*self.door, timeout=10)
+        self.addCleanup(c.close)
+        said = []
+        for path in ("/auth/app", "/auth/me", "/auth/app"):  # on one line
+            c.request("GET", path, headers={"Cookie": "; ".join(f"{k}={v}" for k, v in self.b.jar.items())})
+            r = c.getresponse()
+            r.read()
+            said.append(r.headers["Referrer-Policy"])
+        self.assertEqual(said, ["same-origin", "no-referrer", "same-origin"])
+
     def test_a_question_that_was_put_in_another_place(self):
         """The cookie says another device by now: the press is for the one that was shown."""
         page = self.asked()
@@ -296,6 +333,15 @@ class CodeTest(LetInTest):
         self.let_in()
         self.proof = secrets.token_urlsafe(32)
         self.assertEqual(self.join(self.code()), "unclear")
+
+    def test_its_key_takes_no_invitation(self):
+        self.let_in()
+        secret = invitation.invite("main", {})["text"].split(" ")[3]
+        for ask in (lambda: invitation.redeem(secret, self.key, "x"), lambda: invitation.reserve(signin._hash(secret), signin._hash(self.key), "x")):
+            with self.assertRaises(invitation.Refused) as e:
+                ask()
+            self.assertEqual(e.exception.why, "unclear")
+        self.assertEqual((len(self.listed()), invitation._devices(), invitation._waiting()), (1, {}, {}))
 
     def test_its_time(self):
         code, now = self.code(), time.monotonic()
