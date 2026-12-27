@@ -399,7 +399,8 @@ const Playlists = (() => {
     const { id } = page;
     if (!await _change('remove', { items }, lines => lines.filter(i => !items.includes(i.item)))) return;
     _told(words, 'Undo', async () => {
-      if (await _inTurn(`/${id}/put_back`, { items })) _touched(id);
+      await _inTurn(`/${id}/put_back`, { items });
+      _touched(id);  // without an answer too: it may have been done
       _changed();
     });
   }
@@ -581,9 +582,9 @@ const Playlists = (() => {
       if (!answer) return false;
       _changed();
       if (page?.id === p.id) {
-        page.name = $('playlist-title').textContent = answer.name;
-        if (answer.rev === page.rev + 1) page.rev = answer.rev;
-        else if (answer.rev !== page.rev) _touched(p.id);  // changed elsewhere too
+        Object.assign(page, answer);
+        $('playlist-title').textContent = answer.name;
+        _touched(p.id);  // the name it had already does not count as a change: the next `rev` may be of one made elsewhere
       }
       return true;
     });

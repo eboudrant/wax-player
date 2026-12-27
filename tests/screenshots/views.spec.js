@@ -6022,6 +6022,27 @@ test.describe('playlists', () => {
     await told;
     await expect.poll(order).toEqual([b, a, c, ...rest]);
     expect(await real()).toEqual([b, a, c, ...rest]);
+    await elsewhere('move', { items: [c], after: 0 });
+    await page.locator('#playlist-body [aria-label="Rename"]').click();
+    await page.locator('#playlist-name-save').click();  // the name it has
+    await expect.poll(order).toEqual([c, b, a, ...rest]);
+  });
+
+  test('an Undo whose answer is lost: the page shows whether it was done', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page);
+    await page.locator('.pl-out').first().click();
+    await expect(page.locator('.pl-line')).toHaveCount(before.length - 1);
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.fetch = async (url, o) => {
+        const r = await real(url, o);
+        if (String(url).endsWith('/put_back')) throw new TypeError('lost');
+        return r;
+      };
+    });
+    await page.locator('.toast-do').click();
+    await expect.poll(() => titles(page)).toEqual(before);
   });
 
   test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {
