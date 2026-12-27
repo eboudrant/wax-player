@@ -950,6 +950,7 @@ const NowPlaying = (() => {
     // Escape: a dialog or the drawer closes first (their own handlers), then this screen
     document.addEventListener('keydown', e => {
       if (!open || e.key !== 'Escape' || queueIsOpen() || AppModal.top()) return;
+      e.stopPropagation();  // this press is not for the page below too
       if (side === 'details' && document.activeElement?.closest?.('#npf-details')) toggleDetails();  // back to the cover first
       else close();
     }, true);

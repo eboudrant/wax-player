@@ -34,6 +34,7 @@ const Shortcuts = (() => {
     return [
       { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueAlbum(a.id, 'next') },
       { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueAlbum(a.id, 'end') },
+      ...Playlists.forAdding(() => Playlists.addAlbum(a.id)),
       ...home([a.set ? { name: 'Edit set', icon: 'bi-collection', run: () => AlbumSets.open([a.id]) } : { name: 'Edit details', icon: 'bi-pencil', run: () => AlbumEdit.open() }]),
       ...(a.set ? [] : home( [{ name: 'Change cover', icon: 'bi-image', run: () => openCoverPicker() }])),
       // the button of the top bar is not on this page

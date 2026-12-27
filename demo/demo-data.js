@@ -202,8 +202,16 @@
     }
 
     const total = ALBUMS.reduce((s, a) => s + a.track_count, 0);
+    // the owner's playlists: a track of each of some albums, one thrown away (server/playlists.py)
+    const nth = (list, n) => list.map((a, i) => TRACKS.get(a.id)[(n + i) % TRACKS.get(a.id).length].id);
+    const PLAYLISTS = [
+      { id: 'demo-playlist-0001', name: 'Sunday morning', changed: NOW - 7200, tracks: nth(top.slice(0, 14), 1) },
+      { id: 'demo-playlist-0002', name: 'For the train', changed: NOW - 3 * 86400, tracks: nth(top.slice(6, 15), 0) },
+      { id: 'demo-playlist-0003', name: 'Rain on the roof', changed: NOW - 9 * 86400, tracks: nth(top.slice(10, 18), 2) },
+      { id: 'demo-playlist-0004', name: 'Old favourites', changed: NOW - 40 * 86400, deleted_at: NOW - 5 * 86400, tracks: nth(top.slice(2, 7), 0) },
+    ];
     return {
-      NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverSvg: FAKE.coverSvg,
+      PLAYLISTS, NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverSvg: FAKE.coverSvg,
       HISTORY, START_ALBUMS: [top[0].id, top[1].id],
       RENDERERS: FAKE.RENDERERS,
       LIBRARIES: {

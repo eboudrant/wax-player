@@ -635,3 +635,17 @@ test('a playlist plays: from a line, shuffled, or after what is there', () => {
   assert.deepEqual([no.status, no.body.error], [409, 'this playlist is empty']);
   assert.equal(post('/api/player/play', { playlist: 'no-such-playlist-1' }).status, 404);
 });
+
+test('the demo has playlists: of tracks that are there, and a deleted one', () => {
+  const { createDemoData } = require('../demo/demo-data.js');
+  const data = createDemoData(require('../demo/catalog.js'), D);
+  const api = createFakeApi(data);
+  const get = (p, q = '') => api.handle('GET', p, new URLSearchParams(q)).body;
+  const { playlists, deleted } = get('/api/playlists');
+  assert.equal(playlists.length, 3);
+  assert.equal(deleted, 1);
+  for (const p of playlists) {
+    assert.equal(p.covers.length, 4);
+    assert.ok(get(`/api/playlists/${p.id}`).items.every(i => i.id !== null && i.title));
+  }
+});
