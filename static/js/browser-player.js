@@ -57,8 +57,10 @@ const BrowserPlayer = (() => {
   let broken = null;  // the second where the current track broke off, until it is known why (onError)
   let lost = false;  // because the server is not there
   let retried = '';  // the track and place already tried again: a second time there, it is the file
-  let held = '';  // "pause" or "resume": done here as it was pressed, and the server has not said yet that it knows (press)
-  let telling = false;  // it is being told, or was
+  let held = '';  // "pause" or "resume": done here as it was pressed, and the server has not taken it yet (press)
+  let refused = 0;  // how often it said no to it
+  let telling = null;  // the promise of `tell`, while it is being told
+  let presses = 0;  // changes with each press, and as the server takes one: a sync asked before that is answered with an older word
   let alone = false;  // the server does not answer, and that was said
   let unanswered = 0;  // syncs in a row
   let moves = 0;  // tracks that began by themselves
@@ -161,46 +163,63 @@ const BrowserPlayer = (() => {
   }
 
   /** Pause or Play pressed for the music of this page: it stops or goes on at once, also while the server cannot be reached; then the server is told
-   *  (tell). false: nothing here to pause or play, the server knows better. */
+   *  (tell). false: another command, or nothing here to pause or play: that is for the server alone. */
   function press(what) {
-    if (!active || !curUri || want !== (what === 'pause' ? 'PLAYING' : 'PAUSED_PLAYBACK')) return false;
+    if (!active || !curUri || cur.ended || !(what === 'pause' ? want === 'PLAYING' : what === 'resume' && want === 'PAUSED_PLAYBACK')) return false;
     held = what;
+    refused = 0;
+    presses += 1;
     want = what === 'pause' ? 'PAUSED_PLAYBACK' : 'PLAYING';
     if (what === 'pause') cur.pause();
     else play();
     return true;
   }
 
-  /** Tells the server what was pressed: its answer, or null when it gave none. Then the next sync that is answered tells it again. */
-  async function tell() {
-    const what = held;
-    telling = true;
-    const abort = new AbortController();
-    const limit = setTimeout(() => abort.abort(), TELL_MS);
-    let r = null, s = null;
-    try {
-      r = await fetch(`/api/player/${what}`, {
-        method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json', 'X-Wax-Zone': udn }), body: '{}', signal: abort.signal,
-      });
-      s = await r.json();
-    } catch (e) { /* no answer, or a proxy's for a server that is away */ }
-    clearTimeout(limit);
-    if (held === what && !r?.ok) {
-      telling = false;
-      if (r && s && r.status < 500) held = '';  // it said no: what it says next is done
-    }
-    return s && { ok: r.ok, state: s };
+  /** Tells the server what was pressed: one after the other, the last one counts. Its answer, or null when it did not take it: told again after the next
+   *  sync that is answered. */
+  function tell() {
+    telling ||= _tell().finally(() => { telling = null; });
+    return telling;
   }
 
-  /** What the server wants, but for what was pressed here: its word is from before that, until it has a later command. */
-  function _heldOver(d) {
-    if (!held) return d;
-    if (!d.active || d.uri !== curUri || d.cmd !== cmd) {
+  async function _tell() {
+    while (held) {
+      const what = held;
+      const abort = new AbortController();
+      const limit = setTimeout(() => abort.abort(), TELL_MS);
+      let r = null, s = null;
+      try {
+        r = await fetch(`/api/player/${what}`, {
+          method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json', 'X-Wax-Zone': udn }), body: '{}', signal: abort.signal,
+        });
+        s = await r.json();
+      } catch (e) { /* no answer, or a proxy's for a server that is away */ }
+      clearTimeout(limit);
+      if (held !== what) continue;  // pressed again meanwhile
+      if (r?.ok && s) {
+        held = '';
+        presses += 1;
+        return s;
+      }
+      // a no of the server itself: once, it may only not have heard of this page for long, and the next sync puts that right
+      if (r && s && r.status < 500 && ++refused > 1) {
+        held = '';
+        toast(s.error || 'The player did not take it', 'error');
+      }
+      return null;
+    }
+    return null;
+  }
+
+  /** What the server wants, but for what was pressed here and it has not taken yet, or had not as this was asked. Another track set meanwhile
+   *  (from elsewhere, or none: it started again) is newer than that. */
+  function _heldOver(d, asked) {
+    if (!d.active || d.uri !== curUri || d.load !== load) {
       held = '';
       return d;
     }
-    if (!telling) tell().then(() => syncSoon());
-    return { ...d, want };
+    if (held) tell().then(s => { if (s) syncSoon(); });
+    return held || asked !== presses ? { ...d, want } : d;
   }
 
   /** The music waits and the server does not answer: said once, until it does. */
@@ -249,13 +268,16 @@ const BrowserPlayer = (() => {
 
   // ── events of the audio elements (only the current one counts) ──
 
+  /** A proxy answers for a server that is away. */
+  const isProxys = status => (status >= 502 && status <= 504) || status >= 520;
+
   function onEnded(e) {
     if (e.target !== cur) return;
     if (nextUri) {
       swap();
       moves += 1;
       if (want === 'PLAYING') play();
-    }
+    } else if (held === 'resume') held = '';  // it went on, to its end: told now, it would play again
     syncSoon(0);
   }
 
@@ -269,7 +291,7 @@ const BrowserPlayer = (() => {
     try {
       const r = await fetch(uri, { headers: { Range: 'bytes=0-1' } });
       r.body?.cancel();
-      there = !(r.status >= 502 && r.status <= 504) && r.status < 520;  // a proxy answers for a server that is away
+      there = !isProxys(r.status);
     } catch (err) { there = false; }
     if (curUri !== uri || load !== count || broken === null) return;  // another track meanwhile
     const place = `${uri} ${Math.floor(at)}`;
@@ -322,7 +344,7 @@ const BrowserPlayer = (() => {
   // this page plays on this browser, or the music here goes on while the page looks at another device (it was already
   // playing when this one was chosen). Also right after a server restart: the device comes back with this sync.
   function wanted() {
-    return WaxZone.get() === udn || (active && want === 'PLAYING');
+    return WaxZone.get() === udn || (active && (want === 'PLAYING' || !!held));  // held: a pause that the server has not taken yet
   }
 
   async function sync() {
@@ -334,21 +356,22 @@ const BrowserPlayer = (() => {
       // never more than 5 s: a sync that hangs (a server too busy, no connection free) must not stop the next ones
       const abort = new AbortController();
       const limit = setTimeout(() => abort.abort(), 5000);
-      const [before, asked] = [moves, cmd];
+      const [before, asked, pressed] = [moves, cmd, presses];
+      let answered = false;
       try {
         const r = await fetch('/api/browser/sync', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abort.signal,
           body: JSON.stringify({ client, tab, name, report: report() }),
         });
         const d = r.ok ? await r.json() : null;
+        answered = !!d || !isProxys(r.status) || r.status === 503;  // 503: also the server's own, when too many browsers play
         late = !!d && moves !== before && d.cmd === asked;  // the next track began meanwhile: this answer is about the last one
-        if (d) { alone = false; unanswered = 0; }
-        if (d && !late) apply(_heldOver(d));
-      } catch (e) {  // offline or too slow: the next sync tries again
-        unanswered += 1;  // one alone can be a busy line
-        if (unanswered > 1 && active && want === 'PLAYING' && !cur.ended && cur.readyState < 3) sayLost();
-      }
+        if (d && !late) apply(_heldOver(d, pressed));
+      } catch (e) { /* offline or too slow: the next sync tries again */ }
       clearTimeout(limit);
+      unanswered = answered ? 0 : unanswered + 1;  // one alone can be a busy line
+      if (answered) alone = false;
+      else if (unanswered > 1 && active && want === 'PLAYING' && !cur.ended && cur.readyState < 3) sayLost();
       syncing = false;
       loadNextSoon();
     } else if (!wanted() && active) {
@@ -444,6 +467,8 @@ const BrowserPlayer = (() => {
   return {
     udn, name, mobile, select, onState, syncSoon, started, press, tell,
     playing: () => active && want === 'PLAYING',
+    /** Pause or Play was pressed here, and the server does not know yet. */
+    untold: () => !!held,
     /** The position heard here, more current than the server's (it syncs once a second). */
     position: () => (active && curUri ? cur.currentTime : null),
   };

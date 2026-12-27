@@ -12,7 +12,7 @@ const A = '/media/1.flac?e=1';
 
 function page() {
   const made = [];
-  const p = { noted: 0, up: true, status: 206, sent: [], toasts: [], said: null, takes: true, refuses: 502, length: 200 };
+  const p = { noted: 0, up: true, status: 206, sent: [], toasts: [], said: null, takes: true, refuses: 502, length: 200, lost: false, zone: 'browser:client-0123456789' };
   let due = null;
   let answer = { active: true, cmd: 1, uri: A, load: 1, position: 0, next_uri: '/media/2.flac?e=2', want: 'PLAYING', seek: { seq: 0, to: 0 }, volume: null };
   class Audio {
@@ -27,7 +27,7 @@ function page() {
   const store = { getItem: () => 'client-0123456789', setItem() {} };
   const listen = { addEventListener() {} };
   const box = {
-    Audio, PcmPlayer: class { static unlock() {} }, Rooms: { playedHere: () => { p.noted += 1; } }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => 'browser:client-0123456789' }, waxHeaders: h => h,
+    Audio, PcmPlayer: class { static unlock() {} }, Rooms: { playedHere: () => { p.noted += 1; } }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => p.zone }, waxHeaders: h => h,
     localStorage: store, sessionStorage: store, navigator: { userAgent: 'Chrome/1 Linux', maxTouchPoints: 0 }, crypto, AbortController, Uint8Array, Number, Math, JSON,
     Date, MediaError: { MEDIA_ERR_NETWORK: NETWORK, MEDIA_ERR_SRC_NOT_SUPPORTED: UNSUPPORTED }, window: listen, document: { ...listen, hidden: false },
     toast: text => p.toasts.push(text), playerState: { has_next: true }, playerCommand: cmd => p.sent.push(cmd),
@@ -38,6 +38,7 @@ function page() {
       if (url.startsWith('/api/player/')) {
         p.sent.push(url.slice(12));
         if (p.takes) answer = { ...answer, cmd: answer.cmd + 1, want: url.endsWith('pause') ? 'PAUSED_PLAYBACK' : 'PLAYING' };
+        if (p.lost) throw new TypeError('Failed to fetch');  // it was taken, and nobody hears of it
         return { ok: p.takes, status: p.takes ? 200 : p.refuses, json: async () => ({ error: p.takes ? '' : 'no' }) };
       }
       return { ok: true, status: url === A ? p.status : 200, json: async () => answer };
@@ -47,6 +48,7 @@ function page() {
   p.press = async what => { const done = box.here.press(what); if (done) box.here.tell(); await rest(); return done; };
   const rest = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
   p.sync = async a => { answer = { ...answer, ...a }; await rest(); due?.(); await rest(); };
+  p.heard = () => made.find(el => el.src && !el.paused)?.src;
   p.fetched = uri => made.some(el => el.src === uri);
   p.track = () => made.find(el => el.src === A);
   p.breaks = async (error, at) => { const el = p.track(); Object.assign(el, { currentTime: at, paused: true, error: { code: error } }); el.on.error.forEach(fn => fn({ target: el })); await rest(); };
@@ -149,17 +151,42 @@ test('Pause, then Play, while the server is away: it plays, and only that is tol
   assert.deepEqual([p.track().paused, p.sent], [false, ['resume']]);
 });
 
-test('somebody else gave a command meanwhile: what was pressed here before is forgotten', async () => {
+test('Pause while the server is away counts more than what was said to it before, a volume from elsewhere too; another track does not wait for it', async () => {
   const p = page();
   await p.sync();
   p.up = false;
   await p.press('pause');
   p.up = true;
-  await p.sync({ cmd: 5, want: 'PLAYING' });
-  assert.deepEqual([p.track().paused, p.sent], [false, []]);
+  await p.sync({ cmd: 5, want: 'PLAYING', volume: 40 });
+  assert.deepEqual([p.track().paused, p.sent], [true, ['pause']]);
+  p.up = false;
+  await p.press('resume');
+  await p.press('pause');
+  p.up = true;
+  await p.sync({ cmd: 9, uri: '/media/7.flac?e=7', load: 2, next_uri: '', want: 'PLAYING' });  // an album started from another client
+  assert.equal(p.heard(), '/media/7.flac?e=7');
+  assert.deepEqual(p.sent, ['pause']);
 });
 
-test('Pause is told again after an answer from a proxy, not after a no from the server', async () => {
+test('the answer to a Pause is lost, then Play is pressed: the server follows, and the other way round', async () => {
+  for (const [first, last, playing] of [['pause', 'resume', true], ['resume', 'pause', false]]) {
+    const p = page();
+    await p.sync();
+    if (first === 'resume') { await p.press('pause'); await p.sync(); }
+    p.lost = true;
+    await p.press(first);
+    p.lost = false;
+    p.up = false;
+    await p.press(last);
+    p.up = true;
+    await p.sync();
+    await p.sync();
+    await p.sync();
+    assert.deepEqual([!p.track().paused, p.sent.at(-1)], [playing, last], first);
+  }
+});
+
+test('Pause is told again after an answer from a proxy, once more after a no from the server, then the server is followed', async () => {
   const p = page();
   await p.sync();
   p.takes = false;
@@ -168,8 +195,48 @@ test('Pause is told again after an answer from a proxy, not after a no from the 
   assert.deepEqual([p.track().paused, p.sent.length], [true, 2]);
   p.refuses = 409;
   await p.sync();
+  assert.equal(p.track().paused, true);
   await p.sync();
-  assert.deepEqual([p.track().paused, p.sent.length], [false, 3]);
+  await p.sync();
+  assert.deepEqual([p.track().paused, p.sent.length, p.toasts], [false, 4, ['no']]);
+});
+
+test('Pause from the lock screen while the page shows another device, and the server is away: told when it is back, then quiet here', async () => {
+  const p = page();
+  await p.sync();
+  p.zone = 'uuid:speaker';
+  p.up = false;
+  await p.press('pause');
+  await p.sync();
+  p.up = true;
+  await p.sync();
+  await p.sync();
+  assert.deepEqual([p.sent, p.heard()], [['pause'], undefined]);
+});
+
+test('the last track ends while the server is away: a Play from before is not told, or it would start again', async () => {
+  const p = page();
+  await p.sync({ next_uri: '' });
+  p.up = false;
+  await p.press('pause');
+  await p.press('resume');
+  const el = p.track();
+  Object.assign(el, { ended: true, paused: true, currentTime: 200 });
+  el.on.ended.forEach(fn => fn({ target: el }));
+  p.up = true;
+  await p.sync({ want: 'STOPPED' });
+  assert.deepEqual([p.sent, p.said.state], [[], 'ENDED']);
+});
+
+test('while paused, the other buttons are not Play: volume, a place, the next one', async () => {
+  const p = page();
+  await p.sync();
+  await p.press('pause');
+  await p.sync();
+  for (const other of ['volume', 'seek', 'next', 'previous', 'play', 'repeat', 'shuffle', 'incognito', 'sleep', 'stop', 'pause']) {
+    assert.equal(await p.press(other), false, other);
+  }
+  assert.deepEqual([p.track().paused, p.sent], [true, ['pause']]);
 });
 
 test('nothing plays here: Pause and Play are for the server alone', async () => {
