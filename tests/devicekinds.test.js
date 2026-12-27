@@ -19,6 +19,13 @@ test('a player of the house keeps the speaker, whatever it is called', () => {
   assert.equal(K.of({ udn: 'uuid:1', model: 'Phone', name: 'Android iPhone iPad' }), '');
   assert.equal(K.icon(K.of(null)), 'bi-speaker');
   assert.equal(K.icon('something new'), 'bi-speaker');
+  assert.equal(K.icon('', true), 'bi-speaker-fill');
+});
+
+test('the chosen one is filled, and the icons are there', () => {
+  const fs = require('node:fs'), vendor = require('node:path').join(__dirname, '../static/vendor');
+  const css = fs.readFileSync(`${vendor}/${fs.readdirSync(vendor).find(d => d.startsWith('bootstrap-icons'))}/bootstrap-icons.min.css`, 'utf8');
+  for (const kind of ['', 'phone', 'tablet', 'computer']) for (const chosen of [false, true]) assert.ok(css.includes(`.${K.icon(kind, chosen)}::before`), K.icon(kind, chosen));
 });
 
 test('out of reach: only the one that this page plays on, and only when the player says so', () => {

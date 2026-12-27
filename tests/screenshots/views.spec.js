@@ -1657,11 +1657,11 @@ test.describe('Player', () => {
     await expect(top).toHaveClass(/bi-phone/);
     await expect(page.locator('#npf-device i').first()).toHaveClass(/bi-phone/);
     await page.locator('#renderer-btn').click();
-    await expect(row.locator('i').first()).toHaveClass(/bi-phone text-primary/);
-    await expect(row).toContainText('A phone');
+    await expect(row.locator('i').first()).toHaveClass(/bi-phone-fill text-primary/);
+    await expect(row).toContainText('Plays on that phone');
     await expect(row).not.toContainText('Out of reach');
 
-    for (const [model, name, icon] of [['Web browser', 'Safari on Mac', /bi-laptop/], ['Web browser', 'Safari on iPhone', /bi-phone/], ['Tablet', 'Kitchen tablet', /bi-tablet/]]) {
+    for (const [model, name, icon] of [['Web browser', 'Safari on Mac', /bi-laptop-fill/], ['Web browser', 'Safari on iPhone', /bi-phone-fill/], ['Tablet', 'Kitchen tablet', /bi-tablet-landscape-fill/]]) {
       plays(model, name);
       await page.evaluate(async () => { await pollPlayer(); await _refreshRendererList(); });
       await expect(row).toContainText(name);
@@ -1670,7 +1670,8 @@ test.describe('Player', () => {
     }
     player.connected = false;  // closed, or it left the house
     await page.evaluate(async () => { await pollPlayer(); await _refreshRendererList(); });
-    await expect(row).toContainText('Out of reach · A tablet');
+    await expect(row).toContainText('Out of reach');
+    await expect(row).toBeDisabled();
     await expect(page.locator('#renderer-btn')).toHaveAttribute('title', 'Kitchen tablet is out of reach. Choose the device to play on');
     await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('device-picker-gone.png');
   });
