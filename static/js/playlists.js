@@ -383,7 +383,9 @@ const Playlists = (() => {
       p.items = flow.sure;
       _drawPage();
     }
-    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev)) stale = true;
+    // the next `rev` is not always mine: after a change made elsewhere, mine may have been nothing new, which does not count. Then the lines differ
+    // in number, or, after a move, in their order, which the answer does not say: read again once all is quiet
+    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev) || answer.tracks !== flow.sure.length || what === 'move') stale = true;
     if (answer) {
       const covers = String(p.covers) !== String(answer.covers);
       Object.assign(p, answer);

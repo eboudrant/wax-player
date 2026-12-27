@@ -1,0 +1,18 @@
+# A playlist changed on two devices is shown as it is
+
+## Intent
+**Prompts summary:** a fault found while the rules for playlists were read once more: two devices change the same playlist, and one of them goes on showing another list than the server has.
+
+## Design
+- Each change makes the playlist's `rev` one higher, and the page took the next `rev` for the sign that nobody else had changed anything. But a change that leaves nothing to do does not count: when another device had
+  taken out the same track with one more, or had moved a track so that the move made here was nothing new, the next `rev` was the other device's.
+- Now the page compares how many tracks the server says there are, and after a move it reads the playlist once more when all is quiet. Nothing is drawn again when it is the same.
+
+## Changes
+- `static/js/playlists.js`: `_change`
+
+## Verification
+- `tests/screenshots/views.spec.js`: both cases, fails on the code before.
+
+## Files modified
+- `static/js/playlists.js`, `tests/screenshots/views.spec.js`
