@@ -724,7 +724,7 @@ async function pollPlayer() {
     }
   }
   // a background tab only needs to notice a track change now and then
-  _schedulePoll(document.hidden ? 15000 : playerState?.playing ? 1000 : 4000);
+  _schedulePoll(document.hidden ? 15000 : playerState?.playing || BrowserPlayer.playing() ? 1000 : 4000);
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) _schedulePoll(0); });

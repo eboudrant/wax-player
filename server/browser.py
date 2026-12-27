@@ -12,6 +12,10 @@ means the page moved on by itself at the end of a track (gapless): it becomes th
 A client that plays on the phone or tablet it runs on is the same kind of device: it follows the same rules (shared/cases/play-here.json), says what it is
 (`kind`), and plays with its own player.
 
+When the server started again, or made this device anew after a long silence, it has told it nothing yet. A page that plays or is paused then
+says so, with the numbers it holds (`load`, `seek`), and is taken by its word when that is a place in its own queue (Player.goes_on): its music
+is not cut. Without these numbers, or with anything else, it is told that nothing plays.
+
 One device per browser (an id kept in its localStorage). Among the tabs of that browser, the one that selected it
 plays; another tab takes over only when that one has stopped syncing (closed). Media URLs are relative: the page
 fetches them from the same server it was loaded from, at home or through a tunnel.
@@ -33,6 +37,7 @@ from server.upnp.device import AVT, MEDIA_RENDERER, RC, Device, Service, UpnpErr
 STALE = 120.0  # seconds without a sync: the page is gone. Long: a hidden tab syncs as little as once a minute
 # (Chrome slows down timers of background tabs); a page that closes says so at once (POST /api/browser/bye)
 FORGET = 3600.0  # a browser that has not synced for an hour leaves the registry (unless selected)
+COUNT_MOST = 1_000_000_000  # of the numbers a page says back: far from where a client's own numbers end
 STATES = {"PLAYING", "PAUSED_PLAYBACK", "STOPPED", "TRANSITIONING"}
 KINDS = {"phone": ("Phone", "on that phone"), "tablet": ("Tablet", "on that tablet")}  # what a client plays on; else a browser
 BROWSER = ("Web browser", "in that browser")
@@ -83,6 +88,30 @@ class BrowserDevice(Device):
     @property
     def alive(self) -> bool:
         return time.time() - self.seen < STALE
+
+    @property
+    def untouched(self) -> bool:
+        """Nobody told this device anything yet."""
+        return not (self.cmd or self.load or self.uri or self.next_uri)
+
+    def take_word(self, tab: str, report: dict, uri: str, playing: bool) -> bool:
+        """(from Player.goes_on, which holds its own lock: never the other way round) This page goes on with `uri`, as it reports. One that
+        came before it and plays nothing makes room. False: it was told something meanwhile, and that counts."""
+        with _lock:
+            if not self.untouched:
+                return False
+            self.tab, self.seen, self.uri = tab, time.time(), uri
+            self.cmd, self.load, self.seek_seq = counters(report)
+            self.position = self.seek_to = max(0.0, _num(report.get("position")))
+            self.duration = max(0.0, _num(report.get("duration")))
+            self.volume = None if report.get("volume") is None else max(0, min(100, _int(report["volume"])))  # its own, not that of a silent tab
+            if playing:
+                self.want, self.transport = "PLAYING", str(report["state"])
+            else:
+                self.want = self.transport = "PAUSED_PLAYBACK"
+                if report["state"] != "PAUSED_PLAYBACK":
+                    self.cmd += 1  # it is told to be quiet: what it reports until then is from before
+            return True
 
     # ── the player engine's side (UPnP actions) ───────────
 
@@ -177,10 +206,16 @@ class BrowserDevice(Device):
         self.error = str(report.get("error") or "")[:200]
 
 
+def counters(report: dict) -> tuple[int, int, int] | None:
+    """`cmd`, `load` and `seek` as a page holds them, or None when one is missing or is no such number."""
+    held = tuple(report.get(k) for k in ("cmd", "load", "seek"))
+    return held if all(type(n) is int and least <= n <= COUNT_MOST for n, least in zip(held, (1, 1, 0), strict=True)) else None
+
+
 def _num(v) -> float:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     return f if f == f and f not in (float("inf"), float("-inf")) else 0.0
 

@@ -51,6 +51,24 @@
       ]
     },
     {
+      "name": "The server started again while the next track began by itself, and goes by what it is told: nothing is heard of it",
+      "steps": [
+        { "answer": { "active": true, "cmd": 4, "uri": "/media/1.flac?e=a", "load": 2, "position": 0, "next_uri": "/media/2.flac?e=b", "want": "PLAYING", "seek": { "seq": 1, "to": 30 }, "volume": null } },
+        { "goes": 190 },
+        { "ends": true, "hears": { "uri": "/media/2.flac?e=b", "next": "", "playing": true, "at": 0 }, "says": { "cmd": 4, "uri": "/media/2.flac?e=b", "state": "PLAYING" } },
+        { "goes": 25 },
+        { "answer": { "active": true, "cmd": 4, "uri": "/media/2.flac?e=b", "load": 2, "position": 25, "next_uri": "/media/3.flac?e=c", "want": "PLAYING", "seek": { "seq": 1, "to": 25 }, "volume": null }, "hears": { "uri": "/media/2.flac?e=b", "next": "/media/3.flac?e=c", "playing": true, "at": 25 }, "says": { "cmd": 4, "uri": "/media/2.flac?e=b", "state": "PLAYING", "position": 25 } }
+      ]
+    },
+    {
+      "name": "The server started again, and knows nothing of it: silent",
+      "steps": [
+        { "answer": { "active": true, "cmd": 4, "uri": "/media/1.flac?e=a", "load": 2, "position": 0, "next_uri": "/media/2.flac?e=b", "want": "PLAYING", "seek": { "seq": 1, "to": 30 }, "volume": null } },
+        { "goes": 40 },
+        { "answer": { "active": true, "cmd": 0, "uri": "", "load": 0, "position": 0, "next_uri": "", "want": "STOPPED", "seek": { "seq": 0, "to": 0 }, "volume": null }, "hears": { "uri": "", "next": "", "playing": false, "at": 0 }, "says": { "cmd": 0, "uri": "", "state": "STOPPED" } }
+      ]
+    },
+    {
       "name": "Another page of this browser plays now: silent here",
       "steps": [
         { "answer": { "active": true, "cmd": 2, "uri": "/media/1.flac?e=a", "load": 1, "position": 0, "next_uri": "", "want": "PLAYING", "seek": { "seq": 0, "to": 0 }, "volume": null } },
