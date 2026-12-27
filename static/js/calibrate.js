@@ -134,6 +134,11 @@ const Calibration = (() => {
       _body(`<p class="text-sm text-danger">${esc(e.message)}</p>`);
       return;
     }
+    if (!AppModal.getInstance('calibrate-modal')) {  // closed meanwhile: the music comes back
+      _post('/api/calibration/finish', { token: run.token }).catch(() => {});
+      run = null;
+      return;
+    }
     _poll();
   }
 

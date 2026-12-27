@@ -210,7 +210,11 @@ async function playerCommand(cmd, body = {}) {
 /** The music of this page was paused or goes on, at once: shown so, then told to the server. Without an answer it is told when it is there again. */
 async function _pressedHere() {
   const sent = WaxZone.get();
-  if (playerState.zone === undefined || playerState.zone === sent) _applyState({ ...playerState });
+  if (playerState.zone === undefined || playerState.zone === sent) {
+    const at = _levelAt;
+    _applyState({ ...playerState });
+    _levelAt = at;  // nothing new was heard of the level
+  }
   const s = await BrowserPlayer.tell();
   if (s) _applyState(s, sent);
   _schedulePoll(600);
@@ -440,21 +444,52 @@ function initSeekBar() {
 
 let _volumeTimer = null;
 let _volumeTouched = 0;  // last local change: polls in flight still carry the old level for a moment
-let _volumeHeld = false;  // a finger on a volume slider: nothing moves it but the finger
+let _volumeHeld = false;  // a finger or the mouse button on a volume slider: nothing else moves it
+let _volumeWanted = 0;  // the last level this page asked for
+let _levelAt = 0;  // when the server last said the level of this page's device
+const LEVEL_FRESH = 6000;  // ms: older than this, somebody may have turned it down since (the page was hidden, the server away)
 const _maxVolume = () => playerState?.max_volume || 100;  // the device's limit, set in Settings
 
+/** The level a step, a notch or a swipe counts from: what this page asked for a moment ago, else what the device said a moment ago; never where a
+ *  slider was left, which may be far louder. null: not known now. It is asked for, and nothing is sent. */
+function _levelNow() {
+  if (_deviceUnseen()) return _askLevel();
+  if (Date.now() - _volumeTouched <= 2000) return _volumeWanted;
+  const level = playerState?.volume;
+  if (typeof level === 'number' && Date.now() - _levelAt < LEVEL_FRESH) return Math.min(level, _maxVolume());
+  return _askLevel();
+}
+
+/** Another tab of this browser chose another device, and this page has not heard of that one yet: what it shows is about the one before. */
+const _deviceUnseen = () => playerState?.zone !== undefined && playerState.zone !== WaxZone.get();
+
+function _askLevel() {
+  if (!_polling) _schedulePoll(0);  // one answer is waited for at a time
+  return null;
+}
+
+function volumeStep(delta) {
+  if (!playerState?.can_volume) return;
+  const level = _levelNow();
+  if (level !== null) setVolume(level + delta);
+}
+
 function setVolume(v) {
+  if (_deviceUnseen()) return void _askLevel();
   v = Math.max(0, Math.min(_maxVolume(), Math.round(Number(v))));
   const vol = document.getElementById('np-volume');
   vol.value = v;
   vol.style.setProperty('--fill', `${v / _maxVolume() * 100}%`);
   _volumeTouched = Date.now();
+  _volumeWanted = v;
   showVolumeOsd(v);
   if (typeof NowPlaying !== 'undefined') NowPlaying.showVolume(v);
   // sent while it moves, not only once it stops: at most every VOLUME_EVERY ms, the last value always
   clearTimeout(_volumeTimer);
+  const zone = WaxZone.get();
   const wait = Math.max(0, VOLUME_EVERY - (performance.now() - _volumeSentAt));
   _volumeTimer = setTimeout(() => {
+    if (WaxZone.get() !== zone) return;
     _volumeSentAt = performance.now();
     playerCommand('volume', { volume: v });
   }, wait);
@@ -484,12 +519,24 @@ function showVolumeOsd(v) {
 const TOUCH_VOLUME = { slow: 0.25, fast: 1.5, speed: 0.8, still: 6 };  // tuned on the iPad: 0.4 / 2.5 / 0.6 was too sensitive  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
 // how far (px) a finger may wander and still be a tap
 
+/** The mouse button is down on a volume slider. */
+function _holdVolume() {
+  _volumeHeld = true;
+  const over = new AbortController();
+  const end = () => {
+    over.abort();
+    _volumeHeld = false;
+  };
+  for (const type of ['pointerup', 'pointercancel', 'blur', 'contextmenu']) window.addEventListener(type, end, { signal: over.signal });  // let go anywhere
+  window.addEventListener('pointermove', e => { if (!e.buttons) end(); }, { signal: over.signal });  // or where the page did not hear of it
+}
+
 /**
  * Volume with a finger (an iPad, a phone), on the whole volume area (`zone`: the slider, its icons, the level): a swipe
  * in any direction, right or up louder, left or down quieter, by its distance and speed (fine when slow, further when
  * fast), sent while it moves; a tap on the slider sets the volume there (its end is the device's limit, Settings), a
  * tap on a button is that button's. The mouse keeps the browser's slider.
- * While held, no update from the device moves it.
+ * While held, no update from the device moves it, for the mouse too. Let go, it follows the device, also with the focus still on it.
  */
 function attachTouchVolume(input, zone = input) {
   if (!input || !zone || zone.dataset.touch) return;
@@ -501,6 +548,7 @@ function attachTouchVolume(input, zone = input) {
     if (drag) drag.touch = true;  // no click comes after this: a tap on a button is clicked below
   }, { passive: false });
   zone.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.target === input && e.button === 0 && !e.ctrlKey) _holdVolume();
     if (e.pointerType === 'mouse' || drag) return;
     if (!e.target.closest('button')) e.preventDefault();  // no jump to where the finger lands
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp,
@@ -512,7 +560,10 @@ function attachTouchVolume(input, zone = input) {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < TOUCH_VOLUME.still) return;  // still a tap
-    drag.moved = true;
+    drag.moved = true;  // no tap any more, also while the level is not known
+    const level = _levelNow();  // turned down on the device while the finger lay still: on from there. Its own steps of less than one stay
+    if (level === null) return void Object.assign(drag, { x: e.clientX, y: e.clientY, at: e.timeStamp });  // not known yet: this far does not count
+    if (Math.abs(level - drag.value) >= 1) drag.value = level;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     const now = e.timeStamp;  // when the finger was there, not when a busy page heard of it
@@ -539,9 +590,14 @@ function attachTouchVolume(input, zone = input) {
     const tapped = !drag.moved && e.type === 'pointerup' && drag.touch ? drag.button : null;
     drag = null;
     _volumeHeld = false;
-    _volumeTouched = Date.now();  // the device's next readings may still carry the level from before
     tapped?.click();
   };
+  input.addEventListener('keydown', e => {
+    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (!step) return;  // with ctrl or alt too: the browser's own step would count from the slider
+    e.preventDefault();
+    volumeStep(step);
+  });
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
 }
@@ -575,7 +631,7 @@ function initVolumeWheel(el = document.getElementById('np-volume-wrap')) {
     if (box && box.scrollHeight > box.clientHeight + 1) return;
     e.preventDefault();
     const step = e.deltaY ? wheelStep(w, e.deltaY, e.deltaMode > 0, e.timeStamp) : 0;  // sideways: nothing
-    if (step) setVolume(Number(document.getElementById('np-volume').value) + step);
+    if (step) volumeStep(step);
   }, { passive: false });
 }
 
@@ -603,6 +659,11 @@ function _applyState(s, sent) {
   if (!s || s.renderer === undefined) return;
   if (sent !== undefined && sent !== WaxZone.get()) return;
   if (s.zone !== undefined && s.zone !== WaxZone.get()) _zoneChanged(s.zone);
+  if (s.renderer?.udn !== playerState?.renderer?.udn) {  // another device: nothing meant for the one before reaches it
+    clearTimeout(_volumeTimer);
+    _volumeTouched = 0;
+  }
+  _levelAt = Date.now();
   const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
   if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
   if (BrowserPlayer.untold() && s.renderer?.udn === BrowserPlayer.udn) s.playing = BrowserPlayer.playing();  // it was paused here since
@@ -665,7 +726,7 @@ function _applyState(s, sent) {
   volWrap.classList.toggle('md:flex', !!s.can_volume && s.volume !== null);
   const max = s.max_volume || 100;
   if (vol.max !== String(max)) vol.max = max;  // the slider ends at the device's limit
-  if (s.volume !== null && !_volumeHeld && document.activeElement !== vol && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
+  if (s.volume !== null && !_volumeHeld && Date.now() - _volumeTouched > 2000) vol.value = s.volume;  // above the limit: pinned at the end
   vol.style.setProperty('--fill', `${vol.value / max * 100}%`);
   document.getElementById('np-volume-wrap').title = max < 100 ? `Volume, up to ${max} (scroll to change)` : 'Volume (scroll to change)';
 
@@ -710,7 +771,9 @@ function _noteServerTime(s, sentAt, receivedAt) {
 
 let _toldNoPlace = false;  // said once, until the player answers again
 
+let _polling = 0;  // answers waited for
 async function pollPlayer() {
+  _polling += 1;
   try {
     const sent = WaxZone.get();
     const sentAt = Date.now();
@@ -718,17 +781,24 @@ async function pollPlayer() {
     _noteServerTime(s, sentAt, Date.now());
     _toldNoPlace = false;
     _applyState(s, sent);
+    _levelAt = Math.min(_levelAt, sentAt);  // an answer that took long, the computer asleep meanwhile
   } catch (e) {  // offline: keep the last state. Or no place for this browser (server/player.py NoPlace)
     if (e.status === 503 && e.said && !_toldNoPlace) {
       _toldNoPlace = true;
       toast(e.said, 'error');
     }
+  } finally {
+    _polling -= 1;
   }
   // a background tab only needs to notice a track change now and then
   _schedulePoll(document.hidden ? 15000 : playerState?.playing || BrowserPlayer.playing() ? 1000 : 4000);
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) _schedulePoll(0); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  _levelAt = 0;  // a hidden page hears of the device now and then only
+  _schedulePoll(0);
+});
 
 function _schedulePoll(ms) {
   clearTimeout(_playerPoll);
