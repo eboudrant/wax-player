@@ -2104,6 +2104,67 @@ test.describe('Player', () => {
   });
 });
 
+test.describe('Nothing cut, covered or in a colour of the browser', () => {
+  const box = (page, sel) => page.locator(sel).first().boundingBox();
+
+  test('with larger text the player stays above the tabs of a phone', async ({ page }) => {
+    test.skip(isDesktop(page), 'the tabs are on a phone');
+    await openLibrary(page);
+    for (const size of ['small', 'default', 'large', 'larger']) {
+      await page.evaluate(s => WaxDesign.setTextSize(s), size);
+      await page.waitForTimeout(100);
+      const bar = await box(page, '#now-playing'), icon = await box(page, '#bottom-nav i'), nav = await box(page, '#bottom-nav');
+      expect(bar.y + bar.height, `${size}: above the icons`).toBeLessThanOrEqual(icon.y);
+      expect(bar.y + bar.height, `${size}: no gap`).toBeGreaterThanOrEqual(nav.y);
+    }
+  });
+
+  test('Up next: the length of a track is whole, whatever its names', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => openQueue());
+    const length = page.locator('.queue-row').nth(1).getByText('4:22', { exact: true });
+    await expect(length).toBeVisible();
+    expect(await length.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis')).toBe(true);
+  });
+
+  test("an artist's name has the whole line on a phone", async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#library/artists/the%20quiet%20harbour');
+    const name = page.locator('#browse-body h2');
+    await expect(name).toHaveText('The Quiet Harbour');
+    expect(await name.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  });
+
+  test('fields and ticks have the colours of the theme', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/backup');
+    const dir = page.locator('#backup-dir');
+    await dir.focus();
+    const got = await page.evaluate(() => {
+      const mix = `rgb(${getComputedStyle(document.documentElement).getPropertyValue('--wx-primary').trim().split(/\s+/).join(', ')})`;
+      const look = id => getComputedStyle(document.getElementById(id));
+      return { mix, border: look('backup-dir').borderTopColor, ring: look('backup-dir').boxShadow, tick: look('backup-on').backgroundColor };
+    });
+    expect(got.border).toBe(got.mix);
+    expect(got.ring).toContain(got.mix);
+    expect(got.tick).toBe(got.mix);
+  });
+
+  test('with the large meters the buttons stay in their column', async ({ page }) => {
+    test.skip(!isDesktop(page), 'two columns');
+    await page.addInitScript(() => localStorage.setItem('wp.npStage', 'meters'));
+    await mockApi(page);
+    for (const [width, height] of [[1024, 768], [1280, 800], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto('/?now');
+      await landed(page);
+      const column = await box(page, '#npf-seek'), first = await box(page, '.npf-transport > :first-child'), last = await box(page, '.npf-transport > :last-child');
+      expect(first.x, `${width}: left`).toBeGreaterThanOrEqual(column.x - 1);
+      expect(last.x + last.width, `${width}: right`).toBeLessThanOrEqual(column.x + column.width + 1);
+    }
+  });
+});
+
 test.describe('Now Playing screen', () => {
   /** Lit pixels of a canvas: the meter is drawn. */
   const lit = canvas => canvas.evaluate(c => {
