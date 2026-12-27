@@ -82,8 +82,7 @@ function _tracklistHtml(album) {
         </div>
         <span class="flex items-center gap-2">
           <span class="track-actions" onclick="event.stopPropagation()">
-            <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
-            <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
+            ${Playlists.trackButtons(t.id)}
           </span>
           ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">
             ${t.plays}<span class="hidden md:inline"> play${t.plays === 1 ? '' : 's'}</span><span class="md:hidden">×</span></span>` : ''}
@@ -128,7 +127,7 @@ function _renderAlbumBody(album) {
             title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
         </div>
         <div class="flex flex-wrap gap-1.5">
-          ${album.arriving ? `<span class="arriving-chip" title="The album is still being copied to the music folder: more tracks may come">
+          ${album.arriving ? `<span class="info-chip arriving-chip" title="The album is still being copied to the music folder: more tracks may come">
             <i class="bi bi-arrow-down-circle"></i> Arriving · ${album.track_count} track${album.track_count === 1 ? '' : 's'} so far</span>` : ''}
           ${album.year ? _chip(album.year) : ''}
           ${album.format ? _chip(album.format) : ''}
@@ -337,7 +336,7 @@ function showLike(kind, id, liked) {
   if (kind === 'album') {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
-  }
+  } else Playlists.liked(id, liked);
   return hearts;
 }
 

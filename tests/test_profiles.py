@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import albumsets, appearance, config, database, history, player, profiles, renderers, streammagic, userdata
+from server import albumsets, appearance, config, database, history, player, playlists, profiles, renderers, streammagic, userdata
 from server.handler import Handler
 from server.upnp.device import UpnpError
 from tests.test_player_logic import ScriptedRenderer
@@ -56,7 +56,7 @@ class EveryQueryNamesTheProfileTest(unittest.TestCase):
         missing = []
         for f in sorted(SERVER.rglob("*.py")):
             for line, text in _sql_texts(ast.parse(f.read_text(encoding="utf-8"))):
-                if not any(t in text for t in ("u.likes", "u.plays", "u.listens")) or text.startswith(SCHEMA_CHANGES) or "CREATE TABLE" in text:
+                if not any(t in text for t in ("u.likes", "u.plays", "u.listens", "u.playlists")) or text.startswith(SCHEMA_CHANGES) or "CREATE TABLE" in text:
                     continue
                 if "profile" not in text:
                     missing.append(f"{f.relative_to(SERVER.parent)}:{line}: {text[:90]}")
@@ -536,6 +536,12 @@ class PeopleTest(Library):
             self.refused(409, profiles.remove, "sam")
             database.conn().execute("DELETE FROM u.likes /* every profile */")
             database.conn().execute("DELETE FROM u.plays /* every profile */")
+        with profiles.use("sam"):
+            kept = playlists.create({"name": "Mine"})["id"]
+            playlists.change(kept, "delete", {})
+        self.refused(409, profiles.remove, "sam")  # it can still come back
+        database.conn().execute("UPDATE u.playlists /* every profile */ SET deleted_at = 1")
+        playlists.tidy(database.conn())
         profiles.keep("incognito", True, "sam")
         profiles.keep("theme", "pixel", "main")
         profiles.remove("sam")

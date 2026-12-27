@@ -93,7 +93,7 @@ async function forgetDiscogsToken() {
 
 function discogsChip(album) {
   return `<span class="contents" data-discogs="${album.id}">${album.discogs_url
-    ? `<a class="discogs-chip" href="${esc(album.discogs_url)}" target="_blank" rel="noopener" title="This album on Discogs">Discogs <i class="bi bi-box-arrow-up-right"></i></a>` : ''}</span>`;
+    ? `<a class="info-chip discogs-chip" href="${esc(album.discogs_url)}" target="_blank" rel="noopener" title="This album on Discogs">Discogs <i class="bi bi-box-arrow-up-right"></i></a>` : ''}</span>`;
 }
 
 /** The album's info was looked up again: its chips show the new link. */

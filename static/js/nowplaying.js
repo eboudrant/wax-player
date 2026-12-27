@@ -567,6 +567,7 @@ const NowPlaying = (() => {
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
     $('npf-device-name').textContent = here ? 'This browser' : r ? r.name : 'Choose a device';
+    $('npf-device').querySelector('i').className = `bi ${DeviceKinds.icon(DeviceKinds.of(r), true)}`;
     $('npf-device').classList.toggle('offline', !!r && !s.connected);
     const vol = !!(s?.can_volume && s.volume !== null);
     $('npf-volume').classList.toggle('hidden', !vol);
@@ -949,6 +950,7 @@ const NowPlaying = (() => {
     // Escape: a dialog or the drawer closes first (their own handlers), then this screen
     document.addEventListener('keydown', e => {
       if (!open || e.key !== 'Escape' || queueIsOpen() || AppModal.top()) return;
+      e.stopPropagation();  // this press is not for the page below too
       if (side === 'details' && document.activeElement?.closest?.('#npf-details')) toggleDetails();  // back to the cover first
       else close();
     }, true);

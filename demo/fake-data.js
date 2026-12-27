@@ -266,7 +266,15 @@ function listenHistory() {
   return out;
 }
 
-const api = { historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
+// each person's own lists (server/playlists.py): tracks by their number, or what is still known of one whose file is gone
+const PLAYLISTS = [
+  { id: 'fake-playlist-0001', name: 'Sunday morning', changed: NOW - 7200, tracks: [101, 203, 305, 402, 104, { title: 'Lamp Oil', artist: 'Mara Quist', album: 'Small Hours', duration: 214 }, 501, 101] },
+  { id: 'fake-playlist-0002', name: 'For the train', changed: NOW - 3 * 86400, tracks: [601, 602, 703] },
+  { id: 'fake-playlist-0003', name: 'To listen to again', changed: NOW - 9 * 86400, tracks: [] },
+  { id: 'fake-playlist-0004', name: 'Old favourites', changed: NOW - 40 * 86400, deleted_at: NOW - 5 * 86400, tracks: [801, 902] },
+];
+
+const api = { PLAYLISTS, historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

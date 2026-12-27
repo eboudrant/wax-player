@@ -20,6 +20,9 @@ fake API (`tests/shared.test.js`) are tested against it.
 client's, each counted once. The lines and the answers are described at the top of `server/outbox.py`; `OutboxAnswer` is the answer's shape. A refused line also
 has `why`, and a line about something that has moved has `now_at`, its new name.
 
+**Playlists** (`/api/playlists`, described at the top of `server/playlists.py`): each profile's own. A change says what is done, not how the playlist looks afterwards;
+`cases/playlists.json` has what each one makes of it, for a client that shows it before the answer is there. The name in `can` comes when all of it is there.
+
 **A device outside** (`"invitations"` in `can`): an admin's page shows a square code, and a device that scans it comes in at the port for outside with a key of its own.
 `cases/invitation.json` has the texts that are an invitation and those that are not, and what each answer means to a device. The text is
 `wax-player://invite/1/<name for outside>/<secret>/<address at home>/<the server's lasting name>`, the last two `-` when the server does not know them. Servers before 26.26.0

@@ -191,9 +191,8 @@ const Outside = (() => {
 
   /** Browsers and devices together, the last used first. */
   function _list() {
-    const icon = b => (/iPhone|Android/.test(b.browser) ? 'bi-phone' : /iPad/.test(b.browser) ? 'bi-tablet' : 'bi-laptop');
     const all = [..._devices().map(d => ({ ..._device(d), out: 'takeOut', label: 'Remove' })),
-      ...state.browsers.map(b => ({ ...b, icon: icon(b), name: b.browser || 'A browser', says: `${esc(_who(b.address))}. Last used ${_when(b.used)}`, out: 'out', label: 'Sign out' }))];
+      ...state.browsers.map(b => ({ ...b, icon: DeviceKinds.icon(DeviceKinds.named(b.browser || '')), name: b.browser || 'A browser', says: `${esc(_who(b.address))}. Last used ${_when(b.used)}`, out: 'out', label: 'Sign out' }))];
     return `<ul class="divide-y divide-outline-v/20">${all.sort((a, b) => !!b.new - !!a.new || b.used - a.used).map(x => `
       <li class="flex ${x.new ? 'flex-wrap sm:flex-nowrap' : ''} items-center gap-3 py-3 first:pt-0 last:pb-0">
         <i class="bi ${x.icon} text-xl text-primary"></i>
@@ -284,7 +283,7 @@ const Outside = (() => {
     try {
       state = await _filesPost(`/api/outside/${what}`, body);
     } catch (e) {
-      toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');  // TypeError: no answer at all
+      toast(ownWords(e), 'error');
       return false;
     }
     if (done) toast(done, 'success');
@@ -308,7 +307,7 @@ const Outside = (() => {
       const { check: found } = await _filesPost('/api/outside/check', {});
       if (state) state.check = found;  // another state than before, when something else was changed meanwhile
     } catch (e) {
-      toast(e instanceof TypeError ? 'wax-player cannot be reached' : e.message, 'error');
+      toast(ownWords(e), 'error');
     } finally {
       checking = false;
       show();

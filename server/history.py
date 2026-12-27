@@ -47,7 +47,6 @@ CREATE INDEX IF NOT EXISTS u.listens_track ON listens(track_path);
 CREATE INDEX IF NOT EXISTS u.listens_album ON listens(album_key);
 """
 
-OUTCOMES = ("playing", "finished", "skipped", "stopped")
 SAVE_EVERY = 30.0  # seconds between updates of the open row
 END_MARGIN = 5.0  # seconds before the end of a track where one that stops has finished it
 PASS_THROUGH = 5.0  # a track skipped before this many seconds was only passed through (Back, Next): not kept
@@ -256,6 +255,18 @@ def resume_point(track_id: int, profile: str = profiles.MAIN) -> float:
         return 0.0
     pos, dur = rows[0]["position"], rows[0]["duration"]
     return pos if 10 <= pos < (dur or 0) - 10 else 0.0
+
+
+def cut_at(track_id: int, renderer: str, profile: str = profiles.MAIN) -> float:
+    """When the last start of the server cut off this device's listen of that track, as last saved. 0: it was not in one, or nothing is written
+    down of it (incognito)."""
+    ids = tuple(_cut)
+    rows = ids and database.query(
+        "SELECT MAX(l.ended_at) AS at FROM u.listens l JOIN tracks t ON t.path = l.track_path WHERE +l.profile = ? AND t.id = ? AND l.renderer = ?"
+        f" AND l.id IN ({','.join('?' * len(ids))})",  # nosec B608 - placeholders only
+        (profile, track_id, renderer, *ids),
+    )
+    return (rows[0]["at"] or 0.0) if rows else 0.0
 
 
 def cut_off(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> dict | None:

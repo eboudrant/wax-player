@@ -41,7 +41,7 @@ Same architecture and libraries as More'Wax (decided 2026-12-04):
 - `sqlite3` (standard library) for the library; FTS5 for search later
 - `ffprobe` / `ffmpeg` subprocesses for tags, durations and cover art thumbnails (More'Wax also shells out to ffmpeg)
 - UPnP control point (Phase 2) in the standard library too: UDP sockets for SSDP, `urllib` for SOAP, the HTTP server for GENA
-- The Phase 0 tools keep `aiohttp`, `async-upnp-client`, `mutagen` as dev-only dependencies
+- The tests' pretend renderer uses `aiohttp`; nothing else needs a package
 - Frontend: Tailwind's script (a copy in `static/vendor/`), vanilla JS modules, hash router, no build step (same as More'Wax)
 - Docker image for linux/amd64 (DS1621+ is a Ryzen V1500B)
 
@@ -63,13 +63,15 @@ server/
   player.py      queue, gapless next, state machine
   auth.py        Google OAuth + LAN bypass (rewritten, not imported)
 static/          index.html, styles.css, js/ (router, api, state, library, album, nowplaying, queue, search)
-tools/           spike_evo.py
+tools/           scripts for the checks, the release and the demo
 tests/           unittest (run with pytest), fake renderer, Playwright screenshots later
 ```
 
 ## Phases
 
 ### Phase 0: Evo spike (go/no-go)  <- done: GO
+
+(The two tools of this phase did their work and are gone since December 2026: `git log -- tools/spike_evo.py` finds them.)
 
 `tools/spike_evo.py` checks discovery, accepted formats, playback with DIDL metadata and cover art,
 `SetNextAVTransportURI` gapless queueing, and event subscriptions. Run it from a laptop, then from

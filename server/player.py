@@ -66,6 +66,7 @@ HANDOVER_SECONDS = 15.0  # after the music of a Sonos group went quiet here: how
 BY_HAND = 3.0  # a shared queue goes to the device that plays it by its own remote after this long: a chosen one that starts its next track keeps it
 VOLUME_FOLLOWS = 4.0  # seconds a device has to report a volume it was given
 POLL_COUNTS = 3.0  # seconds that one look at the device counts as heard, at most
+AWAY_SHORT = 600.0  # seconds without the server after which a browser that has gone quiet does not start to sound again by itself
 GONE_SECONDS = 120.0  # a device that played and has not answered for this long no longer plays (switched off, a page closed)
 NOT_PLAYED_SECONDS = 6.0  # seconds a device stays stopped on a track it was just given: it cannot play it
 NOT_PLAYED_MOST = 3  # that many in a row, and it stays there
@@ -253,6 +254,7 @@ class Player:
         self.repeat = "off"
         self.shuffle = False
         self._original: list[int] | None = None
+        self._kept_at = 0.0  # when the queue was last saved before this start
         self._load_queue()
         if poll:  # tests drive _poll() themselves
             threading.Thread(target=self._loop, name="player", daemon=True).start()
@@ -265,6 +267,7 @@ class Player:
             return
         try:
             saved = json.loads(self.queue_file.read_text())
+            self._kept_at = self.queue_file.stat().st_mtime
         except (OSError, ValueError):
             return
         paths = [p for p in saved.get("paths", []) if isinstance(p, str)]
@@ -489,6 +492,57 @@ class Player:
         self.duration, self.position, self.last_playing_position = duration, position, position
         self._started += 1
 
+    def goes_on(self, dev: browser.BrowserDevice, tab: str, report: dict) -> bool:
+        """A page (or a client that plays by itself) reports what it plays, and nothing was told to it yet: the server started again, or had
+        forgotten this browser after a long silence. When it is a place in this browser's own queue, at the very address it was given for
+        it, it goes on as it is, and the queue with it. False: anything else, and it is told that nothing plays.
+
+        What has gone quiet meanwhile, waiting for the server or at the end of its track, sounds again only when the server was not away for
+        long: nobody expects music the next morning. Nor does it when the hour of the sleep timer has passed: then it is paused.
+        A page says for hours that its track is over, also when that was the end of the music (the queue's, the sleep timer's). So the next track
+        starts only when the start cut off this browser's listen of that very track: it was not over yet when the server was last there."""
+        state = report.get("state")
+        if not dev.untouched or not browser.counters(report) or state not in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK", "ENDED"):
+            return False
+        if not self.whose and queue_mode() == "shared" and default_udn() != dev.udn:
+            return False  # one queue for all, and it is on another device
+        with self.lock:
+            pos = self._entry_pos(str(report.get("uri") or ""))
+            if pos is None:
+                return False
+            was, self.device, self.index = self.index, dev, pos
+            quiet = bool(self.sleep.missed)
+            if state in ("TRANSITIONING", "ENDED") and not quiet:
+                e = self.queue[was] if 0 <= was < len(self.queue) else self.queue[pos]
+                cut = history.cut_at(e.track, dev.name, profiles.chosen(e.by))
+                quiet = time.time() - max(cut, self._kept_at) > AWAY_SHORT
+                if state == "ENDED":
+                    quiet = quiet or self.ended or pos != was or not cut
+                    # two browsers can have one name, and the same track last: this queue was saved when the track began, at the latest
+                    quiet = quiet or time.time() - self._kept_at > AWAY_SHORT + (database.get_track(e.track) or {"duration": 0})["duration"]
+            then = self._next_pos() if state == "ENDED" and not quiet else None
+            try:
+                uri = self._item(pos)[0]
+            except UpnpError:  # no longer in the library
+                uri = ""
+            if uri != report["uri"] or (state == "ENDED" and then is None) or not dev.take_word(tab, report, uri, state != "PAUSED_PLAYBACK" and not quiet):
+                self.index = was
+                return False
+            if pos != was or self.sleep.missed:
+                self.version += 1  # saved
+            self._told += 1  # a poll that asked before is out of date
+            self.ended, self.user_stopped, self.sleep.missed = False, False, 0.0
+            self.next_queued = None  # a device made anew was not told of it
+            try:
+                if then is not None:
+                    self._play_at(then)
+                else:
+                    self._queue_next()  # at once: near the end of a track, the page needs it to go on without a gap
+            except UpnpError as e:
+                self.error = str(e)
+        self._wake.set()
+        return True
+
     def restore(self):
         """Take this player's device (or the saved one) once discovery has found it."""
         udn = self.udn if self.udn is not None else renderers.load_settings().get("renderer_udn")
@@ -548,11 +602,11 @@ class Player:
     @contextlib.contextmanager
     def _or_as_before(self):
         """(lock held) A change of the queue made for a track that is to play now: put back when the device refuses it or does not answer."""
-        queue, index, original, cursor = list(self.queue), self.index, self._original, self.history_cursor
+        queue, index, original, cursor, shuffle = list(self.queue), self.index, self._original, self.history_cursor, self.shuffle
         try:
             yield
         except UpnpError:
-            self.queue, self.index, self._original, self.history_cursor = queue, index, original, cursor
+            self.queue, self.index, self._original, self.history_cursor, self.shuffle = queue, index, original, cursor, shuffle
             self.version += 1
             raise
 
@@ -573,7 +627,8 @@ class Player:
                     e.by = profile
                 self.version += 1
 
-    def play_tracks(self, track_ids: list[int], start: int = 0) -> dict:
+    def play_tracks(self, track_ids: list[int], start: int | None = 0, shuffle: bool = False) -> dict:
+        """`shuffle`: switched on with it; as it was, otherwise. `start` None: from any of them when shuffled, else from the first."""
         if not track_ids:
             raise UpnpError("nothing to play")
         self._room_for(len(track_ids))
@@ -583,6 +638,9 @@ class Player:
             self.queue = _entries(track_ids)
             self.version += 1
             self.history_cursor = None
+            self.shuffle = self.shuffle or shuffle
+            if start is None:
+                start = random.randrange(len(self.queue)) if shuffle else 0
             start = max(0, min(start, len(self.queue) - 1))
             if self.shuffle:  # the track asked for first, the others after it in a random order
                 self._original = [e.entry for e in self.queue]
@@ -623,7 +681,7 @@ class Player:
         self.transport = "TRANSITIONING"  # until a poll sees the new track: a resume seek must not hit the previous one
         self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
-        self._slept = None
+        self._slept, self.sleep.missed = None, 0.0
         self._started += 1
         self._untold, self._silent_start = self.queue[pos].entry, None
         self.was_playing = False  # what played before it says nothing about this one

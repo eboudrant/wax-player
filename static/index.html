@@ -80,6 +80,7 @@
     <section class="sticky top-[57px] z-40 bg-bg/80 backdrop-blur-xl -mx-6 px-6 md:-mx-10 md:px-10 xl:-mx-14 xl:px-14 py-3 mb-6">
       <nav id="browse-tabs" class="flex gap-4 md:gap-5 overflow-x-auto no-scrollbar mb-2" aria-label="Browse the library">
         <a class="browse-tab" data-mode="albums" href="#library">Albums</a>
+        <a data-home class="browse-tab" data-mode="playlists" href="#library/playlists">Playlists</a>
         <a class="browse-tab" data-mode="artists" href="#library/artists">Artists</a>
         <a class="browse-tab" data-mode="genres" href="#library/genres">Genres</a>
         <a class="browse-tab" data-mode="tags" href="#library/tags">Tags</a>
@@ -152,6 +153,14 @@
 <div id="view-album" class="view hidden">
   <main class="px-6 md:px-10 xl:px-14 pt-6 pb-32 w-full">
     <div id="detail-body" class="@container"></div>  <!-- layout follows its own width (narrower with the queue drawer open) -->
+  </main>
+</div>
+
+<!-- ── VIEW: PLAYLIST (#playlist/<id>, playlists.js) ────────── -->
+<div id="view-playlist" class="view hidden">
+  <main class="px-6 md:px-10 xl:px-14 pt-6 pb-32 w-full">
+    <div id="playlist-body" class="@container"></div>
+    <p id="playlist-say" class="sr-only" aria-live="polite"></p>
   </main>
 </div>
 
@@ -242,7 +251,7 @@
           <label class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <i class="bi bi-collection-play text-xl text-primary"></i>
             <span class="flex-1 min-w-[10rem] text-sm text-on-surface">Queue</span>
-            <select id="queue-mode" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setQueueMode(this)">
+            <select id="queue-mode" class="settings-select" onchange="setQueueMode(this)">
               <option value="auto">Automatic</option>
               <option value="device">A queue per device</option>
               <option value="shared">One queue for every device</option>
@@ -277,23 +286,23 @@
           <div id="settings-theme" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-palette text-xl text-primary"></i>
             <label for="theme-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Theme</label>
-            <select id="theme-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTheme(this)"></select>
+            <select id="theme-select" class="settings-select" onchange="setTheme(this)"></select>
           </div>
           <div id="settings-meter-look" class="hidden flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-speedometer2 text-xl text-primary"></i>
             <label for="meter-look-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Meters <span class="text-xs text-outline">· this theme has two</span></label>
-            <select id="meter-look-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setMeterLook(this)"></select>
+            <select id="meter-look-select" class="settings-select" onchange="setMeterLook(this)"></select>
           </div>
           <div id="settings-cover-colors" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-droplet-half text-xl text-primary"></i>
             <label for="cover-colors-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">The cover's colour in the player
               <span class="block text-xs text-outline">Behind what plays, and in the text of the album's details.</span></label>
-            <select id="cover-colors-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setCoverColors(this)"></select>
+            <select id="cover-colors-select" class="settings-select" onchange="setCoverColors(this)"></select>
           </div>
           <div id="settings-text-size" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-fonts text-xl text-primary"></i>
             <label for="text-size-select" class="flex-1 min-w-[10rem] text-sm text-on-surface">Text size <span class="text-xs text-outline">· this browser</span></label>
-            <select id="text-size-select" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setTextSizeSetting(this)"></select>
+            <select id="text-size-select" class="settings-select" onchange="setTextSizeSetting(this)"></select>
           </div>
         </div>
       </section>
@@ -334,7 +343,7 @@
           <div id="settings-scan-check" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-binoculars text-xl text-primary"></i>
             <label for="scan-check" class="flex-1 min-w-[10rem] text-sm text-on-surface">Look for new music</label>
-            <select id="scan-check" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setScanCheck(this)"
+            <select id="scan-check" class="settings-select" onchange="setScanCheck(this)"
               title="Only the folders' dates are read, then the files of a folder that changed; set it off if your NAS should let its disks sleep"></select>
             <p class="w-full text-xs text-outline">Only the folders' dates are read. Set it off if your NAS should let its disks sleep.
               <span id="scan-arriving" class="text-primary-dim"></span></p>
@@ -392,7 +401,7 @@
           <i class="bi bi-clock-history text-xl text-primary"></i>
           <p id="history-usage" class="flex-1 min-w-[12rem] text-sm text-on-surface"></p>
           <label class="flex items-center gap-2 text-xs text-outline">Keep up to
-            <select id="history-limit" class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8" onchange="setHistoryLimit(this)"></select>
+            <select id="history-limit" class="settings-select" onchange="setHistoryLimit(this)"></select>
           </label>
           <p class="w-full text-xs text-outline">A lower limit asks first when it would remove listens.</p>
         </div>
@@ -515,6 +524,48 @@
 </div>
 
 <!-- ── EDIT ALBUM: title, artist, year, genres (albumedit.js) ── -->
+<!-- playlists (playlists.js): a name, a question, and to which one something is added -->
+<div class="app-modal app-modal-small" id="playlist-name">
+  <div class="app-modal-dialog">
+    <form class="app-modal-content bg-surface rounded-xl overflow-hidden p-6" onsubmit="event.preventDefault(); Playlists.named()">
+      <h3 id="playlist-name-title" class="font-headline font-bold text-2xl text-on-surface">New playlist</h3>
+      <p id="playlist-name-sub" class="text-sm text-on-surface-v mt-2 empty:hidden"></p>
+      <input id="playlist-name-field" type="text" maxlength="200" autocomplete="off" aria-label="Name" oninput="Playlists.typed()"
+             class="w-full bg-transparent border border-outline rounded-lg mt-5 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
+      <div class="flex items-center justify-end gap-2 mt-5">
+        <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
+        <button id="playlist-name-save" type="submit" class="btn-primary-new">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="app-modal app-modal-small" id="playlist-ask">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden p-6">
+      <h3 id="playlist-ask-title" class="font-headline font-bold text-2xl text-on-surface break-words">Delete?</h3>
+      <p id="playlist-ask-text" class="text-sm text-on-surface-v mt-2"></p>
+      <div class="flex items-center justify-end gap-2 mt-6">
+        <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
+        <button id="playlist-ask-yes" type="button" class="btn-danger-solid" onclick="Playlists.yes()">Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="app-modal" id="playlist-add">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 class="font-headline font-bold text-2xl text-on-surface">Add to a playlist</h3>
+          <p id="playlist-add-sub" class="text-sm text-on-surface-v truncate mt-1"></p>
+        </div>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="playlist-add-list" class="px-3 pb-4 overflow-y-auto flex-1 min-h-0"></div>
+    </div>
+  </div>
+</div>
+
 <div class="app-modal" id="details-modal">
   <div class="app-modal-dialog app-modal-scrollable">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
@@ -891,12 +942,14 @@
 <script src="/static/js/library.js"></script>
 <script src="/static/js/browse.js"></script>
 <script src="/static/js/links.js"></script>
+<script src="/static/js/playlists.js"></script>
 <script src="/static/js/longtitles.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/coverflight.js"></script>
 <script src="/static/js/albumsets.js"></script>
 <script src="/static/js/albumedit.js"></script>
 <script src="/static/js/covers.js"></script>
+<script src="/static/js/devicekinds.js"></script>
 <script src="/static/js/player.js"></script>
 <script src="/static/js/admins.js"></script>
 <script src="/static/js/profiles.js"></script>

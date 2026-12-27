@@ -184,7 +184,23 @@
     },
     "OutboxAnswer": { "now": "number", "again": "boolean", "lines": ["OutboxLine"] },
     "OutboxLine": { "id": "string", "is": "string" },
-    "Tag": { "tag": "string", "count": "number" }
+    "Tag": { "tag": "string", "count": "number" },
+    "Playlists": { "playlists": ["Playlist"], "deleted": "number" },
+    "Playlist": {
+      "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "created": "number", "changed": "number", "deleted_at": "number?", "rev": "number"
+    },
+    "PlaylistDeleted": { "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "deleted_at": "number", "days_left": "number" },
+    "PlaylistsDeleted": { "playlists": ["PlaylistDeleted"], "deleted": "number" },
+    "PlaylistHas": { "id": "string", "name": "string", "tracks": "number", "covers": ["string"], "has": "boolean" },
+    "PlaylistsWith": { "playlists": ["PlaylistHas"], "deleted": "number" },
+    "PlaylistPage": {
+      "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "created": "number", "changed": "number", "deleted_at": "number?", "rev": "number",
+      "items": ["PlaylistItem"]
+    },
+    "PlaylistItem": {
+      "item": "number", "id": "number?", "title": "string", "artist": "string", "album": "string", "album_id": "number?", "art_hash": "string", "duration": "number", "liked": "boolean"
+    },
+    "PlaylistAdded": { "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "changed": "number", "rev": "number", "added": ["number"], "missing": "number" }
   },
   "routes": {
     "/api/hello": { "answer": "Hello", "example": "hello.json" },
@@ -213,6 +229,10 @@
     "/api/stats/listening?days=365&zone=UTC": { "answer": "Listening", "example": "listening.json" },
     "/api/stats/library": { "answer": "LibraryStats", "example": "library.json" },
     "/api/liked/tracks": { "answer": ["LikedTrack"], "example": "liked-tracks.json" },
+    "/api/playlists": { "answer": "Playlists", "example": "playlists.json" },
+    "/api/playlists?track=101": { "answer": "PlaylistsWith", "example": "playlists-with.json" },
+    "/api/playlists?deleted=1": { "answer": "PlaylistsDeleted", "example": "playlists-deleted.json" },
+    "/api/playlists/fake-playlist-0001": { "answer": "PlaylistPage", "example": "playlist.json" },
     "/api/player": { "answer": "Player", "example": "player.json" },
     "/api/tracks/102/waveform": { "answer": "Waveform", "example": "waveform.json" },
     "/api/tracks/102/meters": { "answer": "Meters", "example": "meters.json" },

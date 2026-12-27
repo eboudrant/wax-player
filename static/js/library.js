@@ -253,6 +253,7 @@ const AlbumMenu = {
     { name: 'Play now', icon: 'bi-play-fill', run: () => playAlbum(id, 0) },
     { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueAlbum(id, 'next') },
     { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueAlbum(id, 'end') },
+    ...Playlists.forAdding(() => Playlists.addAlbum(id)),
   ]),
 };
 
@@ -360,7 +361,7 @@ function renderLibrary() {
     grid.innerHTML = '';
     _placeAlbums(false);
     document.getElementById('library-tracks').classList.add('hidden');
-    document.getElementById('library-empty').classList.toggle('hidden', !!albums.length || browseMode === 'tracks');
+    document.getElementById('library-empty').classList.toggle('hidden', !!albums.length || browseMode === 'tracks' || browseMode === 'playlists');
     return;
   }
   if (browseMode !== 'albums') {

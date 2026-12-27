@@ -1,5 +1,6 @@
 """What somebody who signed in finds at the port for outside (server/door.py): the music, what is theirs, their own browser, and nothing of the house."""
 
+import gzip
 import json
 import os
 import socket
@@ -8,7 +9,25 @@ import time
 import unittest
 from unittest import mock
 
-from server import admins, browser, config, database, door, history, levelling, player, profiles, renderers, seektime, signin, smaller, userdata, waveform
+from server import (
+    admins,
+    browser,
+    config,
+    database,
+    door,
+    hello,
+    history,
+    levelling,
+    player,
+    playlists,
+    profiles,
+    renderers,
+    seektime,
+    signin,
+    smaller,
+    userdata,
+    waveform,
+)
 from server.handler import Handler
 from server.upnp.device import MEDIA_RENDERER, Device
 from tests import test_door, test_signin
@@ -67,6 +86,34 @@ class OutsideTest(test_door.Doors):
     GETS = """/ /api/hello /api/status /api/setup /api/profiles /api/albums /api/albums/1 /api/tracks /api/catalog /api/search?q=song /api/tags
         /api/liked/tracks
         /api/history /api/stats /api/stats/library /api/stats/listening /api/playing /api/renderers /api/player /api/player/queue /auth/me""".split()
+
+    def test_one_person_has_so_many_browsers(self):
+        mine = [f"browser-of-sam-{n:02d}" for n in range(player.EACH_BROWSERS + 1)]
+        with mock.patch.object(player, "_syncs", return_value=True):  # all have their page open
+            for c in mine[:-1]:
+                self.assertEqual(self.out("sam", "GET", "/api/player", client=c)[0], 200)
+            status, said = self.out("sam", "GET", "/api/player", client=mine[-1])
+            self.assertGreaterEqual(status, 400)
+            self.assertIn("too many of your browsers", said["error"])
+            self.assertEqual(self.out("kim", "GET", "/api/player", client=C1)[0], 200, "there is room for another person")
+        self.assertEqual(self.out("sam", "GET", "/api/player", client=mine[-1])[0], 200, "one that is closed makes room")
+
+    def test_what_is_closed_here_is_not_said_to_be_there(self):
+        self.assertEqual(self.out("sam", "GET", "/api/playlists")[0], 403)
+        can = self.out("sam", "GET", "/api/hello")[1]["can"]
+        self.assertEqual(can, [c for c in hello.CAN if c != "playlists"])
+        at_home = json.loads(self.ask(self.home, "GET", "/api/hello")[2])["can"]
+        self.assertEqual(at_home, list(hello.CAN))
+
+    def test_the_page_is_the_same_packed(self):
+        cookie = f"{door.SESSION}=sam"
+        status, plain, page = self.ask(self.door, "GET", "/", Cookie=cookie)
+        self.assertEqual((status, plain.get("Content-Encoding")), (200, None))
+        status, headers, packed = self.ask(self.door, "GET", "/", Cookie=cookie, Accept_Encoding="gzip")
+        self.assertEqual((status, headers["Content-Encoding"]), (200, "gzip"))
+        self.assertIn("Accept-Encoding", headers["Vary"])
+        self.assertEqual(gzip.decompress(packed), page)
+        self.assertLess(len(packed), len(page))
 
     def test_nothing_of_the_house_in_any_answer(self):
         with profiles.use(self.sam):
@@ -354,6 +401,20 @@ class OutsideTest(test_door.Doors):
         self.assertTrue(old.exists(), "the one that comes back just now")
         there = lambda whose: [n for n in range(6) if player._queue_file(f"browser:{n}", whose).exists()]  # noqa: E731
         self.assertEqual((there("kim@example.com"), there("sam@example.com"), there("")), ([4, 5], [*range(6)], [*range(6)]))
+
+    def test_a_playlist_plays_for_its_own_person_only(self):
+        ours = playlists.create({"name": "Kim's", "track_ids": [2, 1]})["id"]
+        with profiles.use(self.sam):
+            theirs = playlists.create({"name": "Sam's", "track_ids": [1]})["id"]
+        self.sync("kim", C1)
+        self.sync("kim", C1, "select")
+        for path in ("/api/player/play", "/api/player/queue/add"):
+            status, state = self.out("kim", "POST", path, {"playlist": ours}, client=C1)
+            self.assertEqual((status, state["track"]["id"]), (200, 2))
+            for h in ({}, {"X_Wax_Profile": self.sam}):  # whatever the request says of who it is
+                self.assertEqual(self.out("kim", "POST", path, {"playlist": theirs}, client=C1, **h), (404, {"error": "not found"}))
+            self.assertEqual(self.out("kim", "POST", path, {"playlist": "z" * 32}, client=C1), (404, {"error": "not found"}))
+        self.assertNotEqual(self.out("kim", "GET", f"/api/playlists/{ours}")[0], 200, "to come")
 
     def test_a_queue_has_an_end(self):
         self.sync("kim", C1)

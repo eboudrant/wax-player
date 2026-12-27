@@ -615,6 +615,17 @@ class PlayerLogicTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pl.set_repeat("twice")
 
+    def test_a_playlist_starts_shuffled(self):
+        with mock.patch.object(player.random, "randrange", return_value=2):
+            s = self.pl.play_tracks([1, 2, 3], None, True)
+        self.assertEqual((s["shuffle"], s["index"], self.pl.queue[0].track, len(self.pl.queue)), (True, 0, 3, 3))
+        self.assertEqual([e.track for e in sorted(self.pl.queue, key=lambda e: self.pl._original.index(e.entry))], [1, 2, 3], "its order comes back")
+        self.assertTrue(self.pl.play_tracks([1, 2], None)["shuffle"], "as the listener left it")
+        self.pl.set_shuffle(False)
+        with mock.patch.object(self.dev, "call", side_effect=player.UpnpError("no")), self.assertRaises(player.UpnpError):
+            self.pl.play_tracks([1, 2, 3], None, True)
+        self.assertFalse(self.pl.shuffle, "refused: all as it was")
+
     def test_shuffle_on_when_an_album_starts(self):
         self.pl.set_shuffle(True)
         s = self.pl.play_tracks([1, 2, 3], 2)

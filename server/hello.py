@@ -10,6 +10,7 @@ import re
 from server import access, config, database, otherserver, renderers
 
 API = 1
+HOME_ONLY = {"playlists"}  # of CAN: not said to a client outside, for as long as the port there is closed for it (server/door.py INSIDE)
 CAN: tuple[str, ...] = (
     "events",
     "settings",
@@ -23,6 +24,7 @@ CAN: tuple[str, ...] = (
     "invitations",
     "proves",
     "signs_in",
+    "playlists",
 )  # events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
 # play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
 # files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
@@ -32,11 +34,13 @@ CAN: tuple[str, ...] = (
 # invitations: a device comes in at the port for outside with an invitation and a key of its own, X-Wax-Key (server/invitation.py)
 # proves: at home, such a device can tell that this is its server, /api/outside/prove (server/invitation.py)
 # signs_in: a person of the list can let a device in from outside, /auth/device at that port (server/letin.py)
+# playlists: /api/playlists, each profile's own (server/playlists.py). Not outside yet: the port there answers none of it
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
 
-def answer() -> dict:
-    return {"app": "wax-player", "api": API, "version": config.VERSION, "can": list(CAN), "library": database.library_id(), "server": database.server_id()}
+def answer(outside: bool = False) -> dict:
+    can = [c for c in CAN if not (outside and c in HOME_ONLY)]
+    return {"app": "wax-player", "api": API, "version": config.VERSION, "can": can, "library": database.library_id(), "server": database.server_id()}
 
 
 def met(headers, path: str = "") -> None:

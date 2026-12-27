@@ -18,7 +18,7 @@ function _rendererLabel() {
   const btn = document.getElementById('renderer-btn');
   if (!btn) return;
   const icon = btn.querySelector('i');
-  if (icon) icon.className = `bi ${here ? (BrowserPlayer.mobile ? 'bi-phone' : 'bi-laptop') : 'bi-speaker-fill'}`;
+  if (icon) icon.className = `bi ${DeviceKinds.icon(DeviceKinds.of(r), true)}`;
   const connected = !!r && !!playerState.connected;
   btn.classList.toggle('connected', connected);
   btn.classList.toggle('offline', !!r && !connected);
@@ -26,18 +26,20 @@ function _rendererLabel() {
     : here ? 'Playing in this browser. Choose the device to play on'
     : connected ? `Connected to ${r.name}. Choose the device to play on`
     : playerState.standby ? `${r.name} is in standby. Choose the device to play on`
+    : DeviceKinds.gone(r, playerState) ? `${r.name} is out of reach. Choose the device to play on`
     : `${r.name} is not answering. Choose the device to play on`;
 }
 
-/** `udn`: an id the device gives itself. Read from data-udn, never written inside the script: a quote in it would be code. */
-function _rendererRowHtml(selected, onclick, icon, title, sub, udn = '') {
+/** `udn`: an id the device gives itself. Read from data-udn, never written inside the script: a quote in it would be code.
+ *  `gone`: out of reach: faint, it says so, and it cannot be chosen until it answers. */
+function _rendererRowHtml(selected, onclick, icon, title, sub, udn = '', gone = false) {
   return `
     <button class="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
-            data-udn="${esc(udn)}" onclick="${onclick}">
-      <i class="bi ${icon} ${selected ? 'text-primary' : 'text-outline'} text-xl"></i>
+            data-udn="${esc(udn)}" onclick="${onclick}" ${gone ? 'disabled' : ''}>
+      <i class="bi ${icon} ${selected && !gone ? 'text-primary' : 'text-outline'} ${gone ? 'opacity-[0.45]' : ''} text-xl"></i>
       <span class="flex-1 min-w-0">
-        <span class="block text-sm text-on-surface truncate">${esc(title)}</span>
-        <span class="block text-xs text-outline truncate">${esc(sub)}</span>
+        <span class="block text-sm text-on-surface truncate ${gone ? 'opacity-70' : ''}">${esc(title)}</span>
+        <span class="block text-xs text-outline truncate">${gone ? 'Out of reach' : esc(sub)}</span>
       </span>
       ${selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
     </button>`;
@@ -46,8 +48,9 @@ function _rendererRowHtml(selected, onclick, icon, title, sub, udn = '') {
 function _rendererListHtml(s) {
   // this browser first: always there, it needs no network device (server/browser.py)
   const mine = BrowserPlayer.udn;
-  const here = _rendererRowHtml(s.selected === mine, 'selectThisBrowser()', BrowserPlayer.mobile ? 'bi-phone' : 'bi-laptop',
-    'This browser', `${BrowserPlayer.name} · plays on this ${BrowserPlayer.mobile ? 'phone or tablet' : 'computer'}`);
+  const kind = DeviceKinds.named(BrowserPlayer.name);
+  const here = _rendererRowHtml(s.selected === mine, 'selectThisBrowser()', DeviceKinds.icon(kind, s.selected === mine),
+    'This browser', `${BrowserPlayer.name} · plays on this ${kind === 'computer' ? 'computer' : 'phone or tablet'}`);
   const devices = s.renderers.filter(r => r.udn !== mine);
   if (!devices.length) {
     return `${here}<div class="text-center py-6 text-outline">
@@ -57,7 +60,7 @@ function _rendererListHtml(s) {
     </div>`;
   }
   return here + devices.map(r => r.browser
-    ? _rendererRowHtml(r.selected, 'selectRenderer(this.dataset.udn)', 'bi-window', r.name, 'A web browser on another screen', r.udn)
+    ? _rendererRowHtml(r.selected, 'selectRenderer(this.dataset.udn)', DeviceKinds.icon(DeviceKinds.of(r), r.selected), r.name, DeviceKinds.says(r), r.udn, DeviceKinds.gone(r, playerState))
     : `
     <div class="flex items-center gap-2">
     <button class="flex-1 min-w-0 flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${r.selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
@@ -184,6 +187,7 @@ async function playerCommand(cmd, body = {}) {
     return;
   }
   _wakingToast(cmd);
+  if (playerState?.renderer?.udn === BrowserPlayer.udn && BrowserPlayer.press(cmd)) return _pressedHere();
   try {
     const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
@@ -198,8 +202,17 @@ async function playerCommand(cmd, body = {}) {
     }
     _applyState(s, sent);
   } catch (e) {
-    toast('The player did not respond', 'error');
+    toast(failureText(e), 'error');
   }
+  _schedulePoll(600);
+}
+
+/** The music of this page was paused or goes on, at once: shown so, then told to the server. Without an answer it is told when it is there again. */
+async function _pressedHere() {
+  const sent = WaxZone.get();
+  if (playerState.zone === undefined || playerState.zone === sent) _applyState({ ...playerState });
+  const s = await BrowserPlayer.tell();
+  if (s) _applyState(s, sent);
   _schedulePoll(600);
 }
 
@@ -592,6 +605,7 @@ function _applyState(s, sent) {
   if (s.zone !== undefined && s.zone !== WaxZone.get()) _zoneChanged(s.zone);
   const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
   if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
+  if (BrowserPlayer.untold() && s.renderer?.udn === BrowserPlayer.udn) s.playing = BrowserPlayer.playing();  // it was paused here since
   playerState = s;
   likesSaid(s);
   _tellError(s);
@@ -679,6 +693,7 @@ function _markCurrentTrack() {
     if (on) title?.setAttribute('aria-current', 'true');
     else title?.removeAttribute('aria-current');
   });
+  Playlists.mark();
 }
 
 // ── the server's clock: the VU meters place the precise position (state.clock) on this page's time ──
@@ -710,7 +725,7 @@ async function pollPlayer() {
     }
   }
   // a background tab only needs to notice a track change now and then
-  _schedulePoll(document.hidden ? 15000 : playerState?.playing ? 1000 : 4000);
+  _schedulePoll(document.hidden ? 15000 : playerState?.playing || BrowserPlayer.playing() ? 1000 : 4000);
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) _schedulePoll(0); });
@@ -795,14 +810,14 @@ async function _loadQueue(force = false) {
   const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
   const upcoming = items.filter(it => it.pos > q.index).length;
   const total = q.items.length;
-  // beside what it clears
-  const clear = '<button id="queue-clear" class="queue-clear" onclick="clearUpcoming()" title="Remove everything after the current track"><i class="bi bi-trash3"></i> Clear</button>';
+  _queueTracks = items.map(it => it.id);
+  const more = '<button id="queue-more" class="queue-more" onclick="_queueMenu(this)" title="More" aria-label="Save or clear what comes next" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>';
   let html = '';
   let last = null;
   items.forEach(it => {
     if (it.pos === q.index) html += '<div class="queue-section">Now playing</div>';
-    if (it.pos === q.index + 1) html += `<div class="queue-section"><span>Up next · ${upcoming}</span>${clear}</div>`;
-    if (q.index < 0 && it.pos === 0) html += `<div class="queue-section"><span>Queued · ${items.length}</span>${clear}</div>`;
+    if (it.pos === q.index + 1) html += `<div class="queue-section"><span>Up next · ${upcoming}</span>${more}</div>`;
+    if (q.index < 0 && it.pos === 0) html += `<div class="queue-section"><span>Queued · ${items.length}</span>${more}</div>`;
     if (it.disc_name && (it.album_id !== last?.album_id || it.disc_no !== last?.disc_no)) {  // a set or a box set: which disc plays next
       html += `<div class="queue-disc">Disc ${it.disc_no}${_discTitle(it.disc_name, it.album) ? ` · ${esc(it.disc_name)}` : ''}</div>`;
     }
@@ -811,6 +826,16 @@ async function _loadQueue(force = false) {
   });
   Keys.keep(list, () => { list.innerHTML = html; });
   list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+}
+
+let _queueTracks = [];  // what plays and what comes next, as the list shows it
+
+/** Beside what it is about: everything after the current track, for Clear. */
+function _queueMenu(el) {
+  PopMenu.toggle(el, 'queue', () => [
+    ...(OUTSIDE ? [] : [{ name: 'Save as a playlist', icon: 'bi-music-note-list', run: () => Playlists.save(_queueTracks) }]),
+    { name: 'Clear what comes next', icon: 'bi-trash3', run: () => clearUpcoming() },
+  ]);
 }
 
 function queueIsOpen() {

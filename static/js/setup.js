@@ -184,7 +184,7 @@ function _setupOnlineStep() {
     <p class="text-sm text-on-surface-v mb-8">wax-player can complete your library with release dates, labels, album stories and missing covers.</p>
     <div class="space-y-2">
       ${card(true, 'bi-globe2', 'Look them up online', 'Album titles and artists are sent to MusicBrainz, Wikipedia, Apple and Deezer. No account needed.')}
-      ${card(false, 'bi-wifi-off', 'Stay offline', 'Only the tags and covers in your files are used. Nothing leaves your network.')}
+      ${card(false, 'bi-wifi-off', 'Stay offline', 'Only the tags and covers in your files are used. Nothing leaves your network, unless you set it up yourself.')}
     </div>
     ${locked ? '<p class="text-xs text-outline mt-3">Set by the METADATA_ONLINE environment variable.</p>' : ''}`;
   _setupButtons('<i class="bi bi-play-fill"></i> Start listening', true, 'Your library is scanned next');

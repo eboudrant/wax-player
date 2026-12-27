@@ -95,6 +95,7 @@ class FollowTest(unittest.TestCase):
         self.run_sql("INSERT INTO u.album_info VALUES (?, 'found', '{}', 1, '')", key)
         self.run_sql("INSERT INTO u.album_loudness VALUES (?, -12, 'r128', 1, 1)", key)
         self.run_sql("INSERT INTO u.album_discogs VALUES (?, 'master', 5, 1)", key)
+        self.run_sql("INSERT INTO u.playlist_tracks VALUES (?, 1, 0, ?, 't', 'a', 'b', 9, 1, '', NULL)", key, path)
 
     def test_everything_follows_on_a_scan_that_found_nothing_new(self):
         self.mac_data(nfd(self.path), nfd(self.key))
@@ -102,6 +103,7 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(self.column("likes", "key"), [self.path, self.key])
         for table in ("plays", "listens"):
             self.assertEqual((self.column(table, "track_path"), self.column(table, "album_key")), ([self.path], [self.key]), table)
+        self.assertEqual([r["track_path"] for r in database.query("SELECT track_path FROM u.playlist_tracks")], [self.path])
         for table in ("album_tags", "album_covers", "album_info", "album_loudness", "album_discogs"):
             self.assertEqual(self.column(table, "album_key"), [self.key], table)
 
@@ -110,7 +112,9 @@ class FollowTest(unittest.TestCase):
         self.mac_data("Plain/01 One.flac", plain)
         self.mac_data(nfd("Gone/Été.flac"), nfd("Gone\x1fété"))  # an album that is no longer there keeps its data
         before = {t: database.query(f"SELECT * FROM u.{t}") for t in ("likes", "plays", "listens", "album_tags", "album_covers")}
+        lines = database.query("SELECT playlist, track_path FROM u.playlist_tracks ORDER BY 1")
         scanner.scan()
+        self.assertEqual(database.query("SELECT playlist, track_path FROM u.playlist_tracks ORDER BY 1"), lines)
         self.assertEqual(before, {t: database.query(f"SELECT * FROM u.{t}") for t in before})
 
     def test_what_the_library_spelling_has_already_wins(self):
