@@ -198,7 +198,7 @@ const Updates = (() => {
           <span class="block text-xs text-outline">${esc(checkOff || 'Checks GitHub once a day, and when you open Settings.')}</span></span>
       </label>
       ${_autoPart()}
-      ${_updatePart()}
+      <div id="updates-part">${_updatePart()}</div>
       ${_resultPart()}
       ${ReleaseNotes.list(s.releases)}`;
   }
@@ -289,7 +289,7 @@ docker rm wax-player</pre></details>`;
             <span class="block text-xs text-outline">${esc(why)}</span></span>
         </label>
         ${a.on && a.available ? `<label class="flex items-center gap-2 text-xs text-outline mt-2 pl-7">after
-          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled' : ''} onchange="Updates.setAuto({ time: this.value })"
+          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled' : ''} onchange="saveSoon(this, Updates.setAutoTime)"
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>` : ''}</div>`;
   }
 
@@ -549,5 +549,19 @@ docker rm wax-player</pre></details>`;
     timer = setTimeout(step, 1000);
   }
 
-  return { init, render, seen, setCheck, setAuto, notThisOne, checkNow, checkFromMenu, opened, confirmUpdate, confirmBack, latestNotes, notesOf };
+  /** The hour: only what says it is drawn again, somebody may still be typing in it. */
+  async function setAutoTime(input) {
+    try {
+      await _filesPost('/api/update/auto', { time: input.value });
+      await load();
+      _summary();
+      if ($('updates-part')) $('updates-part').innerHTML = _updatePart();
+      toast(`New versions install by themselves, after ${state.auto.time}`, 'success');
+    } catch (e) {
+      toast(String(e.message), 'error');
+      render();
+    }
+  }
+
+  return { init, render, seen, setCheck, setAuto, setAutoTime, notThisOne, checkNow, checkFromMenu, opened, confirmUpdate, confirmBack, latestNotes, notesOf };
 })();

@@ -134,3 +134,9 @@ const FullScreen = (() => {
 })();
 
 function toggleFullscreen() { FullScreen.toggle(); }
+
+/** An hour that is typed changes with each digit, a slider with each arrow key: saved once it stays as it is. An hour half typed is empty: not saved. */
+function saveSoon(input, save) {
+  clearTimeout(input._saving);
+  input._saving = setTimeout(() => { if (input.value) save(input); }, 800);
+}
