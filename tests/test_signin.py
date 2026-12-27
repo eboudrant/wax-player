@@ -517,7 +517,7 @@ class SignInTest(test_door.Doors):
         self.assertEqual(set(signin._sessions()), newest)
 
     def test_browsers_come_by_https_only(self):
-        """From the first page on, at every step of the way in. Not a device with a key, nor a file: they are told nothing about the name."""
+        """From the first page on, at every step of the way in. Not with what the page asks for then, nor at home."""
 
         def told(headers):
             return headers.get_all("Strict-Transport-Security")
