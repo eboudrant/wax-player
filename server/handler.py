@@ -153,6 +153,7 @@ from server import (
     hello,
     history,
     invitation,
+    letin,
     levelling,
     libraries,
     libstats,
@@ -967,13 +968,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 signin.put_person(body.get("address"), body.get("profile"))
             elif p == "/api/outside/people/remove":
                 signin.remove_person(body.get("address"))
+                invitation.leave_person(body.get("address"))  # not when they are on the list still: "signed out" would not be true
             elif p == "/api/outside/browsers/remove" and body.get("all") is True:
-                try:
-                    invitation.remove_all()
-                finally:
+                try:  # in this order: whoever is signed in can let a device in until the last moment
                     signin.remove_browsers()
+                finally:
+                    letin.end()
+                    invitation.remove_all()
             elif p == "/api/outside/browsers/remove":
-                signin.remove_browser(body.get("id"))
+                try:
+                    signin.remove_browser(body.get("id"))
+                finally:
+                    letin.end(str(body.get("id") or "-"))
             elif p == "/api/outside/invite" and "take_back" in body:
                 invitation.end(str(body["take_back"]) or "-")
             elif p == "/api/outside/invite":
@@ -982,11 +988,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(invitation.invite(body.get("profile"), self.headers), headers={"Cache-Control": "no-store"})
             elif p == "/api/outside/device":
                 if body.get("remove_all") is True:
+                    letin.end()
                     invitation.remove_all()
                 elif body.get("remove") is True:
                     invitation.remove(body.get("id"))
                 else:
-                    invitation.change(body.get("id"), body.get("profile"), body.get("name"))
+                    invitation.change(body.get("id"), body.get("profile"), body.get("name"), body.get("seen") is True)
             else:
                 return self._404()
         except (signin.SetupError, outsidecheck.Busy) as e:

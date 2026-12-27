@@ -9,7 +9,7 @@ through is known for sure.
 
 One check comes before everything else (`parse_request`): before a route is looked for, and whatever the method. What it does not name it
 refuses, so a function that is added to wax-player later is closed here until somebody writes it down:
-- OPEN: what answers without a sign-in;
+- OPEN: what answers without a sign-in, also the question of a device that asks to be let in (server/letin.py);
 - INSIDE: what answers whoever is signed in.
 While this port is wanted, port 8780 refuses what shows that it comes from outside (server/access.py own_door, Handler._safely).
 """
@@ -29,13 +29,14 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 
-from server import access, admins, browser, capabilities, config, hello, invitation, outsidecheck, player, profiles, renderers, signin
+from server import access, admins, browser, capabilities, config, hello, invitation, letin, outsidecheck, player, profiles, renderers, signin
 from server.handler import MAX_BODY_BYTES, Handler, Server
 
 OPEN: tuple[tuple[str, re.Pattern], ...] = (  # (method, the whole path)
-    ("GET", re.compile(r"/auth|/auth/(?:google|callback)|/api/hello")),
-    ("POST", re.compile(r"/auth/join")),
+    ("GET", re.compile(r"/auth|/auth/(?:google|callback|device)|/api/hello")),
+    ("POST", re.compile(r"/auth/(?:join|device)")),
 )
 # What there is for who signed in. A place of the page that asks for something else here shows it not (static/js/api.js OUTSIDE)
 INSIDE: tuple[tuple[str, re.Pattern], ...] = (
@@ -55,6 +56,8 @@ KEY = "X-Wax-Key"  # of a device that came in with an invitation (server/invitat
 
 # __Host-: the browser takes such a cookie only over https, from this very name, and no other name of the same domain can set it
 START, SESSION, KNOWN, REFUSED = "__Host-wax_start", "__Host-wax_session", "__Host-wax_known", "__Host-wax_refused"
+ASKED, ASKER = "__Host-wax_asked", "__Host-wax_asker"  # a device that asks to be let in, and who signed in to answer that (server/letin.py)
+FOR_DEVICE = "device."  # before the question and the secret in START: this sign-in is for that one alone
 KNOWN_DAYS = 400  # as long as a browser keeps a cookie
 # A browser that was here goes to this name by https only, also when somebody types it without: from the first visit on, nobody on the way can answer in
 # our place. It holds for every port of the name and outlasts the switch, so for half a year only, and for no other name of the domain.
@@ -84,7 +87,16 @@ PAGES = {
     "not_ready": ("Closed at the moment", "Nobody can sign in here now. Ask the person whose music this is.", "", ""),
     "trouble": ("The sign-in does not work now", "Something has to be put right at home. Tell the person whose music this is.", "", "Try again"),
 }
+# The question of a device that asks to be let in
+QUESTION = (
+    "Let this device in?",
+    "It calls itself <device>, and hears music as <who>, with the account <address>. Only if you have just begun this on the device yourself.",
+)
+ASKS = "A device asks to be let in. Sign in first, then you are asked."
+OVER = ("This is over", "It took too long, or was answered already. Begin again on the device.", "", "")
+FULL = ("There is no room for one more", f"You have let in {invitation.MOST_SIGNED} devices. One of them has to be removed first, at home.", "", "")
 PAGE_MAY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"  # the sign-in page
+QUESTION_MAY = PAGE_MAY.replace("form-action 'none'", f"form-action 'self' {letin.SCHEME}:")  # the press leads on to the device
 # Our pages, whole. Cloudflare writes "[email protected]" where an address stands, and adds a script that puts it back, which PAGE_MAY keeps out.
 # no-transform forbids that and any other change; <!--email_off--> round an address is Cloudflare's own word for it
 AS_IT_IS = "no-store, no-transform"
@@ -286,6 +298,7 @@ class DoorHandler(Handler):
     _reads = False  # it holds one of the turns of _reading
     _counted = ""  # the person this answer is counted for
     _kept = False  # this answer says who may keep it
+    _referrer = "no-referrer"
     sys_version = ""  # strangers are not told which Python answers
 
     def parse_request(self) -> bool:
@@ -305,7 +318,7 @@ class DoorHandler(Handler):
         outsidecheck.seen(self.path if self.command == "GET" else "", "outside")
         self.headers["X-Forwarded-For"] = "outside"  # wherever it is asked, this is not home, also when a proxy says nothing
         try:
-            self._cookies = {name: admins.cookie_of(self.headers, name) for name in (START, SESSION, KNOWN, REFUSED)}
+            self._cookies = {name: admins.cookie_of(self.headers, name) for name in (START, SESSION, KNOWN, REFUSED, ASKED, ASKER)}
             del self.headers["Cookie"]  # an admin's, for one: worth nothing here
             if key is None or self.path_only() == "/auth/join":  # there a device is a stranger still, whatever it sends along
                 self._who = signin.by_key(self._cookies[SESSION])
@@ -426,12 +439,16 @@ class DoorHandler(Handler):
                 return self._back_from_google()
             if p == "/auth/join":
                 return self._join()
+            if p == "/auth/device":
+                return self._pressed() if self.command == "POST" else self._question()
             if p == "/auth/me":
                 more = {"device": invitation.name_of(self._who)} if self._device else {}
                 return self.send_json({"address": self._who["address"], "profile": self._who["profile"], **more})
             if p == "/auth/out":
                 self._take_body()
                 gone = {} if self._device else {"Set-Cookie": self._cookie(SESSION, "", 0)}
+                if self._cookies[ASKER]:  # nor does who signed in for a question stay behind
+                    letin.leave(self._cookies[ASKER])
                 try:
                     (invitation if self._device else signin).leave(self._who["session"])
                 except OSError as e:
@@ -450,7 +467,8 @@ class DoorHandler(Handler):
             return self._say_no(invitation.Refused("trouble")) if self._device or self.path_only() == "/auth/join" else self._go("/auth/?why=trouble")
 
     def _join(self):
-        """A device with an invitation. It is a stranger until it is in: what it sends is small, and few are asked at once."""
+        """A device with an invitation, or with the code that a person's press gave it (server/letin.py). It is a stranger until it is in: what it
+        sends is small, and few are asked at once."""
         try:
             size = self.headers.get("Content-Length") or ""
             if not re.fullmatch(r"[1-9]\d{0,3}", size) or int(size) > invitation.MOST_BODY or self.headers.get_content_type() != "application/json":
@@ -465,29 +483,89 @@ class DoorHandler(Handler):
             if not _joining.enter():
                 raise invitation.Refused("later")
             try:
+                if "code" in body:
+                    return self.send_json(letin.redeem(body["code"] if "secret" not in body else None, body.get("proof"), body.get("key")))
                 return self.send_json(invitation.redeem(body.get("secret"), body.get("key"), body.get("device")))
             finally:
                 _joining.leave()
         except invitation.Refused as e:
             return self._say_no(e)
 
+    def _question(self):
+        """A device asks to be let in. What it asks with goes into a cookie, out of the address line; whoever is not signed in does that first."""
+        if self._query("ask"):
+            asked = letin.asked(self._query("ask"), self._query("device"))
+            letin.leave(self._cookies[ASKER])  # who signed in for the question before is not who answers this one
+            return self._go("/auth/device", self._cookie(ASKED, asked, letin.ASKING if asked else 0), self._cookie(ASKER, "", 0))
+        asked = letin.read(self._cookies[ASKED])
+        if not asked:
+            return self._words_page(*OVER)
+        person = letin.who(self._cookies[ASKER], self._who, asked[0])
+        if not person:
+            return self._sign_in_page(for_device=True)
+        try:
+            if invitation.has_many(person["address"], person["mark"]):
+                return self._words_page(*FULL)
+        except OSError:  # the list of devices cannot be read
+            return self._words_page(*PAGES["trouble"], for_device=True)
+        title, words = QUESTION
+        name = next((p["name"] for p in profiles.public() if p["id"] == person["profile"]), "")
+        form = (
+            f'<form method="post" action="/auth/device"><input type="hidden" name="word" value="{letin.question(person, *asked)}">'
+            '<button name="answer" value="yes">Let it in</button><button name="answer" value="no">No</button></form>'
+        )
+        why = self._query("why")  # of the press, or of another account that could not be used
+        note = "That did not count. Look once more, then press." if why == "press" else PAGES[why][2] or f"{PAGES[why][0]}." if PAGES.get(why) and why else ""
+        self._referrer = "same-origin"  # with no-referrer the browser would not say where the press comes from
+        return self._words_page(
+            title, words, note, "Use another account", form, for_device=True, device=f"\u201c{asked[1]}\u201d", who=name, address=person["address"]
+        )
+
+    def _pressed(self):
+        """Only from the question itself: another page cannot have its word, nor say that it is this one."""
+        size, said = self.headers.get("Content-Length") or "", {}
+        if re.fullmatch(r"[1-9]\d{0,2}", size) and self.headers.get_content_type() == "application/x-www-form-urlencoded":
+            said = dict(urllib.parse.parse_qsl(self.rfile.read(int(size)).decode("latin-1")))
+        else:
+            self._take_body()
+        here = self.headers.get("Origin") == f"https://{signin.host()}" or self.headers.get("Sec-Fetch-Site") == "same-origin"
+        person = letin.who(self._cookies[ASKER], self._who)
+        to = letin.answer(person, said.get("word", ""), said["answer"] == "yes") if person and here and said.get("answer") in ("yes", "no") else ""
+        if not to:
+            return self._go("/auth/device?why=press")
+        letin.leave(self._cookies[ASKER])
+        return self._go(to, self._cookie(ASKED, "", 0), self._cookie(ASKER, "", 0))
+
     def _start(self):
+        for_device = self._query("for") == "device"
+        asked = letin.read(self._cookies[ASKED]) if for_device else None
+        if for_device and not asked:
+            return self._go("/auth/device")  # where it says that this is over
         try:
             to, secret = signin.begin()
         except signin.SignInError as e:
-            return self._go(f"/auth/?why={e.why}")
-        return self._go(to, self._cookie(START, secret, signin.START_SECONDS))
+            return self._go(f"/auth/{'device' if for_device else ''}?why={e.why}")
+        return self._go(to, self._cookie(START, (f"{FOR_DEVICE}{asked[0]}." if asked else "") + secret, signin.START_SECONDS))
 
     def _back_from_google(self):
         """Always on to another address: this one holds a code, and stays in no history."""
         done = [self._cookie(START, "", 0)]
+        for_device, secret = self._cookies[START].startswith(FOR_DEVICE), self._cookies[START].rpartition(".")[2]
         try:
+            if for_device:  # only to answer a question: this browser is signed in no more than before
+                asked = letin.read(self._cookies[ASKED])
+                if not asked:
+                    return self._go("/auth/device", *done)
+                if self._cookies[START] != f"{FOR_DEVICE}{asked[0]}.{secret}":  # another device asked meanwhile: they did not sign in for that one
+                    return self._go("/auth/device?why=again", *done)
+                person = signin.finish_for_a_question(self._query("state"), self._query("code"), self._query("error"), secret, self._cookies[KNOWN])
+                return self._go("/auth/device", *done, self._cookie(ASKER, letin.signed_in_for_it(person, asked[0], self._who), letin.ASKING))
             browser = signin.browser_name(self.headers.get("User-Agent", ""))
-            key, known = signin.finish(self._query("state"), self._query("code"), self._query("error"), self._cookies[START], browser, self._cookies[KNOWN])
+            key, known = signin.finish(self._query("state"), self._query("code"), self._query("error"), secret, browser, self._cookies[KNOWN])
         except signin.SignInError as e:
             if e.address:  # shown once, to this browser only: never in the address line
                 done.append(self._cookie(REFUSED, base64.urlsafe_b64encode(e.address[:254].encode()).decode().rstrip("="), 60))
-            return self._go(f"/auth/?why={e.why}", *done)
+            return self._go(f"/auth/{'device' if for_device else ''}?why={e.why}", *done)
         if self._who:  # signed in already: the session before this one is not left lying about
             with contextlib.suppress(OSError):
                 signin.leave(self._who["session"])
@@ -509,27 +587,33 @@ class DoorHandler(Handler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _sign_in_page(self):
+    def _sign_in_page(self, for_device: bool = False):
         why = self._query("why")
         title, words, note, button = PAGES.get(why, PAGES[""])
         who = ""
         if self._cookies[REFUSED] and why == "not_listed":
             with contextlib.suppress(ValueError):
                 who = base64.urlsafe_b64decode(self._cookies[REFUSED] + "=" * (-len(self._cookies[REFUSED]) % 4)).decode()
+        return self._words_page(title, words, note or (ASKS if for_device and title == ASK[0] else ""), button, for_device=for_device, who=who)
+
+    def _words_page(self, title: str, words: str, note: str, button: str, form: str = "", for_device: bool = False, **names: str):
+        """One of ours. `names`: what is put into the words. It is somebody else's text, an address or what a device calls itself."""
+        shown = lambda m: f"<b><!--email_off-->{html.escape(names[m[1]])}<!--/email_off--></b>" if names.get(m[1]) else "somebody else"  # noqa: E731
         page = re.sub(r"<!--.*?-->\n?|/\*.*?\*/\n?", "", (config.STATIC_DIR / "sign-in.html").read_text(encoding="utf-8"), flags=re.S)
         parts = {
             "colors": _colors(),
             "title": html.escape(title),
-            "words": html.escape(words).replace("&lt;who&gt;", f"<b><!--email_off-->{html.escape(who)}<!--/email_off--></b>" if who else "somebody else"),
+            "words": re.sub(r"&lt;(who|device|address)&gt;", shown, html.escape(words)),
             "note": f'<p class="note" role="status">{html.escape(note)}</p>' if note else "",
             "button": html.escape(button),
-            "home": html.escape(self._home()),
-            "kind": "google" if button == GOOGLE else "plain" if button else "none",
+            "form": form,
+            "to": html.escape(f"{self._home()}/auth/google{'?for=device' if for_device else ''}"),
+            "kind": "question" if form else "google" if button == GOOGLE else "plain" if button else "none",
         }
         body = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m[1]], page).encode()  # in one go: nothing that is put in is looked at again
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Security-Policy", PAGE_MAY)
+        self.send_header("Content-Security-Policy", QUESTION_MAY if form else PAGE_MAY)
         self.send_header("Strict-Transport-Security", ONLY_HTTPS)
         if self._cookies[REFUSED]:
             self.send_header("Set-Cookie", self._cookie(REFUSED, "", 0))
@@ -562,7 +646,8 @@ class DoorHandler(Handler):
             self.send_header("Cache-Control", "private")
         self._kept = False
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", self._referrer)
+        self._referrer = "no-referrer"
         self.send_header("X-Robots-Tag", "noindex")
         if self._renew:
             self.send_header("Set-Cookie", self._cookie(SESSION, self._renew, signin.DAYS * 86400))
