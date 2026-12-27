@@ -4530,6 +4530,7 @@ test.describe('Pages', () => {
   test('settings: an hour is saved when the page goes right after', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings/backup');
+    await expect(page.locator('#backup-time')).toBeVisible();
     const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/backup/settings'), { timeout: 600 });
     await page.locator('#backup-time').evaluate(el => {
       el.value = '23:30';
