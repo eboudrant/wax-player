@@ -20,7 +20,8 @@ class TextTest(unittest.TestCase):
     def test_what_is_written_is_what_the_cases_say(self):
         for c in CASES["good"]:
             written = invitation.text(c["name"], c["secret"], c["home"] or "", c["server"] or "")
-            self.assertIn(c["text"], (written, "wax-player://invite/" + written.removeprefix("wax-player ").replace(" ", "/")))
+            before = "wax-player " + written.removeprefix("wax-player://invite/").replace("/", " ")  # versions before 26.26.0
+            self.assertEqual(c["text"], written if "://" in c["text"] else before)
             self.assertTrue(invitation.is_secret(c["secret"]))
             self.assertTrue(signin.NAME.fullmatch(c["name"]))
             if c["home"]:
@@ -106,7 +107,7 @@ class DeviceTest(test_outside.OutsideTest):
 
     def test_one_device_comes_in_once(self):
         secret = self.invite(Host="192.168.1.20:8780")
-        self.assertEqual(self.said["text"], f"wax-player 1 {signin.host()} {secret} 192.168.1.20:8780 {database.server_id()}")
+        self.assertEqual(self.said["text"], f"wax-player://invite/1/{signin.host()}/{secret}/192.168.1.20:8780/{database.server_id()}")
         self.assertEqual(TextTest.read(self.said["text"])[3], database.server_id())
         self.assertAlmostEqual(self.said["ends"], time.time() + 900, delta=5)
         status, said = self.join(secret)

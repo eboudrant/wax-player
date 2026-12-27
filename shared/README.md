@@ -21,9 +21,9 @@ client's, each counted once. The lines and the answers are described at the top 
 has `why`, and a line about something that has moved has `now_at`, its new name.
 
 **A device outside** (`"invitations"` in `can`): an admin's page shows a square code, and a device that scans it comes in at the port for outside with a key of its own.
-`cases/invitation.json` has the texts that are an invitation and those that are not, and what each answer means to a device. The text is `wax-player 1 <name for outside>
-<secret> <address at home> <the server's lasting name>`, the last two `-` when the server does not know them.
-A device reads the same parts in a second form too, `wax-player://invite/1/<name for outside>/<secret>/<address at home>/<lasting name>`; servers make the first one today. A text of more than 1024 characters is none.
+`cases/invitation.json` has the texts that are an invitation and those that are not, and what each answer means to a device. The text is
+`wax-player://invite/1/<name for outside>/<secret>/<address at home>/<the server's lasting name>`, the last two `-` when the server does not know them. Servers before 26.26.0
+make it as `wax-player 1 <the same parts with a space between>`, so a device reads both. A text of more than 1024 characters is none.
 `POST https://<name>/auth/join`
 `{"secret", "key", "device"}`: `key` is 32 random bytes that the device makes, as base64url without `=`, then sent as `X-Wax-Key` with every request but this one. A device keeps it
 unless the answer is 401 with `X-Wax-Why: signed_out`, and never sends it on to another address. `server/invitation.py` says the rest.

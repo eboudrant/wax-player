@@ -3,8 +3,9 @@ wax-player: devices that are let in by an invitation, for the port for outside (
 An admin makes an invitation at home, for one profile; the page shows it as a square code. A device that scans it redeems it once, at the
 address for outside, with a key that it made itself. From then on that key is who it is: no account, and never an admin's.
 
-- the text of the code: "wax-player 1 <name for outside> <secret> <address at home, or -> <lasting name, or ->", always six parts, one space between.
-  No web address on purpose: a camera finds nothing to open in it, and no other program can take it. The cases are in shared/cases/invitation.json.
+- the text of the code: "wax-player://invite/1/<name for outside>/<secret>/<address at home, or ->/<lasting name, or ->", always the same parts, nothing
+  escaped. No https address on purpose: a browser would keep the secret in its history. Versions before wrote "wax-player 1 <the same with spaces>",
+  which clients read as well. The cases are in shared/cases/invitation.json.
 - an invitation is only in memory, as a hash: one at a time, good once, for GOOD seconds. It ends with the port, with the name for outside and with
   its profile (`end`), and at a restart.
 - the name for outside often leads nowhere at home. There a device takes the invitation at home's port, with hashes only, as that port speaks plain
@@ -99,7 +100,7 @@ def home_address(headers) -> str:
 
 
 def text(name: str, secret: str, home: str = "", server: str = "") -> str:
-    return " ".join(("wax-player", "1", name, secret, *((home, server) if home and server else ("-", "-"))))
+    return "wax-player://invite/" + "/".join(("1", name, secret, *((home, server) if home and server else ("-", "-"))))
 
 
 # ── what is kept ──

@@ -8,6 +8,8 @@ const QR = require('../static/js/qr.js');
 const SECRET = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
 const READ = [
   [`wax-player 1 music.example.com ${SECRET} 192.168.1.20:8780 0123456789abcdef0123456789abcdef`, 8, '6521a8fa13f7486d'],
+  [`wax-player://invite/1/music.example.com/${SECRET}/192.168.1.20:8780/0123456789abcdef0123456789abcdef`, 8, '9760722be9d843dc'],
+  [`wax-player://invite/1/${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.example/${SECRET}/-/-`, 12, '886adf0da2cc415a'],
   ['A', 1, 'bc9009ae87ca68f1'],
   ['x'.repeat(200), 10, '64e9db0f7dcfa486'],
   [`wax-player 1 ${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.example ${SECRET} - -`, 11, '9dc62d09e69426a9'],
@@ -24,6 +26,6 @@ test('codes that were read back', () => {
 });
 
 test('the longest invitation there can be has room, and more than fits is said', () => {
-  assert.ok(QR.rows(`wax-player 1 ${'a'.repeat(253)} ${SECRET} ${'b'.repeat(253)}:65535 ${'c'.repeat(64)}`));
+  assert.ok(QR.rows(`wax-player://invite/1/${'a'.repeat(253)}/${SECRET}/${'b'.repeat(253)}:65535/${'c'.repeat(64)}`));
   assert.throws(() => QR.rows('z'.repeat(700)));
 });
