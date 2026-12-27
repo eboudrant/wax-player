@@ -742,6 +742,9 @@ class ProofTest(DeviceTest):
             with what:
                 self.assertEqual(self.ask_for(), "no_proof")
         self.assertNotEqual(self.ask_for(), "no_proof")
+        with mock.patch.object(invitation, "_save", side_effect=OSError), self.assertRaises(OSError):
+            invitation.remove(self.device)
+        self.assertEqual(self.ask_for(), "no_proof", "removed, also when that could not be written down")
         self.at_home("/api/outside/device", {"id": self.device, "remove": True})
         self.assertEqual(self.ask_for(), "no_proof")
 
@@ -771,6 +774,12 @@ class ProofTest(DeviceTest):
         with mock.patch.object(invitation.time, "monotonic", return_value=time.monotonic() + 61):
             self.assertNotEqual(self.ask_for(), "later")
             self.assertEqual(len(invitation._asked), 1, "who asked long ago is forgotten")
+        invitation._asked.clear()
+        start, got = time.monotonic(), []
+        for after in (0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 55, 61, 61, 61, 61, 61, 61):
+            with mock.patch.object(invitation.time, "monotonic", return_value=start + after):
+                got.append(self.ask_for() != "later")
+        self.assertEqual(got, [True] * 10 + [False] + [True] * 5 + [False], "ten in any minute")
 
     def test_over_the_wire(self):
         at = "{}:{}".format(*self.home)
