@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import albumedits, config, database, libraries, moved, renderers, scanner
+from server import albumedits, config, database, libraries, moved, playlists, renderers, scanner
 
 NOW = time.time()
 
@@ -77,6 +77,8 @@ class MovedTest(unittest.TestCase):
             c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'night', 1)", (key,))
             c.execute("INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at) VALUES (?, ?, '', '', '', 9, 1)", (path, key))
             c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, 'mine', 'upload', '', 1, 0)", (key,))
+            track = c.execute("SELECT id FROM tracks WHERE path = ?", (path,)).fetchone()[0]
+            playlists.create({"name": folder, "track_ids": [track]})
             albumedits.put(c, key, "year", 1999, 2001)
             c.commit()
 
@@ -85,6 +87,7 @@ class MovedTest(unittest.TestCase):
         for table, col, value in (
             ("likes", "key", key), ("likes", "key", path), ("album_tags", "album_key", key), ("plays", "album_key", key),
             ("plays", "track_path", path), ("album_covers", "album_key", key), ("album_edits", "album_key", key),
+            ("playlist_tracks", "track_path", path),
         ):  # fmt: skip
             rows = database.query(f"SELECT {col} FROM u.{table} /* every profile */ WHERE {col} = ?", (value,))
             self.assertEqual(len(rows), 1, f"{table} {value!r}")
@@ -109,6 +112,20 @@ class MovedTest(unittest.TestCase):
         (told,) = moved.listing()["albums"]
         self.assertEqual((told["title"], told["from_folder"], told["to_folder"]), ("Orbits", "Ada - Orbits", "2001 Orbits"))
         self.assertEqual(told["album_id"], database.query("SELECT id FROM albums WHERE key = ?", (self.key("2001 Orbits"),))[0]["id"])
+
+    def test_a_track_in_a_playlist_is_the_owners_too(self):
+        self.album("Ada - Orbits")
+        self.scan()
+        (track,) = database.query("SELECT id FROM tracks WHERE path = 'Ada - Orbits/02.flac'")
+        kept = playlists.create({"name": "Night", "track_ids": [track["id"]]})["id"]
+        (self.music / "Ada - Orbits").rename(self.music / "2001 Orbits")
+        self.scan()
+        self.assertEqual(playlists.get(kept)["items"][0]["title"], "Glass")
+        self.assertIsNotNone(playlists.get(kept)["items"][0]["id"])
+        self.assertEqual(len(moved.listing()["albums"]), 1, "told in Settings")
+        database.conn().execute("UPDATE u.playlist_tracks SET track_path = 'Ada - Orbits/02.flac'")  # as an older version would have left it
+        self.scan()
+        self.assertIsNotNone(playlists.get(kept)["items"][0]["id"])
 
     def test_the_folder_above_is_renamed(self):
         self.album("Ada/Orbits")
