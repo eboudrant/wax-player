@@ -14,12 +14,13 @@ their playlist, so the same track can be in it twice.
 What is taken away can come back: a line for an hour (`put_back`, at its place), a playlist for 30 days (`restore`). Until then it counts
 in what a profile may have.
 
-GET  /api/playlists?track=n    mine, the last changed first; `has`: this track is in it
-GET  /api/playlists?deleted=1  those that can still come back
+GET  /api/playlists?track=n    {"playlists", "deleted"}: mine, the last changed first, and how many can still come back; `has`: this track is in it
+GET  /api/playlists?deleted=1  those that can still come back, each with `days_left`
 GET  /api/playlists/<id>       one with its lines
 POST /api/playlists            {"name", "track_ids" or "album_id"?, "id"?}: a new one
 POST /api/playlists/<id>/add   {"track_ids" or "album_id", "after"?, "once"?}: at the end, or after that line (0: at the start)
      .../remove {"items"}  .../put_back {"items"}  .../move {"items", "after"}  .../rename {"name"}  .../delete  .../restore
+     .../purge                 a deleted one goes for good, to make room. Nothing else takes one away before its 30 days
 `id` and `once` are 16 to 64 letters, digits, "-" and "_", made by chance by who asks: a request sent twice, as its answer was lost, counts once.
 Each answer is the playlist as in the list; for a new one and for `add` also `added`, the numbers of the new lines, and `missing`, how many of
 the tracks are not in the library any more. `rev` goes up by one with each change: a page that sees it jump reads the playlist again.
@@ -28,6 +29,7 @@ A line that is gone already is no error, and what is put after a line that is go
 
 from __future__ import annotations
 
+import math
 import re
 import time
 import uuid
@@ -65,7 +67,7 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_path ON playlist_tracks(track_path)
 """
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
-CHANGES = ("add", "remove", "put_back", "move", "rename", "delete", "restore")
+CHANGES = ("add", "remove", "put_back", "move", "rename", "delete", "restore", "purge")
 MOST_LISTS = 500  # of a profile, deleted ones too
 MOST_LINES = 50_000  # in all of a profile's playlists together
 MOST_NAME = 200
@@ -112,16 +114,19 @@ def _brief(c, row) -> dict:
         "changed": row["changed"],
         "deleted_at": row["deleted_at"],
         "rev": row["rev"],
+        **({} if row["deleted_at"] is None else {"days_left": max(0, math.ceil((row["deleted_at"] - time.time()) / 86400 + KEEP_DAYS))}),
     }
 
 
-def listing(deleted: bool = False, track_id: int | None = None) -> list[dict]:
+def listing(deleted: bool = False, track_id: int | None = None) -> dict:
     with database.lock():
         c = database.conn()
+        since = time.time() - KEEP_DAYS * 86400
+        gone = c.execute("SELECT COUNT(*) FROM u.playlists WHERE profile = wax_profile() AND deleted_at > ?", (since,)).fetchone()[0]
         rows = c.execute(
             "SELECT * FROM u.playlists WHERE profile = wax_profile() AND"
             + (" deleted_at > ? ORDER BY deleted_at DESC, id" if deleted else " deleted_at IS NULL AND ? ORDER BY changed DESC, id"),  # nosec B608 - constants
-            (time.time() - KEEP_DAYS * 86400,),
+            (since,),
         ).fetchall()
         out = [_brief(c, r) for r in rows]
         if track_id is not None:
@@ -132,13 +137,16 @@ def listing(deleted: bool = False, track_id: int | None = None) -> list[dict]:
                 )
             }
             out = [{**p, "has": p["id"] in has} for p in out]
-    return out
+    return {"playlists": out, "deleted": gone}
 
 
-def _mine(c, playlist: str):
-    """The profile's own one, also a deleted one that can still come back. KeyError: there is none, or it is somebody else's."""
+def _mine(c, playlist: str, deleted: bool | None = False):
+    """The one way to a playlist, for whatever is done with it: this profile's own. `deleted`: one that can still come back, None: either.
+    KeyError: there is none, or it is somebody else's. The answer never says which."""
     row = c.execute("SELECT * FROM u.playlists WHERE id = ? AND profile = wax_profile()", (playlist,)).fetchone()
     if not row or (row["deleted_at"] is not None and row["deleted_at"] <= time.time() - KEEP_DAYS * 86400):
+        raise KeyError(playlist)
+    if deleted is not None and deleted != (row["deleted_at"] is not None):
         raise KeyError(playlist)
     return row
 
@@ -147,8 +155,6 @@ def get(playlist: str) -> dict:
     with database.lock():
         c = database.conn()
         row = _mine(c, playlist)
-        if row["deleted_at"] is not None:
-            raise KeyError(playlist)
         items = c.execute(
             f"SELECT p.item, t.id, COALESCE(t.title, p.title) AS title, CASE WHEN t.id IS NULL THEN p.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608
             " COALESCE(a.title, p.album) AS album, t.album_id, COALESCE(a.art_hash, '') AS art_hash, COALESCE(t.duration, p.duration) AS duration,"
@@ -164,7 +170,8 @@ def get(playlist: str) -> dict:
 
 
 def _name(asked) -> str:
-    name = " ".join(asked.encode("utf-8", "ignore").decode().split()) if isinstance(asked, str) else ""  # half a character is none
+    """One line, as a profile's name (profiles.py), but the same one twice is allowed."""
+    name = " ".join("".join(ch if ch.isprintable() else " " for ch in asked).split()) if isinstance(asked, str) else ""
     if not name:
         raise PlaylistError("a playlist needs a name")
     if len(name) > MOST_NAME:
@@ -214,7 +221,7 @@ def _tracks(c, body: dict) -> tuple[list, int]:
 
 
 def _full() -> PlaylistError:
-    return PlaylistError(f"your playlists can have {MOST_LINES:,} tracks in all, also those deleted in the last {KEEP_DAYS} days", 409)
+    return PlaylistError(f"your playlists can have {MOST_LINES:,} tracks in all, deleted ones too: delete one for good to make room", 409)
 
 
 # ── changing ──────────────────────────────────────────────
@@ -277,7 +284,7 @@ def create(body: dict) -> dict:
             return {**_brief(c, there), "added": [], "missing": 0}
         rows, missing = _tracks(c, body)
         if c.execute("SELECT COUNT(*) FROM u.playlists WHERE profile = wax_profile()").fetchone()[0] >= MOST_LISTS:
-            raise PlaylistError(f"you can have {MOST_LISTS} playlists, also those deleted in the last {KEEP_DAYS} days", 409)
+            raise PlaylistError(f"you can have {MOST_LISTS} playlists, deleted ones too: delete one for good to make room", 409)
         now = time.time()
         c.execute(
             "INSERT INTO u.playlists (id, profile, name, created, changed, next_item) VALUES (?, ?, ?, ?, ?, ?)",
@@ -300,9 +307,12 @@ def change(playlist: str, what: str, body: dict) -> dict:
     with database.lock():
         c = database.conn()
         tidy(c)
-        row = _mine(c, playlist)
-        if row["deleted_at"] is not None and what not in ("delete", "restore"):
-            raise KeyError(playlist)
+        row = _mine(c, playlist, {"delete": None, "restore": None, "purge": True}.get(what, False))
+        if what == "purge":
+            c.execute("DELETE FROM u.playlist_tracks WHERE playlist = ?", (playlist,))
+            c.execute("DELETE FROM u.playlists WHERE id = ? AND profile = wax_profile()", (playlist,))
+            c.commit()
+            return {"id": playlist, "purged": True}
         more: dict = {}
         now = time.time()
         if what == "add":
@@ -327,7 +337,7 @@ def change(playlist: str, what: str, body: dict) -> dict:
         if changed:
             c.execute("UPDATE u.playlists SET rev = rev + 1, changed = ? WHERE id = ? AND profile = wax_profile()", (now, playlist))
         c.commit()
-        return {**_brief(c, _mine(c, playlist)), **more}
+        return {**_brief(c, _mine(c, playlist, None)), **more}
 
 
 def _add(c, row, body: dict, more: dict) -> bool:

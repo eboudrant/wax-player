@@ -10,7 +10,8 @@ There is a queue for each player, likes and tags, but no playlists. This is the 
 - **A track that is gone from the disk keeps its line**, with the title, artist, album and length it had. When the file is back, so is the track.
 - **A change says what is done, not how the playlist looks afterwards**: add these after line 12, take out line 7. Two pages that change the same playlist keep each other's work, and nobody
   is asked which one is right. A line has a number of its own, so a track can be in a playlist twice.
-- **Taken away is not gone at once:** a line can be put back at its place for an hour, a playlist for 30 days.
+- **Taken away is not gone at once:** a line can be put back at its place for an hour, a playlist for 30 days. Who needs the room
+  can delete a deleted one for good; nothing else does before that. It is still in the backups made before.
 - A request can carry a mark made by chance. Sent twice, as its answer was lost, it counts once.
 - **Seen by its own profile only**; for any other it is not there. At home, without a sign-in, that is order and not a lock, as with the likes. No PIN is needed.
 - At the port for outside the new addresses are closed, as every new one until it is written down there.

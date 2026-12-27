@@ -90,7 +90,7 @@ class PlaylistTest(Base):
                 "liked": False,
             },
         )
-        self.assertEqual({k: v for k, v in p.items() if k not in ("added", "missing")}, playlists.listing()[0])
+        self.assertEqual({k: v for k, v in p.items() if k not in ("added", "missing")}, playlists.listing()["playlists"][0])
 
     def test_an_album_in_its_order_and_an_empty_one(self):
         self.assertEqual(self.ids(playlists.create({"name": "One", "album_id": 3})["id"]), [31, 32, 33])
@@ -189,33 +189,70 @@ class PlaylistTest(Base):
     def test_deleted_and_back(self):
         p, other = self.make(11)["id"], self.make(12, name="Other")["id"]
         self.assertIsNotNone(playlists.change(p, "delete", {})["deleted_at"])
-        self.assertEqual([x["id"] for x in playlists.listing()], [other])
-        self.assertEqual([x["id"] for x in playlists.listing(deleted=True)], [p])
+        self.assertEqual([x["id"] for x in playlists.listing()["playlists"]], [other])
+        self.assertEqual([x["id"] for x in playlists.listing(deleted=True)["playlists"]], [p])
         self.assertRaises(KeyError, playlists.get, p)
         for what in ("add", "remove", "put_back", "move", "rename"):
             self.assertRaises(KeyError, playlists.change, p, what, {"track_ids": [11], "items": [1], "after": 0, "name": "x"})
         playlists.change(p, "delete", {})
         playlists.change(p, "restore", {})
         playlists.change(p, "restore", {})
-        self.assertEqual((self.ids(p), playlists.listing(deleted=True)), ([11], []))
+        self.assertEqual((self.ids(p), playlists.listing(deleted=True)), ([11], {"playlists": [], "deleted": 0}))
         playlists.change(p, "delete", {})
         self.sql("UPDATE u.playlists SET deleted_at = ? WHERE id = ?", time.time() - 31 * 86400, p)
-        self.assertEqual(playlists.listing(deleted=True), [])
+        self.assertEqual(playlists.listing(deleted=True), {"playlists": [], "deleted": 0})
         self.assertRaises(KeyError, playlists.change, p, "restore", {})
         self.make(11)
         self.assertEqual(database.query("SELECT COUNT(*) AS n FROM u.playlist_tracks WHERE playlist = ?", (p,))[0]["n"], 0, "gone with its lines")
 
+    def test_deleted_for_good_makes_room(self):
+        p = self.make(11, 12)["id"]
+        self.assertRaises(KeyError, playlists.change, p, "purge", {})  # it has to be deleted first
+        playlists.change(p, "delete", {})
+        kept = playlists.listing()
+        self.assertEqual((kept["playlists"], kept["deleted"], playlists.listing(deleted=True)["playlists"][0]["days_left"]), ([], 1, 30))
+        self.sql("UPDATE u.playlists SET deleted_at = ?", time.time() - 29.5 * 86400)
+        self.assertEqual(playlists.listing(deleted=True)["playlists"][0]["days_left"], 1)
+        with profiles.use(self.sam):
+            self.assertRaises(KeyError, playlists.change, p, "purge", {})
+        with mock.patch.object(playlists, "MOST_LINES", 2), mock.patch.object(playlists, "MOST_LISTS", 1):
+            self.refused(409, self.make, 13)
+            playlists.change(p, "purge", {})
+            self.make(13)
+        self.assertEqual([r["n"] for r in database.query("SELECT COUNT(*) AS n FROM u.playlist_tracks")], [1])
+        for what in ("restore", "purge", "delete"):
+            self.assertRaises(KeyError, playlists.change, p, what, {})
+
+    def test_two_that_fill_it_at_the_same_time(self):
+        a, b = self.make(11)["id"], self.make(12)["id"]
+        done = []
+
+        def add(p):
+            try:
+                playlists.change(p, "add", {"track_ids": [21, 22, 23]})
+                done.append(True)
+            except playlists.PlaylistError:
+                done.append(False)
+
+        with mock.patch.object(playlists, "MOST_LINES", 6):
+            threads = [threading.Thread(target=add, args=(p,)) for p in (a, b)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(10)
+        self.assertEqual(sorted(done), [False, True])
+
     def test_which_ones_a_track_is_in(self):
         a, b = self.make(11, 12)["id"], self.make(12, name="B")["id"]
-        self.assertEqual({p["id"]: p["has"] for p in playlists.listing(track_id=11)}, {a: True, b: False})
+        self.assertEqual({p["id"]: p["has"] for p in playlists.listing(track_id=11)["playlists"]}, {a: True, b: False})
         playlists.change(a, "remove", {"items": [1]})
-        self.assertFalse(any(p["has"] for p in playlists.listing(track_id=11)))
-        self.assertNotIn("has", playlists.listing()[0])
+        self.assertFalse(any(p["has"] for p in playlists.listing(track_id=11)["playlists"]))
+        self.assertNotIn("has", playlists.listing()["playlists"][0])
 
     def test_only_its_own_profile_has_it(self):
         p = self.make(11, id="m" * 32)["id"]
         with profiles.use(self.sam):
-            self.assertEqual(playlists.listing(), [])
+            self.assertEqual(playlists.listing(), {"playlists": [], "deleted": 0})
             self.assertRaises(KeyError, playlists.get, p)
             for what in playlists.CHANGES:
                 self.assertRaises(KeyError, playlists.change, p, what, {"track_ids": [12], "items": [1], "after": 0, "name": "Mine now"})
@@ -237,7 +274,7 @@ class PlaylistTest(Base):
             self.refused(409, playlists.change, a, "add", {"track_ids": [31, 32]})
             self.refused(409, playlists.create, {"name": "x", "track_ids": [31, 32]})
             self.refused(409, playlists.change, a, "add", {"track_ids": [31] * 6})
-            self.assertEqual((self.ids(a), len(playlists.listing())), ([11, 12, 13], 1), "nothing of it is kept")
+            self.assertEqual((self.ids(a), len(playlists.listing()["playlists"])), ([11, 12, 13], 1), "nothing of it is kept")
             playlists.change(a, "add", {"track_ids": [31]})
             self.make()
             self.refused(409, playlists.create, {"name": "x"})
@@ -347,13 +384,13 @@ class RequestTest(Base):
         self.assertEqual(self.ask("GET", at, If_None_Match=tag)[0], 304, "not sent again")
         self.ask("POST", f"{at}/remove", {"items": [1]})
         self.assertEqual(self.ask("GET", at, If_None_Match=tag)[0], 200)
-        self.assertEqual([x["has"] for x in self.ask("GET", "/api/playlists?track=12")[1]], [True])
+        self.assertEqual([x["has"] for x in self.ask("GET", "/api/playlists?track=12")[1]["playlists"]], [True])
         self.assertEqual(self.ask("GET", at, X_Wax_Profile=self.sam)[0], 404)
-        self.assertEqual(self.ask("GET", "/api/playlists", X_Wax_Profile=self.sam)[1], [])
+        self.assertEqual(self.ask("GET", "/api/playlists", X_Wax_Profile=self.sam)[1], {"playlists": [], "deleted": 0})
         self.assertEqual(self.ask("POST", f"{at}/delete", {}, X_Wax_Profile=self.sam)[0], 404)
         self.assertEqual(self.ask("POST", f"{at}/delete", {})[0], 200)
         self.assertEqual(self.ask("GET", at)[0], 404)
-        self.assertEqual(len(self.ask("GET", "/api/playlists?deleted=1")[1]), 1)
+        self.assertEqual(self.ask("GET", "/api/playlists?deleted=1")[1]["deleted"], 1)
 
     def test_what_is_refused(self):
         for path in (
@@ -366,7 +403,31 @@ class RequestTest(Base):
             self.assertEqual(self.ask("POST", path, {"track_ids": [11]})[0], 404, path)
         self.assertEqual(self.ask("POST", "/api/playlists", {"name": ""})[0], 400)
         self.assertEqual(self.ask("GET", f"/api/playlists/{'x' * 16}")[0], 404)
-        self.assertEqual(self.ask("GET", "/api/playlists?track=abc")[1], [])
+        self.assertEqual(self.ask("GET", "/api/playlists?track=abc")[1]["playlists"], [])
+
+    def test_anothers_a_deleted_and_an_invented_one_are_answered_the_same(self):
+        with profiles.use(self.sam):
+            theirs = self.make(11)["id"]
+            gone = self.make(11)["id"]
+            playlists.change(gone, "delete", {})
+        mine, old = self.make(12)["id"], self.make(12)["id"]
+        playlists.change(old, "delete", {})
+        body = {"track_ids": [11], "items": [1], "after": 0, "name": "x"}
+        for p, but in ((theirs, ()), (gone, ()), ("z" * 32, ()), (old, ("delete", "restore", "purge")), (mine, None)):
+            for tag in ({}, {"If_None_Match": "*"}):
+                self.assertEqual(self.ask("GET", f"/api/playlists/{p}", **tag)[:2] == (404, {"error": "not found"}), but is not None, p)
+            for what in playlists.CHANGES if but is not None else ():
+                if what not in but:
+                    self.assertEqual(self.ask("POST", f"/api/playlists/{p}/{what}", body)[:2], (404, {"error": "not found"}), (p, what))
+                    self.assertEqual(self.ask("POST", f"/api/playlists/{p}/{what}", {})[:2], (404, {"error": "not found"}), "also when it asks nothing right")
+        with profiles.use(self.sam):
+            self.assertEqual((self.ids(theirs), playlists.listing()["deleted"]), ([11], 1))
+
+    def test_no_place_on_the_disk_in_any_answer(self):
+        p = self.make(11, 12)["id"]
+        self.sql("DELETE FROM tracks WHERE id = 11")
+        for path in (f"/api/playlists/{p}", "/api/playlists", "/api/playlists?track=12"):
+            self.assertNotIn(".flac", json.dumps(self.ask("GET", path)[1]))
 
     def test_a_long_one_goes_in_one_request(self):
         status, p, _ = self.ask("POST", "/api/playlists", {"name": "Long", "track_ids": [10_000_000_001] * 40_000 + [11] * 20_000})
