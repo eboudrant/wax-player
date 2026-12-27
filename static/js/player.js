@@ -453,16 +453,20 @@ const _maxVolume = () => playerState?.max_volume || 100;  // the device's limit,
 /** The level a step, a notch or a swipe counts from: what this page asked for a moment ago, else what the device said a moment ago; never where a
  *  slider was left, which may be far louder. null: not known now. It is asked for, and nothing is sent. */
 function _levelNow() {
+  if (_deviceUnseen()) return _askLevel();
   if (Date.now() - _volumeTouched <= 2000) return _volumeWanted;
   const level = playerState?.volume;
   if (typeof level === 'number' && Date.now() - _levelAt < LEVEL_FRESH) return Math.min(level, _maxVolume());
-  if (performance.now() - _levelAsked > 500) {
-    _levelAsked = performance.now();
-    _schedulePoll(0);
-  }
+  return _askLevel();
+}
+
+/** Another tab of this browser chose another device, and this page has not heard of that one yet: what it shows is about the one before. */
+const _deviceUnseen = () => playerState?.zone !== undefined && playerState.zone !== WaxZone.get();
+
+function _askLevel() {
+  if (!_polling) _schedulePoll(0);  // one answer is waited for at a time
   return null;
 }
-let _levelAsked = -500;
 
 function volumeStep(delta) {
   if (!playerState?.can_volume) return;
@@ -471,6 +475,7 @@ function volumeStep(delta) {
 }
 
 function setVolume(v) {
+  if (_deviceUnseen()) return void _askLevel();
   v = Math.max(0, Math.min(_maxVolume(), Math.round(Number(v))));
   const vol = document.getElementById('np-volume');
   vol.value = v;
@@ -481,8 +486,10 @@ function setVolume(v) {
   if (typeof NowPlaying !== 'undefined') NowPlaying.showVolume(v);
   // sent while it moves, not only once it stops: at most every VOLUME_EVERY ms, the last value always
   clearTimeout(_volumeTimer);
+  const zone = WaxZone.get();
   const wait = Math.max(0, VOLUME_EVERY - (performance.now() - _volumeSentAt));
   _volumeTimer = setTimeout(() => {
+    if (WaxZone.get() !== zone) return;
     _volumeSentAt = performance.now();
     playerCommand('volume', { volume: v });
   }, wait);
@@ -553,12 +560,10 @@ function attachTouchVolume(input, zone = input) {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < TOUCH_VOLUME.still) return;  // still a tap
-    if (!drag.moved) {
-      const level = _levelNow();  // held still, or picked up after a while: the level of now, not that of the slider
-      if (level === null) return void Object.assign(drag, { x: e.clientX, y: e.clientY, at: e.timeStamp });  // not known yet: this far does not count
-      drag.moved = true;
-      drag.value = level;
-    }
+    drag.moved = true;  // no tap any more, also while the level is not known
+    const level = _levelNow();  // turned down on the device while the finger lay still: on from there. Its own steps of less than one stay
+    if (level === null) return void Object.assign(drag, { x: e.clientX, y: e.clientY, at: e.timeStamp });  // not known yet: this far does not count
+    if (Math.abs(level - drag.value) >= 1) drag.value = level;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     const now = e.timeStamp;  // when the finger was there, not when a busy page heard of it
@@ -588,8 +593,8 @@ function attachTouchVolume(input, zone = input) {
     tapped?.click();
   };
   input.addEventListener('keydown', e => {
-    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
-    if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (!step) return;  // with ctrl or alt too: the browser's own step would count from the slider
     e.preventDefault();
     volumeStep(step);
   });
@@ -766,7 +771,9 @@ function _noteServerTime(s, sentAt, receivedAt) {
 
 let _toldNoPlace = false;  // said once, until the player answers again
 
+let _polling = 0;  // answers waited for
 async function pollPlayer() {
+  _polling += 1;
   try {
     const sent = WaxZone.get();
     const sentAt = Date.now();
@@ -780,6 +787,8 @@ async function pollPlayer() {
       _toldNoPlace = true;
       toast(e.said, 'error');
     }
+  } finally {
+    _polling -= 1;
   }
   // a background tab only needs to notice a track change now and then
   _schedulePoll(document.hidden ? 15000 : playerState?.playing || BrowserPlayer.playing() ? 1000 : 4000);

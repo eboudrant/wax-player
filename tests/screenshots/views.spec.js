@@ -2056,6 +2056,51 @@ test.describe('Player', () => {
     await page.waitForTimeout(300);
     expect(sent.at(-1), 'a level meant for one device does not reach another').not.toBe(48);
     expect(await page.evaluate(() => _levelNow())).toBe(10);
+
+    const quiet = async (what, why) => { const n = sent.length; await page.evaluate(what); await page.waitForTimeout(300); expect(sent.length, why).toBe(n); };
+    await vol.focus();
+    for (const [key, to] of [['PageUp', 20], ['Control+ArrowUp', 11]]) {
+      await old({ volume: 10 });
+      await page.evaluate(() => { document.getElementById('np-volume').value = 40; });  // where it was left
+      await page.keyboard.press(key);
+      await expect.poll(() => sent.at(-1), key).toBe(to);
+    }
+    await quiet(() => {
+      const other = WaxZone.get;
+      _volumeTouched = 0;
+      WaxZone.get = () => 'uuid:another';  // chosen in another tab, not heard of here yet
+      volumeStep(1);
+      setVolume(48);
+      WaxZone.get = other;
+    }, 'nothing is sent to a device this page does not show');
+  });
+
+  test('volume with a finger: on from the level of now, and no tap while it is not known', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', () => {});  // no answer
+    const finger = (type, dx, before = '') => page.evaluate(([type, dx, before]) => {
+      if (before === 'turned down') { _volumeTouched = 0; _applyState({ ...playerState, volume: 10 }); }
+      if (before === 'not known') { _volumeTouched = 0; _levelAt = 0; }
+      const input = document.getElementById('np-volume'), r = input.getBoundingClientRect();
+      input.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true, clientX: r.left + r.width * 0.8 + dx, clientY: r.top + r.height / 2 }));
+    }, [type, dx, before]);
+
+    await finger('pointerdown', 0, 'not known');
+    await finger('pointermove', -30);
+    await finger('pointerup', -30);
+    await page.waitForTimeout(300);
+    expect(sent, 'a swipe while the level is not known').toEqual([]);
+
+    await finger('pointerdown', 0, 'turned down');
+    await page.evaluate(() => { _applyState({ ...playerState, volume: 40 }); });
+    await finger('pointermove', 20);
+    await expect.poll(() => sent.at(-1)).toBeGreaterThan(39);
+    await finger('pointermove', 32, 'turned down');  // the finger lay still meanwhile
+    await expect.poll(() => sent.at(-1)).toBeLessThan(20);
+    await finger('pointerup', 32);
   });
 
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
