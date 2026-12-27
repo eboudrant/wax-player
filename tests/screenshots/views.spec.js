@@ -2015,6 +2015,48 @@ test.describe('Player', () => {
     await expect(vol).toHaveValue('3');
   });
 
+  test('volume: a step counts from the level the device has now, never from where a slider was left', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    let level = 32;
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', r => r.fulfill({ json: FAKE.player({ volume: level }) }));
+    const vol = page.locator('#np-volume');
+    const old = change => page.evaluate(c => { _volumeTouched = 0; _applyState({ ...playerState, ...c }); }, change);
+    const notch = async () => { const n = sent.length; await page.mouse.wheel(0, -100); await expect.poll(() => sent.length).toBe(n + 1); return sent.at(-1); };
+
+    await vol.hover();
+    await page.mouse.down({ button: 'right' });  // its release may never come: the system's menu takes it
+    level = 10;
+    await old({ volume: 10 });
+    await expect(vol).toHaveValue('10');
+    expect(await notch(), 'after a right click').toBe(11);
+    await page.mouse.up({ button: 'right' });
+
+    await old({ volume: 32 });
+    await page.mouse.down();  // held still, while it is turned down on the device
+    await old({ volume: 10 });
+    await page.mouse.up();
+    expect(await notch(), 'let go after a while').toBe(11);
+
+    await old({ volume: 32 });
+    const before = sent.length;
+    await page.evaluate(() => {
+      _levelAt = 0;  // the page was hidden, and it was turned down meanwhile
+      document.getElementById('np-volume-wrap').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => page.evaluate(() => playerState.volume)).toBe(10);  // asked for at once
+    await page.waitForTimeout(200);
+    expect(sent.length, 'nothing is sent from an old level').toBe(before);
+    expect(await notch(), 'the next one counts from the level of now').toBe(11);
+
+    await page.evaluate(() => { setVolume(48); _applyState({ ...playerState, volume: 10, renderer: { ...playerState.renderer, udn: 'uuid:another' } }); });
+    await page.waitForTimeout(300);
+    expect(sent.at(-1), 'a level meant for one device does not reach another').not.toBe(48);
+    expect(await page.evaluate(() => _levelNow())).toBe(10);
+  });
+
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
     test.skip(!isDesktop(page), 'the volume slider is desktop only');
     await openLibrary(page);

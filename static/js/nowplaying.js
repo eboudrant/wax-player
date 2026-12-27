@@ -732,11 +732,6 @@ const NowPlaying = (() => {
     d.classList.toggle('more-below', d.scrollTop + d.clientHeight < d.scrollHeight - 2);
   }
 
-  function volumeStep(delta) {
-    if (!playerState?.can_volume) return;
-    setVolume(Number($('np-volume').value) + delta);  // player.js: the device's limit, one command after a short pause
-  }
-
   /** The level on this screen: the number and the slider (up to the device's limit). */
   function showVolume(v) {
     const max = playerState?.max_volume || 100;
@@ -981,7 +976,7 @@ const NowPlaying = (() => {
     attachTouchVolume($('npf-volume-range'), $('npf-volume'));  // a finger: a swipe anywhere on the volume row, any direction
   }
 
-  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), volumeStep, showVolume, openDrawer, toggleQueue, init, isStand, isOpen: () => open };
+  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), showVolume, openDrawer, toggleQueue, init, isStand, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }
