@@ -823,11 +823,11 @@ class Player:
             return self._edited()
 
     def jump(self, pos: int) -> dict:
+        number = self._new_command()  # before the lock, which may be busy: a pause pressed after this is the later command
         with self.lock:
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
             wanted = self.queue[pos].entry  # a device takes seconds to wake up, and the queue may be changed meanwhile
-        number = self._new_command()
         self.wake()
         with self.lock:
             if number == self._commands:
