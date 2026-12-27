@@ -217,6 +217,11 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server.outbox import OUTBOX_SCHEMA
 
         _conn.executescript(OUTBOX_SCHEMA)
+        from server.playlists import PLAYLISTS_SCHEMA, tidy
+
+        _conn.executescript(PLAYLISTS_SCHEMA)
+        tidy(_conn)
+        _conn.commit()
         from server.metadata import INFO_SCHEMA
 
         _conn.executescript(INFO_SCHEMA)

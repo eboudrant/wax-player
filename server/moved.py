@@ -90,7 +90,11 @@ def _has_own(c, key: str, paths: list[str]) -> bool:
     # SQL is safe here: the names come from the constant above, values are bound parameters
     if any(c.execute(f"SELECT 1 FROM u.{table} /* every profile */ WHERE {col} = ?{also} LIMIT 1", (key,)).fetchone() for table, col, also in _OWN):  # nosec B608
         return True
-    return any(c.execute("SELECT 1 FROM u.likes /* every profile */ WHERE kind = 'track' AND key = ?", (p,)).fetchone() for p in paths)
+    return any(
+        c.execute("SELECT 1 FROM u.likes /* every profile */ WHERE kind = 'track' AND key = ?", (p,)).fetchone()
+        or c.execute("SELECT 1 FROM u.playlist_tracks WHERE track_path = ?", (p,)).fetchone()
+        for p in paths
+    )
 
 
 def _follow_album(c, old: str, new: str, was: list, now: list) -> None:

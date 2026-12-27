@@ -198,6 +198,7 @@ def move_tracks(c, moves: dict[str, str]) -> None:
         c.execute("DELETE FROM u.likes /* every profile */ WHERE kind = 'track' AND key = ?", (old,))
         c.execute("UPDATE u.plays /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
         c.execute("UPDATE u.listens /* every profile */ SET track_path = ? WHERE track_path = ?", (new, old))
+        c.execute("UPDATE u.playlist_tracks SET track_path = ? WHERE track_path = ?", (new, old))
 
 
 # ── tags ──────────────────────────────────────────────────

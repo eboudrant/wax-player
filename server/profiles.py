@@ -194,12 +194,12 @@ def _has_data(profile: str) -> bool:
 
     return any(
         database.query(f"SELECT 1 FROM u.{table} WHERE profile = ? LIMIT 1", (profile,))  # nosec B608 - a constant table name
-        for table in ("likes", "plays", "listens")
+        for table in ("likes", "plays", "listens", "playlists")
     )
 
 
 def remove(profile: str) -> None:
-    """A profile made by mistake: only while it has no like and no listen. Its id is never used again."""
+    """A profile made by mistake: only while it has no like, no listen and no playlist, not even a deleted one. Its id is never used again."""
     from server import database, renderers
 
     with _writing:
@@ -210,7 +210,7 @@ def remove(profile: str) -> None:
         _another_admin(profile)
         with database.lock():
             if _has_data(profile):
-                raise ProfileError("this profile has likes or listens: it stays", 409)
+                raise ProfileError("this profile has likes, listens or playlists: it stays", 409)
             c = database.conn()
             c.execute("DELETE FROM u.profiles WHERE id = ?", (profile,))
             c.execute("DELETE FROM u.last_changes WHERE profile = ?", (profile,))  # of likes it took back

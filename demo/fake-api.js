@@ -258,7 +258,7 @@
       if (m[2]) {
         if (id === MAIN) return bad(409, 'the first profile stays: it can have another name');
         if (onlyAdmin(id)) return bad(409, 'one admin has to stay: make somebody else one first');
-        if (hasData(mine(id))) return bad(409, 'this profile has likes or listens: it stays');
+        if (hasData(mine(id))) return bad(409, 'this profile has likes, listens or playlists: it stays');
         s.others = others().filter(o => o.id !== id);
         changed();
         return { status: 200, body: profilesAnswer() };
