@@ -670,11 +670,12 @@ body.selecting .album-play { display: none; }
    and the dialogs themselves (1050), which leave room for it at the bottom. */
 #now-playing { bottom: 0; z-index: 1060; padding-bottom: env(safe-area-inset-bottom); }  /* the iPad's home bar (Home Screen app) */
 @media (max-width: 767px) {
-  #now-playing { bottom: calc(max(76px, 33px + 43px * var(--wx-scale)) + max(0px, env(safe-area-inset-bottom) - 24px)); padding-bottom: 0; }  /* above the bottom nav, which grows with the text */
+  body { --nav-h: max(76px, 33px + 43px * var(--wx-scale)); }  /* the bottom nav, which grows with the text */
+  #now-playing { bottom: calc(var(--nav-h) + max(0px, env(safe-area-inset-bottom) - 24px)); padding-bottom: 0; }  /* above the bottom nav */
   #bottom-nav { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
   body:has(.app-modal-visible) #now-playing { bottom: 0; }  /* full-screen dialogs cover the nav */
 }
-body.has-now-playing main { padding-bottom: 12rem; }
+body.has-now-playing main { padding-bottom: calc(12rem + var(--nav-h, 76px) - 76px); }
 body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 88px; }
 body.has-now-playing .app-modal-content,
 body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc(90vh - 72px); }
@@ -1671,12 +1672,12 @@ body.np-full-open #now-playing { visibility: hidden; }
   body.has-now-playing .set-footer { padding-bottom: calc(var(--np-height, 110px) + 16px); }
 }
 /* the forms plugin's own blue, wherever a field says nothing else */
-body :is(input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="time"], select, textarea):focus {
+body :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="time"], select, textarea):focus {
   --tw-ring-color: rgb(var(--wx-primary)); border-color: rgb(var(--wx-primary));
 }
 /* its tick is always white, hard to see on a light colour: ours in the theme's ink */
-input[type="checkbox"]:not(.wx-switch):checked { display: inline-grid; place-content: center; background-image: none; }
-input[type="checkbox"]:not(.wx-switch):checked::before { content: ''; width: 0.65rem; height: 0.65rem; background: rgb(var(--wx-on-primary)); clip-path: polygon(14% 44%, 0 58%, 38% 94%, 100% 22%, 86% 9%, 38% 66%); }
+input[type="checkbox"]:not(.wx-switch):checked { position: relative; background-image: none; }
+input[type="checkbox"]:not(.wx-switch):checked::before { content: ''; position: absolute; inset: 0; margin: auto; width: 0.65rem; height: 0.65rem; background: rgb(var(--wx-on-primary)); clip-path: polygon(14% 44%, 0 58%, 38% 94%, 100% 22%, 86% 9%, 38% 66%); }
 input.set-field {  /* input.: the forms plugin styles [type="text"] */
   width: 100%;
   background: rgb(var(--wx-surface-low));
