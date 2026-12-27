@@ -5772,6 +5772,35 @@ test.describe('playlists', () => {
     await expect(page.locator('.pl-line')).toHaveCount(6);
   });
 
+  test('several taken out of Up next quickly: those that were tapped, no others', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    const wrote = [];
+    let state = await page.evaluate(() => apiGet('/api/player/queue'));  // a server that takes its time
+    state = { ...state, index: 1, version: 50 };
+    const now = () => ({ ...FAKE.player(), queue_version: state.version, queue_length: state.items.length });
+    await page.route('**/api/player', r => r.fulfill({ json: now() }));
+    await page.route('**/api/player/queue', r => r.fulfill({ json: state }));
+    await page.route('**/api/player/queue/*', async r => {
+      const { pos, to } = r.request().postDataJSON();
+      await new Promise(done => setTimeout(done, 150));
+      const items = [...state.items];
+      const [it] = items.splice(pos, 1);
+      if (to !== undefined) items.splice(to, 0, it);
+      else wrote.push(it.entry);
+      state = { index: 1, version: state.version + 1, items: items.map((x, i) => ({ ...x, pos: i, current: i === 1 })) };
+      return r.fulfill({ json: now() });
+    });
+    await page.evaluate(() => { openQueue(); return pollPlayer(); });
+    const all = state.items.map(i => i.entry);
+    await expect(page.locator('#queue-list .queue-row')).toHaveCount(all.length - 1);
+    await page.evaluate(() => { for (const n of [1, 2, 3]) document.querySelectorAll('#queue-list .queue-row')[n].querySelector('[title="Remove"]').click(); });
+    await expect.poll(() => wrote).toEqual(all.slice(2, 5));
+    await expect(page.locator('#queue-list .queue-row')).toHaveCount(all.length - 4);
+    await page.evaluate(() => { const down = document.querySelectorAll('#queue-list .queue-row')[1].querySelector('[title="Move down"]'); for (let i = 0; i < 9; i++) down.click(); });
+    await expect.poll(() => state.items.at(-1).entry).toBe(all[5]);  // to the end, and no further
+    expect(wrote.length).toBe(3);
+  });
+
   test('what plays and what comes next, saved from Up next', async ({ page }) => {
     await openLibrary(page, { live: true });
     await expect(page.locator('#np-title')).toHaveText('The Long Way Round');  // the second of eight

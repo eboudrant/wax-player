@@ -775,14 +775,15 @@ function queueAlbum(albumId, where) { _queueAdd({ album_id: albumId }, where); }
 function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where); }
 
 function _queueRowHtml(it, total, current = -1) {
+  const key = _queueKey(it);
   const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const cls = it.current ? 'current' : (it.played ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos - 1})" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos + 1})" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueRemove(${it.pos})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   return `
-    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${it.pos})" title="Play this track">
+    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${key})" title="Play this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([it.title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
@@ -797,14 +798,15 @@ async function _loadQueue(force = false) {
   try {
     q = await apiGet('/api/player/queue');
   } catch (e) {
-    return;  // the list stays; the next state that tells of a change asks again
+    return false;  // the list stays; the next state that tells of a change asks again
   }
-  if (!force && q.version === _queueVersion) return;
+  if (!force && q.version === _queueVersion) return true;
   _queueVersion = q.version;
+  _queueShown = q;
   const list = document.getElementById('queue-list');
   if (!q.items.length) {
     list.innerHTML = '<div class="text-center py-10 text-outline"><i class="bi bi-music-note-list text-4xl text-outline-v block mb-3"></i>The queue is empty. Use “Play next” or “Add to queue” on an album or a track.</div>';
-    return;
+    return true;
   }
   // the future only: what was played is in the History tab
   const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
@@ -826,6 +828,7 @@ async function _loadQueue(force = false) {
   });
   Keys.keep(list, () => { list.innerHTML = html; });
   list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+  return true;
 }
 
 let _queueTracks = [];  // what plays and what comes next, as the list shows it
@@ -878,15 +881,28 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && queueIsOpen() && !AppModal.top()) closeQueue();
 });
 
-async function queueJump(pos) {
-  if (await _queueCommand('jump', { pos })) _loadQueue(true);
+// The server takes a place in the queue, and each change moves the places after it. So a tap is about an entry, by its lasting number, and one change
+// waits for the one before: its place is looked up in the queue as that one left it.
+let _queueShown = null;  // the queue as the server last gave it: { index, items }
+let _queueTurn = Promise.resolve();
+const _queueKey = it => it.entry || it.pos;  // another server's queue may come without
+
+function _queueChange(op, key, by = 0) {
+  _queueTurn = _queueTurn.then(async () => {
+    if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return toast(UNREACHABLE, 'error');  // changed elsewhere, or the last answer was lost
+    const { items, index } = _queueShown;
+    const it = items.find(i => _queueKey(i) === key);
+    if (!it) return;  // gone meanwhile
+    const to = it.pos + by;
+    if (by && (to <= index || to >= items.length)) return;  // tapped once more than there are places
+    if (await _queueCommand(op, by ? { pos: it.pos, to } : { pos: it.pos })) await _loadQueue(true);
+  }).catch(() => {});  // said already
+  return _queueTurn;
 }
-async function queueMove(pos, to) {
-  if (await _queueCommand('move', { pos, to })) _loadQueue(true);
-}
-async function queueRemove(pos) {
-  if (await _queueCommand('remove', { pos })) _loadQueue(true);
-}
+
+const queueJump = key => _queueChange('jump', key);
+const queueMove = (key, by) => _queueChange('move', key, by);
+const queueRemove = key => _queueChange('remove', key);
 async function clearUpcoming() {
   if (await _queueCommand('clear')) {
     toast('Cleared what comes next');
