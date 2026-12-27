@@ -82,8 +82,7 @@ function _tracklistHtml(album) {
         </div>
         <span class="flex items-center gap-2">
           <span class="track-actions" onclick="event.stopPropagation()">
-            <button class="track-action" onclick="queueTracks([${t.id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
-            <button class="track-action" onclick="queueTracks([${t.id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
+            ${Playlists.trackButtons(t.id)}
           </span>
           ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">
             ${t.plays}<span class="hidden md:inline"> play${t.plays === 1 ? '' : 's'}</span><span class="md:hidden">×</span></span>` : ''}
@@ -337,7 +336,7 @@ function showLike(kind, id, liked) {
   if (kind === 'album') {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
-  }
+  } else Playlists.liked(id, liked);
   return hearts;
 }
 
