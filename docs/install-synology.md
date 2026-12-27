@@ -99,6 +99,7 @@ Never use **Clean** or **Delete** for this. Your data is in `wax-player-data`, a
 | No player shows up | The player and the NAS must be on the same network, not a guest one. If the NAS's firewall is on (Control Panel > Security), allow TCP `8780` and UDP `1900` from your local network |
 | A Cambridge player still does not | Add `- RENDERER_HOSTS=192.168.1.50`, with its address, to the file's `environment` list |
 | No albums, or `cannot read the music folder` in the log | Your user has no permission of its own on the music share (step 1). Tick it, then Settings > Folders and scans > Rescan now. Or the location before `:/music` is wrong |
+| Some albums are missing | wax-player reads FLAC, MP3, WAV and AIFF. Settings > Folders and scans says how many other music files were left out |
 | `unable to open database file` | wax-player cannot write in `wax-player-data`: make that folder again with your own user |
 | `Top-level object must be a mapping` | DSM saved an empty file: paste the text again in YAML Configurations, add a space at its end, and save |
 | `manifest ... not found` | The name after `wax-player:` is misspelled |

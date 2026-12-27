@@ -7,7 +7,7 @@ description: Install, upgrade or troubleshoot wax-player, the self-hosted music 
 
 wax-player (https://github.com/eboudrant/wax-player) scans music folders, serves a web UI on port 8780 and plays on
 UPnP / DLNA renderers of the local network. It is a Python standard library server plus `ffprobe` / `ffmpeg`, shipped
-as a Docker image `eboudrant/wax-player` (linux/amd64, linux/arm64). There is no account and no login.
+as a Docker image `eboudrant/wax-player` (linux/amd64, linux/arm64). There is no account, and no login on port 8780.
 
 Work through the steps in order. Ask the user when something is unknown; do not guess paths or addresses.
 
@@ -21,8 +21,8 @@ Work through the steps in order. Ask the user when something is unknown; do not 
   using `sudo`. Say what the command does first.
 - **Do not play music or change the volume** on the user's devices to test the install: a device may be at a loud
   level. Confirming the device is listed in the UI is enough; let the user press Play.
-- **Do not expose port 8780 to the internet.** wax-player has no login. If the user wants remote access, point them
-  to an authenticating proxy (Cloudflare Access, Tailscale, a VPN), not a router port forward.
+- **Do not expose port 8780 to the internet**, by a router, a proxy or a tunnel: it has no login. If the user wants to listen
+  away from home, point them to "Away from home" in the README. It is not part of an install.
 - Before an upgrade, back up the data folder (see Upgrade).
 
 ## 1. Gather the facts
@@ -226,23 +226,23 @@ header. Let the user press Play.
 | Device listed, but it does not play or skips at once | The device cannot reach wax-player on TCP 8780: a firewall on the host, or the wrong address. Set `PUBLIC_HOST=<host-lan-ip>` (the address the device fetches music and covers from), especially on hosts with several network interfaces, VPNs or Docker bridges. |
 | Too many devices (TVs, other apps) | `RENDERER_FILTER=<brand or model>` lists only matching devices. |
 | New music takes a while to show | Between scans wax-player looks at the folders' dates every 5 minutes (Settings > Folders and scans > Look for new music, or `SCAN_CHECK_MIN`); a file is added once its copy is done, and Rescan now looks at once. Off (`0`): only the hourly scan finds it. |
-| Library stays empty | Wrong music path, the folder is not readable by the server's user (in Docker the data folder's owner, or `PUID`; the log says `cannot read the music folder`), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
+| Library stays empty, or albums are missing | Files of another format (M4A, OGG, DSD...) are not read: Settings > Folders and scans says how many were left out. Or: wrong music path, the folder is not readable by the server's user (in Docker the data folder's owner, or `PUID`; the log says `cannot read the music folder`), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
 | `unable to open database file`, permission denied on `/data` | Set `PUID`/`PGID` to the folder's owner (`id <user>`), or `chown -R <PUID>:<PGID> <data folder>`; the log says when the container could not change the owner (some network shares). |
 | `ffprobe` not found (native) | Install FFmpeg, or set `FFPROBE=/full/path/to/ffprobe` and `FFMPEG=...`. |
 | Port already in use | Another service on 8780: set `HTTP_PORT` / `--port`. |
 
 ## Upgrade
 
-A released image (0.9.0 and later) backs the data up by itself at the first start of a new version. Otherwise back up
+wax-player backs the data up by itself at the first start of a new version. To have one of your own
 first: Settings > Backup > **Back up now** (or a plain copy of the data folder with the server stopped; while it runs, `sqlite3 user.db ".backup user-backup.db"`). `user.db` holds the likes, tags, plays and history;
 `library.db` is a cache that a scan rebuilds.
 
-**In Docker, 0.10.0 and later**: the user presses **Update** in Settings > Updates (from the local network). It downloads the signed
+**In Docker**: the user presses **Update** in Settings > Updates (from the local network). It downloads the signed
 release, restarts, and goes back by itself when the new version does not start; **Go back** returns to the version before. The image and
 its name in the file stay as they are. Keep the `wax-player-code` volume: the new versions are in it.
-**Install new versions at night** (0.11.0 and later) is a switch there, off at first: the user's choice.
+**Install new versions at night** is a switch there, off at first: the user's choice.
 
-**A new Base** (the image), when Settings > Updates says a version needs one ("needs base-2027.1") or that a fix is out ("base-2026.1.1 is out"), or before 0.10.0; and a native install:
+**A new Base** (the image), when Settings > Updates says a version needs one ("needs base-2027.1") or that a fix is out ("base-2026.1.1 is out"); and a native install:
 
 ```bash
 # Docker Compose: first change the name in the file (image: eboudrant/wax-player:base-2027.1), then

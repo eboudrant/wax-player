@@ -97,7 +97,7 @@ python3 server.py --music ~/Music
 ```
 
 It needs Python 3.12 or later and `ffmpeg`, a free tool that reads the music files. Other options: `--data DIR` (default
-`./data`), `--port 8780`, `--offline` (never go online), `--version`. On macOS, allow the Terminal to find devices on the
+`./data`), `--port 8780`, `--offline` (no look-ups online, no check for new versions), `--version`. On macOS, allow the Terminal to find devices on the
 local network when it asks.
 
 ### First start
@@ -122,6 +122,7 @@ Albums appear while the first scan reads them.
 - **New music**: shows up within minutes of being copied.
 - **Duplicate albums**: listed, with the copy to keep.
 - **Backups** every day, and **updates** from the page.
+- **Away from home**, if you want it: a second port where people sign in with Google. Off until you turn it on ([how](#away-from-home)).
 - **On a phone or iPad**: add it to the Home Screen and it opens like an app.
 
 wax-player only reads your music files. The one exception is a duplicate copy you choose to remove, which goes to a trash folder.
@@ -129,13 +130,12 @@ wax-player only reads your music files. The one exception is a duplicate copy yo
 ## What it does not do
 
 - **Other formats**: AAC, Apple Lossless (`.m4a`), OGG and DSD files are not read. They do not show up in the library, and stay
-  where they are.
+  where they are. After a scan, Settings > Folders and scans says how many were left out, and of which kinds.
 - **Playlists**: there are none, neither its own nor from `.m3u` files. There is a queue for each player, and likes and tags.
 - **The same music in several rooms**: wax-player does not group players. Different players can play different music, but not
   the same music in step. Speakers that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
-- **A login at home**: there is none, so port 8780 is for your home network, and never open to the internet ([Away from home](#away-from-home) says
-  what to use instead). Profiles keep people's likes apart, and an admin's PIN
-  protects settings, but neither keeps anybody out.
+- **A login at home**: there is none ([Away from home](#away-from-home) says what to use elsewhere). Profiles keep people's likes apart, and an
+  admin's PIN protects settings, but neither keeps anybody out.
 
 ## Help
 
@@ -262,7 +262,7 @@ The wizard and Settings cover the usual choices. For the rest, set environment v
 | `SCAN_INTERVAL_MIN` | `60` | Full rescan every so many minutes (0: at the start and on demand only) |
 | `SCAN_CHECK_MIN` | `5` | Look for new music by the folders' dates (0: off, to let a NAS's disks sleep; also in Settings > Folders and scans) |
 | `SCAN_WORKERS` | `8` | Files read at the same time |
-| `METADATA_ONLINE` | `1` | Look up album information and missing covers online; `0` never goes online |
+| `METADATA_ONLINE` | `1` | Look up album information and missing covers online. `0` (as `--offline`): none of that, and no check for new versions. Backups to Google Drive and Wax Everywhere have their own switches |
 | `METADATA_LANG` | `en` | Wikipedia's language for the album stories (English as the fallback) |
 | `WAVEFORM` | `1` | The waveform seek bar (cached in `data/waveform`, up to `WAVEFORM_CACHE_MB`, default 100) |
 | `METERS_CACHE_MB` | `100` | Room for the VU meters' levels in `data/meters` |
@@ -272,7 +272,9 @@ The wizard and Settings cover the usual choices. For the rest, set environment v
 | `RENDERER_FILTER` | | List only the players whose maker, model or name contains this; empty lists every one |
 | `RENDERER_HOSTS` | | Addresses of Cambridge StreamMagic players to ask directly, comma separated. Other players have to answer discovery |
 | `BONJOUR` | `1` | Say on the local network where this server is, for clients on it to list it. `0`: say nothing |
-| `ALLOWED_HOSTS` | | Names of your own that open wax-player over plain http, comma separated (`music.example.com`). Addresses, local names and https need nothing; https does once Settings > Wax Everywhere has been turned on |
+| `ALLOWED_HOSTS` | | Names of your own that open wax-player over plain http, comma separated (`music.example.com`). See [Away from home](#away-from-home) |
+| `OUTSIDE` | | `0`: Settings > Wax Everywhere can never be turned on. Leave it out otherwise |
+| `OUTSIDE_PORT` | `8782` | The port of Wax Everywhere, where everybody signs in |
 | `PUBLIC_HOST` | auto | The address players fetch music and covers from (default: this machine's address on the network) |
 | `FFPROBE` / `FFMPEG` | on the `PATH` | Where ffmpeg's tools are |
 
@@ -310,6 +312,10 @@ data/                  # DATA_DIR
 ├── backups/           # wax-player-backup-<date>.zip (BACKUP_DIR elsewhere)
 ├── google-drive.json  # the Google API client and access (never in a backup)
 ├── discogs.json       # the Discogs token (never in a backup)
+├── admin.json         # the admin PIN (never in a backup)
+├── google-signin.json # Wax Everywhere: its address, Google client and people (never in a backup)
+├── signed-in.json     # Wax Everywhere: the browsers that are signed in (never in a backup)
+├── devices.json       # Wax Everywhere: the devices let in (never in a backup)
 ├── art/               # covers in two sizes
 ├── waveform/          # waveforms
 └── meters/            # VU meter levels
