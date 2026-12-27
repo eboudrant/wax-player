@@ -6124,6 +6124,47 @@ test.describe('playlists', () => {
     await expect.poll(() => titles(page)).toEqual(before.slice(2));
   });
 
+  test('one change elsewhere that leaves nothing to do for the one made here: the page shows the lines as they are', async ({ page }) => {
+    await openOne(page);
+    const lines = page.locator('.pl-line');
+    const order = () => lines.evaluateAll(all => all.map(l => Number(l.dataset.entry)));
+    const real = () => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.item));
+    const elsewhere = (what, body) => page.evaluate(([w, b]) => apiPost(`/api/playlists/fake-playlist-0001/${w}`, b), [what, body]);
+    let [a, b, c, ...rest] = await order();
+    await elsewhere('remove', { items: [a, b] });  // the page does not know; its own take-out of the first one is nothing new then
+    await page.locator('.pl-out').first().click();
+    await expect.poll(order).toEqual([c, ...rest]);
+    [a, b, c, ...rest] = await order();
+    await elsewhere('move', { items: [a], after: b });  // b, a, c there; still a, b, c here
+    const told = page.waitForResponse('**/fake-playlist-0001/move');
+    await page.locator('.pl-handle').nth(2).focus();
+    await page.keyboard.press('ArrowUp');  // c behind a: there it is behind a already
+    await told;
+    await expect.poll(order).toEqual([b, a, c, ...rest]);
+    expect(await real()).toEqual([b, a, c, ...rest]);
+    await elsewhere('move', { items: [c], after: 0 });
+    await page.locator('#playlist-body [aria-label="Rename"]').click();
+    await page.locator('#playlist-name-save').click();  // the name it has
+    await expect.poll(order).toEqual([c, b, a, ...rest]);
+  });
+
+  test('an Undo whose answer is lost: the page shows whether it was done', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page);
+    await page.locator('.pl-out').first().click();
+    await expect(page.locator('.pl-line')).toHaveCount(before.length - 1);
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.fetch = async (url, o) => {
+        const r = await real(url, o);
+        if (String(url).endsWith('/put_back')) throw new TypeError('lost');
+        return r;
+      };
+    });
+    await page.locator('.toast-do').click();
+    await expect.poll(() => titles(page)).toEqual(before);
+  });
+
   test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {
     await openTab(page);
     await page.locator('[data-playlist="fake-playlist-0001"]').click();

@@ -383,7 +383,9 @@ const Playlists = (() => {
       p.items = flow.sure;
       _drawPage();
     }
-    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev)) stale = true;
+    // the next `rev` is not always mine: after a change made elsewhere, mine may have been nothing new, which does not count. Then the lines differ
+    // in number, or, after a move, in their order, which the answer does not say: read again once all is quiet
+    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev) || answer.tracks !== flow.sure.length || what === 'move') stale = true;
     if (answer) {
       const covers = String(p.covers) !== String(answer.covers);
       Object.assign(p, answer);
@@ -397,7 +399,8 @@ const Playlists = (() => {
     const { id } = page;
     if (!await _change('remove', { items }, lines => lines.filter(i => !items.includes(i.item)))) return;
     _told(words, 'Undo', async () => {
-      if (await _inTurn(`/${id}/put_back`, { items })) _touched(id);
+      await _inTurn(`/${id}/put_back`, { items });
+      _touched(id);  // without an answer too: it may have been done
       _changed();
     });
   }
@@ -579,9 +582,9 @@ const Playlists = (() => {
       if (!answer) return false;
       _changed();
       if (page?.id === p.id) {
-        page.name = $('playlist-title').textContent = answer.name;
-        if (answer.rev === page.rev + 1) page.rev = answer.rev;
-        else if (answer.rev !== page.rev) _touched(p.id);  // changed elsewhere too
+        Object.assign(page, answer);
+        $('playlist-title').textContent = answer.name;
+        _touched(p.id);  // the name it had already does not count as a change: the next `rev` may be of one made elsewhere
       }
       return true;
     });
