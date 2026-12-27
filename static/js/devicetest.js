@@ -50,6 +50,7 @@ const DeviceTest = (() => {
   let run = null;
   let poll = null;
   let bar = null;     // the tone that plays, drawn: {kind, start (page clock, seconds), length, paused at, drawn}
+  let round = 0;      // counts openings, closings and starts: an answer to one before is nothing for the window as it is now
   let shown = '';     // the question on the page: drawn once, so a tap is never lost to a redraw
   const $ = id => document.getElementById(id);
 
@@ -73,6 +74,7 @@ const DeviceTest = (() => {
     document.body.appendChild(el);
     el.addEventListener('modal:hidden', () => {
       clearTimeout(poll);
+      round++;
       if (run?.state === 'running') {
         _post('stop', { token: run.token }).then(() => toast('Test stopped: your music is back')).catch(() => {});
       }
@@ -80,8 +82,8 @@ const DeviceTest = (() => {
     });
   }
 
-  function _post(cmd, body) {
-    return _filesPost(`/api/devicetest/${cmd}`, { udn: device.udn, ...body });
+  function _post(cmd, body, udn = device.udn) {
+    return _filesPost(`/api/devicetest/${cmd}`, { udn, ...body });
   }
 
   const _body = html => { $('devicetest-body').innerHTML = html; };
@@ -316,19 +318,24 @@ const DeviceTest = (() => {
 
   /** The whole test, or one check of it again. */
   async function start(step = '') {
+    const mine = ++round;
+    const { udn } = device;
+    let began;
     run = null;
     $('devicetest-title').textContent = 'Test this device';
     try {
-      run = await _post('start', step ? { step } : {});
+      began = await _post('start', step ? { step } : {}, udn);
     } catch (e) {
-      _found(await apiGet('/api/renderers').catch(() => null));  // it may have gone to sleep since the page was opened
+      const all = await apiGet('/api/renderers').catch(() => null);  // it may have gone to sleep since the page was opened
+      if (mine !== round) return;
+      _found(all);
       return (step ? _first : _intro)(device.power === 'standby' ? '' : e.message);
     }
-    if (!AppModal.getInstance(MODAL)) {  // closed meanwhile: nobody would answer its questions
-      _post('stop', { token: run.token }).catch(() => {});
-      run = null;
+    if (mine !== round) {  // closed meanwhile, maybe open again for another device: nobody would answer its questions
+      _post('stop', { token: began.token }, udn).catch(() => {});
       return;
     }
+    run = began;
     _running();
     poll = setTimeout(_poll, 300);
   }
@@ -368,6 +375,7 @@ const DeviceTest = (() => {
 
   async function open(udn) {
     if (!await _load(udn)) return;
+    round++;
     run = null;
     $('devicetest-title').textContent = 'Test this device';
     _first();

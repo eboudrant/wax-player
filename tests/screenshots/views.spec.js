@@ -3349,6 +3349,31 @@ test.describe('Device test', () => {
     await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
     await expect(page.locator('#devicetest-body')).toContainText('wake it first');
   });
+
+  test('closed while it starts, and open again for another device: the test of the first one is stopped', async ({ page }) => {
+    await mockApi(page);
+    let answer;
+    const waits = new Promise(go => { answer = go; });
+    const stopped = [];
+    await page.route('**/api/devicetest/start', async r => { await waits; return r.fulfill({ json: { token: 't1', state: 'running', steps: {}, ask: null } }); });
+    await page.route('**/api/devicetest/stop', r => { stopped.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+    await page.goto('/#settings/devices');
+    const open = async n => {
+      const card = page.locator('.settings-device').nth(n);
+      if (!await card.evaluate(el => el.open)) await card.locator('summary').click();
+      await card.locator('[data-part="test"] button', { hasText: /Test/ }).last().click();
+      await expect(page.locator('#devicetest-body')).toBeVisible();
+    };
+    await open(0);
+    const start = page.locator('#devicetest-body button', { hasText: 'Start' });
+    await start.click();
+    await page.locator('#devicetest-modal [data-dismiss="modal"]').first().click();
+    await expect(page.locator('#devicetest-modal')).toBeHidden();
+    await open(1);
+    answer();
+    await expect.poll(() => stopped).toEqual([{ udn: 'uuid:fake-1', token: 't1' }]);
+    await expect(page.locator('#devicetest-body')).toContainText('Studio');  // the second one's, as it was opened
+  });
 });
 
 test.describe('Timing calibration', () => {
@@ -3388,6 +3413,59 @@ test.describe('Timing calibration', () => {
     await page.locator('#calibrate-body button', { hasText: 'Save as timing' }).click();
     await expect.poll(() => saved).toBe('uuid:fake-1');  // about the device chosen in Settings
     await expect(page.locator('#calibrate-modal')).toBeHidden();
+  });
+
+  /** Two devices in Settings; the first one's answers to start and finish wait until they are let go. */
+  async function slowDevice(page) {
+    const run = { token: 't1', state: 'playing', error: '', position: 6.2, clicks: [4, 5, 6], length: 21, taps: 9, delay_ms: 184, spread_ms: 12, ok: true };
+    const finished = [];
+    const waits = {};
+    await mockApi(page);
+    await page.route('**/api/calibration/start', async route => { await waits.start; return route.fulfill({ json: run }); });
+    await page.route('**/api/calibration?*', route => route.fulfill({ json: run }));
+    await page.route('**/api/calibration/finish', async route => {
+      finished.push([route.request().headers()['x-wax-zone'], route.request().postDataJSON().token]);
+      await waits.finish;
+      return route.fulfill({ json: { ...run, state: 'done' } });
+    });
+    await page.goto('/#settings/devices');
+    const open = async n => {
+      const card = page.locator('.settings-device').nth(n);
+      if (!await card.evaluate(el => el.open)) await card.locator('summary').click();
+      await card.locator('button', { hasText: 'Calibrate' }).click();
+      await expect(page.locator('#calibrate-body')).toContainText('A click plays on');
+    };
+    const later = name => { let go; waits[name] = new Promise(r => { go = r; }); return go; };
+    return { open, later, finished };
+  }
+
+  test('closed while the clicks play: its result does not come up in the window of the next device', async ({ page }) => {
+    const { open, later, finished } = await slowDevice(page);
+    await open(0);
+    await page.locator('#calibrate-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#cal-hint')).toHaveText('Tap along with the clicks');
+    const answer = later('finish');  // a device may take seconds to stop
+    await page.keyboard.press('Escape');
+    await expect.poll(() => finished).toEqual([['uuid:fake-1', 't1']]);
+    await open(1);
+    const heard = page.waitForResponse('**/api/calibration/finish');
+    answer();
+    await heard;
+    await page.waitForTimeout(600);  // longer than the time between two looks at the run
+    await expect(page.locator('#calibrate-body')).toContainText('A click plays on');
+  });
+
+  test('closed while it starts, and open again for another device: the clicks of the first one are stopped', async ({ page }) => {
+    const { open, later, finished } = await slowDevice(page);
+    const answer = later('start');
+    await open(0);
+    await page.locator('#calibrate-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#cal-hint')).toHaveText('Starting…');
+    await page.keyboard.press('Escape');
+    await open(1);
+    answer();
+    await expect.poll(() => finished).toEqual([['uuid:fake-1', 't1']]);
+    await expect(page.locator('#calibrate-body')).toContainText('A click plays on');
   });
 });
 
