@@ -6000,6 +6000,12 @@ test.describe('playlists', () => {
     const next = state.items[2].entry;
     await page.evaluate(() => { toggleShuffle(); document.querySelectorAll('#queue-list .queue-row')[1].querySelector('[title="Remove"]').click(); });
     await expect.poll(() => wrote[5]).toBe(next);
+
+    // another device chosen while a change waits: that one's queue is left alone
+    const added = [];
+    await page.route('**/api/player/queue/add', r => { added.push(1); return r.fulfill({ json: now() }); });
+    await page.evaluate(() => { const get = WaxZone.get; toggleShuffle(); queueAlbum(1, 'end'); WaxZone.get = () => 'uuid:another'; return _queueTurn.then(() => { WaxZone.get = get; }); });
+    expect(added).toEqual([]);
   });
 
   test('what plays and what comes next, saved from Up next', async ({ page }) => {

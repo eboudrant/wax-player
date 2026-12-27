@@ -965,9 +965,10 @@ document.addEventListener('keydown', e => {
 let _queueShown = null;  // the queue as the server last gave it: { index, items }
 let _queueTurn = Promise.resolve();
 
-/** Runs `change` when those before it are over; gives its answer. */
+/** Runs `change` when those before it are over; gives its answer. Not for another device than the one that was chosen when it was tapped. */
 function _inQueueTurn(change) {
-  const mine = _queueTurn.then(change);
+  const zone = WaxZone.get();
+  const mine = _queueTurn.then(() => (WaxZone.get() === zone ? change() : void toast('Another device was chosen: its queue was not changed')));
   _queueTurn = mine.catch(() => {});  // said already
   return mine;
 }
