@@ -27,6 +27,8 @@ def post(self):
     time.sleep(float(os.environ["ANSWER_AFTER"]))
     self.send_json({"words": "x" * 5000})
 h.Handler._post = post
+from server import renderers
+renderers.start = lambda: None  # no search for players: it would reach those of the house
 import importlib.util
 spec = importlib.util.spec_from_file_location("wax_cli", "server.py")
 cli = importlib.util.module_from_spec(spec)

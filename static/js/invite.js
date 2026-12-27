@@ -119,7 +119,7 @@ const Invite = (() => {
     const s = await apiGet('/api/outside').catch(() => null);
     if (mine !== opened) return;
     const now = s?.invitation?.id === given.id ? s.invitation : null;
-    if (now?.device) return _in(s.devices.find(d => d.id === now.device) || { id: now.device });
+    if (now?.device) return _taken(s.devices.find(d => d.id === now.device) || { id: now.device });
     if (s && !(s.on && s.open)) return _over('It is closed to the outside now.', 'Open it again, then make a new invitation.', '<i class="bi bi-door-closed" aria-hidden="true"></i>');
     const again = '<i class="bi bi-clock-history" aria-hidden="true"></i><button class="btn-primary-new" onclick="Invite.make()">New code</button>';
     if (Date.now() >= given.until) return _over(`The ${given.minutes} minutes are over.`, 'Nobody gets in with the old code any more.', again);
@@ -133,11 +133,13 @@ const Invite = (() => {
     _show(`An invitation for ${who.name}`, _empty(inside), says, more);
   }
 
-  function _in(d) {
+  /** It is in; or it took the invitation at home, where the name for outside leads nowhere, and comes in with it later. */
+  function _taken(d) {
     _forget();
     device = { id: d.id, name: Outside.deviceName(d, who) };
-    _show(`${device.name} is in`, `<div class="invite-in">${Profiles.mark(who)}<i class="bi bi-check-lg" aria-hidden="true"></i></div>`,
-      `It listens as ${who.name}, away from home too.`, 'Is it the wrong one? Remove it.',
+    _show(`${device.name} ${d.waits ? 'has it' : 'is in'}`, `<div class="invite-in">${Profiles.mark(who)}<i class="bi bi-check-lg" aria-hidden="true"></i></div>`,
+      d.waits ? `Open it away from home once, before ${Outside.day(d.waits)}. From then on it works there.` : `It listens as ${who.name}, away from home too.`,
+      'Is it the wrong one? Remove it.',
       '<button class="btn-primary-new" data-dismiss="modal">Done</button><button class="btn-ghost-new btn-danger" onclick="Invite.remove()">Remove</button>');
   }
 

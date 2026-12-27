@@ -247,6 +247,15 @@
    "because": "a letter that a lasting name never has"
   }
  ],
+ "hash": {
+  "about": "How a secret and a key are written when a device takes its invitation at home (POST /api/outside/reserve): SHA-256 over the 43 characters, small hex digits.",
+  "cases": [
+   {
+    "of": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "is": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0"
+   }
+  ]
+ },
  "answers": {
   "about": "What a request with a device's key means (header X-Wax-Key). Only `signed_out` makes a device forget its key.",
   "cases": [

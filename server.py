@@ -7,6 +7,7 @@ On first launch, the web UI opens a setup wizard (music folder, device, online a
 """
 
 import argparse
+import contextlib
 import os
 import shutil
 import signal
@@ -131,7 +132,8 @@ def main(argv=None):
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        last_answers(1.0)
+        with contextlib.suppress(KeyboardInterrupt):  # asked to stop twice: at once, then
+            last_answers(1.0)
         door.stop()
         bonjour.stop()
         print("\n  stopped")
