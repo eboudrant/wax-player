@@ -4669,6 +4669,9 @@ test.describe('Pages', () => {
     expect(sent).toEqual([{ time: '23:30' }]);
     await expect(hour).toBeFocused();
     await expect(hour).toHaveValue('23:30');
+    const now = await hour.inputValue();
+    await hour.evaluate(el => { el.focus(); el.value = ''; el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); });
+    await expect(hour, 'left empty: what is saved').toHaveValue(now);
   });
 
   test('settings: an hour, then another setting at once: the page shows both', async ({ page }) => {
