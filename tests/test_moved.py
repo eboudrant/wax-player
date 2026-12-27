@@ -582,6 +582,49 @@ class MovedTest(unittest.TestCase):
         self.assertWithTheMusic()
         self.assertFalse(moved.noted())
 
+    def test_a_song_deleted_beside_a_better_copy_or_an_equal_song(self):
+        songs = {n: (n, x * 100 * i, "Orbits") for i, (n, x) in enumerate((("Dawn", "a"), ("Glass", "b"), ("Moon", "c"), ("Rust", "d")), 1)}
+        self.put(*songs.values())
+        self.scan()
+        p = playlists.create({"name": "All", "track_ids": [r["id"] for r in database.query("SELECT id FROM tracks ORDER BY path")]})["id"]
+        self.put(("Glass", "b" * 777, "Orbits"), songs["Moon"], songs["Rust"])  # nobody can say what 01 is now
+        self.scan()
+        self.assertEqual(self.lines(p), ["Glass", "Moon", "Rust", "Rust"], "the names stay, and the song whose name is gone is found")
+        self.assertEqual(database.query("SELECT path FROM gone_tracks"), [], "nothing is set aside")
+
+    def test_a_move_is_not_made_twice(self):
+        p = self.everything()
+        glass = (self.music / "Ada - Orbits/02.flac").read_text()
+        real, was = moved._follow, {}
+        for names, there in (
+            (("Glass", "Dawn", "Moon", "Rust"), ["Dawn", "Glass", "Moon", "Rust"]),
+            (("+New", "Glass", "Dawn", "Moon", "Rust"), ["Dawn", "Glass", "Moon", "Rust"]),
+            (("+New", "Dawn", "Moon", "Rust"), ["Dawn", None, "Moon", "Rust"]),  # Glass is deleted: set aside
+        ):
+
+            def follow(c, waiting):
+                for t in ("read_tracks", "gone_tracks"):
+                    was[t] = [tuple(r) for r in c.execute(f"SELECT * FROM {t}")]  # noqa: B023
+                return real(c, waiting)
+
+            self.numbered(*names)
+            with mock.patch.object(moved, "_follow", follow):
+                self.scan()
+            self.assertEqual(self.lines(p), there)
+            with database.lock():  # the library as it was the moment before, the owner's data as it is
+                c = database.conn()
+                for t, rows in was.items():
+                    c.execute(f"DELETE FROM {t}")
+                    for r in rows:
+                        c.execute(f"INSERT INTO {t} VALUES ({', '.join('?' * len(r))})", r)
+                c.commit()
+            self.scan()
+            self.assertEqual(self.lines(p), there, names)
+        (self.music / "Ada - Orbits/05.flac").write_text(glass)
+        self.scan()
+        self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"], "set aside once, and back")
+        self.assertWithTheMusic()
+
     def test_a_folder_does_not_wait_for_ever(self):
         p = self.everything()
         file = self.music / "Ada - Orbits/02.flac"

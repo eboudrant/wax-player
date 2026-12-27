@@ -165,16 +165,16 @@ def follow(waiting: set[str] | frozenset = frozenset()) -> set[str]:
 
 def _follow(c, waiting) -> set[str]:
     c.execute("DELETE FROM gone_tracks WHERE gone_at < ? AND instr(path, ?) = 0", (time.time() - KEEP_DAYS * 86400, ASIDE))
-    read = [t for t in c.execute(f"SELECT {_FIELDS} FROM read_tracks").fetchall() if _in(t["path"]) not in waiting]  # nosec B608 - a constant
+    read = [t for t in c.execute(f"SELECT {_FIELDS}, noted_at AS since FROM read_tracks").fetchall() if _in(t["path"]) not in waiting]  # nosec B608 - a constant
     if not read and not c.execute("SELECT 1 FROM gone_tracks LIMIT 1").fetchone():
         return set()
     now_there = {t["path"]: t for t in c.execute(f"SELECT {_FIELDS} FROM tracks WHERE home_key != ''")}  # nosec B608 - a constant
     # read, and taken away before anybody looked: what it was before is what counts
     c.executemany(
         f"INSERT OR REPLACE INTO gone_tracks ({_FIELDS}, gone_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",  # nosec B608 - a constant
-        [(*tuple(t), time.time()) for t in read if t["home_key"] and t["path"] not in now_there],
+        [(*tuple(t)[:7], t["since"]) for t in read if t["home_key"] and t["path"] not in now_there],
     )
-    gone = c.execute(f"SELECT {_FIELDS}, gone_at FROM gone_tracks").fetchall()  # nosec B608 - a constant
+    gone = c.execute(f"SELECT {_FIELDS}, gone_at AS since FROM gone_tracks").fetchall()  # nosec B608 - a constant
     _follow_renamed(c, [t for t in gone if _in(t["path"]) not in waiting], read, now_there)
     c.executemany("DELETE FROM read_tracks WHERE path = ?", [(t["path"],) for t in read])
     c.executemany("DELETE FROM gone_tracks WHERE path = ?", [(t["path"],) for t in gone if t["path"] in now_there and _in(t["path"]) not in waiting])
@@ -270,26 +270,59 @@ def _follow_renamed(c, gone: list, read: list, now: dict) -> None:
             pairs[old] = new[0]
             del left[old], free[new[0]]
 
-    # nothing goes to a name whose own song may still be somewhere: then that stays too, and what would have come to its name
+    # an album with a song that may still be somewhere, nobody can say where: nothing of it is moved but what was moved before there were notes. The
+    # same for an album whose names one of its moves would need, and for one that is done (see _done)
     found_again = set(pairs.values())
     rest = {f(now[p]) for p in fresh if p in now and p not in found_again for f in _MAYBE}
-    stays = {p for p, t in left.items() if p in now and any(f(t) in rest for f in _MAYBE)}
-    while back := {old for old, new in pairs.items() if new in stays and old != new}:
-        for old in back:
-            del pairs[old]
-            if old not in now:  # nor later on, when that name looks as if it had always been this song's
-                c.execute("DELETE FROM gone_tracks WHERE path = ?", (old,))
-        stays |= back
+    done = _done(c, was)
+    held = done | {t["home_key"] for p, t in left.items() if p in now and any(f(t) in rest for f in _MAYBE)}
+    more = held
+    while more:
+        names = {p for p, t in was.items() if p in now and t["home_key"] in held}
+        more = {was[old]["home_key"] for old, new in pairs.items() if old != new and new in names} - held
+        held = held | more
+    pairs = {old: new for old, new in pairs.items() if was[old]["home_key"] not in held} | _only_gone(was, now, held - done)
+
     at = time.time()
-    for p in left.keys() & now.keys() & {new for old, new in pairs.items() if old != new}:  # its file is gone, and its name went to another song
-        aside = f"{p}{ASIDE}{at:.6f}"
-        userdata.move_tracks(c, {p: aside})
-        c.execute(
-            f"INSERT OR REPLACE INTO gone_tracks ({_FIELDS}, gone_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",  # nosec B608 - a constant
-            (aside, *tuple(left[p])[1:7], at),
-        )
+    aside = {p for p in left if p in now and left[p]["home_key"] not in held} & {new for old, new in pairs.items() if old != new}
+    for p in aside:  # its file is gone, and its name went to another song
+        name = f"{p}{ASIDE}{at:.6f}"
+        userdata.move_tracks(c, {p: name})
+        _keep(c, name, left[p], at)
     userdata.move_tracks(c, pairs)
     c.executemany("DELETE FROM gone_tracks WHERE path = ?", [(p,) for p in pairs])
+
+
+def _keep(c, name: str, t, at: float) -> None:
+    c.execute(
+        f"INSERT OR REPLACE INTO gone_tracks ({_FIELDS}, gone_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",  # nosec B608 - a constant
+        (name, *tuple(t)[1:7], at),
+    )
+
+
+def _only_gone(was: dict, now: dict, albums: set[str]) -> dict[str, str]:
+    """In these albums: files whose name is gone, each to the one track of the same sound."""
+    lost, found = defaultdict(list), defaultdict(list)
+    for p, t in was.items():
+        if p not in now and t["home_key"] in albums:
+            lost[t["home_key"], _sound(t)].append(p)
+    for p, t in now.items():
+        if t["home_key"] in albums:
+            found[t["home_key"], _sound(t)].append(p)
+    return {olds[0]: found[s][0] for s, olds in lost.items() if len(olds) == 1 and len(found.get(s, [])) == 1}
+
+
+def _done(c, was: dict) -> set[str]:
+    """Albums whose tracks have their new names in the owner's data already, though this library does not know: the two are two files, and one can be
+    of a moment before the other (the power went, a backup was put back). Moved again, everything would go one song too far."""
+    albums = set()
+    for p, t in was.items():
+        for r in c.execute("SELECT new, at FROM u.old_names WHERE kind = 'track' AND old = ? AND at >= ?", (p, t["since"])).fetchall():
+            albums.add(t["home_key"])
+            if ASIDE in r["new"]:
+                _keep(c, r["new"], t, r["at"])
+            c.execute("DELETE FROM gone_tracks WHERE path = ?", (p,))
+    return albums
 
 
 def _folder(tracks: list) -> str:

@@ -12,7 +12,9 @@ with the music, so a like, or a line of a playlist, was suddenly about another s
   when exactly one fits. The title alone is not enough, and of the same song several times in an album nobody can say which is which: there everything stays with the names, as before.
 - All names change at once, so two files that swap their names swap what they have. It is all or nothing: after an error in the middle nothing has changed, and the next scan does it.
 - **Nothing goes to a name before it is known what became of the song that had it.** Else two songs would share their likes, and nobody could take them apart again. Where that is not
-  sure, everything stays with the names, as before.
+  sure of one song, everything of its album stays with the names, as before, and nothing is set aside.
+- **A move is not made twice.** The owner's data already remembers what a track was called. When it knows of a move that the library's database does not (the power went in between, a
+  backup was put back), only the notes are cleared. Else everything would go one song too far.
 - **A song that is gone while another has its name** no longer lends its like to that other one. What it has is kept, and is there again when the file comes back to the album, also when
   the album's folder has another name by then. In a playlist it is a track whose file is gone.
 - While a file of a folder is still being written, the files of it that the library knows wait too: half of an album numbered anew would show songs under names that are not theirs yet.
@@ -24,7 +26,6 @@ with the music, so a like, or a line of a playlist, was suddenly about another s
 **As before, and not changed here:**
 - What went to another song in the past stays there: only files that are read from now on are looked at.
 - A better copy that is also numbered anew, and the same song several times in an album: the data stays with the names.
-  Not as before, but rare: when a song of that album is deleted in the same scan, the data of its last song stays under a name that no file has any more, and shows nowhere.
 - A new song put under the name of a deleted one has the like of that one: it cannot be told from a better copy.
 - When the album's title in the tags is changed in the same moment as the numbers, the data stays with the names.
 - What is liked or played after a scan was stopped and before the next one has read the folder stays with the name, and may then be moved with it.
@@ -35,12 +36,13 @@ with the music, so a like, or a line of a playlist, was suddenly about another s
 
 ## Verification
 - Tests: a song put in at the front, two that swap, all in a circle, one taken out with the rest moving up, one that comes back later, tags written too, a better copy in the same place, one
-  deleted before or after, the folder renamed afterwards, two albums in one folder, the same song twice, a better copy numbered anew, titles put right, one track that gets another album too, one of two copies deleted, a file still being written, one written over with itself, one that never ends, a scan that was stopped at three places, notes that are too old, an error in the middle. They look at the likes, the
+  deleted before or after, the folder renamed afterwards, two albums in one folder, the same song twice, a better copy numbered anew, titles put right, one track that gets another album too, one of two copies deleted, a file still being written, one written over with itself, one that never ends, a scan that was stopped at three places, notes that are too old, an error in the middle, a library that is a moment behind the owner's data. They look at the likes, the
   plays and a playlist.
 - 1,600 invented libraries with songs put in, deleted and mixed at random, in one or three steps: nothing that was right before this change is wrong after it.
-  (A deletion together with a better copy is not among them: see above.)
-- 800 more, with a song that is several times in its album: much more is right than before, but not everything that was. Of what was right, 1 in 70 shows nowhere after one step, and after
-  three steps 1 in 11 is on another song: what stayed with the names in one step does not find back in the next.
+  The same with a better copy among them, together with a song put in, deleted or mixed.
+- 800 more, with a song that is several times in its album: after one step nothing that was right is wrong. After three steps 1 in 9 of what was
+  right is not: each of these was on another song on the way before this change too, and came right again by chance.
+- Not found by it: a library's database from before the scan had begun, next to the owner's data from after it. The power going was tried with the databases put together, not for real.
 - With 40,000 files on this machine: 0.03 s when one file changed, 0.3 s when all have new tags, 2.4 s when all are numbered anew.
 - All the Python tests. Not tried on a NAS.
 
