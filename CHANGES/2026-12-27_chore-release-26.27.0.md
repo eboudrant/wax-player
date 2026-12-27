@@ -6,6 +6,8 @@ The page for listening away from home is called Wax Everywhere. **Prompts summar
 ## Design
 - 26.27.0: something new is in it, so the second number goes up.
 - Kind: normal. This version can go back to 26.26.0. `data/devices.json` gets a part of its own for devices that a person let in; 26.26.0 leaves it alone and lets none of them in.
+  It does not know them either: its Remove and Remove all do not reach them, and they are in again after the next way forward. Who wants one out for good removes it
+  in 26.27.0, or takes the person off the list.
 - The Base stays base-2026.1.
 
 ## Changes
