@@ -266,16 +266,28 @@ class OutsideTest(test_door.Doors):
                 f.unlink()
 
     def test_no_request_names_a_device_outside(self):
+        """Not at home either, also where one queue is for all."""
         self.sync("kim", C1)
         self.sync("kim", C1, "select")
         self.out("kim", "POST", "/api/player/play", {"track_ids": [1]}, client=C1)
         inside = browser.udn_of(C1, KIM)
-        for client in (C1, C3, inside.partition(":")[2]):
-            for h in ({"X_Wax_Client": client}, {"X_Wax_Client": client, "X_Wax_Zone": inside}):
-                self.assertNotEqual(json.loads(self.ask(self.home, "GET", "/api/player", **h)[2])["queue_length"], 1, h)
-                said = self.ask(self.home, "POST", "/api/renderers/select", json.dumps({"udn": inside}), Content_Type="application/json", **h)
-                self.assertNotEqual(said[0], 200, h)
-        self.assertNotIn("@", str(self.ask(self.home, "GET", "/api/renderers", X_Wax_Client=C1)[2]))
+        theirs, was = player.existing_zone(inside), renderers.load_settings()
+        version = theirs.version
+        for mode in ("device", "shared"):
+            renderers.save_settings(queue_mode=mode)
+            for client in (C1, C3, inside.partition(":")[2]):
+                for h in ({"X_Wax_Client": client}, {"X_Wax_Client": client, "X_Wax_Zone": inside}):
+                    self.assertNotEqual(json.loads(self.ask(self.home, "GET", "/api/player", **h)[2])["queue_length"], 1, h)
+                    for what, more in (("select", {}), ("power", {"on": False}), ("max_volume", {"max_volume": 5}), ("idle_sleep", {"minutes": 10}),
+                                       ("levelling", {"on": True}), ("meters", {"delay_ms": 5}), ("volume_again", {})):  # fmt: skip
+                        body = json.dumps({"udn": inside, **more})
+                        self.assertEqual(
+                            self.ask(self.home, "POST", f"/api/renderers/{what}", body, Content_Type="application/json", **h)[0], 404, (mode, what)
+                        )
+            with self.assertRaises(player.UpnpError):
+                player.choose(C1, player.zone(self.dev.udn), inside)
+            self.assertNotIn("@", str(self.ask(self.home, "GET", "/api/renderers", X_Wax_Client=C1)[2]))
+        self.assertEqual((renderers.load_settings(), theirs.version), ({**was, "queue_mode": "shared"}, version))
 
     def test_another_profile_from_the_owner(self):
         """What is in the queue already is the new one's, also when nothing is pressed."""

@@ -2216,7 +2216,7 @@ def choose(client: str, current: Player, udn: str) -> dict:
     """A page chooses the device to play on (see the modes above); returns that device's state."""
     udn = renderers.plays_for(udn)
     dev = renderers.get(udn)
-    if not dev:
+    if not dev or browser.is_outside(udn):
         raise UpnpError("renderer not found, search again")
     _moved_to.pop(udn, None)
     shared = queue_mode() == "shared"

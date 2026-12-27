@@ -690,6 +690,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
         if not admins.anyone(p) and not admins.may(self.headers):
             return self._only_an_admin()
+        if browser.is_outside(body.get("udn")):  # somebody's outside: nobody chooses, tests or sets it by name, also not with one queue for all
+            return self.send_json({"error": "renderer not found, search again"}, 404)
         if p.startswith("/api/admin/"):
             return self._admin_post(p, body)
         if p.startswith("/api/library/"):

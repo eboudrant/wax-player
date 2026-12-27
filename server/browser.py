@@ -42,8 +42,12 @@ _lock = threading.Lock()
 
 def udn_of(client: str, whose: str = "") -> str:
     """`whose`: somebody who signed in from outside. There it is a device of its own, beside the one that the same client may be at home: neither takes the
-    other's music or queue, and no request can name it, as a client's id has no @."""
+    other's music or queue, and no request may name it (is_outside): a client's id has no @."""
     return f"browser:{client}" + (f"@{hashlib.sha256(whose.encode()).hexdigest()[:16]}" if whose else "")
+
+
+def is_outside(udn) -> bool:
+    return isinstance(udn, str) and udn != said(udn)
 
 
 def said(udn: str) -> str:
