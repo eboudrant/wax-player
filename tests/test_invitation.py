@@ -88,7 +88,7 @@ class DeviceTest(test_outside.OutsideTest):
         status, said = self.at_home("/api/outside/invite", {"profile": profile or self.sam}, **h)
         self.assertEqual(status, 200, said)
         self.said = said
-        return said["text"].split(" ")[3]
+        return TextTest.read(said["text"])[1]
 
     def join(self, secret, key=None, device="Kitchen tablet", **h):
         body = json.dumps({"secret": secret, "key": key or self.key, "device": device})
