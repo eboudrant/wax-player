@@ -65,7 +65,7 @@ async function renderBackupSettings(saved = [], opened = false) {
           <p id="backup-folder" class="font-mono text-xs text-outline break-all">${esc(b.folder)}</p>
         </div>
         <label class="flex items-center gap-2 text-xs text-outline">
-          <input id="backup-on" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.local_on ? 'checked' : ''} ${off} onchange="saveBackupSettings({ local_on: this.checked })"> Every day</label>
+          <input id="backup-on" type="checkbox" ${s.local_on ? 'checked' : ''} ${off} onchange="saveBackupSettings({ local_on: this.checked })"> Every day</label>
       </div>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
         <label class="flex items-center gap-2">at
@@ -77,7 +77,7 @@ async function renderBackupSettings(saved = [], opened = false) {
             ${b.keep_choices.map(n => `<option value="${n}" ${n === s.keep ? 'selected' : ''}>${n}</option>`).join('')}
           </select></label>
         <label class="flex items-center gap-2">
-          <input id="backup-library" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.include_library ? 'checked' : ''} ${off} onchange="saveBackupSettings({ include_library: this.checked })">
+          <input id="backup-library" type="checkbox" ${s.include_library ? 'checked' : ''} ${off} onchange="saveBackupSettings({ include_library: this.checked })">
           also the library cache (bigger; a scan makes it again)</label>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -143,7 +143,7 @@ function _driveCard(d, s, st, off) {
       .map(e => `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(e)}</p>`).join('');
     body = head(`${esc(d.account || 'Connected')} · folder "wax-player backups"`, `
         <label class="flex items-center gap-2 text-xs text-outline">
-          <input id="drive-on" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.drive_on ? 'checked' : ''} ${off} onchange="saveBackupSettings({ drive_on: this.checked })"> Every day</label>`) + `
+          <input id="drive-on" type="checkbox" ${s.drive_on ? 'checked' : ''} ${off} onchange="saveBackupSettings({ drive_on: this.checked })"> Every day</label>`) + `
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
         <label class="flex items-center gap-2">keep the last
           <select id="drive-keep" ${off} onchange="saveBackupSettings({ drive_keep: Number(this.value) })"
