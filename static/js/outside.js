@@ -194,11 +194,11 @@ const Outside = (() => {
     const all = [..._devices().map(d => ({ ..._device(d), out: 'takeOut', label: 'Remove' })),
       ...state.browsers.map(b => ({ ...b, icon: icon(b), name: b.browser || 'A browser', says: `${esc(_who(b.address))}. Last used ${_when(b.used)}`, out: 'out', label: 'Sign out' }))];
     return `<ul class="divide-y divide-outline-v/20">${all.sort((a, b) => !!b.new - !!a.new || b.used - a.used).map(x => `
-      <li class="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+      <li class="flex ${x.new ? 'flex-wrap sm:flex-nowrap' : ''} items-center gap-3 py-3 first:pt-0 last:pb-0">
         <i class="bi ${x.icon} text-xl text-primary"></i>
-        <span class="flex-1 min-w-0 text-sm text-on-surface break-words">${esc(x.name)}
+        <span class="flex-1 ${x.new ? 'min-w-[12rem]' : 'min-w-0'} text-sm text-on-surface break-words">${esc(x.name)}
           <span class="block text-xs text-outline mt-0.5">${x.says}</span></span>
-        ${x.new ? `<button class="btn-ghost-new" aria-label="Seen: ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.seen(this.dataset.id)">Seen</button>` : ''}
+        ${x.new ? `<button class="btn-ghost-new ml-auto" aria-label="Seen: ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.seen(this.dataset.id)">Seen</button>` : ''}
         <button class="btn-ghost-new btn-danger" aria-label="${x.label} ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.${x.out}(this.dataset.id)">Remove</button>
       </li>`).join('')}</ul>`;
   }

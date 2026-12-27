@@ -4122,6 +4122,7 @@ test.describe('Pages', () => {
     await expect(line).toContainText('Kitchen tablet');  // on top, though the browser was used later
     await expect(line).toContainText('New. Let in from outside by');
     await expect(page.locator('#outside-people')).toContainText('Signed in on 2 devices.');
+    await page.locator('#outside-browsers').evaluate(e => e.scrollIntoView({ block: 'center' }));  // not under the player's bar
     await expect(page.locator('#outside-browsers')).toHaveScreenshot('settings-outside-new-device.png');
     await page.getByRole('button', { name: 'Seen: Kitchen tablet' }).click();
     await expect(page.locator('#outside-browsers li').last()).toContainText('Kitchen tablet');
