@@ -653,7 +653,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(database.catalog(), tagged=True)
         if p == "/api/hello":
             hello.met(self.headers, self.path)
-            return self.send_json(hello.answer())
+            return self.send_json(hello.answer(self._outside()))
         if p == "/api/status":
             return self.send_json(self._status())
         if p.startswith("/media/"):

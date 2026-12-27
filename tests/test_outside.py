@@ -15,6 +15,7 @@ from server import (
     config,
     database,
     door,
+    hello,
     history,
     levelling,
     player,
@@ -96,6 +97,13 @@ class OutsideTest(test_door.Doors):
             self.assertIn("too many of your browsers", said["error"])
             self.assertEqual(self.out("kim", "GET", "/api/player", client=C1)[0], 200, "there is room for another person")
         self.assertEqual(self.out("sam", "GET", "/api/player", client=mine[-1])[0], 200, "one that is closed makes room")
+
+    def test_what_is_closed_here_is_not_said_to_be_there(self):
+        self.assertEqual(self.out("sam", "GET", "/api/playlists")[0], 403)
+        can = self.out("sam", "GET", "/api/hello")[1]["can"]
+        self.assertEqual(can, [c for c in hello.CAN if c != "playlists"])
+        at_home = json.loads(self.ask(self.home, "GET", "/api/hello")[2])["can"]
+        self.assertEqual(at_home, list(hello.CAN))
 
     def test_the_page_is_the_same_packed(self):
         cookie = f"{door.SESSION}=sam"
