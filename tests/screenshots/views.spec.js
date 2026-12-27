@@ -6047,6 +6047,88 @@ test.describe('playlists', () => {
     await expect(page.locator('.pl-line')).toHaveCount(6);
   });
 
+  test('an answer about what plays that never comes: the page asks again', async ({ page }) => {
+    await openLibrary(page);
+    await page.evaluate(() => { AbortSignal.timeout = () => { const c = new AbortController(); setTimeout(() => c.abort(new DOMException('', 'TimeoutError')), 300); return c.signal; }; });
+    let asked = 0;
+    await page.route('**/api/player', r => { if (++asked > 1) return r.fulfill({ json: FAKE.player({ volume: 12 }) }); });
+    await expect.poll(() => page.evaluate(() => playerState.volume), { timeout: 10000 }).toBe(12);
+  });
+
+  test('several taken out of Up next quickly: those that were tapped, no others', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    const wrote = [];
+    let state = await page.evaluate(() => apiGet('/api/player/queue'));  // a server that takes its time
+    state = { ...state, index: 1, version: 50 };
+    const now = () => ({ ...FAKE.player(), queue_version: state.version, queue_length: state.items.length });
+    await page.route('**/api/player', r => r.fulfill({ json: now() }));
+    await page.route('**/api/player/queue', r => r.fulfill({ json: state }));
+    await page.route('**/api/player/queue/*', async r => {
+      const { pos, to } = r.request().postDataJSON();
+      await new Promise(done => setTimeout(done, 150));
+      const items = [...state.items];
+      const [it] = items.splice(pos, 1);
+      if (to !== undefined) items.splice(to, 0, it);
+      else wrote.push(it.entry);
+      state = { index: 1, version: state.version + 1, items: items.map((x, i) => ({ ...x, pos: i, current: i === 1 })) };
+      return r.fulfill({ json: now() });
+    });
+    await page.evaluate(() => { openQueue(); return pollPlayer(); });
+    const all = state.items.map(i => i.entry);
+    await expect(page.locator('#queue-list .queue-row')).toHaveCount(all.length - 1);
+    await page.evaluate(() => { for (const n of [1, 2, 3]) document.querySelectorAll('#queue-list .queue-row')[n].querySelector('[title="Remove"]').click(); });
+    await expect.poll(() => wrote).toEqual(all.slice(2, 5));
+    await expect(page.locator('#queue-list .queue-row')).toHaveCount(all.length - 4);
+    await page.evaluate(() => { const down = document.querySelectorAll('#queue-list .queue-row')[1].querySelector('[title="Move down"]'); for (let i = 0; i < 9; i++) down.click(); });
+    await expect.poll(() => state.items.at(-1).entry).toBe(all[5]);  // to the end, and no further
+    expect(wrote.length).toBe(3);
+
+    // done, but its answer was lost: the next tap must not count from the old places
+    state = { index: 1, version: 90, items: (await page.evaluate(() => apiGet('/api/player/queue'))).items };
+    await page.evaluate(() => pollPlayer());
+    await expect.poll(() => page.evaluate(() => _queueVersion)).toBe(90);
+    const left = state.items.map(i => i.entry);
+    let lost = true;
+    await page.route('**/api/player/queue/remove', async r => {
+      if (!lost) return r.fallback();
+      lost = false;
+      const { pos } = r.request().postDataJSON();
+      const items = state.items.filter((_, i) => i !== pos);
+      wrote.push(state.items[pos].entry);
+      state = { index: 1, version: 91, items: items.map((x, i) => ({ ...x, pos: i })) };
+      return r.fulfill({ status: 502, json: {} });
+    });
+    await page.evaluate(() => { for (const n of [1, 2]) document.querySelectorAll('#queue-list .queue-row')[n].querySelector('[title="Remove"]').click(); });
+    await expect.poll(() => wrote.slice(3)).toEqual(left.slice(2, 4));
+
+    // right after Shuffle: the one that was tapped, wherever it was dealt
+    await expect.poll(() => page.evaluate(() => _queueShown.version)).toBe(state.version);
+    await page.route('**/api/player/shuffle', async r => {
+      await new Promise(done => setTimeout(done, 150));
+      const [a, b, ...rest] = state.items;
+      state = { index: 1, version: state.version + 1, items: [a, b, ...rest.reverse()].map((x, i) => ({ ...x, pos: i })) };
+      return r.fulfill({ json: now() });
+    });
+    const next = state.items[2].entry;
+    await page.evaluate(() => { toggleShuffle(); document.querySelectorAll('#queue-list .queue-row')[1].querySelector('[title="Remove"]').click(); });
+    await expect.poll(() => wrote[5]).toBe(next);
+
+    // another device chosen while a change waits: that one's queue is left alone
+    const added = [];
+    await page.route('**/api/player/queue/add', r => { added.push(1); return r.fulfill({ json: now() }); });
+    await page.evaluate(() => { const get = WaxZone.get; toggleShuffle(); queueAlbum(1, 'end'); WaxZone.get = () => 'uuid:another'; return _queueTurn.then(() => { WaxZone.get = get; }); });
+    expect(added).toEqual([]);
+
+    // a track that takes long to start (its device wakes up) holds up nothing
+    let wake;
+    const asleep = new Promise(r => { wake = r; });
+    const jumps = [];
+    await page.route('**/api/player/queue/jump', async r => { jumps.push(r.request().postDataJSON().pos); await asleep; return r.fulfill({ json: now() }).catch(() => {}); });
+    await page.evaluate(() => { const [a, b] = _queueShown.items; queueJump(a.entry); queueJump(b.entry); });
+    await expect.poll(() => jumps).toEqual([0, 1]);
+    wake();
+  });
+
   test('what plays and what comes next, saved from Up next', async ({ page }) => {
     await openLibrary(page, { live: true });
     await expect(page.locator('#np-title')).toHaveText('The Long Way Round');  // the second of eight

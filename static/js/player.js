@@ -179,7 +179,8 @@ function _wakingToast(cmd) {
   if (playerState?.standby && PLAYS.has(cmd)) toast(`Waking ${playerState.renderer.name}…`);
 }
 
-async function playerCommand(cmd, body = {}) {
+/** `patience`: ms after which no answer is a failure, for a command that others wait for. */
+async function playerCommand(cmd, body = {}, patience = 0) {
   if (OUTSIDE && !playerState?.renderer && cmd === 'play' && !await BrowserPlayer.select()) return;
   if (!playerState?.renderer && cmd === 'play') {
     openRendererPicker();
@@ -191,6 +192,7 @@ async function playerCommand(cmd, body = {}) {
   try {
     const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
+      signal: patience ? AbortSignal.timeout?.(patience) : undefined,
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
@@ -258,7 +260,10 @@ function cycleRepeat() {
 function toggleShuffle() {
   const on = !playerState?.shuffle;
   showPlayModes({ ...playerState, shuffle: on });
-  playerCommand('shuffle', { on });
+  _inQueueTurn(async () => {
+    await playerCommand('shuffle', { on }, QUEUE_PATIENCE);
+    _queueVersion = -1;  // dealt anew
+  });
 }
 
 function togglePlay() {
@@ -771,13 +776,14 @@ function _noteServerTime(s, sentAt, receivedAt) {
 
 let _toldNoPlace = false;  // said once, until the player answers again
 
+const POLL_PATIENCE = 10000;  // ms: an answer that never comes must not stop the page from asking again
 let _polling = 0;  // answers waited for
 async function pollPlayer() {
   _polling += 1;
   try {
     const sent = WaxZone.get();
     const sentAt = Date.now();
-    const s = await apiGet('/api/player');
+    const s = await apiGet('/api/player', POLL_PATIENCE);
     _noteServerTime(s, sentAt, Date.now());
     _toldNoPlace = false;
     _applyState(s, sent);
@@ -809,6 +815,8 @@ function _schedulePoll(ms) {
 
 let _queueVersion = -1;
 
+const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has failed, and the next one gets its turn
+
 async function _queueCommand(op, body = {}) {
   const sent = WaxZone.get();
   let r, s;
@@ -818,13 +826,16 @@ async function _queueCommand(op, body = {}) {
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
+      signal: op === 'jump' ? undefined : AbortSignal.timeout?.(QUEUE_PATIENCE),
     });
     s = await r.json();
   } catch (e) {
+    _queueVersion = -1;  // it may have been done all the same: the list is read again
     toast(failureText(e), 'error');  // no answer: said, as for the other commands
     return null;
   }
   if (!r.ok) {
+    _queueVersion = -1;
     toast(s.error || 'The queue could not be changed', 'error');
     return null;
   }
@@ -833,7 +844,7 @@ async function _queueCommand(op, body = {}) {
 }
 
 async function _queueAdd(body, where) {
-  const s = await _queueCommand('add', { ...body, where });
+  const s = await _inQueueTurn(() => _queueCommand('add', { ...body, where }));
   if (!s) return;
   const idle = !s.playing && !s.external;
   if (where === 'next') toast(idle ? 'Added to the queue: press play' : 'Plays next', 'success');
@@ -845,14 +856,15 @@ function queueAlbum(albumId, where) { _queueAdd({ album_id: albumId }, where); }
 function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where); }
 
 function _queueRowHtml(it, total, current = -1) {
+  const key = _queueKey(it);
   const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const cls = it.current ? 'current' : (it.played ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos - 1})" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${it.pos}, ${it.pos + 1})" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueRemove(${it.pos})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
+      <button class="track-action" onclick="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   return `
-    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${it.pos})" title="Play this track">
+    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${key})" title="Play this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([it.title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
@@ -865,16 +877,17 @@ function _queueRowHtml(it, total, current = -1) {
 async function _loadQueue(force = false) {
   let q;
   try {
-    q = await apiGet('/api/player/queue');
+    q = await apiGet('/api/player/queue', POLL_PATIENCE);
   } catch (e) {
-    return;  // the list stays; the next state that tells of a change asks again
+    return false;  // the list stays; the next state that tells of a change asks again
   }
-  if (!force && q.version === _queueVersion) return;
+  if (!force && q.version === _queueVersion) return true;
   _queueVersion = q.version;
+  _queueShown = q;
   const list = document.getElementById('queue-list');
   if (!q.items.length) {
     list.innerHTML = '<div class="text-center py-10 text-outline"><i class="bi bi-music-note-list text-4xl text-outline-v block mb-3"></i>The queue is empty. Use “Play next” or “Add to queue” on an album or a track.</div>';
-    return;
+    return true;
   }
   // the future only: what was played is in the History tab
   const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
@@ -896,6 +909,7 @@ async function _loadQueue(force = false) {
   });
   Keys.keep(list, () => { list.innerHTML = html; });
   list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+  return true;
 }
 
 let _queueTracks = [];  // what plays and what comes next, as the list shows it
@@ -948,17 +962,42 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && queueIsOpen() && !AppModal.top()) closeQueue();
 });
 
-async function queueJump(pos) {
-  if (await _queueCommand('jump', { pos })) _loadQueue(true);
+// The server takes a place in the queue, and each change moves the places after it. So a tap is about an entry, by its lasting number, and one change
+// waits for the one before: its place is looked up in the queue as that one left it.
+let _queueShown = null;  // the queue as the server last gave it: { index, items }
+let _queueTurn = Promise.resolve();
+
+/** Runs `change` when those before it are over; gives its answer. Not for another device than the one that was chosen when it was tapped. */
+function _inQueueTurn(change) {
+  const zone = WaxZone.get();
+  const mine = _queueTurn.then(() => (WaxZone.get() === zone ? change() : void toast('Another device was chosen: its queue was not changed')));
+  _queueTurn = mine.catch(() => {});  // said already
+  return mine;
 }
-async function queueMove(pos, to) {
-  if (await _queueCommand('move', { pos, to })) _loadQueue(true);
+
+const _queueKey = it => it.entry || it.pos;  // another server's queue may come without
+
+function _queueChange(op, key, by = 0) {
+  return _inQueueTurn(async () => {
+    if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return toast(UNREACHABLE, 'error');  // changed elsewhere, or the last answer was lost
+    const { items, index } = _queueShown;
+    const it = items.find(i => _queueKey(i) === key);
+    if (!it) return;  // gone meanwhile
+    const to = it.pos + by;
+    if (by && (to <= index || to >= items.length)) return;  // tapped once more than there are places
+    if (op === 'jump') {  // moves nobody's place, and may take long, a device that wakes up: the next change, or the right track after a wrong tap, goes at once
+      _queueCommand(op, { pos: it.pos }).then(s => s && _loadQueue(true)).catch(() => {});
+      return;
+    }
+    if (await _queueCommand(op, by ? { pos: it.pos, to } : { pos: it.pos })) await _loadQueue(true);
+  });
 }
-async function queueRemove(pos) {
-  if (await _queueCommand('remove', { pos })) _loadQueue(true);
-}
+
+const queueJump = key => _queueChange('jump', key);
+const queueMove = (key, by) => _queueChange('move', key, by);
+const queueRemove = key => _queueChange('remove', key);
 async function clearUpcoming() {
-  if (await _queueCommand('clear')) {
+  if (await _inQueueTurn(() => _queueCommand('clear'))) {
     toast('Cleared what comes next');
     _loadQueue(true);
   }

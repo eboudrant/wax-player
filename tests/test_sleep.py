@@ -190,6 +190,34 @@ class SleepTest(unittest.TestCase):
         s = self.pl.play_tracks([3], 0)
         self.assertEqual((FakeCambridge.asked, s["track"]["title"]), (["NETWORK", "ON"], "Song 3"))
 
+    def test_a_track_tapped_while_the_device_wakes_up_is_the_one_that_plays(self):
+        """The queue is changed meanwhile, or another track is tapped: a place counted before is another track after."""
+        playing = lambda: self.pl.queue[self.pl.index].track  # noqa: E731
+        with mock.patch.object(self.pl, "wake", side_effect=lambda: self.pl.remove(1)):
+            self.pl.jump(2)
+        self.assertEqual(playing(), 3)
+        with mock.patch.object(self.pl, "wake") as wake:
+            wake.side_effect = lambda: (setattr(wake, "side_effect", None), self.pl.jump(2))  # tapped a moment later, and awake first
+            self.pl.jump(0)
+        self.assertEqual(playing(), 4, "the last tap")
+        with mock.patch.object(self.pl, "wake", side_effect=lambda: self.pl.remove(0)), self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+            self.pl.jump(0)
+        self.assertEqual(playing(), 4)
+
+    def test_a_pause_right_after_a_tapped_track_is_the_last_word(self):
+        """Also while the player is busy with something else, and the tap has to wait for it."""
+        with self.pl.lock:
+            jump = threading.Thread(target=self.pl.jump, args=(2,))
+            before = self.pl._commands
+            jump.start()
+            end = time.monotonic() + 5
+            while self.pl._commands == before and time.monotonic() < end:
+                time.sleep(0.01)
+            self.assertGreater(self.pl._commands, before, "the tap has its number before the lock is free")
+            self.pl._new_command()  # the pause
+        jump.join(5)
+        self.assertEqual(self.pl.queue[self.pl.index].track, 1, "it does not start after the pause")
+
     def test_a_device_that_does_not_wake_is_told_and_keeps_the_queue(self):
         self.pl.go_to_sleep()
         FakeCambridge.stuck = True

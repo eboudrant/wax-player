@@ -823,12 +823,19 @@ class Player:
             return self._edited()
 
     def jump(self, pos: int) -> dict:
-        self._new_command()
-        self.wake()
+        number = self._new_command()  # before the lock, which may be busy: a pause pressed after this is the later command
         with self.lock:
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
-            return self._play_on(pos)
+            wanted = self.queue[pos].entry  # a device takes seconds to wake up, and the queue may be changed meanwhile
+        self.wake()
+        with self.lock:
+            if number == self._commands:
+                at = next((i for i, e in enumerate(self.queue) if e.entry == wanted), None)
+                if at is None:
+                    raise UpnpError("this track is no longer in the queue")
+                return self._play_on(at)
+        return self.state()  # a later command is the last word: another track was tapped, or a pause
 
     def clear_upcoming(self) -> dict:
         with self.lock:
