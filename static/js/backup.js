@@ -69,7 +69,7 @@ async function renderBackupSettings() {
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>
         <label class="flex items-center gap-2">keep the last
           <select id="backup-keep" ${off} onchange="saveBackupSettings({ keep: Number(this.value) })"
-                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8">
+                  class="settings-select">
             ${b.keep_choices.map(n => `<option value="${n}" ${n === s.keep ? 'selected' : ''}>${n}</option>`).join('')}
           </select></label>
         <label class="flex items-center gap-2">
@@ -142,7 +142,7 @@ function _driveCard(d, s, st, off) {
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
         <label class="flex items-center gap-2">keep the last
           <select id="drive-keep" ${off} onchange="saveBackupSettings({ drive_keep: Number(this.value) })"
-                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 pl-2 pr-8">
+                  class="settings-select">
             ${(_backup.keep_choices || []).map(n => `<option value="${n}" ${n === s.drive_keep ? 'selected' : ''}>${n}</option>`).join('')}
           </select></label>
         <button class="underline" ${off} onclick="disconnectDrive()">Disconnect</button>

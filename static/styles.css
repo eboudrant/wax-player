@@ -354,10 +354,12 @@ body.selecting .wall-card:has(:focus-visible) .wall-card-inner { transform: none
   background: rgb(var(--wx-bg) / 0.82); color: rgb(var(--wx-primary)); font-family: var(--wx-font-body); font-size: var(--wx-text-3xs); font-weight: 700;
   letter-spacing: 0.12em; text-transform: uppercase; box-shadow: var(--wx-elevation-1);
 }
-.arriving-chip {
+.info-chip {  /* a word or two about an album, or a link: "4 tracks so far", "Discogs" */
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: var(--wx-radius-full); border: 1px solid rgb(var(--wx-primary) / 0.4);
   color: rgb(var(--wx-primary)); font-family: var(--wx-font-body); font-size: var(--wx-text-xs);
 }
+a.info-chip { gap: 5px; }
+a.info-chip:hover { background: rgb(var(--wx-primary) / 0.12); }
 .arriving-badge .bi, .arriving-chip .bi { animation: arriving 1.6s ease-in-out infinite; }
 @keyframes arriving { 50% { opacity: 0.35; transform: translateY(1px); } }
 @media (prefers-reduced-motion: reduce) { .arriving-badge .bi, .arriving-chip .bi { animation: none; } }
@@ -1228,16 +1230,11 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
   color: rgb(var(--wx-on-surface-v));
 }
 .about-link:hover { color: rgb(var(--wx-primary)); }
-/* the album's page on Discogs, last of the album's chips */
-.discogs-chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: var(--wx-text-xs);
-  padding: 2px 10px;
-  border-radius: var(--wx-radius-full);
-  border: 1px solid rgb(var(--wx-primary) / 0.4);
-  color: rgb(var(--wx-primary));
+/* ── a choice in the settings ───────────────────────────── */
+.settings-select {
+  background-color: rgb(var(--wx-surface)); border: 1px solid rgb(var(--wx-outline-v) / 0.4); border-radius: var(--wx-radius-md);
+  color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); line-height: var(--wx-leading-sm); padding: 0.25rem 2rem 0.25rem 0.5rem;
 }
-.discogs-chip:hover { background: rgb(var(--wx-primary) / 0.12); }
 
 /* ── disabled buttons ───────────────────────────────────── */
 .btn-ghost-new:disabled { opacity: 0.35; cursor: not-allowed; }

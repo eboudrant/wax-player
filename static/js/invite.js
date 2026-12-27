@@ -106,7 +106,7 @@ const Invite = (() => {
       timer = setTimeout(_look, LOOK);
     } catch (e) {
       if (mine !== opened) return;
-      const said = e instanceof TypeError ? 'wax-player cannot be reached' : e.message;  // TypeError: no answer at all
+      const said = ownWords(e);
       _show(`An invitation for ${who.name}`, _empty('<button class="btn-primary-new" onclick="Invite.make()">Try again</button>'), `${said[0].toUpperCase()}${said.slice(1)}.`);
     }
   }
