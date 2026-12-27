@@ -20,7 +20,7 @@ function page() {
     constructor() { Object.assign(this, { src: '', paused: true, ended: false, currentTime: 0, duration: 200, volume: 1, readyState: 4, error: null, on: {} }); made.push(this); }
     addEventListener(name, fn) { (this.on[name] ||= []).push(fn); }
     removeAttribute() { this.src = ''; }
-    load() { Object.assign(this, { currentTime: 0, paused: true, error: null, duration: p.length }); }
+    load() { Object.assign(this, { readyState: p.slow ? 0 : 4, currentTime: 0, paused: true, error: null, duration: p.length }); }
     play() { this.paused = false; return Promise.resolve(); }
     pause() { this.paused = true; }
     canPlayType() { return 'maybe'; }
@@ -48,6 +48,7 @@ function page() {
     },
   };
   vm.runInNewContext(`${code};globalThis.here = BrowserPlayer;`, box);
+  p.here = box.here;
   p.press = async what => { const done = box.here.press(what); if (done) box.here.tell(); await rest(); return done; };
   const rest = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
   p.sync = async a => { answer = { ...answer, ...a }; await rest(); due?.(); await rest(); };
@@ -72,6 +73,58 @@ test('the server goes away in the middle of a track: nothing is skipped, and it 
   assert.deepEqual([p.said.state, p.said.position], ['TRANSITIONING', 73]);
   assert.deepEqual([p.track().currentTime, p.track().paused], [73, false]);
   assert.equal(p.toasts.length, 1);
+});
+
+test('until the file is there again, the place is where it goes on, not the start: for the bar and for the server', async () => {
+  const p = page();
+  await p.sync();
+  p.up = false;
+  await p.breaks(NETWORK, 73);
+  assert.equal(p.here.position(), 73);
+  await p.sync();
+  Object.assign(p, { up: true, slow: true });
+  await p.sync();
+  await p.sync();
+  assert.deepEqual([p.track().currentTime, p.here.position(), p.said.position], [0, 73, 73]);
+  const metadata = el => { el.readyState = 4; el.on.loadedmetadata.splice(0).forEach(fn => fn()); };
+  await p.sync({ cmd: 2, seek: { seq: 1, to: 20 } });
+  assert.equal(p.here.position(), 20, 'another place meanwhile');
+  metadata(p.track());
+  assert.deepEqual([p.track().currentTime, p.here.position()], [20, 20]);
+  p.track().currentTime = 25;
+  assert.equal(p.here.position(), 25, 'its own clock again');
+});
+
+test('the connection goes once more before the file is there: the place is kept', async () => {
+  const p = page();
+  await p.sync();
+  p.up = false;
+  await p.breaks(NETWORK, 73);
+  Object.assign(p, { up: true, slow: true });
+  await p.sync();
+  await p.sync();
+  p.up = false;
+  await p.breaks(NETWORK, 0);
+  assert.equal(p.here.position(), 73);
+  Object.assign(p, { up: true, slow: false });
+  await p.sync();
+  await p.sync();
+  assert.deepEqual([p.track().currentTime, p.track().paused, p.sent.length], [73, false, 0]);
+});
+
+test('another track while the file is not there yet: it starts at its start', async () => {
+  const p = page();
+  await p.sync();
+  p.up = false;
+  await p.breaks(NETWORK, 73);
+  Object.assign(p, { up: true, slow: true });
+  await p.sync();
+  const el = p.track();
+  await p.sync({ cmd: 3, load: 2, uri: '/media/9.flac?e=9' });
+  assert.equal(p.here.position(), 0);
+  el.readyState = 4;
+  el.on.loadedmetadata.splice(0).forEach(fn => fn());
+  assert.deepEqual([el.src, el.currentTime], ['/media/9.flac?e=9', 0]);
 });
 
 test('the server is not there as a track starts: the browser calls it an unknown format, and it is not skipped', async () => {
