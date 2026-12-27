@@ -26,8 +26,10 @@ What the server answers, and what is stored, has not changed. When the server it
 ## Verification
 - Tried with Chromium without a window, on a phone's screen size, muted, with invented tracks of 20 minutes, through a line that can be slow, cut or mute:
   - Cut, or mute for 15 s: Pause is quiet at once, stays so when the line is back, and the server knows. Before, the music played on.
-  - 1.6 Mbit/s, cut for 40 s in a track of 1.07 Mbit/s: the sound is back within 2 s and stays. Before, it stopped twice more in the next 14 s, in two tries of three.
-  - Mute for 40 s: the page says so after 6 s of silence, before it said nothing.
+  - 1.6 Mbit/s, cut for 40 s in a track of 1.07 Mbit/s: the sound is back within 2 s and stays, in two tries. With the next track fetched too, it stopped twice more in the
+    next 14 s, in two tries of three.
+  - One queue for all players: Pause and Play as before.
+  - Mute for 40 s: the page says so after 7 s of silence, before it said nothing.
 - Seven new tests of the page's player; the one for the next track fails without the change.
 - All the Python and JavaScript tests.
 - Not tried: Safari, a real phone.
