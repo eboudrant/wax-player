@@ -586,6 +586,27 @@ class OutsideTest(test_door.Doors):
             self.assertEqual((status, said["error"]), (409, "from outside, a queue holds 3 tracks at most"))
         self.settles(lambda: door._reading._value, 1, "the turn given back")
 
+    def test_what_counts_to_play_and_for_how_long(self):
+        """What can be played, not what was taken out or is gone; and nobody waits for the player."""
+        self.sync("kim", C1)
+        self.sync("kim", C1, "select")
+        c = database.conn()
+        c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, codec, album_id)"
+                  " VALUES (3, 'A/03.flac', 'A', 0, 0, 'Song 3', 'Artist', 'Album', 3, 200, 'flac', 1)")  # fmt: skip
+        ours = playlists.create({"name": "Mixed", "track_ids": [1, 2, 1, 2, 3]})["id"]
+        playlists.change(ours, "remove", {"items": [4]})
+        c.execute("DELETE FROM tracks WHERE id = 3")
+        c.commit()
+        turns, play = [], player.Player.play_tracks
+
+        def played(pl, *a):
+            turns.append(door._reading._value)
+            return play(pl, *a)
+
+        with mock.patch.object(player, "MOST_OUTSIDE", 3), mock.patch.object(player.Player, "play_tracks", played):
+            status, state = self.out("kim", "POST", "/api/player/play", {"playlist": ours}, client=C1)
+        self.assertEqual((status, state["queue_length"], turns), (200, 3, [1]))
+
     def test_a_queue_has_an_end(self):
         self.sync("kim", C1)
         self.sync("kim", C1, "select")

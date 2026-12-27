@@ -12,7 +12,8 @@
 
 ## Changes
 - `server/door.py`: the addresses, one by one, and the turns; the log does not say which playlist. `server/playlists.py`: `to_play` counts first. `server/handler.py`: the size.
-- The page: the Playlists tab, "Add to a playlist" and "Save as a playlist" show outside too. A long queue is saved in parts of 4,000 tracks.
+- The page: the Playlists tab, "Add to a playlist" and "Save as a playlist" show outside too. There a long queue is saved in parts of 4,000 tracks; when one is
+  refused, Save goes on where it stopped.
 - Settings > Wax Everywhere says that people with the same profile share its likes, history and playlists.
 - README, `docs/listen-from-outside.md` and `shared/README.md`: no longer at home only; what a lost phone can do.
 
