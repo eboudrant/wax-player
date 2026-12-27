@@ -476,15 +476,16 @@ def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
     """To a device that found a server at home: that this is the one it knows. `at` is the number address and port that it is connected to, `own`
     where that connection arrived, as the system says. They differ when somebody passes the question on, or something is in between (a proxy,
     Docker's bridge): no answer then, and the same "no" whatever is the reason. What it does not tell: whether somebody took this very address over
-    and passes on what is said, or reads along. Only https could."""
+    and passes on what is said, or reads along. Only https could. A device that never leaves home has it too, and also while the port for outside is
+    closed: it lets nobody in, and is no use of the key, as whoever asks shows none. `public` lists everyone who can get one."""
     if not _may_ask(who):
         raise Refused("later")
     said = all(isinstance(v, str) for v in (device, random, at)) and is_secret(random)
-    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at or not signin.is_on():
+    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at:
         raise Refused("no_proof")
     try:
         d = next((d for k, d in [*_devices().items(), *_signed().items()] if d["id"] == device and k not in _ended), None)
-        if d and _alive(d) and _as_now(d) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
+        if d and _as_now(d) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
             return {"proof": _mac(bytes.fromhex(d["shared"]), "\n".join(("wax-player prove 1", random, at, database.server_id())))}
     except (OSError, sqlite3.Error):
         pass
@@ -560,11 +561,11 @@ def change(which, profile=None, name=None, seen=False) -> None:
 
 def public() -> dict:
     """For the settings page: never a key, a hash or the text. `waits`: until when a device that was not in yet can come, else 0. `person`: who let
-    it in, for those only."""
+    it in, for those only. `unused`: too long not used outside, it does not get in there any more; `prove` still answers it, so it can be removed here."""
     try:
         kept = _waiting()  # before the devices, as in by_session
-        devices = [d for k, d in _devices().items() if k not in _ended and _alive(d)]  # as the browsers: who was away for so long is in no more
-        devices += [{**now, "person": d["address"]} for k, d in _signed().items() if k not in _ended and _alive(d) and (now := _as_now(d))]
+        devices = [d for k, d in _devices().items() if k not in _ended]
+        devices += [{**now, "person": d["address"]} for k, d in _signed().items() if k not in _ended and (now := _as_now(d))]
         devices += [{**w, "used": w["made"], "waits": w["ends"]} for k, w in kept.items() if k not in _ended and not _over_for(w)]
     except OSError:
         devices = []
@@ -576,6 +577,7 @@ def public() -> dict:
             **{x: d[x] for x in ("id", "name", "profile", "used")},
             "made": d.get("made", 0),
             "waits": d.get("waits", 0),
+            "unused": not d.get("waits") and not _alive(d),
             **({"person": d["person"], "new": d.get("new") is True} if "person" in d else {}),
         }
         for d in devices

@@ -157,7 +157,7 @@ const Outside = (() => {
   function _people() {
     return `<ul class="divide-y divide-outline-v/20">${state.people.map(p => {
       const gone = !Profiles.list().some(x => x.id === p.profile);
-      const n = state.browsers.filter(b => b.address === p.address).length + _devices().filter(d => d.person === p.address).length;
+      const n = state.browsers.filter(b => b.address === p.address).length + _devices().filter(d => d.person === p.address && !d.unused).length;
       const says = gone ? '<span class="text-amber">The profile is gone: choose another one, nobody gets in without.</span>'
         : n ? `Signed in on ${_count(n, 'device')}.` : p.came ? 'Signed in nowhere now.' : 'Has not signed in yet.';
       return `
@@ -173,7 +173,7 @@ const Outside = (() => {
   // an older server has no devices
   const _devices = () => state.devices || [];
   const _listed = () => state.browsers.length + _devices().length;
-  const _signedIn = () => _listed() - _devices().filter(d => d.waits).length;
+  const _signedIn = () => _listed() - _devices().filter(d => d.waits || d.unused).length;
   const day = at => new Date(at * 1000).toLocaleDateString([], { day: 'numeric', month: 'long' });
 
   /** What it says itself, else whose it is. */
@@ -182,6 +182,7 @@ const Outside = (() => {
   /** With an invitation, or (`person`) let in from outside by somebody on the list. That one is on top until an admin has seen it. */
   function _device(d) {
     const p = Profiles.list().find(x => x.id === d.profile);
+    if (d.unused) return { ...d, icon: d.person ? 'bi-person-check' : 'bi-qr-code', name: deviceName(d, p), says: `${p ? `${esc(p.name)}. ` : ''}Not used outside for 90 days: it does not get in there any more.` };
     if (d.person) return { ...d, icon: 'bi-person-check', name: deviceName(d, p),
       says: `${d.new ? '<span class="text-amber">New.</span> ' : ''}Let in from outside by ${esc(_who(d.person))}, ${day(d.made)}${d.used > d.made ? `. Last used ${_when(d.used)}` : ''}` };
     return { ...d, icon: 'bi-qr-code', name: deviceName(d, p),

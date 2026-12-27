@@ -4132,6 +4132,10 @@ test.describe('Pages', () => {
     await page.getByRole('button', { name: 'Remove Kitchen tablet' }).click();
     await expect(page.locator('#outside-browsers li')).toHaveCount(1);
     expect(sent).toEqual([{ id: 'd1', seen: true }, { id: 'd1', remove: true }]);
+    outside.devices = [{ id: 'd2', name: 'Hall tablet', profile: 'main', made: at, used: at, waits: 0, unused: true }];  // still listed, so that it can be removed
+    await page.reload();
+    await expect(page.locator('#outside-browsers li').last()).toContainText('Not used outside for 90 days: it does not get in there any more.');
+    await expect(page.getByRole('button', { name: 'Remove Hall tablet' })).toBeVisible();
     expect(asked[0]).toMatch(/^Remove Kitchen tablet\? .+ can let it in again\. To keep them out, remove robin@example\.com from the list\.$/);
   });
 
