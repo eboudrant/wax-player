@@ -198,8 +198,10 @@ const Outside = (() => {
         <i class="bi ${x.icon} text-xl text-primary"></i>
         <span class="flex-1 ${x.new ? 'min-w-[12rem]' : 'min-w-0'} text-sm text-on-surface break-words">${esc(x.name)}
           <span class="block text-xs text-outline mt-0.5">${x.says}</span></span>
-        ${x.new ? `<button class="btn-ghost-new ml-auto" aria-label="Seen: ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.seen(this.dataset.id)">Seen</button>` : ''}
-        <button class="btn-ghost-new btn-danger" aria-label="${x.label} ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.${x.out}(this.dataset.id)">Remove</button>
+        <span class="flex gap-3 ml-auto">
+          ${x.new ? `<button class="btn-ghost-new" aria-label="Seen: ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.seen(this.dataset.id)">Seen</button>` : ''}
+          <button class="btn-ghost-new btn-danger" aria-label="${x.label} ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.${x.out}(this.dataset.id)">Remove</button>
+        </span>
       </li>`).join('')}</ul>`;
   }
 
