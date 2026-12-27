@@ -11,7 +11,7 @@ const Playlists = (() => {
   const PATIENCE = 20000;    // ms: a change without an answer by then has failed, and the next one gets its turn
   const PART = 300;          // lines drawn at a time: more come while scrolling
   const EDGE = 90;           // px: a line dragged this near to the top or the bottom scrolls the page
-  const AT_ONCE = OUTSIDE ? 4000 : Infinity;  // tracks in one request: outside it may have 64 KB
+  const AT_ONCE = 4000;      // tracks in one request outside, where it may have 64 KB
   const SORTS = [['changed', 'Recent'], ['name', 'Name']];
   const ICON = 'bi-music-note-list';
 
@@ -568,7 +568,7 @@ const Playlists = (() => {
   function make(what = null, title = 'New playlist', sub = '', name = '') {
     const id = chance();  // sent twice, as an answer was lost: one playlist
     _name(title, sub, name, what ? 'Save' : 'Create', async name => {
-      const ids = what?.track_ids || [], parts = ids.length > AT_ONCE, who = person;
+      const ids = what?.track_ids || [], parts = OUTSIDE && ids.length > AT_ONCE, who = person;
       let p = await _post('', { name, id, ...(parts ? {} : what) });
       if (!p) return false;
       for (let at = 0, missing = 0; parts && at < ids.length; at += AT_ONCE) {
