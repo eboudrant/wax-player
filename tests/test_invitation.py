@@ -30,7 +30,7 @@ class TextTest(unittest.TestCase):
     @staticmethod
     def read(text: str):
         """As a device reads it: (name, secret, home, server), "newer" or "none"."""
-        m = re.fullmatch(r"wax-player ([1-9]\d*) (.+)", text) or re.fullmatch(r"wax-player://invite/([1-9]\d*)/(.+)", text)
+        m = re.fullmatch(r"wax-player ([1-9][0-9]*) (.+)", text) or re.fullmatch(r"wax-player://invite/([1-9][0-9]*)/(.+)", text)
         if not m or len(text) > CASES["longest"]:
             return "none"
         if m[1] != "1":
