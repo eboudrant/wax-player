@@ -1675,9 +1675,6 @@ body.np-full-open #now-playing { visibility: hidden; }
 body :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="time"], select, textarea):focus {
   --tw-ring-color: rgb(var(--wx-primary)); border-color: rgb(var(--wx-primary));
 }
-/* its tick is always white, hard to see on a light colour: ours in the theme's ink */
-input[type="checkbox"]:not(.wx-switch):checked { position: relative; background-image: none; }
-input[type="checkbox"]:not(.wx-switch):checked::before { content: ''; position: absolute; inset: 0; margin: auto; width: 0.65rem; height: 0.65rem; background: rgb(var(--wx-on-primary)); clip-path: polygon(14% 44%, 0 58%, 38% 94%, 100% 22%, 86% 9%, 38% 66%); }
 input.set-field {  /* input.: the forms plugin styles [type="text"] */
   width: 100%;
   background: rgb(var(--wx-surface-low));
