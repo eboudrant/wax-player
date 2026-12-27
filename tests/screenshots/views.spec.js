@@ -4036,7 +4036,7 @@ test.describe('Pages', () => {
       if (no) return r.fulfill({ status: 400, json: { error: no } });
       if (what === 'invite' && body.profile) {
         outside.invitation = { id: `i${++n}`, profile: body.profile, ends: 0, device: '' };
-        return r.fulfill({ json: { id: `i${n}`, ends: 0, good: 900, text: `wax-player 1 music.example.com ${secret} 192.168.1.20:8780 0123456789abcdef0123456789abcdef` } });
+        return r.fulfill({ json: { id: `i${n}`, ends: 0, good: 900, text: `wax-player://invite/1/music.example.com/${secret}/192.168.1.20:8780/0123456789abcdef0123456789abcdef` } });
       }
       if (what === 'invite') outside.invitation = null;
       if (what === 'device') outside.devices = outside.devices.filter(d => d.id !== body.id);
@@ -4112,7 +4112,7 @@ test.describe('Pages', () => {
       if (body.id) outside.devices = [];
       if (!body.profile) return r.fulfill({ json: outside });
       outside.invitation = { id: 'i1', profile: body.profile, ends: 0, device: '' };
-      return r.fulfill({ json: { id: 'i1', ends: 0, good: 900, text: 'wax-player 1 music.example.com AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 - -' } });
+      return r.fulfill({ json: { id: 'i1', ends: 0, good: 900, text: 'wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-' } });
     });
     page.on('dialog', d => d.accept());
     await page.goto('/#settings/outside');
@@ -4141,7 +4141,7 @@ test.describe('Pages', () => {
       const body = r.request().postDataJSON();
       if (no) return r.fulfill({ status: 400, json: { error: no } });
       outside.invitation = body.profile ? { id: `i${++n}`, profile: body.profile, ends: 0, device: '' } : null;
-      return r.fulfill({ json: body.profile ? { id: `i${n}`, ends: 0, good: 900, text: `wax-player 1 music.example.com ${'A'.repeat(43)} - -` } : outside });
+      return r.fulfill({ json: body.profile ? { id: `i${n}`, ends: 0, good: 900, text: `wax-player://invite/1/music.example.com/${'A'.repeat(43)}/-/-` } : outside });
     });
     await page.goto('/#settings/outside');
     const says = page.locator('#invite-says'), more = page.locator('#invite-more'), code = page.locator('#invite-modal .wx-qr'), again = page.getByRole('button', { name: 'New code' });
