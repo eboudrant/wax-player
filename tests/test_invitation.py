@@ -361,8 +361,8 @@ class DeviceTest(test_outside.OutsideTest):
                 self.assertEqual(self.join(first)[1]["why"], "later")
             self.assertEqual(self.join(first)[0], 200)
             self.assertEqual(self.at_home("/api/outside/invite", {"profile": self.sam})[0], 400)
-            with mock.patch.object(invitation.time, "time", return_value=time.time() + 100 * 86400):  # it never came back: no more in the list, and room
-                self.assertEqual(invitation.public()["devices"], [])
+            with mock.patch.object(invitation.time, "time", return_value=time.time() + 100 * 86400):  # it never came back: there is room
+                self.assertEqual([d["unused"] for d in invitation.public()["devices"]], [True])
                 second = self.invite()
                 self.assertEqual(self.join(second, secrets.token_urlsafe(32))[0], 200)
 
@@ -738,8 +738,7 @@ class ProofTest(DeviceTest):
             self.assertEqual(self.ask_for(**wrong), "no_proof", wrong)
         invitation._asked.clear()
         for what in (
-            mock.patch.object(signin, "is_on", return_value=False), mock.patch.object(profiles, "exists", return_value=False),
-            mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400), mock.patch.object(invitation, "_kept", side_effect=OSError),
+            mock.patch.object(profiles, "exists", return_value=False), mock.patch.object(invitation, "_kept", side_effect=OSError),
             mock.patch.object(profiles, "exists", side_effect=sqlite3.OperationalError),
             mock.patch.object(database, "server_id", side_effect=sqlite3.OperationalError),
         ):  # fmt: skip
@@ -751,6 +750,43 @@ class ProofTest(DeviceTest):
         self.assertEqual(self.ask_for(), "no_proof", "removed, also when that could not be written down")
         self.at_home("/api/outside/device", {"id": self.device, "remove": True})
         self.assertEqual(self.ask_for(), "no_proof")
+
+    def test_one_that_never_leaves_home(self):
+        right = proof(self.key, self.random, self.AT, database.server_id())
+        with mock.patch.object(signin, "is_on", return_value=False):
+            self.assertEqual(self.ask_for(), right, "the port for outside is closed")
+            with mock.patch.object(admins, "locked", return_value=False):
+                self.assertEqual(self.ask_for(), "no_proof", "without a PIN nobody can see it in the list, or remove it")
+        kept = (config.DATA_DIR / "devices.json").read_text()
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400):
+            self.assertEqual(self.ask_for(), right)
+            self.assertEqual((config.DATA_DIR / "devices.json").read_text(), kept, "it is no use of the key")
+            self.assertEqual([(d["id"], d["unused"]) for d in invitation.public()["devices"]], [(self.device, True)])
+            self.assertEqual(self.dev_get("/api/albums")[1]["X-Wax-Why"], "trouble", "it does not get in; and the clock may be wrong")
+            self.assertEqual(self.ask_for(), right)
+        there = (config.DATA_DIR / "devices.json").read_text()
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 99 * 86400):
+            self.assertEqual(self.dev_get("/api/albums")[1]["X-Wax-Why"], "signed_out")
+            self.assertEqual((self.ask_for(), invitation.public()["devices"]), ("no_proof", []), "gone for good")
+            (config.DATA_DIR / "devices.json").write_text(there)
+            self.assertEqual(self.ask_for(), right)
+            self.at_home("/api/outside/device", {"id": self.device, "remove": True})
+            self.assertEqual((self.ask_for(), invitation.public()["devices"]), ("no_proof", []))
+
+    def test_whoever_gets_a_proof_is_listed_when_a_file_is_away(self):
+        secret, key = self.invite(), secrets.token_urlsafe(32)
+        self.at_home("/api/outside/reserve", {"invitation": signin._hash(secret), "key": signin._hash(key), "device": "Hall"})
+        listed = {d["id"] for d in invitation.public()["devices"]}
+        self.assertEqual(len(listed), 2)
+        right, there = self.ask_for(), config.DATA_DIR / "google-signin.json"
+        for broken in ("{", None):
+            there.write_text(broken) if broken else there.unlink()
+            self.assertEqual((self.ask_for(), {d["id"] for d in invitation.public()["devices"]}), (right, listed), broken)
+        with mock.patch.object(invitation, "_waiting", side_effect=OSError):
+            self.assertEqual([d["id"] for d in invitation.public()["devices"]], [self.device])
+        for one in listed:
+            self.assertEqual(self.at_home("/api/outside/device", {"id": one, "remove": True})[0], 200)
+        self.assertEqual((self.ask_for(), invitation.public()["devices"]), ("no_proof", []))
 
     def test_who_took_it_at_home_and_was_never_outside(self):
         secret, key = self.invite(), secrets.token_urlsafe(32)

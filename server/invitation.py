@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import binascii
 import collections
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -476,15 +477,17 @@ def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
     """To a device that found a server at home: that this is the one it knows. `at` is the number address and port that it is connected to, `own`
     where that connection arrived, as the system says. They differ when somebody passes the question on, or something is in between (a proxy,
     Docker's bridge): no answer then, and the same "no" whatever is the reason. What it does not tell: whether somebody took this very address over
-    and passes on what is said, or reads along. Only https could."""
+    and passes on what is said, or reads along. Only https could. A device that never leaves home has it too, and also while the port for outside is
+    closed: it lets nobody in, and is no use of the key, as whoever asks shows none. `public` lists everyone who can get one,
+    to be removed there; without a PIN that list is closed, so there is no proof either."""
     if not _may_ask(who):
         raise Refused("later")
     said = all(isinstance(v, str) for v in (device, random, at)) and is_secret(random)
-    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at or not signin.is_on():
+    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at or not admins.locked():
         raise Refused("no_proof")
     try:
         d = next((d for k, d in [*_devices().items(), *_signed().items()] if d["id"] == device and k not in _ended), None)
-        if d and _alive(d) and _as_now(d) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
+        if d and _as_now(d) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
             return {"proof": _mac(bytes.fromhex(d["shared"]), "\n".join(("wax-player prove 1", random, at, database.server_id())))}
     except (OSError, sqlite3.Error):
         pass
@@ -558,16 +561,26 @@ def change(which, profile=None, name=None, seen=False) -> None:
         _save(*({k: anew(d) if d["id"] == which else d for k, d in kept.items()} for kept in lists))
 
 
+def _may_wait(w: dict) -> bool:
+    """Not over, or it cannot be told now, as google-signin.json is away: that hides nobody from the list, least of all those that are in."""
+    try:
+        return not _over_for(w)
+    except OSError:
+        return True
+
+
 def public() -> dict:
     """For the settings page: never a key, a hash or the text. `waits`: until when a device that was not in yet can come, else 0. `person`: who let
-    it in, for those only."""
+    it in, for those only. `unused`: too long not used outside, it does not get in there any more; `prove` still answers it, so it can be removed here."""
+    waiting = []
+    with contextlib.suppress(OSError):
+        waiting = [(k, w) for k, w in _waiting().items() if k not in _ended and _may_wait(w)]  # before the devices, as in by_session
     try:
-        kept = _waiting()  # before the devices, as in by_session
-        devices = [d for k, d in _devices().items() if k not in _ended and _alive(d)]  # as the browsers: who was away for so long is in no more
-        devices += [{**now, "person": d["address"]} for k, d in _signed().items() if k not in _ended and _alive(d) and (now := _as_now(d))]
-        devices += [{**w, "used": w["made"], "waits": w["ends"]} for k, w in kept.items() if k not in _ended and not _over_for(w)]
+        devices = [d for k, d in _devices().items() if k not in _ended]
+        devices += [{**now, "person": d["address"]} for k, d in _signed().items() if k not in _ended and (now := _as_now(d))]
     except OSError:
         devices = []
+    devices += [{**w, "used": w["made"], "waits": w["ends"]} for _, w in waiting]
     with _lock:
         o = _open if _open and _state(_open) != "old" else None
         invitation = {"id": o["id"], "profile": o["profile"], "ends": o["ends"], "device": o.get("device", "")} if o else None
@@ -576,7 +589,8 @@ def public() -> dict:
             **{x: d[x] for x in ("id", "name", "profile", "used")},
             "made": d.get("made", 0),
             "waits": d.get("waits", 0),
-            **({"person": d["person"], "new": d.get("new") is True} if "person" in d else {}),
+            "unused": not d.get("waits") and not _alive(d),
+            **({"person": d["person"], "new": d.get("new") is True and _alive(d)} if "person" in d else {}),
         }
         for d in devices
     ]

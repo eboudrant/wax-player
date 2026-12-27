@@ -39,8 +39,12 @@ listens as the profile that they have at the time, and is signed out once they a
 a server can do this; one from before answers that page with 401. `cases/sign-in.json` has every way back and every answer.
 **Is this my server?** (`"proves"` in `can`): a device that was in outside asks at home, before it uses what it finds there: `POST /api/outside/prove`
 `{"device", "random", "at"}`, and gets `{"proof"}`. `device` is the id that `/auth/join` answered; how the proof is worked out, and what `at` has to be, is under `proof` in
-`cases/invitation.json`. It compares in constant time. Any other answer: it is not proved, and nothing more is known, as a server in a container's own network cannot tell. It
-keeps out who has another address and only passes the question on. It does not tell whether somebody took over the server's own address, or reads along: that port speaks plain http.
+`cases/invitation.json`. It compares in constant time. A device that came in outside once gets the proof also when it was not outside for a long time, and while the port for outside is closed. Behind a container's
+own network the server cannot tell, though `can` says `"proves"`: `hello` is proved by nothing, so never go by what is missing there.
+**What a client does without a proof**, the same whether there was none, no answer or a wrong one: with the right lasting name on this network it goes home, shows the library and
+plays, as nothing secret goes out for that. The admins' PIN, and what it gave, go out only after a proof on this network, or after the person said "I am at home" there. That yes
+ends with the next change of network, start or wake. It is asked when something needs the PIN, not at each coming home. A client that has the https name may also stay there.
+The proof keeps out who has another address and only passes the question on. It does not tell whether somebody took over the server's own address, or reads along: that port speaks plain http.
 
 **Changing the API**: fields are added, never renamed or removed, because a client can be older than the server. When something new
 matters to a client, the server also names it in `can` (`GET /api/hello`).
