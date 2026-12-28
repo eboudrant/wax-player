@@ -1,7 +1,7 @@
 # feat: music for the project's demo
 
 ## Intent
-Three real recordings for the project's demo, with credit to their artists, on the project's page. **Prompts summary:** real music by people, free to use, credited; not in the program itself but on the GitHub page. The owner heard the three files and read the credits.
+Three real recordings for the project's demo, with credit to their artists, on the project's page. **Prompts summary:** real music by people, free to use, credited; not in the program itself but on the GitHub page. The owner had the three files and the credits before, and agreed.
 
 ## Design
 - `https://eboudrant.github.io/wax-player/demo-music/v1/` has the three files, `list.json` (title, artist, length, size, SHA-256, licence, source, what was changed) and `CREDITS.md`.
@@ -19,4 +19,4 @@ Three real recordings for the project's demo, with credit to their artists, on t
 - Each small file has as many samples and the same loudness as its original at 44.1 kHz; no picture, and no text but the length for playing without a gap.
 
 ## Files modified
-- the files above, `tests/test_demo_music.py`, `CLAUDE.md`
+- the files above, `tests/test_demo_music.py`, `README.md`, `CLAUDE.md`

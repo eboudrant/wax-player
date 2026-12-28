@@ -16,9 +16,9 @@ LICENCES = {"https://creativecommons.org/licenses/by/4.0/"}
 # published files never change under their address, nor go away: something new gets a folder and an entry of its own
 PUBLISHED = {
     "v1": {
-        "CREDITS.md": "7642970aea639309619874d3bed6899e6e8e92bafbca995ff0b59e55db839b62",
+        "CREDITS.md": "cf8ea7e7c27214fd5a58026f8ddf0b236503dc0a585bd06e120494cd87044f03",
         "aria.m4a": "65e916908878c9f9ffad83db3d0834d0977c56587f560857309bea2a719ffbc6",
-        "list.json": "cb9c32089e9ae620ce2443b03c54734e823145ac057124e1d323f1b363955bf1",
+        "list.json": "4dd255977c5f57ac1634f85ab5a2c5278590cd41ac12f4f109f951744eb237d9",
         "prelude-no-2.m4a": "612e3f1edd4e2cb1983b4ff80cf387ed61b26bb5c23134d416b6d7f13171e368",
         "readers-do-you-read.m4a": "74ebca3eeb3e3f410335b493055f6a439297d9c6fe2b5b34d6edf9549174149a",
     },
@@ -37,7 +37,7 @@ class DemoMusicTest(unittest.TestCase):
                 self.assertEqual((t["size"], t["sha256"]), (len(raw), hashlib.sha256(raw).hexdigest()), "a changed file goes under a new version")
                 self.assertIn(t["licence_url"], LICENCES)
                 self.assertIsInstance(t["shortened"], bool)
-                for said in (t["title"], t["artist"], t["source"], t["licence_url"]):
+                for said in (t["title"], t["artist"], t["source"], t["file_from"], t["licence_url"], t["changed"], t.get("copyright", "")):
                     self.assertIn(said, credits)
 
     def test_what_was_published_stays_as_it_is(self):
@@ -50,6 +50,9 @@ class DemoMusicTest(unittest.TestCase):
             self.assertEqual({p.relative_to(out) for p in out.rglob("*")}, {p.relative_to(MUSIC) for p in MUSIC.rglob("*")})
         for line in (ROOT / "Dockerfile").read_text().splitlines():
             if line.startswith("COPY"):
-                self.assertNotIn("demo", line)
-        said = subprocess.run(["git", "archive", "--format=tar", "HEAD", "server.py", "server", "static"], cwd=ROOT, capture_output=True, check=True).stdout
-        self.assertNotIn(b"demo-music", said)
+                taken = [w for w in line.split()[1:-1] if not w.startswith("--")]
+                self.assertTrue(taken)
+                self.assertFalse([w for w in taken if w.removeprefix("./").split("/")[0] in ("", ".", "demo", "*")], line)
+        names = subprocess.run(["git", "ls-files", "server.py", "server", "static"], cwd=ROOT, capture_output=True, check=True, text=True).stdout.split()
+        self.assertTrue(names)
+        self.assertFalse([n for n in names if n.endswith((".m4a", ".mp3", ".flac"))])

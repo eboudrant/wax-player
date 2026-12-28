@@ -24,7 +24,7 @@ Played by Kimiko Ishizaka, piano. From The Well-Tempered Clavier, Book 1, 2015.
 
 ## Readers! Do You Read?
 
-"Readers! Do You Read?" by Chris Zabriskie. From the album Reappear, 2012. https://chriszabriskie.com
+"Readers! Do You Read?" by Chris Zabriskie. From the album Reappear, © 2012 Chris Zabriskie. https://chriszabriskie.com
 
 - The artist's page: https://chriszabriskie.bandcamp.com/track/readers-do-you-read
 - File from: https://archive.org/details/ChrisZabriskieReappear
