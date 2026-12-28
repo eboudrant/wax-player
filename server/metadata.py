@@ -102,7 +102,10 @@ def _norm(s: str) -> str:
 
 
 def _similar(a: str, b: str) -> float:
-    return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
+    x, y = _norm(a), _norm(b)
+    if not x or not y:  # "+" and "=": without words the signs are the title
+        return float((a or "").split() == (b or "").split())
+    return difflib.SequenceMatcher(None, x, y).ratio()
 
 
 def _lucene(s: str) -> str:

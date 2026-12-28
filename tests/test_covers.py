@@ -166,6 +166,18 @@ class CoversTest(unittest.TestCase):
         self.assertEqual(covers.albums_without_cover(), [])
         self.assertEqual(covers.albums_without_cover(retry=True), [])  # not even at a re-sync
 
+    def test_5b_a_title_of_signs_only_matches_no_other_one(self):
+        album = {"id": 1, "key": "x", "title": "+", "artist": "Some One"}
+        found = [{"label": t, "artist": "Some One", "url": f"https://is1-ssl.mzstatic.com/{n}.jpg"} for n, t in enumerate(("=", "* * *", "+ (Deluxe Edition)"))]
+        with (
+            mock.patch.object(metadata, "get_info", return_value=None),
+            mock.patch.object(covers, "_apple", return_value=found),
+            mock.patch.object(covers, "_deezer", return_value=found[:2]),
+        ):
+            self.assertEqual(list(covers.auto_candidates(album)), [("apple", found[2]["url"])])
+        self.assertEqual(metadata._similar("Some One!", "some one"), 1, "with words, the signs do not count")
+        self.assertEqual(metadata._similar("", "="), 0)
+
     def test_6_auto_candidates_apple_first(self):
         album = {"id": self.drukqs["id"], "key": self.drukqs["key"], "title": "Drukqs", "artist": "Aphex Twin"}
         apple = [{"label": "Drukqs", "artist": "Aphex Twin", "url": "https://is1-ssl.mzstatic.com/d.jpg"}]
