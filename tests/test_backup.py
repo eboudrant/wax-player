@@ -66,6 +66,13 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(names, {"user.db", "settings.json", "queues/evo.json", "covers/abc123-300.jpg", "manifest.json"})
         self.assertEqual(self.likes(Path(self.tmp.name) / "user.db"), [("A\x1fa",)], "a consistent copy, written while open")
         self.assertEqual(manifest["app"], "wax-player")
+
+    def test_a_backup_holds_a_picture_of_the_folder_that_was_chosen(self):
+        self.c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at) VALUES ('B\x1fb', 'bac000', 'files', '', 1)")
+        self.c.commit()
+        (config.ART_DIR / "bac000-300.jpg").write_bytes(b"the back: a scan makes the front only")
+        with zipfile.ZipFile(backup.make_zip(config.BACKUP_DIR)) as z:
+            self.assertEqual([n for n in z.namelist() if n.startswith("covers/")], ["covers/abc123-300.jpg", "covers/bac000-300.jpg"])
         with zipfile.ZipFile(backup.make_zip(config.BACKUP_DIR, include_library=True)) as z:
             self.assertIn("library.db", z.namelist(), "the library cache when asked")
         self.assertEqual([p.name for p in config.BACKUP_DIR.glob(".*")], [], "no half-written file left")
