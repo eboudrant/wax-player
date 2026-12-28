@@ -884,9 +884,9 @@ class JoinTest(DeviceTest):
         signin.switch(True)
         door.follow()
         self.assertEqual(self.dev_get("/api/albums")[1]["X-Wax-Why"], "signed_out")
-        for s in (secret, old):
-            for key in (self.key, secrets.token_urlsafe(32)):
-                self.assertEqual(self.join(s, key)[0], 410 if key != self.key else 400)
+        other = secrets.token_urlsafe(32)
+        got = [self.join(*asked)[1]["why"] for asked in ((secret, self.key), (secret, other), (old, self.key), (old, other))]
+        self.assertEqual(got, ["used", "used", "unclear", "unknown"])
         reserved = {"invitation": signin._hash(old), "key": signin._hash(secrets.token_urlsafe(32)), "device": "x"}
         self.assertIn(self.at_home("/api/outside/reserve", reserved)[1]["why"], ("trouble", "unknown"))
         self.assertEqual(self.come(old, secrets.token_urlsafe(32))["away"], False, "still good, and still for home only")
