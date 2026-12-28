@@ -15,7 +15,7 @@
 - `demo/fake-api.js`: `besideCurrent`, `queue/add`, and `play` with shuffle on
 
 ## Verification
-- A test for the server and two for the demo; each fails on the code before.
+- A test for the server and one for the demo that fail on the code before, and a second one for the demo, for tracks added at the end.
 
 ## Files modified
 - `server/player.py`, `demo/fake-api.js`, `tests/test_player_logic.py`, `tests/demo.test.js`
