@@ -60,6 +60,9 @@ class SearchOrderTest(unittest.TestCase):
         for text in ("lanterns", "The Lanterns", "LANTERNS ", "lanterns,"):
             self.assertEqual(self.titles(text)[0], "Slow Boat", text)
         self.assertEqual(self.titles("zoe blanc"), ["Neige"])
+        for text in ("Zo\u00e9 Blanc", "Zoe\u0301 Blanc", "E\u0301toile"):  # an accent apart from its letter: copied from a file's name on a Mac
+            self.assertEqual(self.titles(text), ["Neige"], ascii(text))
+            self.assertEqual(database.list_tracks(text=text)["total"], 1, ascii(text))
 
     def test_within_a_tag_or_the_liked_tracks(self):
         c = database.conn()
