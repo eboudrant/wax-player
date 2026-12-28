@@ -53,7 +53,8 @@ home: `/auth/join`, as above. A code for home only is `wax-player://invite/2/-/<
 A device for home only never sends its key anywhere, and takes a name for outside only out of a code, never from an answer. To listen from outside later it needs a new invitation; `before` and `before_proof`
 then give up its old place in the list.
 **Is this device still in?** The same `/api/outside/prove` with `"gone": true` tells one that was removed so, with a proof of its own (`still_in` in the cases). `no_device`, this server does not know it, has no proof:
-anybody on the network could say that, so a device may tell the person, but takes nothing away for it. With `used`, its own proof, the list shows when it was last here.
+anybody on the network could say that, so a device may tell the person, but takes nothing away for it. With `used`, its own proof, a use at home
+counts as one: the list shows it, and the 90 days after which a key that is not used ends outside begin anew, unless they are over already.
 **What a client does without a proof**, the same whether there was none, no answer or a wrong one: with the right lasting name on this network it goes home, shows the library and
 plays, as nothing secret goes out for that. The admins' PIN, and what it gave, go out only after a proof on this network, or after the person said "I am at home" there. That yes
 ends with the next change of network, start or wake. It is asked when something needs the PIN, not at each coming home. A client that has the https name may also stay there.

@@ -931,6 +931,28 @@ class JoinTest(DeviceTest):
         invitation.remove(first["device"])
         self.assertEqual(self.come(secret), "used", "it does not come back that way")
 
+    def test_asked_outside_first_and_then_at_home(self):
+        secret = self.code()[1]
+        status, first = self.join(secret)
+        self.assertEqual(status, 200)
+        said = self.come(secret)
+        self.assertEqual((said["device"], said["away"]), (first["device"], True))
+        self.assertEqual(self.come(secret, secrets.token_urlsafe(32)), "used")
+
+    def test_who_was_removed_is_answered_outside_as_before(self):
+        secret = self.code()[1]
+        invitation.remove(self.join(secret)[1]["device"])
+        self.assertEqual(self.join(secret)[1]["why"], "used")
+        self.restart()
+        self.assertEqual(self.join(secret)[1]["why"], "unknown")
+        again = self.join(self.code()[1])
+        self.assertEqual(again[0], 200, "with the key it had, and a new invitation")
+        self.assertEqual(self.asks(again[1]["device"]), "in")
+
+    def test_settings_that_cannot_be_read_are_not_off(self):
+        (config.DATA_DIR / "google-signin.json").write_text("{")
+        self.assertEqual(self.at_home("/api/outside/invite", {"profile": self.sam})[0], 500)
+
     def test_who_has_not_seen_the_code(self):
         """Somebody who reads along, or stands in between, has the two hashes and what is covered."""
         secret = self.code()[1]

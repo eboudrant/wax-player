@@ -164,8 +164,8 @@ def _gone() -> dict[str, dict]:
 
 
 def _is_known(k: str) -> bool:
-    """A key that was here already in some way: a device makes a new one for each invitation."""
-    return k in _ended or any(k in kept for kept in (_devices(), _home(), _signed(), _waiting(), _gone()))
+    """A key that is here already in some way: a device makes a new one for each invitation."""
+    return k in _ended or any(k in kept for kept in (_devices(), _home(), _signed(), _waiting()))
 
 
 def _kept(what: str, when: str, *words: str) -> dict[str, dict]:
@@ -229,7 +229,7 @@ def invite(profile, headers) -> dict:
     """A new one, which ends the one before: {"text", "id", "ends", "good": seconds, "away"}. The text is told this once. `away`: the device is in from
     outside too, as the port for outside is in use; else for home only."""
     global _open
-    away = signin.is_on()
+    away = signin.is_on(signin._settings(True))  # OSError: it cannot be told, which is not the same as off
     if not isinstance(profile, str) or not profiles.exists(profile):
         raise signin.SetupError("choose a profile")
     with _lock:
@@ -296,7 +296,7 @@ def redeem(secret, key, name) -> dict:
             why, ours, only = _find(given, waiting)
             if only and k != only:
                 why = why or "used"
-            if k in _signed() or k in _home() or k in _gone():
+            if k in _signed():
                 raise Refused("unclear")
             if k in devices or k in _ended or (k in waiting and k != only):
                 if why == "" or k not in devices or k in _ended or not _alive(devices[k]):  # a key is made new for each invitation
@@ -304,6 +304,8 @@ def redeem(secret, key, name) -> dict:
                 return _in(devices[k])
             if why:
                 raise Refused(why)
+            if k in _home():
+                raise Refused("unclear")
             if not _still_for(ours):
                 raise Refused("unknown")
             if _many(devices):
@@ -316,7 +318,7 @@ def redeem(secret, key, name) -> dict:
             print(f"  outside: a device could not be let in, its key cannot be written down ({e})")
             raise Refused("trouble") from None
         if not only:
-            ours["device"] = d["id"]
+            ours["device"], ours["key"] = d["id"], k  # `join` answers it too, when it asks at home next
         print("  outside: a device came in with an invitation")
         return _in(d)
 
@@ -438,7 +440,7 @@ def join(given, k, name, covered, check, before=None, before_proof=None) -> dict
             else:
                 if away and not signin.is_on():
                     raise Refused("trouble")
-                if _is_known(k):
+                if _is_known(k) or k in _gone():
                     raise Refused("unclear")
                 if not (_still_for(o) if away else profiles.exists(o["profile"])):
                     raise Refused("unknown")
@@ -628,7 +630,8 @@ def prove(device, random, at, own: tuple[str, int], who: str, gone: bool = False
     to be removed there; without a PIN only those for home are in it, so nobody else has a proof then.
     `gone`: the device also wants to hear that it is not in the list. "removed" comes with a proof over other words, "no_device" with none, as this
     server has nothing in common with it: anybody could say that. Everything else is "no_proof", which means that it cannot be told.
-    `mine`: the device's own proof, for "last used" in the list. It is no more than that: it could be recorded and sent again."""
+    `mine`: the device's own proof that it is used at home. It renews "last used", and so the signin.DAYS after which its key ends outside. It lets nobody
+    in, as it could be recorded and sent again: outside only the key counts."""
     if not _may_ask(who):
         raise Refused("later")
     said = all(isinstance(v, str) for v in (device, random, at)) and is_secret(random)

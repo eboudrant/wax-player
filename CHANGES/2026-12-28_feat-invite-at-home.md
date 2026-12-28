@@ -27,7 +27,7 @@ Stored: two new parts in `devices.json`, "home" and "gone". Nothing that is ther
 - `shared/`: every value and every answer as cases, for all clients.
 
 ## Verification
-- `tests/test_invitation.py` `JoinTest`: 18 tests, among them somebody who reads along, eight devices at once, a lost answer, a full disk, a restart, no PIN, an
+- `tests/test_invitation.py` `JoinTest`: 21 tests, among them somebody who reads along, eight devices at once, a lost answer, a full disk, a restart, no PIN, an
   older version that wrote the file, and Wax Everywhere turned on later.
 - The whole Python suite, `ruff`, and the JavaScript tests.
 

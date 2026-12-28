@@ -734,7 +734,7 @@
   ]
  },
  "still_in": {
-  "about": "Whether a device is still in, asked at home: POST /api/outside/prove as under `proof`, with `\"gone\": true` (`\"joins_home\"` in `can`). In: 200 and the `proof` of there. Removed: 410, `removed`, with a `proof` over \"wax-player gone 1\" in place of \"wax-player prove 1\". `no_device`: this server does not know it. That has no proof, so anybody on the network could say it: a device may tell the person, but takes nothing away. Everything else, also a wrong proof, no answer and an older server, means that it cannot be told. `used`, which may be left out, is the same over \"wax-player here 1\": the device's own proof, for \"last used\" in the list.",
+  "about": "Whether a device is still in, asked at home: POST /api/outside/prove as under `proof`, with `\"gone\": true` (`\"joins_home\"` in `can`). In: 200 and the `proof` of there. Removed: 410, `removed`, with a `proof` over \"wax-player gone 1\" in place of \"wax-player prove 1\". `no_device`: this server does not know it. That has no proof, so anybody on the network could say it: a device may tell the person, but takes nothing away. Everything else, also a wrong proof, no answer and an older server, means that it cannot be told. `used`, which may be left out, is the same over \"wax-player here 1\": the device's own proof that it is used at home. That renews \"last used\" in the list, and the 90 days after which a key that is not used ends outside.",
   "cases": [
    {
     "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
