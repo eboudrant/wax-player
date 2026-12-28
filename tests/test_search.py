@@ -2,6 +2,7 @@
 
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -60,6 +61,27 @@ class SearchOrderTest(unittest.TestCase):
         for text in ("lanterns", "The Lanterns", "LANTERNS ", "lanterns,"):
             self.assertEqual(self.titles(text)[0], "Slow Boat", text)
         self.assertEqual(self.titles("zoe blanc"), ["Neige"])
+        for text in ("Zo\u00e9 Blanc", "Zoe\u0301 Blanc", "E\u0301toile"):  # an accent apart from its letter: copied from a file's name on a Mac
+            self.assertEqual(self.titles(text), ["Neige"], ascii(text))
+            self.assertEqual(database.list_tracks(text=text)["total"], 1, ascii(text))
+
+    def test_signs_that_are_always_apart_and_titles_that_are_kept_so(self):
+        titles = ("\u0130stanbul Nights", "Spin\u0308al Column", unicodedata.normalize("NFD", "\ud55c\uad6d\uc758 \ub178\ub798"), "Harbour _ Lights")
+        c = database.conn()
+        for n, title in enumerate(titles):
+            c.execute(
+                "INSERT INTO tracks (path, folder, mtime, size, title, artist, album, album_id) VALUES (?, '2', 0, 0, ?, 'Guests', 'Night Bus', 2)",
+                (f"2/more{n}.flac", title),
+            )
+        c.commit()
+        self.addCleanup(database.rebuild_search_index)
+        self.addCleanup(c.execute, "DELETE FROM tracks WHERE artist = 'Guests'")
+        database.rebuild_search_index()
+        for title in titles:
+            for form in ("NFC", "NFD"):
+                self.assertEqual(self.titles(unicodedata.normalize(form, title)), [title], ascii(title))
+        self.assertEqual(self.titles("istanbul nig"), [titles[0]])
+        self.assertEqual(self.titles("harbour _\u0301 lig"), [titles[3]])  # a "_" is no word, as for the index
 
     def test_within_a_tag_or_the_liked_tracks(self):
         c = database.conn()
