@@ -89,15 +89,20 @@ Images are for `linux/amd64` and `linux/arm64`; the tag `main` follows the main 
 
 ### From the source (macOS, Linux, Windows)
 
+First Python 3.12 or later, and `ffmpeg`, a free tool that reads the music files:
+
+- **macOS**, with [Homebrew](https://brew.sh): `brew install python ffmpeg`
+- **Debian, Ubuntu**: `sudo apt install python3 ffmpeg`
+- **Windows**: Python from [python.org](https://www.python.org/downloads/), then `winget install ffmpeg`
+
+`python3 --version` says which Python you have. The one that comes with macOS can be too old, and so is Debian 12's. Then:
+
 ```bash
-brew install python ffmpeg   # macOS; Debian/Ubuntu: sudo apt install python3 ffmpeg; Windows: Python from python.org, winget install ffmpeg
-python3 --version            # 3.12 or later, or it does not start
 git clone https://github.com/eboudrant/wax-player.git
 cd wax-player
 python3 server.py --music ~/Music
 ```
 
-It needs Python 3.12 or later (the one that comes with macOS can be older) and `ffmpeg`, a free tool that reads the music files.
 This is the main branch, a little ahead of the last release. Other options: `--data DIR` (default
 `./data`), `--port 8780`, `--offline` (no look-ups online, no check for new versions), `--version`. On macOS, allow the Terminal to find devices on the
 local network when it asks.
@@ -185,11 +190,15 @@ Update works from your home network only, not through a remote address.
 About once a year, a version needs a new **Base**: the Docker image wax-player runs in. The page then names it and has the
 steps for a Synology. Elsewhere:
 
-```bash
-# Docker Compose: write the new name in the file (image: eboudrant/wax-player:base-2027.1), then
-docker compose pull && docker compose up -d
+With Docker Compose, write the new name in the file (`image: eboudrant/wax-player:base-2027.1`), then:
 
-# docker run: these, then your docker run command again, with the new name at its end
+```bash
+docker compose pull && docker compose up -d
+```
+
+With `docker run`, these, then your `docker run` command again, with the new name at its end:
+
+```bash
 docker pull eboudrant/wax-player:base-2027.1
 docker stop wax-player && docker rm wax-player
 ```
@@ -331,17 +340,17 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install ruff bandit
 ruff format --check . && ruff check .
 bandit -r server/ -ll --skip B104
-python tools/run_tests.py              # needs ffmpeg
+python tools/run_tests.py
 ```
+
+The tests need `ffmpeg`.
 
 The page tests run Playwright in Docker against a mocked API with invented data
 ([`tests/screenshots/fixtures.js`](tests/screenshots/fixtures.js)), on a phone (390x844) and a desktop (1280x800):
 
-```bash
-npm run test:screenshots:build    # once, or after dependency changes
-npm run test:screenshots          # compare with tests/screenshots/{mobile,desktop}
-npm run test:screenshots:update   # after a change to the page: make them again, look at them, commit them
-```
+- `npm run test:screenshots:build`: once, or after dependency changes.
+- `npm run test:screenshots`: compares with `tests/screenshots/{mobile,desktop}`.
+- `npm run test:screenshots:update`: after a change to the page. It makes them again: look at them, commit them.
 
 Every change goes through a pull request with a note in [`CHANGES/`](CHANGES).
 
