@@ -1,6 +1,7 @@
 """UPnP helpers: time formats, DIDL-Lite escaping, XML safety, SOAP faults, SSDP headers, renderer filter."""
 
 import http.client
+import io
 import time
 import unittest
 import urllib.error
@@ -100,6 +101,21 @@ class UpnpTest(unittest.TestCase):
         e = device._soap_fault("Seek", fault)
         self.assertEqual((str(e), e.code), ("Seek failed: Transition not available 701", "701"))
         self.assertEqual(str(device._soap_fault("Play", b"<html>not xml")), "Play failed: UPnP error")
+
+    def test_a_refusal_that_breaks_off_is_still_a_refusal(self):
+        """Whoever calls a device catches UpnpError, and nothing else."""
+
+        class Body(io.BytesIO):
+            def read(self, *args):
+                raise error
+
+        dev = Device("http://127.0.0.1/", "uuid:1", "Amp", "", "", "", {AVT: Service(AVT, "http://127.0.0.1/c", "")})
+        for error in (ConnectionResetError("reset"), TimeoutError("timed out"), http.client.IncompleteRead(b"<s:Env")):
+            refused = urllib.error.HTTPError("http://127.0.0.1/c", 500, "Error", {}, Body())
+            with self.subTest(type(error).__name__), mock.patch.object(device.urllib.request, "urlopen", side_effect=refused):
+                with self.assertRaisesRegex(UpnpError, "Play failed") as e:
+                    dev.call(AVT, "Play", InstanceID=0)
+                self.assertEqual(e.exception.status, 500)
 
     def test_ssdp_header(self):
         msg = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation:  http://10.0.0.2:8050/d.xml \r\nST: x\r\n\r\n"

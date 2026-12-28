@@ -139,12 +139,14 @@ user's time zone for `TZ` (the daily backup runs at 03:30 local time).
 ## 4C. Native Python (macOS, Windows, Linux without Docker)
 
 ```bash
+python3 --version    # 3.12 or later
 git clone https://github.com/eboudrant/wax-player.git
 cd wax-player
 python3 server.py --music "/path/to/music"
 ```
 
-Install FFmpeg first if it is missing: `brew install ffmpeg` (macOS), `sudo apt install ffmpeg` (Debian, Ubuntu,
+The `python3` that comes with macOS, or with an older Linux, can be too old: on a Mac `brew install python`, elsewhere a newer Python beside
+the system's (ask first). Install FFmpeg first if it is missing: `brew install ffmpeg` (macOS), `sudo apt install ffmpeg` (Debian, Ubuntu,
 Raspberry Pi OS), `winget install ffmpeg` (Windows). On Windows use `py server.py` if `python3` is not found.
 
 Options: `--music DIR` (more folders can be added later in Settings), `--data DIR` (default `./data`),
@@ -179,6 +181,8 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
+`/usr/bin/python3` has to be 3.12 or later too; else write the path of the one that is.
+
 macOS, launchd (`~/Library/LaunchAgents/io.github.wax-player.plist`, then
 `launchctl load ~/Library/LaunchAgents/io.github.wax-player.plist`): a LaunchAgent with `ProgramArguments`
 `/usr/bin/env python3 /Users/<user>/wax-player/server.py --music /path/to/music`, `WorkingDirectory` set to the
@@ -188,7 +192,7 @@ to this process too: check that devices show after a reboot.
 
 ### Backups (suggest it, ask first)
 
-wax-player backs up the user's own data (likes, tags, plays, history, settings, queues) every day at 03:30 into
+wax-player backs up the user's own data (likes, tags, playlists, plays, history, settings, queues) every day at 03:30 into
 `data/backups`, keeping 30 (Settings > Backup changes the time, the count and the folder, and restores). On a NAS,
 offer to put backups on another share: in the compose file, `- /volume1/backup/wax-player:/backups` under `volumes`
 and `BACKUP_DIR=/backups` under `environment` (the container gives the folder to the server's user).

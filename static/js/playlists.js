@@ -11,6 +11,7 @@ const Playlists = (() => {
   const PATIENCE = 20000;    // ms: a change without an answer by then has failed, and the next one gets its turn
   const PART = 300;          // lines drawn at a time: more come while scrolling
   const EDGE = 90;           // px: a line dragged this near to the top or the bottom scrolls the page
+  const AT_ONCE = 4000;      // tracks in one request outside, where it may have 64 KB
   const SORTS = [['changed', 'Recent'], ['name', 'Name']];
   const ICON = 'bi-music-note-list';
 
@@ -40,8 +41,8 @@ const Playlists = (() => {
   const chance = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   const place = id => `#playlist/${id}`;
 
-  /** The server's answer; when it says no, its own words are told. null: nothing was done. */
-  async function _post(path, body = {}, headers = waxHeaders({ 'Content-Type': 'application/json' }), who = person) {
+  /** The server's answer; when it says no, its own words are told. null: nothing was done. `ifGone`: the answer when none of the tracks is in the library any more. */
+  async function _post(path, body = {}, headers = waxHeaders({ 'Content-Type': 'application/json' }), who = person, ifGone = null) {
     try {
       const text = JSON.stringify(body);  // finished too when the page is closed meanwhile; a browser does that up to 64 KB
       const r = await fetch(`/api/playlists${path}`, { method: 'POST', headers, body: text, keepalive: text.length < 30000,
@@ -49,6 +50,7 @@ const Playlists = (() => {
       const answer = await r.json().catch(() => ({}));
       if (who !== person) return null;
       if (r.ok) return answer;
+      if (ifGone && r.status === 404 && answer.error === 'not in the library any more') return ifGone;
       const words = answer.error && r.status !== 404;
       toast(words ? answer.error[0].toUpperCase() + answer.error.slice(1) : failureText({ status: r.status }, 'It is not there any more'), 'error');
     } catch (e) {
@@ -383,7 +385,9 @@ const Playlists = (() => {
       p.items = flow.sure;
       _drawPage();
     }
-    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev)) stale = true;
+    // the next `rev` is not always mine: after a change made elsewhere, mine may have been nothing new, which does not count. Then the lines differ
+    // in number, or, after a move, in their order, which the answer does not say: read again once all is quiet
+    if (!answer || (answer.rev !== p.rev + 1 && answer.rev !== p.rev) || answer.tracks !== flow.sure.length || what === 'move') stale = true;
     if (answer) {
       const covers = String(p.covers) !== String(answer.covers);
       Object.assign(p, answer);
@@ -397,7 +401,8 @@ const Playlists = (() => {
     const { id } = page;
     if (!await _change('remove', { items }, lines => lines.filter(i => !items.includes(i.item)))) return;
     _told(words, 'Undo', async () => {
-      if (await _inTurn(`/${id}/put_back`, { items })) _touched(id);
+      await _inTurn(`/${id}/put_back`, { items });
+      _touched(id);  // without an answer too: it may have been done
       _changed();
     });
   }
@@ -532,7 +537,9 @@ const Playlists = (() => {
     const name = $('playlist-name-field').value.trim(), save = $('playlist-name-save');
     if (!name || save.disabled) return;
     save.disabled = true;  // once
-    if (await naming(name)) AppModal.hide('playlist-name');
+    const mine = naming, done = await mine(name);
+    if (naming !== mine) return;  // closed meanwhile, and open for something else
+    if (done) AppModal.hide('playlist-name');
     else save.disabled = false;
   }
 
@@ -562,14 +569,29 @@ const Playlists = (() => {
   /** A new one, empty or with `what`: { track_ids } or { album_id }. The page of an empty one opens. */
   function make(what = null, title = 'New playlist', sub = '', name = '') {
     const id = chance();  // sent twice, as an answer was lost: one playlist
-    _name(title, sub, name, what ? 'Save' : 'Create', async name => {
-      const p = await _post('', { name, id, ...what });
+    const save = async name => {
+      const ids = what?.track_ids || [], parts = OUTSIDE && ids.length > AT_ONCE, who = person;
+      let p = await _post('', { name, id, ...(parts ? {} : what) });
       if (!p) return false;
+      for (let at = 0; parts && at < ids.length; at += AT_ONCE) {
+        const some = ids.slice(at, at + AT_ONCE);
+        // the same `once` when Save is pressed again: what is there already counts once
+        const more = await _post(`/${id}/add`, { track_ids: some, once: `${id}-${at}` }, undefined, who, p);
+        if (who !== person) return false;
+        if (!more) {
+          const there = naming === save && $('playlist-name').classList.contains('app-modal-visible');
+          _changed();
+          _told(there ? 'Not all of it is saved yet: press Save again' : `Not all of ${p.name} is saved`, 'Open', () => { if (there) AppModal.hide('playlist-name'); open(id); });
+          return false;
+        }
+        p = { ...more, missing: Math.max(0, ids.length - more.tracks) };  // counted at the end: a part that was there already does not say what it lacked
+      }
       _changed();
       if (what) _told(`Saved as ${p.name}${_without(p)}`, 'Open', () => open(p.id));
       else open(p.id);
       return true;
-    });
+    };
+    _name(title, sub, name, what ? 'Save' : 'Create', save);
   }
 
   function rename() {
@@ -579,9 +601,9 @@ const Playlists = (() => {
       if (!answer) return false;
       _changed();
       if (page?.id === p.id) {
-        page.name = $('playlist-title').textContent = answer.name;
-        if (answer.rev === page.rev + 1) page.rev = answer.rev;
-        else if (answer.rev !== page.rev) _touched(p.id);  // changed elsewhere too
+        Object.assign(page, answer);
+        $('playlist-title').textContent = answer.name;
+        _touched(p.id);  // the name it had already does not count as a change: the next `rev` may be of one made elsewhere
       }
       return true;
     });
@@ -672,11 +694,11 @@ const Playlists = (() => {
   function trackButtons(id) {
     return `<button class="track-action track-wide" onclick="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
       <button class="track-action track-wide" onclick="queueTracks([${id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
-      <button data-home class="track-action track-wide" onclick="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
+      <button class="track-action track-wide" onclick="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
       <button class="track-action track-menu" onclick="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>`;
   }
 
-  const forAdding = run => (OUTSIDE ? [] : [{ name: 'Add to a playlist', icon: ICON, run }]);
+  const forAdding = run => [{ name: 'Add to a playlist', icon: ICON, run }];
 
   function trackMenu(el, id) {
     PopMenu.toggle(el, `track:${id}`, () => [

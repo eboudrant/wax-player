@@ -10,12 +10,13 @@ const Calibration = (() => {
   let run = null;       // the server's answer: token, state, position, clicks, taps, delay_ms, spread_ms, ok
   let poll = null;
   let taps = 0;
+  let round = 0;        // counts openings, closings and starts: an answer to one before is nothing for the window as it is now
   const $ = id => document.getElementById(id);
 
-  function _post(path, body) {
+  function _post(path, body, zone = udn) {
     return fetch(path, {
       method: 'POST',
-      headers: { ...waxHeaders({ 'Content-Type': 'application/json' }), 'X-Wax-Zone': udn },  // the device being set
+      headers: { ...waxHeaders({ 'Content-Type': 'application/json' }), 'X-Wax-Zone': zone },  // the device being set
       body: JSON.stringify(body),
     }).then(async r => {
       const j = await r.json();
@@ -89,9 +90,11 @@ const Calibration = (() => {
   async function _poll() {
     clearTimeout(poll);
     if (!run) return;
+    const mine = round;
     try {
       const r = await fetch(`/api/calibration?token=${encodeURIComponent(run.token)}`, { headers: { ...waxHeaders(), 'X-Wax-Zone': udn } });
       const j = await r.json();
+      if (mine !== round) return;  // closed meanwhile
       if (!r.ok) {  // the run is gone (a server restart): say so, nothing more to follow
         run = null;
         _body(`<p class="text-sm text-danger">${esc(j.error || 'The calibration stopped')}</p>`);
@@ -99,6 +102,7 @@ const Calibration = (() => {
       }
       run = j;
     } catch (e) { /* offline for a moment: next time */ }
+    if (mine !== round) return;
     if (run.state === 'done' || run.state === 'error') {
       if (run.state === 'error') toast(run.error || 'The calibration stopped', 'error');
       _result();
@@ -111,6 +115,7 @@ const Calibration = (() => {
   async function _tap(timeStamp) {
     if (!run || run.state !== 'playing') return;
     taps += 1;
+    const mine = round;
     const btn = $('cal-tap');
     btn.classList.remove('hit');
     void btn.offsetWidth;  // restart the flash
@@ -118,42 +123,55 @@ const Calibration = (() => {
     const at = (performance.timeOrigin + timeStamp + (serverOffset || 0)) / 1000;  // when the finger came down
     try {
       const r = await _post('/api/calibration/tap', { token: run.token, at });
+      if (mine !== round) return;
       run = { ...run, ...r };
     } catch (e) { /* a lost tap */ }
     _showProgress();
   }
 
   async function start() {
+    const mine = ++round;
+    const zone = udn;
+    let began;
     taps = 0;
+    run = null;  // the one before, with Try again
     if (serverOffset === null) await pollPlayer();  // the server's clock is needed to place the taps
+    if (mine !== round) return;  // closed meanwhile: nothing has started
     _tapScreen();
     try {
-      run = await _post('/api/calibration/start', {});
+      began = await _post('/api/calibration/start', {}, zone);
     } catch (e) {
+      if (mine !== round) return;
       run = null;
       _body(`<p class="text-sm text-danger">${esc(e.message)}</p>`);
       return;
     }
-    if (!AppModal.getInstance('calibrate-modal')) {  // closed meanwhile: the music comes back
-      _post('/api/calibration/finish', { token: run.token }).catch(() => {});
-      run = null;
+    if (mine !== round) {  // closed meanwhile, maybe open again for another device: the music comes back
+      _post('/api/calibration/finish', { token: began.token }, zone).catch(() => {});
       return;
     }
+    run = began;
     _poll();
   }
 
   async function stop() {
     if (!run) return;
+    const mine = round;
+    let last = run;
     clearTimeout(poll);
-    try { run = await _post('/api/calibration/finish', { token: run.token }); } catch (e) { /* already over */ }
-    if ($('calibrate-body')) _result();
+    try { last = await _post('/api/calibration/finish', { token: run.token }); } catch (e) { /* already over */ }
+    if (mine !== round) return;  // closed: the device may take seconds to answer, and the window may be another device's by now
+    run = last;
+    _result();
   }
 
   async function save() {
+    const mine = round;
+    const who = name;
     try {
       const r = await _post('/api/calibration/save', { token: run.token });
-      toast(`Timing of ${name} set to ${r.delay_ms} ms`, 'success');
-      AppModal.hide('calibrate-modal');
+      toast(`Timing of ${who} set to ${r.delay_ms} ms`, 'success');
+      if (mine === round) AppModal.hide('calibrate-modal');
       if (typeof renderDeviceSettings === 'function') renderDeviceSettings();
       pollPlayer();
     } catch (e) {
@@ -161,10 +179,18 @@ const Calibration = (() => {
     }
   }
 
+  /** The window is closed, or opened for another device before it was gone: clicks that play stop, and the music comes back. */
+  function _leave() {
+    if (run?.state === 'playing') stop();
+    run = null;
+    round++;
+    clearTimeout(poll);
+  }
+
   function open(udn_, name_) {
+    _leave();
     udn = udn_;
     name = name_;
-    run = null;
     $('calibrate-title').textContent = `Timing of ${name}`;
     _intro();
     AppModal.show('calibrate-modal');
@@ -173,8 +199,7 @@ const Calibration = (() => {
   function init() {
     const modal = $('calibrate-modal');
     if (!modal) return;
-    // closed while the clicks play: stop them, the music comes back
-    modal.addEventListener('modal:hidden', () => { if (run && run.state === 'playing') stop(); run = null; clearTimeout(poll); });
+    modal.addEventListener('modal:hidden', _leave);
     document.addEventListener('keydown', e => {
       if (!run || run.state !== 'playing' || AppModal.top() !== 'calibrate-modal') return;
       if (e.key === ' ' || e.key === 'Enter') {

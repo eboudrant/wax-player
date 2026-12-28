@@ -253,8 +253,9 @@ def _thumbnails_of(data: bytes, fmt: str) -> str:
 
 
 def _apply(album: dict, digest: str, source: str, url: str = "", auto: bool = False) -> str:
-    _store(album["key"], digest, source, url, auto)
     with database.lock():
+        if not _store(album["key"], digest, source, url, auto):
+            return ""
         c = database.conn()
         c.execute("UPDATE albums SET art_hash = ? WHERE id = ?", (digest, album["id"]))
         c.commit()
@@ -307,9 +308,12 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
     return _apply(album, digest, source, url, auto)
 
 
-def _store(album_key: str, digest: str, source: str, url: str = "", auto: bool = False) -> None:
+def _store(album_key: str, digest: str, source: str, url: str = "", auto: bool = False) -> bool:
+    """False: the automatic pass (`auto`), and the owner has chosen meanwhile. Theirs stays."""
     with database.lock():
         c = database.conn()
+        if auto and _owner_chose(album_key):
+            return False
         c.execute(
             "INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(album_key) DO UPDATE SET digest = excluded.digest, source = excluded.source, url = excluded.url,"
@@ -317,6 +321,12 @@ def _store(album_key: str, digest: str, source: str, url: str = "", auto: bool =
             (album_key, digest, source, url, time.time(), int(auto)),
         )
         c.commit()
+    return True
+
+
+def _owner_chose(album_key: str) -> bool:
+    """A cover, or the files' own (reset)."""
+    return bool(database.query("SELECT 1 FROM u.album_covers WHERE album_key = ? AND auto = 0", (album_key,)))
 
 
 def forget_auto_musicbrainz(album_id: int) -> None:
@@ -385,8 +395,7 @@ def auto_pick(album: dict) -> str:
     """Give the album the first sure cover; returns its source, or '' when none was found."""
     for source, url in auto_candidates(album):
         try:
-            choose(album["id"], url=url, source=source, auto=True)
-            return source
+            return source if choose(album["id"], url=url, source=source, auto=True) else ""
         except CoverError:
             continue  # no front image for that release group, or a broken link: next source
     return ""
@@ -428,6 +437,9 @@ def run_auto_pass() -> int:
     _auto_state.update(running=True, done=0, total=len(todo), found=0)
     try:
         for i, album in enumerate(todo, 1):
+            if _owner_chose(album["key"]):  # since the list was made: the pass can take an hour
+                _auto_state["done"] = i
+                continue
             try:
                 if auto_pick(album):
                     _auto_state["found"] += 1

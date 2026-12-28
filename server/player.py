@@ -794,14 +794,34 @@ class Player:
                 self._original[spot:spot] = [e.entry for e in items]
             return self._edited()
 
+    def _insert(self, at: int, track_id: int, after: bool) -> None:
+        """(lock held) A track from the history comes into the queue, before the current one or `after` it. Shuffled: there too when the order comes back."""
+        e, current = Entry(_new_entry_id(), track_id, profiles.current()), self._current()
+        self.queue.insert(at, e)
+        if self._original is not None:  # a new list: the old one is put back when the device refuses the track (_or_as_before)
+            spot = self._original.index(current.entry) + after if current and current.entry in self._original else 0
+            self._original = [*self._original[:spot], e.entry, *self._original[spot:]]
+        self.version += 1
+
     def add_album(self, album_id: int, where: str = "end") -> dict:
         album = database.get_album(album_id)
         if not album:
             raise UpnpError("album not found")
         return self.add([t["id"] for t in album["tracks"]], where)
 
-    def remove(self, pos: int) -> dict:
+    def _place(self, pos: int, entry: int = 0) -> int:
+        """Where the track is that a tap was about. `entry`, its lasting number (queue_view), goes before the place, which may be from a list of a moment
+        ago: another track must never go in its stead. Without a number, as older clients ask, the place counts. The lock is held."""
+        if not entry:
+            return pos
+        for at, e in enumerate(self.queue):
+            if e.entry == entry:
+                return at
+        raise UpnpError("this track is no longer in the queue")
+
+    def remove(self, pos: int, entry: int = 0) -> dict:
         with self.lock:
+            pos = self._place(pos, entry)
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
             if pos == self.index:
@@ -811,9 +831,17 @@ class Player:
                 self.index -= 1
             return self._edited()
 
-    def move(self, pos: int, to: int) -> dict:
+    def move(self, pos: int, to: int, entry: int = 0) -> dict:
+        """With `entry` the track goes as many places up or down as from `pos` to `to`, from where it is now, and never past the one that plays:
+        it would be skipped, or heard again."""
         with self.lock:
             n = len(self.queue)
+            if entry:
+                at = self._place(pos, entry)
+                if at == self.index:
+                    raise UpnpError("this track is playing")
+                first, last = (self.index + 1, n - 1) if at > self.index else (0, self.index - 1)
+                pos, to = at, max(first, min(last, at + to - pos))
             if not (0 <= pos < n and 0 <= to < n):
                 raise UpnpError("no such queue entry")
             current = self.queue[self.index].entry if 0 <= self.index < n else None
@@ -822,9 +850,10 @@ class Player:
                 self.index = next(i for i, e in enumerate(self.queue) if e.entry == current)
             return self._edited()
 
-    def jump(self, pos: int) -> dict:
+    def jump(self, pos: int, entry: int = 0) -> dict:
         number = self._new_command()  # before the lock, which may be busy: a pause pressed after this is the later command
         with self.lock:
+            pos = self._place(pos, entry)
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
             wanted = self.queue[pos].entry  # a device takes seconds to wake up, and the queue may be changed meanwhile
@@ -1158,9 +1187,8 @@ class Player:
             if not r:
                 return self.seek(0) if current else self.state()
             with self._or_as_before():
-                self.queue.insert(0, Entry(_new_entry_id(), r["track_id"], profiles.current()))
+                self._insert(0, r["track_id"], after=False)
                 self.index += 1 if self.index >= 0 else 0
-                self.version += 1
                 self.history_cursor = r["id"]
                 return self._play_on(0)
 
@@ -1173,8 +1201,7 @@ class Player:
         self.wake()
         with self.lock, self._or_as_before():
             at = self.index + 1 if 0 <= self.index < len(self.queue) else 0
-            self.queue.insert(at, Entry(_new_entry_id(), r["track_id"], profiles.current()))
-            self.version += 1
+            self._insert(at, r["track_id"], after=True)
             state = self._play_on(at)
             if resume and r["outcome"] == "stopped" and 10 <= r["position"] < (r["duration"] or 0) - 10:
                 self._seek_once_playing(r["position"])

@@ -80,13 +80,14 @@ function _renderCoverSource(source, list, error) {
 
 async function chooseCover(source, index, btn) {
   const c = _coverFound[source]?.[index];
-  if (!c || !_coverAlbum) return;
+  const mine = _coverAlbum;
+  if (!c || !mine) return;
   document.querySelectorAll('.cover-choice').forEach(b => b.disabled = true);
   btn.classList.add('busy');
   try {
     const album = await apiPost(`/api/albums/${_coverAlbum.id}/cover`, c.digest ? { digest: c.digest } : { url: c.url, source });
     _coverApplied(album);
-    AppModal.hide('cover-modal');
+    if (_coverAlbum === mine) AppModal.hide('cover-modal');  // else open for another album by now
     toast('Cover updated');
   } catch (e) {
     toast('Could not use this cover', 'error');
@@ -101,6 +102,7 @@ const COVER_MAX_BYTES = 15 * 1024 * 1024;  // as the server (server/covers.py)
 async function uploadCover(input) {
   const file = input.files[0];
   input.value = '';  // the same file can be chosen again
+  const mine = _coverAlbum;
   if (!file || !_coverAlbum) return;
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     toast('Use a JPEG, PNG or WebP picture', 'error');
@@ -117,7 +119,7 @@ async function uploadCover(input) {
     const album = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(album.error || 'Could not use this picture');
     _coverApplied(album);
-    AppModal.hide('cover-modal');
+    if (_coverAlbum === mine) AppModal.hide('cover-modal');  // else open for another album by now
     toast('Cover updated');
   } catch (e) {
     toast(e instanceof TypeError ? failureText(e) : e.message, 'error');
@@ -126,11 +128,12 @@ async function uploadCover(input) {
 }
 
 async function resetCover() {
-  if (!_coverAlbum) return;
+  const mine = _coverAlbum;
+  if (!mine) return;
   try {
     const album = await apiPost(`/api/albums/${_coverAlbum.id}/cover/reset`);
     _coverApplied(album);
-    AppModal.hide('cover-modal');
+    if (_coverAlbum === mine) AppModal.hide('cover-modal');  // else open for another album by now
     toast(album.art_hash ? 'Back to the cover from your files' : 'Cover removed');
   } catch (e) {
     toast('Could not reset the cover', 'error');

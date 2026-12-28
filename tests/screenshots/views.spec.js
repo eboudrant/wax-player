@@ -1341,6 +1341,33 @@ test.describe('Album', () => {
     await expect(page.locator('#detail-body img').first()).toHaveAttribute('src', /fake000000000011/);
   });
 
+  test('a cover on its way for one album leaves the picker open for another', async ({ page }) => {
+    await openAlbum(page, 1);
+    let go;
+    await page.route('**/api/albums/1/cover', async r => { await new Promise(f => { go = f; }); return r.fallback(); });
+    await page.locator('.cover-edit-btn').click();
+    await page.locator('#cover-src-musicbrainz .cover-choice').first().click();
+    await expect.poll(() => !!go).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { location.hash = '#album/3'; });
+    await expect.poll(() => page.evaluate(() => _currentAlbum?.id)).toBe(3);
+    await page.evaluate(() => { openCoverPicker(); });
+    go();
+    await expect(page.locator('#toast-container')).toContainText('Cover updated');
+    await expect(page.locator('#cover-modal.active')).toBeVisible();
+  });
+
+  test('the same message twice: its Undo is about what was done last', async ({ page }) => {
+    await openAlbum(page, 1);
+    await page.evaluate(() => {
+      window.undone = [];
+      for (const what of ['first', 'second']) actionToast({ label: 'Not a set', text: 'It is not suggested again', key: 'same', actions: [['Undo', '', () => { window.undone.push(what); }]] });
+    });
+    await expect(page.locator('.app-toast')).toHaveCount(1);
+    await page.locator('.app-toast .action-toast-btn').click();
+    expect(await page.evaluate(() => window.undone)).toEqual(['second']);
+  });
+
   test('Discogs: a chip to the album there, its covers last in the picker, its message when it refuses', async ({ page }) => {
     await openAlbum(page, 2);  // MusicBrainz does not know this one
     const chip = page.locator('#detail-body .discogs-chip');
@@ -3364,6 +3391,73 @@ test.describe('Device test', () => {
     await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
     await expect(page.locator('#devicetest-body')).toContainText('wake it first');
   });
+
+  test('closed while it starts, and open again for another device: the test of the first one is stopped', async ({ page }) => {
+    await mockApi(page);
+    let answer;
+    const waits = new Promise(go => { answer = go; });
+    const stopped = [];
+    await page.route('**/api/devicetest/start', async r => { await waits; return r.fulfill({ json: { token: 't1', state: 'running', steps: {}, ask: null } }); });
+    await page.route('**/api/devicetest/stop', r => { stopped.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+    await page.goto('/#settings/devices');
+    const open = async n => {
+      const card = page.locator('.settings-device').nth(n);
+      if (!await card.evaluate(el => el.open)) await card.locator('summary').click();
+      await card.locator('[data-part="test"] button', { hasText: /Test/ }).last().click();
+      await expect(page.locator('#devicetest-body')).toBeVisible();
+    };
+    await open(0);
+    const start = page.locator('#devicetest-body button', { hasText: 'Start' });
+    await start.click();
+    await page.locator('#devicetest-modal [data-dismiss="modal"]').first().click();
+    await expect(page.locator('#devicetest-modal')).toBeHidden();
+    await open(1);
+    answer();
+    await expect.poll(() => stopped).toEqual([{ udn: 'uuid:fake-1', token: 't1' }]);
+    await expect(page.locator('#devicetest-body')).toContainText('Studio');  // the second one's, as it was opened
+  });
+
+  /** The test of the first device runs and asks something. */
+  async function askedSomething(page) {
+    const run = { token: 't1', state: 'running', step: 'flac', results: {}, sound: null, ask: { id: 'q1', kind: 'beeps' } };
+    const said = { starts: 0, stopped: [], late: null };
+    await mockApi(page);
+    await page.route('**/api/devicetest/start', r => {
+      said.starts++;
+      return said.starts > 1 ? r.fulfill({ status: 409, json: { error: 'a device test is running' } }) : r.fulfill({ json: run });
+    });
+    await page.route('**/api/devicetest?*', r => r.fulfill({ json: run }));
+    await page.route('**/api/devicetest/stop', r => { said.stopped.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+    await page.route('**/api/devicetest/answer', async r => { await said.late; return r.fulfill({ json: run }); });
+    await page.goto('/#settings/devices');
+    await page.locator('.settings-device').first().locator('summary').click();
+    await page.locator('[data-part="test"] button', { hasText: 'Test this device' }).first().click();
+    return said;
+  }
+
+  test('a double click on Start is one start, and the test goes on', async ({ page }) => {
+    const said = await askedSomething(page);
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).evaluate(b => { b.click(); b.click(); });
+    await expect(page.locator('#devicetest-ask')).toContainText('How many beeps');
+    expect([said.starts, said.stopped]).toEqual([1, []]);
+  });
+
+  test('closed and opened for another device at once, with an answer on its way: the first test stops, the second window stays', async ({ page }) => {
+    const said = await askedSomething(page);
+    await page.locator('#devicetest-body button', { hasText: 'Start' }).click();
+    let answer;
+    said.late = new Promise(go => { answer = go; });
+    await page.locator('#devicetest-ask button', { hasText: '3' }).click();
+    await page.evaluate(() => { AppModal.hide('devicetest-modal'); DeviceTest.open('uuid:fake-2'); });
+    await expect.poll(() => said.stopped).toEqual([{ udn: 'uuid:fake-1', token: 't1' }]);
+    const heard = page.waitForResponse('**/api/devicetest/answer');
+    answer();
+    await heard;
+    await page.waitForTimeout(400);  // longer than the time to the next look at the test
+    await expect(page.locator('#devicetest-modal')).toBeVisible();
+    await expect(page.locator('#devicetest-body')).toContainText('Studio');
+    expect(said.stopped.length).toBe(1);
+  });
 });
 
 test.describe('Timing calibration', () => {
@@ -3403,6 +3497,59 @@ test.describe('Timing calibration', () => {
     await page.locator('#calibrate-body button', { hasText: 'Save as timing' }).click();
     await expect.poll(() => saved).toBe('uuid:fake-1');  // about the device chosen in Settings
     await expect(page.locator('#calibrate-modal')).toBeHidden();
+  });
+
+  /** Two devices in Settings; the first one's answers to start and finish wait until they are let go. */
+  async function slowDevice(page) {
+    const run = { token: 't1', state: 'playing', error: '', position: 6.2, clicks: [4, 5, 6], length: 21, taps: 9, delay_ms: 184, spread_ms: 12, ok: true };
+    const finished = [];
+    const waits = {};
+    await mockApi(page);
+    await page.route('**/api/calibration/start', async route => { await waits.start; return route.fulfill({ json: run }); });
+    await page.route('**/api/calibration?*', route => route.fulfill({ json: run }));
+    await page.route('**/api/calibration/finish', async route => {
+      finished.push([route.request().headers()['x-wax-zone'], route.request().postDataJSON().token]);
+      await waits.finish;
+      return route.fulfill({ json: { ...run, state: 'done' } });
+    });
+    await page.goto('/#settings/devices');
+    const open = async n => {
+      const card = page.locator('.settings-device').nth(n);
+      if (!await card.evaluate(el => el.open)) await card.locator('summary').click();
+      await card.locator('button', { hasText: 'Calibrate' }).click();
+      await expect(page.locator('#calibrate-body')).toContainText('A click plays on');
+    };
+    const later = name => { let go; waits[name] = new Promise(r => { go = r; }); return go; };
+    return { open, later, finished };
+  }
+
+  test('closed while the clicks play: its result does not come up in the window of the next device', async ({ page }) => {
+    const { open, later, finished } = await slowDevice(page);
+    await open(0);
+    await page.locator('#calibrate-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#cal-hint')).toHaveText('Tap along with the clicks');
+    const answer = later('finish');  // a device may take seconds to stop
+    await page.keyboard.press('Escape');
+    await expect.poll(() => finished).toEqual([['uuid:fake-1', 't1']]);
+    await open(1);
+    const heard = page.waitForResponse('**/api/calibration/finish');
+    answer();
+    await heard;
+    await page.waitForTimeout(600);  // longer than the time between two looks at the run
+    await expect(page.locator('#calibrate-body')).toContainText('A click plays on');
+  });
+
+  test('closed while it starts, and open again for another device: the clicks of the first one are stopped', async ({ page }) => {
+    const { open, later, finished } = await slowDevice(page);
+    const answer = later('start');
+    await open(0);
+    await page.locator('#calibrate-body button', { hasText: 'Start' }).click();
+    await expect(page.locator('#cal-hint')).toHaveText('Starting…');
+    await page.keyboard.press('Escape');
+    await open(1);
+    answer();
+    await expect.poll(() => finished).toEqual([['uuid:fake-1', 't1']]);
+    await expect(page.locator('#calibrate-body')).toContainText('A click plays on');
   });
 });
 
@@ -4668,12 +4815,150 @@ test.describe('Pages', () => {
     expect(out).toEqual(['POST']);
   });
 
+  test('outside: playlists are there as at home; many tracks are saved in parts', async ({ page }) => {
+    await fromOutside(page, { live: true });
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/playlists')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
+    await page.goto('/#album/1');
+    await expect(page.locator('#view-album')).toBeVisible();
+    await page.click('#shortcuts-btn');
+    await expect(page.locator('[role=menu]')).toContainText('Add to a playlist');
+    await page.keyboard.press('Escape');
+    await page.goto('/#library/playlists');
+    await expect(page.locator('.browse-tab[data-mode="playlists"]')).toBeVisible();
+    await page.locator('[data-playlist]').first().click();
+    await expect(page.locator('.pl-line').first()).toBeVisible();
+    const n = await page.evaluate(() => fetch('/api/albums/1').then(r => r.json()).then(a => a.tracks[0].id));
+    await page.evaluate(n => { Playlists.save(Array.from({ length: 9000 }, () => n)); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('Saved as');
+    const id = sent[0][1].id;
+    expect(sent.map(([p, b]) => [p, b.track_ids?.length, b.once])).toEqual([['/api/playlists', undefined, undefined],
+      [`/api/playlists/${id}/add`, 4000, `${id}-0`], [`/api/playlists/${id}/add`, 4000, `${id}-4000`], [`/api/playlists/${id}/add`, 1000, `${id}-8000`]]);
+    expect(await page.evaluate(i => fetch(`/api/playlists/${i}`).then(r => r.json()).then(p => p.tracks), id)).toBe(9000);
+    const tracks = i => page.evaluate(i => fetch(`/api/playlists/${i}`).then(r => r.json()).then(p => p.tracks), i);
+    // the second part is refused: Save goes on from there. And one whose tracks are all gone keeps the others from nothing
+    let no = true;
+    await page.route('**/add', r => (no && r.request().postDataJSON().once.endsWith('-4000') ? r.fulfill({ status: 503, json: { error: 'too much at once: wait a moment' } }) : r.fallback()));
+    sent.length = 0;
+    await page.evaluate(n => { Playlists.save([...Array(4000).fill(n), ...Array(4000).fill(999999), ...Array(1000).fill(n)]); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('press Save again');
+    await expect(page.locator('#playlist-name')).toBeVisible();
+    expect(await tracks(sent[0][1].id)).toBe(4000);
+    no = false;
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#playlist-name')).toBeHidden();
+    await expect(page.locator('#toast-container')).toContainText('without 4,000 tracks');
+    expect(await tracks(sent[0][1].id)).toBe(5000);
+    // some of the first part are gone, which it said before Save was pressed again
+    no = true;
+    await page.evaluate(n => { Playlists.save([...Array(3988).fill(n), ...Array(12).fill(999999), ...Array(1000).fill(n)]); }, n);
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#playlist-name-save')).toBeEnabled();
+    no = false;
+    await page.locator('#playlist-name-save').click();
+    await expect(page.locator('#toast-container')).toContainText('without 12 tracks');
+  });
+
+  test('outside: closed while it saves, and a part is refused; the window open by then is about something else', async ({ page }) => {
+    await fromOutside(page, { live: true });
+    await page.goto('/#library');
+    await expect(page.locator('#view-library')).toBeVisible();
+    const n = await page.evaluate(() => fetch('/api/albums/1').then(r => r.json()).then(a => a.tracks[0].id));
+    let go, status = 503;
+    await page.route('**/add', async r => {
+      await new Promise(f => { go = f; });
+      return status === 503 ? r.fulfill({ status, json: { error: 'too much at once: wait a moment' } }) : r.fallback();
+    });
+    for (status of [503, 200]) {
+      go = null;
+      await page.evaluate(n => { Playlists.save(Array(5000).fill(n)); }, n);
+      await page.locator('#playlist-name-field').fill(`Long ${status}`);
+      await page.locator('#playlist-name-save').click();
+      await expect.poll(() => !!go).toBe(true);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => { Playlists.make(); });
+      await page.locator('#playlist-name-field').fill('Another');
+      const first = go;
+      go = null;
+      first();
+      if (status === 200) { await expect.poll(() => !!go).toBe(true); go(); }
+      await expect(page.locator('#toast-container')).toContainText(status === 503 ? 'Not all of Long 503 is saved' : 'Saved as Long 200');
+      await expect(page.locator('#playlist-name')).toBeVisible();
+      await expect(page.locator('#playlist-name-field')).toHaveValue('Another');
+      await expect(page.locator('#playlist-name-save')).toBeEnabled();
+      await page.keyboard.press('Escape');
+    }
+  });
+
+  test('another person chosen while a queue is saved: nothing is told to them, and their window stays', async ({ page }) => {
+    await fromOutside(page, { live: true });
+    await page.goto('/#library');
+    await expect(page.locator('#view-library')).toBeVisible();
+    let go;
+    await page.route('**/add', async r => { await new Promise(f => { go = f; }); return r.fallback(); });
+    await page.evaluate(() => { Playlists.save(Array(5000).fill(1)); });
+    await page.locator('#playlist-name-save').click();
+    await expect.poll(() => !!go).toBe(true);
+    await page.evaluate(() => { Playlists.again(); Playlists.make(); });
+    go();
+    await page.waitForTimeout(500);
+    await expect(page.locator('#playlist-name-title')).toHaveText('New playlist');
+    await expect(page.locator('#playlist-name')).toBeVisible();
+    await expect(page.locator('#toast-container')).not.toContainText(/saved|Saved/);
+  });
+
   test('outside: signed out somewhere else, the page leads to the sign-in', async ({ page }) => {
     await fromOutside(page);
     await page.goto('/#library');
     await expect(page.locator('#view-library')).toBeVisible();
     await page.route('**/api/player*', r => r.fulfill({ status: 401, json: { error: 'sign in first', sign_in: true } }));
     await expect(page).toHaveURL(/\/auth\/\?why=out$/);
+  });
+
+  test('settings: Discogs, a field about to be pasted into is left alone while links are looked for', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/discogs', r => r.fulfill({ json: { configured: true, username: 'kim', local: true, online: true, error: '', search: { running: true, done: 1, total: 9, found: 0 } } }));
+    await page.clock.install();
+    await page.goto('/#settings/services');
+    await page.getByRole('button', { name: 'Change token' }).click();
+    const token = page.locator('#discogs-token');
+    await expect(token).toBeFocused();
+    await token.evaluate(el => { el.dataset.same = 'yes'; });
+    await page.clock.runFor(11000);
+    await expect(token).toBeFocused();
+    await expect(token).toHaveAttribute('data-same', 'yes');
+    const asked = page.waitForRequest('**/api/discogs');
+    await token.evaluate(el => el.blur());
+    await page.clock.runFor(6000);
+    await asked;  // and then it goes on
+  });
+
+  test('settings: Discogs, a token begun while an answer is on its way stays, and a lost answer is not the end', async ({ page }) => {
+    await mockApi(page);
+    const json = { configured: true, username: 'kim', local: true, online: true, error: 'The token was refused', search: { running: true, done: 1, total: 9, found: 0 } };
+    let asked = 0, go;
+    await page.route('**/api/discogs', async r => {
+      asked += 1;
+      if (asked === 2) return r.abort();
+      if (asked === 3) await new Promise(f => { go = f; });
+      return r.fulfill({ json });
+    });
+    await page.clock.install();
+    await page.goto('/#settings/services');
+    const token = page.locator('#discogs-token');
+    await expect(token).toBeVisible();
+    await page.clock.runFor(5500);
+    await expect.poll(() => asked).toBe(2);
+    await expect(token).toBeVisible();  // the answer was lost: the page stays as it was
+    await expect.poll(async () => { await page.clock.runFor(1000); return !!go; }).toBe(true);
+    await token.fill('not-a-real-token');
+    const answered = page.waitForResponse('**/api/discogs');
+    go();
+    await answered;
+    await page.clock.runFor(1000);
+    await expect(token).toHaveValue('not-a-real-token');
   });
 
   test('settings: Discogs, the token pasted once and never shown again', async ({ page }) => {
@@ -6017,6 +6302,47 @@ test.describe('playlists', () => {
     await expect(page.locator('#playlist-title')).toHaveText('Sunday morning');
     go();
     await expect.poll(() => titles(page)).toEqual(before.slice(2));
+  });
+
+  test('one change elsewhere that leaves nothing to do for the one made here: the page shows the lines as they are', async ({ page }) => {
+    await openOne(page);
+    const lines = page.locator('.pl-line');
+    const order = () => lines.evaluateAll(all => all.map(l => Number(l.dataset.entry)));
+    const real = () => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.item));
+    const elsewhere = (what, body) => page.evaluate(([w, b]) => apiPost(`/api/playlists/fake-playlist-0001/${w}`, b), [what, body]);
+    let [a, b, c, ...rest] = await order();
+    await elsewhere('remove', { items: [a, b] });  // the page does not know; its own take-out of the first one is nothing new then
+    await page.locator('.pl-out').first().click();
+    await expect.poll(order).toEqual([c, ...rest]);
+    [a, b, c, ...rest] = await order();
+    await elsewhere('move', { items: [a], after: b });  // b, a, c there; still a, b, c here
+    const told = page.waitForResponse('**/fake-playlist-0001/move');
+    await page.locator('.pl-handle').nth(2).focus();
+    await page.keyboard.press('ArrowUp');  // c behind a: there it is behind a already
+    await told;
+    await expect.poll(order).toEqual([b, a, c, ...rest]);
+    expect(await real()).toEqual([b, a, c, ...rest]);
+    await elsewhere('move', { items: [c], after: 0 });
+    await page.locator('#playlist-body [aria-label="Rename"]').click();
+    await page.locator('#playlist-name-save').click();  // the name it has
+    await expect.poll(order).toEqual([c, b, a, ...rest]);
+  });
+
+  test('an Undo whose answer is lost: the page shows whether it was done', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page);
+    await page.locator('.pl-out').first().click();
+    await expect(page.locator('.pl-line')).toHaveCount(before.length - 1);
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.fetch = async (url, o) => {
+        const r = await real(url, o);
+        if (String(url).endsWith('/put_back')) throw new TypeError('lost');
+        return r;
+      };
+    });
+    await page.locator('.toast-do').click();
+    await expect.poll(() => titles(page)).toEqual(before);
   });
 
   test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {

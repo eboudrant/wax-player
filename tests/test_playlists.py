@@ -71,6 +71,18 @@ class Base(unittest.TestCase):
 
 
 class PlaylistTest(Base):
+    def test_what_clients_go_by(self):
+        """The number of tracks counts every line that is shown, with or without its file. And these words tell a client to take another id."""
+        p = self.make(11, 12, 11)["id"]
+        self.sql("DELETE FROM tracks WHERE id = 11")
+        done = playlists.change(p, "remove", {"items": [2]})
+        self.assertEqual((done["tracks"], self.ids(p)), (2, [None, None]))
+        mark = "a" * 32
+        self.make(13, id=mark)
+        playlists.change(mark, "delete", {})
+        with self.assertRaisesRegex(playlists.PlaylistError, "^choose another id$"):
+            self.make(13, id=mark)
+
     def test_made_and_read(self):
         p = self.make(11, 32, 11)
         self.assertEqual((p["name"], p["tracks"], p["duration"], p["added"], p["missing"], p["rev"]), ("Sunday", 3, 300, [1, 2, 3], 0, 1))

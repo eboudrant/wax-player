@@ -394,7 +394,7 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(UpnpError, "another page"):
             devicetest.start(dev.udn)
         with self.assertRaisesRegex(UpnpError, "test is running"):
-            Handler._player_command(pl, "stop", {})
+            Handler._player_command(None, pl, "stop", {})
         with self.assertRaisesRegex(UpnpError, "test is running"):
             player.choose("", pl, dev.udn)
         res = devicetest.stop(dev.udn, res["token"])

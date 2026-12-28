@@ -61,6 +61,27 @@ class RendererRetryTest(unittest.TestCase):
             renderers.keep_looking(self.sleep)
         self.assertEqual(at, [300, 900, 2100])
 
+    def test_something_else_that_answers_does_not_end_the_search(self):
+        """The search asks every address of the network the same question; a lamp or a printer may answer anything."""
+        odd = [b"[]", b'"ok"', b"1", b"null", b'{"data": null}', b'{"data": []}', b'{"data": {}}', b'{"data": {"udn": 5}}', b"<html>", b"\xff"]
+        answers = {f"http://10.0.0.{n}/smoip/system/info": a for n, a in enumerate(odd, 10)}
+        answers["http://10.0.0.99/smoip/system/info"] = b'{"data": {"udn": "uuid:saved"}}'
+
+        def http_get(url, timeout=0):
+            if url not in answers:
+                raise OSError("nobody there")
+            return answers[url]
+
+        with (
+            mock.patch.object(renderers, "http_get", http_get),
+            mock.patch.object(renderers.ssdp, "lan_ips", return_value=["10.0.0.2"]),
+            mock.patch.object(renderers.ssdp, "msearch", return_value=set()),
+            mock.patch.object(renderers, "load", side_effect=lambda location: _device(location=location) if ".99:" in location else self.fail(location)),
+        ):
+            renderers.save_settings(renderer_location="")
+            renderers.search()
+        self.assertEqual(renderers.get(UDN).location, "http://10.0.0.99:8050/uuid%3Asaved/description.xml")
+
     def test_nothing_to_look_for(self):
         with mock.patch.object(renderers, "load") as load:
             renderers._devices[UDN] = _device()

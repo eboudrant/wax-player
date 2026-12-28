@@ -42,7 +42,7 @@ function routeFromHash(hash = location.hash) {
     openAlbumPage(Number(m[1]));
     return;
   }
-  const p = !OUTSIDE && hash.match(/^#playlist\/([\w-]{16,64})$/);
+  const p = hash.match(/^#playlist\/([\w-]{16,64})$/);
   if (p) {
     Playlists.show(p[1]);
     return;

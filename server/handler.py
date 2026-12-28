@@ -110,7 +110,8 @@ GET  /api/history?before=<id>&limit=n  listening history, newest first (each lis
 POST /api/history/<id>/play {"resume": bool} plays that track now, then the queue goes on
 GET  /api/history/usage     size of the history; POST /api/history/limit {"mb": 0|10|25|50|100|250} caps it (0: none)
 POST /api/player/queue/<op> add {"album_id"|"track_ids"|"playlist", "where": "next"|"end"}, remove {"pos"}, move {"pos", "to"},
-                            jump {"pos"}, clear (drops what comes after the current track)
+                            jump {"pos"}, clear (drops what comes after the current track). With "entry", a line's number, it is about that
+                            one, wherever it is by now
 """
 
 from __future__ import annotations
@@ -361,7 +362,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if n <= 0:
             return {}
         p = self.path.split("?")[0]
-        limit = MAX_QUEUE_BYTES if p in ("/api/player/play", "/api/player/queue/add") or p.startswith("/api/playlists") else MAX_BODY_BYTES
+        many = p in ("/api/player/play", "/api/player/queue/add") or (p.startswith("/api/playlists") and not self.at_door)
+        limit = MAX_QUEUE_BYTES if many else MAX_BODY_BYTES
         if n > limit:
             raise BadBody("the request is too big", 413)
         try:
@@ -653,7 +655,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(database.catalog(), tagged=True)
         if p == "/api/hello":
             hello.met(self.headers, self.path)
-            return self.send_json(hello.answer(self._outside()))
+            return self.send_json(hello.answer())
         if p == "/api/status":
             return self.send_json(self._status())
         if p.startswith("/media/"):
@@ -1361,15 +1363,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except UpnpError as e:
             return self.send_json({"error": str(e)}, 409)
 
-    @staticmethod
-    def _player_command(pl: player.Player, cmd: str, body: dict) -> dict:
+    def _from_playlist(self, body: dict, item=None) -> tuple[list[int], int]:
+        return playlists.to_play(str(body["playlist"]), item)
+
+    def _player_command(self, pl: player.Player, cmd: str, body: dict) -> dict:
         if pl.testing:
             raise UpnpError("a device test is running: finish or stop it first")
         if cmd == "play":
             index = int(body.get("index", 0))
             if "playlist" in body:
                 item = body.get("item")
-                ids, start = playlists.to_play(str(body["playlist"]), item)
+                ids, start = self._from_playlist(body, item)
                 return pl.play_tracks(ids, None if item is None else start, body.get("shuffle") is True)
             if "album_id" in body:
                 track_id = int(body["track_id"]) if "track_id" in body else None
@@ -1395,16 +1399,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if cmd == "queue/add":
             where = "next" if body.get("where") == "next" else "end"
             if "playlist" in body:
-                return pl.add(playlists.to_play(str(body["playlist"]))[0], where)
+                return pl.add(self._from_playlist(body)[0], where)
             if "album_id" in body:
                 return pl.add_album(int(body["album_id"]), where)
             return pl.add([int(t) for t in body.get("track_ids", [])], where)
         if cmd == "queue/remove":
-            return pl.remove(int(body["pos"]))
+            return pl.remove(int(body.get("pos", -1)), int(body.get("entry") or 0))
         if cmd == "queue/move":
-            return pl.move(int(body["pos"]), int(body["to"]))
+            return pl.move(int(body["pos"]), int(body["to"]), int(body.get("entry") or 0))
         if cmd == "queue/jump":
-            return pl.jump(int(body["pos"]))
+            return pl.jump(int(body.get("pos", -1)), int(body.get("entry") or 0))
         if cmd == "queue/clear":
             return pl.clear_upcoming()
         raise ValueError(f"unknown command {cmd}")

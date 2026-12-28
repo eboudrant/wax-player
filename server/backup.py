@@ -2,7 +2,7 @@
 wax-player: backups of the owner's own data.
 
 What a backup holds (one zip, a few MB): user.db (likes, tags, plays, the listening history, album loudness, chosen
-covers), the covers chosen online (their images: only data/art has them), settings.json, the queue of each device and
+covers), the covers chosen (their images: only data/art has them), settings.json, the queue of each device and
 data/.env; library.db only when asked (a scan rebuilds it). Taken consistently while wax-player runs (SQLite's backup).
 
 Where: a local folder (BACKUP_DIR, data/backups unless Settings says otherwise; on a NAS another share mounted in
@@ -166,10 +166,11 @@ def _snapshot(src: Path, dst: Path) -> None:
 
 
 def _chosen_cover_files(user_db: Path) -> list[Path]:
-    """The images of covers chosen online: their only copy is data/art (the files' own art is made again by a scan)."""
+    """The images of covers that were chosen: their only copy is data/art. Also of a picture in the album's folder that is not the one a scan
+    takes: it makes that one only."""
     c = sqlite3.connect(str(user_db))
     try:
-        rows = c.execute("SELECT DISTINCT digest FROM album_covers WHERE digest != '' AND source != 'files'").fetchall()
+        rows = c.execute("SELECT DISTINCT digest FROM album_covers WHERE digest != ''").fetchall()
     except sqlite3.Error:
         return []  # a user.db from before covers could be chosen
     finally:
