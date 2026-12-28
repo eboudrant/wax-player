@@ -38,7 +38,7 @@ http://<address at home>/api/outside/reserve` `{"invitation", "key", "device"}`,
 The answer, `{"ends", "profile"}`, says until when it can come in outside, by the same `/auth/join`; until then its key opens nothing.
 **Without a camera** (`"typed_code"` in `can`): the page shows 8 digits beside the square code, for the same invitation, at home only. Once a person has typed them and said yes to
 the server they go to, the device makes a secret of its own as well as a key, keeps both, and sends `reserve` with `"code"` added and `invitation` as the hash of that secret. The
-answer has `"host"`, the name for outside, and `"server"`, the lasting name, too. Five wrong codes in all end it; `why` says what is not right, and `left` how many tries there are.
+answer has `"host"`, the name for outside, and `"server"`, the lasting name, too. Five wrong codes in all end it, the very same request sent again is no new try; `why` says what is not right, and `left` how many tries there are.
 The part `typed` of `cases/invitation.json` has all of it.
 **Let in by a person** (`"signs_in"` in `can`): a device away from home comes in without an invitation. It makes a proof and a key, 32 random bytes each, and opens
 `https://<name>/auth/device?ask=<SHA-256 of the proof's 43 characters, 64 small hex digits>&device=<its name>` in the system's own browser for signing in, never in a page of its own. There

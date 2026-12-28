@@ -774,24 +774,76 @@ class TypedTest(DeviceTest):
         self.invite()
         self.assertEqual(self.typed(**self.new())[0], 200, "a new invitation, five new tries")
 
-    def test_all_at_once_have_five_tries(self):
-        self.invite()
-        code, start, got = self.wrong(), threading.Barrier(20), []
+    def at_once(self, codes, mine) -> list:
+        """What each of them is told, all sent in the same moment."""
+        start, got = threading.Barrier(len(codes)), []
 
-        def one():
-            mine = [signin._hash(v) for v in self.new().values()]
+        def one(code, hashes):
             start.wait()
             try:
-                invitation.take_typed(code, *mine, "x")
+                got.append(("in", invitation.take_typed(code, *hashes, "x")["ends"]))
             except invitation.Refused as e:
                 got.append((e.why, e.more.get("left", 0)))
 
-        threads = [threading.Thread(target=one) for _ in range(20)]
+        threads = [threading.Thread(target=one, args=a) for a in zip(codes, mine, strict=True)]
         for t in threads:
             t.start()
         for t in threads:
             t.join()
-        self.assertEqual(sorted(got, reverse=True), [("wrong_code", n) for n in (4, 3, 2, 1)] + [("code_over", 0)] * 16)
+        return sorted(got, reverse=True)
+
+    def test_all_at_once_have_five_tries(self):
+        self.invite()
+        mine = [[signin._hash(v) for v in self.new().values()] for _ in range(20)]
+        self.assertEqual(self.at_once([self.wrong()] * 20, mine), [("wrong_code", n) for n in (4, 3, 2, 1)] + [("code_over", 0)] * 16)
+        self.invite()
+        self.assertEqual(self.at_once([self.wrong()] * 20, mine[:1] * 20), [("wrong_code", 4)] * 20, "one request, sent again and again")
+        self.assertEqual(len(invitation._open["wrong"]), 1)
+        self.invite()
+        got = self.at_once([self.said["code"]] * 20, mine)
+        self.assertEqual([g[0] for g in got], ["used"] * 19 + ["in"], "one comes in")
+
+    def test_a_wrong_one_sent_again_is_no_try(self):
+        self.invite()
+        wrong = self.wrong()
+        self.assertEqual([self.typed(wrong)[1]["left"] for _ in range(3)], [4, 4, 4])
+        other = f"{(int(wrong) + 1) % 10**8:08}"
+        self.assertEqual(self.typed(other)[1]["left"], 3, "another code by the same device")
+        self.assertEqual(self.typed(wrong, key=self.new()["key"])[1]["left"], 2)
+        self.assertEqual(self.typed(wrong)[1]["left"], 2, "as it stands now")
+        self.assertNotIn(wrong, json.dumps(invitation.public()))
+        for _ in range(2):
+            self.typed(wrong, **self.new())
+        self.assertEqual(self.typed(wrong)[1]["why"], "code_over")
+        first = self.said["id"]
+        self.invite()
+        self.assertNotEqual(first, self.said["id"])
+        self.assertEqual(self.typed(self.wrong())[1]["left"], 4, "a new invitation begins with none")
+        invitation.end()
+        self.assertEqual(self.typed(self.wrong())[1]["why"], "not_open")
+
+    def test_after_five_the_square_code_comes_in_outside(self):
+        square = self.invite()
+        for _ in range(5):
+            self.typed(self.wrong(), **self.new())
+        self.assertEqual(self.join(square)[0], 200)
+        self.assertEqual(self.typed(**self.new())[1]["why"], "used")
+
+    def test_known_hashes_are_told_nothing_of_the_code(self):
+        used = self.invite()
+        self.assertEqual(self.join(used, self.key)[0], 200)
+        square = self.invite()
+        for known in ({"key": self.key}, {"secret": self.key}, {"secret": used}, {"secret": square}):
+            for code in (None, self.wrong()):
+                self.assertEqual(self.typed(code, **{**self.new(), **known})[1]["why"], "unclear", known)
+        self.assertEqual(invitation._open["wrong"], [])
+
+    def test_only_both_of_its_secrets_come_in(self):
+        self.invite()
+        self.assertEqual(self.typed()[0], 200)
+        self.assertNotEqual(self.join(self.own, self.new()["key"])[0], 200)
+        self.assertNotEqual(self.join(self.new()["secret"], self.key)[0], 200)
+        self.assertEqual(self.join(self.own, self.key)[0], 200)
 
     def test_what_is_no_try(self):
         square = self.invite()
@@ -805,7 +857,7 @@ class TypedTest(DeviceTest):
             self.assertEqual(self.typed()[1]["why"], "trouble")
         with mock.patch.object(invitation, "MOST_WAITING", 0):
             self.assertEqual(self.typed()[1]["why"], "later")
-        self.assertEqual(invitation._open["wrong"], 0)
+        self.assertEqual(invitation._open["wrong"], [])
         code = self.said["code"]
         self.assertEqual(self.typed(f" {code[:4]}  {code[4:]} ")[0], 200, "as somebody writes it")
         self.invite()
@@ -859,7 +911,7 @@ class TypedTest(DeviceTest):
         status, headers, _ = self.ask(self.home, "OPTIONS", "/api/outside/reserve", **asked)
         self.assertGreaterEqual(status, 400)
         self.assertFalse([h for h in headers if h.lower().startswith("access-control")])
-        self.assertEqual((self.waits(), invitation._open["wrong"]), ([], 0))
+        self.assertEqual((self.waits(), invitation._open["wrong"]), ([], []))
 
     def test_it_is_told_once(self):
         status, headers, said = self.ask(self.home, "POST", "/api/outside/invite", json.dumps({"profile": self.sam}), Content_Type="application/json")

@@ -29,7 +29,7 @@ const Invite = (() => {
           </div>
           <p id="invite-how" class="text-lg font-semibold text-on-surface text-center mt-4 empty:hidden" role="status"></p>
           <div id="invite-picture" class="mt-5"></div>
-          <div id="invite-typed" class="invite-typed empty:hidden"></div>
+          <div id="invite-typed" aria-live="polite" class="invite-typed empty:hidden"></div>
           <p id="invite-says" class="text-sm font-semibold text-on-surface text-center mt-5 empty:hidden" role="status"></p>
           <p id="invite-more" class="text-sm text-on-surface-v text-center mt-1 empty:hidden"></p>
           <div id="invite-do" class="flex justify-center gap-2 mt-5 empty:hidden"></div>
@@ -118,7 +118,7 @@ const Invite = (() => {
 
   /** Five wrong ones: the server takes no more of them for this invitation. */
   function _codeOver() {
-    if ($('invite-code')) $('invite-typed').innerHTML = `<p class="font-semibold text-on-surface" role="status">Too many wrong codes.</p>
+    if ($('invite-code')) $('invite-typed').innerHTML = `<p class="font-semibold text-on-surface">Too many wrong codes.</p>
       <p class="text-sm text-on-surface-v mt-1">Make a new invitation. The square code is still good.</p>
       <button class="btn-ghost-new mt-3" onclick="Invite.make()">New code</button>`;
   }

@@ -78,7 +78,8 @@ WHY = {  # what a device is told, and with which status. The sentences are for p
 }
 
 _lock = threading.RLock()  # one change at a time
-_open: dict | None = None  # the invitation there is: {"id", "hash", "profile", "opened", "until", "ends", "device", "code", "wrong": how many were}
+# the invitation there is: {"id", "hash", "profile", "opened", "until", "ends", "device", "code", "wrong": its tries, each the code and both hashes}
+_open: dict | None = None
 _last: tuple[str, str] = "", ""  # the typed code of the invitation before, and why it is good no more: only who types exactly that is told
 _over: collections.deque[tuple[str, str]] = collections.deque(maxlen=50)  # (hash, why) of those before
 _ended: set[str] = set()  # keys that were removed, also when that could not be written down
@@ -213,7 +214,7 @@ def invite(profile, headers) -> dict:
         _last = "", ""
         _open = {
             "id": secrets.token_hex(8), "hash": signin._hash(secret), "profile": profile, "opened": signin.opened(signin._settings(True)),
-            "until": time.monotonic() + GOOD, "ends": int(time.time() + GOOD), "code": code, "wrong": 0,
+            "until": time.monotonic() + GOOD, "ends": int(time.time() + GOOD), "code": code, "wrong": [],
         }  # fmt: skip
         told = {"text": text(signin.host(), secret, home_address(headers), database.server_id()), "code": code}
         return {**told, "id": _open["id"], "ends": _open["ends"], "good": GOOD}
@@ -356,18 +357,21 @@ def take_typed(code, given, k, name) -> dict:
             known.add(_open["hash"])
         if given in known or k in known:
             raise Refused("unclear")
-        ours = _typed(code)
+        ours = _typed(code, given, k)
         return {**_reserved(_take(ours, given, k, name)), **told}
 
 
-def _typed(code: str) -> dict:
-    """Under the lock: the open invitation, when this is its code. A wrong one counts. When none is open, no code opens anything: only who has typed
+def _typed(code: str, given: str, k: str) -> dict:
+    """Under the lock: the open invitation, when this is its code. A wrong one counts, but not the very same request again: its
+    answer may have got lost. When none is open, no code opens anything: only who has typed
     exactly the one of the last invitation is told what became of it."""
     if _open and not _state(_open):
-        if _open["wrong"] < TRIES and secrets.compare_digest(_open["code"], code):
+        wrong = _open["wrong"]
+        if len(wrong) < TRIES and secrets.compare_digest(_open["code"], code):
             return _open
-        _open["wrong"] = min(TRIES, _open["wrong"] + 1)
-        left = TRIES - _open["wrong"]
+        if len(wrong) < TRIES and (code, given, k) not in wrong:
+            wrong.append((code, given, k))
+        left = TRIES - len(wrong)
         raise Refused("wrong_code", left=left) if left else Refused("code_over")
     last, why = (_open["code"], _state(_open)) if _open else _last
     raise Refused(why if why and secrets.compare_digest(last, code) else "not_open")
@@ -645,7 +649,9 @@ def public() -> dict:
     devices += [{**w, "used": w["made"], "waits": w["ends"]} for _, w in waiting]
     with _lock:
         o = _open if _open and _state(_open) != "old" else None
-        invitation = {"id": o["id"], "profile": o["profile"], "ends": o["ends"], "device": o.get("device", ""), "code_over": o["wrong"] >= TRIES} if o else None
+        invitation = (
+            {"id": o["id"], "profile": o["profile"], "ends": o["ends"], "device": o.get("device", ""), "code_over": len(o["wrong"]) >= TRIES} if o else None
+        )
     shown = [
         {
             **{x: d[x] for x in ("id", "name", "profile", "used")},

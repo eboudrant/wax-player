@@ -4502,6 +4502,19 @@ test.describe('Pages', () => {
     await expect(page.locator('#invite-code')).toHaveText('4821 7730');
     expect((await code.boundingBox()).y).toBeLessThan((await typed.boundingBox()).y);
     await expect(win).toHaveScreenshot('invite-code.png');
+    const size = page.viewportSize(), look = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.setViewportSize({ width: 320, height: 640 });  // all 8 digits, in every theme
+    for (const theme of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
+      await page.evaluate(async t => { WaxDesign.apply(t); await document.fonts.ready; }, theme);
+      await expect.poll(() => typed.evaluate(e => {
+        const text = document.createRange(), box = e.parentElement.getBoundingClientRect();
+        text.selectNodeContents(e.querySelector('#invite-code'));
+        const r = text.getBoundingClientRect();
+        return r.left >= box.left - 1 && r.right <= box.right + 1;
+      }), theme).toBe(true);
+    }
+    await page.setViewportSize(size);
+    await page.evaluate(t => WaxDesign.apply(t), look);
     expect(await page.evaluate(() => document.body.innerHTML + JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(secret);  // in the squares only
     outside.invitation.code_over = true;  // five wrong ones, from whomever
     await expect(typed).toContainText('Too many wrong codes.');

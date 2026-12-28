@@ -640,7 +640,7 @@
  },
  "lasting_name": "1 to 64 of a-z, 0-9 and -, never - alone, which means none. Today's servers make 32 of 0-9 and a-f.",
  "typed": {
-  "about": "How a device without a camera takes an invitation at home (`typed_code` in `can`): a person types 8 digits, and POST /api/outside/reserve has them as `code`. `invitation` is the hash of a secret that the device made itself, as it makes its key; it keeps both before it sends anything, and that secret is the invitation's from then on, for /auth/join. No answer: the very same request again, which is no try. `reads`: what somebody typed, and the code it is, or none.",
+  "about": "How a device without a camera takes an invitation at home (`typed_code` in `can`): a person types 8 digits, and POST /api/outside/reserve has them as `code`. `invitation` is the hash of a secret that the device made itself, as it makes its key; it keeps both before it sends anything, and that secret is the invitation's from then on, for /auth/join. No answer: the very same request again, which is no try. `reads`: a whole text as somebody typed or pasted it, not each letter on the way, and the code it is, or none. The server drops only white space; a field that drops more is as good.",
   "reads": [
    {
     "text": "48217730",
@@ -668,10 +668,6 @@
    },
    {
     "text": "",
-    "code": null
-   },
-   {
-    "text": "4821-7730",
     "code": null
    },
    {
