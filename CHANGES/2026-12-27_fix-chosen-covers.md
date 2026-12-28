@@ -15,7 +15,7 @@
 - `server/covers.py`: `_store`, `_owner_chose`, `_apply`, `auto_pick`, `run_auto_pass`; `server/scanner.py`: `refresh_art`; `server/backup.py`: `_chosen_cover_files`
 
 ## Verification
-- Tests for both; each fails on the code before.
+- Tests for each; they fail on the code before.
 
 ## Files modified
 - `server/covers.py`, `server/scanner.py`, `server/backup.py`, `tests/test_covers.py`, `tests/test_backup.py`
