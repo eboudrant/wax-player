@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────────────────────────
-//  INVITE A DEVICE (Settings > Wax Everywhere, server/invitation.py): who it is for, then a square code that is good once, for some minutes. The window
-//  sees by itself when a device came in. Closing it ends the invitation.
+//  INVITE A DEVICE (Settings > Wax Everywhere, server/invitation.py): who it is for, then a square code that is good once, for some minutes, and
+//  below it 8 digits for the same invitation, to type on a device without a camera. The window sees by itself when a device came in. Closing it ends the
+//  invitation.
 // ─────────────────────────────────────────────────────────────────
 const Invite = (() => {
   const $ = id => document.getElementById(id);
@@ -28,6 +29,7 @@ const Invite = (() => {
           </div>
           <p id="invite-how" class="text-lg font-semibold text-on-surface text-center mt-4 empty:hidden" role="status"></p>
           <div id="invite-picture" class="mt-5"></div>
+          <div id="invite-typed" aria-live="polite" class="invite-typed empty:hidden"></div>
           <p id="invite-says" class="text-sm font-semibold text-on-surface text-center mt-5 empty:hidden" role="status"></p>
           <p id="invite-more" class="text-sm text-on-surface-v text-center mt-1 empty:hidden"></p>
           <div id="invite-do" class="flex justify-center gap-2 mt-5 empty:hidden"></div>
@@ -46,6 +48,7 @@ const Invite = (() => {
     $('invite-title').textContent = title;
     $('invite-how').textContent = '';
     $('invite-picture').innerHTML = picture;
+    $('invite-typed').innerHTML = '';
     $('invite-says').textContent = says;
     $('invite-more').textContent = more;
     $('invite-do').innerHTML = buttons;
@@ -56,7 +59,7 @@ const Invite = (() => {
     clearTimeout(timer);
     opened++;
     given = null;
-    $('invite-picture').innerHTML = '';
+    $('invite-picture').innerHTML = $('invite-typed').innerHTML = '';
   }
 
   function _leave() {
@@ -102,6 +105,8 @@ const Invite = (() => {
       given = { id: made.id, minutes: Math.round(made.good / 60), until: Date.now() + made.good * 1000 };
       $('invite-picture').innerHTML = QR.svg(made.text, `The code of the invitation for ${who.name}`);
       $('invite-how').textContent = HOW;
+      $('invite-typed').innerHTML = `<p class="text-sm text-on-surface-v">No camera? Type this code on it, at home</p>
+        <p id="invite-code" class="invite-code">${esc(made.code.slice(0, 4))} ${esc(made.code.slice(4))}</p>`;
       _minutes();
       timer = setTimeout(_look, LOOK);
     } catch (e) {
@@ -111,9 +116,16 @@ const Invite = (() => {
     }
   }
 
+  /** Five wrong ones: the server takes no more of them for this invitation. */
+  function _codeOver() {
+    if ($('invite-code')) $('invite-typed').innerHTML = `<p class="font-semibold text-on-surface">Too many wrong codes.</p>
+      <p class="text-sm text-on-surface-v mt-1">Make a new invitation. The square code is still good.</p>
+      <button class="btn-ghost-new mt-3" onclick="Invite.make()">New code</button>`;
+  }
+
   function _minutes() {
     const left = Math.ceil((given.until - Date.now()) / 60000);
-    const more = `It works for ${left > 1 ? `${left} more minutes` : 'less than a minute'}, once. Whoever scans it gets in as ${who.name}.`;
+    const more = `It works for ${left > 1 ? `${left} more minutes` : 'less than a minute'}, once. Whoever has it gets in as ${who.name}.`;
     if ($('invite-more').textContent !== more) $('invite-more').textContent = more;
   }
 
@@ -128,6 +140,7 @@ const Invite = (() => {
     const again = '<i class="bi bi-clock-history" aria-hidden="true"></i><button class="btn-primary-new" onclick="Invite.make()">New code</button>';
     if (Date.now() >= given.until) return _over(`The ${given.minutes} minutes are over.`, 'Nobody gets in with the old code any more.', again);
     if (s && !now) return _over('This code is not good any more.', 'Another one was made since, or something was changed.', again);
+    if (now?.code_over) _codeOver();
     _minutes();
     timer = setTimeout(_look, LOOK);
   }

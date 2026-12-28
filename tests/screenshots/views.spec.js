@@ -4465,7 +4465,7 @@ test.describe('Pages', () => {
       if (no) return r.fulfill({ status: 400, json: { error: no } });
       if (what === 'invite' && body.profile) {
         outside.invitation = { id: `i${++n}`, profile: body.profile, ends: 0, device: '' };
-        return r.fulfill({ json: { id: `i${n}`, ends: 0, good: 900, text: `wax-player://invite/1/music.example.com/${secret}/192.168.1.20:8780/0123456789abcdef0123456789abcdef` } });
+        return r.fulfill({ json: { id: `i${n}`, ends: 0, good: 900, code: '48217730', text: `wax-player://invite/1/music.example.com/${secret}/192.168.1.20:8780/0123456789abcdef0123456789abcdef` } });
       }
       if (what === 'invite') outside.invitation = null;
       if (what === 'device') outside.devices = outside.devices.filter(d => d.id !== body.id);
@@ -4495,18 +4495,43 @@ test.describe('Pages', () => {
     await expect(how).toHaveText('Scan it in wax-player on the device, not with its camera.');
     expect((await how.boundingBox()).y).toBeLessThan((await code.boundingBox()).y);  // read before one points at it
     await expect(says).toBeEmpty();
-    await expect(page.locator('#invite-more')).toHaveText('It works for 15 more minutes, once. Whoever scans it gets in as Kim.');
+    await expect(page.locator('#invite-more')).toHaveText('It works for 15 more minutes, once. Whoever has it gets in as Kim.');
     expect(await code.evaluate(e => [e.getBoundingClientRect().width >= 264, ...['rect', 'path'].map(x => getComputedStyle(e.querySelector(x)).fill)])).toEqual([true, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)']);
+    const typed = page.locator('#invite-typed');  // the same invitation, for a device without a camera
+    await expect(typed).toContainText('No camera? Type this code on it, at home');
+    await expect(page.locator('#invite-code')).toHaveText('4821 7730');
+    expect((await code.boundingBox()).y).toBeLessThan((await typed.boundingBox()).y);
     await expect(win).toHaveScreenshot('invite-code.png');
+    const size = page.viewportSize(), look = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.setViewportSize({ width: 320, height: 640 });  // all 8 digits, in every theme
+    for (const theme of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
+      await page.evaluate(async t => { WaxDesign.apply(t); await document.fonts.ready; }, theme);
+      await expect.poll(() => typed.evaluate(e => {
+        const text = document.createRange(), box = e.parentElement.getBoundingClientRect();
+        text.selectNodeContents(e.querySelector('#invite-code'));
+        const r = text.getBoundingClientRect();
+        return r.left >= box.left - 1 && r.right <= box.right + 1;
+      }), theme).toBe(true);
+    }
+    await page.setViewportSize(size);
+    await page.evaluate(t => WaxDesign.apply(t), look);
     expect(await page.evaluate(() => document.body.innerHTML + JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(secret);  // in the squares only
+    outside.invitation.code_over = true;  // five wrong ones, from whomever
+    await expect(typed).toContainText('Too many wrong codes.');
+    await expect(typed).toContainText('The square code is still good.');
+    await expect(page.locator('#invite-code')).toHaveCount(0);
+    await expect(code).toBeVisible();
+    await expect(win).toHaveScreenshot('invite-code-over.png');
+    await typed.getByRole('button', { name: 'New code' }).click();
+    await expect(page.locator('#invite-code')).toHaveText('4821 7730');
     await win.getByRole('button', { name: 'Close' }).click();  // closed: it is good no more
-    await expect.poll(() => sent.at(-1)).toEqual(['invite', { take_back: 'i1' }]);
-    await expect(code).toHaveCount(0);
+    await expect.poll(() => sent.at(-1)).toEqual(['invite', { take_back: 'i2' }]);
+    await expect(page.locator('.wx-qr, #invite-code')).toHaveCount(0);
 
     await page.evaluate(() => { Invite.open(); Invite.choose('b2'); });
     await expect(code).toBeVisible();
     await page.evaluate(() => { AppModal.hide('invite-modal'); Invite.open(); });  // closed and opened again in a moment: the first is taken back, and the list is there
-    await expect.poll(() => sent.at(-1)).toEqual(['invite', { take_back: 'i2' }]);
+    await expect.poll(() => sent.at(-1)).toEqual(['invite', { take_back: 'i3' }]);
     await expect(win.locator('.invite-who')).toHaveCount(3);
     await win.getByRole('button', { name: 'Kim' }).click();
     await expect(code).toBeVisible();
@@ -4514,6 +4539,7 @@ test.describe('Pages', () => {
     outside.invitation = { ...outside.invitation, device: 'd1' };
     await expect(title).toHaveText('Kim’s device is in');
     await expect(how).toBeEmpty();
+    await expect(typed).toBeEmpty();
     await expect(win).toHaveScreenshot('invite-in.png');
     await win.getByRole('button', { name: 'Done' }).click();
     await expect(win).toBeHidden();
@@ -4586,7 +4612,7 @@ test.describe('Pages', () => {
       if (body.id) outside.devices = [];
       if (!body.profile) return r.fulfill({ json: outside });
       outside.invitation = { id: 'i1', profile: body.profile, ends: 0, device: '' };
-      return r.fulfill({ json: { id: 'i1', ends: 0, good: 900, text: 'wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-' } });
+      return r.fulfill({ json: { id: 'i1', ends: 0, good: 900, code: '48217730', text: 'wax-player://invite/1/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-' } });
     });
     page.on('dialog', d => d.accept());
     await page.goto('/#settings/outside');
@@ -4615,7 +4641,7 @@ test.describe('Pages', () => {
       const body = r.request().postDataJSON();
       if (no) return r.fulfill({ status: 400, json: { error: no } });
       outside.invitation = body.profile ? { id: `i${++n}`, profile: body.profile, ends: 0, device: '' } : null;
-      return r.fulfill({ json: body.profile ? { id: `i${n}`, ends: 0, good: 900, text: `wax-player://invite/1/music.example.com/${'A'.repeat(43)}/-/-` } : outside });
+      return r.fulfill({ json: body.profile ? { id: `i${n}`, ends: 0, good: 900, code: '48217730', text: `wax-player://invite/1/music.example.com/${'A'.repeat(43)}/-/-` } : outside });
     });
     await page.goto('/#settings/outside');
     const says = page.locator('#invite-says'), more = page.locator('#invite-more'), code = page.locator('#invite-modal .wx-qr'), again = page.getByRole('button', { name: 'New code' });
@@ -4626,7 +4652,7 @@ test.describe('Pages', () => {
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(code).toBeVisible();
     await later(14 * 60 + 5);
-    await expect(more).toHaveText('It works for less than a minute, once. Whoever scans it gets in as Robin.');
+    await expect(more).toHaveText('It works for less than a minute, once. Whoever has it gets in as Robin.');
     await later(15 * 60 + 5);
     await expect(says).toHaveText('The 15 minutes are over.');
     await expect(code).toHaveCount(0);

@@ -11,6 +11,9 @@ address for outside, with a key that it made itself. From then on that key is wh
 - the name for outside often leads nowhere at home. There a device takes the invitation at home's port, with hashes only, as that port speaks plain
   http (`reserve`): from then on its key alone can redeem it, outside, for RESERVED seconds. Until then it opens nothing. It outlives a restart, and
   ends with the switch, the PIN, the name for outside and its profile (`tidy`).
+- for a device without a camera the page shows a second code beside it, 8 digits to type, for the same invitation and at home only (`take_typed`). The
+  device makes the secret itself then, and sends its hash: the invitation's own is told to nobody. TRIES wrong ones, from whomever, end that code, not
+  the square one. It is in memory only, told once, and in no answer of `public`.
 - a device's key: 32 random bytes of its own, sent with every request as X-Wax-Key. Here only its hash. It ends after signin.DAYS without use, and at
   once when it is removed.
 - at home a device asks for a proof that this is the server it knows, before it uses what it finds there (`prove`). Both have the key, so no more is
@@ -48,6 +51,8 @@ from server import admins, config, database, profiles, signin
 FILE = "devices.json"
 GOOD = 15 * 60  # seconds for an invitation
 RESERVED = 30 * 86400  # seconds for a device that took it at home
+DIGITS = 8  # of the code that is typed
+TRIES = 5  # wrong ones for one invitation, whoever sends them: an address is changed easily
 MOST_DEVICES = 50
 MOST_WAITING = 10
 MOST_SIGNED = 10  # that one person let in
@@ -62,6 +67,9 @@ WHY = {  # what a device is told, and with which status. The sentences are for p
     "old": (410, "this invitation is too old: ask for a new one"),
     "used": (410, "this invitation was used already: ask for a new one"),
     "unknown": (410, "this invitation is not good any more: ask for a new one"),
+    "wrong_code": (403, "this is not the code: look at it again"),
+    "code_over": (410, "too many wrong codes: make a new invitation"),
+    "not_open": (410, "there is no invitation open: make one first"),
     "full": (409, "there is no room for one more device: remove one first"),
     "no_proof": (404, "there is no proof for this"),
     "later": (429, "too much at once: wait a moment"),
@@ -70,7 +78,9 @@ WHY = {  # what a device is told, and with which status. The sentences are for p
 }
 
 _lock = threading.RLock()  # one change at a time
-_open: dict | None = None  # the invitation there is: {"id", "hash", "profile", "opened", "until", "ends", "device"}
+# the invitation there is: {"id", "hash", "profile", "opened", "until", "ends", "device", "code", "wrong": its tries, each the code and both hashes}
+_open: dict | None = None
+_last: tuple[str, str] = "", ""  # the typed code of the invitation before, and why it is good no more: only who types exactly that is told
 _over: collections.deque[tuple[str, str]] = collections.deque(maxlen=50)  # (hash, why) of those before
 _ended: set[str] = set()  # keys that were removed, also when that could not be written down
 _noted: dict[str, float] = {}
@@ -78,11 +88,11 @@ _asked: dict[str, collections.deque[float]] = {}  # address: when it asked for a
 
 
 class Refused(Exception):
-    """`why`: a word of WHY."""
+    """`why`: a word of WHY. `more`: what else the answer says."""
 
-    def __init__(self, why: str):
+    def __init__(self, why: str, **more):
         super().__init__(why)
-        self.why = why
+        self.why, self.more = why, more
         self.status, self.words = WHY[why]
 
 
@@ -188,8 +198,8 @@ def device_name(v) -> str:
 
 
 def invite(profile, headers) -> dict:
-    """A new one, which ends the one before: {"text", "id", "ends", "good": seconds}. The text is told this once."""
-    global _open
+    """A new one, which ends the one before: {"text", "code", "id", "ends", "good": seconds}. The text and the code to type are told this once."""
+    global _open, _last
     if not signin.is_on():
         raise signin.SetupError('turn on "Open to the outside" first: an invitation needs it' if admins.locked() else signin.PIN_FIRST)
     if not isinstance(profile, str) or not profiles.exists(profile):
@@ -200,21 +210,29 @@ def invite(profile, headers) -> dict:
         if _many_wait(_waiting()):
             raise signin.SetupError(f"{MOST_WAITING} devices wait for their first time outside: remove one first")
         end()
-        secret = secrets.token_urlsafe(32)
+        secret, code = secrets.token_urlsafe(32), f"{secrets.randbelow(10**DIGITS):0{DIGITS}}"
+        _last = "", ""
         _open = {
             "id": secrets.token_hex(8), "hash": signin._hash(secret), "profile": profile, "opened": signin.opened(signin._settings(True)),
-            "until": time.monotonic() + GOOD, "ends": int(time.time() + GOOD),
+            "until": time.monotonic() + GOOD, "ends": int(time.time() + GOOD), "code": code, "wrong": [],
         }  # fmt: skip
-        return {"text": text(signin.host(), secret, home_address(headers), database.server_id()), "id": _open["id"], "ends": _open["ends"], "good": GOOD}
+        told = {"text": text(signin.host(), secret, home_address(headers), database.server_id()), "code": code}
+        return {**told, "id": _open["id"], "ends": _open["ends"], "good": GOOD}
 
 
 def end(which: str = "") -> None:
     """The invitation there is, or only this one, is good no more. A device that took it stays."""
-    global _open
     with _lock:
         if _open and which in ("", _open["id"]):
-            _over.append((_open["hash"], _state(_open) or "unknown"))
-            _open = None
+            _close(_state(_open))
+
+
+def _close(why: str) -> None:
+    """Under the lock: the invitation there is, is no more. `why`: "" when it was good until now."""
+    global _open, _last
+    _over.append((_open["hash"], why or "unknown"))
+    _last = _open["code"], why
+    _open = None
 
 
 def _state(o: dict) -> str:
@@ -311,36 +329,85 @@ def has_many(address: str, mark: str) -> bool:
 def reserve(given, k, name) -> dict:
     """At home, where the name for outside may lead nowhere: the invitation is this key's alone from now on, until it is redeemed outside:
     {"ends", "profile"}. Both come as hashes, as `signin._hash` makes them: this port speaks plain http. The same again has the same answer."""
+    with _taking(given, k):
+        devices, waiting = _devices(), _waiting()
+        why, ours, only = _find(given, waiting)
+        if why or only not in ("", k):
+            raise Refused(why or "used")
+        if only:
+            return _reserved(ours)
+        if k in devices or k in waiting or k in _signed() or k in _ended:
+            raise Refused("unclear")
+        return _reserved(_take(ours, given, k, name))
+
+
+def take_typed(code, given, k, name) -> dict:
+    """At home, by the code that a person typed: as `reserve`, but `given` is the hash of a secret that the device made itself. The answer tells what
+    it would have read in the square code: {"ends", "profile", "host": the name for outside, "server": the lasting name}."""
+    code = re.sub(r"\s", "", code) if isinstance(code, str) else ""
+    if not re.fullmatch(rf"[0-9]{{{DIGITS}}}", code):
+        raise Refused("unclear")
+    with _taking(given, k):
+        waiting = _waiting()
+        told = {"host": signin.host(), "server": database.server_id()}
+        if (w := waiting.get(k)) and secrets.compare_digest(w["invitation"], given) and k not in _ended and not _over_for(w):
+            return {**_reserved(w), **told}  # its answer got lost. No try
+        known = {*_devices(), *waiting, *_signed(), *_ended, *(w["invitation"] for w in waiting.values()), *(h for h, _ in _over)}
+        if _open:
+            known.add(_open["hash"])
+        if given in known or k in known:
+            raise Refused("unclear")
+        ours = _typed(code, given, k)
+        return {**_reserved(_take(ours, given, k, name)), **told}
+
+
+def _typed(code: str, given: str, k: str) -> dict:
+    """Under the lock: the open invitation, when this is its code. A wrong one counts, but not the very same request again: its
+    answer may have got lost. When none is open, no code opens anything: only who has typed
+    exactly the one of the last invitation is told what became of it."""
+    if _open and not _state(_open):
+        wrong = _open["wrong"]
+        if len(wrong) < TRIES and secrets.compare_digest(_open["code"], code):
+            return _open
+        if len(wrong) < TRIES and (code, given, k) not in wrong:
+            wrong.append((code, given, k))
+        left = TRIES - len(wrong)
+        raise Refused("wrong_code", left=left) if left else Refused("code_over")
+    last, why = (_open["code"], _state(_open)) if _open else _last
+    raise Refused(why if why and secrets.compare_digest(last, code) else "not_open")
+
+
+@contextlib.contextmanager
+def _taking(given, k):
+    """Under the lock, with two hashes, while the port for outside is on. What cannot be written down is "trouble", and changes nothing."""
     if not all(isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h) for h in (given, k)) or given == k:
         raise Refused("unclear")
     with _lock:
         if not signin.is_on():
             raise Refused("trouble")
         try:
-            devices, waiting = _devices(), _waiting()
-            why, ours, only = _find(given, waiting)
-            if why or only not in ("", k):
-                raise Refused(why or "used")
-            if only:
-                return _reserved(ours)
-            if k in devices or k in waiting or k in _signed() or k in _ended:
-                raise Refused("unclear")
-            if not _still_for(ours):
-                raise Refused("unknown")
-            if _many(devices) or _many_wait(waiting):
-                raise Refused("later")
-            now = int(time.time())
-            w = {
-                "id": secrets.token_hex(8), "name": device_name(name), "profile": ours["profile"], "made": now, "invitation": given, "opened": ours["opened"],
-                "ends": now + RESERVED,
-            }  # fmt: skip
-            _save(devices, {**waiting, k: w})
+            yield
         except OSError as e:
             print(f"  outside: a device could not take its invitation at home, it cannot be written down ({e})")
             raise Refused("trouble") from None
-        ours["device"] = w["id"]
-        print("  outside: a device took its invitation at home")
-        return _reserved(w)
+
+
+def _take(ours: dict, given: str, k: str, name) -> dict:
+    """Under the lock: the open invitation is this key's alone, with this secret."""
+    devices, waiting = _devices(), _waiting()
+    if not _still_for(ours):
+        raise Refused("unknown")
+    if _many(devices) or _many_wait(waiting):
+        raise Refused("later")
+    now = int(time.time())
+    w = {
+        "id": secrets.token_hex(8), "name": device_name(name), "profile": ours["profile"], "made": now, "invitation": given, "opened": ours["opened"],
+        "ends": now + RESERVED,
+    }  # fmt: skip
+    _save(devices, {**waiting, k: w})
+    ours["device"] = w["id"]
+    print("  outside: a device took its invitation at home")
+    return w
 
 
 def _reserved(w: dict) -> dict:
@@ -515,14 +582,13 @@ def name_of(who: dict) -> str:
 
 def leave(*keys: str) -> None:
     """Out from now on. OSError: only until the next start, as it could not be written down."""
-    global _open
     with _lock:
         _ended.update(keys)
         devices, waiting, signed = _devices(), _waiting(), _signed()
         for w in (waiting[k] for k in keys if k in waiting):  # nor is its invitation anybody else's
+            if _open and _open.get("device") == w["id"]:
+                _close("used")
             _over.append((w["invitation"], "unknown"))
-            if _open and _open["hash"] == w["invitation"]:
-                _open = None
         if any(k in devices or k in waiting or k in signed for k in keys):
             _save(*({k: d for k, d in kept.items() if k not in keys} for kept in (devices, waiting, signed)))
 
@@ -583,7 +649,9 @@ def public() -> dict:
     devices += [{**w, "used": w["made"], "waits": w["ends"]} for _, w in waiting]
     with _lock:
         o = _open if _open and _state(_open) != "old" else None
-        invitation = {"id": o["id"], "profile": o["profile"], "ends": o["ends"], "device": o.get("device", "")} if o else None
+        invitation = (
+            {"id": o["id"], "profile": o["profile"], "ends": o["ends"], "device": o.get("device", ""), "code_over": len(o["wrong"]) >= TRIES} if o else None
+        )
     shown = [
         {
             **{x: d[x] for x in ("id", "name", "profile", "used")},
@@ -599,8 +667,8 @@ def public() -> dict:
 
 def forget() -> None:
     """For the tests: as after a start."""
-    global _open
-    _open = None
+    global _open, _last
+    _open, _last = None, ("", "")
     _over.clear()
     _ended.clear()
     _noted.clear()

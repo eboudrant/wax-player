@@ -1878,6 +1878,9 @@ input.wx-switch:disabled { opacity: 0.5; cursor: not-allowed; }
 .wx-qr rect { fill: rgb(var(--wx-white)); }
 .wx-qr path { fill: rgb(var(--wx-black)); }
 .invite-square { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; border: 1px dashed rgb(var(--wx-outline)); color: rgb(var(--wx-outline)); }
+.invite-typed { width: fit-content; max-width: 100%; margin: 1.25rem auto 0; text-align: center; }
+.invite-code { margin-top: 0.25rem; font-size: 2.25rem; line-height: 1.2; font-weight: 700; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; white-space: nowrap; color: rgb(var(--wx-on-surface)); }
+[data-theme="pixel"] .invite-code { font-size: 1.5rem; letter-spacing: 0; }  /* its letters are as wide as they are high */
 .invite-square > .bi { font-size: 2.5rem; line-height: 1; }
 .invite-who { display: flex; align-items: center; gap: 0.9rem; width: 100%; padding: 0.7rem 0; text-align: left; font-weight: 600; color: rgb(var(--wx-on-surface)); }
 .invite-who .person { width: 2.5rem; height: 2.5rem; font-size: 1.1rem; }

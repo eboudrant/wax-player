@@ -715,6 +715,240 @@ def proof(key, random, at, server) -> str:
     return mac(mac(key.encode(), "wax-player home 1").digest(), f"wax-player prove 1\n{random}\n{at}\n{server}").hexdigest()
 
 
+class TypedTest(DeviceTest):
+    """A device without a camera: a person types 8 digits (invitation.take_typed). Everything else is as when it scanned the code at home."""
+
+    reserve, waits, restart = AtHomeTest.reserve, AtHomeTest.waits, AtHomeTest.restart
+
+    def typed(self, code=None, secret=None, key=None, device="Kitchen player", **h):
+        said = {"code": self.said["code"] if code is None else code, "device": device}
+        said |= {"invitation": signin._hash(secret or self.own), "key": signin._hash(key or self.key)}
+        status, headers, answer = self.ask(self.home, "POST", "/api/outside/reserve", json.dumps(said), Content_Type="application/json", **h)
+        answer = json.loads(answer)
+        self.assertEqual(headers.get("X-Wax-Why"), answer.get("why"))
+        return status, answer
+
+    def setUp(self):
+        super().setUp()
+        self.own = secrets.token_urlsafe(32)
+
+    def wrong(self) -> str:
+        return f"{(int(self.said['code']) + 1) % 10**8:08}"
+
+    def new(self) -> dict:
+        return {"secret": secrets.token_urlsafe(32), "key": secrets.token_urlsafe(32)}
+
+    def test_typed_at_home_and_in_outside(self):
+        square = self.invite()
+        self.assertRegex(self.said["code"], r"\A[0-9]{8}\Z")
+        self.assertNotIn(self.said["code"], self.said["text"])
+        status, said = self.typed()
+        self.assertEqual((status, said["host"], said["server"], said["profile"]["id"]), (200, signin.host(), database.server_id(), self.sam))
+        self.assertEqual([d["name"] for d in self.waits()], ["Kitchen player"])
+        shown = invitation.public()
+        self.assertEqual(shown["invitation"]["device"], self.waits()[0]["id"], "the page sees who came in")
+        self.assertEqual(self.typed(), (200, said), "the answer got lost")
+        self.assertEqual(self.typed(**self.new())[1]["why"], "used", "only who has the code is told that")
+        self.assertEqual(self.typed(self.wrong(), **self.new())[1]["why"], "not_open")
+        self.assertEqual((self.join(square, self.new()["key"])[1]["why"], self.reserve(square, self.new()["key"])[1]["why"]), ("used", "used"))
+        self.assertEqual(self.dev_get("/api/albums")[0], 503, "not before it was in outside")
+        self.restart()
+        self.assertEqual(self.typed(), (200, said))
+        self.assertEqual(self.join(self.own)[0], 200)
+        self.assertEqual(self.dev_get("/api/albums")[0], 200)
+        self.assertEqual(self.typed()[1]["why"], "unclear", "its hashes are known by now")
+
+    def test_five_wrong_ones_from_whomever(self):
+        square = self.invite()
+        for left in (4, 3, 2, 1):
+            status, said = self.typed(self.wrong(), **self.new())
+            self.assertEqual((status, said["why"], said["left"]), (403, "wrong_code", left))
+            self.assertFalse(invitation.public()["invitation"]["code_over"])
+        self.assertEqual(self.typed(self.wrong(), **self.new())[1]["why"], "code_over")
+        self.assertTrue(invitation.public()["invitation"]["code_over"])
+        for code in (None, self.wrong()):
+            status, said = self.typed(code)
+            self.assertEqual((status, said["why"], "left" in said), (410, "code_over", False), "the right one too")
+        self.assertEqual(self.waits(), [])
+        self.assertEqual(self.reserve(square)[0], 200, "the square code is still good")
+        self.invite()
+        self.assertEqual(self.typed(**self.new())[0], 200, "a new invitation, five new tries")
+
+    def at_once(self, codes, mine) -> list:
+        """What each of them is told, all sent in the same moment."""
+        start, got = threading.Barrier(len(codes)), []
+
+        def one(code, hashes):
+            start.wait()
+            try:
+                got.append(("in", invitation.take_typed(code, *hashes, "x")["ends"]))
+            except invitation.Refused as e:
+                got.append((e.why, e.more.get("left", 0)))
+
+        threads = [threading.Thread(target=one, args=a) for a in zip(codes, mine, strict=True)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return sorted(got, reverse=True)
+
+    def test_all_at_once_have_five_tries(self):
+        self.invite()
+        mine = [[signin._hash(v) for v in self.new().values()] for _ in range(20)]
+        self.assertEqual(self.at_once([self.wrong()] * 20, mine), [("wrong_code", n) for n in (4, 3, 2, 1)] + [("code_over", 0)] * 16)
+        self.invite()
+        self.assertEqual(self.at_once([self.wrong()] * 20, mine[:1] * 20), [("wrong_code", 4)] * 20, "one request, sent again and again")
+        self.assertEqual(len(invitation._open["wrong"]), 1)
+        self.invite()
+        got = self.at_once([self.said["code"]] * 20, mine)
+        self.assertEqual([g[0] for g in got], ["used"] * 19 + ["in"], "one comes in")
+
+    def test_a_wrong_one_sent_again_is_no_try(self):
+        self.invite()
+        wrong = self.wrong()
+        self.assertEqual([self.typed(wrong)[1]["left"] for _ in range(3)], [4, 4, 4])
+        other = f"{(int(wrong) + 1) % 10**8:08}"
+        self.assertEqual(self.typed(other)[1]["left"], 3, "another code by the same device")
+        self.assertEqual(self.typed(wrong, key=self.new()["key"])[1]["left"], 2)
+        self.assertEqual(self.typed(wrong)[1]["left"], 2, "as it stands now")
+        self.assertNotIn(wrong, json.dumps(invitation.public()))
+        for _ in range(2):
+            self.typed(wrong, **self.new())
+        self.assertEqual(self.typed(wrong)[1]["why"], "code_over")
+        first = self.said["id"]
+        self.invite()
+        self.assertNotEqual(first, self.said["id"])
+        self.assertEqual(self.typed(self.wrong())[1]["left"], 4, "a new invitation begins with none")
+        invitation.end()
+        self.assertEqual(self.typed(self.wrong())[1]["why"], "not_open")
+
+    def test_after_five_the_square_code_comes_in_outside(self):
+        square = self.invite()
+        for _ in range(5):
+            self.typed(self.wrong(), **self.new())
+        self.assertEqual(self.join(square)[0], 200)
+        self.assertEqual(self.typed(**self.new())[1]["why"], "used")
+
+    def test_known_hashes_are_told_nothing_of_the_code(self):
+        used = self.invite()
+        self.assertEqual(self.join(used, self.key)[0], 200)
+        square = self.invite()
+        for known in ({"key": self.key}, {"secret": self.key}, {"secret": used}, {"secret": square}):
+            for code in (None, self.wrong()):
+                self.assertEqual(self.typed(code, **{**self.new(), **known})[1]["why"], "unclear", known)
+        self.assertEqual(invitation._open["wrong"], [])
+
+    def test_only_both_of_its_secrets_come_in(self):
+        self.invite()
+        self.assertEqual(self.typed()[0], 200)
+        self.assertNotEqual(self.join(self.own, self.new()["key"])[0], 200)
+        self.assertNotEqual(self.join(self.new()["secret"], self.key)[0], 200)
+        self.assertEqual(self.join(self.own, self.key)[0], 200)
+
+    def test_what_is_no_try(self):
+        square = self.invite()
+        hashes = {"invitation": signin._hash(self.own), "key": signin._hash(self.key)}
+        for bad in ("", "1234567", "123456789", "1234-567", "\u0664" * 8, 12345678, None, ["12345678"], {}):
+            status, said = self.at_home("/api/outside/reserve", {"code": bad, **hashes})
+            self.assertEqual((status, said["why"]), (400, "unclear"), bad)
+        for other in ({"secret": square}, {"key": square}, {"secret": self.key, "key": self.key}):
+            self.assertEqual(self.typed(**{**self.new(), **other})[1]["why"], "unclear", other)
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual(self.typed()[1]["why"], "trouble")
+        with mock.patch.object(invitation, "MOST_WAITING", 0):
+            self.assertEqual(self.typed()[1]["why"], "later")
+        self.assertEqual(invitation._open["wrong"], [])
+        code = self.said["code"]
+        self.assertEqual(self.typed(f" {code[:4]}  {code[4:]} ")[0], 200, "as somebody writes it")
+        self.invite()
+        self.assertEqual(self.typed(secret=self.own, key=self.new()["key"])[1]["why"], "unclear", "each secret once")
+        self.assertEqual(self.typed(secret=self.new()["secret"], key=self.key)[1]["why"], "unclear", "each key once")
+
+    def test_zeros_in_front_count(self):
+        with mock.patch.object(invitation.secrets, "randbelow", return_value=42):
+            self.invite()
+        self.assertEqual(self.said["code"], "00000042")
+        self.assertEqual(self.typed("42")[1]["why"], "unclear")
+        self.assertEqual(self.typed("00000042")[0], 200)
+
+    def test_what_ends_the_typed_code(self):
+        self.assertEqual(self.typed("12345678")[1]["why"], "not_open")
+        self.invite()
+        with mock.patch.object(invitation.time, "monotonic", return_value=time.monotonic() + 901):
+            self.assertEqual((self.typed()[1]["why"], self.typed(self.wrong())[1]["why"]), ("old", "not_open"))
+        first = self.said["code"]
+        self.invite()
+        self.assertEqual(self.typed(first)[1]["why"], "wrong_code", "another is open: this one is forgotten")
+        self.assertEqual(self.at_home("/api/outside/invite", {"take_back": self.said["id"]})[0], 200)
+        self.assertEqual(self.typed()[1]["why"], "not_open")
+        self.assertEqual(self.join(self.invite(), self.new()["key"])[0], 200)
+        self.assertEqual(self.typed()[1]["why"], "used", "by the square code")
+        self.invite()
+        self.restart()
+        self.assertEqual(self.typed()[1]["why"], "not_open")
+        self.invite()
+        with mock.patch.object(profiles, "exists", return_value=False):
+            self.assertEqual(self.typed()[1]["why"], "unknown")
+        with mock.patch.object(signin, "is_on", return_value=False):
+            self.assertEqual(self.typed()[1]["why"], "trouble")
+        self.assertEqual(self.typed()[0], 200)
+        invitation.remove(self.waits()[0]["id"])
+        self.assertEqual(self.typed(**self.new())[1]["why"], "used")
+        self.assertEqual(self.typed()[1]["why"], "unclear", "a removed key is worth nothing")
+        self.assertEqual(self.join(self.own)[0], 410)
+
+    def test_the_typed_code_is_for_home_only(self):
+        self.invite()
+        body = json.dumps({"code": self.said["code"], "invitation": signin._hash(self.own), "key": signin._hash(self.key)})
+        go = {"Content_Type": "application/json"}
+        for h in ({}, {"X_Wax_Key": self.key}, {"Cookie": f"{door.SESSION}=kim"}):
+            self.assertIn(self.ask(self.door, "POST", "/api/outside/reserve", body, **go, **h)[0], (401, 403))
+        for h in ({"X_Forwarded_For": "8.8.8.8"}, {"Cf_Ray": "1", "Cf_Connecting_Ip": "8.8.8.8"}, {"Host": signin.host()}):
+            self.assertIn(self.ask(self.home, "POST", "/api/outside/reserve", body, **{**go, **h})[0], (403, 421), h)
+        # a page of another site: a browser sends only plain text for it unasked, and for JSON it asks first and is told of nothing that is allowed
+        self.assertEqual(self.ask(self.home, "POST", "/api/outside/reserve", body, Content_Type="text/plain", Origin="https://elsewhere.example")[0], 415)
+        asked = {"Origin": "https://elsewhere.example", "Access_Control_Request_Method": "POST", "Access_Control_Request_Headers": "content-type"}
+        status, headers, _ = self.ask(self.home, "OPTIONS", "/api/outside/reserve", **asked)
+        self.assertGreaterEqual(status, 400)
+        self.assertFalse([h for h in headers if h.lower().startswith("access-control")])
+        self.assertEqual((self.waits(), invitation._open["wrong"]), ([], []))
+
+    def test_it_is_told_once(self):
+        status, headers, said = self.ask(self.home, "POST", "/api/outside/invite", json.dumps({"profile": self.sam}), Content_Type="application/json")
+        code = json.loads(said)["code"]
+        self.assertIn("no-store", headers.get_all("Cache-Control"))
+        with mock.patch("builtins.print") as log:
+            self.said = {"code": code}
+            self.typed(self.wrong(), **self.new())
+            self.assertEqual(self.typed()[0], 200)
+        everywhere = json.dumps(invitation.public()) + self.ask(self.home, "GET", "/api/outside")[2].decode() + str(log.mock_calls)
+        everywhere += "".join(p.read_text(errors="replace") for p in config.DATA_DIR.rglob("*.json"))
+        self.assertNotIn(code, everywhere)
+
+    def test_the_cases_of_a_typed_code(self):
+        t = CASES["typed"]
+        for c in t["reads"]:
+            with mock.patch.object(invitation, "_taking", side_effect=InterruptedError):  # it was read
+                with self.assertRaises(InterruptedError if c["code"] else invitation.Refused, msg=c):
+                    invitation.take_typed(c["text"], "a" * 64, "b" * 64, "x")
+        r = t["request"]
+        self.assertEqual(r["is"], {"code": r["code"], "invitation": signin._hash(r["secret"]), "key": signin._hash(r["key"]), "device": r["device"]})
+        with mock.patch.object(invitation.secrets, "randbelow", return_value=int(r["code"])):
+            self.invite()
+        status, said = self.at_home("/api/outside/reserve", r["is"])
+        self.assertEqual((status, set(said)), (200, {"ends", "profile", "host", "server"}))
+        self.assertEqual(self.join(r["secret"], r["key"])[0], 200)
+        for name in t["host"]["good"]:
+            self.assertTrue(signin.NAME.fullmatch(name))
+        for name in t["host"]["bad"]:
+            self.assertFalse(signin.NAME.fullmatch(name), name)
+        ours = [c for c in t["answers"]["cases"] if c["why"]]
+        self.assertEqual({c["why"] for c in ours}, {"wrong_code", "code_over", "old", "used", "not_open", "unknown", "unclear", "later", "trouble"})
+        for c in ours:
+            self.assertEqual(c["status"], invitation.WHY[c["why"]][0])
+            self.assertEqual("left" in c, c["why"] == "wrong_code")
+
+
 class ProofTest(DeviceTest):
     """A device that came in outside asks at home whether this is its server."""
 
