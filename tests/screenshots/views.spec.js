@@ -2289,6 +2289,21 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     expect(await name.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
   });
 
+  test('a tick has the ink of the theme on its colour, in every theme', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/backup');
+    await expect(page.locator('#backup-on')).toBeChecked();
+    for (const id of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
+      const got = await page.evaluate(t => {
+        WaxDesign.apply(t);
+        const of = name => `rgb(${getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/).join(', ')})`;
+        const box = document.getElementById('backup-on');
+        return { box: getComputedStyle(box).backgroundColor === of('--wx-primary'), tick: getComputedStyle(box, '::before').backgroundColor === of('--wx-on-primary') };
+      }, id);
+      expect(got, id).toEqual({ box: true, tick: true });
+    }
+  });
+
   test('a field in use has the colour of the theme', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings/backup');
