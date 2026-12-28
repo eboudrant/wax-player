@@ -785,7 +785,9 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
     updated = 0
     with ThreadPoolExecutor(max_workers=max(1, config.SCAN_WORKERS)) as pool:
         for i, (a, digest, rel, mtime) in enumerate(pool.map(work, todo), 1):
-            _store_art(a, digest, rel, mtime)
+            with database.lock():
+                picked = covers.chosen(a["key"])  # while the pictures were made
+                _store_art(a, picked["digest"] if picked and (not picked["auto"] or not digest) else digest, rel, mtime)
             updated += 1
             if progress:
                 _set(done=i)
