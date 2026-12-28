@@ -177,6 +177,8 @@ class CoversTest(unittest.TestCase):
             self.assertEqual(list(covers.auto_candidates(album)), [("apple", found[2]["url"])])
         self.assertEqual(metadata._similar("Some One!", "some one"), 1, "with words, the signs do not count")
         self.assertEqual(metadata._similar("", "="), 0)
+        for ours, theirs in (("( )", "()"), ("…", "..."), (". . .", "..."), ("+", "\uff0b")):
+            self.assertEqual(metadata._similar(ours, theirs), 1, "the same signs, written another way")
 
     def test_6_auto_candidates_apple_first(self):
         album = {"id": self.drukqs["id"], "key": self.drukqs["key"], "title": "Drukqs", "artist": "Aphex Twin"}

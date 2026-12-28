@@ -16,6 +16,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -103,8 +104,9 @@ def _norm(s: str) -> str:
 
 def _similar(a: str, b: str) -> float:
     x, y = _norm(a), _norm(b)
-    if not x or not y:  # "+" and "=": without words the signs are the title
-        return float((a or "").split() == (b or "").split())
+    if not x or not y:  # "+" and "=": without words the signs are the title; "( )" is "()", and "…" is "..."
+        p, q = ("".join(unicodedata.normalize("NFKC", s or "").split()) for s in (a, b))
+        return float(p == q)
     return difflib.SequenceMatcher(None, x, y).ratio()
 
 
