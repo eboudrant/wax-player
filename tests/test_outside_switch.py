@@ -88,7 +88,9 @@ class SwitchTest(test_door.Doors):
 
     def test_first_a_pin(self):
         self.saved()
-        self.assertEqual(self.shown(), {"on": False, "pin": False, "forbidden": False, "why": ""}, "nobody's address")
+        self.assertEqual(
+            self.shown(), {"on": False, "pin": False, "forbidden": False, "why": "", "client": False, "devices": [], "invitation": None}, "nobody's address"
+        )
         for path, body in (
             ("switch", {"on": True}),
             ("address", {"host": NAME}),

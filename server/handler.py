@@ -68,13 +68,14 @@ POST /api/backup/settings {local_on, dir, keep, time, include_library, drive_on,
 GET  /api/discogs           whether a Discogs token is set, the account, the search for links (server/discogs.py);
      POST /api/discogs/token {"token"}, /api/discogs/forget (LAN only)
 GET  /api/outside           the port for outside: its name, who may come in, the browsers that are signed in (server/signin.py; home only,
-     and without an admin PIN no more than {on, pin, forbidden, why});
+     and without an admin PIN no more than {on, pin, forbidden, why, client} and the devices for home only);
      POST /api/outside/address {host}, /client {client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address},
      /browsers/remove {id} or {all: true} (devices too), /check (where that name leads: server/outsidecheck.py);
      /invite {profile} (an invitation for a device, its text told once: server/invitation.py), /invite {take_back},
      /device {id, profile} or {id, name} or {id, remove: true} or {remove_all: true}
 POST /api/outside/reserve {invitation, key, device}: anybody's who has an invitation: a device takes it at home, by hashes, to come in outside later
-POST /api/outside/prove {device, random, at}: a device that came in outside asks at home whether this is its server: {proof}
+POST /api/outside/join {invitation, key, device, covered, check, before, before_proof}: the same in one step: it is in, at home only or outside too
+POST /api/outside/prove {device, random, at, gone, used}: a device asks at home whether this is its server, and whether it is still in: {proof}
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
 GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
 POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
@@ -717,7 +718,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return done
         if p.startswith("/api/backup/"):
             return self._backup_post(p, body)
-        if p in ("/api/outside/reserve", "/api/outside/prove"):
+        if p in ("/api/outside/reserve", "/api/outside/join", "/api/outside/prove"):
             return self._of_a_device(p, body)
         if p.startswith("/api/outside/"):
             return self._door_post(p, body)
@@ -926,9 +927,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _door_state(self) -> dict:
         from server import door  # it is made of this module
 
-        first = {"on": signin.is_switched_on(), "pin": admins.locked(), "forbidden": config.OUTSIDE_NEVER, "why": signin.why_off()}
-        if not first["pin"]:  # everybody at home may read this then: nobody's address, and nothing of Google's
-            return first
+        first = {"on": signin.is_switched_on(), "pin": admins.locked(), "forbidden": config.OUTSIDE_NEVER, "why": signin.why_off(), "client": hello.has_met()}
+        if not first["pin"]:  # everybody at home may read this then: nobody's address, nothing of Google's, and only the devices for home
+            return {**first, **invitation.public(only_home=True)}
         return {
             **signin.public(),
             **invitation.public(),
@@ -937,7 +938,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "port": config.OUTSIDE_PORT,
             "home_port": config.HTTP_PORT,
             "check": self._door_check(),
-            "client": hello.has_met(),
         }
 
     def _door_check(self) -> dict | None:
@@ -951,12 +951,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": "from outside, a device comes in by the address made for that"}, 403)
         try:
             if p.endswith("/prove"):
-                said = invitation.prove(body.get("device"), body.get("random"), body.get("at"), self.connection.getsockname(), self.client_address[0])
+                asked = (body.get(x) for x in ("device", "random", "at"))
+                said = invitation.prove(*asked, self.connection.getsockname(), self.client_address[0], body.get("gone") is True, body.get("used"))
+            elif p.endswith("/join"):
+                said = invitation.join(*(body.get(x) for x in ("invitation", "key", "device", "covered", "check", "before", "before_proof")))
             else:
                 said = invitation.reserve(body.get("invitation"), body.get("key"), body.get("device"))
             status, more = 200, {}
         except invitation.Refused as e:
-            said, status, more = {"error": e.words, "why": e.why}, e.status, {"X-Wax-Why": e.why}
+            said, status, more = {"error": e.words, "why": e.why, **e.more}, e.status, {"X-Wax-Why": e.why}
         return self.send_json(said, status, headers=more)
 
     def _door_post(self, p: str, body: dict):
@@ -965,7 +968,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if self._outside():
             return self._only_at_home("who comes in from outside")
-        if not admins.locked() and (p != "/api/outside/switch" or body.get("on") is True):  # closing it always works
+        free = p in ("/api/outside/invite", "/api/outside/device") or (p == "/api/outside/switch" and body.get("on") is not True)
+        if not admins.locked() and not free:  # closing it always works, and a device for home needs no PIN
             return self.send_json({"error": signin.PIN_FIRST}, 409)
         try:
             if p == "/api/outside/address":
@@ -996,7 +1000,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     signin.remove_browsers()
                 finally:
                     letin.end()
-                    invitation.remove_all()
+                    invitation.remove_all(True)  # but those for home only
             elif p == "/api/outside/browsers/remove":
                 try:
                     signin.remove_browser(body.get("id"))

@@ -603,6 +603,235 @@
    }
   ]
  },
+ "home_only": {
+  "about": "The text of an invitation for home only (`\"joins_home\"` in `can`): `wax-player://invite/2/-/<secret>/<address at home>/<lasting name>`, a `-` where the name for outside would be, and always both of the last two. Only this very form of version 2 is one. Every other text of version 2 is `newer`, as in the list above, also this form with a part that is not good. A device from before reads all of version 2 as `newer`.",
+  "good": [
+   {
+    "text": "wax-player://invite/2/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/0123456789abcdef0123456789abcdef",
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "home": "192.168.1.20:8780",
+    "server": "0123456789abcdef0123456789abcdef"
+   },
+   {
+    "text": "wax-player://invite/2/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/nas.local:8780/0123456789abcdef0123456789abcdef",
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "home": "nas.local:8780",
+    "server": "0123456789abcdef0123456789abcdef"
+   }
+  ],
+  "newer": [
+   "wax-player 2 - AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 192.168.1.20:8780 0123456789abcdef0123456789abcdef",
+   "wax-player://invite/2/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/-/-",
+   "wax-player://invite/2/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/-",
+   "wax-player://invite/2/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/8.8.8.8:8780/0123456789abcdef0123456789abcdef",
+   "wax-player://invite/2/music.example.com/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/0123456789abcdef0123456789abcdef",
+   "wax-player://invite/2/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh/192.168.1.20:8780/0123456789abcdef0123456789abcdef",
+   "wax-player://invite/2/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/0123456789abcdef0123456789abcdef/more",
+   "wax-player://invite/3/-/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/192.168.1.20:8780/0123456789abcdef0123456789abcdef"
+  ]
+ },
+ "join": {
+  "about": "How a device takes an invitation at home in one step (POST /api/outside/join, `\"joins_home\"` in `can`), for home only or for outside too. Each `|` below is a line break, with none at the end; all values are small hex digits. `invitation` and `key` in the body: hashes, as under `hash`. `seal`: HMAC-SHA256 with the secret's 43 characters over \"wax-player join 1\". All that follows is HMAC-SHA256 with the 32 bytes of `seal`. `cover`: over \"wax-player cover 1|key\", with the key's hash. `covered`: `shared` (see `proof`), each byte XOR that of `cover`. `check`: over \"wax-player check 1|invitation|key|covered|server|device\", with the lasting name in the code and the device's name as it is sent, UTF-8. The answer's `proof`: over \"wax-player joined 1|check|server|device|profile|away or home\", with the id that the answer calls `device`, the profile's id, and `away` when the answer's `away` is true. The answer counts only when `proof` and `server` are right, compared in constant time. `before` and `before_proof` may be left out: the id that this device had at this server until now, and HMAC-SHA256 with the 32 bytes of the `shared` of its key before (`key_before`) over \"wax-player before 1|check\". That place in the list goes. In these cases the answer's `profile` is only its id; the server sends id, name and color. The very same body again has the same answer, for as long as the invitation is good and the server was not started again.",
+  "cases": [
+   {
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "device": "Kitchen tablet",
+    "server": "0123456789abcdef0123456789abcdef",
+    "seal": "fbb9f8bf7e5d348574946bfe473a7b78fd0a1de5ff1ec99071e66714b01691e7",
+    "shared": "0b773192021903b0d60649b41b000d19cf92972a2eb47a0fdd24e0a068ca0e18",
+    "cover": "a80c162847178f6a65dad365ffa341b3d1e65dc78c3a3b368faadd9ee87a787a",
+    "body": {
+     "invitation": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+     "key": "f45dc82a7523d14974cea050e3028e8bf06a8ee855a9d63034ebb4fb9ecc2305",
+     "device": "Kitchen tablet",
+     "covered": "a37b27ba450e8cdab3dc9ad1e4a34caa1e74caeda28e4139528e3d3e80b07662",
+     "check": "2e7be6d1439ff005280edc094b8881bf5f541254ae460fd49515c597332dd901"
+    },
+    "answer": {
+     "server": "0123456789abcdef0123456789abcdef",
+     "profile": "main",
+     "device": "8899aabbccddeeff",
+     "away": false,
+     "proof": "1ec7fcb3272a4f9f4cf004bda3d743844dad101d3a63240c35bffe1459ac42ba"
+    }
+   },
+   {
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "device": "Küche 🎵\nzwei",
+    "server": "0123456789abcdef0123456789abcdef",
+    "seal": "fbb9f8bf7e5d348574946bfe473a7b78fd0a1de5ff1ec99071e66714b01691e7",
+    "shared": "0b773192021903b0d60649b41b000d19cf92972a2eb47a0fdd24e0a068ca0e18",
+    "cover": "a80c162847178f6a65dad365ffa341b3d1e65dc78c3a3b368faadd9ee87a787a",
+    "body": {
+     "invitation": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+     "key": "f45dc82a7523d14974cea050e3028e8bf06a8ee855a9d63034ebb4fb9ecc2305",
+     "device": "Küche 🎵\nzwei",
+     "covered": "a37b27ba450e8cdab3dc9ad1e4a34caa1e74caeda28e4139528e3d3e80b07662",
+     "check": "3a0a155abf7b829e278dd8df812188ac184776196505945fd445dc82feaaac7b"
+    },
+    "answer": {
+     "server": "0123456789abcdef0123456789abcdef",
+     "profile": "p-2",
+     "device": "8899aabbccddeeff",
+     "away": true,
+     "proof": "e15ff17aa550b9897b20b93ca42c4612d6727fded8949e15abc2e327f5aafcb9"
+    }
+   },
+   {
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "device": "",
+    "server": "0123456789abcdef0123456789abcdef",
+    "key_before": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+    "seal": "fbb9f8bf7e5d348574946bfe473a7b78fd0a1de5ff1ec99071e66714b01691e7",
+    "shared": "0b773192021903b0d60649b41b000d19cf92972a2eb47a0fdd24e0a068ca0e18",
+    "cover": "a80c162847178f6a65dad365ffa341b3d1e65dc78c3a3b368faadd9ee87a787a",
+    "body": {
+     "invitation": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+     "key": "f45dc82a7523d14974cea050e3028e8bf06a8ee855a9d63034ebb4fb9ecc2305",
+     "device": "",
+     "covered": "a37b27ba450e8cdab3dc9ad1e4a34caa1e74caeda28e4139528e3d3e80b07662",
+     "check": "5e00d86e367c93c8d2d35ef8b091aca1386fad869c931188057179307f787813",
+     "before": "0011223344556677",
+     "before_proof": "105cbf380fb3311659cfd24420ffd2162fb7195d9542f4741d8d05dea5118f1d"
+    },
+    "answer": {
+     "server": "0123456789abcdef0123456789abcdef",
+     "profile": "main",
+     "device": "8899aabbccddeeff",
+     "away": true,
+     "proof": "c85c5f6fd29f2c80468c00bc399ec97c09b9c88d14b16d279d30f83b763bd497"
+    }
+   }
+  ],
+  "why": [
+   {
+    "status": 400,
+    "why": "unclear"
+   },
+   {
+    "status": 410,
+    "why": "old"
+   },
+   {
+    "status": 410,
+    "why": "used"
+   },
+   {
+    "status": 410,
+    "why": "unknown"
+   },
+   {
+    "status": 429,
+    "why": "later"
+   },
+   {
+    "status": 503,
+    "why": "trouble"
+   }
+  ]
+ },
+ "still_in": {
+  "about": "Whether a device is still in, asked at home: POST /api/outside/prove as under `proof`, with `\"gone\": true` (`\"joins_home\"` in `can`). In: 200 and the `proof` of there. Removed: 410, `removed`, with a `proof` over \"wax-player gone 1\" in place of \"wax-player prove 1\". `no_device`: this server does not know it. That has no proof, so anybody on the network could say it: a device may tell the person, but takes nothing away. Everything else, also a wrong proof, no answer and an older server, means that it cannot be told. `used`, which may be left out, is the same over \"wax-player here 1\": the device's own proof, for \"last used\" in the list.",
+  "cases": [
+   {
+    "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "shared": "0b773192021903b0d60649b41b000d19cf92972a2eb47a0fdd24e0a068ca0e18",
+    "random": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "at": "192.168.1.20:8780",
+    "server": "0123456789abcdef0123456789abcdef",
+    "used": "d0bddc3b58427e6c4e2b65c2df5e0da0e97f7b3c51fad5377f1bb1c57dff2a24",
+    "in": "4990b89304dbdc860ed63d68a2cd422d8b1cb0e0a0ea4a5d1c1f300d3edf201e",
+    "removed": "18436b477d433ca47edd176d529821b636416cf5928dbeec2a812d2ab63ba8d1"
+   },
+   {
+    "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "shared": "0b773192021903b0d60649b41b000d19cf92972a2eb47a0fdd24e0a068ca0e18",
+    "random": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "at": "10.0.0.5:80",
+    "server": "0123456789abcdef0123456789abcdef",
+    "used": "fe7af46ec14f5ed1602c4c9fd6b5b5b7a587591db708dfab567840eb6cc663f2",
+    "in": "f1727178e673c5183cc3c5658cc35f7779ec54f80a3a8e9d03faca97ba66597c",
+    "removed": "9f277557e2bba76a3d633b3b41cc1a0b7a6526029b42db776e7e14080c3ab096"
+   }
+  ],
+  "answers": [
+   {
+    "status": 200,
+    "why": null,
+    "proof": "in",
+    "means": "in"
+   },
+   {
+    "status": 200,
+    "why": null,
+    "proof": "removed",
+    "means": "unsure"
+   },
+   {
+    "status": 200,
+    "why": null,
+    "proof": null,
+    "means": "unsure"
+   },
+   {
+    "status": 410,
+    "why": "removed",
+    "proof": "removed",
+    "means": "removed"
+   },
+   {
+    "status": 410,
+    "why": "removed",
+    "proof": "in",
+    "means": "unsure"
+   },
+   {
+    "status": 410,
+    "why": "removed",
+    "proof": null,
+    "means": "unsure"
+   },
+   {
+    "status": 404,
+    "why": "no_device",
+    "proof": null,
+    "means": "not_known"
+   },
+   {
+    "status": 404,
+    "why": "no_proof",
+    "proof": null,
+    "means": "unsure"
+   },
+   {
+    "status": 404,
+    "why": null,
+    "proof": null,
+    "means": "unsure"
+   },
+   {
+    "status": 429,
+    "why": "later",
+    "proof": null,
+    "means": "unsure"
+   },
+   {
+    "status": 403,
+    "why": null,
+    "proof": null,
+    "means": "unsure"
+   },
+   {
+    "status": 502,
+    "why": null,
+    "proof": null,
+    "means": "unsure"
+   }
+  ]
+ },
  "answers": {
   "about": "What a request with a device's key means (header X-Wax-Key). Only `signed_out` makes a device forget its key.",
   "cases": [

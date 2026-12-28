@@ -22,6 +22,7 @@ CAN: tuple[str, ...] = (
     "queue_auto",
     "invitations",
     "proves",
+    "joins_home",
     "signs_in",
     "playlists",
     "queue_entries",
@@ -33,6 +34,8 @@ CAN: tuple[str, ...] = (
 # queue_auto: the setting Queue may be "auto", and /api/playing says which devices play (server/player.py now_playing)
 # invitations: a device comes in at the port for outside with an invitation and a key of its own, X-Wax-Key (server/invitation.py)
 # proves: at home, such a device can tell that this is its server, /api/outside/prove (server/invitation.py)
+# joins_home: a device takes its invitation at home in one step, /api/outside/join, also one for home only; and /api/outside/prove can say that it was
+# removed (server/invitation.py)
 # signs_in: a person of the list can let a device in from outside, /auth/device at that port (server/letin.py)
 # playlists: /api/playlists, each profile's own, at home and outside (server/playlists.py)
 # queue_entries: queue/remove, move and jump take "entry", the number of the line in /api/player/queue, and act on that one wherever it is now

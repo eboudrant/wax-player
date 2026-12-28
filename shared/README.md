@@ -46,6 +46,14 @@ a server can do this; one from before answers that page with 401. `cases/sign-in
 `{"device", "random", "at"}`, and gets `{"proof"}`. `device` is the id that `/auth/join` answered; how the proof is worked out, and what `at` has to be, is under `proof` in
 `cases/invitation.json`. It compares in constant time. A device that came in outside once gets the proof also when it was not outside for a long time, and while the port for outside is closed. Behind a container's
 own network the server cannot tell, though `can` says `"proves"`: `hello` is proved by nothing, so never go by what is missing there.
+**At home in one step** (`"joins_home"` in `can`): a device takes the invitation at home and is in at once. `POST http://<address at home>/api/outside/join`
+`{"invitation", "key", "device", "covered", "check"}` answers `{"server", "profile", "device", "away", "proof"}`. With `away` it is in from outside too, by the name in the code; else at home only.
+Neither the secret nor the key is sent, and the answer counts only with its right `proof`: `join` in `cases/invitation.json` has each value. A server without that word, or a device that is not at
+home: `/auth/join`, as above. A code for home only is `wax-player://invite/2/-/<secret>/<address at home>/<lasting name>` (`home_only` in the cases), which a device from before calls too new.
+A device for home only never sends its key anywhere, and takes a name for outside only out of a code, never from an answer. To listen from outside later it needs a new invitation; `before` and `before_proof`
+then give up its old place in the list.
+**Is this device still in?** The same `/api/outside/prove` with `"gone": true` tells one that was removed so, with a proof of its own (`still_in` in the cases). `no_device`, this server does not know it, has no proof:
+anybody on the network could say that, so a device may tell the person, but takes nothing away for it. With `used`, its own proof, the list shows when it was last here.
 **What a client does without a proof**, the same whether there was none, no answer or a wrong one: with the right lasting name on this network it goes home, shows the library and
 plays, as nothing secret goes out for that. The admins' PIN, and what it gave, go out only after a proof on this network, or after the person said "I am at home" there. That yes
 ends with the next change of network, start or wake. It is asked when something needs the PIN, not at each coming home. A client that has the https name may also stay there.

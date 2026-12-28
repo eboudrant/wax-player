@@ -892,7 +892,7 @@ def follow() -> None:
         if wanted and not _server:
             _open()
         elif signin.is_over():
-            invitation.end()  # also of a port that could not be opened
+            invitation.end_outside()  # also of a port that could not be opened
             if _server:
                 _close()
 
@@ -922,7 +922,7 @@ def _open() -> None:
 def _close() -> None:
     global _server
     server, _server = _server, None
-    invitation.end()
+    invitation.end_outside()
     server.shutdown()
     server.server_close()
 

@@ -43,7 +43,7 @@ _ANYONE = re.compile(
     r"|playlists(?:/.+)?"  # each profile's own (server/playlists.py)
     r"|albums/\d+/(?:tags|details|info/refresh|cover(?:/reset|/upload)?)|sets(?:/.+)?"
     r"|renderers/(?:search|select|power|volume_again)|settings/theme"
-    r"|admin/(?:pin|unlock|lock)|outside/(?:reserve|prove)"  # who has an invitation is no admin
+    r"|admin/(?:pin|unlock|lock)|outside/(?:reserve|join|prove)"  # who has an invitation is no admin
     r")"
 )
 ADMIN_READS = re.compile(r"/api/(?:fs|discogs|outside|backup(?:/.*)?)")
