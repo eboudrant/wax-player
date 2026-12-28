@@ -436,11 +436,12 @@ def status(selected: str | None = None, own: str = "", queue_mode: str = "device
 def streammagic_location(ip: str, timeout: float = 0.8) -> str | None:
     """Cambridge StreamMagic API -> UPnP description URL, or None if ip is not a StreamMagic device."""
     try:
-        info = json.loads(http_get(f"http://{ip}/smoip/system/info", timeout=timeout)).get("data", {})
+        answer = json.loads(http_get(f"http://{ip}/smoip/system/info", timeout=timeout))
     except (OSError, ValueError, UpnpError):
         return None
-    udn = str(info.get("udn") or "")
-    if not udn:
+    info = answer.get("data") if isinstance(answer, dict) else None
+    udn = info.get("udn") if isinstance(info, dict) else None
+    if not udn or not isinstance(udn, str):  # every address is asked: something else may answer anything
         return None
     return f"http://{ip}:8050/{urllib.parse.quote(udn)}/description.xml"
 
