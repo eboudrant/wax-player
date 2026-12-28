@@ -7,6 +7,7 @@ Build the demo site (GitHub Pages) into a folder, default _site/:
   sw.js, fake-*.js    the service worker and the fake API it serves (see demo/sw.js)
   release-notes.js    the app's release notes, from server/releases/ (Settings > Updates)
   install/            the Synology guide as a page, with a form that writes the project's file (demo/guide.py)
+  demo-music/         the music of the project's demo, with its list and credits, unchanged (demo/demo-music/)
   design/             the design system's showcase: a link to the component lab (static/lab/), which needs no server
 Run: python3 demo/build.py [out_dir]
 """
@@ -61,6 +62,7 @@ def build(out: Path) -> Path:
     for name in ("install.css", "install.js"):
         shutil.copy(DEMO / name, out / "install" / name)
     shutil.copytree(ROOT / "docs" / "synology", out / "install" / "synology")
+    shutil.copytree(DEMO / "demo-music", out / "demo-music")
     (out / ".nojekyll").write_text("")
     return out
 
