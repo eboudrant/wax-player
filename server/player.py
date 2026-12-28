@@ -832,12 +832,16 @@ class Player:
             return self._edited()
 
     def move(self, pos: int, to: int, entry: int = 0) -> dict:
-        """With `entry` the track goes as many places up or down as from `pos` to `to`, from where it is now."""
+        """With `entry` the track goes as many places up or down as from `pos` to `to`, from where it is now, and never past the one that plays:
+        it would be skipped, or heard again."""
         with self.lock:
             n = len(self.queue)
             if entry:
                 at = self._place(pos, entry)
-                pos, to = at, max(0, min(n - 1, at + to - pos))
+                if at == self.index:
+                    raise UpnpError("this track is playing")
+                first, last = (self.index + 1, n - 1) if at > self.index else (0, self.index - 1)
+                pos, to = at, max(first, min(last, at + to - pos))
             if not (0 <= pos < n and 0 <= to < n):
                 raise UpnpError("no such queue entry")
             current = self.queue[self.index].entry if 0 <= self.index < n else None

@@ -300,6 +300,23 @@ def follow(udn: str, uri: str, before: Music | None) -> Music | None:
     )
 
 
+def _line(base: str, entry: int) -> int:
+    """The number of a line of its queue, for our pages: never one of ours. 0: it gave none."""
+    with _lock:
+        return FOREIGN * (_servers.index(base) + 1) + entry if entry else 0
+
+
+def _told(music: Music, command: str, body: dict) -> dict:
+    """What it is told: only what it knows of, and a line by its own number."""
+    body = {k: body[k] for k in COMMANDS[command] if k in body}
+    if entry := int(body.get("entry") or 0):
+        at = _of(entry)
+        if not at or at[0] != music.base:  # tapped while another queue was shown: that one's line, not one of its own
+            raise UpnpError("this track is no longer in the queue")
+        body["entry"] = at[1]
+    return body
+
+
 def queue(music: Music) -> dict:
     """Its queue, as Player.queue_view gives ours."""
     try:
@@ -310,7 +327,12 @@ def queue(music: Music) -> dict:
     tracks = [_track(i) for i in raw]
     same = _ours(tracks)
     items = [
-        {"pos": _whole(i, "pos"), "entry": _whole(i, "entry"), **_numbered(music.base, t, same.get(t["id"])), "current": bool(i.get("current"))}
+        {
+            "pos": _whole(i, "pos"),
+            "entry": _line(music.base, _whole(i, "entry")),
+            **_numbered(music.base, t, same.get(t["id"])),
+            "current": bool(i.get("current")),
+        }
         for i, t in zip(raw, tracks, strict=True)
     ]
     return {"index": _whole(q, "index"), "version": VERSIONS + _whole(q, "version") % VERSIONS, "items": items}
@@ -320,8 +342,9 @@ def tell(music: Music, command: str, body: dict) -> None:
     """A button of our page, for the server whose music it is."""
     if command not in COMMANDS:
         raise UpnpError("another wax-player plays here, with a queue of its own: press Play to play from this one")
+    body = _told(music, command, body)
     try:
-        _request(music.base, f"/api/player/{command}", music.udn, {k: body[k] for k in COMMANDS[command] if k in body}, TELL_TIMEOUT)
+        _request(music.base, f"/api/player/{command}", music.udn, body, TELL_TIMEOUT)
     except urllib.error.HTTPError as e:
         try:
             with e:

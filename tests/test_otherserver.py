@@ -125,14 +125,15 @@ class OtherServerTest(unittest.TestCase):
     def test_the_buttons_go_to_its_owner(self):
         self.plays(track(894, "Song 2"))
         self.dev.calls.clear()
-        for command, body in (("next", {}), ("pause", {"x": 1}), ("queue/jump", {"pos": 2, "entry": 7})):
+        line = otherserver.FOREIGN + 7  # as we show it
+        for command, body in (("next", {}), ("pause", {"x": 1}), ("queue/jump", {"pos": 2, "entry": line}), ("queue/jump", {"pos": 2})):
             self.pl.tell_other(command, body)
         s = self.pl.tell_other("seek", {"position": 90})
         self.assertEqual(
             self.server.told,
             [
                 (f"/api/player/{c}", self.dev.udn, b)
-                for c, b in (("next", {}), ("pause", {}), ("queue/jump", {"pos": 2, "entry": 7}), ("seek", {"position": 90}))
+                for c, b in (("next", {}), ("pause", {}), ("queue/jump", {"pos": 2, "entry": 7}), ("queue/jump", {"pos": 2}), ("seek", {"position": 90}))
             ],
         )
         self.assertFalse({"Next", "Pause", "Seek", "Play", "Stop"} & set(self.dev.calls), "the device hears it from its owner only")
@@ -157,10 +158,31 @@ class OtherServerTest(unittest.TestCase):
             "items": [{"pos": 0, "entry": 5, "current": False, **track(12, "Elsewhere")}, {"pos": 1, "entry": 6, "current": True, **track(894, "Song 2")}],
         }  # fmt: skip
         q = self.pl.queue_view()
-        self.assertEqual([(i["entry"], i["title"], i["current"]) for i in q["items"]], [(5, "Elsewhere", False), (6, "Song 2", True)])
+        self.assertEqual(
+            [(i["entry"], i["title"], i["current"]) for i in q["items"]],
+            [(otherserver.FOREIGN + 5, "Elsewhere", False), (otherserver.FOREIGN + 6, "Song 2", True)],
+        )
         self.assertEqual((q["items"][1]["id"], q["version"]), (2, self.pl.state()["queue_version"]))
         self.assertGreaterEqual(q["items"][0]["id"], otherserver.FOREIGN)
         self.assertEqual(self.pl.queue_view(own=True)["items"], [], "another server asks for ours")
+
+    def test_a_line_of_one_queue_is_never_taken_for_one_of_the_other(self):
+        """Both servers count their lines from 1. The music changed hands between the look and the tap."""
+        self.plays(track(894, "Song 2"))
+        self.server.answers["/api/player/queue"] = {"index": 0, "version": 4, "items": [{"pos": 1, "entry": 0, "current": False, **track(12, "Elsewhere")}]}
+        self.assertEqual(self.pl.queue_view()["items"][0]["entry"], 0, "an older one that gives no number")
+        with mock.patch.object(self.pl, "_base_url", lambda: "http://10.0.0.1:8780"):
+            self.pl.play_tracks([1, 2], 0)
+        ours = self.pl.queue[1].entry
+        with self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+            self.pl.remove(1, otherserver.FOREIGN + ours)
+        self.assertEqual(len(self.pl.queue), 2, "theirs was tapped, our music plays")
+        self.plays(track(894, "Song 2"))
+        self.server.told.clear()
+        for line in (ours, otherserver.FOREIGN * 2 + ours):
+            with self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+                self.pl.tell_other("queue/remove", {"pos": 1, "entry": line})
+        self.assertEqual(self.server.told, [], "ours was tapped, or a third one's: theirs plays")
 
     def test_our_own_music_takes_the_device(self):
         self.plays(track(894, "Song 2"))

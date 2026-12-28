@@ -69,6 +69,12 @@ test('queue edits: add next, move, remove, the playing track is protected', () =
   post('/api/player/queue/remove', { pos: 1, entry: last.entry });
   assert.ok(!get('/api/player/queue').items.some(i => i.entry === last.entry));
   assert.equal(post('/api/player/queue/remove', { pos: 1, entry: last.entry }).status, 409);
+  const [first, second, third] = get('/api/player/queue').items;
+  post('/api/player/queue/remove', { pos: 1 });  // elsewhere
+  post('/api/player/queue/move', { pos: 2, to: 1, entry: third.entry });
+  assert.deepEqual(get('/api/player/queue').items.slice(0, 2).map(i => i.entry), [first.entry, third.entry], 'not past the one that plays');
+  assert.notEqual(second.entry, third.entry);
+  assert.equal(post('/api/player/queue/move', { pos: 1, to: 2, entry: first.entry }).status, 409);
   post('/api/player/queue/clear');
   q = get('/api/player/queue');
   assert.equal(q.items.length, 1);

@@ -222,3 +222,27 @@ class QueueCasesTest(unittest.TestCase):
             self.assertEqual(pl.queue[pl.index].track, 4)
             pl.remove(1)
             self.assertEqual(tracks(), [1, 4], "without a number the place counts, as for older clients")
+
+    def test_a_line_moved_by_its_number_never_passes_the_track_that_plays(self):
+        self.begin(chains=True)
+        pl = self.pl
+        tracks = lambda: [e.track for e in pl.queue]  # noqa: E731
+        for meanwhile, moved, by, after in (
+            (lambda: pl.remove(1), 2, -1, [1, 3, 4]),  # the one above it was taken out: it is the first of what follows
+            (lambda: pl.jump(1), 2, -1, [1, 2, 3, 4]),  # the one above it plays by now
+            (lambda: pl.jump(2), 1, 1, [1, 2, 3, 4]),  # it has played: not again after the one that plays
+        ):
+            with self.subTest(moved=moved, by=by):
+                pl.play_tracks([1, 2, 3, 4], 0)
+                line = pl.queue[moved].entry
+                meanwhile()
+                plays = pl._current()
+                pl.move(moved, moved + by, line)
+                self.assertEqual(tracks(), after)
+                self.assertIs(pl._current(), plays)
+        pl.play_tracks([1, 2, 3, 4], 0)
+        line = pl.queue[1].entry
+        pl.jump(1)
+        with self.assertRaisesRegex(UpnpError, "is playing"):
+            pl.move(1, 2, line)
+        self.assertEqual(tracks(), [1, 2, 3, 4], "it plays by now: nothing changes its place, and the next one stays next")
