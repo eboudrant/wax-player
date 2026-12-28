@@ -66,7 +66,7 @@ class SearchOrderTest(unittest.TestCase):
             self.assertEqual(database.list_tracks(text=text)["total"], 1, ascii(text))
 
     def test_signs_that_are_always_apart_and_titles_that_are_kept_so(self):
-        titles = ("\u0130stanbul Nights", "Spin\u0308al Column", unicodedata.normalize("NFD", "\ud55c\uad6d\uc758 \ub178\ub798"))
+        titles = ("\u0130stanbul Nights", "Spin\u0308al Column", unicodedata.normalize("NFD", "\ud55c\uad6d\uc758 \ub178\ub798"), "Harbour _ Lights")
         c = database.conn()
         for n, title in enumerate(titles):
             c.execute(
@@ -81,6 +81,7 @@ class SearchOrderTest(unittest.TestCase):
             for form in ("NFC", "NFD"):
                 self.assertEqual(self.titles(unicodedata.normalize(form, title)), [title], ascii(title))
         self.assertEqual(self.titles("istanbul nig"), [titles[0]])
+        self.assertEqual(self.titles("harbour _\u0301 lig"), [titles[3]])  # a "_" is no word, as for the index
 
     def test_within_a_tag_or_the_liked_tracks(self):
         c = database.conn()
