@@ -192,7 +192,7 @@ to this process too: check that devices show after a reboot.
 
 ### Backups (suggest it, ask first)
 
-wax-player backs up the user's own data (likes, tags, plays, history, settings, queues) every day at 03:30 into
+wax-player backs up the user's own data (likes, tags, playlists, plays, history, settings, queues) every day at 03:30 into
 `data/backups`, keeping 30 (Settings > Backup changes the time, the count and the folder, and restores). On a NAS,
 offer to put backups on another share: in the compose file, `- /volume1/backup/wax-player:/backups` under `volumes`
 and `BACKUP_DIR=/backups` under `environment` (the container gives the folder to the server's user).
