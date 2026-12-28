@@ -3,6 +3,7 @@ Online sources are never reached: downloads and searches are replaced by local i
 
 import http.server
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -149,6 +150,57 @@ class CoversTest(unittest.TestCase):
         finally:
             folder.unlink()
             scanner.refresh_art(libraries.roots(), progress=False)
+
+    def test_4b_a_cover_chosen_while_the_automatic_search_runs_stays(self):
+        found = [("apple", "https://is1-ssl.mzstatic.com/a/1200x1200bb.jpg")]
+        theirs = {
+            "their own picture": lambda: covers.upload(self.drukqs["id"], "image/jpeg", self.online),
+            "none at all": lambda: covers.reset(self.drukqs["id"]),
+        }
+        for when in ("before its turn", "while it is looked for"):
+            for name, choose in theirs.items():
+                for online in ([], found):
+                    with self.subTest(when, chosen=name, found=bool(online)):
+                        self.setUp()
+                        todo = covers.albums_without_cover()
+                        self.assertEqual([a["id"] for a in todo], [self.drukqs["id"]])
+
+                        def list_made(retry, todo=todo, choose=choose):
+                            choose()
+                            return todo
+
+                        def looked(album, online=online, choose=choose):
+                            choose()
+                            return iter(online)
+
+                        lists = {"side_effect": list_made} if when == "before its turn" else {"return_value": todo}
+                        with (
+                            mock.patch.object(covers, "albums_without_cover", **lists),
+                            mock.patch.object(covers, "auto_candidates", side_effect=looked) as asked,
+                            mock.patch.object(covers, "fetch_image", return_value=("image/jpeg", _image(self.music.parent / "other.jpg", "white"))),
+                            mock.patch.object(covers.time, "sleep"),
+                        ):
+                            covers.run_auto_pass()
+                        self.assertEqual(asked.called, when != "before its turn", "chosen by then: nothing to look for")
+                        row = database.query("SELECT digest, source, auto FROM u.album_covers WHERE album_key = ?", (self.drukqs["key"],))[0]
+                        self.assertEqual((row["source"], row["auto"]), ("upload" if name == "their own picture" else "files", 0))
+                        self.assertEqual(self._art(self.drukqs), row["digest"])
+                        self.assertEqual(covers.auto_state()["found"], 0)
+
+    def test_4c_a_cover_chosen_while_a_scan_makes_the_pictures_stays(self):
+        make, picture = scanner.art.make_thumbnails, self.music.parent / "theirs.jpg"
+        front = self.music / "Ken Ishii - Jelly Tones" / "folder.jpg"
+
+        def meanwhile(src, *args):
+            if src == front:
+                covers.upload(self.jelly["id"], "image/jpeg", _image(picture, "white"))
+            return make(src, *args)
+
+        os.utime(front, (1, 1))  # another date: its picture is made again
+        with mock.patch.object(scanner.art, "make_thumbnails", side_effect=meanwhile):
+            scanner.refresh_art(libraries.roots(), progress=False)
+        chosen = covers.chosen(self.jelly["key"])
+        self.assertEqual((chosen["source"], self._art(self.jelly)), ("upload", chosen["digest"]))
 
     def test_5_nothing_found_or_reset_is_not_retried_at_once(self):
         with mock.patch.object(covers, "auto_candidates", return_value=iter([])), mock.patch.object(covers.time, "sleep"):

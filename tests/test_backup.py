@@ -70,6 +70,13 @@ class BackupTest(unittest.TestCase):
             self.assertIn("library.db", z.namelist(), "the library cache when asked")
         self.assertEqual([p.name for p in config.BACKUP_DIR.glob(".*")], [], "no half-written file left")
 
+    def test_a_backup_holds_a_picture_of_the_folder_that_was_chosen(self):
+        self.c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at) VALUES ('B\x1fb', 'bac000', 'files', '', 1)")
+        self.c.commit()
+        (config.ART_DIR / "bac000-300.jpg").write_bytes(b"the back: a scan makes the front only")
+        with zipfile.ZipFile(backup.make_zip(config.BACKUP_DIR)) as z:
+            self.assertEqual([n for n in z.namelist() if n.startswith("covers/")], ["covers/abc123-300.jpg", "covers/bac000-300.jpg"])
+
     def test_the_last_ones_are_kept(self):
         for i in range(4):
             (config.BACKUP_DIR).mkdir(exist_ok=True)
