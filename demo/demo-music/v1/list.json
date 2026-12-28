@@ -1,0 +1,57 @@
+{
+ "version": 1,
+ "credits": "CREDITS.md",
+ "tracks": [
+  {
+   "title": "Aria",
+   "artist": "Kimiko Ishizaka",
+   "composer": "Johann Sebastian Bach",
+   "album": "Open Goldberg Variations",
+   "year": 2012,
+   "seconds": 299.52,
+   "file": "aria.m4a",
+   "size": 4781325,
+   "sha256": "65e916908878c9f9ffad83db3d0834d0977c56587f560857309bea2a719ffbc6",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "source": "https://kimikoishizaka.bandcamp.com/track/aria",
+   "file_from": "https://archive.org/details/The_Open_Goldberg_Variations-11823",
+   "changed": "made into a smaller file (AAC, 128 kbit/s), without the text stored inside it",
+   "shortened": false
+  },
+  {
+   "title": "Prelude No. 2 in C minor",
+   "artist": "Kimiko Ishizaka",
+   "composer": "Johann Sebastian Bach",
+   "album": "The Well-Tempered Clavier, Book 1",
+   "year": 2015,
+   "seconds": 107.29,
+   "file": "prelude-no-2.m4a",
+   "size": 1710452,
+   "sha256": "612e3f1edd4e2cb1983b4ff80cf387ed61b26bb5c23134d416b6d7f13171e368",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "source": "https://kimikoishizaka.bandcamp.com/track/prelude-no-2-in-c-minor-bwv-847",
+   "file_from": "https://archive.org/details/bach-well-tempered-clavier-book-1",
+   "changed": "made into a smaller file (AAC, 128 kbit/s), without the cover and the text stored inside it",
+   "shortened": false
+  },
+  {
+   "title": "Readers! Do You Read?",
+   "artist": "Chris Zabriskie",
+   "album": "Reappear",
+   "year": 2012,
+   "seconds": 304.95,
+   "file": "readers-do-you-read.m4a",
+   "size": 4890789,
+   "sha256": "74ebca3eeb3e3f410335b493055f6a439297d9c6fe2b5b34d6edf9549174149a",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "source": "https://chriszabriskie.bandcamp.com/track/readers-do-you-read",
+   "file_from": "https://archive.org/details/ChrisZabriskieReappear",
+   "changed": "made into a smaller file (AAC, 128 kbit/s), without the cover and the text stored inside it",
+   "shortened": false,
+   "copyright": "© 2012 Chris Zabriskie"
+  }
+ ]
+}
