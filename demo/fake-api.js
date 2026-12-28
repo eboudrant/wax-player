@@ -973,6 +973,7 @@
         case 'queue/add': {
           const ids = body.playlist !== undefined ? playlistToPlay(body.playlist).ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
           const add = entries(ids);
+          if (s.original && (body.where !== 'next' || !s.queue.length)) s.original.push(...add.map(q => q.entry));
           if (!s.queue.length) {
             s.queue = add;
             s.index = 0;

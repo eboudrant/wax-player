@@ -637,6 +637,20 @@ test('shuffled: a track from the history, or played next, has its place when the
   }
 });
 
+test('shuffled: what was added at the end has its place in the order kept too', () => {
+  const { get, post } = setup();
+  const tracks = () => get('/api/player/queue').items.map(q => q.id);
+  post('/api/player/shuffle', { on: true });
+  post('/api/player/play', { album_id: 2 });
+  const album = [201, 202, 203, 204, 205, 206];
+  post('/api/player/queue/add', { track_ids: [101], where: 'end' });
+  post('/api/player/queue/jump', { pos: album.length });
+  post('/api/player/queue/add', { track_ids: [102], where: 'next' });
+  const s = post('/api/player/shuffle', { on: false }).body;
+  assert.deepEqual(tracks(), [...album, 101, 102]);
+  assert.deepEqual([s.index, s.has_next], [album.length, true], 'the music goes on after it');
+});
+
 test('a playlist plays: from a line, shuffled, or after what is there', () => {
   const { get, post } = setup();
   const p = get('/api/playlists').playlists[0].id, tracks = get(`/api/playlists/${p}`).items.map(i => i.id);
