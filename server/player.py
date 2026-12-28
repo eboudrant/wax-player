@@ -809,8 +809,19 @@ class Player:
             raise UpnpError("album not found")
         return self.add([t["id"] for t in album["tracks"]], where)
 
-    def remove(self, pos: int) -> dict:
+    def _place(self, pos: int, entry: int = 0) -> int:
+        """Where the track is that a tap was about. `entry`, its lasting number (queue_view), goes before the place, which may be from a list of a moment
+        ago: another track must never go in its stead. Without a number, as older clients ask, the place counts. The lock is held."""
+        if not entry:
+            return pos
+        for at, e in enumerate(self.queue):
+            if e.entry == entry:
+                return at
+        raise UpnpError("this track is no longer in the queue")
+
+    def remove(self, pos: int, entry: int = 0) -> dict:
         with self.lock:
+            pos = self._place(pos, entry)
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
             if pos == self.index:
@@ -820,9 +831,17 @@ class Player:
                 self.index -= 1
             return self._edited()
 
-    def move(self, pos: int, to: int) -> dict:
+    def move(self, pos: int, to: int, entry: int = 0) -> dict:
+        """With `entry` the track goes as many places up or down as from `pos` to `to`, from where it is now, and never past the one that plays:
+        it would be skipped, or heard again."""
         with self.lock:
             n = len(self.queue)
+            if entry:
+                at = self._place(pos, entry)
+                if at == self.index:
+                    raise UpnpError("this track is playing")
+                first, last = (self.index + 1, n - 1) if at > self.index else (0, self.index - 1)
+                pos, to = at, max(first, min(last, at + to - pos))
             if not (0 <= pos < n and 0 <= to < n):
                 raise UpnpError("no such queue entry")
             current = self.queue[self.index].entry if 0 <= self.index < n else None
@@ -831,9 +850,10 @@ class Player:
                 self.index = next(i for i, e in enumerate(self.queue) if e.entry == current)
             return self._edited()
 
-    def jump(self, pos: int) -> dict:
+    def jump(self, pos: int, entry: int = 0) -> dict:
         number = self._new_command()  # before the lock, which may be busy: a pause pressed after this is the later command
         with self.lock:
+            pos = self._place(pos, entry)
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
             wanted = self.queue[pos].entry  # a device takes seconds to wake up, and the queue may be changed meanwhile

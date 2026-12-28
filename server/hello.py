@@ -24,6 +24,7 @@ CAN: tuple[str, ...] = (
     "proves",
     "signs_in",
     "playlists",
+    "queue_entries",
 )  # events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
 # play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
 # files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
@@ -34,6 +35,7 @@ CAN: tuple[str, ...] = (
 # proves: at home, such a device can tell that this is its server, /api/outside/prove (server/invitation.py)
 # signs_in: a person of the list can let a device in from outside, /auth/device at that port (server/letin.py)
 # playlists: /api/playlists, each profile's own, at home and outside (server/playlists.py)
+# queue_entries: queue/remove, move and jump take "entry", the number of the line in /api/player/queue, and act on that one wherever it is now
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
 

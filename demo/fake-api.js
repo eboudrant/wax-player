@@ -840,6 +840,14 @@
 
     class Conflict extends Error {}
 
+    /** Where the track is that a tap was about: `entry`, its lasting number, goes before the place (server/player.py _place). */
+    function placeOf(body) {
+      if (!body.entry) return Number(body.pos);
+      const at = s.queue.findIndex(e => e.entry === Number(body.entry));
+      if (at < 0) throw new Conflict('this track is no longer in the queue');
+      return at;
+    }
+
     function command(cmd, body) {
       tick();
       if (!s.selected && cmd !== 'volume') throw new Conflict('Choose a device first');
@@ -987,7 +995,7 @@
           return edited();
         }
         case 'queue/remove': {
-          const pos = Number(body.pos);
+          const pos = placeOf(body);
           if (!(pos >= 0 && pos < s.queue.length)) throw new Conflict('no such queue entry');
           if (pos === s.index) throw new Conflict('this track is playing; skip it instead');
           s.queue.splice(pos, 1);
@@ -995,7 +1003,13 @@
           return edited();
         }
         case 'queue/move': {
-          const pos = Number(body.pos), to = Number(body.to), n = s.queue.length;
+          const n = s.queue.length, pos = placeOf(body);
+          let to = Number(body.to);
+          if (body.entry) {  // as many places up or down, never past the one that plays
+            if (pos === s.index) throw new Conflict('this track is playing');
+            const [first, last] = pos > s.index ? [s.index + 1, n - 1] : [0, s.index - 1];
+            to = Math.max(first, Math.min(last, pos + to - Number(body.pos)));
+          }
           if (!(pos >= 0 && pos < n && to >= 0 && to < n)) throw new Conflict('no such queue entry');
           const cur = s.queue[s.index]?.entry;
           s.queue.splice(to, 0, s.queue.splice(pos, 1)[0]);
@@ -1003,7 +1017,7 @@
           return edited();
         }
         case 'queue/jump': {
-          const pos = Number(body.pos);
+          const pos = placeOf(body);
           if (!(pos >= 0 && pos < s.queue.length)) throw new Conflict('no such queue entry');
           takenOver(pos);
           startAt(pos);
