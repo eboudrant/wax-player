@@ -421,9 +421,10 @@ def rebuild_search_index() -> None:
 
 
 def _fts_query(text: str) -> str:
-    """User text -> FTS5 query: every word must match, as a prefix ("digi lov" finds "Digital Love")."""
-    words = re.findall(r"\w+", unicodedata.normalize("NFC", text).lower())  # else an accent written apart from its letter cuts the word in two
-    return " ".join(f'"{w}"*' for w in words[:8])
+    """User text -> FTS5 query: every word must match, as a prefix ("digi lov" finds "Digital Love"). An accent may be written apart from
+    its letter, in the text or in a title: it does not end the word, and both ways are asked for."""
+    words = re.findall(r"\w[\w\u0300-\u036f]*", unicodedata.normalize("NFC", text).lower())
+    return " AND ".join(f'("{w}"* OR "{unicodedata.normalize("NFD", w)}"*)' for w in words[:8])
 
 
 _GUEST = re.compile(r"\s[(\[]?(?:feat\.?|ft\.?|featuring)\s.*$")
