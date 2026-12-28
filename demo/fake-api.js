@@ -859,15 +859,16 @@
           s.queue = entries(ids);
           s.cursor = null;
           let index = list ? list.start : Number(body.index || 0);
-          if (list && (s.shuffle || body.shuffle === true)) {  // the track asked for first, or any of them, the others after it in a random order
+          if (!list && body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
+          index = Math.max(0, Math.min(index, ids.length - 1));
+          if (s.queue.length && (s.shuffle || (list && body.shuffle === true))) {  // the track asked for first, or any of them, the others after it in a random order
             s.original = s.queue.map(q => q.entry);
             s.shuffle = true;
-            const first = s.queue.splice(body.shuffle === true && (body.item ?? null) === null ? Math.floor(Math.random() * s.queue.length) : index, 1);
+            const first = s.queue.splice(list && body.shuffle === true && (body.item ?? null) === null ? Math.floor(Math.random() * s.queue.length) : index, 1);
             for (let i = s.queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s.queue[i], s.queue[j]] = [s.queue[j], s.queue[i]]; }
             s.queue.unshift(...first);
             index = 0;
           }
-          if (!list && body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
           s.version += 1;
           startAt(Math.min(index, s.queue.length - 1));
           return playerState();
@@ -953,7 +954,9 @@
               if (current()) startAt(s.index, 0);
               return playerState();
             }
-            s.queue.unshift({ entry: s.nextEntry++, track: h.track, by: who });
+            const before = { entry: s.nextEntry++, track: h.track, by: who };
+            besideCurrent([before], false);
+            s.queue.unshift(before);
             s.index = s.index >= 0 ? s.index + 1 : 0;
             s.version += 1;
             s.cursor = h.id;
@@ -978,6 +981,7 @@
         case 'queue/add': {
           const ids = body.playlist !== undefined ? playlistToPlay(body.playlist).ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
           const add = entries(ids);
+          if (s.original && (body.where !== 'next' || !s.queue.length)) s.original.push(...add.map(q => q.entry));
           if (!s.queue.length) {
             s.queue = add;
             s.index = 0;
@@ -986,6 +990,7 @@
             return playerState();
           }
           const at = body.where === 'next' ? s.index + 1 : s.queue.length;
+          if (body.where === 'next') besideCurrent(add, true);
           s.queue.splice(at, 0, ...add);
           return edited();
         }
@@ -1042,12 +1047,21 @@
       return { items, next_before: items.length === limit ? items[items.length - 1].id : null };
     }
 
+    // shuffled: what comes in beside the current track, before it or `after` it, is there too when the order comes back
+    function besideCurrent(added, after) {
+      if (!s.original) return;
+      const at = s.original.indexOf(s.queue[s.index]?.entry);
+      s.original.splice(at < 0 ? 0 : at + (after ? 1 : 0), 0, ...added.map(q => q.entry));
+    }
+
     function playHistory(id, resume) {
       tick();
       const h = allHistory().find(x => x.id === id);
       if (!h || !trackById.has(h.track)) throw new Conflict('this track is no longer in the library');
       const at = s.index >= 0 && s.index < s.queue.length ? s.index + 1 : 0;
-      s.queue.splice(at, 0, { entry: s.nextEntry++, track: h.track, by: who });
+      const next = { entry: s.nextEntry++, track: h.track, by: who };
+      besideCurrent([next], true);
+      s.queue.splice(at, 0, next);
       s.version += 1;
       const t = trackById.get(h.track);
       takenOver(at);

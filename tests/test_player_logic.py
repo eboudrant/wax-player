@@ -615,6 +615,28 @@ class PlayerLogicTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pl.set_repeat("twice")
 
+    def test_a_track_from_the_history_has_its_place_when_the_order_comes_back(self):
+        listen = {"id": 7, "track_id": 1, "outcome": "stopped", "position": 50, "duration": 200}
+        for name, command, beside in (("back into the history", self.pl.previous, -1), ("play from the history", lambda: self.pl.play_history(7), 1)):
+            for at in (0, 1):  # Song 1 or Song 2 plays
+                with self.subTest(name, at=at):
+                    self.pl.set_shuffle(False)
+                    self.pl.set_shuffle(True)
+                    s = self.pl.play_tracks([1, 2, 3], at)
+                    playing = self.pl.queue[s["index"]].entry
+                    self.poll("PLAYING", 2)
+                    with (
+                        mock.patch.object(player.history, "get", return_value=listen),
+                        mock.patch.object(player.history, "previous_playable", return_value=listen),
+                    ):
+                        came = self.pl.queue[command()["index"]].entry
+                    s = self.pl.set_shuffle(False)
+                    now = [e.entry for e in self.pl.queue]
+                    self.assertEqual(now[s["index"]], came, "it plays on")
+                    self.assertEqual(now.index(came) - now.index(playing), beside, "beside the track it was played from")
+                    self.assertEqual([e.track for e in self.pl.queue if e.entry != came], [1, 2, 3])
+                    self.assertTrue(s["has_next"], "and the music goes on after it")
+
     def test_a_playlist_starts_shuffled(self):
         with mock.patch.object(player.random, "randrange", return_value=2):
             s = self.pl.play_tracks([1, 2, 3], None, True)

@@ -794,6 +794,15 @@ class Player:
                 self._original[spot:spot] = [e.entry for e in items]
             return self._edited()
 
+    def _insert(self, at: int, track_id: int, after: bool) -> None:
+        """(lock held) A track from the history comes into the queue, before the current one or `after` it. Shuffled: there too when the order comes back."""
+        e, current = Entry(_new_entry_id(), track_id, profiles.current()), self._current()
+        self.queue.insert(at, e)
+        if self._original is not None:  # a new list: the old one is put back when the device refuses the track (_or_as_before)
+            spot = self._original.index(current.entry) + after if current and current.entry in self._original else 0
+            self._original = [*self._original[:spot], e.entry, *self._original[spot:]]
+        self.version += 1
+
     def add_album(self, album_id: int, where: str = "end") -> dict:
         album = database.get_album(album_id)
         if not album:
@@ -1174,9 +1183,8 @@ class Player:
             if not r:
                 return self.seek(0) if current else self.state()
             with self._or_as_before():
-                self.queue.insert(0, Entry(_new_entry_id(), r["track_id"], profiles.current()))
+                self._insert(0, r["track_id"], after=False)
                 self.index += 1 if self.index >= 0 else 0
-                self.version += 1
                 self.history_cursor = r["id"]
                 return self._play_on(0)
 
@@ -1189,8 +1197,7 @@ class Player:
         self.wake()
         with self.lock, self._or_as_before():
             at = self.index + 1 if 0 <= self.index < len(self.queue) else 0
-            self.queue.insert(at, Entry(_new_entry_id(), r["track_id"], profiles.current()))
-            self.version += 1
+            self._insert(at, r["track_id"], after=True)
             state = self._play_on(at)
             if resume and r["outcome"] == "stopped" and 10 <= r["position"] < (r["duration"] or 0) - 10:
                 self._seek_once_playing(r["position"])
