@@ -73,7 +73,8 @@ GET  /api/outside           the port for outside: its name, who may come in, the
      /browsers/remove {id} or {all: true} (devices too), /check (where that name leads: server/outsidecheck.py);
      /invite {profile} (an invitation for a device, its text told once: server/invitation.py), /invite {take_back},
      /device {id, profile} or {id, name} or {id, remove: true} or {remove_all: true}
-POST /api/outside/reserve {invitation, key, device}: anybody's who has an invitation: a device takes it at home, by hashes, to come in outside later
+POST /api/outside/reserve {invitation, key, device}: anybody's who has an invitation: a device takes it at home, by hashes, to come in outside later;
+     with {code}, the digits that a person typed, `invitation` is the hash of a secret of its own, and wrong ones are counted
 POST /api/outside/prove {device, random, at}: a device that came in outside asks at home whether this is its server: {proof}
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
 GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
@@ -953,10 +954,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if p.endswith("/prove"):
                 said = invitation.prove(body.get("device"), body.get("random"), body.get("at"), self.connection.getsockname(), self.client_address[0])
             else:
-                said = invitation.reserve(body.get("invitation"), body.get("key"), body.get("device"))
+                mine = body.get("invitation"), body.get("key"), body.get("device")
+                said = invitation.take_typed(body["code"], *mine) if "code" in body else invitation.reserve(*mine)
             status, more = 200, {}
         except invitation.Refused as e:
-            said, status, more = {"error": e.words, "why": e.why}, e.status, {"X-Wax-Why": e.why}
+            said, status, more = {"error": e.words, "why": e.why, **e.more}, e.status, {"X-Wax-Why": e.why}
         return self.send_json(said, status, headers=more)
 
     def _door_post(self, p: str, body: dict):

@@ -638,5 +638,157 @@
    }
   ]
  },
- "lasting_name": "1 to 64 of a-z, 0-9 and -, never - alone, which means none. Today's servers make 32 of 0-9 and a-f."
+ "lasting_name": "1 to 64 of a-z, 0-9 and -, never - alone, which means none. Today's servers make 32 of 0-9 and a-f.",
+ "typed": {
+  "about": "How a device without a camera takes an invitation at home (`typed_code` in `can`): a person types 8 digits, and POST /api/outside/reserve has them as `code`. `invitation` is the hash of a secret that the device made itself, as it makes its key; it keeps both before it sends anything, and that secret is the invitation's from then on, for /auth/join. No answer: the very same request again, which is no try. `reads`: what somebody typed, and the code it is, or none.",
+  "reads": [
+   {
+    "text": "48217730",
+    "code": "48217730"
+   },
+   {
+    "text": "4821 7730",
+    "code": "48217730"
+   },
+   {
+    "text": " 4821  7730 ",
+    "code": "48217730"
+   },
+   {
+    "text": "0000 0042",
+    "code": "00000042"
+   },
+   {
+    "text": "4821 773",
+    "code": null
+   },
+   {
+    "text": "4821 77301",
+    "code": null
+   },
+   {
+    "text": "",
+    "code": null
+   },
+   {
+    "text": "4821-7730",
+    "code": null
+   },
+   {
+    "text": "4821 773O",
+    "code": null
+   },
+   {
+    "text": "\u0664\u0668\u0662\u0661\u0667\u0667\u0663\u0660",
+    "code": null
+   }
+  ],
+  "request": {
+   "code": "48217730",
+   "secret": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+   "key": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+   "device": "Kitchen player",
+   "is": {
+    "code": "48217730",
+    "invitation": "f45dc82a7523d14974cea050e3028e8bf06a8ee855a9d63034ebb4fb9ecc2305",
+    "key": "acde33276f001bbdcf6ec2769d1f251d61f4788a8db8a495ac6e01c076911c61",
+    "device": "Kitchen player"
+   }
+  },
+  "host": {
+   "about": "The answer to a right code is that of /api/outside/reserve, and `host`, the name for outside (https, port 443), and `server`, the lasting name. The device looks at both as in a square code, and uses neither when one is not good.",
+   "good": [
+    "music.example.com",
+    "xn--mnchen-3ya.example"
+   ],
+   "bad": [
+    "",
+    "https://music.example.com",
+    "music.example.com:443",
+    "music.example.com/",
+    "music",
+    "192.168.1.20",
+    "Music.example.com",
+    "music.example.com ",
+    "user@music.example.com"
+   ]
+  },
+  "answers": {
+   "about": "What an answer means, by `why`; with none it was not the server's word on the code. `left`: tries there still are, all devices together.",
+   "cases": [
+    {
+     "status": 200,
+     "why": null,
+     "means": "in"
+    },
+    {
+     "status": 403,
+     "why": "wrong_code",
+     "means": "wrong",
+     "left": 4
+    },
+    {
+     "status": 403,
+     "why": "wrong_code",
+     "means": "wrong",
+     "left": 1
+    },
+    {
+     "status": 410,
+     "why": "code_over",
+     "means": "too_many"
+    },
+    {
+     "status": 410,
+     "why": "old",
+     "means": "old"
+    },
+    {
+     "status": 410,
+     "why": "used",
+     "means": "used"
+    },
+    {
+     "status": 410,
+     "why": "not_open",
+     "means": "none_open"
+    },
+    {
+     "status": 410,
+     "why": "unknown",
+     "means": "none_open"
+    },
+    {
+     "status": 400,
+     "why": "unclear",
+     "means": "new_secrets"
+    },
+    {
+     "status": 429,
+     "why": "later",
+     "means": "no_room"
+    },
+    {
+     "status": 503,
+     "why": "trouble",
+     "means": "again"
+    },
+    {
+     "status": 403,
+     "why": null,
+     "means": "again"
+    },
+    {
+     "status": 404,
+     "why": null,
+     "means": "again"
+    },
+    {
+     "status": 502,
+     "why": null,
+     "means": "again"
+    }
+   ]
+  }
+ }
 }
