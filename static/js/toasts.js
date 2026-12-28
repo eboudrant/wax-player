@@ -140,7 +140,8 @@ const Toasts = (() => {
 
   /**
    * Show a toast. kind: info, success, error (feedback: a line of text), done (that, with a button: Undo) or notify (a cover, a label, two lines and
-   * buttons: [label, icon, fn]). key: the same key refreshes the toast already up instead of adding one. onDismiss: called
+   * buttons: [label, icon, fn]). key: the same key refreshes the toast already up instead of adding one; its
+   * words stay and its buttons do what the new ones do, so one key always says the same, with as many buttons. onDismiss: called
    * when the owner closes it (its x, a swipe, Esc, Clear all), not when it times out or a button is pressed. stacked: the
    * buttons on a line of their own, for a title that must be read whole.
    */
@@ -149,6 +150,7 @@ const Toasts = (() => {
     key = key || `${kind}:${label}:${text}:${sub}`;
     const same = items.find(t => t.key === key);
     if (same) {  // shown again: its time again, and it comes down to the newest place
+      Object.assign(same, { actions, onDismiss });  // its button is about what was done last
       _stop(same);
       same.remaining = timeout || TIMEOUTS[kind] || TIMEOUTS.info;
       items.splice(items.indexOf(same), 1);
@@ -176,9 +178,9 @@ const Toasts = (() => {
         </div><span class="toast-life" aria-hidden="true"></span>`
       : `<span class="toast-text"></span>${actions.map(([name], i) => `<button class="toast-do" data-i="${i}">${esc(name)}</button>`).join('')}<button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>`;
     if (!rich) el.querySelector('.toast-text').textContent = text;
-    const t = { el, key, kind, remaining: timeout || TIMEOUTS[kind] || TIMEOUTS.info, started: 0, timer: 0, swiping: false, onDismiss };
+    const t = { el, key, kind, remaining: timeout || TIMEOUTS[kind] || TIMEOUTS.info, started: 0, timer: 0, swiping: false, actions, onDismiss };
     el.style.setProperty('--life', `${t.remaining}ms`);
-    el.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { actions[Number(b.dataset.i)][2](); _close(t); }; });
+    el.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { t.actions[Number(b.dataset.i)][2](); _close(t); }; });
     el.querySelector('.action-toast-close, .toast-close').onclick = () => _close(t, 0);
     _swipe(t);
     items.push(t);
