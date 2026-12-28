@@ -106,7 +106,11 @@ class Device:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # nosec B310 - http scheme checked above
                 data = r.read()
         except urllib.error.HTTPError as e:
-            fault = _soap_fault(action, e.read())
+            try:
+                why = e.read()
+            except (OSError, http.client.HTTPException):  # it broke off: refused all the same
+                why = b""
+            fault = _soap_fault(action, why)
             fault.status = e.code
             raise fault from None
         except (OSError, http.client.HTTPException) as e:
