@@ -531,6 +531,25 @@ test('sets: a likely set grouped, played, found by a disc, changed, taken apart 
   assert.equal(get(`/api/albums/${id}`).title, 'High Tides');
 });
 
+test('sets: made one disc, its order changed, discs again', () => {
+  const { get, post } = setup();
+  const draft = get('/api/sets/draft', 'albums=9');
+  assert.deepEqual([draft.merged, draft.order_from, draft.tracks.length, draft.tracks[7].number], [false, 'albums', 12, 8]);
+  const order = [...draft.tracks].reverse().map(t => ({ id: t.id }));
+  const id = post('/api/sets', { ...draft, merged: true, tracks: order }).body.album;
+  const page = get(`/api/albums/${id}`);
+  assert.deepEqual([page.merged, page.discs, page.tracks.map(t => t.id)], [true, 1, order.map(t => t.id)]);
+  assert.deepEqual(page.tracks.map(t => [t.disc_no, t.track_no, t.disc_title]), order.map((t, i) => [0, i + 1, 'Tides']));
+  post('/api/player/play', { album_id: id, index: 0 });
+  assert.equal(get('/api/player').track.id, order[0].id);
+  const again = get('/api/sets/draft', `albums=${id}`);
+  assert.deepEqual([again.merged, again.order_from, again.tracks[0].id], [true, 'hand', order[0].id]);
+  post(`/api/sets/${again.set}`, { title: 'Tides', artist: again.artist, year: again.year, discs: again.discs });
+  assert.equal(get(`/api/albums/${id}`).merged, true, 'a client that says nothing of it leaves it');
+  post(`/api/sets/${again.set}`, { ...again, merged: false });
+  assert.deepEqual([get(`/api/albums/${id}`).merged, get(`/api/albums/${id}`).discs], [false, 2]);
+});
+
 test('sets: refused input, and a folder that is not a set', () => {
   const { get, post } = setup();
   const draft = get('/api/sets/draft', 'albums=1');

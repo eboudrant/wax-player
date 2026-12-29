@@ -148,6 +148,7 @@ with their id and cover, and nothing of theirs is rewritten: plays, listens and 
 `set_discs` (or `database.HOME_KEY`) and levelling works by that key, per disc. A set can be one disc ("merged", also one album of several discs): `u.album_set_tracks` numbers its tracks by path, `tracks.set_no` shows it
 (read a number through `database.TRACK_NO`), and it is one album for levelling (`level_key`), History and Stats (`database.ALBUM`). Suggestions (`_clusters`) come from folders, never from equal
 titles, which are copies. `Selection` is the Select mode of the wall, started from the shortcuts menu), `tests/test_albumsets.py`,
+`static/js/onedisc.js` (a set as one disc: the orders its tracks can have and what a typed number does, rules of every client: `shared/cases/one-disc.json`),
 `static/js/discs.js` (an album of 4 discs or more: one disc at a time with a selector that stays at the top, or "All"; which disc is shown first is a rule of every
 client, `first` in `shared/cases/album.json`; the drawer's Album tab keeps its one list),
 `static/js/longtitles.js` (long titles: `TrackTitles`, an album's tracks take two lines and "Show all", nothing moves there; `Marquee`, a cut title marked

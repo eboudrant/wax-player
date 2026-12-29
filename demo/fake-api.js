@@ -526,7 +526,7 @@
         ...list[0], id: st.id, title: st.title, artist: st.artist, genre: s.edits[st.id]?.genre ?? filesGenre(st), year: st.year || Math.max(...list.map(a => a.year || 0)), format: formats.size === 1 ? list[0].format : 'Mixed',
         track_count: list.reduce((n, a) => n + a.track_count, 0), duration: list.reduce((n, a) => n + a.duration, 0),
         added_at: Math.max(...list.map(a => a.added_at)), art_hash: cover ? cover.art_hash : '', cover_color: cover ? cover.cover_color : '', set: true,
-        discs: discs.reduce((n, d) => n + d.count, 0), disc_names: discs.map(d => [d.from, d.name]),
+        ...(st.order ? { discs: 1 } : { discs: discs.reduce((n, d) => n + d.count, 0), disc_names: discs.map(d => [d.from, d.name]) }),
       };
     }
 
@@ -534,12 +534,35 @@
     function discOf(t) {
       const st = setOf(t.album_id);
       if (!st) return {};
+      if (st.order) return { disc_no: 0, disc_name: '', track_no: setTracks(st.discs.map(d => d.id), st.order).findIndex(x => x.id === t.id) + 1 };
       const d = setDiscs(st).find(x => x.album.id === t.album_id);
       const own = [...new Set(tracksOf.get(t.album_id).map(x => x.disc_no || 0))];
       return { disc_no: d.from + own.indexOf(t.disc_no || 0), disc_name: d.name };
     }
 
     const listed = () => [...ALBUMS.filter(a => !setOf(a.id)), ...inUse().map(setAlbum)];
+
+    // ── a set made one disc: `order`, the ids of its tracks ──
+    const fileOf = t => `${String(t.track_no || 0).padStart(2, '0')} ${t.title}.flac`;
+    const setTracks = (ids, order = []) => {
+      const at = t => { const i = order.indexOf(t.id); return i < 0 ? order.length : i; };
+      return ids.flatMap(id => tracksOf.get(id) || []).map((t, i) => [t, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map(([t]) => t);
+    };
+    /** What the step shows of these albums as one disc, by the rules of shared/cases/one-disc.json: the numbers of the files and the tags are the same here. */
+    function oneDisc(ids, order) {
+      const chosen = setTracks(ids), some = chosen.some(t => t.disc_no), ways = {};
+      const fits = keys => new Set(keys).size === chosen.length;
+      if (fits(chosen.map(t => t.track_no))) ways.files = [...chosen].sort((a, b) => a.track_no - b.track_no);
+      if (chosen.every(t => !!t.disc_no === some) && fits(chosen.map(t => `${t.disc_no || 0}/${t.track_no}`))) {
+        ways.tags = [...chosen].sort((a, b) => (a.disc_no || 0) - (b.disc_no || 0) || a.track_no - b.track_no);
+      }
+      ways.albums = chosen;
+      const list = order ? setTracks(ids, order) : Object.values(ways)[0];
+      const from = Object.keys(ways).find(k => ways[k].every((t, i) => t === list[i])) || 'hand';
+      return { merged: !!order, order_from: from, tracks: list.map((t, i) => ({
+        id: t.id, ref: `t${t.id}`, title: t.title, artist: t.artist, duration: t.duration, art_hash: albumById.get(t.album_id).art_hash, file: fileOf(t),
+        file_number: t.track_no, tag_disc: t.disc_no || 0, tag_number: t.track_no, disc: refOf(t.album_id), number: i + 1, missing: false })) };
+    }
 
     const discJson = (a, name) => ({
       id: setOf(a.id) ? null : a.id, ref: refOf(a.id), name, title: a.title, artist: a.artist, year: a.year, track_count: a.track_count, duration: a.duration,
@@ -559,7 +582,7 @@
       return x ? { place: x.place, disc: x.discs.findIndex(d => d.id === id) + 1, count: x.discs.length, album: null, title: '' } : null;
     }
 
-    function draft(ids) {
+    function draft(ids, alone) {
       if (!ids.length || ids.some(id => !albumById.has(id) && !setById(id))) return null;
       const sets = ids.filter(setById);
       if (sets.length > 1) return { error: 'two of these are sets already: ungroup one of them first' };
@@ -568,12 +591,13 @@
       if (st) {
         const a = setAlbum(st);
         return { set: st.sid, title: a.title, artist: a.artist, year: a.year, genre: a.genre, cover: st.cover || '', more: [],
-          discs: [...setDiscs(st).map(d => discJson(d.album, d.name)), ...others.map(x => discJson(x, x.title))] };
+          discs: [...setDiscs(st).map(d => discJson(d.album, d.name)), ...others.map(x => discJson(x, x.title))],
+          ...oneDisc([...st.discs.map(d => d.id), ...others.map(x => x.id)], st.order) };
       }
-      const found = suggestions().find(g => (others.length === 1 ? g.discs.some(d => d.id === ids[0]) : g.discs.length === ids.length && g.discs.every(d => ids.includes(d.id))));
-      if (found) return { set: '', cover: '', title: found.title, artist: found.artist, year: found.year, genre: albumById.get(ids[0]).genre, discs: found.discs, more: [] };
+      const found = !alone && suggestions().find(g => (others.length === 1 ? g.discs.some(d => d.id === ids[0]) : g.discs.length === ids.length && g.discs.every(d => ids.includes(d.id))));
+      if (found) return { set: '', cover: '', title: found.title, artist: found.artist, year: found.year, genre: albumById.get(ids[0]).genre, discs: found.discs, more: [], ...oneDisc(found.discs.map(d => d.id)) };
       const first = others[0];
-      return { set: '', cover: '', title: first.title, artist: first.artist, year: first.year, genre: first.genre, discs: others.map(x => discJson(x, x.title)), more: [] };
+      return { set: '', cover: '', title: first.title, artist: first.artist, year: first.year, genre: first.genre, discs: others.map(x => discJson(x, x.title)), more: [], ...oneDisc(ids) };
     }
 
     /** POST /api/sets...: group, change, ungroup, bring back, refuse a likely set. */
@@ -605,9 +629,12 @@
       const title = String(body.title || '').trim();
       if (!title) return err(400, 'give the set a title');
       const discs = (Array.isArray(body.discs) ? body.discs : []).map(d => ({ id: d.id || Number(String(d.ref).slice(3)), name: String(d.name || '').trim() }));
-      if (discs.length < 2) return err(400, 'a set has 2 to 100 discs');
+      const one = typeof body.merged === 'boolean' ? body.merged : !!(st && st.order);
+      if (discs.length < (one ? 1 : 2)) return err(400, 'a set has 2 to 100 discs');
       if (discs.some(d => !albumById.has(d.id) || (setOf(d.id) && setOf(d.id) !== st))) return err(409, 'an album of this set is no longer in the library: open the page again');
       const values = { title, artist: String(body.artist || '').trim() || 'Various Artists', year: Number(body.year) || 0, cover: String(body.cover || ''), discs };
+      const told = Array.isArray(body.tracks) ? body.tracks.map(t => t.id || Number(String(t.ref).slice(1))) : (st && st.order) || oneDisc(discs.map(d => d.id)).tracks.map(t => t.id);
+      values.order = one ? setTracks(discs.map(d => d.id), told).map(t => t.id) : null;
       const ids = discs.map(d => d.id);
       const setGenre = setId => { if (typeof body.genre === 'string') saveDetails(setId, { genre: body.genre }); };
       if (st) {
@@ -831,7 +858,7 @@
     }
 
     const entries = ids => ids.filter(id => trackById.has(id)).map(id => ({ entry: s.nextEntry++, track: id, by: who }));
-    const albumTrackIds = id => (setById(id)?.discs.map(d => d.id) || [id]).flatMap(x => (tracksOf.get(x) || []).map(t => t.id));
+    const albumTrackIds = id => setById(id)?.order || (setById(id)?.discs.map(d => d.id) || [id]).flatMap(x => (tracksOf.get(x) || []).map(t => t.id));
 
     function edited() {
       s.version += 1;
@@ -1094,10 +1121,11 @@
     function setDetail(st) {
       const heard = listenedByTrack();
       const discs = setDiscs(st);
-      const tracks = discs.flatMap(d => tracksOf.get(d.album.id).map(t => ({ ...trackJson(t), ...discOf(t), disc_title: d.name, listened: heard.get(t.id) || 0 })));
+      const tracks = discs.flatMap(d => tracksOf.get(d.album.id).map(t => ({ ...trackJson(t), ...discOf(t), disc_title: st.order ? st.title : d.name, listened: heard.get(t.id) || 0 })));
+      if (st.order) tracks.sort((a, b) => a.track_no - b.track_no);
       const folders = discs.map(d => `/volume1/music/${d.album.folder}`);
       return { ...albumJson(setAlbum(st)), path: folders[0], paths: folders, set_id: st.sid, missing_discs: [], set_hint: null, info: null, discogs_url: '', discogs_covers: false,
-        disc_art: Object.fromEntries(discs.map(d => [d.from, d.album.art_hash])), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0) };
+        merged: !!st.order, disc_art: st.order ? {} : Object.fromEntries(discs.map(d => [d.from, d.album.art_hash])), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0) };
     }
 
     function albumDetail(id) {
@@ -1116,6 +1144,7 @@
 
     /** What only the list of the albums says: the discs of a set keep their own. */
     function loudnessIn(a) {
+      if (setById(a.id)?.order) return { loudness: loudnessOf(a.id) };
       return a.set ? { disc_loudness: setDiscs(setById(a.id)).map(d => [d.from, loudnessOf(d.album.id)]) } : { loudness: loudnessOf(a.id) };
     }
 
@@ -1453,7 +1482,7 @@
         if (path === '/api/library/duplicates') return ok(duplicates());
         if (path === '/api/sets/suggestions') return ok(suggestions());
         if (path === '/api/sets/draft') {
-          const d = draft((params.get('albums') || '').split(',').filter(Boolean).map(Number));
+          const d = draft((params.get('albums') || '').split(',').filter(Boolean).map(Number), params.get('alone') === '1');
           return !d ? err(404, 'not found') : d.error ? err(400, d.error) : ok(d);
         }
         if (path === '/api/library/trash') return ok(trashStatus());

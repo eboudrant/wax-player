@@ -501,12 +501,16 @@ class OneDiscTest(SetsCase):
         album, sid = self.make(*self.PAPER)
         c = database.conn()
         c.execute("UPDATE u.album_set_tracks SET position = 2 WHERE set_id = ?", (sid,))
-        c.execute("INSERT INTO u.album_set_tracks VALUES (?, 'nowhere.flac', 'many'), (?, 'far.flac', -9), ('gone', 'x.flac', 1)", (sid, sid))
+        c.execute(
+            "INSERT INTO u.album_set_tracks VALUES (?, 'nowhere.flac', 'many'), (?, 'far.flac', -9), ('gone', 'x.flac', 1),"
+            " (?, 'last.flac', 9223372036854775807)",
+            (sid, sid, sid),
+        )
         c.commit()
         scanner.rebuild_albums()
         moved.follow()
         self.assertEqual(len(self.shown(album)), 4)
-        self.assertEqual([t["number"] for t in albumsets.draft([album])["tracks"]], [1, 2, 3, 4, 5])
+        self.assertEqual([t["number"] for t in albumsets.draft([album])["tracks"]], [1, 2, 3, 4])
         c.execute("UPDATE u.album_set_tracks SET position = 'x'")
         scanner.rebuild_albums()
         self.assertEqual(len({(d, n) for d, n, _ in self.shown(album)}), 4)  # discs again
@@ -750,8 +754,8 @@ class ApiTest(SetsCase):
 
     def test_errors(self):
         self.assertEqual(self.call("/api/sets", {"title": "X", "discs": []})[0], 400)
-        self.assertEqual(self.call("/api/sets/draft?albums=9999")[0], 404)
-        self.assertEqual(self.call("/api/sets/draft?albums=")[0], 404)
+        for odd in ("", "%C2%B2", 10**23, "9999"):
+            self.assertEqual(self.call(f"/api/sets/draft?albums={odd}")[0], 404, odd)
         self.assertEqual(self.call("/api/sets/nothex/ungroup", {})[0], 404)
         self.assertEqual(self.call("/api/sets/refuse", {"place": BOX})[0], 200)
         self.assertEqual(len(self.call("/api/sets/suggestions")[1]), 1)

@@ -5876,6 +5876,216 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
   });
 
+  test('all on one disc: numbers typed, dragged and moved with the keys, made, undone', async ({ page }) => {
+    await open(page, '#album/9');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    const rows = dialog(page).locator('#set-tracks .set-track');
+    const titles = async n => (await rows.locator('.text-on-surface.truncate').allTextContents()).slice(0, n);
+    const number = n => rows.nth(n).locator('.track-number');
+    await expect(rows.first()).toBeHidden();
+    await dialog(page).getByRole('radio').nth(1).click();
+    await expect(rows).toHaveCount(12);
+    await expect(dialog(page).locator('#set-count')).toHaveText('12 tracks');
+    await expect(dialog(page).locator('#set-order')).toContainText('Order: as chosen');
+    const was = await titles(4);
+
+    await number(0).fill('3');  // Tab goes on to the next row, whose number is chosen
+    await page.keyboard.press('Tab');
+    await expect.poll(() => titles(4)).toEqual([was[1], was[2], was[0], was[3]]);
+    await expect(dialog(page).locator('#set-order')).toContainText('by hand');
+    await expect(dialog(page).locator('#set-say')).toHaveText(`${was[0]} is now 3 of 12`);
+    await expect(rows.nth(0).locator('.set-grip, .track-number').first()).toBeVisible();
+    await number(1).fill('');  // nothing typed: as before
+    await page.keyboard.press('Enter');
+    await expect(number(1)).toHaveValue('2');
+    await expect(number(1)).toBeFocused();
+    await rows.nth(2).locator('.set-grip').focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => titles(3)).toEqual([was[1], was[0], was[2]]);
+    const a = await rows.nth(1).locator('.set-grip').boundingBox(), b = await rows.nth(0).locator('.set-grip').boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 - 6, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => titles(3)).toEqual([was[0], was[1], was[2]]);
+
+    await number(4).fill('1');
+    await page.keyboard.press('Enter');
+    await expect(rows.nth(4)).toContainText(was[3]);
+    const hand = await titles(5);
+    await dialog(page).locator('#set-order').click();  // another order, and back to one's own
+    await page.getByRole('menuitemradio', { name: 'as chosen' }).click();
+    await expect.poll(() => titles(4)).toEqual(was);
+    await dialog(page).locator('#set-order').click();
+    await page.getByRole('menuitemradio', { name: 'by hand' }).click();
+    await expect.poll(() => titles(5)).toEqual(hand);
+    await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('one-disc-step.png');
+
+    await dialog(page).locator('#set-save').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+    await expect(page.locator('#detail-body .disc-heading')).toHaveCount(0);
+    await expect(page.locator('#detail-body .track-row')).toHaveCount(12);
+    await expect(page.locator('#detail-body .track-no').nth(11)).toHaveText('12');
+    await expect(page.locator('#toast-container')).toContainText('Made one disc of 12 tracks');
+    await expect(page).toHaveScreenshot('one-disc-album.png');
+    await page.locator('#toast-container').getByText('Undo').click();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');  // the first of them, as after Ungroup
+    await expect(page.locator('.set-hint')).toBeVisible();
+  });
+
+  test('one disc: a number still being typed counts, whatever is pressed next', async ({ page }) => {
+    await open(page, '#album/9');
+    const step = async () => {
+      await page.locator('.set-hint').getByText('Group discs').click();
+      await dialog(page).getByRole('radio').nth(1).click();
+    };
+    const rows = dialog(page).locator('#set-tracks .set-track');
+    const titles = async n => (await rows.locator('.text-on-surface.truncate').allTextContents()).slice(0, n);
+    /** A press that lasts: what is drawn meanwhile must not swallow it. */
+    const press = async where => {
+      const b = await where.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(80);
+      await page.mouse.up();
+    };
+    const type = async (n, text) => { await rows.nth(n).locator('.track-number').click(); await page.keyboard.type(text); };
+    await step();
+    const was = await titles(12);
+    await type(0, '2');
+    await press(dialog(page).locator('#set-order b'));
+    await expect(page.getByRole('menu')).toHaveAttribute('aria-label', 'Order: by hand');
+    await page.getByRole('menuitemradio', { name: 'by hand' }).click();
+    expect(await titles(3)).toEqual([was[1], was[0], was[2]]);
+    await type(0, '3');
+    await press(dialog(page).locator('[data-one="false"] span:visible'));
+    await expect(rows.first()).toBeHidden();
+    await dialog(page).getByRole('radio').nth(1).click();
+    expect(await titles(3)).toEqual([was[0], was[2], was[1]]);
+
+    let go;  // the tracks of another album come while a number is half typed
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/sets/draft?*alone=1', async route => { await held; return route.fallback(); });
+    await dialog(page).locator('#set-search').fill('harbour lights');
+    await dialog(page).locator('#set-found .set-add').first().click();
+    await type(0, '1');
+    go();
+    await expect(rows).not.toHaveCount(12);
+    await page.keyboard.type('2');
+    await expect(rows.nth(0).locator('.track-number')).toHaveValue('12');
+    await page.keyboard.press('Enter');
+    await expect(rows.nth(11)).toContainText(was[0]);
+    await expect(rows.nth(11).locator('.track-number')).toBeFocused();
+    await expect(rows.nth(11)).toBeInViewport();
+    await page.keyboard.type('3');  // in place of the 12
+    await page.keyboard.press('Enter');
+    await expect(rows.nth(2)).toContainText(was[0]);
+    const end = await rows.last().getAttribute('data-key');  // the number that has the focus is far up: the list stays with the finger
+    await dialog(page).locator('#set-body').evaluate(e => { e.scrollTop = e.scrollHeight; });
+    const above = await rows.nth(-2).boundingBox(), grip = await rows.last().locator('.set-grip').boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2, above.y + above.height / 2 - 6, { steps: 4 });
+    await page.mouse.up();
+    await expect(rows.nth(-2)).toHaveAttribute('data-key', end);
+    const first = await rows.first().getAttribute('data-key'), steps = await rows.count() - 1;
+    await rows.first().locator('.set-grip').focus();
+    for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowDown');  // the list goes along
+    await expect(rows.last()).toHaveAttribute('data-key', first);
+    await expect(rows.last().locator('.set-grip')).toBeInViewport({ ratio: 1 });
+
+    let sent;
+    await page.route('**/api/sets', r => { sent = r.request().postDataJSON(); return r.fallback(); });
+    const last = await rows.last().getAttribute('data-key');
+    await rows.last().locator('.track-number').click();
+    await page.keyboard.type('1');
+    await press(dialog(page).locator('#set-save'));
+    await expect(dialog(page)).toBeHidden();
+    expect(`t${sent.tracks[0].id}`).toBe(last);
+  });
+
+  test('one disc: as chosen follows the albums, and a track that is away keeps its place', async ({ page }) => {
+    await open(page, '#album/9');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    const rows = dialog(page).locator('#set-tracks .set-track');
+    const keys = () => rows.evaluateAll(els => els.map(e => e.dataset.key));
+    await dialog(page).getByRole('radio').nth(1).click();
+    const was = await keys();
+    await dialog(page).getByRole('radio').nth(0).click();
+    await dialog(page).locator('#set-discs .set-grip').nth(1).focus();
+    await page.keyboard.press('ArrowUp');
+    await dialog(page).getByRole('radio').nth(1).click();
+    await expect(dialog(page).locator('#set-order')).toContainText('as chosen');
+    expect(await keys()).toEqual([...was.slice(6), ...was.slice(0, 6)]);
+    await dialog(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog(page)).toBeHidden();
+    await page.waitForLoadState('networkidle');
+
+    const away = await page.evaluate(async () => (await fetch('/api/sets/draft?albums=1,9')).json());
+    away.merged = true;
+    Object.assign(away.tracks[2], { id: null, missing: true, disc: '' });
+    await page.route('**/api/sets/draft?albums=9', route => route.fulfill({ json: away }));
+    await page.evaluate(() => { AlbumSets.open([9]); });
+    await expect(rows.nth(2)).toContainText('Not in the library right now');
+    await dialog(page).locator('#set-search').fill('harbour lights');
+    await dialog(page).locator('#set-found .set-add').first().click();
+    await expect(rows).not.toHaveCount(12);
+    await expect(rows.nth(2)).toContainText('Not in the library right now');
+  });
+
+  test('an album is added to a disc of one: its tracks come along, and go with it', async ({ page }) => {
+    await open(page, '#album/9');
+    await page.locator('.set-hint').getByText('Group discs').click();
+    await dialog(page).getByRole('radio').nth(1).click();
+    const rows = dialog(page).locator('#set-tracks .set-track');
+    await dialog(page).locator('#set-search').fill('harbour lights');
+    await dialog(page).locator('#set-found .set-add').first().click();
+    await expect(rows).not.toHaveCount(12);
+    await expect(dialog(page).locator('#set-save')).toBeEnabled();
+    const all = await rows.count();
+    await expect(dialog(page).locator('#set-save')).toContainText('Make one disc');
+    await dialog(page).getByRole('radio').nth(0).click();
+    await dialog(page).locator('.set-remove').nth(0).click();
+    await dialog(page).getByRole('radio').nth(1).click();
+    await expect(rows).toHaveCount(all - 6);
+    expect(await dialog(page).locator('.track-number').evaluateAll(els => els.map(e => e.value))).toEqual(Array.from({ length: all - 6 }, (_, i) => String(i + 1)));
+  });
+
+  test('one album of two discs is made one disc from its page, and has its discs again', async ({ page }) => {
+    await mockApi(page, { live: true });
+    const album = FAKE.albumDetail(1);
+    album.set_hint = null;
+    album.tracks = album.tracks.map((t, i) => ({ ...t, disc_no: 1 + Math.floor(i / 3), track_no: 1 + (i % 3) }));
+    const tracks = album.tracks.map((t, i) => ({ id: t.id, ref: `t${t.id}`, title: t.title, artist: t.artist, duration: t.duration, art_hash: '', file: `0${1 + (i % 3)}.flac`, file_number: 1 + (i % 3),
+      tag_disc: t.disc_no, tag_number: t.track_no, disc: 'a', number: i + 1, missing: false }));
+    const step = { set: '', cover: '', title: album.title, artist: album.artist, year: album.year, genre: '', more: [], merged: false, order_from: 'tags', tracks,
+      discs: [{ id: 1, ref: 'a', name: album.title, title: album.title, artist: album.artist, year: album.year, track_count: 6, duration: 1, art_hash: '', disc_count: 2, missing: false }] };
+    let asked = '', sent;
+    await page.route('**/api/albums/1', r => r.fulfill({ json: album }));
+    await page.route('**/api/sets/draft?*', r => { asked = r.request().url().split('?')[1]; return r.fulfill({ json: step }); });
+    await page.route('**/api/sets', r => { sent = r.request().postDataJSON(); return r.fulfill({ json: { ok: true, album: 1 } }); });
+    await page.goto('/#album/1');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.one-disc-line')).toContainText('2 discs');
+    await page.getByRole('button', { name: 'Make one disc' }).click();
+    expect(asked).toBe('albums=1&alone=1');
+    await expect(dialog(page).locator('#set-heading')).toHaveText('Make one disc');
+    await expect(dialog(page).locator('#set-tracks .set-track').nth(3)).toContainText('Disc 2, track 1');
+    await expect(dialog(page).locator('#set-order')).toContainText('disc after disc');
+    await expect(dialog(page).locator('#set-search')).toBeHidden();
+    await expect(page).toHaveScreenshot('one-disc-alone.png');
+    await dialog(page).locator('#set-save').click();
+    await expect(dialog(page)).toBeHidden();
+    expect([sent.merged, sent.tracks]).toEqual([true, tracks.map(t => ({ id: t.id }))]);
+
+    Object.assign(step, { set: 'x', merged: true });  // later: the step of that set
+    await page.evaluate(() => { AlbumSets.open([1]); });
+    await expect(dialog(page).locator('#set-ungroup')).toHaveText('Back to 2 discs');
+    await expect(dialog(page).locator('#set-one')).toBeHidden();
+  });
+
   test('the step says that it works, takes no second press, and says when nobody answered', async ({ page }) => {
     await open(page, '#album/9');
     let go, sent = 0;

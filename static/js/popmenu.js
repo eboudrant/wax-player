@@ -79,7 +79,7 @@ const PopMenu = (() => {
     menu = document.createElement('div');
     menu.className = 'pop-menu';
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', el.getAttribute('aria-label'));
+    menu.setAttribute('aria-label', el.getAttribute('aria-label') || el.textContent.trim());
     document.body.appendChild(menu);
     _show(make);
   }

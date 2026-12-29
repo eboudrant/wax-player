@@ -1792,6 +1792,27 @@ input.set-name {
 }
 input.set-name:hover { border-bottom-color: rgb(var(--wx-outline-v)); }
 input.set-name:focus { border-bottom-color: rgb(var(--wx-primary)); box-shadow: none; outline: none; }
+.set-track { grid-template-columns: 28px 44px 40px minmax(0, 1fr) auto; }
+.set-track.of-one { grid-template-columns: 28px 44px minmax(0, 1fr) auto; }
+input.track-number {  /* a number to type in a row */
+  width: 44px; height: 36px; padding: 0; text-align: center; border: none; border-radius: var(--wx-radius-md);
+  background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface));
+  font-size: var(--wx-text-sm); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+input.track-number:focus { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 0; box-shadow: none; }
+.set-disc.dragging input.track-number { background: rgb(var(--wx-surface)); }
+/* one of two: a quiet ground, the chosen one filled */
+.choice-of-two { display: flex; padding: 4px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-surface-high)); }
+.choice-of-two.hidden { display: none; }
+.choice-of-two button { flex: 1; min-height: 40px; padding: 0 12px; border-radius: var(--wx-radius-full); font-size: var(--wx-text-sm); font-weight: 700; color: rgb(var(--wx-on-surface)); }
+.choice-of-two [aria-checked="true"] { background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
+/* drawn again between press and release, the press still counts */
+:is(#set-one button, #set-order, #set-save) > * { pointer-events: none; }
+/* the small selector: the words, and an arrow right behind them */
+.order-pick { min-height: 44px; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.order-pick b { color: rgb(var(--wx-on-surface)); }
+.one-disc-line { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.one-disc-line button { min-height: 44px; font-weight: 600; color: rgb(var(--wx-on-surface)); text-decoration: underline; text-underline-offset: 3px; }
 .set-add {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) 36px;

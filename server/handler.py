@@ -594,7 +594,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/sets/suggestions":
             return self.send_json(albumsets.suggestions())
         if p == "/api/sets/draft":
-            ids = [int(x) for x in self._query("albums").split(",") if x.isdigit()]
+            ids = [int(x) for x in self._query("albums").split(",") if re.fullmatch(r"[0-9]{1,12}", x)]
             try:
                 return self.send_json(albumsets.draft(ids[: albumsets.MAX_DISCS], alone=self._query("alone") == "1"))
             except KeyError:
