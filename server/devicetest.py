@@ -133,7 +133,7 @@ class Run:
         art = f"{self.pl._base_url()}/static/icons/icon-512.png"
         with contextlib.suppress(OSError):  # no picture is no reason to end the test
             art += f"?v={hashlib.sha256((config.STATIC_DIR / 'icons' / 'icon-512.png').read_bytes()).hexdigest()[:12]}"
-        return didl(self._url(f), MIME[f.suffix], "Device test", "wax-player", "Soft beeps", art, length, item_id=f.stem)
+        return didl(self._url(f), MIME[f.suffix], "Device test", "Wax Player", "Soft beeps", art, length, item_id=f.stem)
 
     def play(self, f, length: float) -> None:
         self.dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=self._url(f), CurrentURIMetaData=self._meta(f, length))

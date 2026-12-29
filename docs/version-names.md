@@ -26,7 +26,7 @@ have app-2026.9, base-2026.1". The numbers underneath did not change.
   for security fixes by itself.
 - **The project's file says `eboudrant/wax-player:base-2026.1`** (since 2026.4). Each release moves that name to its own image, so a new install starts
   with the last app. A NAS keeps the image it has until it is told to fetch another: nothing updates behind your back. A number works too.
-- Old numbers stay: "wax-player 0.11.0". Releases already on GitHub keep their titles.
+- Old numbers stay: "Wax Player 0.11.0". Releases already on GitHub keep their titles.
 
 What follows is the plan as it was picked, with "App 2026.1.1" and "Base 1".
 

@@ -72,7 +72,7 @@ latest that is installed, never one that a later release has already corrected.
 
 - The switch, with the hour beside it, under "Tell me about new versions".
 - "0.11.1 installs by itself tonight after 04:00", with **Update now** and **Not this one**.
-- In the morning, the card there is today: "wax-player 0.11.1 is running", with What's new. **Go back** stays in Settings > Updates.
+- In the morning, the card there is today: "Wax Player 0.11.1 is running", with What's new. **Go back** stays in Settings > Updates.
 - If it failed: "0.11.1 did not start. Back on 0.11.0, nothing was lost."
 
 ## Safety
