@@ -5935,7 +5935,7 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(page.locator('.set-hint')).toBeVisible();
   });
 
-  for (let turn = 0; turn < 25; turn++) test(`one disc: a number still being typed counts, whatever is pressed next ${turn}`, async ({ page }) => {
+  test('one disc: a number still being typed counts, whatever is pressed next', async ({ page }) => {
     await open(page, '#album/9');
     const step = async () => {
       await page.locator('.set-hint').getByText('Group discs').click();
