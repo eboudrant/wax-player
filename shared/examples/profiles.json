@@ -23,6 +23,7 @@
  "admin": {
   "pin": false,
   "device": false,
-  "may": true
+  "may": true,
+  "four_digits": false
  }
 }

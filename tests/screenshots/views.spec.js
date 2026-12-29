@@ -1160,6 +1160,27 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('#profile-ask')).toBeHidden();
   });
 
+  test('an easy new PIN is refused, and only the new one is asked again', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await page.locator('#settings-pin').getByRole('button', { name: 'Set a PIN' }).click();
+    await type(page, '1234');
+    await type(page, '1234');
+    await expect(page.locator('#pin-error')).toHaveText('That one is easy to guess. Choose another.');
+    await expect(page.locator('#pin-fields')).toContainText('A new PIN');
+    await type(page, '4821');
+    await type(page, '4821');
+    await expect(page.locator('#pin-modal')).toBeHidden();
+    await page.locator('#settings-pin').getByRole('button', { name: 'Change it' }).click();
+    await type(page, '4821');
+    await type(page, '7777');
+    await type(page, '7777');
+    await expect(page.locator('#pin-error')).toHaveText('That one is easy to guess. Choose another.');
+    await type(page, '5079');  // the old one is not asked again
+    await type(page, '5079');
+    await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
   test('who is no admin and opens a closed page of the settings has what is theirs', async ({ page }) => {
     await mockApi(page, { live: 'people' });
     await page.goto('/#library');

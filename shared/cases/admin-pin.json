@@ -1,0 +1,80 @@
+{
+ "about": "The admins' PIN (server/admins.py): what a new one may be. `taken`, and whether the answers then say that it has exactly 4 digits (`four_digits` in \"admin\"); `easy` ones are refused with 400 and the words of `says`; `none` is no PIN, refused with 400 too. One in use that is easy goes on working, so a client never refuses it when it is typed to come in.",
+ "says": "That one is easy to guess. Choose another.",
+ "taken": [
+  [
+   "4821",
+   true
+  ],
+  [
+   "1123",
+   true
+  ],
+  [
+   "1235",
+   true
+  ],
+  [
+   "1357",
+   true
+  ],
+  [
+   "7890",
+   true
+  ],
+  [
+   "0987",
+   true
+  ],
+  [
+   "48213",
+   false
+  ],
+  [
+   "11111",
+   false
+  ],
+  [
+   "123456",
+   false
+  ],
+  [
+   "482148214821",
+   false
+  ]
+ ],
+ "easy": [
+  "0000",
+  "1111",
+  "2222",
+  "3333",
+  "4444",
+  "5555",
+  "6666",
+  "7777",
+  "8888",
+  "9999",
+  "0123",
+  "1234",
+  "2345",
+  "3456",
+  "4567",
+  "5678",
+  "6789",
+  "9876",
+  "8765",
+  "7654",
+  "6543",
+  "5432",
+  "4321",
+  "3210"
+ ],
+ "none": [
+  "",
+  "482",
+  "4821482148214",
+  "48a1",
+  "48 21",
+  "٤٨٢١"
+ ]
+}

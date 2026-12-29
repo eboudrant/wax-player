@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import admins, config, database, profiles
+from server import admins, config, database, door, profiles
 from server.handler import Handler
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,7 +106,7 @@ class AdminsTest(unittest.TestCase):
     def test_without_a_pin_everybody_can_do_everything(self):
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, profile=self.sam)[0], 200)
         self.assertEqual(self.ask("/api/backup", profile=self.sam)[0], 200)
-        self.assertEqual(self.ask("/api/status")[1]["admin"], {"pin": False, "device": False, "may": True})
+        self.assertEqual(self.ask("/api/status")[1]["admin"], {"pin": False, "device": False, "may": True, "four_digits": False})
 
     def test_with_one_only_an_admin_on_a_device_that_knows_it(self):
         token = self.pin()
@@ -120,8 +120,8 @@ class AdminsTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token=token, profile=self.sam)[0], 403)  # the device knows it, Sam is no admin
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, token="made-up")[0], 403)
         self.assertEqual(self.ask("/api/settings/theme", {"theme": "blue-glow"}, profile=self.sam)[0], 200)
-        self.assertEqual(self.ask("/api/status", token=token)[1]["admin"], {"pin": True, "device": True, "may": True})
-        self.assertEqual(self.ask("/api/status", token=token, profile=self.sam)[1]["admin"], {"pin": True, "device": True, "may": False})
+        self.assertEqual(self.ask("/api/status", token=token)[1]["admin"], {"pin": True, "device": True, "may": True, "four_digits": True})
+        self.assertEqual(self.ask("/api/status", token=token, profile=self.sam)[1]["admin"], {"pin": True, "device": True, "may": False, "four_digits": True})
 
     def test_a_browser_keeps_a_backup_with_a_link_of_the_admin(self):
         token = self.pin()
@@ -158,7 +158,7 @@ class AdminsTest(unittest.TestCase):
     def test_the_page_has_its_token_in_a_cookie_it_cannot_read(self):
         self.pin()
         status, answer, headers = self.ask("/api/admin/unlock", {"pin": "4821"})
-        self.assertEqual((status, answer), (200, {"admin": {"pin": True, "device": True, "may": True}}))
+        self.assertEqual((status, answer), (200, {"admin": {"pin": True, "device": True, "may": True, "four_digits": True}}))
         cookie = headers["Set-Cookie"]
         for part in ("HttpOnly", "SameSite=Strict", "Path=/"):
             self.assertIn(part, cookie)
@@ -166,7 +166,7 @@ class AdminsTest(unittest.TestCase):
         for other in ("other=1", 'prefs={"a":1}', "a=hello world", "a[b]=1", "flag", 'a=x"y', "version=2"):  # another program's, on this machine
             self.assertEqual(self.ask("/api/backup", cookie=f"{other}; {kept}")[0], 200, other)
         _, answer, headers = self.ask("/api/admin/lock", {}, cookie=kept)
-        self.assertEqual(answer, {"admin": {"pin": True, "device": False, "may": False}})
+        self.assertEqual(answer, {"admin": {"pin": True, "device": False, "may": False, "four_digits": True}})
         self.assertIn("Max-Age=0", headers["Set-Cookie"])
         self.assertEqual(self.ask("/api/backup", cookie=kept)[0], 403)  # also for who kept a copy
 
@@ -208,7 +208,7 @@ class AdminsTest(unittest.TestCase):
     def test_another_pin_asks_every_other_device_again(self):
         first = self.pin()
         other = self.ask("/api/admin/unlock", {"pin": "4821", "token": True})[1]["token"]
-        self.assertEqual(self.ask("/api/admin/pin", {"pin": "9999"}, token=first)[0], 403)  # the one now is needed, also here
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "9998"}, token=first)[0], 403)  # the one now is needed, also here
         second = self.pin("123456", current="4821")
         for old in (first, other):
             self.assertEqual(self.ask("/api/backup", token=old)[0], 403)
@@ -222,8 +222,72 @@ class AdminsTest(unittest.TestCase):
         self.assertFalse(admins.locked())
         self.pin()
         self.assertEqual(self.ask("/api/admin/pin", {"pin": "", "current": "0000"})[0], 403)
-        self.assertEqual(self.ask("/api/admin/pin", {"pin": "", "current": "4821"})[1], {"admin": {"pin": False, "device": False, "may": True}})
+        self.assertEqual(
+            self.ask("/api/admin/pin", {"pin": "", "current": "4821"})[1], {"admin": {"pin": False, "device": False, "may": True, "four_digits": False}}
+        )
         self.assertFalse((self.root / "admin.json").exists())
+
+    def four(self, **headers):
+        return self.ask("/api/status", **headers)[1]["admin"].get("four_digits", "not said")
+
+    def test_whether_it_has_4_digits_is_said_at_home_and_no_more(self):
+        said = json.loads((ROOT / "shared/cases/admin-pin.json").read_text(encoding="utf-8"))
+        f, now = self.root / "admin.json", None
+        for pin, four in said["taken"]:
+            status, answer, _ = self.ask("/api/admin/pin", {"pin": pin, "current": now})
+            self.assertEqual((status, answer.get("admin", {}).get("four_digits")), (200, four), pin)
+            self.assertIs(self.four(), four, pin)
+            self.assertIs(self.ask("/api/profiles")[1]["admin"]["four_digits"], four)
+            self.assertEqual(set(json.loads(f.read_text())), {"salt", "pin", "four_digits", "devices"})  # not the length
+            now = pin
+        self.assertEqual(self.four(via="8.8.8.8"), "not said")
+        self.assertNotIn("four_digits", self.ask("/api/profiles", via="8.8.8.8")[1]["admin"])
+        token = self.ask("/api/admin/unlock", {"pin": now, "token": True})[1]["token"]
+        status, answer, _ = self.ask(f"/api/profiles/{self.sam}", {"name": "Sam"}, via="8.8.8.8", token=token)
+        self.assertEqual((status, "four_digits" in answer["admin"]), (200, False))
+        self.assertNotIn("four_digits", self.ask("/api/admin/unlock", {"pin": now}, via="8.8.8.8")[1]["admin"])
+        self.assertNotIn("four_digits", door.NOBODY)
+
+    def test_a_file_from_before_learns_it_from_the_right_pin(self):
+        token, f = self.pin("4821"), self.root / "admin.json"
+        old = json.loads(f.read_text())
+        del old["four_digits"]
+        f.write_text(json.dumps(old))
+        self.assertIs(self.four(), False)
+        self.assertEqual(self.ask("/api/backup", token=token)[0], 200)
+        for wrong in ("0000", "48210", ""):
+            status, answer, _ = self.ask("/api/admin/unlock", {"pin": wrong})
+            self.assertEqual((status, set(answer)), (403, {"error", "wait"}))
+            self.assertEqual(json.loads(f.read_text()), old, "a wrong one notes nothing")
+        self.assertIs(self.ask("/api/admin/unlock", {"pin": "4821"})[1]["admin"]["four_digits"], True)
+        self.assertIs(self.four(), True)
+        self.assertEqual(self.ask("/api/backup", token=token)[0], 200)
+        for lie in (False, "yes", None):  # a file that says something else is put right, also by the PIN typed outside
+            f.write_text(json.dumps({**old, "four_digits": lie}))
+            self.assertIs(self.four(), False)
+            self.assertEqual(self.ask("/api/admin/unlock", {"pin": "4821"}, via="8.8.8.8")[0], 200)
+            self.assertIs(self.four(), True)
+
+    def test_an_easy_new_one_is_refused_and_costs_no_try(self):
+        said = json.loads((ROOT / "shared/cases/admin-pin.json").read_text(encoding="utf-8"))
+        for easy in said["easy"]:
+            self.assertEqual(self.ask("/api/admin/pin", {"pin": easy})[:2], (400, {"error": said["says"], "wait": 0}), easy)
+        for none in said["none"][1:]:  # "" removes it
+            self.assertEqual(self.ask("/api/admin/pin", {"pin": none})[0], 400, none)
+        self.assertFalse(admins.locked())
+        self.pin()
+        for current in ("4821", "0000"):  # nothing is said of the one now
+            for _ in range(admins.FREE_TRIES + 1):
+                self.assertEqual(self.ask("/api/admin/pin", {"pin": "1111", "current": current})[:2], (400, {"error": said["says"], "wait": 0}))
+        self.assertEqual(admins._wrong, {False: 0, True: 0})
+        self.assertEqual(self.ask("/api/admin/unlock", {"pin": "4821"})[0], 200)
+
+    def test_an_easy_one_in_use_goes_on_working(self):
+        with mock.patch.object(admins, "_easy", return_value=False):
+            token = self.pin("1234")
+        self.assertEqual(self.ask("/api/admin/unlock", {"pin": "1234"})[0], 200)
+        self.assertEqual(self.ask("/api/backup", token=token)[0], 200)
+        self.assertEqual(self.ask("/api/admin/pin", {"pin": "4821", "current": "1234"})[0], 200)
 
     def test_wrong_ones_from_outside_make_nobody_wait_at_home(self):
         self.pin()

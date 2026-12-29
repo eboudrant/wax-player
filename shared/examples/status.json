@@ -44,7 +44,8 @@
  "admin": {
   "pin": false,
   "device": false,
-  "may": true
+  "may": true,
+  "four_digits": false
  },
  "theme": "black-hifi",
  "meters": "dark",

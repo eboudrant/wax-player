@@ -97,6 +97,7 @@ GET  /api/profiles          who there is and who this request is about; POST {"n
 Once an admin set a PIN, changes are an admin's but for those `anyone` lists (server/admins.py): 403 with "admin": true for the others.
 POST /api/admin/unlock {"pin"}: remembers this device; /lock forgets it; /pin {"pin", "current"?} sets or changes it, "" removes it. The
      page is given its token as a cookie; another client says {"token": true}, has it in the answer and sends it as X-Wax-Admin
+     "admin" in the answers: {"pin", "device", "may"}, at home "four_digits" too (`admins.state`). A new PIN that is easy to guess: 400
 Player requests are about the device the page chose: headers X-Wax-Client (the browser's id) and X-Wax-Zone (the
 device), or ?client=&zone= (images). Without them: the last network device chosen.
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
@@ -651,7 +652,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             desc = arg("desc", "0" if "sort" in qs else "1") == "1"
             return self.send_json(database.list_tracks(arg("sort", "added"), desc, arg("q"), num("offset", 0), num("limit", 200)))
         if p == "/api/profiles":
-            return self.send_json({**profiles.answer(), "admin": admins.public(self.headers)})
+            return self.send_json({**profiles.answer(), "admin": admins.public(self.headers, self._outside())})
         if p == "/api/catalog":
             return self.send_json(database.catalog(), tagged=True)
         if p == "/api/hello":
@@ -692,7 +693,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "library": database.library_id(),  # a client sees here that the library is another one (server/hello.py)
             "profiles": profiles.public(),  # open pages hear of a new one, or a new name, here
             "profile": profiles.chosen(profiles.current()),  # who this answer is about
-            "admin": admins.public(self.headers),  # whether there is a PIN, and what may be changed from here
+            "admin": admins.public(self.headers, self._outside()),  # whether there is a PIN, and what may be changed from here
             "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
             "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
             "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
@@ -1092,7 +1093,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 profiles.remove(m.group(1))
         except profiles.ProfileError as e:
             return self.send_json({"error": str(e)}, e.status)
-        return self.send_json({**profiles.answer(), "admin": admins.public(self.headers), **({"made": made} if made else {})})
+        return self.send_json({**profiles.answer(), "admin": admins.public(self.headers, self._outside()), **({"made": made} if made else {})})
 
     def _admin_post(self, p: str, body: dict):
         """The admins' PIN (server/admins.py): typed on this device, forgotten here, set, changed or removed."""
@@ -1111,7 +1112,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except admins.AdminError as e:
             return self.send_json({"error": str(e), "wait": e.wait}, e.status, headers={"Retry-After": str(e.wait)} if e.wait else None)
         may = not admins.locked() or (bool(token) and profiles.is_admin(profiles.current()))
-        state = {"pin": admins.locked(), "device": bool(token), "may": may}
+        state = admins.state(bool(token), may, self._outside())
         if body.get("token"):
             return self.send_json({"admin": state, "token": token})
         return self.send_json({"admin": state}, headers={"Set-Cookie": admins.cookie(token)})

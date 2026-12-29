@@ -20,7 +20,8 @@ function wrong(value, shape, at) {
   if (shape === 'any') return [];
   if (/^[a-z]/.test(shape)) return typeof value === shape ? [] : [`${at} is ${value === null ? 'null' : typeof value}, not ${shape}`];
   if (typeof value !== 'object' || value === null) return [`${at} is not a ${shape}`];
-  return Object.entries(API.types[shape]).flatMap(([k, s]) => (k in value ? wrong(value[k], s, `${at}.${k}`) : [`${at}.${k} is missing`]));
+  const some = Object.entries(API.sometimes[shape] || {}).filter(([k]) => k in value);
+  return [...Object.entries(API.types[shape]), ...some].flatMap(([k, s]) => (k in value ? wrong(value[k], s, `${at}.${k}`) : [`${at}.${k} is missing`]));
 }
 
 test('the made files are up to date (node tools/shared_files.js makes them)', () => {
@@ -61,6 +62,14 @@ test('the fake API answers in the shapes of api.json', () => {
   }
   const demo = createFakeApi(require('../demo/fake-data.js'), null).handle('GET', '/api/update', new URLSearchParams(), {}).body;  // no release, on the demo site
   assert.deepEqual(wrong(demo, 'ServerUpdate', 'the demo'), []);
+});
+
+test('the pretend server takes the PINs that the server takes', () => {
+  const api = fakeApi(), none = new URLSearchParams(), { taken, easy, none: bad, says } = json('cases/admin-pin.json');
+  const set = (pin, current) => api.handle('POST', '/api/admin/pin', none, { pin, current });
+  for (const pin of easy) assert.deepEqual([set(pin).status, set(pin).body.error], [400, says], pin);
+  for (const pin of bad.filter(Boolean)) assert.equal(set(pin).status, 400, pin);
+  taken.forEach(([pin, four], i) => assert.deepEqual([set(pin, taken[i - 1]?.[0]).status, api.handle('GET', '/api/status', none, {}).body.admin.four_digits], [200, four], pin));
 });
 
 test('the pretend server changes a playlist by the rules that every client follows', () => {

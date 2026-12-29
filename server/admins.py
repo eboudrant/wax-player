@@ -7,9 +7,10 @@ was typed, once: the device is given a long random token and sends it along (the
 so a new one is guarded until it is written there. What only shows something is for everyone, but for the few in `ADMIN_READS`.
 Who is an admin: the first profile, and those an admin made one (u.profiles.can_edit). The first may be one no longer; there always is one.
 
-data/admin.json (mode 0600) has the PIN and the tokens as hashes, never themselves. It is in no backup. A forgotten PIN: delete that file, on
-the machine wax-player runs on; it is looked at with each request, so nothing has to be started again. A file that cannot be read keeps
-the settings closed. Too many wrong PINs mean a wait, the same for everybody at home, and for everybody else: an address is easily changed.
+data/admin.json (mode 0600) has the PIN and the tokens as hashes, never themselves, and whether the PIN has exactly 4 digits. It is in no
+backup. A forgotten PIN: delete that file, on the machine wax-player runs on; it is looked at with each request, so nothing has to be
+started again. A file that cannot be read keeps the settings closed. Too many wrong PINs mean a wait, the same for everybody at home, and
+for everybody else: an address is easily changed.
 
 It keeps settings from other people of the house. Likes and history are not behind it: whoever writes requests by hand can name any profile.
 """
@@ -186,9 +187,15 @@ def opens(path: str, key: str) -> bool:
     return bool(known) and known[0] == path and time.monotonic() < known[1]
 
 
-def public(headers) -> dict:
+def public(headers, outside: bool) -> dict:
     """For the page and other clients. pin: there is one; device: it was typed on this one; may: everything can be changed from here now."""
-    return {"pin": locked(), "device": known_device(headers), "may": may(headers)}
+    return state(known_device(headers), may(headers), outside)
+
+
+def state(device: bool, may: bool, outside: bool) -> dict:
+    """four_digits, at home only: the PIN is known to have exactly 4, so that a client can draw a box for each. A longer one and one whose
+    length is not known yet are the same answer, and the length is said nowhere."""
+    return {"pin": locked(), "device": device, "may": may} | ({} if outside else {"four_digits": _load().get("four_digits") is True})
 
 
 # ── the PIN ──
@@ -225,15 +232,23 @@ def unlock(pin, outside: bool = False) -> str:
     """The PIN typed on a device: its token."""
     with _lock:
         d = _copy(_check(pin, outside))
+        d["four_digits"] = len(pin) == 4  # a PIN from before this was noted
         token = _new_token(d)
         _save(d)
         return token
+
+
+def _easy(pin: str) -> bool:
+    """Four times the same digit, or a row up or down. Only a new PIN is asked this: one in use goes on working, and nothing says that it is easy."""
+    return len(pin) == 4 and (len(set(pin)) == 1 or pin in "0123456789" or pin in "9876543210")
 
 
 def set_pin(pin, current=None) -> str:
     """The first PIN, or another one: every other device is asked for it again. The token of the device that set it."""
     if not isinstance(pin, str) or not PIN_RE.fullmatch(pin):
         raise AdminError("a PIN is 4 to 12 digits")
+    if _easy(pin):  # before the one now is looked at: this is no try of it
+        raise AdminError("That one is easy to guess. Choose another.")
     if not profiles.is_admin(profiles.current()):
         raise AdminError(REFUSED, 403)
     with _lock:
@@ -246,7 +261,7 @@ def set_pin(pin, current=None) -> str:
                 raise AdminError(f"no PIN was set, because Settings > Wax Everywhere could not be turned off first ({e})", 500) from None
         salt = secrets.token_bytes(16)
         _links.clear()
-        d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "devices": {}}
+        d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "four_digits": len(pin) == 4, "devices": {}}
         token = _new_token(d)
         _save(d)
         return token

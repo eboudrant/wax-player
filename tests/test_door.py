@@ -50,7 +50,7 @@ class Doors(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         return httpd.server_address
 
-    def pin(self, pin="1234"):
+    def pin(self, pin="1357"):
         self.token = admins.set_pin(pin)
 
     def ask(self, where, method, path, body=None, **h):

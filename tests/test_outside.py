@@ -261,7 +261,7 @@ class OutsideTest(test_door.Doors):
         profiles.change(self.sam, {"admin": True})
         profiles.change("main", {"admin": False})
         with profiles.use(self.sam):
-            token = admins.set_pin("4821", "1234")
+            token = admins.set_pin("4821", "1357")
         for who in ("kim", "sam"):
             for h in ({}, {"X_Wax_Admin": token, "X_Wax_Profile": self.sam}):
                 with self.subTest(who=who, h=bool(h)):
