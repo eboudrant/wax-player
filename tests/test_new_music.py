@@ -15,6 +15,26 @@ from server import config, covers, database, duplicates, libraries, loudness, me
 FFMPEG = shutil.which("ffmpeg")
 
 
+class _Listed(list):
+    """What os.scandir gave, from a list."""
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if not self:
+            raise StopIteration
+        return self.pop(0)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.clear()
+
+    close = list.clear
+
+
 def _tone(path: Path, title: str, album: str, track: int):
     path.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
@@ -318,6 +338,58 @@ class NewMusicTest(unittest.TestCase):
         _tone(self.music / "Artist - New" / "01.flac", "One", "New", 1)
         _age(self.music / "Artist - New" / "01.flac", 60)
         with mock.patch.object(scanner, "_list_folders", side_effect=OSError("away")), self.assertRaises(OSError):
+            self.look(check=True)
+        self.look(check=True)
+        self.assertEqual(len(self.tracks()), 2)
+
+    def test_a_file_that_comes_while_its_folder_is_listed_is_found_by_the_next_check(self):
+        album = self.music / "Artist - Album"
+        _tone(album / "01.flac", "One", "Album", 1)
+        for p in (album / "01.flac", album, self.music):
+            _age(p, 600)
+        scandir = os.scandir
+
+        def comes_after(path="."):
+            entries = scandir(path)
+            if Path(path) != album or (album / "02.flac").exists():
+                return entries
+            with entries:
+                listed = list(entries)
+            shutil.copy(self.whole, album / "02.flac")  # just after the list was made
+            _age(album / "02.flac", 600)
+            return _Listed(listed)
+
+        with mock.patch.object(scanner.os, "scandir", comes_after):
+            scanner.scan(settle=True)
+        self.assertEqual(len(self.tracks()), 1)
+        self.look(check=True)
+        self.assertEqual(len(self.tracks()), 2)
+
+    def test_a_file_that_could_not_be_read_in_a_folder_check_is_tried_at_the_next(self):
+        _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
+        scanner.scan()
+        new = self.music / "Artist - New" / "01.flac"
+        _tone(new, "One", "New", 1)
+        _age(new, 600)
+        before = scanner.grouping_count()
+        with mock.patch.object(scanner.tags, "probe", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):  # the share stops answering
+            self.look(check=True)
+        self.assertEqual((len(self.tracks()), scanner.grouping_count()), (1, before), "nothing came, and no page loads its list again for nothing")
+        self.look(check=True)
+        self.assertEqual(len(self.tracks()), 2)
+
+    def test_a_folder_that_could_not_be_listed_in_a_folder_check_is_listed_at_the_next(self):
+        _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
+        scanner.scan()
+        new = self.music / "Artist - New" / "01.flac"
+        _tone(new, "One", "New", 1)
+        _age(new, 600)
+
+        def times_out(libs, missing, folders, unread):
+            unread.update(folders)
+            return {}
+
+        with mock.patch.object(scanner, "_list_folders", times_out):
             self.look(check=True)
         self.look(check=True)
         self.assertEqual(len(self.tracks()), 2)

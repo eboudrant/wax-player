@@ -13,8 +13,13 @@ let likedTracks = [];
 let _albumsJson = '';
 let _albumsLoaded = false;  // the first list of the page: nothing to announce
 
+let _albumsAsked = 0, _albumsShown = 0;  // the lists asked for, and the one shown
+
 async function loadAlbums() {
+  const mine = ++_albumsAsked;
   const list = await apiGet('/api/albums');
+  if (mine < _albumsShown) return;  // asked for before the one that is shown: it knows less
+  _albumsShown = mine;
   const json = JSON.stringify(list);
   if (json !== _albumsJson) {  // the hourly rescan of an unchanged library does not redraw the wall
     const before = _albumsLoaded ? albums : null;

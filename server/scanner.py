@@ -55,24 +55,30 @@ def walk(
     root: Path, dirs: dict[str, float] | None = None, unread: set[str] | None = None, odd: list[str] | None = None, other: Counter | None = None
 ) -> dict[str, tuple[float, int]]:
     """Relative path -> (mtime, size) for every audio file under root; `dirs` gets every folder's date (relative, "." for
-    root), `unread` the folders and files that could not be read, though nothing says they are gone, `odd` the folders and
-    files left out for their name (libraries.readable), `other` how many music files there are of each kind that is not read."""
+    root), looked at before the folder is listed: what comes meanwhile gives it another one. `unread` gets the folders and
+    files that could not be read, though nothing says they are gone, `odd` the folders and files left out for their name
+    (libraries.readable), `other` how many music files there are of each kind that is not read."""
     found: dict[str, tuple[float, int]] = {}
 
     def failed(e: OSError) -> None:
         if unread is not None and not _is_gone(e) and e.filename:
             unread.add(Path(e.filename).relative_to(root).as_posix())
 
+    def dated(folder: Path) -> None:
+        if dirs is not None:
+            try:
+                dirs[folder.relative_to(root).as_posix()] = folder.stat().st_mtime
+            except OSError:
+                pass
+
+    dated(root)
     for dirpath, dirnames, filenames in os.walk(root, onerror=failed):
         dirnames[:] = sorted(d for d in dirnames if d not in config.SKIP_DIRS and not d.startswith("."))
         if odd is not None:
             odd += [d for d in dirnames if not libraries.readable(d)]
         dirnames[:] = [d for d in dirnames if libraries.readable(d)]
-        if dirs is not None:
-            try:
-                dirs[Path(dirpath).relative_to(root).as_posix()] = os.stat(dirpath).st_mtime
-            except OSError:
-                pass
+        for d in dirnames:
+            dated(Path(dirpath) / d)
         for name in filenames:
             kind = Path(name).suffix.lower()
             if other is not None and kind in config.OTHER_AUDIO and not name.startswith("."):
@@ -234,6 +240,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         cue_lock = threading.Lock()
         replaced: set[str] = set()  # albums with a track whose sound is another one now
         pending: list[tuple] = []
+        lost: set[str] = set()  # new or changed files that could not be read, though the fault is not in them
         moved.note(changed)
 
         def flush():
@@ -259,6 +266,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                     t = None
                 if t is None and _opens(rel, libs):
                     _damaged[rel] = found[rel]
+                elif t is None:
+                    lost.add(rel)
                 if t is not None:
                     mtime, size = found[rel]
                     _damaged.pop(rel, None)
@@ -275,6 +284,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 if not quiet:
                     _set(done=i)
         flush()
+        _look_again(unread, lost, {f for f in folders or () if _root_of(f, libs) in missing})
+        changed = [p for p in changed if p not in lost]
         if replaced:
             loudness.forget(replaced)
 
@@ -286,6 +297,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 c.commit()
 
         if quiet:  # the folder check: only what changed, nothing shown
+            waiting |= {Path(p).parent.as_posix() for p in lost}  # tried again soon: what moved there is told then, at the latest by a full scan
             ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
             if changed or removed or ready:
                 rebuild_albums(announce=False)
@@ -920,6 +932,13 @@ def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]
                 unread.add(vf)
             continue  # gone: its tracks leave
     return found
+
+
+def _look_again(unread: set[str], lost: set[str], away: set[str]) -> None:
+    """The next folder check looks once more at what this look could not read, though the folders' dates stay the same."""
+    folders = unread | {Path(p).parent.as_posix() for p in unread | lost} | away
+    with _watch_lock:
+        _dirs.update(dict.fromkeys(folders & set(_dirs), -1.0))
 
 
 def _settle(changed: list[str], found: dict, removed: list[str], folders: set[str] | None) -> list[str]:
