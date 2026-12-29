@@ -1,3 +1,5 @@
+<p align="center"><img src="static/logo.svg" width="120" alt=""></p>
+
 # wax-player: your music library, played on your hi-fi
 
 wax-player plays the music you own (FLAC, MP3, WAV, AIFF) on your hi-fi. It runs at home, on your NAS or computer. You

@@ -21,6 +21,7 @@ none), skipped (the person's choice), untested (it could not be tried). The verd
 
 from __future__ import annotations
 
+import hashlib
 import random
 import secrets
 import threading
@@ -127,7 +128,9 @@ class Run:
         return f"{self.pl._base_url()}/devicetest/{f.name}"
 
     def _meta(self, f, length: float) -> str:
-        art = f"{self.pl._base_url()}/static/icons/icon-512.png"
+        # a device keeps a picture by its address: another icon has another one
+        icon = config.STATIC_DIR / "icons" / "icon-512.png"
+        art = f"{self.pl._base_url()}/static/icons/icon-512.png?v={hashlib.sha256(icon.read_bytes()).hexdigest()[:12]}"
         return didl(self._url(f), MIME[f.suffix], "Device test", "wax-player", "Soft beeps", art, length, item_id=f.stem)
 
     def play(self, f, length: float) -> None:

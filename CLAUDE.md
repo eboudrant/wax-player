@@ -198,7 +198,7 @@ Written to be shared with More'Wax later (it knows nothing about either app). `p
 Showcase (the component lab): `static/lab/` (served at /static/lab/, and on GitHub Pages at /design/): tokens, themes side by
 side, components, volume swipe; relative paths only, the app's own code on pretend data, nothing sent to a device; a new
 component goes in `components.html`, a new theme shows up by itself.
-Home Screen app: `static/manifest.webmanifest`, `static/icon.svg` and `static/icons/` (PNGs made from it with `sips`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
+Home Screen app: `static/manifest.webmanifest`, `static/icon.svg`, `static/logo.svg` (the tab's) and `static/icons/`, all made from the one drawing `tools/icon/icon.svg` by `tools/icon_files.py` (`tests/test_icon.py`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
 Self-update (`docs/self-update.md`): `launcher/launcher.py` is the image's first process, root.
 It starts the server as the NAS user, and when asked through a pipe (`server/launch.py`: `ready <port>`, `update X.Y.Z`, `back X.Y.Z`) fetches that
 GitHub release, checks `release.json`'s signature with `openssl` and `launcher/release-key*.pub`, rehearses it (`server.py --version`),

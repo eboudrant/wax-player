@@ -1,0 +1,9 @@
+{
+  "from": "69f8acfef1490957d0552e3120141e502483fa7a971967a3a57689c56558a24b",
+  "files": {
+    "static/icons/icon-180.png": "ee981a97865e361fa363ccef583c8268f750a629753d5be2ec05e55dfd4f0097",
+    "static/icons/icon-192.png": "a1f7042ebc68c7b32c07288336b4201c7029f8ef8f4af54ba06f8ae03a0b3d9f",
+    "static/icons/icon-512.png": "a1440e3727b4960fb1cb1543aac8116d0770fa4dfec866fb117686fcbff7a342",
+    "static/icons/icon-maskable-512.png": "4b8b687768ec3eb5cef6ac5d60739440b09e37969fb3c3ca87434fed7136a4b4"
+  }
+}
