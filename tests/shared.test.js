@@ -20,7 +20,8 @@ function wrong(value, shape, at) {
   if (shape === 'any') return [];
   if (/^[a-z]/.test(shape)) return typeof value === shape ? [] : [`${at} is ${value === null ? 'null' : typeof value}, not ${shape}`];
   if (typeof value !== 'object' || value === null) return [`${at} is not a ${shape}`];
-  return Object.entries(API.types[shape]).flatMap(([k, s]) => (k in value ? wrong(value[k], s, `${at}.${k}`) : [`${at}.${k} is missing`]));
+  const some = Object.entries(API.sometimes[shape] || {}).filter(([k]) => k in value);
+  return [...Object.entries(API.types[shape]), ...some].flatMap(([k, s]) => (k in value ? wrong(value[k], s, `${at}.${k}`) : [`${at}.${k} is missing`]));
 }
 
 test('the made files are up to date (node tools/shared_files.js makes them)', () => {

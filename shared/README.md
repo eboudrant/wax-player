@@ -13,8 +13,8 @@ Plain JSON files, no code.
 the server's player by `tests/test_queue_cases.py`.
 
 **`api.json`**: `types` lists the fields that must be there. `"number?"` may be null, `"any"` is a value of any kind, `["Track"]` is a list, a name with a capital is another
-type. An answer may hold more than is listed: a client ignores what it does not know. The real server (`tests/test_shared.py`) and the demo's
-fake API (`tests/shared.test.js`) are tested against it.
+type. `sometimes` has fields that may be missing. An answer may hold more than is listed: a client ignores what it does not know. The real server
+(`tests/test_shared.py`) and the demo's fake API (`tests/shared.test.js`) are tested against it.
 
 **What a client tells later** (`POST /api/outbox`, `"outbox"` in `can`): likes, tags and listens from while the server could not be reached, each with an id of the
 client's, each counted once. The lines and the answers are described at the top of `server/outbox.py`; `OutboxAnswer` is the answer's shape. A refused line also

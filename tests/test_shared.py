@@ -31,7 +31,8 @@ def wrong(value, shape, at: str) -> list[str]:
         return [] if good else [f"{at} is {value!r}, not a {shape}"]
     if not isinstance(value, dict):
         return [f"{at} is not a {shape}"]
-    return [w for k, s in API["types"][shape].items() for w in (wrong(value[k], s, f"{at}.{k}") if k in value else [f"{at}.{k} is missing"])]
+    fields = [*API["types"][shape].items(), *((k, s) for k, s in API["sometimes"].get(shape, {}).items() if k in value)]
+    return [w for k, s in fields for w in (wrong(value[k], s, f"{at}.{k}") if k in value else [f"{at}.{k} is missing"])]
 
 
 class VersionsTest(unittest.TestCase):

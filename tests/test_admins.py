@@ -242,6 +242,9 @@ class AdminsTest(unittest.TestCase):
             now = pin
         self.assertEqual(self.four(via="8.8.8.8"), "not said")
         self.assertNotIn("four_digits", self.ask("/api/profiles", via="8.8.8.8")[1]["admin"])
+        token = self.ask("/api/admin/unlock", {"pin": now, "token": True})[1]["token"]
+        status, answer, _ = self.ask(f"/api/profiles/{self.sam}", {"name": "Sam"}, via="8.8.8.8", token=token)
+        self.assertEqual((status, "four_digits" in answer["admin"]), (200, False))
         self.assertNotIn("four_digits", self.ask("/api/admin/unlock", {"pin": now}, via="8.8.8.8")[1]["admin"])
         self.assertNotIn("four_digits", door.NOBODY)
 
@@ -259,6 +262,11 @@ class AdminsTest(unittest.TestCase):
         self.assertIs(self.ask("/api/admin/unlock", {"pin": "4821"})[1]["admin"]["four_digits"], True)
         self.assertIs(self.four(), True)
         self.assertEqual(self.ask("/api/backup", token=token)[0], 200)
+        for lie in (False, "yes", None):  # a file that says something else is put right, also by the PIN typed outside
+            f.write_text(json.dumps({**old, "four_digits": lie}))
+            self.assertIs(self.four(), False)
+            self.assertEqual(self.ask("/api/admin/unlock", {"pin": "4821"}, via="8.8.8.8")[0], 200)
+            self.assertIs(self.four(), True)
 
     def test_an_easy_new_one_is_refused_and_costs_no_try(self):
         said = json.loads((ROOT / "shared/cases/admin-pin.json").read_text(encoding="utf-8"))
