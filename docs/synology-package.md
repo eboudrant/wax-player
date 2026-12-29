@@ -258,7 +258,7 @@ Likes and plays follow, as they are kept by path inside `/music`. To go back: st
 ## 4. Building it
 
 - **`packages/synology/`** holds the parts as plain files, so that they can be read and reviewed: `INFO.in`, `conf/`, `scripts/`, the wizards, `ui/`, icons.
-  The PNGs are made once from `static/icon.svg` and committed, as in `static/icons/`.
+  The PNGs are made by `tools/icon_files.py` from the one drawing, `tools/icon/icon.svg`, and committed, as in `static/icons/`.
 - **`tools/make_spk.py`**, standard library only: fills in the version and the image's name from `launcher/runtime.json` and `versions.BASES`, makes
   `package.tgz` and the outer tar. Fixed dates and owners, so the same commit gives the same bytes. Synology's own toolkit (a Linux system
   with root) is not needed for a package without programs.

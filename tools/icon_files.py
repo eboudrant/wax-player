@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Every file of the icon, from one drawing: python3 tools/icon_files.py
 
-A new icon: put the drawing in tools/icon/icon.svg (square, edge to edge, what is cut out shows the white behind), run this, look at the files, commit
-them all. tests/test_icon.py says so when they are not of this drawing. It needs rsvg-convert (`brew install librsvg`) and ffmpeg."""
+A new icon: put the drawing in tools/icon/icon.svg (round, edge to edge in a square viewBox: what is cut out shows the white behind), run this,
+look at the files, commit them all. tests/test_icon.py says so when they are not of this drawing. It needs rsvg-convert (`brew install librsvg`) and ffmpeg."""
 
 import hashlib
 import json
@@ -29,15 +29,23 @@ PICTURES = {  # file -> pixels, share
 
 
 def svg(drawing: str, share: float, disc: bool = False) -> str:
-    """The drawing in the middle of white: a square, or a disc with nothing around it."""
-    box = re.search(r'<svg\b[^>]*\bviewBox="0 0 ([\d.]+) ([\d.]+)"', drawing)
+    """The drawing in the middle of white: a square, or a disc with nothing around it. It keeps all that its own <svg> says (colours, namespaces) but
+    its size. The ground's colour is a style of its own, so that no <style> of the drawing paints it."""
+    root = re.search(r"<svg\b([^>]*)>(.*)</svg>", drawing, re.S)
+    box = root and re.search(r"""\sviewBox=["']0 0 ([\d.]+) ([\d.]+)["']""", root[1])
     if not box or box[1] != box[2]:
         raise SystemExit('the drawing has to be square, with a viewBox="0 0 <size> <size>"')
-    inside = re.sub(r"<title>.*?</title>|<!--.*?-->|<metadata\b.*?</metadata>", "", re.search(r"<svg\b[^>]*>(.*)</svg>", drawing, re.S)[1], flags=re.S).strip()
-    at, half = round(SIZE * (1 - share) / 2, 2), SIZE // 2
-    ground = f'<circle cx="{half}" cy="{half}" r="{half}" fill="{GROUND}"/>' if disc else f'<rect width="{SIZE}" height="{SIZE}" fill="{GROUND}"/>'
-    placed = f'<g transform="translate({at} {at}) scale({round(SIZE * share / float(box[1]), 5)})">'
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}" width="{SIZE}" height="{SIZE}">\n{ground}\n{placed}\n{inside}\n</g>\n</svg>\n'
+    says = re.sub(r"""\s(?:x|y|width|height)=(?:"[^"]*"|'[^']*')""", "", root[1]).strip()
+    if "xmlns=" not in says:
+        says = f'xmlns="http://www.w3.org/2000/svg" {says}'
+    inside = re.sub(r"<title\b.*?</title>|<!--.*?-->|<metadata\b.*?</metadata>", "", root[2], flags=re.S).strip()
+    at, wide, half = round(SIZE * (1 - share) / 2, 2), round(SIZE * share, 2), SIZE // 2
+    white = f'style="fill:{GROUND};stroke:none"'
+    ground = f'<circle cx="{half}" cy="{half}" r="{half}" {white}/>' if disc else f'<rect width="{SIZE}" height="{SIZE}" {white}/>'
+    placed = f'<svg x="{at}" y="{at}" width="{wide}" height="{wide}" {says}>'
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}" width="{SIZE}" height="{SIZE}">\n{ground}\n{placed}\n{inside}\n</svg>\n</svg>\n'
+    )
 
 
 def drawn(drawing: str) -> dict[str, str]:
@@ -72,11 +80,11 @@ def recipe(drawing: str) -> str:
 
 def main() -> None:
     drawing = DRAWING.read_text()
+    pictures = {name: picture(drawing, *how) for name, how in PICTURES.items()}  # first: a drawing that cannot be read changes no file
     for name, text in drawn(drawing).items():
         (ROOT / name).write_text(text)
     sums = {}
-    for name, how in PICTURES.items():
-        png = picture(drawing, *how)
+    for name, png in pictures.items():
         (ROOT / name).write_bytes(png)
         sums[name] = hashlib.sha256(png).hexdigest()
         print(f"  {name}: {len(png)} bytes")

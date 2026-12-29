@@ -15,11 +15,12 @@ Prompts summary: a record with the letters "Wax" cut out takes the place of the 
 ## Changes
 - `tools/icon/`, `tools/icon_files.py`; `static/logo.svg`, `static/icon.svg`, `static/icons/`, `static/manifest.webmanifest`
 - `server/devicetest.py`: the picture's address
-- `README.md`: the icon at the top
+- `README.md`: the icon at the top; `docs/synology-package.md`: where icons come from
+- `tests/screenshots/`: the players' test with the new icon
 
 ## Verification
-- `tests/test_icon.py`: every file is of this drawing, no notes, no transparency, the safe circle, the test's address
+- `tests/test_icon.py`: every file is of this drawing, no notes, no transparency, the safe circle, a drawing keeps the colours its own `<svg>` says, the test's address
 - Looked at in 16 and 32 pixels on light and dark tabs, on screens with one and two pixels for each point
 
 ## Files modified
-- the files above, `CLAUDE.md`, the page's pictures that show the icon
+- the files above, `CLAUDE.md`

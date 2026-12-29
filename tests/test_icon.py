@@ -5,6 +5,7 @@ import json
 import re
 import struct
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -45,6 +46,18 @@ class IconTest(unittest.TestCase):
         now = devicetest.Run._meta(run, Path("a.flac"), 5.0)
         kept = hashlib.sha256((t.ROOT / "static/icons/icon-512.png").read_bytes()).hexdigest()[:12]
         self.assertIn(f"http://server/static/icons/icon-512.png?v={kept}<", now)
+
+    def test_a_drawing_keeps_what_its_own_svg_says(self):
+        """Colours and namespaces often stand on the <svg> itself; a <style> of the drawing must not paint the ground."""
+        drawing = """<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width='24' viewBox='0 0 24 24'
+          fill="none" stroke="red" stroke-width="2"><title id="t">x</title><style>rect{fill:red}</style><circle id="a" cx="12" cy="12" r="9"/>
+          <use xlink:href="#a"/></svg>"""
+        ground, placed = ET.fromstring(t.svg(drawing, 0.5))
+        self.assertIn("fill:#ffffff", ground.get("style"))
+        self.assertEqual(
+            [placed.get(k) for k in ("fill", "stroke", "stroke-width", "viewBox", "width", "x")], ["none", "red", "2", "0 0 24 24", "512.0", "256.0"]
+        )
+        self.assertEqual([e.tag.split("}")[1] for e in placed], ["style", "circle", "use"])
 
     def test_a_drawing_that_is_not_square_is_refused(self):
         with self.assertRaises(SystemExit):
