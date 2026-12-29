@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS u.set_refusals (
 SEP = "\x1f"
 KEY_PREFIX = f"set{SEP}"
 MIN_DISCS, MAX_DISCS = 2, 100
+MAX_TRACKS = 1_000_000  # of a set made one disc: far more than there are
 MAX_TEXT = 300
 
 _edit_lock = threading.Lock()  # one change at a time
@@ -109,7 +110,11 @@ def load(c) -> list[dict]:
     for r in c.execute("SELECT set_id, disc_key, position, name, title FROM u.album_set_discs ORDER BY position, disc_key"):
         discs.setdefault(r["set_id"], []).append(dict(r))
     order: dict[str, dict[str, int]] = {}
-    for r in c.execute("SELECT set_id, track_path, position FROM u.album_set_tracks WHERE typeof(position) = 'integer' ORDER BY position, track_path"):
+    for r in c.execute(
+        "SELECT set_id, track_path, position FROM u.album_set_tracks WHERE typeof(position) = 'integer' AND position BETWEEN 1 AND ?"
+        " ORDER BY position, track_path",
+        (MAX_TRACKS,),
+    ):
         order.setdefault(r["set_id"], {})[r["track_path"]] = r["position"]
     for s in sets:
         s["discs"], s["order"] = discs.get(s["id"], []), order.get(s["id"], {})

@@ -647,13 +647,19 @@
           </div>
         </div>
         <div id="set-covers" class="hidden flex flex-wrap gap-2 pt-3"></div>
-        <p id="set-count" class="pt-4 pb-1 font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline"></p>
+        <div id="set-one" class="choice-of-two mt-4 hidden" role="radiogroup" aria-label="How they are shown"></div>
+        <div class="flex items-center justify-between gap-3 pt-3 pb-1">
+          <p id="set-count" class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline"></p>
+          <button id="set-order" class="order-pick hidden" type="button" aria-haspopup="menu" aria-expanded="false" onclick="AlbumSets.pickOrder(this)"></button>
+        </div>
         <ol id="set-discs"></ol>
+        <ol id="set-tracks" class="hidden"></ol>
+        <p id="set-say" class="sr-only" aria-live="polite"></p>
         <div id="set-more" class="hidden pt-4">
           <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline pb-1">Perhaps also</p>
           <div id="set-more-list"></div>
         </div>
-        <div class="pt-4">
+        <div id="set-adding" class="pt-4">
           <input id="set-search" class="set-field" type="search" autocomplete="off" spellcheck="false" placeholder="Add a disc: search your albums" aria-label="Add a disc: search your albums" oninput="AlbumSets.search()">
           <div id="set-found" class="pt-1"></div>
         </div>
@@ -949,6 +955,7 @@
 <script src="/static/js/album.js"></script>
 <script src="/static/js/discs.js"></script>
 <script src="/static/js/coverflight.js"></script>
+<script src="/static/js/onedisc.js"></script>
 <script src="/static/js/albumsets.js"></script>
 <script src="/static/js/albumedit.js"></script>
 <script src="/static/js/covers.js"></script>

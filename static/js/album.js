@@ -141,6 +141,7 @@ function _renderAlbumBody(album, track = null) {
     </div>
     <div class="grid gap-8 mt-10 @5xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)] items-start">
       <div class="min-w-0">
+        ${AlbumSets.oneHtml(album)}
         ${Discs.html(album, track)}
       </div>
       <div class="space-y-4 min-w-0">
