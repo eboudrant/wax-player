@@ -2,15 +2,33 @@
 
 import http.server
 import json
+import random
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from server import albumsets, boxsets, config, covers, database, duplicates, history, libraries, libstats, listenstats, loudness, renderers, scanner, userdata
+from server import (
+    albumedits,
+    albumsets,
+    boxsets,
+    config,
+    covers,
+    database,
+    duplicates,
+    history,
+    libraries,
+    libstats,
+    listenstats,
+    loudness,
+    renderers,
+    scanner,
+    userdata,
+)
 from server.handler import Handler
 
 # folder, album title, artist, year, songs
@@ -459,6 +477,130 @@ class ApiTest(SetsCase):
         self.assertEqual(self.call("/api/sets/nothex/ungroup", {})[0], 404)
         self.assertEqual(self.call("/api/sets/refuse", {"place": BOX})[0], 200)
         self.assertEqual(len(self.call("/api/sets/suggestions")[1]), 1)
+
+
+class OnlyItsAlbumsTest(unittest.TestCase):
+    """A set or a correction works out its own albums again, not the library. It has to say the same."""
+
+    TABLES = ("tracks", "albums", "set_discs")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for where, what in ((renderers, "SETTINGS_FILE"), (config, "ART_DIR")):
+            p = mock.patch.object(where, what, Path(tmp.name) / what)
+            p.start()
+            self.addCleanup(p.stop)
+        config.ART_DIR.mkdir()
+        self.addCleanup(database.connect, ":memory:", ":memory:")
+        self.addCleanup(albumsets.forget)
+        self.dir, self.n = Path(tmp.name), 0
+        self.full = scanner.rebuild_albums
+        self.whole = 0
+        p = mock.patch.object(scanner, "rebuild_albums", self.rebuild)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def new(self):
+        self.n += 1
+        database.connect(self.dir / f"library{self.n}.db", self.dir / f"user{self.n}.db")
+        albumsets.forget()
+
+    def rebuild(self, announce=True, only=None):
+        if only is None:
+            self.whole += 1
+        return self.full(announce, only)
+
+    def dump(self) -> dict:
+        with database.lock():
+            c = database.conn()
+            return {t: [dict(r) for r in c.execute(f"SELECT * FROM {t} ORDER BY {'disc_key' if t == 'set_discs' else 'id'}")] for t in self.TABLES}
+
+    def same(self, what):
+        """The whole library, worked out anew, says what is there already."""
+        self.assertEqual(self.whole, 0, f"{what}: the whole library was worked out")
+        there = self.dump()
+        self.full()
+        for table, rows in self.dump().items():
+            self.assertEqual([a for a in there[table] if a not in rows], [b for b in rows if b not in there[table]], f"{what}: {table}")
+            self.assertEqual(len(rows), len(there[table]), what)
+
+    def library(self, r):
+        words = ["Amber", "Night", "Paper", "Glass", "Low Tide", "CD1", "Orbit (CD2)", "Volume 3", "Alive - CD2", "Alive - CD1", "Alive"]
+        for i in range(r.randint(6, 16)):
+            place = r.choice(["", "", "Kite/", "Box/", "Box (CD1)/", "Kite/Orbit/", "@more/Kite/"])
+            title, artist, year = r.choice(words), r.choice(["Kite", "The Kite", "Mira"]), r.choice([0, 1999, 2004])
+            folder = place + r.choice([f"CD{r.randint(1, 4)}", f"{title}", f"{title} {i}", f"{title} {i}/CD1", f"{title} - CD{r.randint(1, 3)}"])
+            for n in range(r.randint(1, 3)):
+                database.conn().execute(
+                    "INSERT OR IGNORE INTO tracks (path, folder, mtime, size, title, artist, album, album_artist, track_no, disc_no, year, genre, duration,"
+                    " codec, sample_rate, bits) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?, ?, 200, 'flac', 44100, 16)",
+                    (f"{folder}/{i}-{n}.flac", folder, i, f"Song {i} {n}", artist, r.choice([title, title, "Other"]), artist, n, r.choice([0, 0, 1, 2]), year,
+                     r.choice(["", "Folk", "Jazz; Pop"])),
+                )  # fmt: skip
+        database.conn().commit()
+
+    def test_it_says_the_same_as_the_whole_library(self):
+        r = random.Random(7)
+        done = Counter()
+        for round_ in range(60):
+            self.new()
+            self.library(r)
+            self.full()
+            for step in range(6):
+                albums = database.query("SELECT id, key FROM albums ORDER BY id")
+                alone = [a["id"] for a in albums if not albumsets.set_id_of(a["key"])]
+                sets = [albumsets.set_id_of(a["key"]) for a in albums if albumsets.set_id_of(a["key"])]
+                apart = [s["id"] for s in database.query("SELECT id FROM u.album_sets WHERE ungrouped > 0")]
+                what = r.choice(["group", "group", "change", "ungroup", "restore", "correct"])
+                self.whole = 0
+                fields = {"title": r.choice(["Set", "Amber"]), "artist": "Kite", "year": r.choice(["", "2001"]), "genre": r.choice(["", "Pop", "Folk"])}
+                try:
+                    if what == "group" and len(alone) > 1:
+                        albumsets.save(
+                            {**fields, "discs": [{"id": i, "name": r.choice(["", "One"])} for i in r.sample(alone, r.randint(2, min(5, len(alone))))]}
+                        )
+                    elif what == "change" and sets:
+                        sid = r.choice(sets)
+                        rows = database.query("SELECT disc_key FROM u.album_set_discs WHERE set_id = ? ORDER BY position", (sid,))
+                        discs = [{"ref": albumsets._ref(d["disc_key"]), "name": ""} for d in rows] + [{"id": i} for i in alone[:2]]
+                        r.shuffle(discs)
+                        albumsets.save({**fields, "discs": discs[: max(2, len(discs) - 1)]}, sid)
+                    elif what == "ungroup" and sets:
+                        albumsets.ungroup(r.choice(sets))
+                    elif what == "restore" and apart:
+                        albumsets.restore(r.choice(apart))
+                    elif what == "correct":
+                        a = r.choice(albums)
+                        one = {"genre": r.choice(["Dub", None])} if albumsets.set_id_of(a["key"]) else {"title": r.choice(["New", None]), "year": "1977"}
+                        albumedits.save(a["id"], one)
+                    else:
+                        continue
+                except albumsets.SetError as e:
+                    self.assertIn("in another set", str(e))
+                    continue
+                done[what] += 1
+                self.same(f"{round_}.{step} {what}")
+        self.assertGreater(min(done[w] for w in ("group", "change", "ungroup", "restore", "correct")), 3, done)
+
+    def test_the_whole_library_when_it_is_not_sure(self):
+        self.new()
+        add_album("Mira/Pier", "Pier", "Mira", 2001, ["Rope"])
+        add_album("Mira/Gull", "Gull", "Mira", 2002, ["Crane"])
+        add_album("Kite/Fold", "Fold", "Kite", 2003, ["Cut"])
+        self.full()
+        ids = {a["title"]: a["id"] for a in database.query("SELECT id, title FROM albums")}
+        body = {"title": "Both", "artist": "Mira", "discs": [{"id": ids["Pier"]}, {"id": ids["Gull"]}]}
+        add_album("Kite/New", "New", "Kite", 2004, ["Glue"])  # a scan found it and did not group it yet
+        album = albumsets.save(body)
+        self.assertEqual({a["title"] for a in database.query("SELECT title FROM albums")}, {"Both", "Fold", "New"})
+        with database.lock():  # read again with another title, and not grouped yet
+            database.conn().execute("UPDATE tracks SET album = 'Ebb' WHERE folder = 'Mira/Gull'")
+            database.conn().commit()
+        albumsets.ungroup(albumsets.set_id_of(database.query("SELECT key FROM albums WHERE id = ?", (album,))[0]["key"]))
+        self.assertEqual({a["title"] for a in database.query("SELECT title FROM albums")}, {"Pier", "Ebb", "Fold", "New"})
+        self.whole = 0
+        self.same("after that")
 
 
 if __name__ == "__main__":

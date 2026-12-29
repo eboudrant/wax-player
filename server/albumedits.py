@@ -219,7 +219,7 @@ def save(album_id: int, changes: dict) -> bool:
                 c.rollback()
                 raise
         albumsets.forget()  # likely sets show the albums' names
-        scanner.rebuild_albums()
+        scanner.rebuild_albums(only=albumsets.discs_in(album["key"]) if is_set else {album["key"]})
         albumsets.forget()
         database.rebuild_search_index()
         player.names_changed()
