@@ -1010,8 +1010,7 @@ test.describe('Profiles: who is listening', () => {
   /** The PIN typed in the dialog, one field after the other. */
   async function type(page, ...pins) {
     for (const pin of pins) {
-      await page.locator('#pin-field').fill(pin);
-      await page.locator('#pin-save').click();
+      await page.locator('#pin-field').pressSequentially(pin);
     }
   }
 
@@ -1033,10 +1032,9 @@ test.describe('Profiles: who is listening', () => {
     await pin.getByText('Set a PIN').click();
     await expect(page.locator('#pin-field')).toBeFocused();
     await type(page, '4821', '4822');
-    await expect(page.locator('#pin-error')).toContainText('not the same');
+    await expect(page.locator('#pin-error')).toHaveText('Not the same. Choose it again.');
     await expect(page.locator('#pin-modal')).toHaveScreenshot('pin-set.png');
     await expect(page.locator('#pin-field')).toHaveAttribute('type', 'text');  // in a password field the browser offers to make up a password
-    await expect(page.locator('#pin-field')).toHaveCSS('-webkit-text-security', 'disc');  // and still nobody reads it over a shoulder
     await type(page, '4821', '4821');
     await expect(page.locator('#pin-modal')).toBeHidden();
     await expect(pin).toContainText('Only an admin can change the settings');
@@ -1069,7 +1067,7 @@ test.describe('Profiles: who is listening', () => {
     await page.evaluate(() => { location.hash = '#settings'; });
     await page.locator('#settings-admin').getByText('Enter the PIN').click();
     await type(page, '0000');
-    await expect(page.locator('#pin-error')).toHaveText('This is not the PIN');
+    await expect(page.locator('#pin-error')).toHaveText('This is not the PIN.');
     await type(page, '4821');
     await expect(page.locator('#pin-modal')).toBeHidden();
     await expect(page.locator('#view-settings')).not.toHaveClass(/settings-own/);
@@ -1148,7 +1146,7 @@ test.describe('Profiles: who is listening', () => {
     await type(page, '1234');
     await type(page, '1234');
     await expect(page.locator('#pin-error')).toHaveText('That one is easy to guess. Choose another.');
-    await expect(page.locator('#pin-fields')).toContainText('A new PIN');
+    await expect(page.locator('#pin-fields')).toContainText('New PIN');
     await type(page, '4821');
     await type(page, '4821');
     await expect(page.locator('#pin-modal')).toBeHidden();
@@ -1160,6 +1158,114 @@ test.describe('Profiles: who is listening', () => {
     await type(page, '5079');  // the old one is not asked again
     await type(page, '5079');
     await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
+  /** Everybody's page with a PIN, asked for it. */
+  async function asked(page, pin = '4821', before = () => {}) {
+    await mockApi(page, { live: 'people' });
+    await before();
+    await page.goto('/#settings');
+    await page.evaluate(async p => { await apiPost('/api/admin/pin', { pin: p }); await apiPost('/api/admin/lock'); await pollStatus(); }, pin);
+    await page.locator('#settings-admin').getByText('Enter the PIN').click();
+    await expect(page.locator('#pin-field')).toBeFocused();
+  }
+
+  test('the PIN in boxes: the 4th digit sends it once; wrong, it is empty and ready', async ({ page }) => {
+    await asked(page);
+    const sent = [];
+    let go = null;
+    await page.route('**/api/admin/unlock', async r => { sent.push(r.request().postDataJSON().pin); await new Promise(done => { go = done; }); await r.fallback(); });
+    const field = page.locator('#pin-field'), boxes = page.locator('.number-box'), said = page.locator('#number-boxes-typed');
+    await field.pressSequentially('48');
+    await expect(boxes).toHaveText(['•', '8', '', '']);  // the last one can be read, for a moment
+    await expect(boxes).toHaveText(['•', '•', '', '']);
+    await expect(said).toHaveText('2 of 4 typed');
+    expect(await page.locator('#pin-modal').ariaSnapshot()).not.toMatch(/\b(48|8)\b/);
+    await expect(page.locator('#pin-buttons')).toBeHidden();
+    await page.keyboard.press('Backspace');
+    await field.pressSequentially('x0');
+    await expect(said).toHaveText('2 of 4 typed');
+    await field.pressSequentially('0012');  // two more than it takes
+    await expect.poll(() => sent).toEqual(['4000']);
+    await expect(page.locator('#pin-wait')).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(boxes).toHaveText(['•', '•', '•', '•']);  // the last one is never shown
+    go();
+    await expect(page.locator('#pin-error')).toHaveText('This is not the PIN.');
+    await expect(boxes).toHaveText(['', '', '', '']);
+    await expect(field).toBeFocused();
+    await expect(page.locator('#pin-wait')).toBeHidden();
+    await expect(page.locator('#pin-modal')).toHaveScreenshot('pin-wrong.png');
+    await field.pressSequentially('4821');
+    await expect(page.locator('#pin-error')).toHaveText('');
+    await expect.poll(() => sent).toEqual(['4000', '4821']);
+    go();
+    await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
+  test('the PIN filled in at once waits for OK, and none is pasted', async ({ page }) => {
+    await asked(page);
+    const field = page.locator('#pin-field');
+    expect(await field.evaluate(f => !f.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true })))).toBe(true);
+    await field.fill('4821');
+    await expect(page.locator('#pin-save')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.locator('#pin-modal')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
+  test('a longer PIN has a field and a button', async ({ page }) => {
+    await asked(page, '482148');
+    await expect(page.locator('.number-box')).toHaveCount(0);
+    await expect(page.locator('#pin-field')).toHaveCSS('-webkit-text-security', 'disc');
+    await page.locator('#pin-field').pressSequentially('482148');
+    await page.locator('#pin-save').click();
+    await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
+  test('too many wrong PINs: counted down, then ready', async ({ page }) => {
+    await asked(page, '4821', () => page.clock.install({ time: new Date(FAKE.NOW * 1000) }));
+    await page.route('**/api/admin/unlock', r => r.fulfill({ status: 429, json: { error: 'this is not the PIN: try again in 30 seconds', wait: 30 } }), { times: 1 });
+    await page.locator('#pin-field').pressSequentially('0000');
+    const says = page.locator('#pin-error [aria-hidden]');
+    await expect(says).toHaveText('Try again in 30 seconds.');
+    await page.clock.fastForward(10000);
+    await expect(says).toHaveText(/^Try again in (20|19) seconds\.$/);
+    await page.locator('#pin-field').pressSequentially('4821');
+    await expect(page.locator('#number-boxes-typed')).toHaveText('0 of 4 typed');
+    await page.clock.fastForward(21000);
+    await expect(page.locator('#pin-error')).toHaveText('');
+    await expect(page.locator('#pin-field')).toBeFocused();
+    await expect(page.locator('#number-boxes-typed')).toHaveText('0 of 4 typed');
+    await page.locator('#pin-field').pressSequentially('4821');
+    await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
+  test('removing the PIN takes a button', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await page.evaluate(async () => { await apiPost('/api/admin/pin', { pin: '4821' }); await pollStatus(); });
+    await page.locator('#settings-pin').getByText('Remove it').click();
+    await expect(page.locator('#pin-save')).toBeHidden();
+    await page.locator('#pin-field').pressSequentially('4821');
+    await expect(page.locator('#pin-save')).toHaveText('Remove the PIN');
+    await page.locator('#pin-save').click();
+    await expect(page.locator('#pin-modal')).toBeHidden();
+    await expect(page.locator('#settings-pin')).toContainText('Set a PIN');
+  });
+
+  test('the boxes of the PIN on a narrow phone with the largest text, in each theme', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await asked(page);
+    await page.locator('#pin-field').pressSequentially('48');
+    for (const theme of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
+      await page.evaluate(id => { WaxDesign.apply(id); document.documentElement.style.setProperty('--wx-text-scale', '1.3'); }, theme);
+      expect(await page.evaluate(() => {
+        const all = [...document.querySelectorAll('.number-box')].map(b => b.getBoundingClientRect()), d = document.querySelector('#pin-modal .app-modal-content').getBoundingClientRect();
+        return all.every((b, i) => b.left > d.left && b.right < d.right && b.width > 30 && (!i || b.left > all[i - 1].right));
+      }), theme).toBe(true);
+    }
   });
 
   test('who is no admin and opens a closed page of the settings has what is theirs', async ({ page }) => {
