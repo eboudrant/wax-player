@@ -13,7 +13,12 @@ const AlbumSets = (() => {
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   async function post(path, body = {}) {
-    const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+    let r;
+    try {
+      r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+    } catch {  // sent or not, done or not: nobody knows
+      throw Object.assign(new Error('No answer from wax-player. It may be done all the same: look at your library before you try again.'), { lost: true });
+    }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || `error ${r.status}`);
     return data;
@@ -103,8 +108,10 @@ const AlbumSets = (() => {
     $('set-more').classList.toggle('hidden', !draft.more.length);
     $('set-more-list').innerHTML = draft.more.map(d => addRow(d)).join('');
     const save = $('set-save');
-    save.textContent = draft.set ? 'Save' : draft.discs.length < 2 ? 'Group discs' : `Group ${plural(Number(last), 'disc')}`;
-    save.disabled = draft.discs.length < 2;
+    if (draft.busy) save.innerHTML = `<span class="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"></span> ${draft.busy}`;
+    else save.textContent = draft.set ? 'Save' : draft.discs.length < 2 ? 'Group discs' : `Group ${plural(Number(last), 'disc')}`;
+    save.disabled = !!draft.busy || draft.discs.length < 2;
+    $('set-ungroup').disabled = !!draft.busy;
     $('set-hint').textContent = draft.discs.length < 2 ? 'Add another disc to make a set.' : 'Your music files are not changed. You can ungroup at any time.';
   }
 
@@ -215,11 +222,20 @@ const AlbumSets = (() => {
   /** The step is still open for what was sent: it may have been closed while that was saved, or be open for something else now. */
   const stillOpen = sent => draft === sent && !!AppModal.getInstance('set-modal');
 
+  /** Sent: the step says so until the answer is there, and takes no second press. */
+  function working(text) {
+    draft.busy = text;
+    $('set-error').textContent = '';
+    render();
+  }
+
   /** Not done: said in the step, or in passing when it is gone. */
   function refused(sent, e) {
-    if (!stillOpen(sent)) return toast(`The set was not changed: ${e.message}`, 'error');
+    sent.busy = '';
+    if (e.lost) reload().catch(() => {});  // the wall shows it, once wax-player answers again
+    if (!stillOpen(sent)) return toast(e.lost ? e.message : `The set was not changed: ${e.message}`, 'error');
     $('set-error').textContent = e.message;
-    $('set-save').disabled = false;
+    render();
   }
 
   /** Done: the step closes, and the album's page opens. Whoever closed the step meanwhile stays where they are. */
@@ -233,10 +249,9 @@ const AlbumSets = (() => {
   }
 
   async function save() {
-    const btn = $('set-save');
-    btn.disabled = true;
-    $('set-error').textContent = '';
+    if (draft.busy) return;
     const sent = draft, then = done, title = $('set-title').value.trim();
+    working(draft.set ? 'Saving…' : 'Grouping…');
     let r;
     try {
       r = await post(draft.set ? `/api/sets/${draft.set}` : '/api/sets', {
@@ -268,8 +283,10 @@ const AlbumSets = (() => {
   }
 
   async function ungroup() {
+    if (draft.busy) return;
     const sent = draft;
     const { set, title } = sent;
+    working('Ungrouping…');
     let r;
     try {
       r = await post(`/api/sets/${set}/ungroup`);
