@@ -1273,8 +1273,21 @@ test.describe('Profiles: who is listening', () => {
   test('a keyboard that sends all it has written with each key: the digits are right', async ({ page }) => {
     const h = await held(page, 'enter', '**/api/admin/unlock');
     const keys = await page.context().newCDPSession(page);
-    for (const text of ['4', '48', '482', '4821']) await keys.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
-    await expect.poll(() => h.sent).toEqual([{ pin: '4821' }]);
+    const write = async all => { for (const text of all) await keys.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); };
+    const field = page.locator('#pin-field'), typed = page.locator('#number-boxes-typed');
+    await write(['0', '00', '000', '0000']);
+    await expect.poll(() => h.sent).toEqual([{ pin: '0000' }]);
+    await expect(field).toHaveValue('••••');
+    await write(['5', '57']);  // while it is on its way: not taken, and not kept for later
+    await expect(field).toHaveValue('••••');
+    h.go();
+    await expect(page.locator('#pin-error')).toHaveText('This is not the PIN.');
+    await expect(field).toHaveValue('');
+    await write(['4']);
+    await expect(typed).toHaveText('1 of 4 typed');
+    await write(['48', '482', '4821']);
+    await expect.poll(() => h.sent.length).toBe(2);
+    expect(h.sent[1]).toEqual({ pin: '4821' });
     h.go();
     await expect(page.locator('#pin-modal')).toBeHidden();
   });

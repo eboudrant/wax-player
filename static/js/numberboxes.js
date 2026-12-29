@@ -48,8 +48,14 @@ const NumberBoxes = (() => {
       draw();
     }
 
+    /** The field is ours again: the text that a keyboard was still writing goes, and it begins a new one. */
+    function own() {
+      base = null;
+      draw();
+    }
+
     field.addEventListener('input', () => {
-      if (!taking) return draw();
+      if (!taking) return own();
       let [now, byItself] = read(field.value, base ?? digits, count);
       if (base !== null) byItself = now.length === digits.length + 1 && now.startsWith(digits);
       if (now === digits) return draw();
@@ -59,16 +65,16 @@ const NumberBoxes = (() => {
       if (digits.length === count) full(byItself);
     });
     field.addEventListener('compositionstart', () => { base = digits; });
-    field.addEventListener('compositionend', () => { base = null; draw(); });
+    field.addEventListener('compositionend', own);
     field.addEventListener('keydown', e => { if (e.repeat && /^[0-9]$/.test(e.key)) e.preventDefault(); });  // a key held down would send one PIN after the other
     for (const e of ['paste', 'drop']) field.addEventListener(e, x => x.preventDefault());
     draw();
     return {
       value: () => digits,
-      clear: () => put(''),
+      clear: () => { base = null; put(''); },
       wrong: is => all.classList.toggle('is-wrong', is),
       /** Active, but nothing goes in: something is on its way, or there is a wait. */
-      take: is => { taking = is; },
+      take: is => { taking = is; own(); },
       focus: () => field.focus(),
     };
   }
