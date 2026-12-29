@@ -689,6 +689,49 @@ class MovedTest(unittest.TestCase):
         self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
         self.assertWithTheMusic()
 
+    def look(self, *folders):
+        return scanner.scan(settle=True, folders=set(folders))
+
+    def test_looks_at_other_folders_or_at_none_do_not_settle_it(self):
+        p, lost = self.one_cannot_be_read()
+        self.album("Kim - Else", title="Else", artist="Kim")
+        self.look("Kim - Else")
+        scandir, stops = os.scandir, "Ada - Orbits"
+
+        def breaks(path="."):
+            if str(path).endswith(stops):
+                raise OSError(5, "Input/output error", str(path))
+            return scandir(path)
+
+        with mock.patch.object(scanner.os, "scandir", breaks):
+            self.look("Ada - Orbits")
+            self.scan()
+        self.assertEqual(list(scanner._lost), ["Ada - Orbits/04.flac"])
+        lost.stop()
+        self.scan()
+        self.assertEqual((self.lines(p), scanner._lost), (["Dawn", "Glass", "Moon", "Rust"], {}))
+        self.assertWithTheMusic()
+
+    def test_nothing_waits_for_a_file_that_is_gone_or_as_it_was(self):
+        for back in (True, False):
+            with self.subTest(back=back):
+                folder = f"Ada - {back}"
+                self.album(folder, title=folder)
+                self.scan()
+                file = self.music / folder / "02.flac"
+                text, when = file.read_text(), file.stat().st_mtime
+                file.write_text(text + "more")
+                with mock.patch.multiple(scanner, _probe_one=lambda *a: None, _opens=lambda rel, libs: False):
+                    self.scan()
+                self.assertEqual(list(scanner._lost), [f"{folder}/02.flac"])
+                if back:
+                    file.write_text(text)
+                    os.utime(file, (when, when))
+                else:
+                    file.unlink()
+                self.look(folder)
+                self.assertEqual(scanner._lost, {})
+
     def test_but_not_for_ever(self):
         p, _ = self.one_cannot_be_read()
         self.assertEqual(self.lines(p)[:3], ["+New", "Dawn", "Glass"], "it waits")

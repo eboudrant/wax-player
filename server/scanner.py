@@ -22,6 +22,7 @@ import shutil
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -287,7 +288,14 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 if not quiet:
                     _set(done=i)
         flush()
-        soon = _still_lost(lost, changed, found, folders)
+
+        def over(p: str) -> bool:
+            """A file that could not be read before: it was now, or is again what the library knows, or is gone."""
+            if p in lost or (quiet and Path(p).parent.as_posix() not in folders):
+                return False
+            return p in changed or known.get(p) == found[p] if p in found else not unavailable(p)
+
+        soon = _still_lost(lost, over)
         _look_again(unread, lost & soon, {f for f in folders or () if _root_of(f, libs) in missing})
         changed = [p for p in changed if p not in lost]
         waiting |= {Path(p).parent.as_posix() for p in soon}  # what moved there is told when all of it is read
@@ -939,12 +947,12 @@ def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]
     return found
 
 
-def _still_lost(lost: set[str], tried: list[str], found: dict, folders: set[str] | None) -> set[str]:
+def _still_lost(lost: set[str], over: Callable[[str], bool]) -> set[str]:
     """The files that could not be read for less than HOLD_MOST: those are tried by each folder check, and their folders wait for them.
-    One that nobody may read is left to the full scans after that. `folders`: the folders this look covered (None: all)."""
+    One that nobody may read is left to the full scans after that. `over`: what became of one that could not be read before."""
     now = time.time()
     with _watch_lock:
-        for p in [p for p in _lost if (p in tried and p not in lost) or (p not in found and (folders is None or Path(p).parent.as_posix() in folders))]:
+        for p in [p for p in _lost if over(p)]:
             del _lost[p]
         for p in lost:
             _lost.setdefault(p, now)

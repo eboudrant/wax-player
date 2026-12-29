@@ -390,6 +390,15 @@ class NewMusicTest(unittest.TestCase):
         self.look(check=True)
         self.assertEqual(len(self.tracks()), 2)
 
+    def test_a_file_that_could_not_be_read_in_a_full_scan_is_tried_by_the_next_check(self):
+        new = self.music / "Artist - New" / "01.flac"
+        _tone(new, "One", "New", 1)
+        with mock.patch.object(scanner.tags, "probe", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):
+            scanner.scan()
+        _age(new, 600)
+        self.look(check=True)
+        self.assertEqual(len(self.tracks()), 1)
+
     def test_a_file_nobody_may_read_is_left_to_the_full_scan_after_an_hour(self):
         _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
         scanner.scan()
