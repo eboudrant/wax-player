@@ -575,9 +575,9 @@ def _album_values(tracks: list[dict]) -> dict:
     }
 
 
-def _set_folder(discs: list[str], groups: dict[str, list[dict]]) -> str:
-    """The folder of a set: the one holding all its discs and nothing else, or its first disc's."""
-    folders = [groups[k][0]["album_folder"] for k in discs]
+def _set_folder(discs: list[str], home: dict[str, str]) -> str:
+    """The folder of a set: the one holding all its discs and nothing else, or its first disc's. `home`: the folder of every album before the sets."""
+    folders = [home[k] for k in discs]
     common = folders[0].split("/")
     for f in folders[1:]:
         parts = f.split("/")
@@ -586,18 +586,19 @@ def _set_folder(discs: list[str], groups: dict[str, list[dict]]) -> str:
     place = "/".join(common)
     if not place or (place.startswith("@") and "/" not in place):
         return folders[0]
-    inside = {k for k, tracks in groups.items() if tracks[0]["album_folder"] == place or tracks[0]["album_folder"].startswith(f"{place}/")}
+    inside = {k for k, folder in home.items() if folder == place or folder.startswith(f"{place}/")}
     return place if inside <= set(discs) else folders[0]
 
 
-def _lay_sets(c, groups: dict[str, list[dict]]) -> tuple[dict[str, dict], list[dict]]:
+def _lay_sets(c, groups: dict[str, list[dict]], others: dict[str, str]) -> tuple[dict[str, dict], list[dict]]:
     """Lay the owner's sets (server/albumsets.py) over the albums: in `groups` the discs give way to one album per set.
+    `others`: the folder of each album that is not in `groups`, as only some are worked out.
     Returns (the sets' own title, artist, year and folder by album key, the rows of set_discs)."""
     from server import albumsets
 
     own: dict[str, dict] = {}
     rows: list[dict] = []
-    home = dict(groups)  # the albums before the sets
+    home = {**others, **{k: tracks[0]["album_folder"] for k, tracks in groups.items()}}  # the albums before the sets
     for s in albumsets.load(c):
         discs = [d for d in s["discs"] if d["disc_key"] in groups]
         if not discs:
@@ -624,12 +625,15 @@ def _lay_sets(c, groups: dict[str, list[dict]]) -> tuple[dict[str, dict], list[d
 _KEPT = "art_hash, art_src, art_src_mtime"  # what an album keeps while it is in a set, with its id
 
 
-def _store_set_discs(c, rows: list[dict]) -> None:
+def _store_set_discs(c, rows: list[dict], only: set[str] | None = None) -> None:
     """The albums inside sets, with the id and the cover each had as an album (and has again when it leaves the set)."""
     # SQL is safe in this function: the column names are constants, values are bound parameters
     kept = {r["key"]: tuple(r)[1:] for r in c.execute(f"SELECT key, id, {_KEPT} FROM albums")}  # nosec B608
     kept.update({r["disc_key"]: tuple(r)[1:] for r in c.execute(f"SELECT disc_key, album_id, {_KEPT} FROM set_discs")})  # nosec B608
-    c.execute("DELETE FROM set_discs")
+    if only is None:
+        c.execute("DELETE FROM set_discs")
+    else:
+        c.executemany("DELETE FROM set_discs WHERE disc_key = ?", [(k,) for k in only])
     fields = ("disc_key", "album_key", "position", "name", *ALBUM_FIELDS)
     c.executemany(
         f"INSERT INTO set_discs ({', '.join(fields)}, album_id, {_KEPT}) VALUES ({', '.join('?' * (len(fields) + 4))})",  # nosec B608
@@ -637,18 +641,42 @@ def _store_set_discs(c, rows: list[dict]) -> None:
     )
 
 
-def rebuild_albums(announce: bool = True) -> int:
+def _around(c, only: set[str]) -> list[dict] | None:
+    """The tracks of these albums, by their keys before the sets, and all that decide with them how they are grouped: those beside them
+    in their folders. None: only the whole library tells, as something in it is not grouped yet."""
+    if _grouping_version() != GROUPING_VERSION or c.execute("SELECT 1 FROM tracks WHERE home_key = '' LIMIT 1").fetchone():
+        return None  # an update or a backup brought back, and no scan since
+    c.execute("CREATE TEMP TABLE IF NOT EXISTS only_keys (key TEXT PRIMARY KEY)")
+    c.execute("CREATE TEMP TABLE IF NOT EXISTS only_folders (folder TEXT PRIMARY KEY)")
+    c.execute("DELETE FROM only_keys")
+    c.execute("DELETE FROM only_folders")
+    c.executemany("INSERT INTO only_keys VALUES (?)", [(k,) for k in only])
+    mine = {f for (f,) in c.execute("SELECT DISTINCT folder FROM tracks WHERE home_key IN (SELECT key FROM only_keys)")}
+    units = {album_folder(f)[0] for f in mine}
+    beside = {u.rpartition("/")[0] for u in units} - {""}
+    near = [f for (f,) in c.execute("SELECT DISTINCT folder FROM tracks").fetchall() if (u := album_folder(f)[0]) in units or u.rpartition("/")[0] in beside]
+    c.executemany("INSERT INTO only_folders VALUES (?)", [(f,) for f in {*near, *mine}])
+    order = "ORDER BY folder, disc_no, track_no, path"
+    return [dict(r) for r in c.execute(f"SELECT * FROM tracks WHERE folder IN (SELECT folder FROM only_folders) {order}")]  # nosec B608 - constants
+
+
+def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
     (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
     side by side, box sets found online), then over that the owner's corrections (server/albumedits.py) and the sets the
     owner made by hand (server/albumsets.py). The grouping reads the tags only, never a correction.
-    announce: open pages reload the list now; False when the caller does once the covers are made too (the folder check)."""
+    announce: open pages reload the list now; False when the caller does once the covers are made too (the folder check).
+    only: the owner changed a set or a correction, and these are the albums (their keys before the sets; all of a set's) it is about: no
+    file was read since, so nothing else can change. When their tracks turn out to be grouped in another way than before, all is done anew."""
     from server import albumedits, albumsets, boxsets
 
     written = ("album_id", "album_disc", "home_key", "disc_name", *albumedits.TRACK_COLUMNS)
     with database.lock():
         c = database.conn()
-        rows = [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
+        only = albumsets.whole_sets(c, only) if only is not None else None
+        rows = _around(c, only) if only is not None else None
+        if rows is None:
+            only, rows = None, [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
         stored = {t["id"]: tuple(t[f] for f in written) for t in rows}  # only what changes is written: every request waits meanwhile
         albums = {r["key"]: dict(r) for r in c.execute("SELECT * FROM albums")}
         # the album each track had before, sets aside: a set is not a move
@@ -681,6 +709,11 @@ def rebuild_albums(announce: bool = True) -> int:
             if by_parent:  # discs of one album sit side by side: another artist's album of the same title stays apart
                 key += f"\x1f{_artist_key(t['album_artist'])}"
             groups.setdefault(key, []).append(t)
+        if only is not None:
+            groups = {k: tracks for k, tracks in groups.items() if k in only}
+            now = {t["id"]: k for k, tracks in groups.items() for t in tracks}
+            if now != {r[0]: r[1] for r in c.execute("SELECT id, home_key FROM tracks WHERE home_key IN (SELECT key FROM only_keys)")}:
+                return rebuild_albums(announce)
         moves: dict[str, set[str]] = {}  # album key of an earlier scan -> the keys its tracks have now (merged or split)
         track_keys: dict[str, str] = {}  # track path -> its new album key, for tracks that changed album
         for key, tracks in groups.items():
@@ -695,7 +728,8 @@ def rebuild_albums(announce: bool = True) -> int:
                     moves.setdefault(old, set()).add(key)
                     track_keys[t["path"]] = key
         alive = set(groups)
-        albumedits.follow(c, moves, alive)
+        if only is None:
+            albumedits.follow(c, moves, alive)
         edits, files = albumedits.load(c), {}
         for key, tracks in groups.items():
             for t in tracks:
@@ -704,11 +738,16 @@ def rebuild_albums(announce: bool = True) -> int:
                 from_tags = _album_values(tracks)
                 files[key] = albumedits.file_values(from_tags)
                 albumedits.lay(tracks, from_tags, edits[key])
-        albumsets.follow(c, moves, alive)
-        own, set_rows = _lay_sets(c, groups)
+        if only is None:
+            albumsets.follow(c, moves, alive)
+        others = {}
+        if only is not None:
+            others = {k: a["folder"] for k, a in albums.items() if not albumsets.set_id_of(k)}
+            others.update(c.execute("SELECT disc_key, folder FROM set_discs").fetchall())
+        own, set_rows = _lay_sets(c, groups, others)
         existing = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM albums")}
         was_disc = {r["disc_key"]: dict(r) for r in c.execute(f"SELECT disc_key, album_id AS id, {_KEPT} FROM set_discs")}  # nosec B608 - a constant
-        _store_set_discs(c, set_rows)
+        _store_set_discs(c, set_rows, only)
         for key, tracks in groups.items():
             values = {**_album_values(tracks), **own.get(key, {}), "file_values": files.get(key, "")}
             if key in own and "genre" in edits.get(key, {}):  # a set: its genres are the only correction kept for it
@@ -732,14 +771,18 @@ def rebuild_albums(announce: bool = True) -> int:
                 f"UPDATE tracks SET {', '.join(f'{f}=?' for f in written)} WHERE id=?",  # nosec B608
                 [(*now, t["id"]) for t in tracks if (now := (album_id, *(t[f] for f in written[1:]))) != stored[t["id"]]],
             )
-        gone = [(k,) for k in existing if k not in groups]
-        c.executemany("DELETE FROM albums WHERE key=?", gone)
-        userdata.move_album_keys(c, moves, track_keys, alive=alive)
-        c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
+        if only is None:
+            c.executemany("DELETE FROM albums WHERE key=?", [(k,) for k in existing if k not in groups])
+            userdata.move_album_keys(c, moves, track_keys, alive=alive)
+            c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
+        else:  # the albums that these tracks were in, and are no more
+            had = {stored[t["id"]][0] for tracks in groups.values() for t in tracks}
+            c.executemany("DELETE FROM albums WHERE id=?", [(i,) for k, i in existing.items() if i in had and k not in groups])
+        count = c.execute("SELECT COUNT(*) FROM albums").fetchone()[0]
         c.commit()
     if announce:
         albums_changed()
-    return len(groups)
+    return count
 
 
 def _art_source(libs: list, album: dict) -> Path | None:
