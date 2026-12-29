@@ -391,6 +391,23 @@ class NewMusicTest(unittest.TestCase):
                 self.look(check=True)
             scan.assert_not_called()
 
+    def test_a_file_put_back_as_it_was_is_not_damaged_any_more(self):
+        file = self.music / "Artist - Album" / "01.wav"
+        _tone(file, "1", "Album", 1)
+        _age(file, 3600)
+        scanner.scan()
+        good, when = file.read_bytes(), file.stat()
+        file.write_bytes(b"")
+        _age(file, 1800)
+        scanner.scan()
+        self.assertEqual(list(scanner._tries), ["Artist - Album/01.wav"])
+        file.write_bytes(good)
+        os.utime(file, ns=(when.st_atime_ns, when.st_mtime_ns))
+        scanner._tries["Artist - Album/01.wav"] = 0, 0.0
+        self.look(check=True)
+        self.assertEqual((scanner._tries, scanner._damaged), ({}, {}))
+        self.assertEqual(len(database.query("SELECT 1 FROM tracks")), 1)
+
     def test_a_folder_check_that_fails_looks_again(self):
         _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
         scanner.scan()

@@ -698,6 +698,28 @@ class MovedTest(unittest.TestCase):
         self.assertEqual((self.lines(p), scanner._tries), (["Dawn", "Glass", "Moon", "Rust"], {}))
         self.assertWithTheMusic()
 
+    def test_it_waits_too_while_its_folder_cannot_be_looked_at_and_for_a_second_try(self):
+        p, lost = self.one_cannot_be_read(opens=True)
+        scandir, stops = os.scandir, "Ada - Orbits"
+
+        def breaks(path="."):
+            if str(path).endswith(stops):
+                raise OSError(5, "Input/output error", str(path))
+            return scandir(path)
+
+        with mock.patch.object(scanner.os, "scandir", breaks):
+            self.look("Ada - Orbits")
+            self.scan()
+        self.assertEqual(list(scanner._tries), ["Ada - Orbits/04.flac"], "out of reach is not gone")
+        scanner._tries["Ada - Orbits/04.flac"] = 0, 0.0
+        self.scan()
+        self.assertEqual(scanner._tries["Ada - Orbits/04.flac"][0], 1, "the first try did not help")
+        lost.stop()
+        scanner._tries["Ada - Orbits/04.flac"] = 1, 0.0
+        self.scan()
+        self.assertEqual((self.lines(p), scanner._tries), (["Dawn", "Glass", "Moon", "Rust"], {}))
+        self.assertWithTheMusic()
+
     def look(self, *folders):
         return scanner.scan(settle=True, folders=set(folders))
 

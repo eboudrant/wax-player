@@ -230,8 +230,6 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         known = {r["path"]: (r["mtime"], r["size"]) for r in known_rows}
         again = _tried_again()
         changed = [rel for rel, sig in found.items() if known.get(rel) != sig and (_damaged.get(rel) != sig or rel in again)]
-        for rel in [rel for rel in _damaged if rel not in found and (not quiet or Path(rel).parent.as_posix() in folders)]:
-            _not_damaged(rel)
 
         def under(vpath: str, r) -> bool:
             return vpath.startswith(r.prefix) if r.name else libraries.in_primary(vpath)
@@ -246,6 +244,14 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         def unavailable(vpath: str) -> bool:
             # a folder that is not mounted right now keeps its tracks (an unplugged share must not empty the library)
             return any(under(vpath, r) for r in missing) or any(u in (vpath, ".") or vpath.startswith(f"{u}/") for u in unread)
+
+        for rel in list(_damaged):
+            if rel in found:
+                fine = known.get(rel) == found[rel]  # again as the library knows it: put back with its old date
+            else:
+                fine = (not quiet or Path(rel).parent.as_posix() in folders) and not unavailable(rel)  # gone, not only out of reach
+            if fine:
+                _not_damaged(rel)
 
         # gone files leave the library; so do files of a folder taken out of the settings
         removed = [rel for rel in known if rel not in found and not unavailable(rel)]
@@ -319,8 +325,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         soon = _still_lost(lost, over)
         _look_again(unread, lost & soon, {f for f in folders or () if _root_of(f, libs) in missing})
         changed = [p for p in changed if p not in lost]
-        # what moved there is told when all of it is read: what seems damaged had its second try
-        waiting |= {Path(p).parent.as_posix() for p in soon | {p for p, (n, _) in _tries.items() if n == 0}}
+        # what moved there is told when all of it is read; what seems damaged has two more tries for it, about an hour
+        waiting |= {Path(p).parent.as_posix() for p in soon | {p for p, (n, _) in _tries.items() if n < 2}}
         if replaced:
             loudness.forget(replaced)
 
