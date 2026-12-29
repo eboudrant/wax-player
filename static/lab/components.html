@@ -154,6 +154,16 @@
       <b>Tokens</b> primary, surface-low, outline, outline-v, on-surface, on-surface-v, radius-lg, radius-full</div>
   </div>
 
+  <h2>Boxes for a PIN</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state" style="width:320px"><small>type: a digit is seen for a second, the 4th is told at once</small><div id="pin-lab"></div></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>NumberBoxes.make()</code> (numberboxes.js): one field over the boxes, which holds only dots; two digits or more at once wait
+      for a button · <b>Classes</b> <code>number-boxes</code> <code>number-box</code> <code>is-next</code> <code>is-full</code> <code>is-wrong</code> <code>number-boxes-name</code> <code>number-boxes-wait</code> ·
+      <b>Tokens</b> surface-low, outline, on-surface, primary, danger, radius-xl</div>
+  </div>
+
   <h2>Links on names</h2>
   <div class="lab-component">
     <div class="lab-stage">
@@ -303,6 +313,7 @@
 <script src="../js/album.js"></script>
 <script src="../js/albumsets.js"></script>
 <script src="../js/albumedit.js"></script>
+<script src="../js/numberboxes.js"></script>
 <script src="../js/meter-scale.js"></script>
 <script src="../js/meter-faces.js"></script>
 <script src="lab.js"></script>
@@ -328,6 +339,7 @@
   document.getElementById('disc-heading-demo').innerHTML = _discHeadingHtml(set, discs[1]);
   // a title corrected by hand, and a year as the files have it
   const [title, , year] = AlbumEdit.FIELDS;
+  const pinLab = NumberBoxes.make(document.getElementById('pin-lab'), { name: 'A PIN, 4 digits', full: () => { pinLab.clear(); pinLab.wrong(true); }, changed: () => pinLab.wrong(false) });
   document.getElementById('edit-fields').innerHTML = AlbumEdit.fieldHtml(title, { value: 'Low Tide', files: 'Low Tide [WEB]', online: 'Low Tide' })
     + AlbumEdit.fieldHtml(year, { value: 2020, files: 2020, online: 2020 });
   document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl');
