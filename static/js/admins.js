@@ -7,19 +7,19 @@ const Admins = (() => {
   // In a password field browsers offer to make up a password, or to keep one, whatever `autocomplete` says: so a plain field, with dots (.masked)
   const HIDDEN = CSS.supports('-webkit-text-security', 'disc') ? 'text' : 'password';
   const DIGITS = 'pattern="[0-9]{4,12}" title="4 to 12 digits"';
-  // what each dialog asks for, one field at a time
+  // what each dialog asks for, one field at a time. In boxes when the PIN has 4 digits, as every new one: then the 4th sends it, but for `press`
   const KINDS = {
     enter: { title: 'Admin PIN', steps: ['now'], done: 'OK' },
     set: { title: 'Set an admin PIN', steps: ['next', 'again'], done: 'Set the PIN' },
     change: { title: 'Change the PIN', steps: ['now', 'next', 'again'], done: 'Change it' },
-    remove: { title: 'Remove the PIN', steps: ['now'], done: 'Remove it' },
+    remove: { title: 'Remove the PIN', steps: ['now'], done: 'Remove the PIN', press: true },
   };
-  const LABELS = { now: 'The PIN', next: 'A new PIN, 4 to 12 digits', again: 'The same PIN again' };
+  const LABELS = { now: 'The PIN', next: 'New PIN', again: 'Once more' };
   let state = { pin: false, device: false, may: true };  // from /api/status: there is one; typed in this browser; everything can be changed here now
   let known = null;
   const first = new Promise(done => { known = done; });
   let shown = '';
-  let kind = 'enter', at = 0, typed = {}, text = '', then = null, opened = 0;
+  let kind = 'enter', at = 0, typed = {}, text = '', then = null, opened = 0, boxes = null, sending = false, clock = 0;
 
   /** Everything can be changed from here now. */
   const ok = () => state.may;
@@ -43,63 +43,131 @@ const Admins = (() => {
   // ── the dialog ───────────────────────────────────────────
 
   function _open(what, says = '', next = null) {
+    AppModal.show('pin-modal');  // first: the end of the one before, when it was still closing, comes now
+    _over();
     kind = what;
     text = says;
     then = next;
-    typed = {};
-    opened++;
     _step(0);
-    AppModal.show('pin-modal');
-    $('pin-field').focus();
+  }
+
+  /** Closed, or another one: nothing that is still on its way or counts down acts on the dialog any more. */
+  function _over() {
+    opened++;
+    then = null;
+    typed = {};
+    clearInterval(clock);
+    _sent();
   }
 
   function _step(n) {
-    const steps = KINDS[kind].steps, name = steps[n];
+    const steps = KINDS[kind].steps, name = steps[n], last = n === steps.length - 1;
     at = n;
+    clearInterval(clock);
     $('pin-title').textContent = KINDS[kind].title;
     $('pin-text').textContent = n ? '' : text;
     $('pin-error').textContent = '';
-    $('pin-save').textContent = n < steps.length - 1 ? 'Next' : KINDS[kind].done;
-    $('pin-fields').innerHTML = `<label class="block text-xs text-outline"><span class="block mb-1.5">${LABELS[name]}</span>
-      <input id="pin-field" class="set-field masked text-on-surface" type="${HIDDEN}" inputmode="numeric" ${DIGITS} maxlength="12" required autocomplete="off" autocorrect="off" spellcheck="false"
-             data-1p-ignore data-lpignore="true" data-bwignore></label>`;
+    $('pin-save').textContent = last ? KINDS[kind].done : 'Next';
+    $('pin-save').disabled = false;
+    boxes = null;
+    if (name === 'now' && !state.four_digits) {  // longer, or not known: a field and a button
+      $('pin-buttons').hidden = false;
+      $('pin-fields').innerHTML = `<label class="block text-xs text-outline"><span class="block mb-1.5">${LABELS[name]}</span>
+        <input id="pin-field" class="set-field masked text-on-surface" type="${HIDDEN}" inputmode="numeric" ${DIGITS} maxlength="12" required autocomplete="off" autocorrect="off" spellcheck="false"
+               data-1p-ignore data-lpignore="true" data-bwignore></label>`;
+    } else {
+      const press = last && KINDS[kind].press;
+      $('pin-fields').innerHTML = `${steps.length > 1 ? `<p class="number-boxes-name">${LABELS[name]}</p>` : ''}<div id="pin-boxes"></div>`;
+      $('pin-buttons').hidden = true;
+      boxes = NumberBoxes.make($('pin-boxes'), {
+        name: `${LABELS[name]}, 4 digits.${!last ? ' The 4th one leads to the next step.' : press ? '' : ' The 4th one sends it.'}`,
+        changed: () => { $('pin-error').textContent = ''; $('pin-buttons').hidden = true; },
+        full: byItself => { if (byItself && !press) next(); else $('pin-buttons').hidden = false; },
+      });
+    }
     $('pin-field').focus();
   }
 
-  function _wrong(message, step) {
-    if (step !== undefined) _step(step);
-    $('pin-error').textContent = message[0].toUpperCase() + message.slice(1);
-    $('pin-field').value = '';
+  const _sentence = says => says[0].toUpperCase() + says.slice(1) + (/[.!?]$/.test(says) ? '' : '.');
+
+  /** `red`: what was typed is wrong. Not when the server is away. */
+  function _wrong(message, step, red = true) {
+    if (step !== at) _step(step);
+    _ready();  // the same field: a phone's keyboard stays
+    $('pin-error').textContent = _sentence(message);
+    if (boxes) {
+      $('pin-buttons').hidden = true;
+      boxes.clear();
+      boxes.wrong(red);
+    } else $('pin-field').value = '';
     $('pin-field').focus();
+  }
+
+  function _ready() {
+    clearInterval(clock);
+    $('pin-error').textContent = '';
+    $('pin-save').disabled = false;
+    boxes?.wrong(false);
+    boxes?.take(true);
+  }
+
+  /** Too many wrong ones: how long still, counted down. Then it is empty and ready, and nothing goes by itself. */
+  function _wait(seconds) {
+    const until = Date.now() + seconds * 1000, mine = opened;
+    const words = n => (n < 90 ? `${n} second${n === 1 ? '' : 's'}` : `${Math.ceil(n / 60)} minutes`);
+    // said once to a screen reader, not with every second
+    $('pin-error').innerHTML = `<span class="sr-only">Try again in ${words(seconds)}.</span><span aria-hidden="true"></span>`;
+    boxes?.take(false);
+    $('pin-save').disabled = true;
+    const tick = () => {
+      if (mine !== opened) return clearInterval(clock);
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left > 0) return void ($('pin-error').lastChild.textContent = `Try again in ${words(left)}.`);
+      _ready();
+    };
+    clock = setInterval(tick, 250);
+    tick();
   }
 
   async function next() {
-    const steps = KINDS[kind].steps, mine = opened;
-    typed[steps[at]] = $('pin-field').value;
-    if (steps[at] === 'again' && typed.again !== typed.next) return _wrong('The two are not the same: choose it again', at - 1);
+    const what = kind, steps = KINDS[what].steps, mine = opened;
+    if (sending || $('pin-save').disabled || (boxes && boxes.value().length < 4)) return;
+    typed[steps[at]] = boxes ? boxes.value() : $('pin-field').value;
+    if (steps[at] === 'again' && typed.again !== typed.next) return _wrong('Not the same. Choose it again.', at - 1);
     if (at < steps.length - 1) return _step(at + 1);
+    sending = true;
+    boxes?.take(false);
     $('pin-save').disabled = true;
+    $('pin-wait').hidden = !boxes;
     try {
-      const enter = kind === 'enter';
+      const enter = what === 'enter';
       const r = await fetch(enter ? '/api/admin/unlock' : '/api/admin/pin', {
         method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(enter ? { pin: typed.now } : { pin: typed.next || '', current: typed.now }),
       });
       const answer = await r.json();
-      if (mine !== opened) return;
-      if (!r.ok) return _wrong(answer.error || 'This did not work', r.status === 400 && 'next' in typed ? steps.indexOf('next') : kind === 'set' ? undefined : 0);  // 400: the new one is refused
-      const after = then;
-      then = null;
-      AppModal.hide('pin-modal');
+      if (!r.ok) {
+        if (mine !== opened) return;
+        _wrong(answer.error || 'This did not work', r.status === 400 && 'next' in typed ? steps.indexOf('next') : 0, [400, 403, 429].includes(r.status));  // 400: the new one is refused
+        if (answer.wait) _wait(answer.wait);
+        return;
+      }
+      const after = mine === opened ? then : null;  // closed meanwhile: the PIN counts, but what needed it is not wanted any more
+      if (mine === opened) AppModal.hide('pin-modal');
       take(answer.admin);
-      if (!enter) toast({ set: 'Only an admin changes the settings now', change: 'The PIN is changed: other devices are asked for the new one', remove: 'Everybody can change every setting again' }[kind], 'success');
+      if (!enter) toast({ set: 'Only an admin changes the settings now', change: 'The PIN is changed: other devices are asked for the new one', remove: 'Everybody can change every setting again' }[what], 'success');
       if (after) after();
       pollStatus();
     } catch (e) {
-      if (mine === opened) _wrong(UNREACHABLE);
+      if (mine === opened) _wrong(UNREACHABLE, 0, false);
     } finally {
-      $('pin-save').disabled = false;
+      if (mine === opened) _sent();
     }
+  }
+
+  function _sent() {
+    sending = false;
+    $('pin-wait').hidden = true;
   }
 
   /** The PIN typed here, once; then what needed it. */
@@ -139,7 +207,10 @@ const Admins = (() => {
       ${state.pin ? '<p class="text-xs text-outline mt-3">Forgotten? Delete admin.json in wax-player\'s data folder, on the machine it runs on.</p>' : ''}`;
   }
 
-  document.addEventListener('DOMContentLoaded', () => $('pin-modal').addEventListener('modal:hidden', () => { then = null; Profiles.askAgain(); }));
+  document.addEventListener('DOMContentLoaded', () => {
+    $('pin-modal').addEventListener('modal:hide', _over);
+    $('pin-modal').addEventListener('modal:hidden', () => { $('pin-fields').innerHTML = ''; boxes = null; Profiles.askAgain(); });
+  });
 
   return { ok, asks, take, enter, set, change, remove, forget, next, renderNote, renderPin, ready: () => first, pin: () => state.pin };
 })();

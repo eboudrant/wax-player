@@ -119,6 +119,7 @@ const AppModal = (() => {
     inst.visible = false;
     _stack.splice(_stack.lastIndexOf(id), 1);
     _giveBack(inst);
+    inst.el.dispatchEvent(new CustomEvent('modal:hide'));  // closed for whoever looks; 'modal:hidden' when it has gone
 
     // Animate out
     inst.el.classList.remove('active');
