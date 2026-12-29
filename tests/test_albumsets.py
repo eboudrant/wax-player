@@ -546,7 +546,28 @@ class OnlyItsAlbumsTest(unittest.TestCase):
                     (f"{folder}/{i}-{n}.flac", folder, i, f"Song {i} {n}", artist, r.choice([title, title, "Other"]), artist, n, r.choice([0, 0, 1, 2]), year,
                      r.choice(["", "Folk", "Jazz; Pop"])),
                 )  # fmt: skip
+        if r.random() < 0.4:  # a box found online: some folders are its discs
+            units = sorted({scanner.track_disc(dict(t)) for t in database.query("SELECT * FROM tracks")})
+            discs = {f"{unit}\x1f{disc}": i + 1 for i, (unit, disc) in enumerate(r.sample(units, min(len(units), 3)))}
+            database.conn().execute(
+                "INSERT INTO u.box_sets (parent, signature, status, title, artist, discs, fetched_at) VALUES ('Box', 's', 'found', 'The Box', 'Kite', ?, 1)",
+                (json.dumps(discs),),
+            )
         database.conn().commit()
+
+    def scanned(self, r):
+        """A scan between two steps: an album went, others got their covers."""
+        with database.lock():
+            c = database.conn()
+            if r.random() < 0.5:
+                gone = r.choice([k for (k,) in c.execute("SELECT DISTINCT home_key FROM tracks ORDER BY home_key")])
+                c.execute("DELETE FROM tracks WHERE home_key = ?", (gone,))
+            for table in ("albums", "set_discs"):
+                c.execute(f"UPDATE {table} SET art_hash = 'h' || rowid, art_src = folder, art_src_mtime = 5 WHERE art_hash = '' AND rowid % 2")
+            c.commit()
+        self.full()
+        scanner.set_covers()
+        albumsets.forget()
 
     def test_it_says_the_same_as_the_whole_library(self):
         r = random.Random(7)
@@ -556,6 +577,8 @@ class OnlyItsAlbumsTest(unittest.TestCase):
             self.library(r)
             self.full()
             for step in range(6):
+                if step == 3:
+                    self.scanned(r)
                 albums = database.query("SELECT id, key FROM albums ORDER BY id")
                 alone = [a["id"] for a in albums if not albumsets.set_id_of(a["key"])]
                 sets = [albumsets.set_id_of(a["key"]) for a in albums if albumsets.set_id_of(a["key"])]
@@ -585,7 +608,7 @@ class OnlyItsAlbumsTest(unittest.TestCase):
                     else:
                         continue
                 except albumsets.SetError as e:
-                    self.assertIn("in another set", str(e))
+                    self.assertRegex(str(e), "in another set|in the library")
                     continue
                 done[what] += 1
                 if round_ % 2:
