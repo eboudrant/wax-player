@@ -7,7 +7,7 @@ Albums of many discs show one disc at a time, and several albums can be one disc
 - 26.34.0: something new is in it, so the second number goes up.
 - Kind: normal.
 - **Stored data:** one new table in `user.db`, `album_set_tracks`; nothing else changed. Going back to 26.33.0 needs nothing: it shows a set made one disc as discs, and deletes nothing. That version refuses a backup made by this one, as always with a newer one.
-- The API only got additions, at home only: the tracks and `merged` in `/api/sets` and its draft, and `one_disc` in what `/api/hello` can.
+- The API only got additions: the tracks and `merged` in `/api/sets` and its draft, `merged` on an album's page, and `one_disc` in what `/api/hello` can. Changing a set stays at home only.
 - The Base stays base-2026.1: nothing of the image or the launcher changed.
 
 ## Changes
@@ -15,7 +15,7 @@ Albums of many discs show one disc at a time, and several albums can be one disc
 
 ## Verification
 - The Python suite on the code of this release.
-- Real servers on invented music: this code, then 26.33.0 on the same data, then this code again; and a backup brought back.
+- Real servers on invented music: this code, then 26.33.0 on the same data, then this code again; and a backup brought back. Also data of 26.17.0 taken to this code and back.
 - The dry run of `release.yml` comes after the merge, before the release.
 
 ## Files modified
