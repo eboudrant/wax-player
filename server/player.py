@@ -188,7 +188,7 @@ class Player:
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.times = PauseTimes()
         self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
-        self._settled = 0  # the last of them that says what plays, whatever came before: other music, a pause, a stop
+        self._chosen = 0  # the last of them that chose music: an earlier one that still waits for the device does not take its place
         self._pausing = -1  # the number of the pause that is being sent
         self._numbers = threading.Lock()
         self._sending = threading.Lock()  # one pause or play at a time is sent and judged. Taken before self.lock, never after
@@ -633,11 +633,11 @@ class Player:
         if not track_ids:
             raise UpnpError("nothing to play")
         self._room_for(len(track_ids))
-        number = self._new_command(settles=True)
+        number = self._chooses(self._new_command())
         self.wake()
         with self.lock, self._or_as_before():
-            if number < self._settled:
-                return self.state()  # other music was chosen while the device woke up, or somebody pressed pause
+            if number < self._chosen:
+                return self.state()  # other music was chosen while the device woke up
             self.queue = _entries(track_ids)
             self.version += 1
             self.history_cursor = None
@@ -854,12 +854,13 @@ class Player:
             return self._edited()
 
     def jump(self, pos: int, entry: int = 0) -> dict:
-        number = self._new_command(settles=True)  # before the lock, which may be busy: a pause pressed after this is the later command
+        number = self._new_command()  # before the lock, which may be busy: a pause pressed after this is the later command
         with self.lock:
             pos = self._place(pos, entry)
             if not 0 <= pos < len(self.queue):
                 raise UpnpError("no such queue entry")
             wanted = self.queue[pos].entry  # a device takes seconds to wake up, and the queue may be changed meanwhile
+            self._chooses(number)
         self.wake()
         with self.lock:
             if number == self._commands:
@@ -965,14 +966,17 @@ class Player:
     def _other_state(self) -> str:
         return (streammagic.now_playing(self._dev()) or {}).get("state", "")
 
-    def _new_command(self, settles: bool = False) -> int:
-        """`settles`: what was asked for before and still waits for the device to wake up is not wanted any more."""
+    def _new_command(self) -> int:
         with self._numbers:
             self._commands += 1
-            if settles:
-                self._settled = self._commands
             self.times.command(self._commands)
             return self._commands
+
+    def _chooses(self, number: int) -> int:
+        """This command chooses music, and it can be played: what was asked for before is not wanted any more."""
+        with self._numbers:
+            self._chosen = max(self._chosen, number)
+        return number
 
     def _command(self, action: str, tell, state, number: int) -> str | None:
         """Say pause or play, until the device takes it. Right after the opposite command some refuse it, still busy with that one: said
@@ -1041,7 +1045,7 @@ class Player:
             self._said = action.lower(), self._switched_at
 
     def pause(self) -> dict:
-        number = self._new_command(settles=True)
+        number = self._new_command()
         if (done := self._device_control("pause", number)) is not None:
             return done
         tell = self._file_teller(number)
@@ -1154,7 +1158,7 @@ class Player:
         self.version += 1  # saved with the queue
 
     def stop(self) -> dict:
-        self._new_command(settles=True)
+        self._new_command()
         with self.lock:
             self.user_stopped = True
         self._tell(self._dev(), "Stop")
@@ -1203,10 +1207,10 @@ class Player:
         r = history.get(listen_id)
         if not r or not r["track_id"]:
             raise UpnpError("this track is no longer in the library")
-        number = self._new_command(settles=True)
+        number = self._chooses(self._new_command())
         self.wake()
         with self.lock, self._or_as_before():
-            if number < self._settled:
+            if number < self._chosen:
                 return self.state()  # as in play_tracks
             at = self.index + 1 if 0 <= self.index < len(self.queue) else 0
             self._insert(at, r["track_id"], after=True)

@@ -237,13 +237,19 @@ class SleepTest(unittest.TestCase):
             self.pl.play_history(1)
         self.assertEqual(self.tracks(), ([1, 2], 0), "a track of the history was asked for before")
 
-    def test_a_pause_while_the_device_wakes_up_is_the_last_word(self):
+    def test_a_tap_on_a_track_that_is_gone_does_not_keep_the_album_from_playing(self):
         self.pl.play_tracks([1, 2], 0)
-        for quiet in (self.pl.pause, self.pl.stop):
-            before = self.pl._started
-            self.meanwhile(quiet)
-            self.pl.play_tracks([4, 3], 0)
-            self.assertEqual((self.tracks(), self.pl._started), (([1, 2], 0), before))
+
+        def tap():
+            with self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+                self.pl.jump(1, entry=10**9)
+
+        self.meanwhile(tap)
+        self.pl.play_tracks([4, 3], 0)
+        self.assertEqual(self.tracks(), ([4, 3], 0))
+        self.meanwhile(lambda: self.pl.jump(1))
+        self.pl.play_tracks([1, 2], 0)
+        self.assertEqual(self.tracks(), ([4, 3], 1), "one that is there was chosen last")
 
     def test_next_while_the_device_wakes_up_is_a_step_in_the_album_asked_for(self):
         self.meanwhile(self.pl._new_command)  # a Next waits for the device as well, and comes after
