@@ -99,6 +99,7 @@ class NewMusicTest(unittest.TestCase):
         scanner._arriving.clear()
         scanner._dirs.clear()
         scanner._damaged.clear()
+        scanner._lost.clear()
 
     def tracks(self):
         return sorted(r["path"] for r in database.query("SELECT path FROM tracks"))
@@ -365,6 +366,17 @@ class NewMusicTest(unittest.TestCase):
         self.look(check=True)
         self.assertEqual(len(self.tracks()), 2)
 
+    def test_music_behind_a_link_to_a_folder_stays_out(self):
+        _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
+        away = Path(self.tmp.name) / "away"
+        _tone(away / "01.flac", "One", "Away", 1)
+        _age(away / "01.flac", 600)
+        (self.music / "Link").symlink_to(away, target_is_directory=True)
+        scanner.scan()
+        for _ in range(2):
+            self.look(check=True)
+            self.assertEqual(self.tracks(), ["Artist - Album/01.flac"])
+
     def test_a_file_that_could_not_be_read_in_a_folder_check_is_tried_at_the_next(self):
         _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
         scanner.scan()
@@ -375,6 +387,42 @@ class NewMusicTest(unittest.TestCase):
         with mock.patch.object(scanner.tags, "probe", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):  # the share stops answering
             self.look(check=True)
         self.assertEqual((len(self.tracks()), scanner.grouping_count()), (1, before), "nothing came, and no page loads its list again for nothing")
+        self.look(check=True)
+        self.assertEqual(len(self.tracks()), 2)
+
+    def test_a_file_nobody_may_read_is_left_to_the_full_scan_after_an_hour(self):
+        _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
+        scanner.scan()
+        new = self.music / "Artist - New" / "01.flac"
+        _tone(new, "One", "New", 1)
+        _age(new, 600)
+        before = scanner.grouping_count()
+        with mock.patch.object(scanner, "_probe_one", return_value=None) as read, mock.patch.object(scanner, "_opens", return_value=False):
+            for tried in (1, 2):
+                self.look(check=True)
+                self.assertEqual((read.call_count, scanner.grouping_count()), (tried, before))
+            scanner._lost["Artist - New/01.flac"] -= scanner.HOLD_MOST
+            self.look(check=True)
+            self.look(check=True)
+            self.assertEqual(read.call_count, 3, "tried a last time")
+        scanner.scan()
+        self.assertEqual((len(self.tracks()), scanner._lost), (2, {}))
+
+    def test_a_folder_gone_between_its_date_and_its_list_is_looked_at_by_the_next_check(self):
+        for name in ("Album", "Other"):
+            _tone(self.music / name / "01.flac", "One", name, 1)
+        scandir = os.scandir
+
+        def away(path="."):
+            if str(path).endswith("Other"):
+                raise FileNotFoundError(2, "gone", str(path))
+            return scandir(path)
+
+        with mock.patch.object(scanner.os, "scandir", away):
+            scanner.scan()
+        self.assertEqual(len(self.tracks()), 1)
+        for f in self.music.rglob("*.flac"):
+            _age(f, 600)
         self.look(check=True)
         self.assertEqual(len(self.tracks()), 2)
 

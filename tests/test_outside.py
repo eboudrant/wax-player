@@ -633,11 +633,11 @@ class OutsideTest(test_door.Doors):
     # ── nobody uses up the server ──
 
     def settles(self, look, to, said):
-        """The answer is here a moment before its place is free."""
+        """The answer is here a moment before its place is free: so the first good one counts, another at once could find it taken."""
         until = time.monotonic() + 5
-        while look() != to and time.monotonic() < until:
+        while (now := look()) != to and time.monotonic() < until:
             time.sleep(0.01)
-        self.assertEqual(look(), to, said)
+        self.assertEqual(now, to, said)
 
     def test_browsers_for_each(self):
         for n in range(player.EACH_BROWSERS):
