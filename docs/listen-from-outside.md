@@ -238,6 +238,7 @@ name leads to an IPv6 address too, one with colons, the name has to be looked at
   too. A backup from before has them. Remove is for the outside only: at home nobody needs to sign in, so if the phone knows your Wi-Fi password, change that too. Then
   look at your Google account.
 - **Taking somebody off the list** signs them out of every browser at once. What else is listed under *Signed in now* has its own **Remove**.
+- **Not used for 30 days:** above the list the page then offers to remove those, and shows which ones first. Use at home is not counted. An invited device needs a new invitation after that.
 - **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
 - A browser stays signed in until nobody has used it for 90 days.
 - **Keep wax-player and the NAS up to date**: Settings > Updates can install new versions at night.

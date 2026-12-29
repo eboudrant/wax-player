@@ -207,6 +207,20 @@ const Outside = (() => {
       </li>`).join('')}</ul>`;
   }
 
+  /** Who was not used outside for so long, the server says that. An older one says nothing. */
+  const _idle = () => [..._devices().map(d => ({ ..._device(d), used: d.used, made: d.made })), ...state.browsers.map(b => ({ ...b, name: b.browser || 'A browser' }))]
+    .filter(x => x.idle).sort((a, b) => b.used - a.used);
+
+  function _idleLine() {
+    const idle = _idle(), one = idle.length === 1;
+    if (!idle.length) return '';
+    return `<div id="outside-idle" class="${BOX} flex items-center gap-3 mb-2">
+        <i class="bi bi-clock-history text-xl text-primary"></i>
+        <p class="flex-1 min-w-0 text-sm text-on-surface break-words">${one ? esc(idle[0].name) : `${idle.length} of these`} ${one ? 'was' : 'were'} not used away from home for 30 days or more.</p>
+        <button class="btn-ghost-new" onclick="Outside.cleanUp()">${one ? 'Remove it' : 'Remove them'}…</button>
+      </div>`;
+  }
+
   /** An invitation needs the open port: a device that scans it comes in there. Shown once a client that can scan was here, or a device is in: to
    * others it would be a button for nothing. The hidden one tells "Find a setting" so. */
   function _invite() {
@@ -236,6 +250,7 @@ const Outside = (() => {
   /** Who is in. Also while the set-up is not whole (nobody on the list any more, say): whatever is left can be removed. */
   const _in = () => `
     <p class="${GROUP}">Signed in now</p>
+    ${_idleLine()}
     <div id="outside-browsers">
       <div class="${BOX}">${_listed() ? _list() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
       ${_listed() ? `<p class="text-xs text-outline mt-2">Something here that nobody knows? Remove it${state.browsers.length ? ', then look at your Google account too' : ''}.</p>` : ''}
@@ -416,6 +431,18 @@ const Outside = (() => {
     if (d) removeDevice(id, _device(d).name, d.person);
   }
 
+  /** The admin sees which ones, and since when. The server looks once more whether they are. */
+  async function cleanUp() {
+    const idle = _idle(), shown = idle.slice(0, 12), more = idle.length - shown.length;
+    if (!idle.length) return;
+    const lines = shown.map(x => `${x.name}: ${x.used > x.made ? 'last used' : 'came in'} ${_when(x.used)}`).concat(more ? [`and ${more} more, all before that`] : []);
+    const back = [idle.some(x => x.icon === 'bi-qr-code') && 'An invited device needs a new invitation to listen away from home again.', idle.some(x => x.icon !== 'bi-qr-code') && 'People can sign in again.'];
+    if (!confirm(`Remove ${idle.length === 1 ? 'this one' : `these ${idle.length}`}? Use at home is not counted.\n\n${lines.join('\n')}\n\n${back.filter(Boolean).join(' ')}`)) return;
+    if (!await _tell('idle/remove', { ids: idle.map(x => x.id) })) return;
+    const left = new Set([..._devices(), ...state.browsers].map(x => x.id)), n = idle.filter(x => !left.has(x.id)).length;
+    toast(n ? `Removed ${n}` : 'Nothing was removed: used again meanwhile', n ? 'success' : '');
+  }
+
   const seen = id => _tell('device', { id, seen: true });
 
   const allOut = () => confirm(`Remove all ${_listed()}? They are signed out at once. ${_devices().some(d => !d.person) ? 'People can sign in again, invited devices need a new invitation.' : 'They can sign in again.'}`) && _tell('browsers/remove', { all: true });
@@ -435,5 +462,5 @@ const Outside = (() => {
     return confirm(`Remove ${address}? They are signed out everywhere at once.${stay}`) && _tell('people/remove', { address });
   }
 
-  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, seen, allOut, removeDevice, deviceName, day };
+  return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, cleanUp, seen, allOut, removeDevice, deviceName, day };
 })();

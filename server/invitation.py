@@ -10,7 +10,7 @@ address for outside, with a key that it made itself. From then on that key is wh
   its profile (`end`), and at a restart.
 - the name for outside often leads nowhere at home. There a device takes the invitation at home's port, with hashes only, as that port speaks plain
   http (`reserve`): from then on its key alone can redeem it, outside, for RESERVED seconds. Until then it opens nothing. It outlives a restart, and
-  ends with the switch, the PIN, the name for outside and its profile (`tidy`).
+  ends with the switch, the PIN, the name for outside and its profile (`tidy`), or when the device signs out before it was in (`give_up`).
 - for a device without a camera the page shows a second code beside it, 8 digits to type, for the same invitation and at home only (`take_typed`). The
   device makes the secret itself then, and sends its hash: the invitation's own is told to nobody. TRIES wrong ones, from whomever, end that code, not
   the square one. It is in memory only, told once, and in no answer of `public`.
@@ -36,6 +36,7 @@ import base64
 import binascii
 import collections
 import contextlib
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -53,6 +54,7 @@ GOOD = 15 * 60  # seconds for an invitation
 RESERVED = 30 * 86400  # seconds for a device that took it at home
 DIGITS = 8  # of the code that is typed
 TRIES = 5  # wrong ones for one invitation, whoever sends them: an address is changed easily
+IDLE = 30 * 86400  # seconds without use outside, after which the settings offer to remove who is in
 MOST_DEVICES = 50
 MOST_WAITING = 10
 MOST_SIGNED = 10  # that one person let in
@@ -588,9 +590,26 @@ def leave(*keys: str) -> None:
         for w in (waiting[k] for k in keys if k in waiting):  # nor is its invitation anybody else's
             if _open and _open.get("device") == w["id"]:
                 _close("used")
-            _over.append((w["invitation"], "unknown"))
+            if (w["invitation"], "unknown") not in _over:  # asked again, as it could not be written down
+                _over.append((w["invitation"], "unknown"))
         if any(k in devices or k in waiting or k in signed for k in keys):
             _save(*({k: d for k, d in kept.items() if k not in keys} for kept in (devices, waiting, signed)))
+
+
+def give_up(key: str) -> bool:
+    """The device signs out before it was in: it took its invitation at home, and does not come in with it any more. False: this key waits for nothing.
+    Also when it is among those that ended: that could not be written down then. OSError as `leave`; Refused: it cannot be told now."""
+    if not is_secret(key):
+        return False
+    k = signin._hash(key)
+    with _lock:
+        try:
+            if not signin.is_on() or k not in _waiting() or k in _devices() or k in _signed():
+                return False
+        except OSError:
+            raise Refused("trouble") from None
+        leave(k)
+        return True
 
 
 def leave_person(address) -> None:
@@ -663,6 +682,35 @@ def public() -> dict:
         for d in devices
     ]
     return {"devices": sorted(shown, key=lambda d: -d["used"]), "invitation": invitation}
+
+
+def mark_idle(lines: list[dict]) -> None:
+    """Which of the browsers and devices, as `public` lists them, were not used outside for IDLE: "idle". Use at home is not known: nothing says there
+    who it is. Not one that waits, that has its own end; and none at all while the clock is behind what was noted already."""
+    now = time.time()
+    behind = any(x["used"] > now + 60 for x in lines)
+    for x in lines:
+        x["idle"] = not behind and not x.get("waits") and now - x["used"] >= IDLE
+
+
+def remove_idle(which) -> None:
+    """Of those that an admin saw and said yes to (`which`: their ids), the ones that are idle still. OSError as `leave`."""
+    if not isinstance(which, list) or not all(isinstance(w, str) for w in which):
+        raise signin.SetupError("which ones?")
+    with _lock, signin._lock:  # nobody notes a use in between
+        browsers, devices = signin.public()["browsers"], public()["devices"]
+        mark_idle(browsers + devices)
+        gone = {x["id"] for x in devices if x["idle"] and x["id"] in which}
+        ends = [lambda: leave(*(k for k, d in [*_devices().items(), *_signed().items()] if d["id"] in gone))]
+        ends += [functools.partial(signin.remove_browser, b["id"]) for b in browsers if b["idle"] and b["id"] in which]
+        trouble = None
+        for end_it in ends:  # one that cannot be written down keeps none of the others in
+            try:
+                end_it()
+            except OSError as e:
+                trouble = trouble or e
+        if trouble:
+            raise trouble
 
 
 def forget() -> None:

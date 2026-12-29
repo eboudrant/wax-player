@@ -1,7 +1,9 @@
 """An invitation lets a device in at the port for outside, with a key of its own (server/invitation.py)."""
 
+import contextlib
 import hashlib
 import hmac
+import http.client
 import json
 import re
 import secrets
@@ -77,6 +79,8 @@ class DeviceTest(test_outside.OutsideTest):
     def setUp(self):
         super().setUp()
         invitation.forget()
+        signin._ended.clear()  # the browsers here have the same keys in every test
+        self.addCleanup(signin._ended.clear)
         self.key = secrets.token_urlsafe(32)
         self.assertTrue(signin.is_on())
         p = mock.patch.object(door, "is_open", return_value=True)
@@ -346,6 +350,55 @@ class DeviceTest(test_outside.OutsideTest):
         self.assertEqual((status, state["browsers"], state["devices"], state["invitation"]), (200, [], [], None))
         self.assertEqual(self.join(secret, secrets.token_urlsafe(32))[0], 410)
 
+    def idle(self) -> dict[str, bool]:
+        status, _, said = self.ask(self.home, "GET", "/api/outside")
+        self.assertEqual(status, 200)
+        state = json.loads(said)
+        return {x["id"]: x["idle"] for x in state["browsers"] + state["devices"]}
+
+    def aged(self, days: dict[str, float]) -> None:
+        """Devices as if they were used so many days ago."""
+        kept = invitation._devices()
+        invitation._save({k: {**d, "used": time.time() - days.get(d["id"], 0) * 86400} for k, d in kept.items()})
+
+    def test_who_was_not_used_for_thirty_days(self):
+        old, new, long = (self.join(self.invite(), secrets.token_urlsafe(32))[1]["device"] for _ in range(3))
+        browsers = [b["id"] for b in signin.public()["browsers"]]
+        self.assertEqual(set(self.idle().values()), {False})
+        self.aged({old: 30.1, new: 29.9, long: 95})
+        self.assertEqual(self.idle(), {old: True, new: False, long: True, **dict.fromkeys(browsers, False)})
+        for ids in (None, "x", [1], {"a": 1}):
+            self.assertEqual(self.at_home("/api/outside/idle/remove", {"ids": ids})[0], 400, ids)
+        status, state = self.at_home("/api/outside/idle/remove", {"ids": [old, new, "nobody", *browsers]})
+        self.assertEqual((status, {d["id"] for d in state["devices"]}), (200, {new, long}), "only one that was named, and is idle")
+        self.assertEqual(len(state["browsers"]), len(browsers))
+        self.assertEqual(self.ask(self.door, "POST", "/api/outside/idle/remove", "{}", Content_Type="application/json")[0], 401)
+
+    def test_browsers_too_and_none_while_the_clock_is_behind(self):
+        device = self.join(self.invite())[1]["device"]
+        lines = [*self.idle()]
+        now = time.time()
+        with mock.patch.object(invitation.time, "time", return_value=now - 40 * 86400):
+            self.assertEqual(set(self.idle().values()), {False})
+            invitation.remove_idle(lines)
+        self.assertEqual([*self.idle()], lines)
+        with mock.patch.object(invitation.time, "time", return_value=now + 40 * 86400):
+            self.assertEqual(set(self.idle().values()), {True})
+            self.assertGreater(len(signin.public()["browsers"]), 1)
+            with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+                self.assertEqual(self.at_home("/api/outside/idle/remove", {"ids": lines})[0], 500)
+            self.assertEqual(self.idle(), {}, "one list that cannot be written down keeps nobody of the other in")
+        self.assertNotIn(device, self.idle())
+
+    def test_one_that_waits_is_not_idle(self):
+        invitation.reserve(signin._hash(self.invite()), signin._hash(self.key), "Kitchen tablet")
+        kept = invitation._waiting()
+        invitation._save(waiting={k: {**w, "made": time.time() - 40 * 86400, "ends": time.time() + 86400} for k, w in kept.items()})
+        (which,) = [d["id"] for d in invitation.public()["devices"]]
+        self.assertIs(self.idle()[which], False)
+        invitation.remove_idle([which])
+        self.assertIn(which, self.idle())
+
     def test_remove_all_with_a_full_disk(self):
         self.addCleanup(signin._ended.clear)
         self.join(self.invite())
@@ -521,6 +574,92 @@ class AtHomeTest(DeviceTest):
         self.assertEqual(self.reserve(second)[1]["why"], "unclear", "a key is made new for each invitation")
         with mock.patch.object(invitation.time, "monotonic", return_value=time.monotonic() + 901):
             self.assertEqual(self.reserve(second, secrets.token_urlsafe(32))[1]["why"], "old")
+
+    def out(self, key=None, method="POST"):
+        status, headers, said = self.dev_get("/auth/out", key, method, "{}", Content_Type="application/json")
+        return status, json.loads(said).get("ok", headers.get("X-Wax-Why"))
+
+    def test_it_signs_out_before_it_was_in(self):
+        """Invited twice at home: the first line goes by itself."""
+        first, second = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        old = self.invite()
+        self.reserve(old, first)
+        new = self.invite()
+        self.reserve(new, second)
+        self.assertEqual(len(self.waits()), 2)
+        for method, path in (("GET", "/auth/out"), ("GET", "/auth/me"), ("POST", "/auth/device"), ("GET", "/api/albums"), ("POST", "/api/like")):
+            self.assertEqual(self.dev_get(path, first, method, "{}" if method == "POST" else None)[0], 503, (method, path))
+        self.assertEqual(len(self.waits()), 2, "nothing else takes it away")
+        self.assertEqual(self.out(first), (200, True))
+        self.assertEqual([self.out(first), self.out(first)], [(401, "signed_out")] * 2, "it is gone")
+        self.assertEqual(self.out(secrets.token_urlsafe(32)), (401, "signed_out"))
+        self.assertEqual((self.join(old, first)[1]["why"], self.join(old, secrets.token_urlsafe(32))[1]["why"]), ("unknown", "unknown"))
+        self.restart()
+        self.assertEqual(self.join(old, first)[1]["why"], "unknown")
+        self.assertEqual(self.join(new, second)[0], 200, "the other one stays")
+        self.assertEqual([d["waits"] for d in invitation.public()["devices"]], [0])
+        self.assertFalse(invitation.give_up(second), "one that is in goes the usual way")
+        self.assertEqual(self.dev_get("/api/albums", second)[0], 200)
+
+    def test_it_signs_out_with_its_invitation_open(self):
+        secret = self.invite()
+        self.reserve(secret)
+        self.assertEqual(self.out(), (200, True))
+        self.assertIsNone(invitation.public()["invitation"])
+        self.assertEqual(self.reserve(secret, secrets.token_urlsafe(32))[1]["why"], "unknown", "it is nobody else's")
+
+    def test_it_signs_out_after_its_days(self):
+        self.reserve(self.invite())
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 31 * 86400):
+            self.assertEqual(self.dev_get("/api/albums")[0], 503)
+            self.assertEqual(self.out(), (200, True))
+        self.assertEqual(self.waits(), [])
+
+    def test_its_sign_out_could_not_be_written_down(self):
+        self.reserve(self.invite())
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual([self.out(), self.out()], [(500, None)] * 2, "it is not told that it is gone")
+        self.assertEqual(self.out(), (200, True))
+        self.restart()
+        self.assertEqual(self.waits(), [])
+        self.assertEqual(self.out(), (401, "signed_out"))
+        self.reserve(self.invite(), again := secrets.token_urlsafe(32))
+        with mock.patch.object(invitation, "_signed", side_effect=OSError("away")):
+            self.assertEqual(self.out(again), (503, "trouble"))
+        self.assertEqual(len(self.waits()), 1)
+
+    def test_its_sign_out_and_nobody_hears_the_answer(self):
+        self.reserve(self.invite())
+        said = []
+
+        def gone(handler, body, status=200, headers=None):
+            said.append(status)
+            raise BrokenPipeError
+
+        with mock.patch.object(door.DoorHandler, "send_json", gone), contextlib.suppress(OSError, http.client.HTTPException):
+            self.out()
+        self.assertEqual((said, self.waits()), ([200], []), "it is gone, and one answer is enough")
+
+    def test_it_comes_in_while_it_signs_out(self):
+        """By the time its sign-out is looked at it is in already: that one stays, and asks again."""
+        secret = self.invite()
+        self.reserve(secret)
+        real = invitation.give_up
+
+        def later(key):
+            self.assertEqual(self.join(secret)[0], 200)
+            return real(key)
+
+        with mock.patch.object(invitation, "give_up", later):
+            self.assertEqual(self.out(), (503, "trouble"))
+        self.assertEqual(self.dev_get("/api/albums")[0], 200)
+        self.assertEqual(self.out(), (200, True))
+
+    def test_it_signs_out_while_the_port_closes(self):
+        self.reserve(self.invite())
+        with mock.patch.object(signin, "is_on", return_value=False):
+            self.assertFalse(invitation.give_up(self.key))
+        self.assertEqual(len(self.waits()), 1)
 
     def test_what_ends_it(self):
         def ends(how, why="unknown"):
