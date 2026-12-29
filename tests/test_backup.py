@@ -271,6 +271,72 @@ class BackupTest(unittest.TestCase):
     def _zips(self):
         return sorted(config.BACKUP_DIR.glob(f"{backup.UPDATE_PREFIX}*.zip"))
 
+    def test_the_oldest_safety_copy_can_be_restored(self):
+        """It is about to go, as the restore makes one more: not before it is read, and not then either."""
+        made = backup.make_zip(config.BACKUP_DIR, backup.SAFETY_PREFIX)
+        names = [f"{backup.SAFETY_PREFIX}2026010{i}-030000.zip" for i in range(1, 6)]
+        for n in names:
+            (config.BACKUP_DIR / n).write_bytes(made.read_bytes())
+        made.unlink()
+        r = backup.restore(backup.local_file(names[0]), exit_after=None)
+        self.assertEqual(r["restored"], names[0])
+        self.assertTrue((self.data / backup.PENDING / "user.db").is_file())
+        there = {p.name for p in config.BACKUP_DIR.glob(f"{backup.SAFETY_PREFIX}*.zip")}
+        self.assertEqual(there, {*names, r["safety"]}, "one more for now")
+        backup.restore(backup.local_file(names[4]), exit_after=None)
+        self.assertEqual(len(list(config.BACKUP_DIR.glob(f"{backup.SAFETY_PREFIX}*.zip"))), 5)
+
+    def test_a_restore_that_fails_leaves_no_more_copies_than_others(self):
+        (bad := config.BACKUP_DIR / "wax-player-20260101-030000.zip").parent.mkdir(exist_ok=True)
+        bad.write_bytes(b"no zip")
+        made = backup.make_zip(config.BACKUP_DIR, backup.SAFETY_PREFIX)
+        for i in range(1, 7):
+            (config.BACKUP_DIR / f"{backup.SAFETY_PREFIX}2026010{i}-030000.zip").write_bytes(made.read_bytes())
+        with self.assertRaises(backup.BackupError):
+            backup.restore(bad, exit_after=None)
+        self.assertEqual(len(list(config.BACKUP_DIR.glob(f"{backup.SAFETY_PREFIX}*.zip"))), 5)
+
+    def test_files_and_a_clock_from_before_1980(self):
+        """A zip knows no earlier date."""
+        for p in (renderers.SETTINGS_FILE, self.data / "queues" / "evo.json", config.ART_DIR / "abc123-300.jpg"):
+            os.utime(p, (0, 0))
+        backup.run()
+        self.assertEqual(backup.status()["error"], "")
+        with mock.patch.object(backup.time, "time", return_value=86400.0), mock.patch.object(zipfile.time, "time", return_value=86400.0):
+            p = backup.make_zip(config.BACKUP_DIR, "wax-player-early-")
+        with zipfile.ZipFile(p) as z:
+            self.assertEqual(json.loads(z.read("manifest.json"))["app"], "wax-player")
+            self.assertIsNone(z.testzip())
+
+    def test_whatever_fails_is_said_and_does_not_stop_the_start(self):
+        with mock.patch.object(backup, "_write_zip", side_effect=ValueError("odd")):
+            with self.assertRaises(backup.BackupError):
+                backup.run()
+            self.assertIn("odd", backup.status()["error"])
+            with mock.patch.object(config, "VERSION", "26.9.0"):
+                self.assertIsNone(backup.before_new_version())
+
+    def test_a_chosen_folder_that_went_is_not_made_again(self):
+        """The share it was on is not there: a backup beside it, on this disk, would only look like one."""
+        share = Path(self.tmp.name) / "share" / "backups"
+        backup.save_settings(dir=str(share))
+        backup.run()
+        self.assertEqual(len(list(share.glob("*.zip"))), 1)
+        share.parent.rename(Path(self.tmp.name) / "away")
+        with self.assertRaises(backup.BackupError):
+            backup.run()
+        self.assertIn("is not there", backup.status()["error"])
+        kept = Path(self.tmp.name) / "away" / "backups"
+        with self.assertRaisesRegex(backup.BackupError, "nothing was restored"):
+            backup.restore(next(kept.glob("*.zip")), exit_after=None)
+        self.assertFalse((self.data / backup.PENDING).exists())
+        with mock.patch.object(config, "VERSION", "26.9.0"):
+            self.assertIsNone(backup.before_new_version(), "said, and the server starts")
+        self.assertFalse(share.parent.exists())
+        backup.save_settings(dir=str(share))  # chosen again: made
+        backup.run()
+        self.assertEqual(backup.status()["error"], "")
+
     def test_a_new_version_backs_the_data_up_before_opening_it(self):
         self.c.close()  # as at a start: nothing has opened the data yet
         database._conn = None
