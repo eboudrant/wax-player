@@ -1,5 +1,7 @@
 // The device test and the timing calibration of the pretend server: nothing sounds, and the demo site has neither. The test asks one question of a
 // few kinds, a second or so after another, then says that the device works with limits.
+const { steady } = require('./steady.js');
+
 const STEPS = ['flac', 'mp3', 'wav', 'aiff', 'hires', 'pause', 'seek', 'next', 'gapless', 'stop', 'volume', 'screen', 'standby'];
 const FOUND = { ...Object.fromEntries(STEPS.map(s => [s, 'ok'])), gapless: 'gap', aiff: 'failed', standby: 'skipped' };
 const until = step => Object.fromEntries(STEPS.slice(0, STEPS.indexOf(step)).map(s => [s, FOUND[s]]));
@@ -12,7 +14,7 @@ const WHOLE = [
 ];
 
 /** The fake API, with a device test and a calibration. `now`: the time in ms. */
-function withDeviceTest(api, now = Date.now) {
+function withDeviceTest(api, now = steady) {
   const none = new URLSearchParams();
   const tests = {}, later = new Set();
   let run = null, clicks = null;
@@ -59,7 +61,7 @@ function withDeviceTest(api, now = Date.now) {
       if (path === '/api/devicetest/start') {
         const only = body.step || '';
         if (only && !tests[body.udn]) return no(409, 'do the whole test first');
-        run = { udn: body.udn, token: `t${now()}`, state: 'running', at: 0, since: now(), only, steps: only ? [[only, only === 'screen' ? 'screen' : 'beeps', null]] : WHOLE };
+        run = { udn: body.udn, token: `t${Math.floor(now())}`, state: 'running', at: 0, since: now(), only, steps: only ? [[only, only === 'screen' ? 'screen' : 'beeps', null]] : WHOLE };
         return ok(test());
       }
       if (path === '/api/devicetest/report') {
@@ -78,7 +80,7 @@ function withDeviceTest(api, now = Date.now) {
         return ok(test());
       }
       if (path === '/api/calibration/start') {
-        clicks = { token: `c${now()}`, state: 'playing', since: now(), taps: [] };
+        clicks = { token: `c${Math.floor(now())}`, state: 'playing', since: now(), taps: [] };
         return ok(timing());
       }
       if (path.startsWith('/api/calibration')) {

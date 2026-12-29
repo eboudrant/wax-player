@@ -1,4 +1,6 @@
 // The new versions and the release notes of the pretend server: once GitHub is asked there is a newer one, and it can update itself and restart. Nothing is downloaded. The demo site is no release: it has none of it.
+const { steady } = require('./steady.js');
+
 const RELEASES = 'https://github.com/eboudrant/wax-player/releases';
 const NAMES = { '26.8.0': 'app-2026.8', '26.9.0': 'app-2026.9', '26.10.0': 'app-2026.10' };
 const TIMES = [['asked', 1500], ['downloading', 2500], ['checking', 1500], ['starting', 4000]];  // ms of each step; it is away during the last one
@@ -18,7 +20,7 @@ const NOTES = [
 ];
 
 /** The fake API of a server that can update itself. `now`: the time in ms. */
-function withUpdates(api, now = Date.now) {
+function withUpdates(api, now = steady) {
   let current = '26.9.0', previous = '26.8.0', result = null, run = null, left = false, latest = '26.9.0', checked = now() / 1000 - 7200;
   const started = now() / 1000 - 86400 * 20;
   const ok = body => ({ status: 200, body });

@@ -1,9 +1,11 @@
 // The backups, Google Drive and Discogs of the pretend server: nothing is written and nobody is asked. The demo site refuses all of it.
+const { steady } = require('./steady.js');
+
 const AWAY = 5000;  // ms a restart takes
 const TYPED = 6000;  // ms until the code is entered at Google's page
 
 /** The fake API, with backups that can be restored, and services that can be connected. `now`: the time in ms. */
-function withCare(api, now = Date.now) {
+function withCare(api, now = steady) {
   const none = new URLSearchParams();
   const extra = [];  // made before a restore
   const drive = { configured: false, client_id: '', connected: false, account: '', pending: null, error: '', backups: [] };
