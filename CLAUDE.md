@@ -292,4 +292,5 @@ On the owner's Mac port 8780 is taken by the server in use (below), so not with 
   looks needs its pictures made again on its branch.
 - Lint: `ruff check .` (config in `pyproject.toml`, line length 160). Tests: `python tools/run_tests.py [words of a name]` (or `python -m unittest discover -s tests`, one after another; pytest also runs them).
 - Commit trailers used so far: `Co-Authored-By: Claude ...`.
+- The name: people read **Wax Player** (page, messages, README, guides); programs keep `wax-player` (repository, image, folders, commands, `"app"`, `User-Agent`).
 - Owner preference: do not use em dashes in drafted text (docs, commit messages, UI copy).

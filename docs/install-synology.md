@@ -1,6 +1,6 @@
-# wax-player on a Synology NAS
+# Wax Player on a Synology NAS
 
-Three steps in DSM, the NAS's own pages: about 15 minutes, once. After that, wax-player updates and backs itself up from its own pages.
+Three steps in DSM, the NAS's own pages: about 15 minutes, once. After that, Wax Player updates and backs itself up from its own pages.
 
 <!-- github -->
 **[Read this as a web page](https://eboudrant.github.io/wax-player/install/)**: it also writes the project's file for you.
@@ -23,7 +23,7 @@ Then in **Control Panel > Shared Folder**, select your music share, **Edit**, **
 
 ![The Permissions tab of the music share: on your user's row, Read/Write is ticked](synology/permission.png)
 
-Tick it even if *Group Permissions* already says Read/Write: wax-player does not get the group's. It cannot change your music in any case.
+Tick it even if *Group Permissions* already says Read/Write: Wax Player does not get the group's. It cannot change your music in any case.
 
 ## 2. The project
 
@@ -73,10 +73,10 @@ There is no login: never open port 8780 to the internet. [Away from home](../REA
 
 ## 4. Updating
 
-wax-player says when a new version is out: press **Update**, there or in **Settings > Updates**. If the new version does not start, the one
+Wax Player says when a new version is out: press **Update**, there or in **Settings > Updates**. If the new version does not start, the one
 before comes back by itself. **Install new versions at night**, in the same place, does it for you.
 
-About once a year, Settings > Updates says that a version needs a new **Base**, the image wax-player runs in. In **Container Manager >
+About once a year, Settings > Updates says that a version needs a new **Base**, the image Wax Player runs in. In **Container Manager >
 Project**, open `wax-player`:
 
 1. **Stop**.
@@ -99,8 +99,8 @@ Never use **Clean** or **Delete** for this. Your data is in `wax-player-data`, a
 | No player shows up | The player and the NAS must be on the same network, not a guest one. If the NAS's firewall is on (Control Panel > Security), allow TCP `8780` and UDP `1900` from your local network |
 | A Cambridge player still does not | Add `- RENDERER_HOSTS=192.168.1.50`, with its address, to the file's `environment` list |
 | No albums, or `cannot read the music folder` in the log | Your user has no permission of its own on the music share (step 1). Tick it, then Settings > Folders and scans > Rescan now. Or the location before `:/music` is wrong |
-| Some albums are missing | wax-player reads FLAC, MP3, WAV and AIFF. Settings > Folders and scans says how many other music files were left out |
-| `unable to open database file` | wax-player cannot write in `wax-player-data`: make that folder again with your own user |
+| Some albums are missing | Wax Player reads FLAC, MP3, WAV and AIFF. Settings > Folders and scans says how many other music files were left out |
+| `unable to open database file` | Wax Player cannot write in `wax-player-data`: make that folder again with your own user |
 | `Top-level object must be a mapping` | DSM saved an empty file: paste the text again in YAML Configurations, add a space at its end, and save |
 | `manifest ... not found` | The name after `wax-player:` is misspelled |
 | Port 8780 is already in use | Set `HTTP_PORT=8790` in the file, and open that one |
@@ -117,7 +117,7 @@ typing it: the editor adds spaces, and they matter. The log is in Container Mana
 <summary>QNAP, Unraid, TrueNAS, a Raspberry Pi</summary>
 
 The same file works anywhere Docker runs with host networking. The paths change, and `PUID` and `PGID` in the `environment` list say which user
-wax-player runs as.
+Wax Player runs as.
 
 **Nobody is known to have tried these yet**, so a path or a number may be wrong. If you do,
 [tell how it went](https://github.com/eboudrant/wax-player/issues/new/choose), also when all was well.

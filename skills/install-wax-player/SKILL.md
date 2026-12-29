@@ -1,11 +1,11 @@
 ---
 name: install-wax-player
-description: Install, upgrade or troubleshoot wax-player, the self-hosted music library that plays FLAC, MP3, WAV and AIFF files on UPnP / DLNA network players (streamers, amplifiers, AV receivers). Use when the user wants to set up wax-player on a NAS (Synology, QNAP), a Linux box, a Raspberry Pi, a Mac or a Windows PC, run it as a service, upgrade it, or fix "no device found", "the player does not play", or permission problems after an install.
+description: Install, upgrade or troubleshoot Wax Player, the self-hosted music library that plays FLAC, MP3, WAV and AIFF files on UPnP / DLNA network players (streamers, amplifiers, AV receivers). Use when the user wants to set up Wax Player on a NAS (Synology, QNAP), a Linux box, a Raspberry Pi, a Mac or a Windows PC, run it as a service, upgrade it, or fix "no device found", "the player does not play", or permission problems after an install.
 ---
 
-# Install wax-player
+# Install Wax Player
 
-wax-player (https://github.com/eboudrant/wax-player) scans music folders, serves a web UI on port 8780 and plays on
+Wax Player (https://github.com/eboudrant/wax-player) scans music folders, serves a web UI on port 8780 and plays on
 UPnP / DLNA renderers of the local network. It is a Python standard library server plus `ffprobe` / `ffmpeg`, shipped
 as a Docker image `eboudrant/wax-player` (linux/amd64, linux/arm64). There is no account, and no login on port 8780.
 
@@ -14,8 +14,8 @@ Work through the steps in order. Ask the user when something is unknown; do not 
 ## Rules while installing
 
 - **Music files are only read.** Mount the music read-only in Docker (`:ro`), never move, rename, retag or delete them.
-  The one exception is wax-player's own fixing of duplicate albums (Settings > Tidy up > Review…), which needs a
-  writable mount: drop `:ro` only if the user asks for it, after saying that wax-player can then move duplicate copies
+  The one exception is Wax Player's own fixing of duplicate albums (Settings > Tidy up > Review…), which needs a
+  writable mount: drop `:ro` only if the user asks for it, after saying that Wax Player can then move duplicate copies
   to a `.wax-trash` folder when they confirm it twice in the page.
 - **Ask before** installing system packages, changing firewall rules, creating services that start at boot, or
   using `sudo`. Say what the command does first.
@@ -29,7 +29,7 @@ Work through the steps in order. Ask the user when something is unknown; do not 
 
 Ask, or find out on the machine:
 
-1. **Which machine will run it.** It must stay on while music plays (the queue lives in wax-player, not in the
+1. **Which machine will run it.** It must stay on while music plays (the queue lives in Wax Player, not in the
    phone). Good hosts: a NAS, a home server, a Raspberry Pi 4 or 5, a Mac mini. A laptop works for a try.
 2. **Where the music is**: a local folder, or a NAS share (`/volume1/music` on Synology, an SMB mount on a Mac such
    as `/Volumes/music`). Formats read: FLAC, MP3, WAV, AIFF (with `.cue` sheets).
@@ -192,7 +192,7 @@ to this process too: check that devices show after a reboot.
 
 ### Backups (suggest it, ask first)
 
-wax-player backs up the user's own data (likes, tags, playlists, plays, history, settings, queues) every day at 03:30 into
+Wax Player backs up the user's own data (likes, tags, playlists, plays, history, settings, queues) every day at 03:30 into
 `data/backups`, keeping 30 (Settings > Backup changes the time, the count and the folder, and restores). On a NAS,
 offer to put backups on another share: in the compose file, `- /volume1/backup/wax-player:/backups` under `volumes`
 and `BACKUP_DIR=/backups` under `environment` (the container gives the folder to the server's user).
@@ -216,7 +216,7 @@ and albums appear as they are read.
 Discogs covers and more Discogs links need the user's own token, pasted by them in Settings > Services (the README's
 "Discogs" section); never ask for it in the conversation.
 
-On an iPad or a phone, suggest Safari > Share > Add to Home Screen: wax-player then opens as an app, without the
+On an iPad or a phone, suggest Safari > Share > Add to Home Screen: Wax Player then opens as an app, without the
 browser's bars (it keeps its own settings: choose the device again there once).
 
 The install is done when the library shows albums and the user's device is listed under the speaker button in the
@@ -227,9 +227,9 @@ header. Let the user press Play.
 | Symptom | Likely cause and fix |
 |---|---|
 | No device in the list | Not the same subnet, multicast blocked (guest Wi-Fi, AP isolation, a VLAN), Docker without host networking, macOS Local Network permission denied, or a firewall on UDP 1900. `RENDERER_HOSTS=<device-ip>` asks a Cambridge StreamMagic device directly; it does nothing for other brands. Check the device is a UPnP MediaRenderer. |
-| Device listed, but it does not play or skips at once | The device cannot reach wax-player on TCP 8780: a firewall on the host, or the wrong address. Set `PUBLIC_HOST=<host-lan-ip>` (the address the device fetches music and covers from), especially on hosts with several network interfaces, VPNs or Docker bridges. |
+| Device listed, but it does not play or skips at once | The device cannot reach Wax Player on TCP 8780: a firewall on the host, or the wrong address. Set `PUBLIC_HOST=<host-lan-ip>` (the address the device fetches music and covers from), especially on hosts with several network interfaces, VPNs or Docker bridges. |
 | Too many devices (TVs, other apps) | `RENDERER_FILTER=<brand or model>` lists only matching devices. |
-| New music takes a while to show | Between scans wax-player looks at the folders' dates every 5 minutes (Settings > Folders and scans > Look for new music, or `SCAN_CHECK_MIN`); a file is added once its copy is done, and Rescan now looks at once. Off (`0`): only the hourly scan finds it. |
+| New music takes a while to show | Between scans Wax Player looks at the folders' dates every 5 minutes (Settings > Folders and scans > Look for new music, or `SCAN_CHECK_MIN`); a file is added once its copy is done, and Rescan now looks at once. Off (`0`): only the hourly scan finds it. |
 | Library stays empty, or albums are missing | Files of another format (M4A, OGG, DSD...) are not read: Settings > Folders and scans says how many were left out. Or: wrong music path, the folder is not readable by the server's user (in Docker the data folder's owner, or `PUID`; the log says `cannot read the music folder`), or an SMB share not mounted yet. `docker logs wax-player` or the server output says which folder it scans. |
 | `unable to open database file`, permission denied on `/data` | Set `PUID`/`PGID` to the folder's owner (`id <user>`), or `chown -R <PUID>:<PGID> <data folder>`; the log says when the container could not change the owner (some network shares). |
 | `ffprobe` not found (native) | Install FFmpeg, or set `FFPROBE=/full/path/to/ffprobe` and `FFMPEG=...`. |
@@ -237,7 +237,7 @@ header. Let the user press Play.
 
 ## Upgrade
 
-In Docker, wax-player backs the data up by itself at the first start of a new version. A native install does not. Otherwise back up
+In Docker, Wax Player backs the data up by itself at the first start of a new version. A native install does not. Otherwise back up
 first: Settings > Backup > **Back up now** (or a plain copy of the data folder with the server stopped; while it runs, `sqlite3 user.db ".backup user-backup.db"`). `user.db` holds the likes, tags, plays and history;
 `library.db` is a cache that a scan rebuilds.
 
@@ -258,7 +258,7 @@ git pull && <restart the server or the service>
 
 Image tags: `base-2026.1` is the last release for that Base, `latest` the last release, `X.Y.Z` a fixed release (`26.1.1` is what the page calls app-2026.1.1, `26.1.0` is app-2026.1), `main` follows every merge (for testers).
 
-A notice comes when a release is newer (wax-player asks GitHub once a day; `UPDATE_CHECK=0` or offline mode turns it off). Updates from the
+A notice comes when a release is newer (Wax Player asks GitHub once a day; `UPDATE_CHECK=0` or offline mode turns it off). Updates from the
 page are off with `--user` or `PUID=0`: the server could then change the code it runs.
 
 ## Uninstall

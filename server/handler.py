@@ -445,9 +445,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         profile the page chose."""
         access.came_from(self.headers, self.client_address[0])
         if not self.at_door and access.elsewhere(self.headers):
-            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
+            return self.send_json({"error": "from outside, open Wax Player by the address made for that"}, 403)
         if not self.at_door and not access.known_host(self.headers):  # there, only whoever signed in gets this far
-            return self.send_json({"error": "wax-player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
+            return self.send_json({"error": "Wax Player does not know this address: open it by its IP address, or add the name to ALLOWED_HOSTS"}, 421)
         try:
             with profiles.use(self._profile()):
                 route()
@@ -707,7 +707,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except BadBody as e:
             return self.send_json({"error": str(e)}, e.status)
         if not self.at_door and access.elsewhere(self.headers):  # while it was on its way, outside got a port of its own
-            return self.send_json({"error": "from outside, open wax-player by the address made for that"}, 403)
+            return self.send_json({"error": "from outside, open Wax Player by the address made for that"}, 403)
         if not admins.anyone(p) and not admins.may(self.headers):
             return self._only_an_admin()
         if browser.is_outside(body.get("udn")):  # somebody's outside: nobody chooses, tests or sets it by name, also not with one queue for all
@@ -1334,7 +1334,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise ValueError("bad browser id")
         pl = self._place(client)
         if pl is None:  # its player follows it (and gets back its queue after a restart)
-            full = "too many browsers are playing: close wax-player in one of them, or choose another device"
+            full = "too many browsers are playing: close Wax Player in one of them, or choose another device"
             raise player.NoPlace(full) if self._outside() else UpnpError(full)
         dev = browser.register(client, str(body.get("name", "")), str(body.get("kind", "")), self._person())
         tab = str(body.get("tab", ""))[:64]

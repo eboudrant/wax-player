@@ -174,7 +174,7 @@ def start(pl) -> dict:
         _runs[dev.udn] = run
     try:
         url = f"{pl._base_url()}/calibration/clicks.wav"
-        meta = didl(url, "audio/wav", "Timing clicks", "wax-player", "Calibration", "", LENGTH, item_id="calibration")
+        meta = didl(url, "audio/wav", "Timing clicks", "Wax Player", "Calibration", "", LENGTH, item_id="calibration")
         click_file()
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
         dev.call(AVT, "Play", InstanceID=0, Speed="1")

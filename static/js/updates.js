@@ -36,7 +36,7 @@ const Updates = (() => {
   /** A version as it is said: app-2026.1 for 26.1.0 (server/versions.py). The number itself is for requests, links and the project's file. */
   const name = v => state?.names?.[v] || v;
   /** In a sentence of its own: app-2026.1, and "wax-player 0.11.0" for the numbers before these names. */
-  const app = v => (name(v) === v ? `wax-player ${v}` : name(v));
+  const app = v => (name(v) === v ? `Wax Player ${v}` : name(v));
 
   async function load() {
     state = await apiGet('/api/update');
@@ -79,7 +79,7 @@ const Updates = (() => {
     const fix = state.base_fix;
     if (!fix || state.step || localStorage.getItem(FIX_SHOWN) === fix) return;
     localStorage.setItem(FIX_SHOWN, fix);
-    actionToast({ key: 'update-base', label: 'Base', text: `${fix} is out`, sub: 'Fixes for what wax-player runs in', stacked: true,
+    actionToast({ key: 'update-base', label: 'Base', text: `${fix} is out`, sub: 'Fixes for what Wax Player runs in', stacked: true,
       actions: [['How to update', 'bi-info-circle', () => { location.hash = '#settings/updates'; }]] });
   }
 
@@ -172,7 +172,7 @@ const Updates = (() => {
       : s.current.startsWith('main') ? 'The main image: it changes with every merge' : 'From a checkout: update it with git pull';
     const latestSub = s.latest ? `${s.published ? `${day(s.published)} · ` : ''}${_notesLink("What's new")}`
       : c.offline ? 'offline mode' : !c.on ? 'not checked' : c.error ? 'GitHub did not answer, tried again later' : 'not checked yet';
-    const checkOff = c.offline ? 'Offline mode: wax-player does not go online.' : c.locked ? 'Off for this server (UPDATE_CHECK=0).' : '';
+    const checkOff = c.offline ? 'Offline mode: Wax Player does not go online.' : c.locked ? 'Off for this server (UPDATE_CHECK=0).' : '';
     box.innerHTML = `
       <p class="settings-sub">Version</p>
       <div class="space-y-2">
@@ -269,7 +269,7 @@ docker rm wax-player</pre></details>`;
     const fix = state.base_fix;
     return fix ? `<div id="updates-base-fix" class="bg-surface-low rounded-lg px-4 py-3 mt-2">
         <p class="text-sm text-on-surface">${esc(fix)} is out</p>
-        <p class="text-xs text-outline">Fixes only: wax-player updates without it too. In Container Manager:</p>
+        <p class="text-xs text-outline">Fixes only: Wax Player updates without it too. In Container Manager:</p>
         ${_steps(fix)}
         <p class="text-xs text-outline mt-2"><a class="update-link" href="${GUIDE}" target="_blank" rel="noopener">The guide</a></p></div>` : '';
   }
@@ -334,7 +334,7 @@ docker rm wax-player</pre></details>`;
     } else if (s.docker) {
       body = _byHand();
     } else {
-      body = `<p id="updates-update" class="text-sm text-outline px-1">Update to ${esc(name(s.latest))} the way wax-player was installed.</p>`;
+      body = `<p id="updates-update" class="text-sm text-outline px-1">Update to ${esc(name(s.latest))} the way Wax Player was installed.</p>`;
     }
     const notes = [
       s.data_from && s.newer ? `Your data was last used with ${name(s.data_from)}, a newer version than this one.` : '',
@@ -371,7 +371,7 @@ docker rm wax-player</pre></details>`;
   async function setCheck(on) {
     try {
       await _filesPost('/api/update/settings', { check: on });
-      toast(on ? 'wax-player tells you about new versions' : 'No more checks for new versions', 'success');
+      toast(on ? 'Wax Player tells you about new versions' : 'No more checks for new versions', 'success');
     } catch (e) {
       toast(String(e.message), 'error');
     }
@@ -472,7 +472,7 @@ docker rm wax-player</pre></details>`;
     _confirm(`Update to ${name(s.latest)}?`, [
       ...(s.large_change ? [`${_large()} Read what is new first.`] : []),
       `${name(s.latest)} is downloaded and checked while the music plays.`,
-      'Then wax-player restarts: the music stops for a moment. Your data is backed up first.',
+      'Then Wax Player restarts: the music stops for a moment. Your data is backed up first.',
       `If ${name(s.latest)} does not start, ${name(s.current)} comes back by itself.`,
     ], _notesLink(`What's new in ${name(s.latest)}`),
     '<i class="bi bi-download"></i> Update', '/api/update', s.latest);
@@ -482,7 +482,7 @@ docker rm wax-player</pre></details>`;
     const s = state;
     if (!s?.can_go_back) return;
     _confirm(`Go back to ${name(s.previous)}?`, [
-      'wax-player restarts: the music stops for a moment.',
+      'Wax Player restarts: the music stops for a moment.',
       `Your data stays as ${name(s.current)} left it. What you played and liked since is kept.`,
       `You can update to ${name(s.current)} again later.`,
     ], '<a class="update-link" href="#settings/backup" data-dismiss="modal">The backup made before the update</a> is in Settings > Backup, if the data itself looks wrong.',
@@ -541,7 +541,7 @@ docker rm wax-player</pre></details>`;
         }
         if (!s.step && (!asked || Date.now() / 1000 - asked > 60)) return;  // nothing on its way (any more)
       } catch (e) {
-        if (!down) toast('Updating: wax-player is restarting', 'info');
+        if (!down) toast('Updating: Wax Player is restarting', 'info');
         down = true;
       }
       timer = setTimeout(step, 2000);

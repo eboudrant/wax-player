@@ -37,7 +37,7 @@ class OutsideGuideTest(unittest.TestCase):
         for why in ("", "not_listed", "not_verified", "not_ready", "trouble", "busy"):
             self.assertIn(f"*{titles[why]}*", GUIDE)
         handler = (ROOT / "server" / "handler.py").read_text()
-        for said in ("from outside, open wax-player by the address made for that", "wax-player does not know this address"):
+        for said in ("from outside, open Wax Player by the address made for that", "Wax Player does not know this address"):
             self.assertIn(said, handler)
             self.assertIn(f"*{said}*", GUIDE)
 

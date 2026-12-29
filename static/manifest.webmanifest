@@ -1,6 +1,6 @@
 {
-  "name": "wax-player",
-  "short_name": "wax-player",
+  "name": "Wax Player",
+  "short_name": "Wax Player",
   "description": "Your music library, played on your network players",
   "start_url": "/#library",
   "scope": "/",

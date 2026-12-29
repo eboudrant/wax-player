@@ -1,6 +1,6 @@
 # Certified devices
 
-wax-player is made on two players. People who own others can test them, and a model whose reports were read is marked "Certified for wax-player".
+Wax Player is made on two players. People who own others can test them, and a model whose reports were read is marked "Certified for Wax Player".
 
 ## What it means
 People who own this model ran the device test, and the owner of this repository read their reports. It is not proof, since a report can be
@@ -18,12 +18,12 @@ A gap between tracks, no volume or no standby is written down. It is not a failu
 A volume that is off is one person's setting, not the model: the list then says that it can be turned on or off, and it counts as neither good nor
 bad.
 
-One check can be done again on its own, until wax-player or the device's software is updated.
+One check can be done again on its own, until Wax Player or the device's software is updated.
 
 ## The report
-wax-player sends nothing. It shows the report, then opens GitHub's form filled in with it, and the person sends it there, under their GitHub name.
+Wax Player sends nothing. It shows the report, then opens GitHub's form filled in with it, and the person sends it there, under their GitHub name.
 
-In it (`server/devicereport.py`, `FIELDS`): maker, model, model number, firmware, the versions of wax-player and of the test, each step's
+In it (`server/devicereport.py`, `FIELDS`): maker, model, model number, firmware, the versions of Wax Player and of the test, each step's
 result, the formats the device says it plays, how precise its position is. Never the device's own name, an address, an id, a serial number, or
 anything of the library.
 
@@ -51,7 +51,7 @@ share a name, add its key to `SPLIT` in `server/devicereport.py`: the model numb
 ## In a release
 One good report is enough: the app says how many people sent one. At each release Claude runs `python3 tools/device_list.py` in the version's
 pull request: it copies `devices.json` to `server/devices.json`, and the owner sees the change there. The list comes with the version, signed with
-the rest. wax-player never downloads it apart.
+the rest. Wax Player never downloads it apart.
 
 ## In the app
 - The device picker: a small mark after the model. For the device in use, one line offers the test when its model is not certified. A tap

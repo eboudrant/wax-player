@@ -30,7 +30,7 @@ DEMO = ROOT / "demo"
 DESIGN = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><title>wax-design</title>
 <meta http-equiv="refresh" content="0; url=../static/lab/"><link rel="canonical" href="../static/lab/"></head>
-<body><a href="../static/lab/">wax-design: the design system of wax-player</a></body></html>
+<body><a href="../static/lab/">wax-design: the design system of Wax Player</a></body></html>
 """
 
 # app.html is only meant to be served by the service worker: opened any other way, go to the loader

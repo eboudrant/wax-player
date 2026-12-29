@@ -46,8 +46,8 @@ SAID = {
     "skipped": "skipped", "untested": "not tried",
 }  # fmt: skip
 THANKS = {
-    "certified": "Thank you. This report is in the list now: the model is certified for wax-player.",
-    "limits": "Thank you. This report is in the list now: the model works with wax-player, with limits.",
+    "certified": "Thank you. This report is in the list now: the model is certified for Wax Player.",
+    "limits": "Thank you. This report is in the list now: the model works with Wax Player, with limits.",
     "rejected": "Thank you. This report was not added to the list.",
 }
 
@@ -104,7 +104,7 @@ def comment(entry: dict) -> str:
         "| | |",
         "|---|---|",
         f"| Firmware | {_code(r['firmware']) or 'not given'} |",
-        f"| wax-player | {_code(r['app'])} |",
+        f"| Wax Player | {_code(r['app'])} |",
         *(f"| {STEP_NAMES[s]} | {'off in its settings, not tested' if v == 'off' else SAID[v]} |" for s, v in r["steps"].items()),
         "",
         f"<!-- wax-report {json.dumps(entry, ensure_ascii=False, separators=(',', ':'))} -->",
@@ -135,7 +135,7 @@ def look(gh: GitHub, issue: dict) -> dict | None:
     try:
         entry = {"by": issue["user"]["login"], "issue": n, "at": issue["created_at"][:10], "report": devicereport.read(issue.get("body") or "")}
     except devicereport.ReportError as e:  # its words are ours, never the report's
-        text = f"This report cannot be read ({e}). Send it from wax-player, or edit it: it is checked again."
+        text = f"This report cannot be read ({e}). Send it from Wax Player, or edit it: it is checked again."
         if not any(mine(c) and c["body"] == text for c in comments):
             gh.call("POST", f"issues/{n}/comments", {"body": text})
         return None

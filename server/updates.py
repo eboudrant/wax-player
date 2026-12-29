@@ -211,7 +211,7 @@ def check(force: bool = False, older_than: float | None = None) -> dict:
 def check_now() -> dict:
     global _last_force
     if not enabled():
-        raise UpdateError("the check is off" if config.METADATA_ONLINE else "offline mode: wax-player does not go online")
+        raise UpdateError("the check is off" if config.METADATA_ONLINE else "offline mode: Wax Player does not go online")
     if time.time() - _last_force < CHECK_NOW_GAP:
         return _cache()
     _last_force = time.time()
@@ -319,7 +319,7 @@ def request_update(version: str, confirm: str) -> dict:
     """The page's Update button: only the latest release found, newer than this one, and one this image can run."""
     version = _check_request(version, confirm)
     if not config.METADATA_ONLINE:
-        raise UpdateError("offline mode: wax-player does not go online", 409)
+        raise UpdateError("offline mode: Wax Player does not go online", 409)
     s = public()
     if version != s["latest"] or not s["newer"]:
         raise UpdateError("only the latest release, when it is newer than this one, can be asked for", 409)

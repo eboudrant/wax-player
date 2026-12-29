@@ -238,7 +238,7 @@ const BrowserPlayer = (() => {
 
   /** The music waits and the server does not answer: said once, until it does. */
   function sayLost() {
-    if (!alone) toast('The connection to wax-player was lost: the music goes on when it is back', 'error');
+    if (!alone) toast('The connection to Wax Player was lost: the music goes on when it is back', 'error');
     alone = true;
   }
 

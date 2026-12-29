@@ -115,7 +115,7 @@ def save_settings(**changes) -> dict:
             except OSError as e:
                 raise ValueError(f"cannot use {p}: {e}") from e
             if not os.access(p, os.W_OK):
-                raise ValueError(f"{p} is not writable by wax-player")
+                raise ValueError(f"{p} is not writable by Wax Player")
         clean["dir"] = d
     with renderers._lock:
         all_settings = renderers.load_settings()
@@ -370,7 +370,7 @@ def _check(zip_path: Path, into: Path) -> dict:
         with zipfile.ZipFile(zip_path) as z:
             names = z.namelist()
             if "manifest.json" not in names or "user.db" not in names:
-                raise BackupError("not a wax-player backup", 409)
+                raise BackupError("not a Wax Player backup", 409)
             for n in names:  # only the files a backup holds, nowhere else
                 if n.startswith("/") or ".." in Path(n).parts or not re.fullmatch(r"[\w.\-]+(/[\w.\-]+)?", n):
                     raise BackupError("this backup has unexpected files", 409)
@@ -379,10 +379,10 @@ def _check(zip_path: Path, into: Path) -> dict:
     except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as e:
         raise BackupError("the backup file is damaged", 409) from e
     if not isinstance(manifest, dict) or manifest.get("app") != "wax-player":
-        raise BackupError("not a wax-player backup", 409)
+        raise BackupError("not a Wax Player backup", 409)
     version = str(manifest.get("version") or "")
     if _newer(version, config.VERSION):  # its data may be kept in ways this version does not know
-        raise BackupError(f"this backup was made by {versions.name(version)}, newer than this wax-player: update first", 409)
+        raise BackupError(f"this backup was made by {versions.name(version)}, newer than this Wax Player: update first", 409)
     c = sqlite3.connect(str(into / "user.db"))
     try:
         ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

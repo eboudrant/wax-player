@@ -684,8 +684,8 @@ test.describe('Library', () => {
     const toastText = page.locator('#toast-container .app-toast:not(.closing)').last();
     for (const [answer, text] of [
       [route => route.fulfill({ status: 404, body: '{}' }), 'Album not found'],
-      [route => route.fulfill({ status: 500, body: '{}' }), 'wax-player had a problem (500): try again'],
-      [route => route.abort('connectionrefused'), 'wax-player cannot be reached: is the server running?'],
+      [route => route.fulfill({ status: 500, body: '{}' }), 'Wax Player had a problem (500): try again'],
+      [route => route.abort('connectionrefused'), 'Wax Player cannot be reached: is the server running?'],
     ]) {
       await page.unroute('**/api/albums/1');
       await page.route('**/api/albums/1', answer);
@@ -3459,7 +3459,7 @@ test.describe('Device test', () => {
     await page.goto('/');
     await page.evaluate(() => openRendererPicker());
     const list = page.locator('#renderer-list');
-    await expect(list.getByRole('img', { name: 'Certified for wax-player' })).toHaveCount(1);
+    await expect(list.getByRole('img', { name: 'Certified for Wax Player' })).toHaveCount(1);
     await expect(list.locator('[data-ask-test]')).toContainText('Mini is not certified yet');
     await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('devicetest-picker.png');
     await list.getByRole('button', { name: 'Do not ask again for this device' }).click();
@@ -3478,7 +3478,7 @@ test.describe('Device test', () => {
 
   test('Settings says what a certificate rests on', async ({ page }) => {
     const part = await certificate(page, {});
-    await expect(part).toContainText('Certified for wax-player · tested by 3 people · firmware v1.4');
+    await expect(part).toContainText('Certified for Wax Player · tested by 3 people · firmware v1.4');
     await expect(part).toContainText('A short gap between tracks');
   });
 
@@ -4333,10 +4333,10 @@ test.describe('Pages', () => {
     await page.route(/\/api\/albums(\?.*)?$/, route => route.fulfill({ json: [] }));
     await page.goto('/#library');
     await expect(page.locator('#library-empty')).toBeVisible();
-    await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. wax-player reads FLAC, MP3, WAV and AIFF.');
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. Wax Player reads FLAC, MP3, WAV and AIFF.');
     scan.error = '1 file could not be read';  // something to say, with a scan that ended well
     await page.reload();
-    await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. wax-player reads FLAC, MP3, WAV and AIFF. 1 file could not be read');
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('11 music files were left out: 8 M4A, 3 OGG. Wax Player reads FLAC, MP3, WAV and AIFF. 1 file could not be read');
     scan.phase = 'error';
     await page.reload();
     await expect(page.locator('#library-empty-subtitle')).toHaveText('Scan failed: 1 file could not be read');
@@ -4760,7 +4760,7 @@ test.describe('Pages', () => {
     await expect(title).toHaveText('An invitation for Kim');
     await expect(title).toBeFocused();
     const how = page.locator('#invite-how');
-    await expect(how).toHaveText('Scan it in wax-player on the device, not with its camera.');
+    await expect(how).toHaveText('Scan it in Wax Player on the device, not with its camera.');
     expect((await how.boundingBox()).y).toBeLessThan((await code.boundingBox()).y);  // read before one points at it
     await expect(says).toBeEmpty();
     await expect(page.locator('#invite-more')).toHaveText('It works for 15 more minutes, once. Whoever has it gets in as Kim.');
@@ -6363,7 +6363,7 @@ test.describe('new versions (updates.js)', () => {
     await mockApi(page, { update: { ...NEWER, ...SELF } });
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
-    await expect(card).toContainText('wax-player 1.3.0 is available');
+    await expect(card).toContainText('Wax Player 1.3.0 is available');
     await expect(card).toContainText('You have 1.2.3');
     await expect(card.locator('.action-toast-btn')).toHaveText([/What's new/, /Update/]);
     await expect(page.locator('[data-settings-badge="updates"]')).toHaveText('1.3.0');
@@ -6427,7 +6427,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('#updates-update')).toContainText('Starting 1.3.0');
     now = { ...NEWER, ...SELF, current: '1.3.0', newer: false, can_update: false, can_go_back: false, trial: true, previous: '1.2.3',
       result: { from: '1.2.3', to: '1.3.0', outcome: 'updated', message: 'Updated from 1.2.3 to 1.3.0.', at: NOW, log: [] } };
-    await expect(page.locator('#toast-container .action-toast')).toContainText('wax-player 1.3.0 is running', { timeout: 15000 });  // the page came back by itself: up to 2 s, then a reload
+    await expect(page.locator('#toast-container .action-toast')).toContainText('Wax Player 1.3.0 is running', { timeout: 15000 });  // the page came back by itself: up to 2 s, then a reload
     await expect(page.locator('#updates-version')).toContainText('1.3.0');
     await expect(page.locator('.update-result')).toHaveCount(0);  // it worked: nothing more to say
   });
@@ -6507,7 +6507,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('#updates-base')).toContainText('base-2026.1.1 is out: see Update below.');
     await expect(upToDate(page)).toHaveCount(0);
     const steps = page.locator('#updates-base-fix');
-    await expect(steps).toContainText('Fixes only: wax-player updates without it too.');
+    await expect(steps).toContainText('Fixes only: Wax Player updates without it too.');
     await expect(steps).toContainText('after wax-player: write base-2026.1.1');
     await bare(page);
     await page.waitForLoadState('networkidle');
@@ -6561,7 +6561,7 @@ test.describe('new versions (updates.js)', () => {
     await mockApi(page, { update: { ...NEWER, ...SELF, names, current: '26.2.0', latest: '26.3.0', image: '0.10.0', previous: '0.11.0' } });
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
-    await expect(card.locator('.action-toast-title')).toHaveText('app-2026.3 is available');  // and "wax-player 0.11.0" for an older number
+    await expect(card.locator('.action-toast-title')).toHaveText('app-2026.3 is available');  // and "Wax Player 0.11.0" for an older number
     await expect(card).toContainText('You have app-2026.2');
     await page.goto('/#settings/updates');
     await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('app-2026.2 · app-2026.3 available');
@@ -6642,7 +6642,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(card).toContainText('A large change.');
     const result = { from: '1.2.2', to: '1.2.3', outcome: 'updated', message: '', at: NOW - 3600, log: [] };
     await say({ ...SELF, can_update: false, result, auto: { ...AUTO, last: true } });
-    await expect(card).toContainText('wax-player 1.2.3 is running');
+    await expect(card).toContainText('Wax Player 1.2.3 is running');
     await expect(card).toContainText('Installed by itself');
     await say({ ...SELF, can_update: false, auto: { ...AUTO, available: false } });
     await page.goto('/#settings/updates');
@@ -6828,7 +6828,7 @@ test.describe('new versions (updates.js)', () => {
     await mockApi(page, { update: { ...SELF, can_update: false, result, auto: { available: true, on: true, time: '04:00', why: '', next: 0, urgent: false, last: true } }, notes: NOTES.slice(1) });
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
-    await expect(card).toContainText('wax-player 1.2.3 is running');
+    await expect(card).toContainText('Wax Player 1.2.3 is running');
     await expect(card).toContainText(/Installed by itself .*Bigger covers, and 3 more/);
     await page.waitForLoadState('networkidle');
     await expect(card).toHaveScreenshot('notes-card.png', WHATS_NEW);
@@ -6857,7 +6857,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(card).toHaveCount(0);
     await page.evaluate(() => localStorage.setItem('wp.updateVersionSeen', '1.2.2'));
     await page.reload();
-    await expect(card).toContainText('wax-player 1.2.3 is running');
+    await expect(card).toContainText('Wax Player 1.2.3 is running');
     await expect(card).toContainText('Bigger covers, and 2 more');
     await page.evaluate(() => localStorage.setItem('wp.updateVersionSeen', '1.2.9'));  // went back: nothing new
     await page.reload();

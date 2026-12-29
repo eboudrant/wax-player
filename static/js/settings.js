@@ -690,7 +690,7 @@ function _removalHelp(t) {
   return !t.local
     ? 'Files can only be removed from your local network, not through a remote connection.'
     : !t.writable
-      ? 'The music folder is read-only for wax-player: in Docker, mount it without ":ro" to remove files. Nothing else is ever changed.'
+      ? 'The music folder is read-only for Wax Player: in Docker, mount it without ":ro" to remove files. Nothing else is ever changed.'
       : 'Duplicates are fixed from Review…: a copy you fix goes to a .wax-trash folder at the top of its music folder, after two confirmations. Your likes, tags and plays go to the copy you keep.';
 }
 

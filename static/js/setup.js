@@ -49,7 +49,7 @@ function _setupFolderStep() {
   document.getElementById('setup-step').dataset.html = '';  // the device step draws itself again after Back
   document.getElementById('setup-step').innerHTML = `
     <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Where is your music?</h2>
-    <p class="text-sm text-on-surface-v mb-8">Choose the folder that holds your FLAC, MP3, WAV and AIFF files. wax-player only reads it:
+    <p class="text-sm text-on-surface-v mb-8">Choose the folder that holds your FLAC, MP3, WAV and AIFF files. Wax Player only reads it:
       nothing is moved, renamed or retagged. You can add more folders later in Settings.</p>
     <div id="setup-folders" class="space-y-2 mb-6">${folders.map(f => `
       <div class="flex items-center gap-3 bg-surface-low rounded-lg px-4 py-3">
@@ -126,10 +126,10 @@ async function _setupDeviceStep() {
     </button>`).join('');
   const html = `
     <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Where do you listen?</h2>
-    <p class="text-sm text-on-surface-v mb-8">wax-player plays on UPnP / DLNA players on your network: streamers, amplifiers, AV receivers,
-      some speakers and TVs. The music goes straight from wax-player to the device, without transcoding.</p>
+    <p class="text-sm text-on-surface-v mb-8">Wax Player plays on UPnP / DLNA players on your network: streamers, amplifiers, AV receivers,
+      some speakers and TVs. The music goes straight from Wax Player to the device, without transcoding.</p>
     <div class="space-y-2">${list || `<p class="text-sm text-outline bg-surface-low rounded-lg px-4 py-4">
-      ${r.searching ? 'Searching your network…' : `No device found yet. Check that it is on and on the same network as wax-player.
+      ${r.searching ? 'Searching your network…' : `No device found yet. Check that it is on and on the same network as Wax Player.
         <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: finish these steps, then choose “This browser” with the speaker button at the top.</span>`}</p>`}</div>
     <div class="flex justify-center pt-4">
       <button class="btn-ghost-new" onclick="setupSearchDevices()" ${r.searching ? 'disabled' : ''}>
@@ -182,7 +182,7 @@ function _setupOnlineStep() {
   box.dataset.html = '';
   box.innerHTML = `
     <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Album info and covers</h2>
-    <p class="text-sm text-on-surface-v mb-8">wax-player can complete your library with release dates, labels, album stories and missing covers.</p>
+    <p class="text-sm text-on-surface-v mb-8">Wax Player can complete your library with release dates, labels, album stories and missing covers.</p>
     <div class="space-y-2">
       ${card(true, 'bi-globe2', 'Look them up online', 'Album titles and artists are sent to MusicBrainz, Wikipedia, Apple and Deezer. No account needed.')}
       ${card(false, 'bi-wifi-off', 'Stay offline', 'Only the tags and covers in your files are used. Nothing leaves your network, unless you set it up yourself.')}
