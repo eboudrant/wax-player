@@ -49,7 +49,7 @@ class MovedTest(unittest.TestCase):
 
     @staticmethod
     def clear():
-        for kept in (scanner._seen, scanner._arriving, scanner._dirs, scanner._damaged, scanner._lost):
+        for kept in (scanner._seen, scanner._arriving, scanner._dirs, scanner._damaged, scanner._tries, scanner._lost):
             kept.clear()
 
     def album(self, folder, title="Orbits", artist="Ada", songs=("Dawn", "Glass", "Moon"), pad=0):

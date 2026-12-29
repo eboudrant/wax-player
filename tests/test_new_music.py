@@ -99,6 +99,7 @@ class NewMusicTest(unittest.TestCase):
         scanner._arriving.clear()
         scanner._dirs.clear()
         scanner._damaged.clear()
+        scanner._tries.clear()
         scanner._lost.clear()
 
     def tracks(self):
@@ -332,6 +333,39 @@ class NewMusicTest(unittest.TestCase):
         (album / "03.flac").unlink()
         scanner.scan()
         self.assertEqual((scanner._damaged, scanner.state()["error"]), ({}, ""))
+
+    def test_a_file_that_seemed_damaged_is_tried_again_a_few_times(self):
+        """The disk had a short fault: the file opens, but gave no music. No date tells that it is over."""
+        album = self.music / "Artist - Album"
+        _tone(album / "01.flac", "One", "Album", 1)
+        _tone(album / "02.flac", "Two", "Album", 2)
+        real, fault = scanner._probe_one, lambda libs, p, *a: None if p.endswith("02.flac") else real(libs, p, *a)
+
+        def due():
+            scanner._tries.update({p: (n, at - scanner.TRIES_AGAIN[min(n, 2)]) for p, (n, at) in scanner._tries.items()})
+
+        with mock.patch.object(scanner, "_probe_one", side_effect=fault):
+            scanner.scan()
+        self.assertEqual(len(self.tracks()), 1)
+        self.look(check=True)
+        self.assertEqual(len(self.tracks()), 1, "not at once")
+        due()
+        self.look(check=True)
+        self.assertEqual((len(self.tracks()), scanner._damaged, scanner._tries), (2, {}, {}))
+
+        (album / "03.flac").write_bytes(b"no music")
+        _age(album / "03.flac", 60)
+        with mock.patch.object(scanner, "_probe_one", side_effect=real) as read:
+            scanner.scan()
+            for look in (scanner.scan, lambda: self.look(check=True)) * 4:  # the full scan tries it too
+                due()
+                look()
+                look()
+            self.assertEqual(read.call_count, 1 + len(scanner.TRIES_AGAIN), "then it is damaged")
+            self.assertIn("03.flac", scanner.state()["error"])
+            (album / "03.flac").write_bytes(b"no music either")
+            scanner.scan()
+            self.assertEqual(scanner._tries["Artist - Album/03.flac"][0], 0, "another file: from the start")
 
     def test_a_folder_check_that_fails_looks_again(self):
         _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
