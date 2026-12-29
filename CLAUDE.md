@@ -147,6 +147,8 @@ A layer over `rebuild_albums` (`_lay_sets`): `tracks.home_key` is the album key 
 with their id and cover, and nothing of theirs is rewritten: plays, listens and loudness stay under the disc's key, so read them through
 `set_discs` (or `database.HOME_KEY`) and levelling works by that key, per disc. Suggestions (`_clusters`) come from folders, never from equal
 titles, which are copies. `Selection` is the Select mode of the wall, started from the shortcuts menu), `tests/test_albumsets.py`,
+`static/js/discs.js` (an album of 4 discs or more: one disc at a time with a selector that stays at the top, or "All"; which disc is shown first is a rule of every
+client, `first` in `shared/cases/album.json`; the drawer's Album tab keeps its one list),
 `static/js/longtitles.js` (long titles: `TrackTitles`, an album's tracks take two lines and "Show all", nothing moves there; `Marquee`, a cut title marked
 `data-slide` slides under the mouse, one at a time, and on a touch screen only the one that plays, once a track; write a title that polls draw again with `Marquee.text`),
 `static/js/shortcuts.js` (the ... menu of the top bar and of Now Playing: what the page shows can do first, then what is wanted anywhere;

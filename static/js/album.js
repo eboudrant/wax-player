@@ -35,21 +35,6 @@ function _discHeadingHtml(album, t) {
     </div>`;
 }
 
-const DISC_STRIP_FROM = 4;  // discs: fewer are a short scroll away
-
-/** Numbers to jump to a disc of a long set. */
-function _discStripHtml(album) {
-  const discs = new Map(album.tracks.map(t => [t.disc_no || 0, _discTitle(t.disc_title, album.title)]));
-  if (discs.size < DISC_STRIP_FROM) return '';
-  return `<nav class="disc-strip" aria-label="Discs">${[...discs].map(([n, name]) =>
-    `<button onclick="jumpToDisc(${n})" title="${esc(name ? `Disc ${n}: ${name}` : `Disc ${n}`)}">${n || '?'}</button>`).join('')}</nav>`;
-}
-
-function jumpToDisc(n) {
-  const el = document.querySelector(`#detail-body .disc-heading[data-disc="${n}"]`);
-  el?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-}
-
 /** The album's folder, or the folders of a set's discs when they are apart; each with a button to copy it. */
 function _pathsHtml(album) {
   return (album.paths || [album.path]).filter(Boolean).map(p => `
@@ -62,14 +47,16 @@ function _pathsHtml(album) {
         </div>`).join('');
 }
 
-function _tracklistHtml(album) {
+/** `only`: the tracks of this disc, without its heading. A tap plays the whole album from there, whatever is shown. */
+function _tracklistHtml(album, only = null) {
   const discs = new Set(album.tracks.map(t => t.disc_no || 0));
   const multiDisc = discs.size > 1;
   let lastDisc = null;
   const various = album.artist === 'Various Artists' || album.tracks.some(t => t.artist && t.artist !== album.artist);
   return album.tracks.map((t, i) => {
+    if (only !== null && (t.disc_no || 0) !== only) return '';
     let header = '';
-    if (multiDisc && t.disc_no !== lastDisc) {
+    if (multiDisc && only === null && t.disc_no !== lastDisc) {
       lastDisc = t.disc_no;
       header = _discHeadingHtml(album, t);
     }
@@ -98,11 +85,11 @@ function _playsTitle(t) {
   return t.listened >= 60 ? `${n} · ${fmtLength(t.listened)} listened in all` : n;
 }
 
-function _renderAlbumBody(album) {
+function _renderAlbumBody(album, track = null) {
   const cover = artUrl(album, 800);
   const coverHtml = cover
     ? `<div class="album-cover relative group"><img src="${esc(cover)}" alt="" onerror="this.style.display='none'">
-        <button data-home class="cover-edit-btn" onclick="openCoverPicker()" title="Choose another cover"><i class="bi bi-image"></i> Change cover</button></div>`
+        <button data-home class="cover-edit-btn" onclick="openCoverPicker()" title="Choose another cover" aria-label="Change cover"><i class="bi bi-image"></i> Change cover</button></div>`
     : `<div class="album-cover flex flex-col gap-3 items-center justify-center text-outline-v"><i class="bi bi-vinyl text-6xl"></i>
         <button data-home class="btn-ghost-new" onclick="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;
   const prev = _detailIndex > 0;
@@ -117,7 +104,7 @@ function _renderAlbumBody(album) {
         <button class="detail-overlay-btn" onclick="_navigateAlbum(1)" ${next ? '' : 'disabled'} title="Next album (→)"><i class="bi bi-chevron-right text-sm"></i></button>
       </div>
     </div>
-    <div class="album-top">
+    <div class="album-top${Discs.many(album) ? ' many-discs' : ''}">
       <div class="album-top-cover">${coverHtml}</div>
       <div class="min-w-0 space-y-5">
         <div>
@@ -126,7 +113,7 @@ function _renderAlbumBody(album) {
           <a href="${esc(artistHash(album.artist))}" class="block font-headline italic text-xl text-on-surface-v hover:text-primary transition-colors mt-2 truncate"
             title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
         </div>
-        <div class="flex flex-wrap gap-1.5">
+        <div class="album-chips flex flex-wrap gap-1.5">
           ${album.arriving ? `<span class="info-chip arriving-chip" title="The album is still being copied to the music folder: more tracks may come">
             <i class="bi bi-arrow-down-circle"></i> Arriving · ${album.track_count} track${album.track_count === 1 ? '' : 's'} so far</span>` : ''}
           ${album.year ? _chip(album.year) : ''}
@@ -154,8 +141,7 @@ function _renderAlbumBody(album) {
     </div>
     <div class="grid gap-8 mt-10 @5xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)] items-start">
       <div class="min-w-0">
-        ${_discStripHtml(album)}
-        <div data-rows class="tracklist bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>
+        ${Discs.html(album, track)}
       </div>
       <div class="space-y-4 min-w-0">
         <div id="album-info">${_albumInfoHtml(album)}</div>
@@ -337,7 +323,7 @@ function showLike(kind, id, liked) {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
   } else {
-    for (const list of [_tl.tracks, _searchResults, likedTracks]) for (const t of list) if (t.id === id) t.liked = liked;  // drawn again from these
+    for (const list of [_tl.tracks, _searchResults, likedTracks, _currentAlbum?.tracks || []]) for (const t of list) if (t.id === id) t.liked = liked;  // drawn again from these
     Playlists.liked(id, liked);
   }
   return hearts;
@@ -444,10 +430,14 @@ async function copyAlbumPath(btn) {
 let _showSeq = 0;
 let _albumFromApp = false;  // the page was opened from inside the app: Back goes back in history
 
-/** Open an album page from anywhere in the app (a new history entry, so the browser's Back works too). */
-function showAlbum(id) {
+let _albumTrack = null;  // the track the page is opened for
+
+/** Open an album page from anywhere in the app (a new history entry, so the browser's Back works too). `track`: the one it is opened
+ *  for: of an album of many discs, its disc. */
+function showAlbum(id, track = null) {
   if (currentView === 'album' && location.hash === `#album/${id}`) return;
   _albumFromApp = true;
+  _albumTrack = track;
   location.hash = `#album/${id}`;  // routeFromHash opens it
 }
 
@@ -455,6 +445,9 @@ const PAGE_WAIT = 250;  // ms: how long the page an album is opened from stays, 
 
 async function openAlbumPage(id) {
   const seq = ++_showSeq;
+  PopMenu.close();  // it may be about the album that goes
+  const track = _albumTrack;
+  _albumTrack = null;
   _detailList = sortedFiltered();
   _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === id));
   if (location.hash !== `#album/${id}`) history.replaceState(null, '', `#album/${id}`);  // startup may have set #library
@@ -486,8 +479,10 @@ async function openAlbumPage(id) {
     history.replaceState(null, '', `#album/${album.id}`);
     _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === album.id));
   }
+  if (opening || track || _currentAlbum?.id !== album.id) Discs.leave();  // back from Now Playing it is the same page: its disc stays
   _currentAlbum = album;
-  _renderAlbumBody(album);
+  _renderAlbumBody(album, track);
+  if (track) Discs.showTrack(track);
   CoverFlight.land(id);
   Keys.goTo(document.querySelector('#detail-body .album-back'));
 }

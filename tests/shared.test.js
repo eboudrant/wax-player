@@ -282,10 +282,16 @@ test('artists, genres, tags and folders: the cases, on the page\'s own code', ()
 });
 
 test('an album\'s page: the cases, on the page\'s own code', () => {
-  const { discs, lengths } = json('cases/album.json');
+  const { discs, first, lengths } = json('cases/album.json');
   const page = vm.createContext({ window: { addEventListener() {} }, document: { addEventListener() {}, querySelectorAll: () => [] }, localStorage: { getItem: () => null }, addEventListener() {} });
-  for (const f of ['helpers.js', 'album.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
+  for (const f of ['helpers.js', 'album.js', 'discs.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
   for (const c of discs) assert.equal(page._discTitle(c.disc_title, c.album), c.name, `${c.disc_title} in ${c.album}`);
+  const Discs = vm.runInContext('Discs', page);
+  assert.equal(Discs.FROM, first.from);
+  for (const c of first.cases) {
+    const album = { tracks: c.discs.flatMap(([disc_no, ids]) => ids.map(id => ({ id, disc_no }))) };
+    assert.equal(Discs.many(album) ? Discs.first(album, c) : null, c.disc, c.name);
+  }
   for (const c of lengths) assert.deepEqual([page.fmtDuration(c.seconds), page.fmtLength(c.seconds)], [c.track, c.album], `${c.seconds} s`);
 });
 

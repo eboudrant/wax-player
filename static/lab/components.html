@@ -91,7 +91,13 @@
   <div class="lab-component">
     <div class="lab-stage" style="display:block">
       <div class="lab-state" style="max-width:640px; display:block"><small>hint on an album's page</small><div id="set-hint-demo"></div></div>
-      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>numbers to jump to a disc, disc heading</small><div id="disc-strip-demo"></div><div id="disc-heading-demo"></div></div>
+      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>the disc shown and "All" (4 discs or more), disc heading</small><div id="disc-bar-demo"></div><div id="disc-heading-demo"></div></div>
+      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>the switch beside the selector: off, on; the main button at work</small>
+        <span class="flex items-center gap-4"><button class="disc-all" aria-pressed="false" aria-label="All discs, off"><span>All</span></button><button class="disc-all" aria-pressed="true" aria-label="All discs, on"><span>All</span></button>
+          <button class="btn-primary-new">Group 18 discs</button>
+          <button class="btn-primary-new" disabled><span class="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"></span> Grouping…</button></span></div>
+      <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>line of news: quiet, failed</small>
+        <p class="news-line">It takes longer than usual. You can close this, it goes on.</p><p class="news-line failed" style="margin-top:8px">The discs were not grouped. Nothing was changed.</p></div>
       <div class="lab-state" style="max-width:640px; display:block; margin-top:20px"><small>disc in the grouping step: one, moved, not in the library</small>
         <ol>
           <li class="set-disc"><button class="set-grip" aria-label="Move"><i class="bi bi-grip-vertical"></i></button><span class="set-number">1</span>
@@ -108,8 +114,8 @@
             <button class="track-action" aria-label="Take out"><i class="bi bi-x-lg"></i></button></li>
         </ol></div>
     </div>
-    <div class="lab-meta"><b>From</b> <code>AlbumSets.hintHtml()</code> (albumsets.js) <code>_discStripHtml()</code> <code>_discHeadingHtml()</code> (album.js) · <b>Classes</b>
-      <code>set-hint</code> <code>disc-strip</code> <code>disc-heading</code> <code>set-disc</code> <code>.dragging</code> <code>.missing</code> <code>set-field</code> <code>set-name</code>
+    <div class="lab-meta"><b>From</b> <code>AlbumSets.hintHtml()</code> (albumsets.js) <code>Discs.html()</code> (discs.js) <code>_discHeadingHtml()</code> (album.js) · <b>Classes</b>
+      <code>set-hint</code> <code>disc-bar</code> <code>disc-pick</code> <code>disc-all</code> <code>disc-line</code> <code>news-line</code> <code>.failed</code> <code>disc-heading</code> <code>set-disc</code> <code>.dragging</code> <code>.missing</code> <code>set-field</code> <code>set-name</code>
       <code>select-mark</code> · <b>Tokens</b> primary, surface-low, surface-high, outline, outline-v, on-surface, radius, radius-lg</div>
   </div>
 
@@ -311,6 +317,7 @@
 <script src="../js/longtitles.js"></script>
 <script src="../js/playlists.js"></script>
 <script src="../js/album.js"></script>
+<script src="../js/discs.js"></script>
 <script src="../js/albumsets.js"></script>
 <script src="../js/albumedit.js"></script>
 <script src="../js/numberboxes.js"></script>
@@ -331,11 +338,12 @@
   const picked = document.getElementById('card-3').firstElementChild;
   picked.classList.add('selected');
   picked.querySelector('.select-on').insertAdjacentHTML('beforeend', '<span class="select-mark">1</span>');
-  // a set of discs: the hint, the numbers and one heading, drawn by the app's own code
+  // a set of discs: the hint, the bar and one heading, drawn by the app's own code
   const discs = ['First Light', 'Low Tide', 'Remixes', 'Demos'].map((name, i) => ({ id: i + 1, disc_no: i + 1, disc_title: name }));
   const set = { id: 1, title: 'Orbits', tracks: discs };
   document.getElementById('set-hint-demo').innerHTML = AlbumSets.hintHtml({ id: 1, set_hint: { place: '', disc: 2, count: 3, album: null } });
-  document.getElementById('disc-strip-demo').innerHTML = _discStripHtml(set);
+  _currentAlbum = set;
+  document.getElementById('disc-bar-demo').innerHTML = Discs.html(set);
   document.getElementById('disc-heading-demo').innerHTML = _discHeadingHtml(set, discs[1]);
   // a title corrected by hand, and a year as the files have it
   const [title, , year] = AlbumEdit.FIELDS;

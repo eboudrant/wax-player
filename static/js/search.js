@@ -38,7 +38,7 @@ function _trackResultHtml(t) {
       ${art}
       <div class="min-w-0">
         <p ${rowKey([t.title, t.artist].filter(Boolean).join(', '))} data-slide class="text-sm text-on-surface truncate">${esc(t.title)}</p>
-        <p class="text-xs text-on-surface-v truncate">${esc(t.artist)} · <span class="hover:text-primary" data-act="link" role="link" tabindex="0" onclick="event.stopPropagation();showAlbum(${t.album_id})">${esc(t.album)}</span>${_discTitle(t.disc_name, t.album) ? ` · ${esc(t.disc_name)}` : ''}</p>
+        <p class="text-xs text-on-surface-v truncate">${esc(t.artist)} · <span class="hover:text-primary" data-act="link" role="link" tabindex="0" onclick="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span>${_discTitle(t.disc_name, t.album) ? ` · ${esc(t.disc_name)}` : ''}</p>
       </div>
       <div class="flex items-center gap-2">
         <span class="track-actions-always" onclick="event.stopPropagation()">
