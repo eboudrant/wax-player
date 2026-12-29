@@ -151,6 +151,33 @@ class CoversTest(unittest.TestCase):
             folder.unlink()
             scanner.refresh_art(libraries.roots(), progress=False)
 
+    def test_4a_a_picture_that_cannot_be_read_does_not_take_the_automatic_pick_away(self):
+        """A cover.jpg that is damaged: each scan dropped the found cover, and it was looked for online again."""
+
+        def now():
+            row = database.query("SELECT digest, auto FROM u.album_covers WHERE album_key = ?", (self.drukqs["key"],))
+            shown = database.query("SELECT art_hash FROM albums WHERE id = ?", (self.drukqs["id"],))[0]["art_hash"]
+            return (row[0]["digest"], row[0]["auto"]) if row else None, shown
+
+        image = self.music / "Aphex Twin - Drukqs" / "folder.jpg"
+        with self._fake_download():
+            covers.choose(self.drukqs["id"], url="https://coverartarchive.org/release/x/front-1200", source="musicbrainz", auto=True)
+        picked = now()[1]
+        self.assertTrue(picked)
+        try:
+            image.write_bytes(b"\0" * 2000)
+            for _ in range(3):
+                scanner.refresh_art(libraries.roots(), progress=False)
+                self.assertEqual(now(), ((picked, 1), picked))
+            _image(image, "white")  # and one that can be read wins, as before
+            scanner.refresh_art(libraries.roots(), progress=False)
+            row, shown = now()
+            self.assertIsNone(row)
+            self.assertNotIn(shown, ("", picked))
+        finally:
+            image.unlink(missing_ok=True)
+            scanner.refresh_art(libraries.roots(), progress=False)
+
     def test_4b_a_cover_chosen_while_the_automatic_search_runs_stays(self):
         found = [("apple", "https://is1-ssl.mzstatic.com/a/1200x1200bb.jpg")]
         theirs = {
