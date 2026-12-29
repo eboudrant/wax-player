@@ -623,8 +623,9 @@ def set_of_disc(album_id: int) -> int | None:
 
 def level_key(track_id: int) -> str:
     """What the volume is levelled by for this track: its album; in a set, its disc; in a set made one disc, the whole of it."""
-    sql = f"SELECT CASE WHEN d.merged THEN d.album_key ELSE {HOME_KEY} END AS key FROM tracks t JOIN albums a ON a.id = t.album_id"
-    rows = query(f"{sql} LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?", (track_id,))  # nosec B608 - constants
+    key = f"CASE WHEN d.merged THEN d.album_key ELSE {HOME_KEY} END"
+    joined = "tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key"
+    rows = query(f"SELECT {key} AS key FROM {joined} WHERE t.id = ?", (track_id,))  # nosec B608 - constants
     return rows[0]["key"] if rows else ""
 
 
