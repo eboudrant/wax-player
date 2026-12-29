@@ -285,8 +285,8 @@ def run(reason: str = "now") -> dict:
                 if s["drive_on"]:
                     try:
                         p = p or make_zip(Path(work))
-                        gdrive.upload(p)
-                        prune_drive(s["drive_keep"])
+                        sent = gdrive.upload(p)
+                        prune_drive(s["drive_keep"], spare=(sent.get("id"),))
                         done.append({"where": "drive", "name": p.name, "size": p.stat().st_size})
                         _set_status(drive_last_ok=time.time(), drive_last_size=p.stat().st_size, drive_error="")
                     except Exception as e:  # noqa: BLE001 - whatever the other side answers, it is reported
@@ -305,10 +305,11 @@ def run(reason: str = "now") -> dict:
 _drive_cache: dict = {}
 
 
-def prune_drive(keep: int) -> int:
-    """Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local)."""
+def prune_drive(keep: int, spare: tuple = ()) -> int:
+    """Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local), and the ids to `spare`, as in `prune`."""
     found = sorted((f for f in gdrive.list_backups() if NAME.match(f["name"]) and f["name"].startswith(PREFIX)), key=lambda f: f["name"])
     old = found[:-keep] if keep > 0 else []
+    old = [f for f in old if f["id"] not in spare]
     for f in old:
         gdrive.delete(f["id"])
     return len(old)
