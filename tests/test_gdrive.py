@@ -209,6 +209,19 @@ class DriveTest(unittest.TestCase):
         self.assertEqual((len(listed), error), (5, ""))
         self.assertTrue(backup.status()["drive_last_ok"])
 
+    def test_the_one_just_sent_stays_when_the_clock_is_behind(self):
+        listed = [{"id": f"i{n}", "name": f"wax-player-backup-203001{n:02}-030000.zip"} for n in range(1, 7)]
+        listed.append({"id": "new", "name": "wax-player-backup-20200101-030000.zip"})
+        with mock.patch.object(gdrive, "list_backups", lambda: listed), mock.patch.object(gdrive, "delete") as gone:
+            self.assertEqual(backup.prune_drive(5, spare=("new",)), 1)
+        gone.assert_called_once_with("i1")
+        self.connect()
+        with mock.patch.object(gdrive, "upload", return_value={"id": "new"}), mock.patch.object(gdrive, "delete") as gone:
+            with mock.patch.object(gdrive, "list_backups", lambda: listed):
+                backup.save_settings(drive_on=True, local_on=False, drive_keep=5)
+                backup.run()
+        gone.assert_called_once_with("i1")
+
     def test_a_folder_trashed_or_deleted_on_the_drive_is_made_again(self):
         self.connect()
         backup.save_settings(local_on=False, drive_on=True)

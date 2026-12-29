@@ -6730,6 +6730,50 @@ test.describe('playlists', () => {
     await expect.poll(() => titles(page)).toEqual(before);
   });
 
+  test('added to the playlist that is open, and the answer is lost: the page shows whether it was done', async ({ page }) => {
+    await openOne(page);
+    const lines = page.locator('.pl-line'), n = await lines.count();
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.lose = '/add';
+      window.fetch = async (url, o) => {
+        const r = await real(url, o);
+        if (window.lose && String(url).endsWith(window.lose)) throw new TypeError('lost');
+        return r;
+      };
+    });
+    const add = async () => {
+      await page.evaluate(() => Playlists.addAlbum(1));
+      await page.locator('#playlist-add-list [data-playlist="fake-playlist-0001"]').click();
+    };
+    await add();
+    await expect(lines).toHaveCount(n + 6);
+    await expect(page.locator('#playlist-add')).toBeVisible();  // pressed again, it counts once
+    await page.evaluate(() => { window.lose = ''; });
+    await page.locator('#playlist-add-list [data-playlist="fake-playlist-0001"]').click();
+    await expect(page.locator('#playlist-add')).toBeHidden();
+    await expect(lines).toHaveCount(n + 6);
+    await add();
+    await expect(lines).toHaveCount(n + 12);
+    await page.evaluate(() => { window.lose = '/remove'; });
+    await page.locator('.toast-do').last().click();
+    await expect(lines).toHaveCount(n + 6);
+
+    // closed and opened for other music before the answer: that window stays
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/fake-playlist-0001/add', async route => { await held; return route.fallback(); });
+    await add();
+    await page.evaluate(() => AppModal.hide('playlist-add'));
+    await expect(page.locator('#playlist-add')).toBeHidden();
+    await page.evaluate(() => Playlists.addAlbum(2));
+    await expect(page.locator('#playlist-add-list [data-playlist]').first()).toBeVisible();
+    go();
+    await expect(lines).toHaveCount(n + 12);
+    await page.waitForTimeout(400);
+    await expect(page.locator('#playlist-add')).toBeVisible();
+  });
+
   test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {
     await openTab(page);
     await page.locator('[data-playlist="fake-playlist-0001"]').click();

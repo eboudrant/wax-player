@@ -185,6 +185,9 @@ def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None 
     """Write one backup zip into dest_dir (atomically: a hidden file renamed at the end). Returns its path.
     dbs: the library and user databases, when the server has not opened them yet."""
     include_library = settings()["include_library"] if include_library is None else include_library
+    if dest_dir != config.BACKUP_DIR and dest_dir == local_dir() and not dest_dir.is_dir():
+        # made when it was chosen, so its disk or share is away: a folder made in its place would hold backups that nobody finds later
+        raise FileNotFoundError(f"the backup folder {dest_dir} is not there: connect its disk or share, or choose the folder again")
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     final = dest_dir / f"{prefix}{stamp}.zip"
@@ -212,7 +215,8 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
             with contextlib.closing(sqlite3.connect(w / "library.db")) as c:
                 c.execute("DROP TABLE IF EXISTS this_library")  # once restored it is another library: database.library_id
                 c.commit()
-        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        # a zip knows the years from 1980 to 2107 only: other files get the first or the last day it knows
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
             for name in ("user.db", "library.db"):
                 if (w / name).exists():
                     z.write(w / name, name)
@@ -228,13 +232,17 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
                 z.write(p, f"covers/{p.name}")
                 files.append(f"covers/{p.name}")
             manifest = {"app": "wax-player", "version": config.VERSION, "created": time.time(), "files": files}
-            z.writestr("manifest.json", json.dumps(manifest, indent=2))
+            now = time.localtime()
+            about = zipfile.ZipInfo("manifest.json", now[:6] if 1980 <= now.tm_year <= 2107 else (1980, 1, 1, 0, 0, 0))
+            about.external_attr = 0o600 << 16
+            z.writestr(about, json.dumps(manifest, indent=2), compress_type=zipfile.ZIP_DEFLATED)
 
 
-def prune(dest_dir: Path, keep: int, prefix: str = PREFIX) -> int:
-    """Keep the newest `keep` backups of that kind in dest_dir (only wax-player's own zips are ever removed)."""
+def prune(dest_dir: Path, keep: int, prefix: str = PREFIX, spare: tuple[Path, ...] = ()) -> int:
+    """Keep the newest `keep` backups of that kind in dest_dir (only wax-player's own zips are ever removed), and those to `spare`: the one
+    just made, as with a clock that is behind its name is not the newest."""
     found = sorted(p for p in dest_dir.glob(f"{prefix}*.zip") if NAME.match(p.name))
-    old = found[:-keep] if keep > 0 else []
+    old = [p for p in (found[:-keep] if keep > 0 else []) if p not in spare]
     for p in old:
         p.unlink(missing_ok=True)
     return len(old)
@@ -267,18 +275,18 @@ def run(reason: str = "now") -> dict:
                 if s["local_on"]:
                     try:
                         p = make_zip(local_dir())
-                        prune(local_dir(), s["keep"])
+                        prune(local_dir(), s["keep"], spare=(p,))
                         done.append({"where": "local", "name": p.name, "size": p.stat().st_size})
                         _set_status(last_ok=time.time(), last_size=p.stat().st_size, last_name=p.name, last_reason=reason, error="")
-                    except (OSError, sqlite3.Error, zipfile.BadZipFile) as e:
+                    except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:
                         p = None
                         errors.append(f"local folder: {e}")
                         _set_status(error=f"local backup failed: {e}", error_at=time.time())
                 if s["drive_on"]:
                     try:
                         p = p or make_zip(Path(work))
-                        gdrive.upload(p)
-                        prune_drive(s["drive_keep"])
+                        sent = gdrive.upload(p)
+                        prune_drive(s["drive_keep"], spare=(sent.get("id"),))
                         done.append({"where": "drive", "name": p.name, "size": p.stat().st_size})
                         _set_status(drive_last_ok=time.time(), drive_last_size=p.stat().st_size, drive_error="")
                     except Exception as e:  # noqa: BLE001 - whatever the other side answers, it is reported
@@ -297,10 +305,11 @@ def run(reason: str = "now") -> dict:
 _drive_cache: dict = {}
 
 
-def prune_drive(keep: int) -> int:
-    """Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local)."""
+def prune_drive(keep: int, spare: tuple = ()) -> int:
+    """Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local), and the ids to `spare`, as in `prune`."""
     found = sorted((f for f in gdrive.list_backups() if NAME.match(f["name"]) and f["name"].startswith(PREFIX)), key=lambda f: f["name"])
     old = found[:-keep] if keep > 0 else []
+    old = [f for f in old if f["id"] not in spare]
     for f in old:
         gdrive.delete(f["id"])
     return len(old)
@@ -409,8 +418,11 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
     """Back the current data up, unpack and check the backup into data/restore-pending, and start again, which applies
     it (exit_after None: no restart, for tests)."""
     with _lock:
-        safety = make_zip(local_dir(), SAFETY_PREFIX, include_library=False)
-        prune(local_dir(), 5, SAFETY_PREFIX)
+        try:
+            safety = make_zip(local_dir(), SAFETY_PREFIX, include_library=False)
+        except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:
+            raise BackupError(f"your data as it is now could not be backed up first, so nothing was restored: {e}", 500) from e
+        prune(local_dir(), 5, SAFETY_PREFIX, spare=(safety, zip_path))  # the one to restore may be the oldest
         pending, unpacked = config.DATA_DIR / PENDING, config.DATA_DIR / UNPACKING
         for d in (pending, unpacked):
             shutil.rmtree(d, ignore_errors=True)
@@ -532,11 +544,21 @@ def before_new_version() -> Path | None:
         data_from = last if _newer(last, config.VERSION) else ""
         user_db = config.DATA_DIR / "user.db"
         if user_db.is_file():
-            made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=(config.DATA_DIR / "library.db", user_db))
-            prune(local_dir(), 5, UPDATE_PREFIX)
+            dbs = config.DATA_DIR / "library.db", user_db
+            try:
+                made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=dbs)
+            except OSError as e:
+                if local_dir() == config.BACKUP_DIR:
+                    raise
+                # the chosen folder is away or full, and this version may change the data now: rather a copy beside it than none
+                made = make_zip(config.BACKUP_DIR, UPDATE_PREFIX, include_library=False, dbs=dbs)
+                said = f"{e}. The backup before {versions.name(config.VERSION)} is in {config.BACKUP_DIR}"
+                print(f"  {said}", flush=True)
+                _set_status(error=said, error_at=time.time())
+            prune(made.parent, 5, UPDATE_PREFIX, spare=(made,))
             print(f"  new version ({last or 'unknown'} -> {config.VERSION}): your data backed up first, {made.name}", flush=True)
         mark.write_text(config.VERSION + "\n")
-    except (OSError, sqlite3.Error, zipfile.BadZipFile) as e:
+    except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:
         print(f"  the backup before version {config.VERSION} failed: {e}", flush=True)
         _set_status(error=f"the backup before {versions.name(config.VERSION)} failed: {e}", error_at=time.time())
     return made
