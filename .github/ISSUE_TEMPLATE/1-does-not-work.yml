@@ -24,7 +24,7 @@ body:
   - type: input
     id: machine
     attributes:
-      label: Where does wax-player run?
+      label: Where does Wax Player run?
       placeholder: Docker on a Synology DS920+, or from the source on a Mac
     validations:
       required: true

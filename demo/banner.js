@@ -9,7 +9,7 @@
     'Album data <a href="https://musicbrainz.org" style="color:#fddcb1">MusicBrainz</a>, covers ' +
     '<a href="https://coverartarchive.org" style="color:#fddcb1">Cover Art Archive</a>. ' +
     '<button id="demo-reset" style="color:#fddcb1;background:none;border:0;padding:0;font:inherit;text-decoration:underline;cursor:pointer">Reset</button>' +
-    ' · <a href="https://github.com/eboudrant/wax-player" style="color:#fddcb1">Get wax-player</a>';
+    ' · <a href="https://github.com/eboudrant/wax-player" style="color:#fddcb1">Get Wax Player</a>';
   document.body.prepend(bar);
   sessionStorage.removeItem('wax-demo-tries');  // the app is running: the loader's retry count starts over
   document.getElementById('demo-reset').addEventListener('click', async () => {

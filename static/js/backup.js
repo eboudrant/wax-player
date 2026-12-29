@@ -117,7 +117,7 @@ function _driveCard(d, s, st, off) {
     body = head('Not set up') + `
       <p class="text-xs text-outline">Google needs an API client of your own, made once in Google Cloud (free, a few minutes):
         the steps are in the README, under "Backups to Google Drive". Then paste its client ID and secret here.
-        wax-player only sees the files it creates in your Drive.</p>
+        Wax Player only sees the files it creates in your Drive.</p>
       <div class="flex flex-wrap items-center gap-2">
         <input id="drive-client-id" type="text" aria-label="Client ID" placeholder="Client ID (…apps.googleusercontent.com)" ${off} spellcheck="false" autocomplete="off" class="flex-1 min-w-[14rem] ${field}">
         <input id="drive-client-secret" type="password" aria-label="Client secret" placeholder="Client secret" ${off} autocomplete="off" class="flex-1 min-w-[10rem] ${field}">
@@ -263,7 +263,7 @@ function startRestore(key, where = 'local') {
       Anything since then is replaced.</p>
     <p class="text-xs text-outline"><i class="bi bi-shield-check text-primary"></i> Your current data is backed up first
       (listed as "before a restore"), so this can be undone.</p>
-    <p class="text-xs text-outline">wax-player then starts again, which takes a few seconds. The music files are not touched.</p>
+    <p class="text-xs text-outline">Wax Player then starts again, which takes a few seconds. The music files are not touched.</p>
     <div id="remove-step1" class="flex justify-end gap-2">
       <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
       <button id="remove-next" class="btn-ghost-new btn-danger">Continue…</button>
@@ -275,7 +275,7 @@ function startRestore(key, where = 'local') {
       try {
         await _filesPost('/api/backup/restore', { name, where, id: x.id, confirm: typed });
         AppModal.hide('remove-modal');
-        toast('Restoring: wax-player starts again in a few seconds', 'success');
+        toast('Restoring: Wax Player starts again in a few seconds', 'success');
         _reloadWhenBack();
       } catch (e) {
         toast(String(e.message), 'error');
@@ -295,7 +295,7 @@ function _reloadWhenBack() {
       if (r.ok && (down || tries >= 4)) return location.reload();
     } catch (e) { down = true; }
     if (++tries < 60) wait();
-    else toast('wax-player has not started again: look at its log', 'error');
+    else toast('Wax Player has not started again: look at its log', 'error');
   };
   wait();
 }

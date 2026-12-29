@@ -335,7 +335,7 @@ class DoorHandler(Handler):
                 return False
             if not self._from_this_page():
                 self._take_body()
-                self.send_json({"error": "this did not come from wax-player's own page"}, 403)
+                self.send_json({"error": "this did not come from Wax Player's own page"}, 403)
             elif self._let_in(self.path_only()):
                 if self._who:
                     if not _answers.enter(self._person(), getattr(self.server, "each", MOST_EACH)):
@@ -822,7 +822,7 @@ class DoorHandler(Handler):
             raise player.NoPlace("which browser is this? (X-Wax-Client)")
         pl = self._place(client)
         if not pl:
-            raise player.NoPlace("too many of your browsers are playing: close wax-player in one of them")
+            raise player.NoPlace("too many of your browsers are playing: close Wax Player in one of them")
         return pl
 
     def _play_here(self, client: str, dev) -> dict:

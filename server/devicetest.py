@@ -505,7 +505,7 @@ def _to_redo(dev: Device, step: str) -> dict:
         raise UpnpError("do the whole test first")
     firmware = streammagic.firmware(dev)
     if before.get("app") != config.VERSION or (firmware and firmware != before.get("firmware")):  # one report is about one version
-        updated = dev.name if before.get("app") == config.VERSION else "wax-player"
+        updated = dev.name if before.get("app") == config.VERSION else "Wax Player"
         raise UpnpError(f"{updated} was updated since that test: test everything again")
     return before
 

@@ -68,7 +68,7 @@ test('the server goes away in the middle of a track: nothing is skipped, and it 
   await p.breaks(NETWORK, 73);
   await p.sync();
   assert.deepEqual(p.sent, []);
-  assert.match(p.toasts.join(), /connection to wax-player was lost/);
+  assert.match(p.toasts.join(), /connection to Wax Player was lost/);
   p.up = true;
   await p.sync();
   assert.deepEqual([p.said.state, p.said.position], ['TRANSITIONING', 73]);
@@ -411,7 +411,7 @@ test('nothing moves on the line and the sound waits: said once, and again only a
   await p.sync();
   await p.sync();
   await p.sync();
-  assert.deepEqual(p.toasts.map(t => /connection to wax-player was lost/.test(t)), [true]);
+  assert.deepEqual(p.toasts.map(t => /connection to Wax Player was lost/.test(t)), [true]);
   p.up = true;
   await p.sync();
   p.up = false;

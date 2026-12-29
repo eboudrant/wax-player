@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        If wax-player finds your player, run its test first: Settings > Devices > your player > **Test this device**. It takes about 4 minutes, and
+        If Wax Player finds your player, run its test first: Settings > Devices > your player > **Test this device**. It takes about 4 minutes, and
         **Send the report** opens a form of its own, filled in. Use the form here when the player is not found, or for what the test does not say.
 
         Issues are public. Please leave out names of people, addresses (also `192.168...`), and anything private in a log or a picture.
@@ -19,7 +19,7 @@ body:
   - type: dropdown
     id: found
     attributes:
-      label: Does wax-player find it?
+      label: Does Wax Player find it?
       options:
         - "Yes"
         - "No"
@@ -36,7 +36,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Version, and where wax-player runs
+      label: Version, and where Wax Player runs
       description: The version is in Settings > Updates.
       placeholder: app-2026.21, Docker on a QNAP
     validations:

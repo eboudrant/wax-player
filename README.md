@@ -1,8 +1,8 @@
 <p align="center"><img src="static/logo.svg" width="120" alt=""></p>
 
-# wax-player: your music library, played on your hi-fi
+# Wax Player: your music library, played on your hi-fi
 
-wax-player plays the music you own (FLAC, MP3, WAV, AIFF) on your hi-fi. It runs at home, on your NAS or computer. You
+Wax Player plays the music you own (FLAC, MP3, WAV, AIFF) on your hi-fi. It runs at home, on your NAS or computer. You
 browse your albums from any phone or computer, and the music plays on your streamer, amplifier or AV receiver, or in the
 browser. Your files are neither changed nor uploaded, and there is no account.
 
@@ -37,11 +37,11 @@ Two models were really tried so far, both mine: the **Cambridge Audio Evo 150 SE
 - Covers and track names show on the player's own screen.
 
 **Cambridge Audio** players (StreamMagic) do more: power on and off, sleep after 20 minutes with nothing playing, exact
-volume, volume levelling between albums, and what the radio, Spotify or their own app plays shows in wax-player.
+volume, volume levelling between albums, and what the radio, Spotify or their own app plays shows in Wax Player.
 
 ### Certified devices
 
-A model is certified once somebody who owns it ran wax-player's device test and I read the report. It means "it works for them", not a
+A model is certified once somebody who owns it ran Wax Player's device test and I read the report. It means "it works for them", not a
 promise from the maker. The list is at [wax-player-certified](https://github.com/eboudrant/wax-player-certified), and those models have a mark in
 the app. It starts with my own two players, and yours is welcome:
 
@@ -54,7 +54,7 @@ A report that says something does not work helps as much. [How it works](docs/de
 
 ## Install
 
-Put wax-player on a machine that stays on while music plays: a NAS, a home server, a Raspberry Pi, a Mac mini. It must be
+Put Wax Player on a machine that stays on while music plays: a NAS, a home server, a Raspberry Pi, a Mac mini. It must be
 on the same network as your player.
 
 - **Synology**: [the install guide](https://eboudrant.github.io/wax-player/install/), about 15 minutes. It has notes for QNAP, Unraid
@@ -63,7 +63,7 @@ on the same network as your player.
 - **macOS or Windows**: from the source, below. Docker Desktop cannot find players on the network.
   I use it on a Mac; I have not tried Windows and know of nobody who has.
 - **With Claude Code**: `/plugin marketplace add eboudrant/wax-player`, then `/plugin install wax-player@wax-player`, and ask
-  "install wax-player on my NAS". It asks before it changes anything. Another agent can follow
+  "install Wax Player on my NAS". It asks before it changes anything. Another agent can follow
   [`skills/install-wax-player/SKILL.md`](skills/install-wax-player/SKILL.md).
 
 Installed it on something other than a Synology, a Mac or plain Linux? [Tell me how it went](#help), also when all was well.
@@ -81,7 +81,7 @@ docker run -d --name wax-player \
   eboudrant/wax-player:latest
 ```
 
-- `--network host`: required, or wax-player cannot find your players.
+- `--network host`: required, or Wax Player cannot find your players.
 - `PUID` / `PGID`: the user it runs as. Without them, the owner of the data folder.
 - `TZ`: your time zone.
 - `wax-player-code:/code`: the updates you install. Keep the name: without it, removing the container brings back the image's version.
@@ -115,7 +115,7 @@ Open `http://<address>:8780`. A short wizard asks for your music folder, your pl
 information and missing covers online (album titles and artists are then sent to MusicBrainz, Wikipedia, Apple and Deezer).
 Albums appear while the first scan reads them.
 
-**There is no login at home.** Keep wax-player on your home network; see [Away from home](#away-from-home).
+**There is no login at home.** Keep Wax Player on your home network; see [Away from home](#away-from-home).
 
 ## What it does
 
@@ -135,14 +135,14 @@ Albums appear while the first scan reads them.
 - **Away from home**, if you want it: a second port where people sign in with Google. Off until you turn it on ([how](#away-from-home)).
 - **On a phone or iPad**: add it to the Home Screen and it opens like an app.
 
-wax-player only reads your music files. The one exception is a duplicate copy you choose to remove, which goes to a trash folder.
+Wax Player only reads your music files. The one exception is a duplicate copy you choose to remove, which goes to a trash folder.
 
 ## What it does not do
 
 - **Other formats**: AAC, Apple Lossless (`.m4a`), OGG and DSD files are not read. They do not show up in the library, and stay
   where they are. After a scan, Settings > Folders and scans says how many were left out, and of which kinds.
-- **Playlists from `.m3u` files**: they are not read. wax-player has playlists of its own, each person theirs.
-- **The same music in several rooms**: wax-player does not group players. Different players can play different music, but not
+- **Playlists from `.m3u` files**: they are not read. Wax Player has playlists of its own, each person theirs.
+- **The same music in several rooms**: Wax Player does not group players. Different players can play different music, but not
   the same music in step. Speakers that you grouped in the Sonos app should count as one player; I have not tried that on real ones.
 - **A login at home**: there is none, so never open port 8780 to the internet ([Away from home](#away-from-home) says what to use instead). Profiles keep people's likes apart, and an
   admin's PIN protects settings, but neither keeps anybody out.
@@ -170,7 +170,7 @@ https or on localhost (a browser rule).
 
 **Settings > Devices**, per player:
 
-- **Max volume**: wax-player never goes louder. The player's own knob is not limited.
+- **Max volume**: Wax Player never goes louder. The player's own knob is not limited.
 - **Levelling**: off at first. It moves the player's volume between albums, never within one.
 - **Test this device**: finds what works on it, and [can get its model certified](#certified-devices).
 - **Meters**: **Timing** matches the needles to what you hear, and **Calibrate…** measures it while you tap along.
@@ -178,18 +178,18 @@ https or on localhost (a browser rule).
 
 ### New versions and updates
 
-wax-player looks for a new version once a day and when you open Settings, and tells you what is new. It sends GitHub nothing
+Wax Player looks for a new version once a day and when you open Settings, and tells you what is new. It sends GitHub nothing
 about you or your music. Turn it off in Settings > Updates or with `UPDATE_CHECK=0`.
 
 - **In Docker, on any Linux machine**: press **Update**. The new version is downloaded, its signature is checked, and it starts. If it
   does not start, the version before comes back; **Go back** does that by hand. Not with `--user` or `PUID=0`.
 - **At night, by itself**: **Install new versions at night** does it when nothing plays. Off until you turn it on. Large changes
   still wait for you.
-- **From the source**: run `git pull` in the folder, then start wax-player again.
+- **From the source**: run `git pull` in the folder, then start Wax Player again.
 
 Update works from your home network only, not through a remote address.
 
-About once a year, a version needs a new **Base**: the Docker image wax-player runs in. The page then names it and has the
+About once a year, a version needs a new **Base**: the Docker image Wax Player runs in. The page then names it and has the
 steps for a Synology. Elsewhere:
 
 With Docker Compose, write the new name in the file (`image: eboudrant/wax-player:base-2027.1`), then:
@@ -210,20 +210,20 @@ Your music and your data are in your own folders, outside the container. How upd
 
 ### Backups
 
-Every day at 03:30, wax-player saves your own data in a zip of a few MB: likes, tags, playlists, plays, history, chosen covers, settings
+Every day at 03:30, Wax Player saves your own data in a zip of a few MB: likes, tags, playlists, plays, history, chosen covers, settings
 and queues. Never the music. The last 30 are kept in `data/backups`. Settings > Backup changes the hour, the number and the
 folder, and has **Back up now** and **Restore**. Your current data is backed up before a restore and, in Docker, before a new version
 opens it. That last one is in `data/backups` when the folder you chose is away just then.
 
 ### Backups to Google Drive
 
-Backups can also go to your Google Drive, where wax-player sees only the files it made. It takes a one-time setup on Google's
+Backups can also go to your Google Drive, where Wax Player sees only the files it made. It takes a one-time setup on Google's
 side: [docs/google-drive.md](docs/google-drive.md).
 
 ### Discogs
 
 With a [personal access token](https://www.discogs.com/settings/developers) of your Discogs account, pasted in Settings >
-Services, wax-player finds more Discogs links and offers Discogs covers in **Change cover**. The token is never in a backup.
+Services, Wax Player finds more Discogs links and offers Discogs covers in **Change cover**. The token is never in a backup.
 Discogs' images are for personal use: see its [API terms](https://support.discogs.com/hc/en-us/articles/360009334593).
 
 ### Fixing duplicate copies
@@ -238,11 +238,11 @@ higher resolution, then the most tracks). Removing a copy needs the music mounte
 
 ### Renaming or moving folders
 
-Rename or move an album's folder when you like: wax-player recognises it by its files, and your likes, tags, plays, cover and
+Rename or move an album's folder when you like: Wax Player recognises it by its files, and your likes, tags, plays, cover and
 corrections go with it. It works for 90 days, also when you copy the album first and delete the old folder later.
 Settings > Tidy up lists the latest ones. An album is not recognised when:
 
-- its files changed too (new tags, another format): do one, let wax-player see it, then the other;
+- its files changed too (new tags, another format): do one, let Wax Player see it, then the other;
 - your library has another copy that fits as well. What you added is kept, under the old folder's name.
 
 ### Away from home
@@ -253,7 +253,7 @@ Never open port 8780 to the internet: it has no login. Two ways instead:
 - **Others too, or any browser:** Settings > Wax Everywhere opens a second port, 8782, for a proxy or a tunnel with https. Everybody signs in with Google there, and
   only people on your list get in. It is off until an admin with a PIN turns it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
 
-Should somebody reach port 8780 from outside all the same, they can see your library and play. wax-player then refuses only to change the music folders,
+Should somebody reach port 8780 from outside all the same, they can see your library and play. Wax Player then refuses only to change the music folders,
 remove files, list, change or restore backups, install updates, and change the size of the history or a device's highest volume, and only when it can tell
 where they come from. Once the second port has been used, it refuses them altogether, again when it can tell.
 
@@ -286,7 +286,7 @@ The wizard and Settings cover the usual choices. For the rest, set environment v
 | `RENDERER_FILTER` | | List only the players whose maker, model or name contains this; empty lists every one |
 | `RENDERER_HOSTS` | | Addresses of Cambridge StreamMagic players to ask directly, comma separated. Other players have to answer discovery |
 | `BONJOUR` | `1` | Say on the local network where this server is, for clients on it to list it. `0`: say nothing |
-| `ALLOWED_HOSTS` | | Names of your own that open wax-player over plain http, comma separated (`music.example.com`). See [Away from home](#away-from-home) |
+| `ALLOWED_HOSTS` | | Names of your own that open Wax Player over plain http, comma separated (`music.example.com`). See [Away from home](#away-from-home) |
 | `OUTSIDE` | | `0`: Settings > Wax Everywhere can never be turned on. Leave it out otherwise |
 | `OUTSIDE_PORT` | `8782` | The port of Wax Everywhere, where everybody signs in |
 | `PUBLIC_HOST` | auto | The address players fetch music and covers from (default: this machine's address on the network) |
@@ -294,7 +294,7 @@ The wizard and Settings cover the usual choices. For the rest, set environment v
 
 ## How it is made
 
-The browser only talks to wax-player, and wax-player talks to the players, the files and the online services.
+The browser only talks to Wax Player, and Wax Player talks to the players, the files and the online services.
 
 ```mermaid
 graph LR
@@ -372,7 +372,7 @@ This project was vibe-coded with [Claude Code](https://claude.ai/code).
 
 ## License
 
-wax-player is under the [MIT](LICENSE) license.
+Wax Player is under the [MIT](LICENSE) license.
 
 The page's script, icons and fonts are other people's work, kept in [`static/vendor/`](static/vendor/) with their licenses: Tailwind CSS and
 Bootstrap Icons (MIT), and the fonts Barlow, Manrope, Michroma, Montserrat, Noto Serif, Press Start 2P and Saira (SIL Open Font License).

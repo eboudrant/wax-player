@@ -17,9 +17,9 @@ const DeviceTest = (() => {
     skipped: ['bi-dash-lg text-outline', 'skipped'], untested: ['bi-exclamation-lg text-warning', 'could not be tried'],
   };
   const VERDICTS = {
-    pass: { icon: 'bi-check-circle-fill text-success', title: 'All good', line: 'Everything wax-player needs works on this device.' },
+    pass: { icon: 'bi-check-circle-fill text-success', title: 'All good', line: 'Everything Wax Player needs works on this device.' },
     limits: { icon: 'bi-exclamation-circle-fill text-warning', title: 'Works, with limits', line: 'Music plays on this device. What does not work is marked below.' },
-    problems: { icon: 'bi-x-circle-fill text-danger', title: 'Problems', line: 'This device does not play well with wax-player yet.' },
+    problems: { icon: 'bi-x-circle-fill text-danger', title: 'Problems', line: 'This device does not play well with Wax Player yet.' },
   };
   const counts = { q: 'How many beeps did you hear?', a: [['0', 'None'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']] };
   const QUESTIONS = {
@@ -95,10 +95,10 @@ const DeviceTest = (() => {
     const off = !!(device.capabilities || {}).volume;
     const asleep = device.power === 'standby';  // woken first, apart from the start: the beeps never come as a surprise
     _body(`
-      <p class="text-sm text-on-surface">wax-player plays soft beeps on <b>${esc(device.name)}</b> and asks what you hear. It takes about 4 minutes: stay near it.</p>
+      <p class="text-sm text-on-surface">Wax Player plays soft beeps on <b>${esc(device.name)}</b> and asks what you hear. It takes about 4 minutes: stay near it.</p>
       <ul class="text-xs text-outline mt-3 space-y-1.5 list-disc pl-4">
         <li>What plays now stops and comes back afterwards, at the same place.</li>
-        <li>${off ? 'wax-player cannot change the volume here: <b class="text-on-surface">turn your amplifier down first</b>, then up until you hear the beeps.'
+        <li>${off ? 'Wax Player cannot change the volume here: <b class="text-on-surface">turn your amplifier down first</b>, then up until you hear the beeps.'
           : 'The volume is never turned up. If it is loud now, turn it down first.'}</li>
         <li>Nothing is sent anywhere. You may send the result yourself afterwards.</li>
       </ul>
@@ -397,7 +397,7 @@ const DeviceTest = (() => {
   function markHtml(d) {
     if (!d.certified || d.rooms?.length) return '';
     const whole = d.certified.status === 'certified';
-    const text = whole ? 'Certified for wax-player' : 'Works with wax-player, with limits';
+    const text = whole ? 'Certified for Wax Player' : 'Works with Wax Player, with limits';
     return ` <i class="bi ${whole ? 'bi-patch-check-fill text-primary' : 'bi-patch-check text-outline'}" role="img" title="${text}" aria-label="${text}"></i>`;
   }
 
@@ -430,7 +430,7 @@ const DeviceTest = (() => {
     return `
       <div data-part="certified" class="w-full pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
         <i class="bi ${whole ? 'bi-patch-check-fill text-primary' : 'bi-patch-check text-outline'}" aria-hidden="true"></i>
-        <span class="text-sm text-on-surface">${whole ? 'Certified for wax-player' : 'Works with wax-player, with limits'}</span>
+        <span class="text-sm text-on-surface">${whole ? 'Certified for Wax Player' : 'Works with Wax Player, with limits'}</span>
         · <a class="hover:underline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">tested by ${_people(c.people)}</a>${c.firmware.length ? ` · firmware ${esc(c.firmware.join(', '))}` : ''}
         ${not.length ? `<span class="block mt-1">${esc(not.join(' · '))}</span>` : ''}
       </div>`;
@@ -445,7 +445,7 @@ const DeviceTest = (() => {
       <div data-part="test" class="w-full flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
         <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Device test</span> · ${t
           ? `<i class="bi ${VERDICTS[t.verdict].icon}" aria-hidden="true"></i> tested on ${esc(day)}: ${VERDICTS[t.verdict].title.toLowerCase()}`
-          : `${d.certified ? '' : 'not certified yet. '}What works with wax-player: about 4 minutes, soft beeps`}</span>
+          : `${d.certified ? '' : 'not certified yet. '}What works with Wax Player: about 4 minutes, soft beeps`}</span>
         ${t ? `<button class="text-primary hover:underline" data-udn="${esc(d.udn)}" onclick="DeviceTest.report(this.dataset.udn)">${t.reported ? 'Report opened on GitHub: again' : 'Send the report'}</button>` : ''}
         <button class="text-primary hover:underline" data-udn="${esc(d.udn)}" onclick="DeviceTest.open(this.dataset.udn)">${t ? 'Test again' : 'Test this device'}</button>
       </div>`;

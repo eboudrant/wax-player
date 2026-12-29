@@ -74,7 +74,7 @@ def allowed_image_url(url: str) -> bool:
 def fetch_image(url: str) -> tuple[str, bytes]:
     """Download an image from an allowed host: (content type, bytes). Raises CoverError."""
     if not allowed_image_url(url):
-        raise CoverError("not an image source wax-player knows")
+        raise CoverError("not an image source Wax Player knows")
     req = urllib.request.Request(url, headers={"User-Agent": metadata.USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:  # nosec B310 - https and known hosts only, checked above

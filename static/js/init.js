@@ -26,7 +26,7 @@ function _renderStatus(s) {
     const left = leftOutText(scan);
     if (scan.phase === 'error') sub.textContent = `Scan failed: ${scan.error}`;
     else if (scan.running) sub.textContent = 'Scanning your music folder…';
-    else sub.textContent = [left ? `${left}\nwax-player reads FLAC, MP3, WAV and AIFF.` : `Nothing found in ${s.music_dir}`, scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
+    else sub.textContent = [left ? `${left}\nWax Player reads FLAC, MP3, WAV and AIFF.` : `Nothing found in ${s.music_dir}`, scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
   }
 }
 

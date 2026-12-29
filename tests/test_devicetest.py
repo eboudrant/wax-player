@@ -373,7 +373,7 @@ class RunTest(unittest.TestCase):
     def test_a_check_again_is_about_the_versions_of_its_test(self):
         dev = self.device()
         self.listen(dev)
-        with mock.patch.object(config, "VERSION", "99.0.0"), self.assertRaisesRegex(UpnpError, "wax-player was updated"):
+        with mock.patch.object(config, "VERSION", "99.0.0"), self.assertRaisesRegex(UpnpError, "Wax Player was updated"):
             devicetest.start(dev.udn, "seek")
         with mock.patch.object(streammagic, "firmware", return_value="v2"), self.assertRaisesRegex(UpnpError, f"{dev.name} was updated"):
             devicetest.start(dev.udn, "seek")

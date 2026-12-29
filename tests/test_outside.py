@@ -517,7 +517,7 @@ class OutsideTest(test_door.Doors):
                     self.assertEqual((status, json.loads(said)), (401, {"error": "sign in first", "sign_in": True}), path)
                 if method == "POST":
                     status, said = self.out("kim", method, path, body, client=C1, Origin="https://elsewhere.example")
-                    self.assertEqual((status, said), (403, {"error": "this did not come from wax-player's own page"}), path)
+                    self.assertEqual((status, said), (403, {"error": "this did not come from Wax Player's own page"}), path)
         self.assertEqual(self.out("kim", "GET", f"/api/playlists/{ours}")[1], before)
         self.addCleanup(signin._ended.clear)
         self.assertEqual(self.out("kim", "POST", "/auth/out", {})[0], 200)

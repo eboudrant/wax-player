@@ -8,7 +8,7 @@ const Invite = (() => {
   const MODAL = 'invite-modal';
   const LOOK = 2000;     // ms between two looks at the server
   // Above the code, to be read before one points at it
-  const HOW = 'Scan it in wax-player on the device, not with its camera.';
+  const HOW = 'Scan it in Wax Player on the device, not with its camera.';
   let who = null;        // the profile it is for
   let given = null;      // the invitation on the page: { id, minutes, until }, by this page's clock
   let device = null;     // the one that came in with it

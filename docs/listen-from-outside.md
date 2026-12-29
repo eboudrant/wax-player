@@ -4,13 +4,13 @@
 > from their makers' pages and not tried yet. If only you listen away from home, [Tailscale or a VPN](../README.md#away-from-home) does it with nothing open.
 
 You open `https://music.example.com` on any phone or computer, sign in with your Google account, and your music plays there. An evening, once.
-In wax-player this is called **Wax Everywhere**, and so is its page in the settings. In app-2026.26 and before, that page is called *Outside*.
+In Wax Player this is called **Wax Everywhere**, and so is its page in the settings. In app-2026.26 and before, that page is called *Outside*.
 
 `music.example.com` stands for a name of your own everywhere on this page. `192.168.1.20` stands for your NAS.
 
 ## How it works
 
-wax-player has two doors:
+Wax Player has two doors:
 
 | | For whom | Sign-in |
 |---|---|---|
@@ -30,9 +30,9 @@ account gets in here too. If only you listen away from home, Tailscale does it w
 
 1. **Take the old way away.** Nothing may lead from the internet to port 8780. Look on the router for a rule for that port, for a "DMZ" or "exposed host"
    that points at the NAS, and for ports opened by themselves (UPnP). Then look at your proxy's rules and your tunnel. Remove what you find. That door has no
-   sign-in: until the switch in step 5 is turned on, wax-player lets in whoever comes this way, and even after that it cannot always tell.
+   sign-in: until the switch in step 5 is turned on, Wax Player lets in whoever comes this way, and even after that it cannot always tell.
 2. **Set an admin PIN** in Settings > Profiles. Whoever has it decides who comes in, so without one the second door cannot be opened. If you
-   ever forget it: delete `admin.json` in wax-player's data folder. That closes the door within seconds. Set a new PIN, then turn the switch on again. The same closes it
+   ever forget it: delete `admin.json` in Wax Player's data folder. That closes the door within seconds. Set a new PIN, then turn the switch on again. The same closes it
    when that file is damaged and no PIN is taken any more.
 3. **Turn on 2-Step Verification** for your Google account: [myaccount.google.com/security](https://myaccount.google.com/security).
 4. **Have a name that leads to your home.** A domain of yours, or a free one from the NAS: **Control Panel > External Access > DDNS**. A number such
@@ -45,7 +45,7 @@ account gets in here too. If only you listen away from home, Tailscale does it w
 
 The name is no secret. Certificates are listed in public, so strangers will find it. The list of people is what keeps them out.
 
-## 1. Give wax-player the address
+## 1. Give Wax Player the address
 
 Nothing is open yet: the switch in **Settings > Wax Everywhere** stays off until steps 2 and 3 are done. That page is an admin's, and there at home only.
 
@@ -66,8 +66,8 @@ Free, and made once. Google changes these pages now and then, so a word may diff
 5. In **Settings > Wax Everywhere**, paste both and **Save**. Or press **Download JSON** at Google, before you close that page, and choose the file there: it fills in both, and tells you if Google
    does not have the line of step 3. The secret is in the file, so delete it from your downloads afterwards.
 
-You need no scopes, no logo and no verification. wax-player asks Google for the e-mail address and nothing else. An app that asks for no more
-than that also lets in accounts that are not among Google's "test users": **the list in wax-player is what counts, not the one at Google.**
+You need no scopes, no logo and no verification. Wax Player asks Google for the e-mail address and nothing else. An app that asks for no more
+than that also lets in accounts that are not among Google's "test users": **the list in Wax Player is what counts, not the one at Google.**
 
 ## 3. Say who may come in
 
@@ -150,7 +150,7 @@ In Cloudflare: **Networking > Tunnels**, your tunnel, **Routes > Add route > Pub
 `http://192.168.1.20:8782`. Whoever gets into your Cloudflare account can lead such a tunnel anywhere in your home: turn on two-factor authentication there.
 
 **With the tunnel on another machine**, such as a small computer that is always on, the internet has no direct way to the NAS: no port of the router is open, and
-the tunnel leads to one port of the NAS only. What strangers send to the sign-in page is still answered by wax-player on the NAS, so keep it up to date. That machine
+the tunnel leads to one port of the NAS only. What strangers send to the sign-in page is still answered by Wax Player on the NAS, so keep it up to date. That machine
 has to be on and awake when you listen. Let only that machine reach port `8782` of the NAS (the firewall, below).
 
 **A tunnel led by a file.** It needs no route in Cloudflare's pages. If a tunnel runs on that machine already for something else, make another one and leave that one as it is:
@@ -173,7 +173,7 @@ ingress:
   - service: http_status:404
 ```
 
-If wax-player runs on the same machine as the tunnel, write `http://127.0.0.1:8782`. The last line refuses every other name. Then give the tunnel its name, and start it:
+If Wax Player runs on the same machine as the tunnel, write `http://127.0.0.1:8782`. The last line refuses every other name. Then give the tunnel its name, and start it:
 
 ```
 cloudflared tunnel --config wax-player.yml route dns the-number-of-the-tunnel music.example.com
@@ -201,7 +201,7 @@ The NAS itself asks Google when somebody signs in, so it has to reach the intern
 here. If you use a name of your own at home, write it down first, or it stops working when the switch goes on (and from a page opened by that name, the switch refuses): a line `- ALLOWED_HOSTS=home.example.com` in the project's
 file. It has to be another name than the one for outside.
 
-In **Settings > Wax Everywhere**, turn on **Open to the outside**. wax-player then asks its own address, and says under the switch where it leads:
+In **Settings > Wax Everywhere**, turn on **Open to the outside**. Wax Player then asks its own address, and says under the switch where it leads:
 
 | It says | What to do |
 |---|---|
@@ -217,13 +217,13 @@ It sees the way from inside your home only, so the phone comes in every case. Ta
 
 | Try this | It has to say |
 |---|---|
-| **First of all,** open `http://203.0.113.7:8780`, with your home's public number in its place (at home, a "what is my IP" page shows it), then `http://music.example.com:8780` | the browser cannot connect, both times. **If wax-player answers, even with a refusal,** something still leads to port 8780: take that away now |
+| **First of all,** open `http://203.0.113.7:8780`, with your home's public number in its place (at home, a "what is my IP" page shows it), then `http://music.example.com:8780` | the browser cannot connect, both times. **If Wax Player answers, even with a refusal,** something still leads to port 8780: take that away now |
 | Open `https://music.example.com` | *Sign in to listen* |
 | Sign in with a Google account that is **not** on your list | *This account is not on the list*. With the audience **Personal**, Google refuses it itself: that is right too |
 | Sign in with yours | your library. Play something |
 | Open **Stats**, and look for **Settings** | your own stats; there are no settings |
 | At home, in Settings > Wax Everywhere, press **Remove** beside this phone | within a few seconds the phone is back at *Sign in to listen* |
-| Open every other name or address that ever led to wax-player | the same: nothing answers |
+| Open every other name or address that ever led to Wax Player | the same: nothing answers |
 
 Do this again whenever you change something on the router or the proxy, and press **Check the address** in Settings > Wax Everywhere too. A browser that was
 at your address once goes there by `https` only, for half a year, at every port. So `http://music.example.com:8780` tells you nothing in it any more: use
@@ -241,7 +241,7 @@ name leads to an IPv6 address too, one with colons, the name has to be looked at
 - **Not used for 30 days:** above the list the page then offers to remove those, and shows which ones first. Use at home is not counted. An invited device needs a new invitation after that.
 - **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
 - A browser stays signed in until nobody has used it for 90 days.
-- **Keep wax-player and the NAS up to date**: Settings > Updates can install new versions at night.
+- **Keep Wax Player and the NAS up to date**: Settings > Updates can install new versions at night.
 
 ## Close it
 
@@ -257,7 +257,7 @@ loaded already may play on to its end.
 4. If nobody may ever open it again, not even an admin: a line `- OUTSIDE=0` in the project's file.
 
 Once the switch has been used, port 8780 refuses whoever shows that they come from outside, also when the switch is off again. To have it as before, delete `google-signin.json` in
-wax-player's data folder and start wax-player again. **Do that only when nothing leads from the internet to your home any more:** if a tunnel or a proxy still leads to port 8780,
+Wax Player's data folder and start Wax Player again. **Do that only when nothing leads from the internet to your home any more:** if a tunnel or a proxy still leads to port 8780,
 everybody who knows the address is in then, without a sign-in. After going back to version 26.22 or older, port 8780 may
 answer outside like that again too.
 
@@ -266,7 +266,7 @@ answer outside like that again too.
 Not in a chat, a forum, an issue or a picture:
 
 - the **client secret**. If it got out: in Google's **Clients**, open yours, **Add secret**, paste the new one in Settings > Wax Everywhere, then disable and delete the old one there;
-- the files `google-signin.json`, `signed-in.json`, `devices.json` and `admin.json` in wax-player's data folder. No backup has them, so after moving to another machine you set this
+- the files `google-signin.json`, `signed-in.json`, `devices.json` and `admin.json` in Wax Player's data folder. No backup has them, so after moving to another machine you set this
   page up again. If you copy the whole data folder instead, both machines know the same browsers: use **Remove all** on the one you give away;
 - an address that contains `/auth/callback?`, if the browser ever stops there while signing in: it holds a code.
 
@@ -279,7 +279,7 @@ Not in a chat, a forum, an issue or a picture:
 | Google says `deleted_client` or `invalid_client` | The client is gone, or the ID is wrong. Google deletes one that nobody used for six months. Paste the ID again under *Address and Google*, or make a new client |
 | *The sign-in does not work now* | Mostly the client secret is wrong: paste it again. A full disk can cause it too |
 | *Google does not answer* | The NAS does not reach Google. Whoever is signed in goes on listening |
-| *Closed at the moment* | wax-player cannot use its settings for outside. Look at Settings > Wax Everywhere, then turn the switch off and on |
+| *Closed at the moment* | Wax Player cannot use its settings for outside. Look at Settings > Wax Everywhere, then turn the switch off and on |
 | *Google has not confirmed this address* | Confirm it in that Google account |
 | *This account is not on the list* | Compare the address it shows with the one in the list; capitals do not matter. If they are the same: is the person's profile still there? If so, **Remove** them and add them again |
 | *Too many tries* | Wait a few minutes. Strangers can cause it too; who is signed in goes on listening |
@@ -287,6 +287,6 @@ Not in a chat, a forum, an issue or a picture:
 | The browser warns about the certificate | The proxy uses another one: on a Synology, *Bring them together* in step 4 |
 | Settings > Wax Everywhere says *It closed by itself* | The file with the admin PIN was gone. Set a PIN, look at who may come in, then turn the switch on again |
 | Settings > Wax Everywhere says *An update left it closed* | It is opened by the switch alone now, and only with an admin PIN. Look at who may come in, then turn it on again |
-| An error page of the proxy, 502 or 504 | It does not reach wax-player. Is the switch on? Is the port 8782, the address right, the firewall open? |
-| At home: *from outside, open wax-player by the address made for that*, or the browser cannot connect | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
-| At home: *wax-player does not know this address* | A name of your own that you use at home has to be written down once this is on: `- ALLOWED_HOSTS=home.example.com` |
+| An error page of the proxy, 502 or 504 | It does not reach Wax Player. Is the switch on? Is the port 8782, the address right, the firewall open? |
+| At home: *from outside, open Wax Player by the address made for that*, or the browser cannot connect | You opened port 8780 by the name for outside, or through a proxy. At home, use the NAS's IP address |
+| At home: *Wax Player does not know this address* | A name of your own that you use at home has to be written down once this is on: `- ALLOWED_HOSTS=home.example.com` |

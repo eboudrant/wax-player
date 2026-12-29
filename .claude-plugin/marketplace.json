@@ -4,13 +4,13 @@
     "name": "eboudrant"
   },
   "metadata": {
-    "description": "wax-player's agent skills: install and look after a wax-player server."
+    "description": "Wax Player's agent skills: install and look after a Wax Player server."
   },
   "plugins": [
     {
       "name": "wax-player",
       "source": "./",
-      "description": "Install, upgrade and troubleshoot wax-player, a self-hosted music library that plays on UPnP / DLNA network players."
+      "description": "Install, upgrade and troubleshoot Wax Player, a self-hosted music library that plays on UPnP / DLNA network players."
     }
   ]
 }

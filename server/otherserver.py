@@ -143,7 +143,7 @@ def _ask(base: str, path: str, udn: str = "") -> dict:
     except (OSError, ValueError, urllib.error.HTTPError) as e:
         raise Away(str(e)) from e
     if not isinstance(got, dict):
-        raise Away("not an answer of a wax-player")
+        raise Away("not an answer of a Wax Player")
     return got
 
 
@@ -322,7 +322,7 @@ def queue(music: Music) -> dict:
     try:
         q = _ask(music.base, "/api/player/queue", music.udn)
     except Away:
-        raise UpnpError("the other wax-player does not answer") from None
+        raise UpnpError("the other Wax Player does not answer") from None
     raw = [i for i in q.get("items") or [] if isinstance(i, dict)] if isinstance(q.get("items"), list) else []
     tracks = [_track(i) for i in raw]
     same = _ours(tracks)
@@ -341,7 +341,7 @@ def queue(music: Music) -> dict:
 def tell(music: Music, command: str, body: dict) -> None:
     """A button of our page, for the server whose music it is."""
     if command not in COMMANDS:
-        raise UpnpError("another wax-player plays here, with a queue of its own: press Play to play from this one")
+        raise UpnpError("another Wax Player plays here, with a queue of its own: press Play to play from this one")
     body = _told(music, command, body)
     try:
         _request(music.base, f"/api/player/{command}", music.udn, body, TELL_TIMEOUT)
@@ -351,9 +351,9 @@ def tell(music: Music, command: str, body: dict) -> None:
                 why = _text(json.loads(e.read(MAX_BYTES)), "error")
         except (OSError, ValueError, AttributeError):
             why = ""
-        raise UpnpError(why or "the other wax-player refused") from None
+        raise UpnpError(why or "the other Wax Player refused") from None
     except (OSError, ValueError):
-        raise UpnpError("the other wax-player does not answer") from None
+        raise UpnpError("the other Wax Player does not answer") from None
 
 
 # ── what goes with a track of its library ─────────────────

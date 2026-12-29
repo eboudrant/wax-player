@@ -205,7 +205,7 @@ def _check(pin, outside: bool = False) -> dict:
     """What is kept, once `pin` is the right one."""
     d = _load()
     if d.get("broken"):
-        raise AdminError("the PIN cannot be read: delete admin.json in wax-player's data folder, then set a new one", 409)
+        raise AdminError("the PIN cannot be read: delete admin.json in Wax Player's data folder, then set a new one", 409)
     if not d:
         raise AdminError("there is no PIN", 409)
     wait = int(_until[outside] - time.monotonic()) + 1

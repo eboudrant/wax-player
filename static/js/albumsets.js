@@ -16,7 +16,7 @@ const AlbumSets = (() => {
     const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }).catch(() => null);
     const data = await r?.json().catch(() => null) || (r && !r.ok ? {} : null);
     if (!data) {  // no answer, or one that was cut off: done or not, nobody knows
-      throw Object.assign(new Error('No answer from wax-player. It may be done all the same: look at your library before you try again.'), { lost: true });
+      throw Object.assign(new Error('No answer from Wax Player. It may be done all the same: look at your library before you try again.'), { lost: true });
     }
     if (!r.ok) throw new Error(data.error || `error ${r.status}`);
     return data;
@@ -44,7 +44,7 @@ const AlbumSets = (() => {
       return;
     }
     if (alone && !data.tracks) {  // an older server, behind a page of a newer one
-      toast('This wax-player cannot do that: reload the page', 'error');
+      toast('This Wax Player cannot do that: reload the page', 'error');
       return;
     }
     draft = data;

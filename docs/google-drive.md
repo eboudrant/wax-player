@@ -1,6 +1,6 @@
 # Backups to Google Drive
 
-A second destination, with its own number of backups kept, in a "wax-player backups" folder of your Drive. wax-player
+A second destination, with its own number of backups kept, in a "wax-player backups" folder of your Drive. Wax Player
 asks only for `drive.file`: it sees the files it creates, nothing else. Google needs an API client of your own, made
 once, free:
 
@@ -13,5 +13,5 @@ once, free:
    `google.com/device` on any phone or computer (if Google says the app is not verified: it is your own, **Advanced**,
    then continue).
 
-The secret and the access stay in `data/google-drive.json`, readable by wax-player only, never in a backup or the page.
+The secret and the access stay in `data/google-drive.json`, readable by Wax Player only, never in a backup or the page.
 **Disconnect** revokes the access; the backups stay in your Drive.

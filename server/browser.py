@@ -129,7 +129,7 @@ class BrowserDevice(Device):
                     self._warned = True
                     why = "its page closed" if not self.seen else f"no sync for {time.time() - self.seen:.0f} s"
                     print(f"  {self.name}: {why} (it was {self.transport.lower()}): taken as closed")
-                raise UpnpError(f"{self.name} is not answering: is wax-player still open {self.where}?")
+                raise UpnpError(f"{self.name} is not answering: is Wax Player still open {self.where}?")
             if action == "SetAVTransportURI":
                 self.uri, self.next_uri = str(args.get("CurrentURI", "")), ""
                 self.load += 1
