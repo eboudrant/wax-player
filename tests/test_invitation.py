@@ -522,6 +522,80 @@ class AtHomeTest(DeviceTest):
         with mock.patch.object(invitation.time, "monotonic", return_value=time.monotonic() + 901):
             self.assertEqual(self.reserve(second, secrets.token_urlsafe(32))[1]["why"], "old")
 
+    def out(self, key=None, method="POST"):
+        status, headers, said = self.dev_get("/auth/out", key, method, "{}", Content_Type="application/json")
+        return status, json.loads(said).get("ok", headers.get("X-Wax-Why"))
+
+    def test_it_signs_out_before_it_was_in(self):
+        """Invited twice at home: the first line goes by itself."""
+        first, second = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        old = self.invite()
+        self.reserve(old, first)
+        new = self.invite()
+        self.reserve(new, second)
+        self.assertEqual(len(self.waits()), 2)
+        for method, path in (("GET", "/auth/out"), ("GET", "/auth/me"), ("POST", "/auth/device"), ("GET", "/api/albums"), ("POST", "/api/like")):
+            self.assertEqual(self.dev_get(path, first, method, "{}" if method == "POST" else None)[0], 503, (method, path))
+        self.assertEqual(len(self.waits()), 2, "nothing else takes it away")
+        self.assertEqual(self.out(first), (200, True))
+        self.assertEqual([self.out(first), self.out(first)], [(401, "signed_out")] * 2, "it is gone")
+        self.assertEqual(self.out(secrets.token_urlsafe(32)), (401, "signed_out"))
+        self.assertEqual((self.join(old, first)[1]["why"], self.join(old, secrets.token_urlsafe(32))[1]["why"]), ("unknown", "unknown"))
+        self.restart()
+        self.assertEqual(self.join(old, first)[1]["why"], "unknown")
+        self.assertEqual(self.join(new, second)[0], 200, "the other one stays")
+        self.assertEqual([d["waits"] for d in invitation.public()["devices"]], [0])
+        self.assertFalse(invitation.give_up(second), "one that is in goes the usual way")
+        self.assertEqual(self.dev_get("/api/albums", second)[0], 200)
+
+    def test_it_signs_out_with_its_invitation_open(self):
+        secret = self.invite()
+        self.reserve(secret)
+        self.assertEqual(self.out(), (200, True))
+        self.assertIsNone(invitation.public()["invitation"])
+        self.assertEqual(self.reserve(secret, secrets.token_urlsafe(32))[1]["why"], "unknown", "it is nobody else's")
+
+    def test_it_signs_out_after_its_days(self):
+        self.reserve(self.invite())
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 31 * 86400):
+            self.assertEqual(self.dev_get("/api/albums")[0], 503)
+            self.assertEqual(self.out(), (200, True))
+        self.assertEqual(self.waits(), [])
+
+    def test_its_sign_out_could_not_be_written_down(self):
+        self.reserve(self.invite())
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual([self.out(), self.out()], [(500, None)] * 2, "it is not told that it is gone")
+        self.assertEqual(self.out(), (200, True))
+        self.restart()
+        self.assertEqual(self.waits(), [])
+        self.assertEqual(self.out(), (401, "signed_out"))
+        self.reserve(self.invite(), again := secrets.token_urlsafe(32))
+        with mock.patch.object(invitation, "_signed", side_effect=OSError("away")):
+            self.assertEqual(self.out(again), (503, "trouble"))
+        self.assertEqual(len(self.waits()), 1)
+
+    def test_it_comes_in_while_it_signs_out(self):
+        """By the time its sign-out is looked at it is in already: that one stays, and asks again."""
+        secret = self.invite()
+        self.reserve(secret)
+        real = invitation.give_up
+
+        def later(key):
+            self.assertEqual(self.join(secret)[0], 200)
+            return real(key)
+
+        with mock.patch.object(invitation, "give_up", later):
+            self.assertEqual(self.out(), (503, "trouble"))
+        self.assertEqual(self.dev_get("/api/albums")[0], 200)
+        self.assertEqual(self.out(), (200, True))
+
+    def test_it_signs_out_while_the_port_closes(self):
+        self.reserve(self.invite())
+        with mock.patch.object(signin, "is_on", return_value=False):
+            self.assertFalse(invitation.give_up(self.key))
+        self.assertEqual(len(self.waits()), 1)
+
     def test_what_ends_it(self):
         def ends(how, why="unknown"):
             self.key = secrets.token_urlsafe(32)

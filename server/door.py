@@ -368,8 +368,22 @@ class DoorHandler(Handler):
             self._who = invitation.by_key(key)
         except invitation.Refused as e:
             self._take_body()
-            self._say_no(e)
+            if self.command != "POST" or self.path_only() != "/auth/out" or not self._given_up(key):
+                self._say_no(e)
             return False
+        return True
+
+    def _given_up(self, key: str) -> bool:
+        """The one thing for a device that took its invitation at home and was not in yet: signing out. True: answered."""
+        try:
+            if not invitation.give_up(key):
+                return False
+            self.send_json({"ok": True})
+        except invitation.Refused as e:
+            self._say_no(e)
+        except OSError as e:
+            print(f"  outside: a device that was not in yet could not be taken off the list, it cannot be written down ({e})")
+            self.send_json({"error": "signed out, but this server could not write it down"}, 500)
         return True
 
     def _say_no(self, e: invitation.Refused) -> None:

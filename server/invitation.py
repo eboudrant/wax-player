@@ -10,7 +10,7 @@ address for outside, with a key that it made itself. From then on that key is wh
   its profile (`end`), and at a restart.
 - the name for outside often leads nowhere at home. There a device takes the invitation at home's port, with hashes only, as that port speaks plain
   http (`reserve`): from then on its key alone can redeem it, outside, for RESERVED seconds. Until then it opens nothing. It outlives a restart, and
-  ends with the switch, the PIN, the name for outside and its profile (`tidy`).
+  ends with the switch, the PIN, the name for outside and its profile (`tidy`), or when the device signs out before it was in (`give_up`).
 - for a device without a camera the page shows a second code beside it, 8 digits to type, for the same invitation and at home only (`take_typed`). The
   device makes the secret itself then, and sends its hash: the invitation's own is told to nobody. TRIES wrong ones, from whomever, end that code, not
   the square one. It is in memory only, told once, and in no answer of `public`.
@@ -591,6 +591,22 @@ def leave(*keys: str) -> None:
             _over.append((w["invitation"], "unknown"))
         if any(k in devices or k in waiting or k in signed for k in keys):
             _save(*({k: d for k, d in kept.items() if k not in keys} for kept in (devices, waiting, signed)))
+
+
+def give_up(key: str) -> bool:
+    """The device signs out before it was in: it took its invitation at home, and does not come in with it any more. False: this key waits for nothing.
+    Also when it is among those that ended: that could not be written down then. OSError as `leave`; Refused: it cannot be told now."""
+    if not is_secret(key):
+        return False
+    k = signin._hash(key)
+    with _lock:
+        try:
+            if not signin.is_on() or k not in _waiting() or k in _devices() or k in _signed():
+                return False
+        except OSError:
+            raise Refused("trouble") from None
+        leave(k)
+        return True
 
 
 def leave_person(address) -> None:
