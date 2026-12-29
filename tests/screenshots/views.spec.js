@@ -5945,6 +5945,7 @@ test.describe('Sets: albums grouped into one', () => {
     const titles = async n => (await rows.locator('.text-on-surface.truncate').allTextContents()).slice(0, n);
     /** A press that lasts: what is drawn meanwhile must not swallow it. */
     const press = async where => {
+      await where.scrollIntoViewIfNeeded();  // a click before may have scrolled the list
       const b = await where.boundingBox();
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
       await page.mouse.down();
