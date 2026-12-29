@@ -71,6 +71,7 @@ GET  /api/outside           the port for outside: its name, who may come in, the
      and without an admin PIN no more than {on, pin, forbidden, why});
      POST /api/outside/address {host}, /client {client_id, client_secret}, /switch {on}, /people {address, profile}, /people/remove {address},
      /browsers/remove {id} or {all: true} (devices too), /check (where that name leads: server/outsidecheck.py);
+     /idle/remove {ids} (browsers and devices, those of them that were not used for 30 days),
      /invite {profile} (an invitation for a device, its text told once: server/invitation.py), /invite {take_back},
      /device {id, profile} or {id, name} or {id, remove: true} or {remove_all: true}
 POST /api/outside/reserve {invitation, key, device}: anybody's who has an invitation: a device takes it at home, by hashes, to come in outside later;
@@ -931,9 +932,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         first = {"on": signin.is_switched_on(), "pin": admins.locked(), "forbidden": config.OUTSIDE_NEVER, "why": signin.why_off()}
         if not first["pin"]:  # everybody at home may read this then: nobody's address, and nothing of Google's
             return first
+        inside = {**signin.public(), **invitation.public()}
+        invitation.mark_idle(inside["browsers"] + inside["devices"])
         return {
-            **signin.public(),
-            **invitation.public(),
+            **inside,
             **first,
             "open": door.is_open(),
             "port": config.OUTSIDE_PORT,
@@ -1005,6 +1007,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     signin.remove_browser(body.get("id"))
                 finally:
                     letin.end(str(body.get("id") or "-"))
+            elif p == "/api/outside/idle/remove":
+                invitation.remove_idle(body.get("ids"))
             elif p == "/api/outside/invite" and "take_back" in body:
                 invitation.end(str(body["take_back"]) or "-")
             elif p == "/api/outside/invite":
