@@ -6060,8 +6060,8 @@ test.describe('Sets: albums grouped into one', () => {
     album.tracks = album.tracks.map((t, i) => ({ ...t, disc_no: 1 + Math.floor(i / 3), track_no: 1 + (i % 3) }));
     const tracks = album.tracks.map((t, i) => ({ id: t.id, ref: `t${t.id}`, title: t.title, artist: t.artist, duration: t.duration, art_hash: '', file: `0${1 + (i % 3)}.flac`, file_number: 1 + (i % 3),
       tag_disc: t.disc_no, tag_number: t.track_no, disc: 'a', number: i + 1, missing: false }));
-    const step = { set: '', cover: '', title: album.title, artist: album.artist, year: album.year, genre: '', more: [], merged: false, order_from: 'tags', tracks,
-      discs: [{ id: 1, ref: 'a', name: album.title, title: album.title, artist: album.artist, year: album.year, track_count: 6, duration: 1, art_hash: '', disc_count: 2, missing: false }] };
+    const step = { set: '', cover: '', title: album.title, artist: album.artist, year: album.year, genre: album.genre, more: [], merged: false, order_from: 'tags', tracks,
+      discs: [{ id: 1, ref: 'a', name: album.title, title: album.title, artist: album.artist, year: album.year, track_count: 6, duration: 1, art_hash: album.art_hash, disc_count: 2, missing: false }] };
     let asked = '', sent;
     await page.route('**/api/albums/1', r => r.fulfill({ json: album }));
     await page.route('**/api/sets/draft?*', r => { asked = r.request().url().split('?')[1]; return r.fulfill({ json: step }); });
@@ -6069,6 +6069,7 @@ test.describe('Sets: albums grouped into one', () => {
     await page.goto('/#album/1');
     await page.waitForLoadState('networkidle');
     await expect(page.locator('.one-disc-line')).toContainText('2 discs');
+    await expect(page.locator('.one-disc-line')).toHaveScreenshot('one-disc-line.png');
     await page.getByRole('button', { name: 'Make one disc' }).click();
     expect(asked).toBe('albums=1&alone=1');
     await expect(dialog(page).locator('#set-heading')).toHaveText('Make one disc');
@@ -6078,7 +6079,7 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(page).toHaveScreenshot('one-disc-alone.png');
     await dialog(page).locator('#set-save').click();
     await expect(dialog(page)).toBeHidden();
-    expect([sent.merged, sent.tracks]).toEqual([true, tracks.map(t => ({ id: t.id }))]);
+    expect([sent.merged, sent.tracks, sent.genre]).toEqual([true, tracks.map(t => ({ id: t.id })), album.genre]);
 
     Object.assign(step, { set: 'x', merged: true });  // later: the step of that set
     await page.evaluate(() => { AlbumSets.open([1]); });
