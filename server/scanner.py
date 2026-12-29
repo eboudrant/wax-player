@@ -311,15 +311,20 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
 
         if quiet:  # the folder check: only what changed, nothing shown
             ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
-            if changed or removed or ready:
-                rebuild_albums(announce=False)
-            came = moved.follow(waiting) if changed or removed or ready else set()
-            if came:
-                rebuild_albums(announce=False)
-                folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
-            if changed or removed or ready:
-                database.rebuild_search_index()
-            arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
+            try:
+                if changed or removed or ready:
+                    rebuild_albums(announce=False)
+                came = moved.follow(waiting) if changed or removed or ready else set()
+                if came:
+                    rebuild_albums(announce=False)
+                    folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
+                if changed or removed or ready:
+                    database.rebuild_search_index()
+                arts = refresh_art(libs, progress=False, folders=folders)  # a cover copied after the tracks too
+            except BaseException:
+                if changed or removed or ready:
+                    albums_changed()  # the albums may be in the library already, and the next check finds nothing new
+                raise
             if changed or removed or ready or arts:
                 albums_changed()  # once the covers are made: a page that reloads now shows a new album with its cover
             # read, and nothing more coming into their folders: a copy over before this look (the files kept their dates)
@@ -503,7 +508,8 @@ def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
     return out
 
 
-_grouped = 0  # albums regrouped (or their covers changed) since the server started: the browser reloads its album list when this changes
+_grouped = 0  # albums regrouped (or their covers changed) since the server started: the browser reloads its album list when this changes.
+# It begins at 0 with each start: compare it together with the last scan's `finished_at`
 
 
 def grouping_count() -> int:
