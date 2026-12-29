@@ -868,13 +868,12 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
         src = _art_source(libs, a)
         if a["key"] in chosen:
             digest, auto = chosen[a["key"]]
-            if auto and src is not None:
-                covers.forget_auto(a["key"])
-                a["art_src"] = ""  # make the files' art again below
-            else:
-                if a["art_hash"] != digest:
-                    _store_art(a, digest)
+            if a["art_hash"] != digest:
+                _store_art(a, digest)
+                a["art_hash"] = digest
+            if not auto or src is None:
                 continue
+            a["art_src"] = ""  # the files' picture is tried at each scan: the pick goes when it can be read
         if src is None:
             if a["art_hash"]:
                 todo.append((a, None, 0.0))
@@ -900,9 +899,12 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
     with ThreadPoolExecutor(max_workers=max(1, config.SCAN_WORKERS)) as pool:
         for i, (a, digest, rel, mtime) in enumerate(pool.map(work, todo), 1):
             with database.lock():
-                picked = covers.chosen(a["key"])  # while the pictures were made
-                _store_art(a, picked["digest"] if picked and (not picked["auto"] or not digest) else digest, rel, mtime)
-            updated += 1
+                if digest:
+                    covers.forget_auto(a["key"])  # first: broken off here, the next scan does it again
+                picked = covers.chosen(a["key"])  # the owner's, perhaps while the pictures were made
+                shown = picked["digest"] if picked else digest
+                _store_art(a, shown, rel, mtime)
+            updated += not picked or shown != a["art_hash"]  # a pick that stayed is no news for open pages
             if progress:
                 _set(done=i)
     set_covers()
