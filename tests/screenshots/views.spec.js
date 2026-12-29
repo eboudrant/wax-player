@@ -6071,7 +6071,7 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(page.locator('.one-disc-line')).toContainText('2 discs');
     await expect(page.locator('.one-disc-line')).toHaveScreenshot('one-disc-line.png');
     await page.getByRole('button', { name: 'Make one disc' }).click();
-    expect(asked).toBe('albums=1&alone=1');
+    await expect.poll(() => asked).toBe('albums=1&alone=1');
     await expect(dialog(page).locator('#set-heading')).toHaveText('Make one disc');
     await expect(dialog(page).locator('#set-tracks .set-track').nth(3)).toContainText('Disc 2, track 1');
     await expect(dialog(page).locator('#set-order')).toContainText('disc after disc');
