@@ -44,6 +44,7 @@ class FakeCambridge(http.server.BaseHTTPRequestHandler):
     dev: Sleeper
     asked: list[str] = []
     stuck = False
+    turning: threading.Timer | None = None
 
     def log_message(self, *args):
         pass
@@ -54,7 +55,10 @@ class FakeCambridge(http.server.BaseHTTPRequestHandler):
             want = urllib.parse.parse_qs(url.query)["power"][0]
             FakeCambridge.asked.append(want)
             if not FakeCambridge.stuck:
-                threading.Timer(0.1, FakeCambridge.dev.power, (want == "ON",)).start()  # it takes a moment
+                if FakeCambridge.turning:
+                    FakeCambridge.turning.cancel()  # the last one said is what it does
+                FakeCambridge.turning = threading.Timer(0.1, FakeCambridge.dev.power, (want == "ON",))  # it takes a moment
+                FakeCambridge.turning.start()
             data = {}
         elif url.path == "/smoip/zone/state":
             data = {"power": FakeCambridge.dev.on, "volume_percent": 20}
@@ -253,12 +257,12 @@ class SleepTest(unittest.TestCase):
 
     def as_it_wakes(self, *commands):
         """What is pressed while the device wakes up, and before it says that it is awake."""
-        power = streammagic.set_power
+        power, pressed = streammagic.set_power, list(commands)
 
         def slow(dev, on):
             power(dev, on)
-            for command in commands if on else ():
-                command()
+            while on and pressed:
+                pressed.pop(0)()
 
         self.dev.calls.clear()
         return mock.patch.object(streammagic, "set_power", side_effect=slow)
@@ -317,6 +321,54 @@ class SleepTest(unittest.TestCase):
                     self.assertTrue(self.pl.resume()["playing"])
                 seek.assert_called_once_with(50)
                 self.poll("PLAYING", 50)
+
+    def test_what_was_held_does_not_silence_what_was_asked_for_since(self):
+        album = lambda: self.pl.play_tracks([4, 3], 0)  # noqa: E731
+        for name, starts, then, plays in (
+            ("Play, then an album", self.pl.resume, album, ([4, 3], 0)),
+            ("Next, then an album", self.pl.next, album, ([4, 3], 0)),
+            ("an album, then another", lambda: self.pl.play_tracks([1, 2], 0), album, ([4, 3], 0)),
+            ("an album, then Next", album, self.pl.next, ([4, 3], 0)),
+        ):
+            for by_itself in ("STOPPED", "PLAYING"):
+                with self.subTest(name, device=by_itself):
+                    self.pl.play_tracks([1, 2, 3], 0)
+                    self.poll("PLAYING", 5)
+                    self.pl.go_to_sleep()
+                    self.dev.calls.clear()
+                    with self.as_it_wakes(lambda state=by_itself: setattr(self.dev, "transport", state), self.pl.pause, then):
+                        starts()
+                    self.assertEqual((self.dev.transport, self.pl.state()["playing"], self.tracks()), ("PLAYING", True, plays))
+                    self.assertNotIn("Pause", self.dev.calls[self.dev.calls.index("Play") :], "none after it")
+
+    def test_play_after_a_pause_is_for_the_music_that_was_held_not_for_the_radio_it_woke_up_on(self):
+        radio = {"title": "", "artist": "", "album": "", "art_url": "", "source": "Radio", "position": 0.0, "duration": 0.0, "encoding": ""}
+        on = {"state": "stop"}
+        told = lambda dev, action: on.update(state="pause" if action == "pause" else "play")  # noqa: E731
+        listen = {"track_id": 3, "outcome": "stopped", "position": 60, "duration": 200}
+        for what, starts, place in (
+            ("an album", lambda: self.pl.play_tracks([4, 3], 0), 0),
+            ("one of the history, where it was", lambda: self.pl.play_history(1, resume=True), 60),
+            ("Play", self.pl.resume, 50),
+        ):
+            with (
+                self.subTest(what),
+                mock.patch.object(player.history, "get", return_value=listen),
+                mock.patch.object(streammagic, "now_playing", side_effect=lambda dev: {**radio, **on}),
+                mock.patch.object(streammagic, "control", side_effect=told),
+                self.seeks() as seek,
+            ):
+                self.poll("PLAYING", 50)
+                self.pl.go_to_sleep()
+                self.dev.uri = ""
+                with self.as_it_wakes(lambda: on.update(state="play"), self.pl.pause):
+                    starts()
+                self.assertEqual(on["state"], "pause")
+                self.dev.calls.clear()
+                self.pl.resume()
+                self.assertEqual(([c.args for c in seek.call_args_list], "Play" in self.dev.calls), ([(place,)] if place else [], True))
+                self.assertEqual(on["state"], "pause", "the radio stays off")
+                on["state"] = "stop"
 
     def test_what_the_device_plays_by_itself_as_it_wakes_up_is_paused_too(self):
         self.pl.go_to_sleep()
