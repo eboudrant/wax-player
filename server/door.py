@@ -374,14 +374,14 @@ class DoorHandler(Handler):
         return True
 
     def _given_up(self, key: str) -> bool:
-        """The one thing for a device that took its invitation at home and was not in yet: signing out. True: answered."""
+        """The one thing for a device that is not let in: signing out, before it was in or once more. True: answered."""
         try:
             if not invitation.give_up(key):
                 return False
         except invitation.Refused as e:
             self._say_no(e)
         except OSError as e:
-            print(f"  outside: a device that was not in yet could not be taken off the list, it cannot be written down ({e})")
+            print(f"  outside: a device that signed out could not be taken off the list, it cannot be written down ({e})")
             self.send_json({"error": "signed out, but this server could not write it down"}, 500)
         else:
             self.send_json({"ok": True})

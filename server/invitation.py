@@ -597,14 +597,15 @@ def leave(*keys: str) -> None:
 
 
 def give_up(key: str) -> bool:
-    """The device signs out before it was in: it took its invitation at home, and does not come in with it any more. False: this key waits for nothing.
-    Also when it is among those that ended: that could not be written down then. OSError as `leave`; Refused: it cannot be told now."""
+    """The device signs out, and `by_key` does not let it in: it took its invitation at home and was not in yet, or it signed out before and that
+    could not be written down. False: there is nothing to sign out. OSError as `leave`; Refused: it cannot be told now."""
     if not is_secret(key):
         return False
     k = signin._hash(key)
     with _lock:
         try:
-            if not signin.is_on() or k not in _waiting() or k in _devices() or k in _signed():
+            was_in = k in _devices() or k in _signed()
+            if not signin.is_on() or not (k in _ended if was_in else k in _waiting()):
                 return False
         except OSError:
             raise Refused("trouble") from None
