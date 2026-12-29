@@ -33,10 +33,11 @@ to show them all on a flatten way, default is filtered with a selector", then "m
 - `node --test tests/shared.test.js`: which disc is shown first, on the page's own code.
 - Page tests on a phone and a desktop: the keyboard, typed numbers, focus, what is played and queued, a disc without a name, music going on to the
   next disc, "All" with a last disc too short to come up to the bar, a track from a search, large text.
+- `tests/test_backup.py`: a test made its version numbers from the clock and failed about one time in a hundred, when two were the same.
 
 ## Files modified
 
 - `static/js/discs.js`, `static/js/album.js`, `static/js/popmenu.js`, `static/js/search.js`, `static/js/browse.js`, `static/js/albumsets.js`, `static/styles.css`, `static/index.html`
 - `static/lab/components.html`, `static/lab/themes.html`
-- `shared/cases/album.json`, `tests/shared.test.js`, `tests/screenshots/views.spec.js` and its pictures
+- `shared/cases/album.json`, `tests/shared.test.js`, `tests/test_backup.py`, `tests/screenshots/views.spec.js` and its pictures
 - `CLAUDE.md`
