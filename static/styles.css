@@ -1645,7 +1645,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 .disc-heading { display: flex; align-items: center; gap: 10px; padding: 12px 0 2px; scroll-margin-top: 80px; }
 /* an album of many discs (discs.js): the bar stays under the top bar while the tracks pass */
 .disc-bar {
-  position: sticky; top: calc(57px + env(safe-area-inset-top)); z-index: 30;
+  position: sticky; top: var(--top-bar, 57px); z-index: 30;
   display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px;
   margin-inline: -4px; padding: 4px;
   border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.4);
@@ -1672,6 +1672,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 .disc-all[aria-pressed="true"] > span { background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
 .disc-line { display: flex; align-items: center; padding: 6px 12px 0 16px; font-size: var(--wx-text-xs); color: rgb(var(--wx-on-surface-v)); }
 #disc-tracks { margin-top: 8px; }
+#disc-tracks [data-act] { scroll-margin-top: 12rem; }  /* clear of the bar too, also when it has two lines */
 .pop-number { flex: none; width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; color: rgb(var(--wx-outline)); }
 .pop-menu button[data-number] .pop-name { white-space: normal; overflow-wrap: anywhere; padding-block: 4px; }
 .pop-menu button[data-number] .pop-says { flex: none; }
@@ -1684,6 +1685,8 @@ body.np-full-open #now-playing { visibility: hidden; }
   #detail-body .many-discs > :last-child > :first-child { grid-column: 2; }
   .many-discs h3 { font-size: var(--wx-text-2xl); }
   .many-discs .cover-edit-btn { font-size: 0; gap: 0; }  /* the picture alone: its words would hide the cover */
+  .many-discs .album-cover > .bi { font-size: 2rem; }  /* no cover yet */
+  .many-discs .album-cover > .btn-ghost-new { padding: 4px 8px; font-size: var(--wx-text-xs); }
   .many-discs .cover-edit-btn .bi { font-size: var(--wx-text-sm); }
 }
 /* a line of news in a step: quiet, or that something failed */

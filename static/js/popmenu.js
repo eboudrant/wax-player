@@ -22,7 +22,7 @@ const PopMenu = (() => {
     menu.remove();
     menu = null;
     button.setAttribute('aria-expanded', 'false');
-    if (focus) button.focus({ preventScroll: true });
+    if (focus) (button.isConnected ? button : button.id && document.getElementById(button.id))?.focus?.({ preventScroll: true });  // drawn again meanwhile: the new one
     button = null;
   }
 
@@ -32,7 +32,7 @@ const PopMenu = (() => {
     top = b.top;
     const bar = document.body.classList.contains('np-full-open') ? null : document.getElementById('now-playing')?.getBoundingClientRect();
     const bottom = bar?.height ? Math.min(bar.top, innerHeight) : innerHeight;
-    if (long) menu.style.maxHeight = `${Math.max(160, bottom - b.bottom, b.top) - 2 * GAP}px`;
+    if (long) menu.style.maxHeight = `${Math.floor(Math.max(160, bottom - b.bottom, b.top)) - 2 * GAP}px`;  // whole pixels, as offsetHeight says them
     const { offsetWidth: w, offsetHeight: h } = menu;
     const under = b.bottom + GAP + h <= bottom - GAP || b.top - GAP - h < GAP;  // no room above either: under it, over the bar
     menu.style.top = `${Math.max(GAP, under ? b.bottom + GAP : b.top - GAP - h)}px`;
@@ -100,13 +100,13 @@ const PopMenu = (() => {
     }
     else if (e.key === 'Escape') close(true);
     else if (e.key === 'Tab') { close(true); return; }  // on from the button
-    else return;
+    else if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;  // these would page to another album, under the menu
     e.preventDefault();
     e.stopImmediatePropagation();  // Escape closes the menu only, not the screen under it
   }, true);
   for (const t of ['resize', 'hashchange']) window.addEventListener(t, () => close());
   // a scroll event also comes with nothing moved, or for a list elsewhere: closed only when the button has left its place
-  document.addEventListener('scroll', () => { if (button && Math.abs(button.getBoundingClientRect().top - top) > MOVED) close(); }, true);
+  document.addEventListener('scroll', () => { if (button?.isConnected && Math.abs(button.getBoundingClientRect().top - top) > MOVED) close(); }, true);
 
   return { toggle, close };
 })();

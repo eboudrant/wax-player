@@ -5699,6 +5699,15 @@ test.describe('An album of many discs', () => {
     await pick(page).click();
     await expect(item(page, 'Disc 10')).toHaveAttribute('aria-checked', 'true');
     await expect(item(page, 'Disc 10')).toBeInViewport();
+    await page.keyboard.press('Escape');
+    for (const part of [0.25, 0.5, 0.75]) {  // the button between two pixels: the list still opens where there is room
+      await page.evaluate(p => { document.getElementById('disc-bar').style.transform = `translateY(${p}px)`; }, part);
+      await pick(page).click();
+      await expect(item(page, 'Disc 10')).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Escape');
+    }
+    await page.evaluate(() => { document.getElementById('disc-bar').style.transform = ''; });
+    await pick(page).click();
     await expect(item(page, 'Small Hours').getByLabel('Playing')).toBeVisible();
     await expect(page.locator('.pop-menu .bi-volume-up-fill')).toHaveCount(1);
     await expect(page).toHaveScreenshot('discs-open.png');
@@ -5743,6 +5752,39 @@ test.describe('An album of many discs', () => {
     await expect(all(page)).toHaveAttribute('aria-pressed', 'false');
   });
 
+  test('what is done meanwhile stays: a like, the disc behind Now Playing, a list open while the page is drawn again', async ({ page }) => {
+    await open(page, { playing: id(2, 1) });
+    await page.route('**/api/like', r => r.fulfill({ json: { ok: true } }));
+    const choose = async name => { await pick(page).click(); await item(page, name).click(); };
+    const heart = page.locator(`#disc-tracks [data-like="track:${id(2, 2)}"]`);
+    await heart.click();
+    await expect(heart).toHaveClass(/liked/);
+    await choose('Ember');
+    await page.evaluate(t => showLike('track', t, true), id(5, 1));  // on another screen
+    await choose('Low Tide Letters');
+    await expect(page.locator(`#disc-tracks [data-like="track:${id(5, 1)}"]`)).toHaveClass(/liked/);
+    await choose('Paper Boats');
+    await expect(heart).toHaveClass(/liked/);
+
+    await choose('Ember');
+    await page.evaluate(() => NowPlaying.openScreen());
+    await landed(page);
+    await page.evaluate(() => NowPlaying.close());
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(pick(page)).toHaveText('Disc 4 · Ember');
+
+    await pick(page).click();
+    await page.keyboard.press('ArrowRight');  // not the next album
+    await expect(page.locator('.pop-menu')).toBeVisible();
+    expect(await page.evaluate(() => location.hash)).toBe('#album/1');
+    await page.evaluate(() => _renderAlbumBody(_currentAlbum));
+    await item(page, 'Kettle').click();
+    await expect(pick(page)).toHaveText('Disc 12 · Kettle');
+    await expect(pick(page)).toBeFocused();
+    await page.evaluate(() => Discs.choose(99));  // a disc the album does not have
+    await expect(pick(page)).toHaveText('Disc 12 · Kettle');
+  });
+
   test('opened for a track: its disc, the track in view', async ({ page }) => {
     await open(page, { playing: id(2, 1), hash: '#library' });
     await page.evaluate(t => showAlbum(1, t), id(9, 8));
@@ -5759,6 +5801,7 @@ test.describe('An album of many discs', () => {
     await page.addInitScript(() => localStorage.setItem('wp.discs', '[[1, 8]]'));
     await open(page);
     await page.evaluate(() => document.documentElement.style.setProperty('--wx-text-scale', '1.3'));
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.getElementById('disc-bar')).top === `${document.querySelector('body > header').offsetHeight}px`)).toBe(true);
     const [name, button] = [await pick(page).boundingBox(), await all(page).boundingBox()];
     expect(button.y).toBeGreaterThanOrEqual(name.y + name.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

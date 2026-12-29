@@ -323,7 +323,7 @@ function showLike(kind, id, liked) {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
   } else {
-    for (const list of [_tl.tracks, _searchResults, likedTracks]) for (const t of list) if (t.id === id) t.liked = liked;  // drawn again from these
+    for (const list of [_tl.tracks, _searchResults, likedTracks, _currentAlbum?.tracks || []]) for (const t of list) if (t.id === id) t.liked = liked;  // drawn again from these
     Playlists.liked(id, liked);
   }
   return hearts;
@@ -445,6 +445,7 @@ const PAGE_WAIT = 250;  // ms: how long the page an album is opened from stays, 
 
 async function openAlbumPage(id) {
   const seq = ++_showSeq;
+  PopMenu.close();  // it may be about the album that goes
   const track = _albumTrack;
   _albumTrack = null;
   _detailList = sortedFiltered();
@@ -478,8 +479,8 @@ async function openAlbumPage(id) {
     history.replaceState(null, '', `#album/${album.id}`);
     _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === album.id));
   }
+  if (opening || track || _currentAlbum?.id !== album.id) Discs.leave();  // back from Now Playing it is the same page: its disc stays
   _currentAlbum = album;
-  Discs.leave();
   _renderAlbumBody(album, track);
   if (track) Discs.showTrack(track);
   CoverFlight.land(id);

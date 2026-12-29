@@ -49,7 +49,7 @@ const Discs = (() => {
   const _title = (album, n) => [`Disc ${n || '?'}`, _own(album, n)].filter(Boolean).join(' · ');
   const _count = tracks => `${tracks.length} track${tracks.length === 1 ? '' : 's'}`;
   const _ids = n => tracksOf(_currentAlbum, n).map(t => t.id);
-  const _playing = () => playerState?.track?.id ?? null;
+  const _playing = () => (typeof playerState === 'undefined' ? null : playerState?.track?.id ?? null);  // the component lab has no player
 
   function _pickLabel(album, n) {
     const last = Math.max(...numbers(album));
@@ -104,7 +104,7 @@ const Discs = (() => {
     const album = _here();
     $('disc-all').setAttribute('aria-pressed', String(shown.all));
     $('disc-tracks').innerHTML = _tracksHtml(album);
-    _markCurrentTrack();
+    if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
     TrackTitles.watch($('disc-tracks'));
   }
 
@@ -125,7 +125,7 @@ const Discs = (() => {
 
   function choose(n) {
     const album = _here();
-    if (!album) return;
+    if (!album || !numbers(album).includes(n)) return;
     _keep(album.id, n);
     _say(n);
     if (shown.all) _toDisc(n);
@@ -181,7 +181,7 @@ const Discs = (() => {
   let waits = false;
   function _passed() {
     waits = false;
-    if (!shown?.all || currentView !== 'album' || !_here()) return;
+    if (!shown?.all || !_here()?.tracks || !$('disc-list').offsetParent) return;
     if (shown.held && Math.abs(window.scrollY - shown.held.y) < 2) return;
     shown.held = null;
     const under = $('disc-bar').getBoundingClientRect().bottom + 1;
@@ -195,6 +195,12 @@ const Discs = (() => {
     waits = true;
     requestAnimationFrame(_passed);
   }, { passive: true });
+
+  // where the bar stops: under the top bar, whose height goes with the size of the text
+  const _top = () => document.querySelector('body > header');
+  if (typeof ResizeObserver !== 'undefined' && _top()) {
+    new ResizeObserver(() => document.documentElement.style.setProperty('--top-bar', `${_top().offsetHeight}px`)).observe(_top());
+  }
 
   /** Another album opens: what was shown is forgotten. */
   const leave = () => { shown = null; };
