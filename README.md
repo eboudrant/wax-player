@@ -211,7 +211,7 @@ Your music and your data are in your own folders, outside the container. How upd
 Every day at 03:30, wax-player saves your own data in a zip of a few MB: likes, tags, playlists, plays, history, chosen covers, settings
 and queues. Never the music. The last 30 are kept in `data/backups`. Settings > Backup changes the hour, the number and the
 folder, and has **Back up now** and **Restore**. Your current data is backed up before a restore and, in Docker, before a new version
-opens it.
+opens it. That last one is in `data/backups` when the folder you chose is away just then.
 
 ### Backups to Google Drive
 
