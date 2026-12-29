@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import math
 import os
 import re
 import shutil
@@ -148,7 +149,26 @@ TRACK_FIELDS = (
 
 
 _damaged: dict[str, tuple[float, int]] = {}  # files that are no music though their name says so -> (mtime, size): not read again until they
-# change, or the server starts again (another ffmpeg may read them)
+# change, or the server starts again (another ffmpeg may read them), but for a few more tries: the disk may have had a short fault
+TRIES_AGAIN = (600, 3600, 6 * 3600)  # seconds after a file could not be read; then it is taken for damaged
+_tries: dict[str, tuple[int, float]] = {}  # such a file -> how many of them it had, and when the next one is due
+
+
+def _is_damaged(rel: str, sig: tuple[float, int]) -> None:
+    n = _tries[rel][0] + 1 if _damaged.get(rel) == sig and rel in _tries else 0
+    _damaged[rel] = sig
+    _tries[rel] = n, time.time() + TRIES_AGAIN[n] if n < len(TRIES_AGAIN) else math.inf
+
+
+def _not_damaged(rel: str) -> None:
+    _damaged.pop(rel, None)
+    _tries.pop(rel, None)
+
+
+def _tried_again() -> set[str]:
+    """The files that seemed damaged and are due for another try."""
+    now = time.time()
+    return {rel for rel, (_, due) in list(_tries.items()) if due <= now}
 
 
 def _opens(rel: str, libs: list) -> bool:
@@ -208,10 +228,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 _dirs.update(dirs)  # the folder check starts from here
             known_rows = database.query("SELECT path, mtime, size FROM tracks")
         known = {r["path"]: (r["mtime"], r["size"]) for r in known_rows}
-        changed = [rel for rel, sig in found.items() if known.get(rel) != sig and _damaged.get(rel) != sig]
-        if not quiet:
-            for rel in [rel for rel in _damaged if rel not in found]:
-                del _damaged[rel]
+        again = _tried_again()
+        changed = [rel for rel, sig in found.items() if known.get(rel) != sig and (_damaged.get(rel) != sig or rel in again)]
 
         def under(vpath: str, r) -> bool:
             return vpath.startswith(r.prefix) if r.name else libraries.in_primary(vpath)
@@ -226,6 +244,14 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         def unavailable(vpath: str) -> bool:
             # a folder that is not mounted right now keeps its tracks (an unplugged share must not empty the library)
             return any(under(vpath, r) for r in missing) or any(u in (vpath, ".") or vpath.startswith(f"{u}/") for u in unread)
+
+        for rel in list(_damaged):
+            if rel in found:
+                fine = known.get(rel) == found[rel]  # again as the library knows it: put back with its old date
+            else:
+                fine = (not quiet or Path(rel).parent.as_posix() in folders) and not unavailable(rel)  # gone, not only out of reach
+            if fine:
+                _not_damaged(rel)
 
         # gone files leave the library; so do files of a folder taken out of the settings
         removed = [rel for rel in known if rel not in found and not unavailable(rel)]
@@ -269,12 +295,13 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                     print(f"  {rel} could not be read: {e!r}")
                     t = None
                 if t is None and _opens(rel, libs):
-                    _damaged[rel] = found[rel]
+                    _is_damaged(rel, found[rel])
                 elif t is None:
                     lost.add(rel)
+                    _not_damaged(rel)  # nor known to be: it is looked at again as one of these
                 if t is not None:
                     mtime, size = found[rel]
-                    _damaged.pop(rel, None)
+                    _not_damaged(rel)
                     if rel in known and (key := _other_sound(rel, t)):
                         replaced.add(key)
                     folder = Path(rel).parent.as_posix()
@@ -298,7 +325,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         soon = _still_lost(lost, over)
         _look_again(unread, lost & soon, {f for f in folders or () if _root_of(f, libs) in missing})
         changed = [p for p in changed if p not in lost]
-        waiting |= {Path(p).parent.as_posix() for p in soon}  # what moved there is told when all of it is read
+        # what moved there is told when all of it is read; what seems damaged has two more tries for it, about an hour
+        waiting |= {Path(p).parent.as_posix() for p in soon | {p for p, (n, _) in _tries.items() if n < 2}}
         if replaced:
             loudness.forget(replaced)
 
@@ -1160,6 +1188,8 @@ def watch_step(libs: list, check: bool) -> float:
     folders = _around_arrivals(libs)
     if check:
         folders |= _changed_folders(libs)
+        with _watch_lock:
+            folders |= {f for f in (Path(p).parent.as_posix() for p in _tried_again()) if f in _dirs}
     complete = 0
     if folders:
         try:

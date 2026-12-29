@@ -180,7 +180,7 @@ Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `
 `albums.txt` resolved into `catalog.js` by `tools/build_demo_catalog.py`, covers from the Cover Art Archive; the
 screenshot tests keep the invented `fake-data.js`), and the Synology guide as a page (`/install/`: `demo/guide.py` makes it from
 `docs/install-synology.md`, the one text; its form, `demo/install.js`, writes the project's file from the guide's example), built by `demo/build.py`, published by `pages.yml`; the demo's music, with its list and credits, at `/demo-music/v1/`
-(`demo/demo-music/`: a published file never changes under its address nor goes away, new ones get `v2`, `tests/test_demo_music.py` holds the checksums; in no image); `node --test tests/demo.test.js` tests the fake API.
+(`demo/demo-music/`: a published file never changes under its address nor goes away, new ones get a folder of their own, `v2` so far, whose list names those of before too with `"in"`, `tests/test_demo_music.py` holds the checksums; in no image); `node --test tests/demo.test.js` tests the fake API.
 A new API endpoint or field used by the UI also needs `demo/fake-api.js` (and the screenshot mock).
 Design system: wax-design, `static/wax-design/` (plan: `docs/design-system.md`): `tokens.css` (palette, roles, radii,
 elevation, fonts as `--wx-` custom properties, colours as RGB channels), `tailwind-preset.js` (Tailwind's names read the
