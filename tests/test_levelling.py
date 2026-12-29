@@ -193,6 +193,21 @@ class LevellerTest(unittest.TestCase):
         self.pl.play_tracks([2], 0)
         self.assertEqual(self.dev.step, 30, "-46 dB + 6 dB")
 
+    def test_discs_made_one_while_they_play_leave_the_volume(self):
+        self.pl.play_tracks([1], 0)
+        entry = self.pl.queue[0].entry
+        self.lev.observe(self.dev.step, self.dev.db(), A1, 30.0, entry)
+        self.lev.set_at = 0
+        self.lev.schedule(entry + 1, A2, time.time() + 60)
+        self.lev.observe(self.dev.step, self.dev.db(), "a set", 31.0, entry)  # the same track, in another album now
+        self.assertEqual((self.dev.step, self.lev.album_key, self.lev.gain), (26, "a set", -4.0))
+        self.assertIsNone(self.lev._timer, "the next disc is of the same album now: nothing to wait for")
+        with mock.patch.object(player.Player, "_album_of", return_value="a set"), mock.patch.object(loudness, "album_gain", return_value=(-1.0, "ready")):
+            self.pl.play_tracks([1], 0)  # started anew: the level of what it is now
+        self.assertEqual((self.dev.step, self.lev.carried), (29, False))
+        self.lev.observe(self.dev.step, self.dev.db(), A2, 0.0, entry + 1)  # another track: its own level
+        self.assertEqual((self.dev.step, self.lev.album_key), (36, A2))
+
     def test_never_above_the_max_volume(self):
         self.dev.step = 48
         self.lev.set_at = 0

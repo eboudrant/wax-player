@@ -1,5 +1,9 @@
 {
-  "sometimes": { "Admin": { "four_digits": "boolean" } },
+  "sometimes": {
+    "Admin": { "four_digits": "boolean" },
+    "AlbumPage": { "merged": "boolean" },
+    "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] }
+  },
   "types": {
     "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
     "Status": { "albums": "number", "tracks": "number", "version": "string", "theme": "string", "meters": "string", "cover_colors": "string", "scan": "Scan", "regrouped": "number", "library": "string", "profiles": ["Person"], "profile": "string", "admin": "Admin" },
@@ -30,6 +34,10 @@
     "SetDisc": {
       "id": "number?", "ref": "string", "name": "string", "title": "string", "artist": "string", "year": "number?", "track_count": "number", "art_hash": "string",
       "disc_count": "number"
+    },
+    "SetTrack": {
+      "id": "number?", "ref": "string", "title": "string", "artist": "string", "duration": "number", "art_hash": "string", "file": "string",
+      "file_number": "number?", "tag_disc": "number", "tag_number": "number", "disc": "string", "number": "number", "missing": "boolean"
     },
     "LikelySet": { "place": "string", "folder": "string", "title": "string", "artist": "string", "album": "number?", "discs": ["SetDisc"] },
     "Duplicates": { "errors": "number", "warnings": "number", "groups": ["CopyGroup"] },

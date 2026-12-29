@@ -6,7 +6,8 @@ module knows how loud each album is, in LUFS (EBU R128 integrated loudness):
   2. otherwise measured with ffmpeg's ebur128 filter (the EBU R128 reference algorithm, as libebur128), track by track,
      the album's loudness being the duration-weighted energy mean of its tracks.
 Kept in user.db (u.album_loudness, by album key): measuring a whole library is slow, a rescan must not lose it.
-In a set the owner made (server/albumsets.py) each disc keeps its own loudness: the discs of a box can be 7 dB apart.
+In a set the owner made (server/albumsets.py) each disc keeps its own loudness: the discs of a box can be 7 dB apart. A set made
+one disc is one album: its loudness is worked out from those of the albums inside, nothing is measured again.
 
 Measured on demand (an album about to play goes first) and by a background pass at low priority, which only runs
 while levelling is on for a device. One ffmpeg at a time.
@@ -145,8 +146,20 @@ def forget(keys: set[str]) -> None:
         _not_measured.pop(k, None)
 
 
+def _inside(key: str) -> list[dict]:
+    """The albums of a set made one disc; [] for all others."""
+    return database.query("SELECT disc_key, duration, track_count FROM set_discs WHERE album_key = ? AND merged ORDER BY position", (key,))
+
+
+def _together(inside: list[dict], found: list[dict | None]) -> dict | None:
+    lufs = album_lufs([(f["lufs"], d["duration"]) for d, f in zip(inside, found, strict=True) if f])
+    return None if lufs is None else {"lufs": lufs, "source": "discs", "tracks": sum(d["track_count"] for d in inside)}
+
+
 def measure_album(key: str) -> dict | None:
     """Loudness of an album: kept, from its tags, or measured now (slow: the whole album is decoded)."""
+    if inside := _inside(key):
+        return _together(inside, [measure_album(d["disc_key"]) for d in inside])
     tracks = _tracks(key)
     if not tracks:
         return None
@@ -175,6 +188,13 @@ def measure_album(key: str) -> dict | None:
 
 def album_gain(key: str) -> tuple[float | None, str]:
     """(dB to turn the volume by, status) without waiting: status is ready, measuring (asked for) or unknown."""
+    if inside := _inside(key):
+        found = [stored(d["disc_key"], d["track_count"]) for d in inside]
+        if any(f is None and _not_measured.get(d["disc_key"]) != d["track_count"] for d, f in zip(inside, found, strict=True)):
+            want(key)
+            return None, "measuring"
+        whole = _together(inside, found)
+        return (gain_for(whole["lufs"]), "ready") if whole else (None, "unknown")
     tracks = _tracks(key)
     if not tracks:
         return None, "unknown"

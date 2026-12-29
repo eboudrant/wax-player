@@ -25,6 +25,7 @@ from server import (
     libstats,
     listenstats,
     loudness,
+    moved,
     renderers,
     scanner,
     userdata,
@@ -242,9 +243,9 @@ class NothingLostTest(SetsCase):
 
     def test_loudness_stays_per_disc(self):
         dawn, ebb = self.track("Dawn"), self.track("Ebb")
-        before = (database.home_key(dawn), database.home_key(ebb))
+        before = (database.level_key(dawn), database.level_key(ebb))
         self.group()
-        self.assertEqual((database.home_key(dawn), database.home_key(ebb)), before, "what plays is the same to the levelling: no volume change")
+        self.assertEqual((database.level_key(dawn), database.level_key(ebb)), before, "what plays is the same to the levelling: no volume change")
         self.assertEqual(loudness.album_gain(before[0]), (0.5, "ready"))
         self.assertEqual(loudness.album_gain(before[1]), (-6.5, "ready"))
         self.assertNotIn(albumsets.set_key(self.sid()), loudness._todo())
@@ -311,6 +312,277 @@ class EditTest(SetsCase):
             with self.assertRaises(albumsets.SetError) as e:
                 call()
             self.assertEqual(e.exception.status, 404)
+
+
+class OneDiscTest(SetsCase):
+    """A set made one disc: its tracks in an order of the owner's, over everything the albums inside keep."""
+
+    PAPER = ("Paper Part 1", "Paper Part 2")
+
+    def ids(self, *titles):
+        return [r["id"] for t in titles for r in database.query("SELECT id FROM albums WHERE title = ? ORDER BY id LIMIT 1", (t,))]
+
+    def body(self, d, **more):
+        return {**{k: d[k] for k in ("title", "artist", "year", "discs", "cover")}, **more}
+
+    def make(self, *titles, order=None):
+        """These albums as one disc, the tracks in the order of their names in `order`. (the album's id, the set's)"""
+        d = albumsets.draft(self.ids(*titles))
+        tracks = d["tracks"] if order is None else [next(t for t in d["tracks"] if t["title"] == name) for name in order]
+        album = albumsets.save(self.body(d, title="Paper", merged=True, tracks=[{"id": t["id"]} for t in tracks]))
+        return album, database.get_album(album)["set_id"]
+
+    def shown(self, album):
+        return [(t["disc_no"], t["track_no"], t["title"]) for t in database.get_album(album)["tracks"]]
+
+    def user_rows(self, sid):
+        return [tuple(r.values()) for r in database.query("SELECT track_path, position FROM u.album_set_tracks WHERE set_id = ? ORDER BY position", (sid,))]
+
+    def test_the_order_it_begins_with(self):
+        d = albumsets.draft(self.ids(*self.PAPER))
+        self.assertEqual((d["merged"], d["order_from"]), (False, "albums"))  # 01 and 02 are there twice, in the names and the tags
+        self.assertEqual([(t["number"], t["title"], t["file"], t["file_number"], t["tag_number"]) for t in d["tracks"]],
+                         [(1, "Fold", "01.flac", 1, 1), (2, "Cut", "02.flac", 2, 2), (3, "Glue", "01.flac", 1, 1), (4, "Tape", "02.flac", 2, 2)])  # fmt: skip
+        self.assertEqual({t["disc"] for t in d["tracks"]}, {x["ref"] for x in d["discs"]})
+        c = database.conn()
+        c.execute("UPDATE tracks SET home_disc = 3 - substr(folder, -1) WHERE folder LIKE 'Singles/%'")
+        d = albumsets.draft(self.ids(*self.PAPER))
+        self.assertEqual((d["order_from"], [t["title"] for t in d["tracks"]]), ("tags", ["Glue", "Tape", "Fold", "Cut"]))
+        for n, title in enumerate(("Tape", "Fold", "Glue", "Cut"), 1):
+            c.execute("UPDATE tracks SET path = folder || ? WHERE title = ?", (f"/{n:02d} {title}.flac", title))
+        d = albumsets.draft(self.ids(*self.PAPER))
+        self.assertEqual((d["order_from"], [t["title"] for t in d["tracks"]]), ("files", ["Tape", "Fold", "Glue", "Cut"]))
+        c.execute("UPDATE tracks SET path = folder || '/1999 Cut.flac' WHERE title = 'Cut'")  # a year is no number
+        self.assertEqual(albumsets.draft(self.ids(*self.PAPER))["order_from"], "tags")
+
+    def test_one_list_and_back(self):
+        singles = [f"Song {n}" for n in range(1, 12)]
+        for n, title in enumerate(singles):
+            add_album("One folder", title, f"Artist {n}", 2000 + n, [title])
+            database.conn().execute("UPDATE tracks SET path = ? WHERE title = ?", (f"One folder/{11 - n:02d} {title}.flac", title))
+        scanner.rebuild_albums()
+        before = {r["title"]: (r["id"], r["key"]) for r in database.query("SELECT id, key, title FROM albums")}
+        album, sid = self.make(*singles)
+        a = database.get_album(album)
+        self.assertEqual((a["merged"], a["discs"], a["track_count"], a["disc_art"], a["missing_discs"]), (True, 1, 11, {}, []))
+        self.assertEqual(self.shown(album), [(0, n, f"Song {12 - n}") for n in range(1, 12)])
+        self.assertEqual({t["disc_title"] for t in a["tracks"]}, {"Paper"})
+        self.assertNotIn("disc_names", next(x for x in database.list_albums() if x["id"] == album))
+        database.rebuild_search_index()
+        self.assertEqual([t["track_no"] for t in database.search_tracks("Song 11")], [1])
+        self.assertEqual({r["track_no"] for r in database.query("SELECT track_no FROM tracks WHERE folder = 'One folder'")}, {1})  # the tags' own
+        albumsets.ungroup(sid)
+        self.assertEqual({r["title"]: (r["id"], r["key"]) for r in database.query("SELECT id, key, title FROM albums")}, before)
+        self.assertEqual(database.query("SELECT 1 FROM tracks WHERE set_no IS NOT NULL"), [])
+        back = albumsets.restore(sid)
+        self.assertEqual(self.shown(back), [(0, n, f"Song {12 - n}") for n in range(1, 12)])
+
+    def test_by_hand_and_as_discs_again(self):
+        album, sid = self.make(*self.PAPER, order=["Tape", "Fold", "Glue", "Cut"])
+        self.assertEqual(self.shown(album), [(0, 1, "Tape"), (0, 2, "Fold"), (0, 3, "Glue"), (0, 4, "Cut")])
+        d = albumsets.draft([album])
+        self.assertEqual((d["set"], d["merged"], d["order_from"], [t["title"] for t in d["tracks"]]), (sid, True, "hand", ["Tape", "Fold", "Glue", "Cut"]))
+        names = [x["name"] for x in d["discs"]]
+        albumsets.save(self.body(d, merged=False), sid)
+        self.assertEqual(self.shown(album), [(1, 1, "Fold"), (1, 2, "Cut"), (2, 1, "Glue"), (2, 2, "Tape")])
+        self.assertEqual(self.user_rows(sid), [])
+        d = albumsets.draft([album])
+        self.assertEqual(([x["name"] for x in d["discs"]], d["merged"], database.get_album(album)["merged"]), (names, False, False))
+
+    def test_a_client_that_does_not_know_it(self):
+        album, sid = self.make(*self.PAPER, order=["Tape", "Fold", "Glue", "Cut"])
+        d = albumsets.draft([album])
+        albumsets.save(self.body(d, title="Papers"), sid)
+        self.assertEqual([t for _, _, t in self.shown(album)], ["Tape", "Fold", "Glue", "Cut"])
+        more = albumsets.draft([album, *self.ids("Harbour, Volume 1")])
+        self.assertEqual([t["title"] for t in more["tracks"]], ["Tape", "Fold", "Glue", "Cut", "Pier", "Rope"])
+        albumsets.save(self.body(more), sid)
+        self.assertEqual(self.shown(album)[3:], [(0, 4, "Cut"), (0, 5, "Pier"), (0, 6, "Rope")])
+        albumsets.save(self.body(d, discs=[x for x in more["discs"] if x["title"] != "Paper Part 1"]), sid)
+        self.assertEqual(self.shown(album), [(0, 1, "Tape"), (0, 2, "Glue"), (0, 3, "Pier"), (0, 4, "Rope")])  # no gaps
+
+    def test_one_album_of_several_discs(self):
+        for n in (1, 2):
+            add_album(f"Long/CD{n}", "Long", "Kite", 2001, [f"A{n}", f"B{n}"])
+        database.conn().execute("UPDATE tracks SET disc_no = substr(folder, -1) WHERE folder LIKE 'Long/%'")
+        scanner.rebuild_albums()
+        long = self.ids("Long")
+        self.assertEqual(database.get_album(long[0])["discs"], 2)
+        d = albumsets.draft(long, alone=True)
+        self.assertEqual((len(d["discs"]), d["more"], d["order_from"], [t["tag_disc"] for t in d["tracks"]]), (1, [], "tags", [1, 1, 2, 2]))
+        with self.assertRaises(albumsets.SetError):
+            albumsets.save(self.body(d))
+        album = albumsets.save(self.body(d, merged=True))
+        self.assertEqual(self.shown(album), [(0, 1, "A1"), (0, 2, "B1"), (0, 3, "A2"), (0, 4, "B2")])
+        d = albumsets.draft([album])
+        self.assertEqual(d["discs"][0]["disc_count"], 2)  # "Back to 2 discs"
+        with self.assertRaises(albumsets.SetError):
+            albumsets.save(self.body(d, merged=False), d["set"])
+        self.assertEqual(albumsets.ungroup(d["set"]), long)
+        self.assertEqual(database.get_album(long[0])["discs"], 2)
+
+    def test_the_orders_every_client_makes(self):
+        cases = json.loads((Path(__file__).parent.parent / "shared/cases/one-disc.json").read_text(encoding="utf-8"))["orders"]
+        for case in cases:
+            if case.get("client"):
+                continue  # what is away is no track for the server here
+            tracks = [
+                {"title": name, "key": album, "path": f"{album}/{file}", "file_number": albumsets.file_number(file), "disc_no": disc, "track_no": number}
+                for name, album, file, _, disc, number in case["tracks"]
+            ]
+            self.assertEqual([t["file_number"] for t in tracks], [t[3] for t in case["tracks"]], case["name"])
+            orders = albumsets.orders(albumsets.as_chosen(tracks, case["albums"]))
+            self.assertEqual([(k, [t["title"] for t in o]) for k, o in orders.items()], list(case["out"].items()), case["name"])
+
+    def test_the_disc_a_folder_says_is_the_disc(self):
+        """Discs ripped one at a time: the tag has no disc, or always 1."""
+        for n in (1, 2):
+            add_album(f"Long/CD{n}", "Long", "Kite", 2001, [f"A{n}", f"B{n}"])
+        for tag in (0, 1):
+            database.conn().execute("UPDATE tracks SET disc_no = ? WHERE folder LIKE 'Long/%'", (tag,))
+            scanner.rebuild_albums()
+            d = albumsets.draft(self.ids("Long"), alone=True)
+            self.assertEqual((d["order_from"], [(t["tag_disc"], t["title"]) for t in d["tracks"]]), ("tags", [(1, "A1"), (1, "B1"), (2, "A2"), (2, "B2")]))
+        album = albumsets.save(self.body(d, merged=True))
+        again = albumsets.draft([album])
+        self.assertEqual((again["order_from"], [t["title"] for t in again["tracks"]]), ("tags", ["A1", "B1", "A2", "B2"]))
+
+    def test_the_names_of_the_discs_are_gone(self):
+        album, sid = self.make(*self.PAPER)
+        kept = next(a for a in database.catalog()["albums"] if a["id"] == album)
+        self.assertEqual([t for t in kept["tracks"] if "disc_title" in t or "disc_no" in t], [])
+        # a box set found online names its discs too
+        c = database.conn()
+        c.execute("UPDATE tracks SET disc_name = 'First' WHERE title = 'Fold'")
+        albumsets.save(self.body(albumsets.draft([album])), sid)
+        self.assertEqual({t["disc_name"] for t in database.get_tracks([t["id"] for t in kept["tracks"]]).values()}, {""})
+
+    def test_a_cover_that_changes_inside_is_looked_at(self):
+        self.make(*self.PAPER)
+        looked = []
+        with mock.patch.object(scanner, "_art_source", side_effect=lambda libs, a: looked.append(a["key"])):
+            scanner.refresh_art([], folders={database.query("SELECT folder FROM tracks WHERE title = 'Fold'")[0]["folder"]})
+        self.assertIn(database.query("SELECT home_key FROM tracks WHERE title = 'Fold'")[0]["home_key"], looked)
+
+    def test_an_album_away_that_is_taken_out_takes_its_tracks_along(self):
+        c = database.conn()
+        add_album("Pier", "Pier", "Kite", 2001, ["Rope", "Mast"])
+        scanner.rebuild_albums()
+        album, sid = self.make("Pier", *self.PAPER)
+        c.execute("DELETE FROM tracks WHERE folder = 'Pier'")
+        scanner.rebuild_albums()
+        d = albumsets.draft([album])
+        self.assertEqual([t["missing"] for t in d["tracks"]], [True, True, False, False, False, False])
+        kept = self.body(d)
+        del kept["cover"]
+        albumsets.save(kept, sid)  # a client that says nothing of the tracks: they wait
+        self.assertEqual(len(self.user_rows(sid)), 6)
+        albumsets.save({**kept, "discs": [x for x in d["discs"] if not x["missing"]]}, sid)
+        self.assertEqual([p for _, p in self.user_rows(sid)], [1, 2, 3, 4])
+        self.assertFalse(any(t["missing"] for t in albumsets.draft([album])["tracks"]))
+
+    def test_alone_leaves_the_likely_set_out(self):
+        self.assertEqual(len(albumsets.draft(self.ids(self.PAPER[0]))["discs"]), 2)
+        self.assertEqual(len(albumsets.draft(self.ids(self.PAPER[0]), alone=True)["discs"]), 1)
+
+    def test_refused(self):
+        d = albumsets.draft(self.ids(*self.PAPER))
+        first = {"id": d["tracks"][0]["id"]}
+        for tracks, status in (([first, first], 400), ([{"id": 99999}], 409), (["x"], 409), ([{"ref": "0" * 16}], 409)):
+            with self.assertRaises(albumsets.SetError) as e:
+                albumsets.save(self.body(d, merged=True, tracks=tracks))
+            self.assertEqual(e.exception.status, status)
+        self.assertEqual(database.query("SELECT 1 FROM u.album_sets UNION ALL SELECT 1 FROM u.album_set_tracks"), [])
+        album = albumsets.save(self.body(d, merged=True, tracks=[{"id": d["tracks"][3]["id"]}]))
+        self.assertEqual([t for _, _, t in self.shown(album)], ["Tape", "Fold", "Cut", "Glue"])  # those not named come after
+
+    def test_a_table_with_nonsense_in_it(self):
+        """A backup that someone changed: neither the start nor a scan stops, and only this set looks odd."""
+        album, sid = self.make(*self.PAPER)
+        c = database.conn()
+        c.execute("UPDATE u.album_set_tracks SET position = 2 WHERE set_id = ?", (sid,))
+        c.execute("INSERT INTO u.album_set_tracks VALUES (?, 'nowhere.flac', 'many'), (?, 'far.flac', -9), ('gone', 'x.flac', 1)", (sid, sid))
+        c.commit()
+        scanner.rebuild_albums()
+        moved.follow()
+        self.assertEqual(len(self.shown(album)), 4)
+        self.assertEqual([t["number"] for t in albumsets.draft([album])["tracks"]], [1, 2, 3, 4, 5])
+        c.execute("UPDATE u.album_set_tracks SET position = 'x'")
+        scanner.rebuild_albums()
+        self.assertEqual(len({(d, n) for d, n, _ in self.shown(album)}), 4)  # discs again
+        albumsets.ungroup(sid)
+        self.assertEqual(database.query("SELECT set_id FROM u.album_set_tracks WHERE set_id = 'gone'"), [{"set_id": "gone"}])
+
+    def test_names_of_files_with_anything_in_them(self):
+        name = '07 <b onclick="x">\n\u202e' + "long " * 40 + ".flac"
+        c = database.conn()
+        c.execute("UPDATE tracks SET path = folder || '/' || ? WHERE title = 'Cut'", (name,))
+        t = next(t for t in albumsets.draft(self.ids(*self.PAPER))["tracks"] if t["title"] == "Cut")
+        self.assertEqual((t["file"], t["file_number"]), (name, 7))  # as it is, without its folder; the page writes it as text
+        self.assertNotIn("Singles", json.dumps(t))
+
+    def test_a_file_gone_a_new_one_and_a_renamed_one(self):
+        album, sid = self.make(*self.PAPER, order=["Tape", "Fold", "Glue", "Cut"])
+        c = database.conn()
+        fold = dict(c.execute("SELECT * FROM tracks WHERE title = 'Fold'").fetchone())
+        c.execute("DELETE FROM tracks WHERE title = 'Fold'")
+        c.execute(
+            "INSERT INTO tracks (path, folder, mtime, size, title, album, album_artist, track_no, duration) VALUES (?, ?, 1, 1, 'Ink', ?, 'Kite', 1, 9)",
+            (f"{fold['folder']}/00.flac", fold["folder"], fold["album"]),
+        )
+        scanner.rebuild_albums()
+        self.assertEqual(self.shown(album), [(0, 1, "Tape"), (0, 3, "Glue"), (0, 4, "Cut"), (0, 5, "Ink")])
+        d = albumsets.draft([album])
+        self.assertEqual([(t["number"], t["title"], t["missing"], t["id"] is None) for t in d["tracks"]][:3],
+                         [(1, "Tape", False, False), (2, "01.flac", True, True), (3, "Glue", False, False)])  # fmt: skip
+        albumsets.save(self.body(d, merged=True, tracks=[{"id": t["id"], "ref": t["ref"]} for t in d["tracks"]]), sid)
+        self.assertEqual(self.shown(album), [(0, 1, "Tape"), (0, 3, "Glue"), (0, 4, "Cut"), (0, 5, "Ink")])  # its place is kept
+        userdata._move_tracks(c, {fold["path"]: "Elsewhere/fold.flac"})
+        self.assertEqual(self.user_rows(sid)[1], ("Elsewhere/fold.flac", 2))
+        d = albumsets.draft([album])
+        albumsets.save(self.body(d, merged=True, tracks=[{"id": t["id"]} for t in d["tracks"] if not t["missing"]]), sid)
+        self.assertEqual([n for _, n, _ in self.shown(album)], [1, 2, 3, 4])
+
+    def test_one_level(self):
+        keys = [r["key"] for r in database.query("SELECT key FROM albums WHERE title LIKE 'Paper Part%' ORDER BY title")]
+        loudness._store(keys[0], -8.0, "r128", 2)
+        album, _ = self.make(*self.PAPER)
+        tracks = database.get_album(album)["tracks"]
+        key = database.level_key(tracks[0]["id"])
+        self.assertEqual({database.level_key(t["id"]) for t in tracks}, {database.query("SELECT key FROM albums WHERE id = ?", (album,))[0]["key"]})
+        self.assertEqual(loudness.album_gain(key), (None, "measuring"))
+        with mock.patch.object(loudness, "measure_album", wraps=loudness.measure_album) as measure, mock.patch.object(libraries, "resolve", return_value="x"), \
+             mock.patch.object(loudness, "tag_album_gain", return_value=None), mock.patch.object(loudness, "measure_track", return_value=-14.0):  # fmt: skip
+            measure(key)
+        whole = loudness.album_lufs([(-8.0, 400), (-14.0, 400)])
+        self.assertEqual(loudness.album_gain(key), (loudness.gain_for(whole), "ready"))
+        row = next(a for a in database.list_albums() if a["id"] == album)
+        self.assertEqual((row["loudness"], "disc_loudness" in row), (whole, False))
+        self.assertEqual(database.query("SELECT 1 FROM u.album_loudness WHERE album_key = ?", (key,)), [])  # worked out, not kept
+
+    def test_history_and_statistics_say_the_new_album(self):
+        first = database.query("SELECT id, title FROM tracks WHERE title IN ('Fold', 'Cut', 'Glue', 'Tape') ORDER BY path")
+        for t in first:
+            history.update_listen(history.open_listen(t["id"], 0, "x"), 200, 200, True, "finished")
+            userdata.record_play(t["id"])
+        self.assertEqual({r["album"] for r in history.page()["items"]}, set(self.PAPER))
+        self.assertEqual(listenstats.listening_stats()["full_albums"], 0)
+        album, sid = self.make(*self.PAPER)
+        self.assertEqual({r["album"] for r in history.page()["items"]}, {"Paper"})
+        s, plays = listenstats.listening_stats(), userdata.stats()
+        self.assertEqual((s["full_albums"], s["top_full_albums"][0]["album"]), (1, "Paper"))
+        self.assertEqual({r["album"] for r in plays["recent"] + plays["top_tracks"] + plays["top_albums"]}, {"Paper"})
+        self.assertEqual(database.get_album(album)["plays"], 4)
+        albumsets.ungroup(sid)
+        self.assertEqual({r["album"] for r in history.page()["items"]}, set(self.PAPER))
+
+    def test_a_scan_of_everything_says_the_same(self):
+        album, _ = self.make(*self.PAPER, order=["Tape", "Fold", "Glue", "Cut"])
+        what = "SELECT id, album_id, album_disc, home_key, disc_name, set_no FROM tracks ORDER BY id"
+        one, discs = database.query(what), database.query("SELECT * FROM set_discs ORDER BY disc_key")
+        scanner.rebuild_albums()
+        self.assertEqual((database.query(what), database.query("SELECT * FROM set_discs ORDER BY disc_key")), (one, discs))
+        self.assertEqual(self.shown(album)[0], (0, 1, "Tape"))
 
 
 class RescanTest(SetsCase):
@@ -469,6 +741,12 @@ class ApiTest(SetsCase):
         self.assertEqual(len(apart["albums"]), 3)
         self.assertEqual(self.call(f"/api/sets/{sid}/restore", {})[0], 200)
         self.assertEqual(self.albums()["Orbits"]["discs"], 3)
+        d = self.call(f"/api/sets/draft?albums={self.albums()['Orbits']['id']}")[1]
+        self.assertEqual(self.call(f"/api/sets/{sid}", {**d, "merged": True, "tracks": d["tracks"][::-1]})[0], 200)
+        album = self.call(f"/api/albums/{self.albums()['Orbits']['id']}")[1]
+        self.assertEqual((album["merged"], [t["track_no"] for t in album["tracks"]]), (True, [1, 2, 3, 4, 5, 6, 7]))
+        self.assertEqual([t["id"] for t in album["tracks"]], [t["id"] for t in d["tracks"][::-1]])
+        self.assertEqual(len(self.call(f"/api/sets/draft?albums={self.id('Paper Part 1')}&alone=1")[1]["discs"]), 1)
 
     def test_errors(self):
         self.assertEqual(self.call("/api/sets", {"title": "X", "discs": []})[0], 400)
@@ -589,14 +867,18 @@ class OnlyItsAlbumsTest(unittest.TestCase):
                 try:
                     if what == "group" and len(alone) > 1:
                         albumsets.save(
-                            {**fields, "discs": [{"id": i, "name": r.choice(["", "One"])} for i in r.sample(alone, r.randint(2, min(5, len(alone))))]}
+                            {
+                                **fields,
+                                "discs": [{"id": i, "name": r.choice(["", "One"])} for i in r.sample(alone, r.randint(2, min(5, len(alone))))],
+                                "merged": r.random() < 0.4,
+                            }
                         )
                     elif what == "change" and sets:
                         sid = r.choice(sets)
                         rows = database.query("SELECT disc_key FROM u.album_set_discs WHERE set_id = ? ORDER BY position", (sid,))
                         discs = [{"ref": albumsets._ref(d["disc_key"]), "name": ""} for d in rows] + [{"id": i} for i in alone[:2]]
                         r.shuffle(discs)
-                        albumsets.save({**fields, "discs": discs[: max(2, len(discs) - 1)]}, sid)
+                        albumsets.save({**fields, "discs": discs[: max(2, len(discs) - 1)], "merged": r.choice([True, False, None])}, sid)
                     elif what == "ungroup" and sets:
                         albumsets.ungroup(r.choice(sets))
                     elif what == "restore" and apart:

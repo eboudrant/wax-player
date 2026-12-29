@@ -51,8 +51,9 @@ def _rows(since: float) -> list[dict]:
     # without a genre tag, the first MusicBrainz genre of the album (album info)
     # the artist and album are the library's now (an album may have been corrected since), the genre and year a correction's first
     return database.query(
-        f"SELECT l.id, l.track_path, l.album_key, l.title, CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
-        " COALESCE(d.title, a.title, l.album) AS album, l.duration, l.started_at, l.ended_at, l.listened,"
+        f"SELECT l.id, l.track_path, CASE WHEN d.merged THEN d.album_key ELSE l.album_key END AS album_key, l.title,"
+        f" CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
+        f" COALESCE({database.ALBUM}, l.album) AS album, l.duration, l.started_at, l.ended_at, l.listened,"
         " l.outcome, l.counted, COALESCE(t.edit_genre, NULLIF(l.genre, ''), NULLIF(t.genre, ''), NULLIF(a.genre, ''),"
         " json_extract(i.data, '$.genres[0]'), '') AS genre,"
         " COALESCE(t.edit_year, NULLIF(l.year, 0), NULLIF(t.year, 0), a.year, 0) AS year, COALESCE(NULLIF(l.codec, ''), t.codec, '') AS codec,"
@@ -197,8 +198,9 @@ def compute(rows: list[dict], library: dict, now: float, zone: datetime.tzinfo =
 def listening_stats(days: int | None = None, zone: datetime.tzinfo = datetime.UTC, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     since = now - days * 86400 if days else 0
-    # an album "start to finish": each disc of a set the owner made counts as the album it was
-    per_album = f"SELECT {database.HOME_KEY} AS key, COUNT(*) AS n FROM tracks t JOIN albums a ON a.id = t.album_id GROUP BY 1"  # nosec B608 - a constant
+    # an album "start to finish": each disc of a set the owner made counts as the album it was, a set made one disc as one album
+    key = f"CASE WHEN d.merged THEN d.album_key ELSE {database.HOME_KEY} END AS key"
+    per_album = f"SELECT {key}, COUNT(*) AS n FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key GROUP BY 1"  # nosec B608 - constants
     album_tracks = {r["key"]: r["n"] for r in database.query(per_album)}
     n_tracks = database.query("SELECT COUNT(*) AS n FROM tracks WHERE album_id IS NOT NULL")[0]["n"]
     library = {"albums": database.counts()["albums"], "tracks": n_tracks, "album_tracks": album_tracks}

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import albumedits, config, database, libraries, moved, playlists, renderers, scanner
+from server import albumedits, albumsets, config, database, libraries, moved, playlists, renderers, scanner
 
 NOW = time.time()
 
@@ -322,6 +322,27 @@ class MovedTest(unittest.TestCase):
                 self.assertWithTheMusic(liked)
                 self.scan()
                 self.assertEqual(self.lines(p), lines, "and it stays so")
+
+    def test_the_numbers_of_a_set_made_one_disc_follow(self):
+        self.album("Ada - Orbits", songs=("Dawn", "Glass", "Moon", "Rust"))
+        self.album("Kite - Tide", "Tide", "Kite", songs=("Ebb", "Salt"), pad=300)
+        self.scan()
+        d = albumsets.draft([r["id"] for r in database.query("SELECT id FROM albums ORDER BY title")])
+        order = ["Salt", "Rust", "Dawn", "Ebb", "Moon", "Glass"]
+        ids = {t["title"]: t["id"] for t in d["tracks"]}
+        album = albumsets.save({"title": "Both", "discs": d["discs"], "merged": True, "tracks": [{"id": ids[name]} for name in order]})
+
+        def shown():
+            return [t["title"] for t in database.get_album(album)["tracks"]]
+
+        self.assertEqual(shown(), order)
+        self.numbered("Moon", "Rust", "Dawn", "Glass")
+        self.scan()
+        self.assertEqual(shown(), order, "files numbered anew")
+        (self.music / "Ada - Orbits").rename(self.music / "2001 Orbits")
+        self.scan()
+        self.assertEqual(shown(), order, "the folder renamed")
+        self.assertEqual([t["track_no"] for t in database.get_album(album)["tracks"]], [1, 2, 3, 4, 5, 6])
 
     def test_a_song_whose_name_another_took_is_known_again_when_it_is_back(self):
         p = self.everything()

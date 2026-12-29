@@ -155,10 +155,11 @@ def follow(waiting: set[str] | frozenset = frozenset()) -> set[str]:
     with database.lock():
         c = database.conn()
         folders = _follow(c, waiting)
+        numbers = albumsets.renumbered(c)
         c.commit()  # after an error the lock takes all of it back: what was noted is still there for the next scan
     if folders:
         print(f"  moved folders: what you added follows, in {len(folders)} folder{'s' if len(folders) > 1 else ''}")
-    return folders
+    return folders | numbers
 
 
 def _follow(c, waiting) -> set[str]:

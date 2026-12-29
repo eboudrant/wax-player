@@ -13,6 +13,9 @@ loudness, plays and listens) stays under their own keys. Ungrouping only takes t
 - What the owner added to the set (a tag, a like) goes to its discs when they leave it.
 - A disc whose folder is gone keeps its place, and is back with its folder.
 - A set taken apart is kept (`ungrouped`), so Undo brings it back as it was.
+- A set can be one disc ("merged"): u.album_set_tracks then says the number of each of its tracks, 1 to n, by the file. It is one album
+  everywhere: one list, one level, its own name in History. The discs, their order and their names are kept for the way back. One album
+  alone can be such a set, when it has several discs. A file that is away keeps its number; one that came since goes to the end.
 
 Suggestions (likely sets) come from folders, never from equal titles: those are nearly always copies.
 """
@@ -49,6 +52,13 @@ CREATE TABLE IF NOT EXISTS u.album_set_discs (
     PRIMARY KEY (set_id, disc_key)
 );
 CREATE INDEX IF NOT EXISTS u.album_set_discs_key ON album_set_discs(disc_key);
+CREATE TABLE IF NOT EXISTS u.album_set_tracks (  -- only for a set made one disc
+    set_id     TEXT NOT NULL,
+    track_path TEXT NOT NULL,
+    position   INTEGER NOT NULL,           -- the number it shows
+    PRIMARY KEY (set_id, track_path)
+);
+CREATE INDEX IF NOT EXISTS u.album_set_tracks_path ON album_set_tracks(track_path);
 CREATE TABLE IF NOT EXISTS u.set_refusals (
     place   TEXT PRIMARY KEY,              -- folder the owner said is not a set
     created REAL NOT NULL
@@ -80,9 +90,9 @@ def set_id_of(album_key: str) -> str:
     return album_key[len(KEY_PREFIX) :] if album_key.startswith(KEY_PREFIX) else ""
 
 
-def _ref(disc_key: str) -> str:
-    """A disc of a set as the page names it: grouped discs have no album id."""
-    return hashlib.sha1(disc_key.encode(), usedforsecurity=False).hexdigest()[:16]
+def _ref(name: str) -> str:
+    """A disc of a set (its key) as the page names it: grouped discs have no album id. Also a track (its path) that is away."""
+    return hashlib.sha1(name.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def _clean(text, limit: int = MAX_TEXT) -> str:
@@ -93,13 +103,16 @@ def _clean(text, limit: int = MAX_TEXT) -> str:
 
 
 def load(c) -> list[dict]:
-    """The sets in use, each with its discs in order."""
+    """The sets in use, each with its discs in order; "order": track path -> number for a set made one disc, else {}."""
     sets = [dict(r) for r in c.execute("SELECT * FROM u.album_sets WHERE ungrouped = 0 ORDER BY created, id")]
     discs: dict[str, list[dict]] = {}
     for r in c.execute("SELECT set_id, disc_key, position, name, title FROM u.album_set_discs ORDER BY position, disc_key"):
         discs.setdefault(r["set_id"], []).append(dict(r))
+    order: dict[str, dict[str, int]] = {}
+    for r in c.execute("SELECT set_id, track_path, position FROM u.album_set_tracks WHERE typeof(position) = 'integer' ORDER BY position, track_path"):
+        order.setdefault(r["set_id"], {})[r["track_path"]] = r["position"]
     for s in sets:
-        s["discs"] = discs.get(s["id"], [])
+        s["discs"], s["order"] = discs.get(s["id"], []), order.get(s["id"], {})
     return sets
 
 
@@ -126,6 +139,18 @@ def follow(c, moves: dict[str, set[str]], alive: set[str]) -> None:
                     (row["set_id"], new, row["position"], row["name"], row["title"]),
                 )
         c.execute("UPDATE u.album_sets SET cover = ? WHERE cover = ?", (sorted(news)[0], old))
+
+
+def renumbered(c) -> set[str]:
+    """The folders of tracks that show another number than their set says, once it followed files that were renamed: grouped again, they have it."""
+    return {
+        r[0]
+        for r in c.execute(
+            "SELECT DISTINCT t.folder FROM set_discs d CROSS JOIN tracks t ON t.home_key = d.disc_key JOIN u.album_set_tracks s"
+            " ON s.track_path = t.path AND d.album_key = ? || s.set_id WHERE d.merged AND t.set_no != s.position",
+            (KEY_PREFIX,),
+        )
+    }
 
 
 # ── suggestions ───────────────────────────────────────────
@@ -161,7 +186,8 @@ def _units() -> dict[str, dict]:
         if not set_id_of(r["key"])
     }
     for r in database.query(
-        "SELECT NULL AS id, disc_key AS key, title, artist, year, genre, folder, track_count, duration, format, art_hash, album_key AS set_key FROM set_discs"
+        "SELECT NULL AS id, disc_key AS key, title, artist, year, genre, folder, track_count, duration, format, art_hash, album_key AS set_key,"
+        " CASE WHEN merged THEN disc_count END AS disc_count FROM set_discs"
     ):
         units[r["key"]] = r
     for u in units.values():
@@ -298,7 +324,7 @@ def _unit_json(u: dict, name: str = "") -> dict:
         "track_count": u["track_count"],
         "duration": u["duration"],
         "art_hash": u["art_hash"],
-        "disc_count": max(1, len(u["discs"])),
+        "disc_count": u.get("disc_count") or max(1, len(u["discs"])),  # in a set made one disc its tracks say none
     }
 
 
@@ -416,10 +442,134 @@ def _shown_genre(key: str) -> str:
     return rows[0]["genre"] if rows else ""
 
 
-def draft(album_ids: list[int]) -> dict:
-    """What the grouping step starts from: a set to edit (with the other albums selected added to it), one album with
+# ── one disc ──────────────────────────────────────────────
+
+_FILE_NUMBER = re.compile(r"\s*(\d{1,3})(?!\d)")
+
+
+def file_number(name: str) -> int | None:
+    """The number that a file's name begins with."""
+    m = _FILE_NUMBER.match(name)
+    return int(m.group(1)) if m else None
+
+
+def as_chosen(tracks: list[dict], discs: list[str]) -> list[dict]:
+    """Album by album, in the order of their keys, each in its own order."""
+    at = {k: i for i, k in enumerate(discs)}
+    return sorted(tracks, key=lambda t: (at[t["key"]], t["disc_no"], t["track_no"], t["path"]))
+
+
+def _set_tracks(discs: list[str]) -> list[dict]:
+    """The tracks of these albums (their keys before the sets), as chosen: album by album, each in its own order."""
+    rows = database.query(
+        f"SELECT t.id, t.path, t.title, {database.ARTIST} AS artist, t.duration, COALESCE(t.home_disc, t.disc_no) AS disc_no,"  # nosec B608
+        " t.track_no, COALESCE(d.art_hash, a.art_hash) AS art_hash,"
+        f" {database.HOME_KEY} AS key FROM json_each(?) k CROSS JOIN tracks t ON t.home_key = k.value JOIN albums a ON a.id = t.album_id"
+        " LEFT JOIN set_discs d ON d.disc_key = t.home_key",
+        (json.dumps(discs),),
+    )
+    for r in rows:
+        r["file"] = r["path"].rpartition("/")[2]
+        r["file_number"] = file_number(r["file"])
+    return as_chosen(rows, discs)
+
+
+def orders(tracks: list[dict]) -> dict[str, list[dict]]:
+    """The orders these tracks can begin with, the best first: the numbers of the files' names and those of the tags only when every
+    track has one, and none is there twice. `tracks` as chosen, which is always one."""
+    out, some = {}, any(t["disc_no"] for t in tracks)  # a disc number: for all of them, or for none
+    for name, number in (
+        ("files", lambda t: t["file_number"]),
+        ("tags", lambda t: (t["disc_no"], t["track_no"]) if t["track_no"] and bool(t["disc_no"]) == some else None),
+    ):
+        numbers = [number(t) for t in tracks]
+        if None not in numbers and len(set(numbers)) == len(numbers):
+            out[name] = sorted(tracks, key=number)
+    return {**out, "albums": tracks}
+
+
+def _in_order(tracks: list[dict], order: dict[str, int]) -> list[dict]:
+    """As the owner numbered them, those without a number after them. `order` empty: the best order there is."""
+    if not order:
+        return next(iter(orders(tracks).values()))
+    return sorted(tracks, key=lambda t: order.get(t["path"], float("inf")))
+
+
+def _away(c, order: dict[str, int], tracks: list[dict]) -> list[str]:
+    """The files of a set made one disc that are not in the library now. One that belongs to another album since is not away."""
+    here = {t["path"] for t in tracks}
+    return [p for p in order if p not in here and not c.execute("SELECT 1 FROM tracks WHERE path = ?", (p,)).fetchone()]
+
+
+def _one_disc(discs: list[str], order: dict[str, int]) -> dict:
+    """What the step shows of a set as one disc: its tracks in order, and which order that is ("hand": the owner's own)."""
+    tracks = _set_tracks(discs)
+    ways = orders(tracks)
+    paths = [t["path"] for t in _in_order(tracks, order)]
+    order_from = next((name for name, o in ways.items() if [t["path"] for t in o] == paths), "hand")
+    with database.lock():
+        away = _away(database.conn(), order, tracks)
+    lines = [(order.get(t["path"], float("inf")), t) for t in _in_order(tracks, order)] + [(order[p], {"path": p}) for p in away]
+    return {
+        "merged": bool(order),
+        "order_from": order_from,
+        "tracks": [
+            {
+                "id": t.get("id"),
+                "ref": _ref(t["path"]),
+                "title": t.get("title") or t["path"].rpartition("/")[2],
+                "artist": t.get("artist", ""),
+                "duration": t.get("duration", 0),
+                "art_hash": t.get("art_hash", ""),
+                "file": t["path"].rpartition("/")[2],
+                "file_number": t.get("file_number"),
+                "tag_disc": t.get("disc_no", 0),
+                "tag_number": t.get("track_no", 0),
+                "disc": _ref(t["key"]) if "key" in t else "",
+                "number": n,
+                "missing": "id" not in t,
+            }
+            for n, (_, t) in enumerate(sorted(lines, key=lambda x: x[0]), 1)
+        ],
+    }
+
+
+def _new_order(c, body: dict, before: list[str], keys: list[str], had: dict[str, int]) -> list[str]:
+    """The files of a set in the order it gets, [] for a set of discs. `before`, `keys`: its
+    albums until now and from now on, `had`: the order it has. A client that says nothing of it leaves it as it is, and what it adds goes to the end."""
+    merged = body.get("merged")
+    if not (merged if isinstance(merged, bool) else had):
+        return []
+    tracks = _set_tracks(keys)
+    if not isinstance(body.get("tracks"), list):
+        found = c.execute("SELECT DISTINCT home_key FROM tracks WHERE home_key IN (SELECT value FROM json_each(?))", (json.dumps(before + keys),))
+        here = {k for (k,) in found}
+        # an album that is not in the library was taken out, and the others are all there: what is away was its own
+        gone = any(k not in keys and k not in here for k in before) and all(k in here for k in keys)
+        return sorted([*(t["path"] for t in _in_order(tracks, had)), *([] if gone else _away(c, had, tracks))], key=lambda p: had.get(p, float("inf")))
+    by_id, by_ref = {t["id"]: t["path"] for t in tracks}, {_ref(p): p for p in [*had, *(t["path"] for t in tracks)]}
+    out: dict[str, None] = {}
+    for i in body["tracks"]:
+        i = i if isinstance(i, dict) else {}
+        path = by_id.get(i["id"]) if isinstance(i.get("id"), int) else by_ref.get(str(i.get("ref") or ""))
+        if not path:
+            raise SetError("a track of this set is no longer in the library: open the page again", 409)
+        if path in out:
+            raise SetError("the same track is in the set twice")
+        out[path] = None
+    return [*out, *(t["path"] for t in tracks if t["path"] not in out)]
+
+
+def draft(album_ids: list[int], alone: bool = False) -> dict:
+    """What the grouping step starts from (`_draft`), and the same as one disc (`_one_disc`)."""
+    found, keys, order = _draft(album_ids, alone)
+    return {**found, **_one_disc(keys, order)}
+
+
+def _draft(album_ids: list[int], alone: bool) -> tuple[dict, list[str], dict[str, int]]:
+    """The step, the keys of its discs and the numbers of its tracks. The step is a set to edit (with the other albums selected added to it), one album with
     its likely set filled in, or the albums selected on the wall, in that order. "more": albums that may belong too,
-    one tap away."""
+    one tap away. `alone`: only the albums named, no likely set filled in (to make one disc of an album's own discs)."""
     keys = []
     for album_id in dict.fromkeys(album_ids):
         rows = database.query("SELECT key FROM albums WHERE id = ?", (album_id,))
@@ -450,22 +600,24 @@ def draft(album_ids: list[int]) -> dict:
                               "track_count": 0, "duration": 0, "art_hash": "", "disc_count": 1, "missing": True})  # fmt: skip
         discs += [{**_unit_json(u, propose_name(u["title"], s["title"])), "missing": False} for u in others]
         more = [_unit_json(u, propose_name(u["title"], s["title"])) for _, left, k in open_clusters if k == key for _, u in left if u not in others]
-        return {"set": sid, "title": s["title"], "artist": s["artist"], "year": s["year"], "genre": _shown_genre(key),
+        found = {"set": sid, "title": s["title"], "artist": s["artist"], "year": s["year"], "genre": _shown_genre(key),
                 "cover": _ref(s["cover"]) if s["cover"] else "",
                 "discs": discs, "more": more}  # fmt: skip
+        return found, [d["disc_key"] for d in s["discs"]] + [u["key"] for u in others], s["order"]
     album = units.get(key)
     if not album:
         raise KeyError("album not found")
-    for place, discs, k in open_clusters:
+    for place, discs, k in open_clusters if not alone else ():
         if not k and (any(u["key"] == key for _, u in discs) if not others else {u["key"] for _, u in discs} == set(keys)):
-            return {"set": "", "cover": "", **_proposal(place, [u for _, u in discs]), "more": []}
+            return {"set": "", "cover": "", **_proposal(place, [u for _, u in discs]), "more": []}, [u["key"] for _, u in discs], {}
     if others:
-        return {"set": "", "cover": "", **_proposal("", [album, *others]), "more": []}
-    more = _series(units, album)
+        return {"set": "", "cover": "", **_proposal("", [album, *others]), "more": []}, [album["key"], *(u["key"] for u in others)], {}
+    more = _series(units, album) if not alone else []
     title = propose_title([u["title"] for u in [album, *more]], "", album["artist"]) if more else album["title"]
-    return {"set": "", "cover": "", **_proposal("", [album]), "title": title,
+    found = {"set": "", "cover": "", **_proposal("", [album]), "title": title,
             "discs": [_unit_json(album, propose_name(album["title"], title))],
             "more": [_unit_json(u, propose_name(u["title"], title)) for u in more]}  # fmt: skip
+    return found, [album["key"]], {}
 
 
 def refuse(place: str, undo: bool = False) -> None:
@@ -638,7 +790,7 @@ def _album_id(sid: str) -> int | None:
     return rows[0]["id"] if rows else None
 
 
-def _resolve(items, known: dict[str, dict]) -> list[dict]:
+def _resolve(items, known: dict[str, dict], least: int = MIN_DISCS) -> list[dict]:
     """The discs as the page sent them ({"id"} for an album, {"ref"} for a disc already in the set, "name") -> their
     keys, names and titles. `known`: ref -> disc of the set being changed."""
     from server import scanner
@@ -666,7 +818,7 @@ def _resolve(items, known: dict[str, dict]) -> list[dict]:
             raise SetError("the same album is in the set twice")
         seen.add(d["key"])
         out.append(d)
-    if not MIN_DISCS <= len(out) <= MAX_DISCS:
+    if not least <= len(out) <= MAX_DISCS:
         raise SetError(f"a set has {MIN_DISCS} to {MAX_DISCS} discs")
     return out
 
@@ -719,17 +871,20 @@ def save(body: dict, sid: str = "") -> int | None:
             c = database.conn()
             known: dict[str, dict] = {}
             inherited: dict = {}
+            had: dict[str, int] = {}
             if sid:
                 s = next((s for s in load(c) if s["id"] == sid), None)
                 if not s:
                     raise SetError("this set no longer exists: open the page again", 404)
                 known = {_ref(d["disc_key"]): d for d in s["discs"]}
-                inherited = json.loads(s["inherited"])
-            discs = _resolve(body.get("discs"), known)
+                inherited, had = json.loads(s["inherited"]), s["order"]
+            one = body["merged"] if isinstance(body.get("merged"), bool) else bool(had)
+            discs = _resolve(body.get("discs"), known, 1 if one else MIN_DISCS)
             cover = _cover_key(body, discs)
             before = [d["disc_key"] for d in known.values()]
             keys = [d["key"] for d in discs]
             genre = _new_genre(body, sid, keys)
+            order = _new_order(c, body, before, keys, had)
             try:
                 if sid:
                     _give_back(c, sid, [k for k in before if k not in keys], inherited)
@@ -747,6 +902,8 @@ def save(body: dict, sid: str = "") -> int | None:
                     "INSERT INTO u.album_set_discs (set_id, disc_key, position, name, title) VALUES (?, ?, ?, ?, ?)",
                     [(sid, d["key"], n, d["name"], d["title"]) for n, d in enumerate(discs, 1)],
                 )
+                c.execute("DELETE FROM u.album_set_tracks WHERE set_id = ?", (sid,))
+                c.executemany("INSERT INTO u.album_set_tracks (set_id, track_path, position) VALUES (?, ?, ?)", [(sid, p, n) for n, p in enumerate(order, 1)])
                 c.commit()
             except Exception:
                 c.rollback()

@@ -241,7 +241,7 @@ def _tracks(c, body: dict) -> tuple[list, int]:
     """The tracks that a request names, in its order, and how many of them are not in the library any more."""
     shown = f"SELECT t.id, t.path, t.title, {database.ARTIST} AS artist, a.title AS album, t.duration FROM tracks t JOIN albums a ON a.id = t.album_id"  # nosec B608
     if body.get("album_id") is not None:
-        rows = c.execute(f"{shown} WHERE t.album_id = ? ORDER BY t.album_disc, t.track_no, t.path", (_whole(body["album_id"], "album_id"),)).fetchall()
+        rows = c.execute(f"{shown} WHERE t.album_id = ? ORDER BY t.album_disc, {database.TRACK_NO}, t.path", (_whole(body["album_id"], "album_id"),)).fetchall()
         if not rows:
             raise PlaylistError("the album is not in the library", 404)
         return rows, 0

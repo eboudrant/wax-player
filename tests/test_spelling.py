@@ -96,6 +96,7 @@ class FollowTest(unittest.TestCase):
         self.run_sql("INSERT INTO u.album_loudness VALUES (?, -12, 'r128', 1, 1)", key)
         self.run_sql("INSERT INTO u.album_discogs VALUES (?, 'master', 5, 1)", key)
         self.run_sql("INSERT INTO u.playlist_tracks VALUES (?, 1, 0, ?, 't', 'a', 'b', 9, 1, '', NULL)", key, path)
+        self.run_sql("INSERT INTO u.album_set_tracks VALUES (?, ?, 1)", key, path)
 
     def test_everything_follows_on_a_scan_that_found_nothing_new(self):
         self.mac_data(nfd(self.path), nfd(self.key))
@@ -104,6 +105,7 @@ class FollowTest(unittest.TestCase):
         for table in ("plays", "listens"):
             self.assertEqual((self.column(table, "track_path"), self.column(table, "album_key")), ([self.path], [self.key]), table)
         self.assertEqual([r["track_path"] for r in database.query("SELECT track_path FROM u.playlist_tracks")], [self.path])
+        self.assertEqual([r["track_path"] for r in database.query("SELECT track_path FROM u.album_set_tracks")], [self.path])
         for table in ("album_tags", "album_covers", "album_info", "album_loudness", "album_discogs"):
             self.assertEqual(self.column(table, "album_key"), [self.key], table)
 
