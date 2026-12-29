@@ -51,22 +51,6 @@
       "groupName": "playwright"
     },
     {
-      "description": "GitHub's and Docker's actions in one pull request, a new major version in its own",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchDepTypes": [
-        "action"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pinDigest"
-      ],
-      "groupName": "actions"
-    },
-    {
       "description": "The three actions that publish the site read each other's files: new major versions together too",
       "matchPackageNames": [
         "actions/configure-pages",
