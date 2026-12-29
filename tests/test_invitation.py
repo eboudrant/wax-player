@@ -281,6 +281,20 @@ class DeviceTest(test_outside.OutsideTest):
             self.assertEqual(self.dev_get("/auth/out", method="POST")[0], 500)
         self.assertEqual(self.dev_get("/api/albums")[0], 401)
 
+    def test_a_sign_out_that_could_not_be_written_down_is_asked_for_again(self):
+        """The line is in the file still, so it would be back after a restart: "signed out" is only said when it is so."""
+        key, other = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        for k in (key, other):
+            self.join(self.invite(), k)
+        out = lambda k: self.dev_get("/auth/out", k, "POST")[0]  # noqa: E731
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            self.assertEqual([out(key), out(key)], [500, 500])
+        self.assertEqual(self.dev_get("/api/albums", key)[0], 401, "out all the same")
+        self.assertIn(signin._hash(key), invitation._devices())
+        self.assertEqual([out(key), out(key)], [200, 401])
+        invitation._ended.clear()  # as after a restart
+        self.assertEqual([self.dev_get("/api/albums", k)[0] for k in (key, other)], [401, 200])
+
     def test_the_data_folder_is_away(self):
         self.join(self.invite(), other := secrets.token_urlsafe(32))
         secret = self.invite()
