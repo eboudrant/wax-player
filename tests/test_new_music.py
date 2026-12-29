@@ -370,6 +370,27 @@ class NewMusicTest(unittest.TestCase):
             scanner.scan()
             self.assertEqual(scanner._tries["Artist - Album/03.wav"][0], 0, "another file: from the start")
 
+    def test_a_file_that_seemed_damaged_and_goes_is_not_looked_for_without_end(self):
+        album = self.music / "Artist - Album"
+        for n in (1, 2, 3):
+            _tone(album / f"0{n}.flac", str(n), "Album", n)
+            _age(album / f"0{n}.flac", 3600)
+        real = scanner._probe_one
+        with mock.patch.object(scanner, "_probe_one", side_effect=lambda libs, p, *a: real(libs, p, *a) if "01" in p else None):
+            scanner.scan()
+        self.assertEqual(len(scanner._tries), 2)
+        scanner._tries.update(dict.fromkeys(scanner._tries, (0, 0.0)))
+        (album / "02.flac").unlink()
+        with mock.patch.object(scanner, "_probe_one", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):
+            self.look(check=True)
+            self.assertEqual((scanner._tries, list(scanner._lost)), ({}, ["Artist - Album/03.flac"]), "one is gone, one nobody may read now")
+            scanner._lost.update(dict.fromkeys(scanner._lost, time.time() - 2 * scanner.HOLD_MOST))
+            self.look(check=True)
+            with mock.patch.object(scanner, "scan", side_effect=scanner.scan) as scan:
+                self.look(check=True)
+                self.look(check=True)
+            scan.assert_not_called()
+
     def test_a_folder_check_that_fails_looks_again(self):
         _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
         scanner.scan()

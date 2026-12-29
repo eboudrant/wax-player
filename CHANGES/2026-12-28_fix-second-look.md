@@ -7,6 +7,9 @@ Prompts summary: a music file that cannot be read during a short fault of the di
 A file that opens but gives no music is taken for damaged, and said in Settings. During a short fault of a disk that can be a good file. Now it is read again after ten minutes, then after an hour, then after six; after that it is left alone until
 it changes or the server starts again, as before. The check for new music does these tries, and so does the full scan.
 
+- Likes, plays and playlists of moved files in its folder wait for the first of these tries, as they do for a file that cannot be read: else what was given to that song could be lost.
+- A file that goes, or that nobody may read any more, is not looked for as a damaged one again.
+
 ## Changes
 - `server/scanner.py`: `_is_damaged`, `_not_damaged`, `_tried_again`, `scan`, `watch_step`
 

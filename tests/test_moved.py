@@ -667,7 +667,7 @@ class MovedTest(unittest.TestCase):
         self.assertEqual(database.query("SELECT title FROM tracks ORDER BY path")[0]["title"], "Dawn", "but not for ever")
         self.assertWithTheMusic()
 
-    def one_cannot_be_read(self):
+    def one_cannot_be_read(self, opens=False):
         """The songs have new numbers, and Moon cannot be read in its new place while this goes on."""
         p = self.everything()
         self.numbered("+New", "Dawn", "Glass", "Moon", "Rust")
@@ -675,7 +675,7 @@ class MovedTest(unittest.TestCase):
         def probe(libs, vpath, *a):
             return None if vpath == "Ada - Orbits/04.flac" else _probed(libs, vpath, *a)
 
-        lost = mock.patch.multiple(scanner, _probe_one=probe, _opens=lambda rel, libs: False)
+        lost = mock.patch.multiple(scanner, _probe_one=probe, _opens=lambda rel, libs: opens)
         lost.start()
         self.addCleanup(mock.patch.stopall)
         self.scan()
@@ -687,6 +687,15 @@ class MovedTest(unittest.TestCase):
         lost.stop()
         self.scan()
         self.assertEqual(self.lines(p), ["Dawn", "Glass", "Moon", "Rust"])
+        self.assertWithTheMusic()
+
+    def test_a_folder_waits_for_the_second_try_of_a_file_that_seems_damaged(self):
+        p, lost = self.one_cannot_be_read(opens=True)
+        self.assertEqual(list(scanner._tries), ["Ada - Orbits/04.flac"])
+        lost.stop()
+        scanner._tries["Ada - Orbits/04.flac"] = 0, 0.0  # ten minutes later
+        self.scan()
+        self.assertEqual((self.lines(p), scanner._tries), (["Dawn", "Glass", "Moon", "Rust"], {}))
         self.assertWithTheMusic()
 
     def look(self, *folders):

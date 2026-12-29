@@ -230,9 +230,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         known = {r["path"]: (r["mtime"], r["size"]) for r in known_rows}
         again = _tried_again()
         changed = [rel for rel, sig in found.items() if known.get(rel) != sig and (_damaged.get(rel) != sig or rel in again)]
-        if not quiet:
-            for rel in [rel for rel in _damaged if rel not in found]:
-                _not_damaged(rel)
+        for rel in [rel for rel in _damaged if rel not in found and (not quiet or Path(rel).parent.as_posix() in folders)]:
+            _not_damaged(rel)
 
         def under(vpath: str, r) -> bool:
             return vpath.startswith(r.prefix) if r.name else libraries.in_primary(vpath)
@@ -293,6 +292,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                     _is_damaged(rel, found[rel])
                 elif t is None:
                     lost.add(rel)
+                    _not_damaged(rel)  # nor known to be: it is looked at again as one of these
                 if t is not None:
                     mtime, size = found[rel]
                     _not_damaged(rel)
@@ -319,7 +319,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         soon = _still_lost(lost, over)
         _look_again(unread, lost & soon, {f for f in folders or () if _root_of(f, libs) in missing})
         changed = [p for p in changed if p not in lost]
-        waiting |= {Path(p).parent.as_posix() for p in soon}  # what moved there is told when all of it is read
+        # what moved there is told when all of it is read: what seems damaged had its second try
+        waiting |= {Path(p).parent.as_posix() for p in soon | {p for p, (n, _) in _tries.items() if n == 0}}
         if replaced:
             loudness.forget(replaced)
 
