@@ -872,7 +872,8 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
                 _store_art(a, digest)
                 a["art_hash"] = digest
             if not auto or src is None:
-                continue  # else the files' picture is tried below, once: the pick goes when it can be read
+                continue
+            a["art_src"] = ""  # the files' picture is tried at each scan: the pick goes when it can be read
         if src is None:
             if a["art_hash"]:
                 todo.append((a, None, 0.0))
@@ -901,8 +902,9 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
                 if digest:
                     covers.forget_auto(a["key"])  # first: broken off here, the next scan does it again
                 picked = covers.chosen(a["key"])  # the owner's, perhaps while the pictures were made
-                _store_art(a, picked["digest"] if picked else digest, rel, mtime)
-            updated += 1
+                shown = picked["digest"] if picked else digest
+                _store_art(a, shown, rel, mtime)
+            updated += not picked or shown != a["art_hash"]  # a pick that stayed is no news for open pages
             if progress:
                 _set(done=i)
     set_covers()
