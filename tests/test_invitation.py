@@ -348,6 +348,55 @@ class DeviceTest(test_outside.OutsideTest):
         self.assertEqual((status, state["browsers"], state["devices"], state["invitation"]), (200, [], [], None))
         self.assertEqual(self.join(secret, secrets.token_urlsafe(32))[0], 410)
 
+    def idle(self) -> dict[str, bool]:
+        status, _, said = self.ask(self.home, "GET", "/api/outside")
+        self.assertEqual(status, 200)
+        state = json.loads(said)
+        return {x["id"]: x["idle"] for x in state["browsers"] + state["devices"]}
+
+    def aged(self, days: dict[str, float]) -> None:
+        """Devices as if they were used so many days ago."""
+        kept = invitation._devices()
+        invitation._save({k: {**d, "used": time.time() - days.get(d["id"], 0) * 86400} for k, d in kept.items()})
+
+    def test_who_was_not_used_for_thirty_days(self):
+        old, new, long = (self.join(self.invite(), secrets.token_urlsafe(32))[1]["device"] for _ in range(3))
+        browsers = [b["id"] for b in signin.public()["browsers"]]
+        self.assertEqual(set(self.idle().values()), {False})
+        self.aged({old: 30.1, new: 29.9, long: 95})
+        self.assertEqual(self.idle(), {old: True, new: False, long: True, **dict.fromkeys(browsers, False)})
+        for ids in (None, "x", [1], {"a": 1}):
+            self.assertEqual(self.at_home("/api/outside/idle/remove", {"ids": ids})[0], 400, ids)
+        status, state = self.at_home("/api/outside/idle/remove", {"ids": [old, new, "nobody", *browsers]})
+        self.assertEqual((status, {d["id"] for d in state["devices"]}), (200, {new, long}), "only one that was named, and is idle")
+        self.assertEqual(len(state["browsers"]), len(browsers))
+        self.assertEqual(self.ask(self.door, "POST", "/api/outside/idle/remove", "{}", Content_Type="application/json")[0], 401)
+
+    def test_browsers_too_and_none_while_the_clock_is_behind(self):
+        device = self.join(self.invite())[1]["device"]
+        lines = [*self.idle()]
+        now = time.time()
+        with mock.patch.object(invitation.time, "time", return_value=now - 40 * 86400):
+            self.assertEqual(set(self.idle().values()), {False})
+            invitation.remove_idle(lines)
+        self.assertEqual([*self.idle()], lines)
+        with mock.patch.object(invitation.time, "time", return_value=now + 40 * 86400):
+            self.assertEqual(set(self.idle().values()), {True})
+            with mock.patch.object(invitation, "_save", side_effect=OSError("full")):
+                self.assertEqual(self.at_home("/api/outside/idle/remove", {"ids": lines})[0], 500)
+            self.assertEqual(self.idle(), {}, "one list that cannot be written down keeps nobody of the other in")
+        self.assertNotIn(device, self.idle())
+        self.addCleanup(signin._ended.clear)
+
+    def test_one_that_waits_is_not_idle(self):
+        invitation.reserve(signin._hash(self.invite()), signin._hash(self.key), "Kitchen tablet")
+        kept = invitation._waiting()
+        invitation._save(waiting={k: {**w, "made": time.time() - 40 * 86400, "ends": time.time() + 86400} for k, w in kept.items()})
+        (which,) = [d["id"] for d in invitation.public()["devices"]]
+        self.assertIs(self.idle()[which], False)
+        invitation.remove_idle([which])
+        self.assertIn(which, self.idle())
+
     def test_remove_all_with_a_full_disk(self):
         self.addCleanup(signin._ended.clear)
         self.join(self.invite())

@@ -4824,6 +4824,44 @@ test.describe('Pages', () => {
     expect([sent.at(-1), asked.at(-1)]).toEqual([['browsers/remove', { all: true }], 'Remove all 2? They are signed out at once. People can sign in again, invited devices need a new invitation.']);
   });
 
+  test('outside: who was not used for thirty days is offered to be removed', async ({ page }) => {
+    const at = Date.UTC(2025, 9, 2, 12) / 1000;
+    const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,
+      way_back: 'https://music.example.com/auth/callback', people: [{ address: 'robin@example.com', profile: 'main', came: true }],
+      browsers: [{ id: 'aa', address: 'robin@example.com', browser: 'Safari on Mac', made: at, used: at + 58 * 86400, idle: false }, { id: 'bb', address: 'robin@example.com', browser: 'Chrome on Android', made: at - 60, used: at, idle: true }],
+      devices: [{ id: 'd1', name: 'Kitchen <b>tablet</b>', profile: 'main', made: at - 86400, used: at + 86400, waits: 0, idle: true }, { id: 'd2', name: 'Hall tablet', profile: 'main', made: at - 86400, used: at - 86400, waits: 0, idle: true }],
+      invitation: null, client: true };
+    await mockApi(page, { outside });
+    const sent = [], asked = [];
+    let yes = false, back = [];
+    await page.route('**/api/outside/idle/remove', r => {
+      const { ids } = r.request().postDataJSON();
+      sent.push(ids);
+      const stays = x => !ids.includes(x.id) || back.includes(x.id);
+      Object.assign(outside, { browsers: outside.browsers.filter(stays), devices: outside.devices.filter(stays) });
+      return r.fulfill({ json: outside });
+    });
+    page.on('dialog', d => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+    await page.goto('/#settings/outside');
+    const line = page.locator('#outside-idle');
+    await expect(line).toContainText('3 of these were not used away from home for 30 days or more.');
+    await line.evaluate(e => e.scrollIntoView({ block: 'center' }));
+    await expect(line).toHaveScreenshot('settings-outside-idle.png');
+    await line.getByRole('button', { name: 'Remove them' }).click();
+    expect(asked[0]).toMatch(/^Remove these 3\? Use at home is not counted\.\n\nKitchen <b>tablet<\/b>: last used on .+\nChrome on Android: last used on .+\nHall tablet: came in on .+\n\nAn invited device needs a new invitation to listen away from home again\. People can sign in again\.$/);
+    expect(sent).toEqual([]);  // no is no
+    yes = true;
+    back = ['d1'];  // it was used while the question was open: the server leaves it
+    await line.getByRole('button', { name: 'Remove them' }).click();
+    await expect(line).toContainText('Kitchen <b>tablet</b> was not used away from home for 30 days or more.');
+    expect(sent).toEqual([['d1', 'bb', 'd2']]);
+    await expect(page.locator('.toast', { hasText: 'Removed 2' }).or(page.getByText('Removed 2'))).toBeVisible();
+    back = [];
+    await line.getByRole('button', { name: 'Remove it' }).click();
+    await expect(line).toHaveCount(0);
+    await expect(page.locator('#outside-browsers li')).toHaveCount(1);
+  });
+
   test('outside: a device that a person let in is new until somebody has seen it', async ({ page }) => {
     const at = Date.UTC(2025, 10, 30, 12) / 1000;
     const outside = { on: true, open: true, port: 8782, home_port: 8780, pin: true, check: null, host: 'music.example.com', client_id: '1.apps.googleusercontent.com', has_secret: true,

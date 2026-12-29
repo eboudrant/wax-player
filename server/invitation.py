@@ -53,6 +53,7 @@ GOOD = 15 * 60  # seconds for an invitation
 RESERVED = 30 * 86400  # seconds for a device that took it at home
 DIGITS = 8  # of the code that is typed
 TRIES = 5  # wrong ones for one invitation, whoever sends them: an address is changed easily
+IDLE = 30 * 86400  # seconds without use outside, after which the settings offer to remove who is in
 MOST_DEVICES = 50
 MOST_WAITING = 10
 MOST_SIGNED = 10  # that one person let in
@@ -680,6 +681,31 @@ def public() -> dict:
         for d in devices
     ]
     return {"devices": sorted(shown, key=lambda d: -d["used"]), "invitation": invitation}
+
+
+def mark_idle(lines: list[dict]) -> None:
+    """Which of the browsers and devices, as `public` lists them, were not used outside for IDLE: "idle". Use at home is not known: nothing says there
+    who it is. Not one that waits, that has its own end; and none at all while the clock is behind what was noted already."""
+    now = time.time()
+    behind = any(x["used"] > now + 60 for x in lines)
+    for x in lines:
+        x["idle"] = not behind and not x.get("waits") and now - x["used"] >= IDLE
+
+
+def remove_idle(which) -> None:
+    """Of those that an admin saw and said yes to (`which`: their ids), the ones that are idle still. OSError as `leave`."""
+    if not isinstance(which, list) or not all(isinstance(w, str) for w in which):
+        raise signin.SetupError("which ones?")
+    with _lock:
+        browsers, devices = signin.public()["browsers"], public()["devices"]
+        mark_idle(browsers + devices)
+        gone = {x["id"] for x in devices if x["idle"] and x["id"] in which}
+        try:
+            leave(*(k for k, d in [*_devices().items(), *_signed().items()] if d["id"] in gone))
+        finally:  # one list that cannot be written down keeps nobody of the other in
+            for b in browsers:
+                if b["idle"] and b["id"] in which:
+                    signin.remove_browser(b["id"])
 
 
 def forget() -> None:
