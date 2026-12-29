@@ -87,7 +87,7 @@ const Admins = (() => {
       });
       const answer = await r.json();
       if (mine !== opened) return;
-      if (!r.ok) return _wrong(answer.error || 'This did not work', kind === 'set' ? undefined : 0);
+      if (!r.ok) return _wrong(answer.error || 'This did not work', r.status === 400 && 'next' in typed ? steps.indexOf('next') : kind === 'set' ? undefined : 0);  // 400: the new one is refused
       const after = then;
       then = null;
       AppModal.hide('pin-modal');

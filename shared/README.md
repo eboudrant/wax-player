@@ -13,8 +13,8 @@ Plain JSON files, no code.
 the server's player by `tests/test_queue_cases.py`.
 
 **`api.json`**: `types` lists the fields that must be there. `"number?"` may be null, `"any"` is a value of any kind, `["Track"]` is a list, a name with a capital is another
-type. An answer may hold more than is listed: a client ignores what it does not know. The real server (`tests/test_shared.py`) and the demo's
-fake API (`tests/shared.test.js`) are tested against it.
+type. `sometimes` has fields that may be missing. An answer may hold more than is listed: a client ignores what it does not know. The real server
+(`tests/test_shared.py`) and the demo's fake API (`tests/shared.test.js`) are tested against it.
 
 **What a client tells later** (`POST /api/outbox`, `"outbox"` in `can`): likes, tags and listens from while the server could not be reached, each with an id of the
 client's, each counted once. The lines and the answers are described at the top of `server/outbox.py`; `OutboxAnswer` is the answer's shape. A refused line also
@@ -24,6 +24,10 @@ has `why`, and a line about something that has moved has `now_at`, its new name.
 `cases/playlists.json` has what each one makes of it, for a client that shows it before the answer is there. The name in `can` comes when all of it is there.
 Outside a request has 64 KB at most, so many tracks go in parts of 4,000, each `add` with its own `once`. 503 is "too much at once": wait, then send the same again; playing a playlist says it with 409.
 A playlist of more than 20,000 tracks is refused for a queue there (409).
+
+**The admins' PIN** (`"admin"` in `/api/status` and `/api/profiles`): `four_digits`, at home only, is true when the server knows that the PIN has exactly 4 digits, so a
+client can draw a box for each and send the last one by itself. False is everything else: longer, not known yet, no PIN. A server from before has no such field; then, as with
+false, ask with a field and a button. A new PIN of four same digits or a row is refused (400): `cases/admin-pin.json`.
 
 **A device outside** (`"invitations"` in `can`): an admin's page shows a square code, and a device that scans it comes in at the port for outside with a key of its own.
 `cases/invitation.json` has the texts that are an invitation and those that are not, and what each answer means to a device. The text is
