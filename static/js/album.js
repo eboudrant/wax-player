@@ -113,7 +113,7 @@ function _renderAlbumBody(album, track = null) {
           <a href="${esc(artistHash(album.artist))}" class="block font-headline italic text-xl text-on-surface-v hover:text-primary transition-colors mt-2 truncate"
             title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
         </div>
-        <div class="flex flex-wrap gap-1.5">
+        <div class="album-chips flex flex-wrap gap-1.5">
           ${album.arriving ? `<span class="info-chip arriving-chip" title="The album is still being copied to the music folder: more tracks may come">
             <i class="bi bi-arrow-down-circle"></i> Arriving · ${album.track_count} track${album.track_count === 1 ? '' : 's'} so far</span>` : ''}
           ${album.year ? _chip(album.year) : ''}

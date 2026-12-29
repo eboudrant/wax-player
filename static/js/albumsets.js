@@ -112,6 +112,7 @@ const AlbumSets = (() => {
     if (!draft.busy) save.style.minWidth = '';
     save.disabled = !!draft.busy || draft.discs.length < 2;
     $('set-ungroup').disabled = !!draft.busy;
+    $('set-cancel').textContent = draft.busy ? 'Close' : 'Cancel';  // what runs goes on without the step
     $('set-hint').textContent = draft.discs.length < 2 ? 'Add another disc to make a set.' : 'Your music files are not changed. You can ungroup at any time.';
   }
 
@@ -233,7 +234,7 @@ const AlbumSets = (() => {
     button.style.minWidth = `${button.offsetWidth}px`;  // it keeps its place under the finger
     render();
     clearTimeout(slow);  // of a try before this one
-    slow = setTimeout(() => { if (sent.busy && stillOpen(sent)) $('set-news').textContent = 'It takes longer than usual. You can go back, it goes on.'; }, SLOW);
+    slow = setTimeout(() => { if (sent.busy && stillOpen(sent)) $('set-news').textContent = 'It takes longer than usual. You can close this, it goes on.'; }, SLOW);
   }
 
   /** Not done: said in the step, or in passing when it is gone. */

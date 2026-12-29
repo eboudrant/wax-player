@@ -1683,6 +1683,10 @@ body.np-full-open #now-playing { visibility: hidden; }
   .many-discs > :last-child { display: contents; }
   #detail-body .many-discs > :last-child > * { grid-column: 1 / -1; margin: 0; }
   #detail-body .many-discs > :last-child > :first-child { grid-column: 2; }
+  .many-discs .album-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px; }  /* one row that slides: the tracks are near */
+  #detail-body .many-discs .album-chips { margin: -3px; }
+  .many-discs .album-chips > * { flex: none; }
+  .many-discs + .grid { margin-top: 1.25rem; }
   .many-discs h3 { font-size: var(--wx-text-2xl); }
   .many-discs .cover-edit-btn { font-size: 0; gap: 0; }  /* the picture alone: its words would hide the cover */
   .many-discs .album-cover > .bi { font-size: 2rem; }  /* no cover yet */

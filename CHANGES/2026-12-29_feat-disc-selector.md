@@ -5,7 +5,7 @@
 An album of many discs was one long list. The page had a row of number buttons to jump to a disc: they said no names and were gone once one
 scrolled. On a phone a late disc was some ten screens down.
 
-Prompts summary: "We need a better ux to navigate in the disc, mobile and web." On a first drawing: "can we have a disc selector at the top and a way
+Prompts summary: a better way to move between the discs. On a first drawing: "can we have a disc selector at the top and a way
 to show them all on a flatten way, default is filtered with a selector", then "make the selector without the outline". The owner approved the drawing.
 
 ## Design
@@ -18,14 +18,14 @@ to show them all on a flatten way, default is filtered with a selector", then "m
   bar stays in view.
 - A tap on a track plays the album from there and goes on into the next disc, whatever is shown. The buttons above the tracks are for the one disc.
 - The list is the app's own popup menu, which learned three things: a long list under its button, a choice that closes it, and typed numbers.
-- On a phone these albums have a small cover beside the title, so that the discs show at once.
+- On a phone these albums have a small cover beside the title and their chips in one row that slides, so that the discs and the first tracks show at once.
 
 ## Changes
 
 - `static/js/discs.js` (new): the bar, the choice, "All". `album.js`: the number buttons are gone, an album can be opened for one of its tracks.
 - `popmenu.js`: `last`, `number`, `{ list: true }`.
 - An album's name beside a track, in a search and in the track list, opens the album at that track's disc.
-- Grouping discs that takes longer than 5 seconds says so, and that one can go back meanwhile (`albumsets.js`). The button keeps its width while it works.
+- Grouping discs that takes longer than 5 seconds says so, and that the step can be closed meanwhile (`albumsets.js`): its button says "Close" then, no longer "Cancel". The button keeps its width while it works.
 - The component lab shows the bar, "All" off and on, a button at work and the line of news.
 
 ## Verification

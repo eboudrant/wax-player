@@ -5648,6 +5648,9 @@ test.describe('An album of many discs', () => {
   test('one disc is shown, the selector opens the others, and the choice is kept on this device', async ({ page }) => {
     const { sent } = await open(page);
     await expect(pick(page)).toHaveText('Disc 1 · First Light');
+    const chips = await page.locator('.album-chips').evaluate(e => [e.offsetHeight, e.scrollWidth > e.clientWidth, document.documentElement.scrollWidth <= innerWidth]);
+    if (isDesktop(page)) expect(chips[1]).toBe(false);
+    else expect([chips[0] < 40, ...chips.slice(1)]).toEqual([true, true, true]);  // one row that slides, the page does not
     await expect(pick(page)).toHaveAccessibleName('Disc 1 of 14, First Light, choose a disc');
     await expect(rows(page)).toHaveCount(COUNT(1));
     await expect(page.locator('.disc-heading')).toHaveCount(0);
@@ -5907,11 +5910,12 @@ test.describe('Sets: albums grouped into one', () => {
     await page.keyboard.press('ArrowUp');  // drawn again meanwhile: still at work
     await expect(save).toHaveText('Grouping…');
     await page.evaluate(() => AlbumSets.save());
+    await expect(dialog(page).locator('#set-cancel')).toHaveText('Close');  // it stops nothing
     await expect(dialog(page).locator('.set-footer')).toHaveScreenshot('set-working.png', { animations: 'disabled' });
     expect(sent).toBe(3);
     const news = dialog(page).locator('#set-news');
     await expect(news).toBeHidden();
-    await expect(news).toHaveText('It takes longer than usual. You can go back, it goes on.', { timeout: 8000 });
+    await expect(news).toHaveText('It takes longer than usual. You can close this, it goes on.', { timeout: 8000 });
     await expect(dialog(page).locator('.set-footer')).toHaveScreenshot('set-slow.png', { animations: 'disabled' });
     go();
     await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
@@ -5919,6 +5923,7 @@ test.describe('Sets: albums grouped into one', () => {
     await page.getByRole('button', { name: 'Edit set' }).click();
     await expect(news).toBeEmpty();
     await expect(save).toHaveText('Save');
+    await expect(dialog(page).locator('#set-cancel')).toHaveText('Cancel');
     await expect(dialog(page).locator('#set-ungroup')).toBeEnabled();
     let take;
     const waits = new Promise(r => { take = r; });
