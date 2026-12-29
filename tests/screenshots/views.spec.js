@@ -5937,9 +5937,6 @@ test.describe('Sets: albums grouped into one', () => {
 
   for (let turn = 0; turn < 25; turn++) test(`one disc: a number still being typed counts, whatever is pressed next ${turn}`, async ({ page }) => {
     await open(page, '#album/9');
-    await page.evaluate(() => { window.L = []; const t0 = performance.now(), top = () => Math.round(document.getElementById('set-order').getBoundingClientRect().top), say = (...a) => L.push(Math.round(performance.now() - t0) + ' ' + a.join(' ') + ' ' + top());
-      for (const t of ['pointerdown', 'mouseup', 'click', 'scroll', 'focusin', 'focusout', 'resize', 'hashchange']) window.addEventListener(t, e => say(t, e.target?.id || e.target?.className || e.target?.tagName || 'window', e.clientY ?? ''), true);
-      new MutationObserver(m => m.forEach(r => { for (const n of r.addedNodes) if (n.className === 'pop-menu') say('MENU+'); for (const n of r.removedNodes) if (n.className === 'pop-menu') say('MENU-'); })).observe(document.body, { childList: true }); });
     const step = async () => {
       await page.locator('.set-hint').getByText('Group discs').click();
       await dialog(page).getByRole('radio').nth(1).click();
@@ -5948,6 +5945,7 @@ test.describe('Sets: albums grouped into one', () => {
     const titles = async n => (await rows.locator('.text-on-surface.truncate').allTextContents()).slice(0, n);
     /** A press that lasts: what is drawn meanwhile must not swallow it. */
     const press = async where => {
+      await where.scrollIntoViewIfNeeded();  // a click before may have scrolled the list
       const b = await where.boundingBox();
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
       await page.mouse.down();
@@ -5959,7 +5957,6 @@ test.describe('Sets: albums grouped into one', () => {
     const was = await titles(12);
     await type(0, '2');
     await press(dialog(page).locator('#set-order b'));
-    await page.waitForTimeout(600); if (!await page.getByRole('menu').count()) throw new Error('GONE ' + JSON.stringify(await page.evaluate(() => L)));
     await expect(page.getByRole('menu')).toHaveAttribute('aria-label', 'Order: by hand');
     await page.getByRole('menuitemradio', { name: 'by hand' }).click();
     expect(await titles(3)).toEqual([was[1], was[0], was[2]]);
