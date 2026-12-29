@@ -215,7 +215,7 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
             with contextlib.closing(sqlite3.connect(w / "library.db")) as c:
                 c.execute("DROP TABLE IF EXISTS this_library")  # once restored it is another library: database.library_id
                 c.commit()
-        # a zip knows no date before 1980: such files get the first day it knows
+        # a zip knows the years from 1980 to 2107 only: other files get the first or the last day it knows
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
             for name in ("user.db", "library.db"):
                 if (w / name).exists():
@@ -232,15 +232,17 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
                 z.write(p, f"covers/{p.name}")
                 files.append(f"covers/{p.name}")
             manifest = {"app": "wax-player", "version": config.VERSION, "created": time.time(), "files": files}
-            about = zipfile.ZipInfo("manifest.json", max(time.localtime()[:6], (1980, 1, 1, 0, 0, 0)))
+            now = time.localtime()
+            about = zipfile.ZipInfo("manifest.json", now[:6] if 1980 <= now.tm_year <= 2107 else (1980, 1, 1, 0, 0, 0))
             about.external_attr = 0o600 << 16
             z.writestr(about, json.dumps(manifest, indent=2), compress_type=zipfile.ZIP_DEFLATED)
 
 
-def prune(dest_dir: Path, keep: int, prefix: str = PREFIX, spare: Path | None = None) -> int:
-    """Keep the newest `keep` backups of that kind in dest_dir (only wax-player's own zips are ever removed), and `spare`."""
+def prune(dest_dir: Path, keep: int, prefix: str = PREFIX, spare: tuple[Path, ...] = ()) -> int:
+    """Keep the newest `keep` backups of that kind in dest_dir (only wax-player's own zips are ever removed), and those to `spare`: the one
+    just made, as with a clock that is behind its name is not the newest."""
     found = sorted(p for p in dest_dir.glob(f"{prefix}*.zip") if NAME.match(p.name))
-    old = [p for p in (found[:-keep] if keep > 0 else []) if p != spare]
+    old = [p for p in (found[:-keep] if keep > 0 else []) if p not in spare]
     for p in old:
         p.unlink(missing_ok=True)
     return len(old)
@@ -273,7 +275,7 @@ def run(reason: str = "now") -> dict:
                 if s["local_on"]:
                     try:
                         p = make_zip(local_dir())
-                        prune(local_dir(), s["keep"])
+                        prune(local_dir(), s["keep"], spare=(p,))
                         done.append({"where": "local", "name": p.name, "size": p.stat().st_size})
                         _set_status(last_ok=time.time(), last_size=p.stat().st_size, last_name=p.name, last_reason=reason, error="")
                     except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:
@@ -419,7 +421,7 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
             safety = make_zip(local_dir(), SAFETY_PREFIX, include_library=False)
         except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:
             raise BackupError(f"your data as it is now could not be backed up first, so nothing was restored: {e}", 500) from e
-        prune(local_dir(), 5, SAFETY_PREFIX, spare=zip_path)  # it may be the oldest of these
+        prune(local_dir(), 5, SAFETY_PREFIX, spare=(safety, zip_path))  # the one to restore may be the oldest
         pending, unpacked = config.DATA_DIR / PENDING, config.DATA_DIR / UNPACKING
         for d in (pending, unpacked):
             shutil.rmtree(d, ignore_errors=True)
@@ -542,7 +544,7 @@ def before_new_version() -> Path | None:
         user_db = config.DATA_DIR / "user.db"
         if user_db.is_file():
             made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=(config.DATA_DIR / "library.db", user_db))
-            prune(local_dir(), 5, UPDATE_PREFIX)
+            prune(local_dir(), 5, UPDATE_PREFIX, spare=(made,))
             print(f"  new version ({last or 'unknown'} -> {config.VERSION}): your data backed up first, {made.name}", flush=True)
         mark.write_text(config.VERSION + "\n")
     except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:

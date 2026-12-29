@@ -20,6 +20,11 @@ from server import backup, config, database, renderers
 from server.handler import Handler
 
 
+def stamp_of(at: float):
+    real = time.strftime
+    return lambda how, t=None: real(how, t or time.gmtime(at))
+
+
 class BackupTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -307,6 +312,22 @@ class BackupTest(unittest.TestCase):
         with zipfile.ZipFile(p) as z:
             self.assertEqual(json.loads(z.read("manifest.json"))["app"], "wax-player")
             self.assertIsNone(z.testzip())
+
+    def test_a_clock_that_is_behind_or_far_ahead(self):
+        """By its name the new one is the oldest then: it stays all the same."""
+        backup.save_settings(keep=backup.KEEP_CHOICES[0])
+        made = backup.make_zip(config.BACKUP_DIR, "wax-player-early-")
+        for prefix, n in ((backup.PREFIX, backup.KEEP_CHOICES[0]), (backup.SAFETY_PREFIX, 5), (backup.UPDATE_PREFIX, 5)):
+            for i in range(n):
+                (config.BACKUP_DIR / f"{prefix}202912{i + 1:02}-030000.zip").write_bytes(made.read_bytes())
+        for at in (86400.0, time.time(), 5e9):
+            with mock.patch.object(backup.time, "localtime", lambda s=at, *a: time.gmtime(s)), mock.patch.object(backup.time, "strftime", stamp_of(at)):
+                new = config.BACKUP_DIR / backup.run()["done"][0]["name"]
+                self.assertTrue(new.is_file())
+                r = backup.restore(new, exit_after=None)
+                self.assertTrue((config.BACKUP_DIR / r["safety"]).is_file())
+                with mock.patch.object(config, "VERSION", f"26.9.{int(at) % 97}"):
+                    self.assertTrue(backup.before_new_version().is_file())
 
     def test_whatever_fails_is_said_and_does_not_stop_the_start(self):
         with mock.patch.object(backup, "_write_zip", side_effect=ValueError("odd")):

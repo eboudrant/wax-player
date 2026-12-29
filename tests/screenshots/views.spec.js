@@ -6758,6 +6758,20 @@ test.describe('playlists', () => {
     await page.evaluate(() => { window.lose = '/remove'; });
     await page.locator('.toast-do').last().click();
     await expect(lines).toHaveCount(n + 6);
+
+    // closed and opened for other music before the answer: that window stays
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/fake-playlist-0001/add', async route => { await held; return route.fallback(); });
+    await add();
+    await page.evaluate(() => AppModal.hide('playlist-add'));
+    await expect(page.locator('#playlist-add')).toBeHidden();
+    await page.evaluate(() => Playlists.addAlbum(2));
+    await expect(page.locator('#playlist-add-list [data-playlist]').first()).toBeVisible();
+    go();
+    await expect(lines).toHaveCount(n + 12);
+    await page.waitForTimeout(400);
+    await expect(page.locator('#playlist-add')).toBeVisible();
   });
 
   test('changed elsewhere, then renamed here; added to while it is open; Escape on Now Playing', async ({ page }) => {

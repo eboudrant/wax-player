@@ -10,7 +10,7 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from server import config, covers, database, renderers, trash
+from server import config, covers, database, renderers, trash, userdata
 
 
 class TrashTest(unittest.TestCase):
@@ -116,6 +116,35 @@ class TrashTest(unittest.TestCase):
         self.assertFalse((self.music / trash.TRASH_DIR).exists())
         self.assertTrue(third)
 
+    def test_links_that_spell_the_place_otherwise(self):
+        """Another spelling of one place (upper and lower case, accents on a Mac), or one folder mounted twice: the file says that it is the same."""
+        keep, _, dup, _ = self.pair()
+        way = Path(self.tmp.name) / "way"
+        way.symlink_to(self.music / "Old")
+        real_resolve = Path.resolve
+
+        def resolve(p, strict=False):  # as on a disk where both spellings are one place, which a test cannot count on
+            done = real_resolve(p, strict)
+            return way / done.relative_to(self.music / "Old") if "Hi" in p.parts and done.is_relative_to(self.music / "Old") else done
+
+        for link, to in zip(sorted((self.music / "Hi/Blue").iterdir()), sorted((self.music / "Old/Blue").iterdir()), strict=True):
+            link.unlink()
+            link.symlink_to(to)
+        with (
+            mock.patch.object(Path, "resolve", resolve),
+            mock.patch.object(Path, "is_relative_to", lambda p, base: True),
+            self.assertRaisesRegex(trash.RemoveError, "only ones"),
+        ):
+            trash.plan(dup, keep)
+
+    def test_hard_links_are_files_of_their_own(self):
+        keep, _, dup, _ = self.pair()
+        for one, other in zip(sorted((self.music / "Hi/Blue").iterdir()), sorted((self.music / "Old/Blue").iterdir()), strict=True):
+            one.unlink()
+            os.link(other, one)
+        self.assertEqual(trash.remove(dup, keep, "Blue", self.lan)["moved"], 2)
+        self.assertEqual(len([p.read_bytes() for p in (self.music / "Hi/Blue").iterdir()]), 2)
+
     def test_the_music_folder_itself_may_be_a_link(self):
         keep, _, dup, _ = self.pair()
         (link := Path(self.tmp.name) / "link").symlink_to(self.music)
@@ -130,6 +159,14 @@ class TrashTest(unittest.TestCase):
         self.c.commit()
         trash.remove(dup, keep, "Blue", self.lan)
         self.assertEqual([tuple(r.values()) for r in database.query("SELECT album_key, digest, auto FROM u.album_covers")], [(keep_key, "mine", 0)])
+
+    def test_a_single_that_joins_an_album_leaves_its_cover(self):
+        """Another album, not the same one: a cover chosen for the single is not the album's."""
+        self.c.executescript(covers.COVERS_SCHEMA)
+        add = "INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, ?, 'x', '', 1, ?)"
+        self.c.executemany(add, [("album", "found", 1), ("single", "mine", 0)])
+        userdata.move_album_keys(self.c, {"single": {"album"}})
+        self.assertEqual([r["digest"] for r in database.query("SELECT digest FROM u.album_covers")], ["found"])
 
     def test_two_covers_the_owner_chose(self):
         keep, keep_key, dup, dup_key = self.pair()

@@ -129,8 +129,8 @@ def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
     if not album or not keep:
         raise RemoveError("album not found", 404)
     album, keep = album[0], keep[0]
-    keep_files = [libraries.resolve(t["path"]) for t in database.query("SELECT path FROM tracks WHERE album_id = ?", (keep_id,))]
-    if not keep_files or not all(keep_files):
+    keep_files = {t["path"]: libraries.resolve(t["path"]) for t in database.query("SELECT path FROM tracks WHERE album_id = ?", (keep_id,))}
+    if not keep_files or not all(keep_files.values()):
         raise RemoveError("the copy kept is not available right now: its files must be there first", 409)
     tracks = database.query("SELECT path, size FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no, path", (album_id,))
     files: list[Path] = []
@@ -138,11 +138,10 @@ def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
         f = libraries.resolve(t["path"])
         if f is None:
             raise RemoveError(f"a file of this copy is missing: {t['path']}", 409)
-        root, rel = libraries.split(t["path"])
-        if f != root.path.resolve() / rel:  # what it leads to is another one's, and that is what would be moved
-            raise RemoveError(f"this copy is made of links to other files, so there is nothing to gain: {t['path']}", 409)
+        if _is_link(t["path"], f):  # what it leads to is another one's, and that is what would be moved
+            raise RemoveError(f"a file of this copy is a link to another file: {t['path']}", 409)
         files.append(f)
-    if set(files) & set(keep_files):
+    if _leads_to(keep_files, files):
         raise RemoveError("the copy kept is made of links to these files: they are the only ones", 409)
     if not files:
         raise RemoveError("this copy has no files", 409)
@@ -173,6 +172,26 @@ def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
         "_album_key": album["key"],
         "_keep_key": keep["key"],
     }
+
+
+def _is_link(path: str, file: Path) -> bool:
+    """`file`, where the track at `path` really is, is somewhere else than its path says."""
+    root, rel = libraries.split(path)
+    return file != root.path.resolve() / rel
+
+
+def _leads_to(keep: dict[str, Path], files: list[Path]) -> bool:
+    """A file of the copy kept is one of `files`, through a link or as its folder is there twice. Told by the file, as one place may be spelled in
+    several ways. Hard links are files of their own: the other one stays when one goes."""
+    try:
+        going = {(s.st_dev, s.st_ino) for s in (f.stat() for f in files)}
+        for path, f in keep.items():
+            s = f.stat()
+            if f in files or ((s.st_dev, s.st_ino) in going and (s.st_nlink == 1 or _is_link(path, f))):
+                return True
+    except OSError as e:
+        raise RemoveError(f"the files cannot be looked at right now: {e}", 409) from e
+    return False
 
 
 def _size(p: Path) -> int:
@@ -229,7 +248,7 @@ def _move(p: dict, stamp: str) -> tuple[int, str]:
                 c = database.conn()
                 userdata.move_tracks(c, {t: p["_same"][t] for t in gone if t in p["_same"]})
                 albumedits.follow(c, {p["_album_key"]: {p["_keep_key"]}}, set())  # the corrections made by hand; the kept copy's own come first
-                userdata.move_album_keys(c, {p["_album_key"]: {p["_keep_key"]}})
+                userdata.move_album_keys(c, {p["_album_key"]: {p["_keep_key"]}}, same_album=True)
                 c.commit()
     root = next((r for r in libraries.roots() if r.path.resolve() == base), None)
     return moved, (f"{root.display.rstrip('/')}/{TRASH_DIR}/{stamp}" if root else str(dest_root))

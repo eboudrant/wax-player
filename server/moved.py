@@ -121,7 +121,7 @@ def _follow_album(c, old: str, new: str, was: list, now: list) -> None:
     c.execute("UPDATE OR IGNORE u.album_loudness SET album_key = ? WHERE album_key = ?", (new, old))  # the same sound: not measured again
     albumedits.follow(c, {old: {new}}, set())
     albumsets.follow(c, {old: {new}}, set())
-    userdata.move_album_keys(c, {old: {new}})
+    userdata.move_album_keys(c, {old: {new}}, same_album=True)
 
 
 def note(paths: list[str]) -> None:

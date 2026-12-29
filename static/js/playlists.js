@@ -668,14 +668,14 @@ const Playlists = (() => {
   }
 
   async function addTo(el) {
-    const id = el.dataset.playlist, { what, once } = adding;
+    const id = el.dataset.playlist, mine = adding, { what, once } = mine;
     el.disabled = true;
     const p = await _inTurn(`/${id}/add`, { ...what, once });
     el.disabled = false;
     _changed();
     _touched(id);  // without an answer too: it may have been done
     if (!p) return;
-    AppModal.hide('playlist-add');
+    if (adding === mine) AppModal.hide('playlist-add');  // else it was closed, and is open for something else now
     _told(`Added to ${p.name}${_without(p)}`, 'Undo', async () => {
       await _inTurn(`/${id}/remove`, { items: p.added });
       _touched(id);
