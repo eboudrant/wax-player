@@ -25,6 +25,7 @@ from server import (
     libstats,
     listenstats,
     loudness,
+    moved,
     renderers,
     scanner,
     userdata,
@@ -494,6 +495,31 @@ class OneDiscTest(SetsCase):
         self.assertEqual(database.query("SELECT 1 FROM u.album_sets UNION ALL SELECT 1 FROM u.album_set_tracks"), [])
         album = albumsets.save(self.body(d, merged=True, tracks=[{"id": d["tracks"][3]["id"]}]))
         self.assertEqual([t for _, _, t in self.shown(album)], ["Tape", "Fold", "Cut", "Glue"])  # those not named come after
+
+    def test_a_table_with_nonsense_in_it(self):
+        """A backup that someone changed: neither the start nor a scan stops, and only this set looks odd."""
+        album, sid = self.make(*self.PAPER)
+        c = database.conn()
+        c.execute("UPDATE u.album_set_tracks SET position = 2 WHERE set_id = ?", (sid,))
+        c.execute("INSERT INTO u.album_set_tracks VALUES (?, 'nowhere.flac', 'many'), (?, 'far.flac', -9), ('gone', 'x.flac', 1)", (sid, sid))
+        c.commit()
+        scanner.rebuild_albums()
+        moved.follow()
+        self.assertEqual(len(self.shown(album)), 4)
+        self.assertEqual([t["number"] for t in albumsets.draft([album])["tracks"]], [1, 2, 3, 4, 5])
+        c.execute("UPDATE u.album_set_tracks SET position = 'x'")
+        scanner.rebuild_albums()
+        self.assertEqual(len({(d, n) for d, n, _ in self.shown(album)}), 4)  # discs again
+        albumsets.ungroup(sid)
+        self.assertEqual(database.query("SELECT set_id FROM u.album_set_tracks WHERE set_id = 'gone'"), [{"set_id": "gone"}])
+
+    def test_names_of_files_with_anything_in_them(self):
+        name = '07 <b onclick="x">\n\u202e' + "long " * 40 + ".flac"
+        c = database.conn()
+        c.execute("UPDATE tracks SET path = folder || '/' || ? WHERE title = 'Cut'", (name,))
+        t = next(t for t in albumsets.draft(self.ids(*self.PAPER))["tracks"] if t["title"] == "Cut")
+        self.assertEqual((t["file"], t["file_number"]), (name, 7))  # as it is, without its folder; the page writes it as text
+        self.assertNotIn("Singles", json.dumps(t))
 
     def test_a_file_gone_a_new_one_and_a_renamed_one(self):
         album, sid = self.make(*self.PAPER, order=["Tape", "Fold", "Glue", "Cut"])
