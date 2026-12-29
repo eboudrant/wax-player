@@ -370,6 +370,108 @@ class SleepTest(unittest.TestCase):
                 self.assertEqual(on["state"], "pause", "the radio stays off")
                 on["state"] = "stop"
 
+    def test_pause_is_told_to_the_device_when_one_of_two_presses_already_plays(self):
+        for name, first in (("Play", self.pl.resume), ("Next", self.pl.next), ("an album", lambda: self.pl.play_tracks([4, 3], 0))):
+            with self.subTest(name):
+                self.pl.play_tracks([1, 2, 3], 0)
+                self.poll("PLAYING", 5)
+                self.pl.go_to_sleep()
+                wake = self.pl.wake
+                came, awake = ({k: threading.Event() for k in ("first", "Next")} for _ in range(2))
+
+                def slow(came=came, awake=awake, wake=wake):
+                    me = threading.current_thread().name
+                    came[me].set()
+                    awake[me].wait(5)
+                    wake()
+                    return True
+
+                with mock.patch.object(self.pl, "wake", side_effect=slow):
+                    presses = [threading.Thread(target=first, name="first"), threading.Thread(target=self.pl.next, name="Next")]
+                    for t in presses:
+                        t.start()
+                        came[t.name].wait(5)
+                    awake["Next"].set()
+                    presses[1].join(5)
+                    self.assertEqual(self.dev.transport, "PLAYING")
+                    self.pl.pause()
+                    awake["first"].set()
+                    presses[0].join(5)
+                self.assertEqual((self.dev.transport, self.pl.state()["playing"]), ("PAUSED_PLAYBACK", False))
+
+    def test_a_pause_right_before_the_music_starts_is_not_lost(self):
+        for name, starts in (("Play", self.pl.resume), ("Next", self.pl.next), ("Back", self.pl.previous)):
+            with self.subTest(name):
+                self.pl.play_tracks([1, 2, 3], 1)
+                self.poll("PLAYING", 50)
+                self.pl.go_to_sleep()
+                holds, pressed = self.pl._holds, []
+
+                def then_pause(number, holds=holds, pressed=pressed):
+                    held = holds(number)
+                    if not pressed:
+                        pressed.append(True)
+                        self.pl.pause()
+                    return held
+
+                with mock.patch.object(self.pl, "_holds", side_effect=then_pause):
+                    starts()
+                self.assertEqual((self.dev.transport, self.tracks()), ("PAUSED_PLAYBACK", ([1, 2, 3], 1)))
+
+    def test_an_album_held_twice_still_starts_from_its_beginning(self):
+        with self.as_it_wakes(self.pl.pause):
+            self.pl.go_to_sleep()
+            self.pl.play_tracks([4, 3], 0)
+        self.pl.go_to_sleep()
+        with self.as_it_wakes(self.pl.pause):
+            self.pl.resume()
+        with mock.patch.object(player.history, "resume_point", return_value=77), self.seeks() as seek:
+            self.pl.resume()
+        self.assertEqual((self.dev.transport, seek.called), ("PLAYING", False))
+
+    def test_which_music_the_buttons_are_for_when_the_radio_was_on_too(self):
+        on = {"state": "stop", "title": "", "artist": "", "album": "", "art_url": "", "source": "Radio", "position": 0.0, "duration": 0.0, "encoding": ""}
+        told = []
+
+        def tell(dev, action):
+            told.append(action)
+            on["state"] = action if action in ("play", "pause") else on["state"]
+
+        def by_somebody():
+            self.pl._hushed = self.pl._switched_at = self.pl._started_at = 0.0  # some time later
+            for on["state"] in ("play", "pause"):
+                self.poll("STOPPED", 0)
+
+        for name, before, press, plays in (
+            ("Next", None, self.pl.next, ([4, 3], 1)),
+            ("Back", None, self.pl.previous, ([4, 3], 0)),
+            ("Pause again, then Play", self.pl.pause, self.pl.resume, ([4, 3], 0)),
+            ("the radio put on since, then Play", by_somebody, self.pl.resume, None),
+        ):
+            with (
+                self.subTest(name),
+                mock.patch.object(streammagic, "now_playing", side_effect=lambda dev: dict(on)),
+                mock.patch.object(streammagic, "control", side_effect=tell),
+                mock.patch.object(player.history, "previous_playable", return_value=None),
+            ):
+                on["state"] = "stop"
+                self.pl.play_tracks([1, 2], 0)
+                self.poll("PLAYING", 5)
+                self.pl.go_to_sleep()
+                self.dev.uri = ""
+                with self.as_it_wakes(lambda: on.update(state="play"), self.pl.pause):
+                    self.pl.play_tracks([4, 3], 0)
+                self.assertEqual(on["state"], "pause")
+                if before:
+                    before()
+                told.clear()
+                self.dev.calls.clear()
+                press()
+                if plays:
+                    self.assertEqual((told, "Play" in self.dev.calls, self.tracks()), ([], True, plays))
+                else:
+                    self.assertEqual((told, "Play" in self.dev.calls), (["play"], False), "it is for the radio then")
+
     def test_what_the_device_plays_by_itself_as_it_wakes_up_is_paused_too(self):
         self.pl.go_to_sleep()
 
