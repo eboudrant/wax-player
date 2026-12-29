@@ -231,6 +231,22 @@ test('the figures of Stats: the cases, on the page\'s own code', () => {
   same(page._heatPeak(week), { hour: c.peak.hour, best: c.peak.best });
 });
 
+test('a step of a pretend server takes as long as it says, also when the clock is set meanwhile', t => {
+  const none = new URLSearchParams(), post = (api, path, body) => api.handle('POST', path, none, body).body;
+  const updates = withUpdates(createFakeApi(require('../demo/fake-data.js'), null)), care = withCare(fakeApi()), devices = withDeviceTest(fakeApi());
+  post(updates, '/api/update/check', {});
+  const update = post(updates, '/api/update', { version: '26.10.0', confirm: '26.10.0' });
+  post(care, '/api/backup/drive/client', { client_id: 'x', client_secret: 'x' });
+  post(care, '/api/backup/drive/connect', {});
+  const { udn } = devices.handle('GET', '/api/renderers', none, {}).body.renderers[0], tested = post(devices, '/api/devicetest/start', { udn });
+  assert.match(tested.token + post(devices, '/api/calibration/start', { udn }).token, /^t\d+c\d+$/);
+  const ahead = Date.now() + 30000;
+  t.mock.method(Date, 'now', () => ahead);
+  assert.deepEqual([update.step.state, updates.handle('GET', '/api/update', none, {}).body.step.state], ['asked', 'asked']);
+  assert.ok(care.handle('GET', '/api/backup', none, {}).body.drive.pending);
+  assert.equal(devices.handle('GET', '/api/devicetest', new URLSearchParams({ token: tested.token }), {}).body.step, tested.step);
+});
+
 test('the album wall: the cases, on the page\'s own code', () => {
   const { albums, cases } = json('cases/wall.json');
   const input = { value: '' };
