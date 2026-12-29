@@ -188,6 +188,8 @@ class Player:
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.times = PauseTimes()
         self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
+        self._waiting: set[int] = set()  # those that wait for the device to wake up, before their music starts
+        self._held = 0  # Pause was pressed while some waited: they, up to this one, start nothing
         self._chosen = 0  # the last of them that chose music: an earlier one that still waits for the device does not take its place
         self._pausing = -1  # the number of the pause that is being sent
         self._numbers = threading.Lock()
@@ -247,6 +249,7 @@ class Player:
         self.sleep = sleeptimer.SleepTimer(self)  # server/sleeptimer.py
         self._quiet_since: float | None = None  # since when the device plays nothing (renderers.idle_sleep)
         self._slept: tuple[int, float] | None = None  # (entry, position) of our track when the device went to standby: it forgets
+        self._ready: int | None = None  # entry chosen while the device woke up, and held by a Pause: Play starts it from its beginning
         self._lead = 0.02
         self._group: tuple[frozenset[str], float] | None = None  # the Sonos group our music last played in, and when
         self.volume_db: float | None = None  # the device's volume in dB, when it says (StreamMagic, a browser)
@@ -634,8 +637,9 @@ class Player:
             raise UpnpError("nothing to play")
         self._room_for(len(track_ids))
         number = self._chooses(self._new_command())
-        self.wake()
+        self._wake_for(number)
         with self.lock, self._or_as_before():
+            held = self._holds(number)
             if number < self._chosen:
                 return self.state()  # other music was chosen while the device woke up
             self.queue = _entries(track_ids)
@@ -651,7 +655,10 @@ class Player:
                 random.shuffle(self.queue)
                 self.queue.insert(0, first)
                 start = 0
-            return self._play_at(start)
+            if not held:
+                return self._play_at(start)
+            self._stand_ready(start)
+        return self._quiet()
 
     def play_album(self, album_id: int, start: int = 0, track_id: int | None = None) -> dict:
         """Play an album from position start, or from track_id when given (e.g. a search result)."""
@@ -684,12 +691,34 @@ class Player:
         self.transport = "TRANSITIONING"  # until a poll sees the new track: a resume seek must not hit the previous one
         self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
-        self._slept, self.sleep.missed = None, 0.0
+        self._slept, self._ready, self.sleep.missed = None, None, 0.0
         self._started += 1
         self._untold, self._silent_start = self.queue[pos].entry, None
         self.was_playing = False  # what played before it says nothing about this one
         self.user_stopped, self.external, self.error, self.ended = False, False, "", False
         self._wake.set()
+        return self.state()
+
+    def _stand_ready(self, pos: int, at: float = 0.0) -> None:
+        """(lock held) Chosen, but Pause was pressed before it could start: the current track, not started. Play starts it, at `at` or
+        from its beginning."""
+        self.lev.cancel()
+        self._seek_hold = None
+        self._close_listen("stopped")
+        self.version += 1
+        self.index, self.position, self.duration, self.next_queued = pos, at, 0.0, None
+        entry = self.queue[pos].entry
+        self._slept, self._ready = (entry, at), None if at else entry  # as after a sleep: the device does not have it
+        self.listen_entry = None
+        self._started += 1  # a poll still in flight describes what was before
+        self.was_playing, self.user_stopped, self.error, self.ended = False, True, "", False
+        self._wake.set()
+
+    def _quiet(self) -> dict:
+        """Held by a Pause: also what the device plays by itself as it wakes up (the radio it had, say)."""
+        if self.external or self.transport in ("PLAYING", "TRANSITIONING"):
+            with contextlib.suppress(UpnpError):
+                return self.pause()
         return self.state()
 
     def _next_pos(self, sleep: bool = True) -> int | None:
@@ -861,13 +890,18 @@ class Player:
                 raise UpnpError("no such queue entry")
             wanted = self.queue[pos].entry  # a device takes seconds to wake up, and the queue may be changed meanwhile
             self._chooses(number)
-        self.wake()
+        self._wake_for(number)
         with self.lock:
+            held = self._holds(number) and number == self._commands
             if number == self._commands:
                 at = next((i for i, e in enumerate(self.queue) if e.entry == wanted), None)
                 if at is None:
                     raise UpnpError("this track is no longer in the queue")
-                return self._play_on(at)
+                if not held:
+                    return self._play_on(at)
+                self._stand_ready(at)
+        if held:
+            return self._quiet()
         return self.state()  # a later command is the last word: another track was tapped, or a pause
 
     def clear_upcoming(self) -> dict:
@@ -975,8 +1009,35 @@ class Player:
     def _chooses(self, number: int) -> int:
         """This command chooses music, and it can be played: what was asked for before is not wanted any more."""
         with self._numbers:
-            self._chosen = max(self._chosen, number)
+            if number > self._chosen:
+                self._chosen = number
+                self._waiting.clear()  # a Pause from here on is for this one
         return number
+
+    def _wake_for(self, number: int) -> bool:
+        """`wake`, for a command that starts music after it: a Pause pressed meanwhile holds it (`_hold`)."""
+        if self.device and self.standby:
+            with self._numbers:
+                self._waiting.add(number)
+        try:
+            return self.wake()
+        except BaseException:
+            self._holds(number)
+            raise
+
+    def _holds(self, number: int) -> bool:
+        """The device is awake: whether this command is held. From here on a Pause is told to the device."""
+        with self._numbers:
+            self._waiting.discard(number)
+            return number <= self._held
+
+    def _hold(self, on: bool = True) -> bool:
+        """Pause, Stop (or Play again, `on` False) while music waits for the device to wake up: that music is held, or not any more. The
+        device is told nothing, it has nothing yet. False: nothing waits."""
+        with self._numbers:
+            if self._waiting:
+                self._held = self._commands if on else 0
+            return bool(self._waiting)
 
     def _command(self, action: str, tell, state, number: int) -> str | None:
         """Say pause or play, until the device takes it. Right after the opposite command some refuse it, still busy with that one: said
@@ -1045,6 +1106,8 @@ class Player:
             self._said = action.lower(), self._switched_at
 
     def pause(self) -> dict:
+        if self._hold():
+            return self.state()
         number = self._new_command()
         if (done := self._device_control("pause", number)) is not None:
             return done
@@ -1076,19 +1139,23 @@ class Player:
         return self._refresh()
 
     def resume(self) -> dict:
+        if self._hold(False):
+            return self.state()  # what waits starts, as it was asked to
         number = self._new_command()
-        woken = self.wake()  # then our music, not the input the device woke up on
-        if not (woken and self._slept) and (done := self._device_control("play", number)) is not None:
+        woken = self._wake_for(number)  # then our music, not the input the device woke up on
+        if self._holds(number):
+            return self._quiet()
+        if not ((woken or self._ready is not None) and self._slept) and (done := self._device_control("play", number)) is not None:
             return done
         with self.lock:
             if self._slept and 0 <= self.index < len(self.queue) and self.queue[self.index].entry == self._slept[0]:
                 # it slept since: a Play alone may find no track there. Ours again, from where it was
                 if self.ended:
                     return self._play_on(self._next_pos() or 0)
-                e, at = self.queue[self.index], self._slept[1]
+                e, at, fresh = self.queue[self.index], self._slept[1], self._ready == self._slept[0]
                 was = profiles.chosen(e.by)
                 state = self._play_on(self.index)
-                at = at or history.resume_point(e.track, was)
+                at = at or (0.0 if fresh else history.resume_point(e.track, was))
                 if at and at >= 5:
                     self._seek_once_playing(at)
                 return state
@@ -1158,6 +1225,8 @@ class Player:
         self.version += 1  # saved with the queue
 
     def stop(self) -> dict:
+        if self._hold():
+            return self.state()
         self._new_command()
         with self.lock:
             self.user_stopped = True
@@ -1166,8 +1235,10 @@ class Player:
 
     def next(self, skipped: bool = False) -> dict:
         """`skipped`: by the page itself, a track it cannot play. Nobody picked the next one: it stays with who queued it."""
-        self._new_command()
-        self.wake()
+        number = self._new_command()
+        self._wake_for(number)
+        if self._holds(number):
+            return self._quiet()
         if (done := self._device_control("next")) is not None:
             return done
         with self.lock:
@@ -1179,8 +1250,10 @@ class Player:
             raise UpnpError("end of the queue")
 
     def previous(self) -> dict:
-        self._new_command()
-        self.wake()
+        number = self._new_command()
+        self._wake_for(number)
+        if self._holds(number):
+            return self._quiet()
         if (done := self._device_control("previous")) is not None:
             return done
         with self.lock:
@@ -1208,16 +1281,21 @@ class Player:
         if not r or not r["track_id"]:
             raise UpnpError("this track is no longer in the library")
         number = self._chooses(self._new_command())
-        self.wake()
+        self._wake_for(number)
         with self.lock, self._or_as_before():
+            held = self._holds(number)
             if number < self._chosen:
                 return self.state()  # as in play_tracks
             at = self.index + 1 if 0 <= self.index < len(self.queue) else 0
             self._insert(at, r["track_id"], after=True)
-            state = self._play_on(at)
-            if resume and r["outcome"] == "stopped" and 10 <= r["position"] < (r["duration"] or 0) - 10:
-                self._seek_once_playing(r["position"])
-            return state
+            goes_on = resume and r["outcome"] == "stopped" and 10 <= r["position"] < (r["duration"] or 0) - 10
+            if not held:
+                state = self._play_on(at)
+                if goes_on:
+                    self._seek_once_playing(r["position"])
+                return state
+            self._stand_ready(at, r["position"] if goes_on else 0.0)
+        return self._quiet()
 
     def _seek_once_playing(self, position: float):
         """Seek as soon as the renderer plays the track just started (a Seek right after Play is refused by some)."""
@@ -1354,6 +1432,7 @@ class Player:
 
     def go_to_sleep(self) -> dict:
         """Our music pauses, its place kept, and the device goes to its standby if it has one."""
+        self._hold()  # nor one that waits for the device to wake up
         self._new_command()  # a Play that is still being tried again does not start the music after it
         dev = self._dev()
         with self.lock:

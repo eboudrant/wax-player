@@ -251,6 +251,91 @@ class SleepTest(unittest.TestCase):
         self.pl.play_tracks([1, 2], 0)
         self.assertEqual(self.tracks(), ([4, 3], 1), "one that is there was chosen last")
 
+    def as_it_wakes(self, *commands):
+        """What is pressed while the device wakes up, and before it says that it is awake."""
+        power = streammagic.set_power
+
+        def slow(dev, on):
+            power(dev, on)
+            for command in commands if on else ():
+                command()
+
+        self.dev.calls.clear()
+        return mock.patch.object(streammagic, "set_power", side_effect=slow)
+
+    def test_pause_while_the_device_wakes_up_wins(self):
+        listen = {"track_id": 3, "outcome": "stopped", "position": 60, "duration": 200}
+        for what, starts, tracks, place in (
+            ("an album", lambda: self.pl.play_tracks([4, 3], 1), ([4, 3], 1), 0),
+            ("a track of the queue", lambda: self.pl.jump(1), ([4, 3], 1), 0),
+            ("one of the history", lambda: self.pl.play_history(1), ([4, 3, 3], 2), 0),
+            ("one of the history, where it was", lambda: self.pl.play_history(1, resume=True), ([4, 3, 3, 3], 3), 60),
+        ):
+            for hold in (self.pl.pause, self.pl.stop):
+                with self.subTest(what, by=hold.__name__), mock.patch.object(player.history, "get", return_value=listen):
+                    with mock.patch.object(player.history, "resume_point", return_value=77), self.seeks() as seek:
+                        self.pl.go_to_sleep()
+                        queue = list(self.pl.queue), self.pl.index
+                        with self.as_it_wakes(hold):
+                            s = starts()
+                        self.assertFalse({"Play", "SetAVTransportURI"} & set(self.dev.calls))
+                        self.assertEqual((s["standby"], s["playing"], s["position"], self.tracks()), (False, False, place, tracks))
+                        self.pl._step()
+                        s = self.pl.state()
+                        self.assertEqual((s["playing"], s["position"], s["index"]), (False, place, tracks[1]), "and it stays so")
+                        self.assertNotIn("Play", self.dev.calls)
+                        s = self.pl.resume()
+                        self.assertEqual((s["playing"], self.tracks()), (True, tracks))
+                        self.assertEqual([c.args for c in seek.call_args_list], [(place,)] if place else [], "from its beginning")
+                    if hold == self.pl.pause:
+                        self.pl.queue, self.pl.index = queue
+                self.poll("PLAYING", 5)
+
+    def test_play_after_the_pause_or_other_music_starts_all_the_same(self):
+        self.pl.go_to_sleep()
+        with self.as_it_wakes(self.pl.pause, self.pl.resume):
+            self.assertTrue(self.pl.play_tracks([4, 3], 0)["playing"])
+        self.assertEqual(self.tracks(), ([4, 3], 0))
+        self.pl.go_to_sleep()
+        with self.as_it_wakes(self.pl.pause):
+            self.pl.play_tracks([4, 3], 0)
+        self.assertTrue(self.pl.play_tracks([1, 2], 1)["playing"], "chosen after it")
+        self.assertEqual(self.tracks(), ([1, 2], 1))
+        self.poll("PLAYING", 5)
+        self.pl.pause()
+        self.assertIn("Pause", self.dev.calls, "a Pause is told to the device again")
+
+    def test_play_next_and_back_that_wake_it_can_be_paused_too(self):
+        for starts in (self.pl.resume, self.pl.next, self.pl.previous):
+            with self.subTest(starts.__name__):
+                self.pl.go_to_sleep()
+                with self.as_it_wakes(self.pl.pause):
+                    s = starts()
+                self.assertEqual((s["standby"], s["playing"], s["index"], s["position"]), (False, False, 0, 50))
+                self.assertNotIn("Play", self.dev.calls)
+                with self.seeks() as seek:
+                    self.assertTrue(self.pl.resume()["playing"])
+                seek.assert_called_once_with(50)
+                self.poll("PLAYING", 50)
+
+    def test_what_the_device_plays_by_itself_as_it_wakes_up_is_paused_too(self):
+        self.pl.go_to_sleep()
+
+        def by_itself():
+            self.dev.transport = "PLAYING"
+            self.pl.pause()
+
+        with self.as_it_wakes(by_itself):
+            self.pl.play_tracks([4, 3], 0)
+        self.assertEqual((self.dev.calls.count("Pause"), "Play" in self.dev.calls), (1, False))
+
+    def test_a_device_that_does_not_wake_holds_nothing_for_later(self):
+        self.pl.go_to_sleep()
+        with mock.patch.object(self.pl, "wake", side_effect=UpnpError("away")), self.assertRaises(UpnpError):
+            self.pl.play_tracks([4], 0)
+        self.assertEqual(self.pl._waiting, set())
+        self.assertTrue(self.pl.play_tracks([4], 0)["playing"])
+
     def test_next_while_the_device_wakes_up_is_a_step_in_the_album_asked_for(self):
         self.meanwhile(self.pl._new_command)  # a Next waits for the device as well, and comes after
         self.pl.play_tracks([4, 3], 0)
