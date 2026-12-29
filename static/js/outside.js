@@ -433,12 +433,14 @@ const Outside = (() => {
 
   /** The admin sees which ones, and since when. The server looks once more whether they are. */
   async function cleanUp() {
-    const idle = _idle(), shown = idle.slice(0, 12), more = idle.length - shown.length, was = _listed();
+    const idle = _idle(), shown = idle.slice(0, 12), more = idle.length - shown.length;
     if (!idle.length) return;
     const lines = shown.map(x => `${x.name}: ${x.used > x.made ? 'last used' : 'came in'} ${_when(x.used)}`).concat(more ? [`and ${more} more, all before that`] : []);
     const back = [idle.some(x => x.icon === 'bi-qr-code') && 'An invited device needs a new invitation to listen away from home again.', idle.some(x => x.icon !== 'bi-qr-code') && 'People can sign in again.'];
     if (!confirm(`Remove ${idle.length === 1 ? 'this one' : `these ${idle.length}`}? Use at home is not counted.\n\n${lines.join('\n')}\n\n${back.filter(Boolean).join(' ')}`)) return;
-    if (await _tell('idle/remove', { ids: idle.map(x => x.id) })) toast(was - _listed() ? `Removed ${was - _listed()}` : 'Nothing was removed: they were used meanwhile', was - _listed() ? 'success' : undefined);
+    if (!await _tell('idle/remove', { ids: idle.map(x => x.id) })) return;
+    const left = new Set([..._devices(), ...state.browsers].map(x => x.id)), n = idle.filter(x => !left.has(x.id)).length;
+    toast(n ? `Removed ${n}` : 'Nothing was removed: used again meanwhile', n ? 'success' : '');
   }
 
   const seen = id => _tell('device', { id, seen: true });

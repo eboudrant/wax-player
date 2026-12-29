@@ -79,6 +79,8 @@ class DeviceTest(test_outside.OutsideTest):
     def setUp(self):
         super().setUp()
         invitation.forget()
+        signin._ended.clear()  # the browsers here have the same keys in every test
+        self.addCleanup(signin._ended.clear)
         self.key = secrets.token_urlsafe(32)
         self.assertTrue(signin.is_on())
         p = mock.patch.object(door, "is_open", return_value=True)
@@ -382,11 +384,11 @@ class DeviceTest(test_outside.OutsideTest):
         self.assertEqual([*self.idle()], lines)
         with mock.patch.object(invitation.time, "time", return_value=now + 40 * 86400):
             self.assertEqual(set(self.idle().values()), {True})
-            with mock.patch.object(invitation, "_save", side_effect=OSError("full")):
+            self.assertGreater(len(signin.public()["browsers"]), 1)
+            with mock.patch.object(signin, "_save", side_effect=OSError("full")):
                 self.assertEqual(self.at_home("/api/outside/idle/remove", {"ids": lines})[0], 500)
             self.assertEqual(self.idle(), {}, "one list that cannot be written down keeps nobody of the other in")
         self.assertNotIn(device, self.idle())
-        self.addCleanup(signin._ended.clear)
 
     def test_one_that_waits_is_not_idle(self):
         invitation.reserve(signin._hash(self.invite()), signin._hash(self.key), "Kitchen tablet")

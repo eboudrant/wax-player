@@ -36,6 +36,7 @@ import base64
 import binascii
 import collections
 import contextlib
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -696,16 +697,20 @@ def remove_idle(which) -> None:
     """Of those that an admin saw and said yes to (`which`: their ids), the ones that are idle still. OSError as `leave`."""
     if not isinstance(which, list) or not all(isinstance(w, str) for w in which):
         raise signin.SetupError("which ones?")
-    with _lock:
+    with _lock, signin._lock:  # nobody notes a use in between
         browsers, devices = signin.public()["browsers"], public()["devices"]
         mark_idle(browsers + devices)
         gone = {x["id"] for x in devices if x["idle"] and x["id"] in which}
-        try:
-            leave(*(k for k, d in [*_devices().items(), *_signed().items()] if d["id"] in gone))
-        finally:  # one list that cannot be written down keeps nobody of the other in
-            for b in browsers:
-                if b["idle"] and b["id"] in which:
-                    signin.remove_browser(b["id"])
+        ends = [lambda: leave(*(k for k, d in [*_devices().items(), *_signed().items()] if d["id"] in gone))]
+        ends += [functools.partial(signin.remove_browser, b["id"]) for b in browsers if b["idle"] and b["id"] in which]
+        trouble = None
+        for end_it in ends:  # one that cannot be written down keeps none of the others in
+            try:
+                end_it()
+            except OSError as e:
+                trouble = trouble or e
+        if trouble:
+            raise trouble
 
 
 def forget() -> None:

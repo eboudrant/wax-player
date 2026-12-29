@@ -4838,7 +4838,8 @@ test.describe('Pages', () => {
       const { ids } = r.request().postDataJSON();
       sent.push(ids);
       const stays = x => !ids.includes(x.id) || back.includes(x.id);
-      Object.assign(outside, { browsers: outside.browsers.filter(stays), devices: outside.devices.filter(stays) });
+      const came = { id: `n${sent.length}`, name: 'Porch tablet', profile: 'main', made: at + 80 * 86400, used: at + 80 * 86400, waits: 0, idle: false };  // meanwhile
+      Object.assign(outside, { browsers: outside.browsers.filter(stays), devices: [...outside.devices.filter(stays), came] });
       return r.fulfill({ json: outside });
     });
     page.on('dialog', d => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
@@ -4855,11 +4856,11 @@ test.describe('Pages', () => {
     await line.getByRole('button', { name: 'Remove them' }).click();
     await expect(line).toContainText('Kitchen <b>tablet</b> was not used away from home for 30 days or more.');
     expect(sent).toEqual([['d1', 'bb', 'd2']]);
-    await expect(page.locator('.toast', { hasText: 'Removed 2' }).or(page.getByText('Removed 2'))).toBeVisible();
+    await expect(page.getByText('Removed 2', { exact: true })).toBeVisible();  // not one less, as another one came in
     back = [];
     await line.getByRole('button', { name: 'Remove it' }).click();
     await expect(line).toHaveCount(0);
-    await expect(page.locator('#outside-browsers li')).toHaveCount(1);
+    await expect(page.locator('#outside-browsers li')).toHaveCount(3);
   });
 
   test('outside: a device that a person let in is new until somebody has seen it', async ({ page }) => {

@@ -5,7 +5,7 @@ Prompts summary: "I see a lot of duplicate devices in the settings", after the s
 
 ## Design
 - A device that takes its invitation at home is in the list as "Waits for its first time outside". Invited once more before that, it stood there twice, for up to 30 days: the server answered its sign-out with "try again", and kept the line. Now `POST /auth/out` at the port for outside takes that line away. It is the one thing such a device can do there: everything else is answered as before, and its invitation is good for nobody afterwards. A client has to send it for the invitation that it replaces.
-- Settings > Wax Everywhere says above the list how many browsers and devices were not used away from home for 30 days or more, and offers to remove them. Nothing goes by itself: the question names each one with the day of its last use.
+- Settings > Wax Everywhere says above the list how many browsers and devices were not used away from home for 30 days or more, and offers to remove them. Nothing goes by itself: the question names them with the day of their last use (the twelve used last, and how many more).
 - Use at home is not known, as nothing says there who it is. The question says that, and what it takes to come back. One that still waits for its first time outside has its own end and is not among them.
 - The server looks again whether each is idle still when the answer comes, and finds nobody idle while its clock is behind a use that was noted already.
 - Nothing new is stored, nobody new gets in.
