@@ -189,7 +189,8 @@ class Player:
         self.times = PauseTimes()
         self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
         self._waiting: set[int] = set()  # those that wait for the device to wake up, before their music starts
-        self._starts = 0  # the last one of them that starts music for sure
+        self._starts = 0  # the last one of them that starts music, if it can
+        self._leaned = 0  # and the one that a Play was left to
         self._held = 0  # Pause was the last word on the commands up to this one: what has not started by now does not
         self._chosen = 0  # the last of them that chose music: an earlier one that still waits for the device does not take its place
         self._pausing = -1  # the number of the pause that is being sent
@@ -912,7 +913,7 @@ class Player:
             wanted = self.queue[pos].entry  # a device takes seconds to wake up, and the queue may be changed meanwhile
             self._chooses(number)
         self._wake_for(number)
-        with self.lock:
+        with self._or_play(number), self.lock:
             held = self._holds(number) and number == self._commands
             if number == self._commands:
                 at = next((i for i, e in enumerate(self.queue) if e.entry == wanted), None)
@@ -1078,7 +1079,23 @@ class Player:
         with self._numbers:
             if self._waiting:
                 self._held = 0
-            return self._starts == self._commands and self._starts in self._waiting
+            if self._starts != self._commands or self._starts not in self._waiting:
+                return False
+            self._leaned = self._starts
+            return True
+
+    @contextlib.contextmanager
+    def _or_play(self, number: int):
+        """Next or a tap on a track that cannot be done after all: a Play that was left to it (`_go_on`) is done now."""
+        try:
+            yield
+        except UpnpError:
+            with self._numbers:
+                left = self._leaned == number == self._commands and number > self._held
+            if left:
+                with contextlib.suppress(UpnpError):  # what the press itself says comes first
+                    self.resume()
+            raise
 
     def _command(self, action: str, tell, state, number: int) -> str | None:
         """Say pause or play, until the device takes it. Right after the opposite command some refuse it, still busy with that one: said
@@ -1283,11 +1300,15 @@ class Player:
         waited = self._wake_for(number)
         if self._holds(number) and waited:
             return self._stays(number)
+        if waited and number < self._chosen:
+            return self.state()  # other music was chosen while the device woke up
         if not self._is_ready() and (done := self._device_control("next")) is not None:
             return done
-        with self.lock:
+        with self._or_play(number), self.lock:
             if waited and self._holds(number):
                 return self._stays_put()  # pressed just now: that Pause was told to the device itself
+            if waited and number < self._chosen:
+                return self.state()
             play = self._play_at if skipped or getattr(self.device, "error", "") else self._play_on  # a client tells the error first
             if self.index + 1 < len(self.queue):
                 return play(self.index + 1)
@@ -1301,11 +1322,15 @@ class Player:
         waited = self._wake_for(number, starts=False)  # it may go to the start of the track only
         if self._holds(number) and waited:
             return self._stays(number)
+        if waited and number < self._chosen:
+            return self.state()  # other music was chosen while the device woke up
         if not self._is_ready() and (done := self._device_control("previous")) is not None:
             return done
         with self.lock:
             if waited and self._holds(number):
                 return self._stays_put()  # pressed just now: that Pause was told to the device itself
+            if waited and number < self._chosen:
+                return self.state()
             if self.external and not self._is_ready():
                 return self.state()  # another source plays and the device cannot be driven: leave it alone
             if self.position > 3 and 0 <= self.index < len(self.queue):

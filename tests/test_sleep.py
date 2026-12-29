@@ -1,6 +1,7 @@
 """Sleep, wake and the sleep timer (server/sleeptimer.py), with a pretend Cambridge device: in standby it still answers, says
 "paused" as a CXN100 does, and has forgotten the track it had."""
 
+import contextlib
 import http.server
 import json
 import tempfile
@@ -470,6 +471,33 @@ class SleepTest(unittest.TestCase):
                 with self.as_it_wakes(*then):
                     first()
                 self.assertEqual((self.dev.transport, self.pl.state()["playing"]), ("PLAYING", True))
+
+    def test_play_is_not_lost_behind_a_press_that_fails(self):
+        gone = lambda: self.pl.remove(2)  # noqa: E731
+        for name, first, then, plays in (
+            ("Next at the end, Play", self.pl.next, (self.pl.resume,), True),
+            ("Next at the end, Pause, Play", self.pl.next, (self.pl.pause, self.pl.resume), True),
+            ("Next at the end, Play, Pause", self.pl.next, (self.pl.resume, self.pl.pause), False),
+            ("Next at the end", self.pl.next, (), False),
+            ("a track that goes, Play", lambda: self.pl.jump(2), (gone, self.pl.resume), True),
+        ):
+            with self.subTest(name):
+                self.pl.play_tracks([1, 2, 3], 1 if "goes" in name else 2)
+                self.poll("PLAYING", 50)
+                self.pl.go_to_sleep()
+                with self.as_it_wakes(*then), contextlib.suppress(UpnpError):
+                    first()
+                self.assertEqual((self.dev.transport == "PLAYING", self.pl.state()["playing"]), (plays, plays))
+
+    def test_next_and_back_from_before_do_not_change_an_album_chosen_since(self):
+        for press in (self.pl.next, self.pl.previous):
+            with self.subTest(press.__name__):
+                self.pl.play_tracks([1, 2, 3], 0)
+                self.poll("PLAYING", 50)
+                self.pl.go_to_sleep()
+                with self.as_it_wakes(lambda: self.pl.play_tracks([4, 3, 1], 1)):
+                    press()
+                self.assertEqual((self.dev.transport, self.tracks()), ("PLAYING", ([4, 3, 1], 1)))
 
     def test_an_album_held_twice_still_starts_from_its_beginning(self):
         with self.as_it_wakes(self.pl.pause):
