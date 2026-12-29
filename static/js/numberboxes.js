@@ -21,6 +21,7 @@ const NumberBoxes = (() => {
    */
   function make(at, { count = 4, name, full, changed = () => {} }) {
     let digits = '', shown = false, taking = true, timer = 0;
+    let base = null;  // some keyboards write a text of their own first (composition) and send all of it with each key: the digits before it
     at.innerHTML = `<div class="number-boxes">
       <input id="pin-field" class="number-boxes-field" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="${esc(name)}"
              aria-describedby="number-boxes-typed" data-1p-ignore data-lpignore="true" data-bwignore>
@@ -29,7 +30,7 @@ const NumberBoxes = (() => {
     const field = at.querySelector('input'), boxes = [...at.querySelectorAll('.number-box')], says = at.querySelector('p'), all = at.firstElementChild;
 
     function draw() {
-      field.value = DOT.repeat(digits.length);
+      if (base === null) field.value = DOT.repeat(digits.length);
       boxes.forEach((b, i) => {
         b.textContent = i >= digits.length ? '' : shown && i === digits.length - 1 ? digits[i] : DOT;
         b.classList.toggle('is-dot', b.textContent === DOT);
@@ -49,13 +50,17 @@ const NumberBoxes = (() => {
 
     field.addEventListener('input', () => {
       if (!taking) return draw();
-      const [now, byItself] = read(field.value, digits, count);
+      let [now, byItself] = read(field.value, base ?? digits, count);
+      if (base !== null) byItself = now.length === digits.length + 1 && now.startsWith(digits);
       if (now === digits) return draw();
       all.classList.remove('is-wrong');
       put(now, byItself);
       changed();
       if (digits.length === count) full(byItself);
     });
+    field.addEventListener('compositionstart', () => { base = digits; });
+    field.addEventListener('compositionend', () => { base = null; draw(); });
+    field.addEventListener('keydown', e => { if (e.repeat && /^[0-9]$/.test(e.key)) e.preventDefault(); });  // a key held down would send one PIN after the other
     for (const e of ['paste', 'drop']) field.addEventListener(e, x => x.preventDefault());
     draw();
     return {

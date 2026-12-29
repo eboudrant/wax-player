@@ -1203,10 +1203,119 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('#pin-modal')).toBeHidden();
   });
 
+  /** Admins[what] of a page with a PIN, its requests held back: h.sent, h.go(), h.answer (else the pretend server's own). */
+  async function held(page, what, url) {
+    await asked(page);
+    const h = { sent: [], errors: [] };
+    page.on('pageerror', e => h.errors.push(e.message));
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#pin-modal')).toBeHidden();
+    await page.route(url, async r => {
+      h.sent.push(r.request().postDataJSON());
+      await new Promise(done => { h.go = done; });
+      await (h.answer ? r.fulfill(h.answer) : r.fallback());
+    });
+    await page.evaluate(w => { window.ran = 0; Admins[w](w === 'enter' ? () => { window.ran += 1; } : undefined); }, what);
+    return h;
+  }
+
+  test('a key held down types one digit, and Enter during a request sends no second one', async ({ page }) => {
+    const h = await held(page, 'enter', '**/api/admin/unlock');
+    for (let i = 0; i < 12; i++) await page.keyboard.down('7');
+    await page.keyboard.up('7');
+    await expect(page.locator('#number-boxes-typed')).toHaveText('1 of 4 typed');
+    await page.locator('#pin-field').pressSequentially('777');
+    await expect.poll(() => h.sent.length).toBe(1);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    expect(h.sent).toEqual([{ pin: '7777' }]);
+    h.go();
+    await expect(page.locator('#pin-error')).toHaveText('This is not the PIN.');
+  });
+
+  test('no digit of the PIN is in the page but the one just typed, and the last is never shown', async ({ page }) => {
+    const h = await held(page, 'enter', '**/api/admin/unlock');
+    await page.evaluate(() => {
+      window.seen = [];
+      const look = () => window.seen.push([...document.querySelectorAll('.number-box')].map(b => b.textContent).join(''));
+      new MutationObserver(look).observe(document.getElementById('pin-boxes'), { subtree: true, childList: true, characterData: true });
+    });
+    await page.locator('#pin-field').pressSequentially('4821');
+    await expect.poll(() => h.sent.length).toBe(1);
+    expect(await page.evaluate(() => window.seen.join(' '))).not.toContain('1');
+    const parts = await page.evaluate(() => [document.getElementById('pin-field').value, document.getElementById('pin-boxes').innerHTML.replace(/number-boxes?|\bof 4\b|4 typed|4 digits|4th/g, '')]);
+    expect(parts[0]).toBe('••••');
+    expect(parts[1]).not.toMatch(/4821|821|48/);
+    h.go();
+    await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
+  test('a keyboard that sends all it has written with each key: the digits are right', async ({ page }) => {
+    const h = await held(page, 'enter', '**/api/admin/unlock');
+    const keys = await page.context().newCDPSession(page);
+    for (const text of ['4', '48', '482', '4821']) await keys.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+    await expect.poll(() => h.sent).toEqual([{ pin: '4821' }]);
+    h.go();
+    await expect(page.locator('#pin-modal')).toBeHidden();
+  });
+
+  test('the PIN dialog closed during a request: what needed it does not run; a wrong answer comes too late', async ({ page }) => {
+    const h = await held(page, 'enter', '**/api/admin/unlock');
+    const field = page.locator('#pin-field'), dialog = page.locator('#pin-modal');
+    await field.pressSequentially('0000');
+    await expect.poll(() => h.sent.length).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    h.go();
+    await page.waitForTimeout(200);
+    await page.evaluate(() => { Admins.enter(() => { window.ran += 1; }); });
+    await expect(page.locator('#pin-error')).toHaveText('');
+    await field.pressSequentially('4821');
+    await expect.poll(() => h.sent.length).toBe(2);
+    await page.keyboard.press('Escape');
+    h.go();  // the right one, while it closes
+    await expect.poll(() => page.evaluate(() => Admins.ok())).toBe(true);
+    await expect(dialog).toBeHidden();
+    expect([await page.evaluate(() => window.ran), h.errors]).toEqual([0, []]);
+  });
+
+  test('the PIN dialog closed and opened at once is whole, and what waits for it is kept', async ({ page }) => {
+    await asked(page);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.ran = 0; Admins.enter(() => { window.ran += 1; }); });
+    await expect(page.locator('#pin-field')).toBeFocused();
+    await page.waitForTimeout(350);  // the end of the first one would have come by now
+    await page.locator('#pin-field').pressSequentially('4821');
+    await expect.poll(() => page.evaluate(() => window.ran)).toBe(1);
+  });
+
+  test('the server away, or something else in the way, is no wrong PIN: no red boxes', async ({ page }) => {
+    const h = await held(page, 'remove', '**/api/admin/pin');
+    h.answer = { status: 409, json: { error: 'turn off Wax Everywhere first' } };
+    await page.locator('#pin-field').pressSequentially('4821');
+    await page.locator('#pin-save').click();
+    await expect.poll(() => h.sent.length).toBe(1);
+    h.go();
+    await expect(page.locator('#pin-error')).toHaveText('Turn off Wax Everywhere first.');
+    await expect(page.locator('.number-boxes')).not.toHaveClass(/is-wrong/);
+  });
+
+  test('a server that does not say how long the PIN is: the field and the button', async ({ page }) => {
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings');
+    await page.evaluate(() => { Admins.take({ pin: true, device: false, may: false }); Admins.enter(); });
+    await expect(page.locator('#pin-field')).toBeFocused();
+    await expect(page.locator('.number-box')).toHaveCount(0);
+    await expect(page.locator('#pin-save')).toBeVisible();
+  });
+
   test('the PIN filled in at once waits for OK, and none is pasted', async ({ page }) => {
     await asked(page);
     const field = page.locator('#pin-field');
-    expect(await field.evaluate(f => !f.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true })))).toBe(true);
+    for (const [kind, type] of [['ClipboardEvent', 'paste'], ['DragEvent', 'drop']]) {
+      expect(await field.evaluate((f, [k, t]) => !f.dispatchEvent(new window[k](t, { bubbles: true, cancelable: true })), [kind, type]), type).toBe(true);
+    }
     await field.fill('4821');
     await expect(page.locator('#pin-save')).toBeVisible();
     await page.waitForTimeout(300);

@@ -43,15 +43,21 @@ const Admins = (() => {
   // ── the dialog ───────────────────────────────────────────
 
   function _open(what, says = '', next = null) {
+    AppModal.show('pin-modal');  // first: the end of the one before, when it was still closing, comes now
+    _over();
     kind = what;
     text = says;
     then = next;
-    typed = {};
-    opened++;
-    _sent();
     _step(0);
-    AppModal.show('pin-modal');
-    $('pin-field').focus();
+  }
+
+  /** Closed, or another one: nothing that is still on its way or counts down acts on the dialog any more. */
+  function _over() {
+    opened++;
+    then = null;
+    typed = {};
+    clearInterval(clock);
+    _sent();
   }
 
   function _step(n) {
@@ -74,7 +80,7 @@ const Admins = (() => {
       $('pin-fields').innerHTML = `${steps.length > 1 ? `<p class="number-boxes-name">${LABELS[name]}</p>` : ''}<div id="pin-boxes"></div>`;
       $('pin-buttons').hidden = true;
       boxes = NumberBoxes.make($('pin-boxes'), {
-        name: `${LABELS[name]}, 4 digits.${press ? '' : ' The 4th one sends it.'}`,
+        name: `${LABELS[name]}, 4 digits.${!last ? ' The 4th one leads to the next step.' : press ? '' : ' The 4th one sends it.'}`,
         changed: () => { $('pin-error').textContent = ''; $('pin-buttons').hidden = true; },
         full: byItself => { if (byItself && !press) next(); else $('pin-buttons').hidden = false; },
       });
@@ -84,14 +90,15 @@ const Admins = (() => {
 
   const _sentence = says => says[0].toUpperCase() + says.slice(1) + (/[.!?]$/.test(says) ? '' : '.');
 
-  function _wrong(message, step) {
+  /** `red`: what was typed is wrong. Not when the server is away. */
+  function _wrong(message, step, red = true) {
     if (step !== at) _step(step);
     _ready();  // the same field: a phone's keyboard stays
     $('pin-error').textContent = _sentence(message);
     if (boxes) {
       $('pin-buttons').hidden = true;
       boxes.clear();
-      boxes.wrong(true);
+      boxes.wrong(red);
     } else $('pin-field').value = '';
     $('pin-field').focus();
   }
@@ -123,7 +130,7 @@ const Admins = (() => {
   }
 
   async function next() {
-    const steps = KINDS[kind].steps, mine = opened;
+    const what = kind, steps = KINDS[what].steps, mine = opened;
     if (sending || $('pin-save').disabled || (boxes && boxes.value().length < 4)) return;
     typed[steps[at]] = boxes ? boxes.value() : $('pin-field').value;
     if (steps[at] === 'again' && typed.again !== typed.next) return _wrong('Not the same. Choose it again.', at - 1);
@@ -133,27 +140,26 @@ const Admins = (() => {
     $('pin-save').disabled = true;
     $('pin-wait').hidden = !boxes;
     try {
-      const enter = kind === 'enter';
+      const enter = what === 'enter';
       const r = await fetch(enter ? '/api/admin/unlock' : '/api/admin/pin', {
         method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(enter ? { pin: typed.now } : { pin: typed.next || '', current: typed.now }),
       });
       const answer = await r.json();
-      if (mine !== opened) return;
       if (!r.ok) {
-        _wrong(answer.error || 'This did not work', r.status === 400 && 'next' in typed ? steps.indexOf('next') : 0);  // 400: the new one is refused
+        if (mine !== opened) return;
+        _wrong(answer.error || 'This did not work', r.status === 400 && 'next' in typed ? steps.indexOf('next') : 0, [400, 403, 429].includes(r.status));  // 400: the new one is refused
         if (answer.wait) _wait(answer.wait);
         return;
       }
-      const after = then;
-      then = null;
-      AppModal.hide('pin-modal');
+      const after = mine === opened ? then : null;  // closed meanwhile: the PIN counts, but what needed it is not wanted any more
+      if (mine === opened) AppModal.hide('pin-modal');
       take(answer.admin);
-      if (!enter) toast({ set: 'Only an admin changes the settings now', change: 'The PIN is changed: other devices are asked for the new one', remove: 'Everybody can change every setting again' }[kind], 'success');
+      if (!enter) toast({ set: 'Only an admin changes the settings now', change: 'The PIN is changed: other devices are asked for the new one', remove: 'Everybody can change every setting again' }[what], 'success');
       if (after) after();
       pollStatus();
     } catch (e) {
-      if (mine === opened) _wrong(UNREACHABLE, 0);
+      if (mine === opened) _wrong(UNREACHABLE, 0, false);
     } finally {
       if (mine === opened) _sent();
     }
@@ -201,7 +207,10 @@ const Admins = (() => {
       ${state.pin ? '<p class="text-xs text-outline mt-3">Forgotten? Delete admin.json in wax-player\'s data folder, on the machine it runs on.</p>' : ''}`;
   }
 
-  document.addEventListener('DOMContentLoaded', () => $('pin-modal').addEventListener('modal:hidden', () => { then = null; typed = {}; clearInterval(clock); $('pin-fields').innerHTML = ''; boxes = null; Profiles.askAgain(); }));
+  document.addEventListener('DOMContentLoaded', () => {
+    $('pin-modal').addEventListener('modal:hide', _over);
+    $('pin-modal').addEventListener('modal:hidden', () => { $('pin-fields').innerHTML = ''; boxes = null; Profiles.askAgain(); });
+  });
 
   return { ok, asks, take, enter, set, change, remove, forget, next, renderNote, renderPin, ready: () => first, pin: () => state.pin };
 })();
