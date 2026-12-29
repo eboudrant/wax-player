@@ -63,6 +63,14 @@ test('the fake API answers in the shapes of api.json', () => {
   assert.deepEqual(wrong(demo, 'ServerUpdate', 'the demo'), []);
 });
 
+test('the pretend server takes the PINs that the server takes', () => {
+  const api = fakeApi(), none = new URLSearchParams(), { taken, easy, none: bad, says } = json('cases/admin-pin.json');
+  const set = (pin, current) => api.handle('POST', '/api/admin/pin', none, { pin, current });
+  for (const pin of easy) assert.deepEqual([set(pin).status, set(pin).body.error], [400, says], pin);
+  for (const pin of bad.filter(Boolean)) assert.equal(set(pin).status, 400, pin);
+  taken.forEach(([pin, four], i) => assert.deepEqual([set(pin, taken[i - 1]?.[0]).status, api.handle('GET', '/api/status', none, {}).body.admin.four_digits], [200, four], pin));
+});
+
 test('the pretend server changes a playlist by the rules that every client follows', () => {
   const api = fakeApi(), none = new URLSearchParams(), { tracks, steps } = json('cases/playlists.json');
   const number = { a: 101, b: 102, c: 103, d: 201 };

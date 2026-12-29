@@ -120,12 +120,12 @@ class SwitchTest(test_door.Doors):
         for port_open in (True, False):
             if not port_open:
                 door.stop()  # as when another program has the port
-            status, said = self.post("/api/admin/pin", {"pin": "", "current": "1234"})
+            status, said = self.post("/api/admin/pin", {"pin": "", "current": "1357"})
             self.assertEqual((status, "Settings > Wax Everywhere" in said["error"], admins.locked()), (409, True, True))
-        self.assertEqual(self.post("/api/admin/pin", {"pin": "5678", "current": "1234", "token": True})[0], 200, "another one is fine")
+        self.assertEqual(self.post("/api/admin/pin", {"pin": "5079", "current": "1357", "token": True})[0], 200, "another one is fine")
         signin.switch(False)
-        self.token = admins.unlock("5678")
-        self.assertEqual(self.post("/api/admin/pin", {"pin": "", "current": "5678"})[0], 200)
+        self.token = admins.unlock("5079")
+        self.assertEqual(self.post("/api/admin/pin", {"pin": "", "current": "5079"})[0], 200)
 
     def test_the_pins_file_deleted_by_hand_closes_it(self):
         with mock.patch.object(door, "_look"):
@@ -137,7 +137,7 @@ class SwitchTest(test_door.Doors):
         self.assertEqual((signin._settings()["on"], self.shown()["why"]), (False, "pin"))
         self.assertTrue(access.own_door)
         self.assertEqual(self.ask(self.home, "GET", "/api/status", **AWAY)[0], 403, "home's port does not take its place")
-        self.pin("5678")
+        self.pin("5079")
         door.follow()
         self.assertEqual((door.is_open(), self.shown()["why"]), (False, "pin"), "not again by itself, and the page says why")
         self.assertEqual((self.turn(True)[1]["open"], self.shown()["why"]), (True, ""))
@@ -146,7 +146,7 @@ class SwitchTest(test_door.Doors):
         with mock.patch.object(door, "_look"):  # nobody looks in between
             self.opened()
             (self.root / "admin.json").unlink()
-            self.pin("5678")
+            self.pin("5079")
             self.assertEqual((signin.is_on(), signin._settings()["on"]), (False, False))
             door.follow()
             self.assertFalse(door.is_open())
@@ -156,12 +156,12 @@ class SwitchTest(test_door.Doors):
             self.opened()
             (self.root / "admin.json").unlink()
             with mock.patch.object(signin, "_save", side_effect=OSError(28, "No space left on device")):
-                self.assertEqual(self.post("/api/admin/pin", {"pin": "5678"})[0], 500)
+                self.assertEqual(self.post("/api/admin/pin", {"pin": "5079"})[0], 500)
                 self.assertFalse(admins.locked())
                 door.follow()
             self.assertEqual((door.is_open(), signin.is_on()), (False, False))
             self.file.write_text("{ broken")
-            self.assertEqual(self.post("/api/admin/pin", {"pin": "5678"})[0], 500)
+            self.assertEqual(self.post("/api/admin/pin", {"pin": "5079"})[0], 500)
 
     def test_a_pin_that_cannot_be_read_counts_as_one(self):
         self.opened()

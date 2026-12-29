@@ -25,6 +25,10 @@ has `why`, and a line about something that has moved has `now_at`, its new name.
 Outside a request has 64 KB at most, so many tracks go in parts of 4,000, each `add` with its own `once`. 503 is "too much at once": wait, then send the same again; playing a playlist says it with 409.
 A playlist of more than 20,000 tracks is refused for a queue there (409).
 
+**The admins' PIN** (`"admin"` in `/api/status` and `/api/profiles`): `four_digits`, at home only, is true when the server knows that the PIN has exactly 4 digits, so a
+client can draw a box for each and send the last one by itself. False is everything else: longer, not known yet, no PIN. A server from before has no such field; then, as with
+false, ask with a field and a button. A new PIN of four same digits or a row is refused (400): `cases/admin-pin.json`.
+
 **A device outside** (`"invitations"` in `can`): an admin's page shows a square code, and a device that scans it comes in at the port for outside with a key of its own.
 `cases/invitation.json` has the texts that are an invitation and those that are not, and what each answer means to a device. The text is
 `wax-player://invite/1/<name for outside>/<secret>/<address at home>/<the server's lasting name>`, the last two `-` when the server does not know them. Servers before 26.26.0

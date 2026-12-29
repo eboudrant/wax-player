@@ -218,7 +218,7 @@
     const mine = (id = who) => others().find(o => o.id === id) || s;
     const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: s.profile?.admin !== false }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))];
     const isAdmin = () => profiles().find(p => p.id === who).admin;
-    const admin = () => ({ pin: !!s.pin, device: !!s.pin && !!s.pinKnown, may: !s.pin || (!!s.pinKnown && isAdmin()) });
+    const admin = () => ({ pin: !!s.pin, device: !!s.pin && !!s.pinKnown, may: !s.pin || (!!s.pinKnown && isAdmin()), four_digits: s.pin?.length === 4 });
     const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id) || playlistsOf(o).length);
 
     // ── playlists (server/playlists.py): each person's own ──
@@ -368,6 +368,7 @@
         s.pinKnown = true;
       } else {
         if (body.pin && !/^[0-9]{4,12}$/.test(body.pin)) return bad(400, 'a PIN is 4 to 12 digits');
+        if (/^(.)\1{3}$/.test(body.pin) || (body.pin?.length === 4 && ['0123456789', '9876543210'].some(row => row.includes(body.pin)))) return bad(400, 'That one is easy to guess. Choose another.');
         if (!isAdmin()) return bad(403, 'Only an admin can change this.');
         if (s.pin && !right(body.current)) return bad(403, 'this is not the PIN');
         s.pin = body.pin || '';
