@@ -5677,6 +5677,58 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
   });
 
+  test('the step says that it works, takes no second press, and says when nobody answered', async ({ page }) => {
+    await open(page, '#album/9');
+    let go, sent = 0;
+    const held = new Promise(r => { go = r; });
+    let lost = 'all';
+    await page.route('**/api/sets', async route => {
+      sent += 1;
+      if (lost === 'all') return route.abort();
+      if (lost) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"alb' });  // cut off on its way
+      await held;
+      return route.fallback();
+    });
+    await page.locator('.set-hint').getByText('Group discs').click();
+    const save = dialog(page).locator('#set-save');
+    await save.click();
+    await expect(dialog(page).locator('#set-error')).toContainText('It may be done all the same');
+    await expect(save).toHaveText('Group 2 discs');
+    await expect(save).toBeEnabled();
+
+    lost = 'half';
+    await save.click();
+    await expect.poll(() => sent).toBe(2);
+    await expect(dialog(page).locator('#set-error')).toContainText('It may be done all the same');
+    await expect(save).toBeEnabled();
+
+    lost = '';
+    await save.click();
+    await expect(save).toHaveText('Grouping…');
+    await expect(save).toBeDisabled();
+    await expect(dialog(page).locator('#set-error')).toBeEmpty();
+    await dialog(page).locator('.set-grip').nth(1).focus();
+    await page.keyboard.press('ArrowUp');  // drawn again meanwhile: still at work
+    await expect(save).toHaveText('Grouping…');
+    await page.evaluate(() => AlbumSets.save());
+    await expect(dialog(page).locator('.set-footer')).toHaveScreenshot('set-working.png', { animations: 'disabled' });
+    expect(sent).toBe(3);
+    go();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
+
+    await page.getByRole('button', { name: 'Edit set' }).click();
+    await expect(save).toHaveText('Save');
+    await expect(dialog(page).locator('#set-ungroup')).toBeEnabled();
+    let take;
+    const waits = new Promise(r => { take = r; });
+    await page.route('**/api/sets/*/ungroup', async route => { await waits; return route.fallback(); });
+    await dialog(page).locator('#set-ungroup').click();
+    await expect(save).toHaveText('Ungrouping…');
+    await expect(dialog(page).locator('#set-ungroup')).toBeDisabled();
+    take();
+    await expect(page.locator('#detail-body h3').first()).toHaveText('Paper Lanterns');
+  });
+
   test('covers selected on the wall, in the order they are tapped', async ({ page }) => {
     await open(page, '#library');
     const card = id => page.locator(`#library-grid [data-album-id="${id}"]`);

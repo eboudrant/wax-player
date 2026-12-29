@@ -103,6 +103,15 @@ def load(c) -> list[dict]:
     return sets
 
 
+def whole_sets(c, keys: set[str]) -> set[str]:
+    """These albums and all discs of the sets they are in: a set is never worked out from a part of it. Two sets may name the same album
+    (their discs became one when they were tagged anew), so the discs of the one lead to the other."""
+    keys, sets = set(keys), [{d["disc_key"] for d in s["discs"]} for s in load(c)]
+    while more := {k for discs in sets if discs & keys for k in discs} - keys:
+        keys |= more
+    return keys
+
+
 def follow(c, moves: dict[str, set[str]], alive: set[str]) -> None:
     """Albums whose key changed (retagged, joined or split by a rule of the scanner): the sets that hold them follow.
     `moves` and `alive` as in userdata.move_album_keys."""
@@ -525,6 +534,12 @@ def discs_of(c, s) -> list[str]:
     return [r[0] for r in c.execute("SELECT disc_key FROM u.album_set_discs WHERE set_id = ? ORDER BY position", (s["id"],))]
 
 
+def discs_in(key: str) -> set[str]:
+    """The discs of the set with this album key."""
+    with database.lock():
+        return set(discs_of(database.conn(), {"id": set_id_of(key)}))
+
+
 def apart_changed(c, s, who: str, on: bool, tag: str = "") -> list[str]:
     """A like or a tag of the set `s` from before it was taken apart, told only now and written on the set: its discs become what
     they would be, had it been known then (`_give_back`). What a disc had of its own stays, and what was done to a disc since.
@@ -607,11 +622,12 @@ def _give_back(c, sid: str, disc_keys: list[str], inherited: dict) -> None:
         c.executemany("INSERT OR IGNORE INTO u.likes (profile, kind, key, created) VALUES (?, 'album', ?, ?)", [(p, d, now) for p in givers])
 
 
-def _regroup() -> None:
+def _regroup(disc_keys: list[str]) -> None:
+    """`disc_keys`: every disc that is in the set, or was until now."""
     from server import metadata, scanner
 
     forget()
-    scanner.rebuild_albums()
+    scanner.rebuild_albums(only=set(disc_keys))
     forget()
     scanner.set_covers()
     metadata.request_pass()  # the set's own info, and the info of discs that never had any
@@ -686,6 +702,10 @@ def _new_genre(body: dict, sid: str, keys: list[str]) -> str | None:
         raise SetError(str(e)) from e
     units, _ = _found()
     was = _shown_genre(set_key(sid)) if sid else _genre_of([units[k] for k in keys if k in units])
+    try:
+        was = albumedits.clean_genres(was)  # the form's own words, written as we write them
+    except albumedits.EditError:
+        pass  # too long for a correction, so what was written is another one
     return genre if genre != was else None
 
 
@@ -731,7 +751,7 @@ def save(body: dict, sid: str = "") -> int | None:
             except Exception:
                 c.rollback()
                 raise
-        _regroup()
+        _regroup(before + keys)
         album_id = _album_id(sid)
         if genre is not None and album_id:
             albumedits.save(album_id, {"genre": genre})  # a set has no genres of its own: kept as a correction
@@ -750,7 +770,7 @@ def ungroup(sid: str) -> list[int]:
             _give_back(c, sid, keys, json.loads(s["inherited"]))
             c.execute("UPDATE u.album_sets SET ungrouped = ? WHERE id = ?", (time.time(), sid))
             c.commit()
-        _regroup()
+        _regroup(keys)
         ids = {r["key"]: r["id"] for r in database.query("SELECT id, key FROM albums")}
         return [ids[k] for k in keys if k in ids]
 
@@ -770,6 +790,7 @@ def restore(sid: str) -> int | None:
             if taken:
                 raise SetError("one of its discs is in another set now", 409)
             c.execute("UPDATE u.album_sets SET ungrouped = 0 WHERE id = ?", (sid,))
+            keys = discs_of(c, {"id": sid})
             c.commit()
-        _regroup()
+        _regroup(keys)
         return _album_id(sid)
