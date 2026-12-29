@@ -588,7 +588,8 @@ def leave(*keys: str) -> None:
         for w in (waiting[k] for k in keys if k in waiting):  # nor is its invitation anybody else's
             if _open and _open.get("device") == w["id"]:
                 _close("used")
-            _over.append((w["invitation"], "unknown"))
+            if (w["invitation"], "unknown") not in _over:  # asked again, as it could not be written down
+                _over.append((w["invitation"], "unknown"))
         if any(k in devices or k in waiting or k in signed for k in keys):
             _save(*({k: d for k, d in kept.items() if k not in keys} for kept in (devices, waiting, signed)))
 

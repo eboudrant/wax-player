@@ -4,7 +4,7 @@
 Prompts summary: "I see a lot of duplicate devices in the settings", after the same device was invited once with the square code and once with the 8 digits.
 
 ## Design
-- A device that takes its invitation at home is in the list as "Waits for its first time outside". Invited once more before that, it stood there twice, for up to 30 days: the server had no answer for a sign-out from a device that was not in yet.
+- A device that takes its invitation at home is in the list as "Waits for its first time outside". Invited once more before that, it stood there twice, for up to 30 days: the server answered its sign-out with "try again", and kept the line.
 - Now `POST /auth/out` at the port for outside takes that line away. It is the one thing such a device can do there: everything else is answered as before, and its invitation is good for nobody afterwards.
 - A client has to send it for the invitation that it replaces. No new field, nothing new is stored, nobody new gets in.
 

@@ -1,7 +1,9 @@
 """An invitation lets a device in at the port for outside, with a key of its own (server/invitation.py)."""
 
+import contextlib
 import hashlib
 import hmac
+import http.client
 import json
 import re
 import secrets
@@ -574,6 +576,18 @@ class AtHomeTest(DeviceTest):
         with mock.patch.object(invitation, "_signed", side_effect=OSError("away")):
             self.assertEqual(self.out(again), (503, "trouble"))
         self.assertEqual(len(self.waits()), 1)
+
+    def test_its_sign_out_and_nobody_hears_the_answer(self):
+        self.reserve(self.invite())
+        said = []
+
+        def gone(handler, body, status=200, headers=None):
+            said.append(status)
+            raise BrokenPipeError
+
+        with mock.patch.object(door.DoorHandler, "send_json", gone), contextlib.suppress(OSError, http.client.HTTPException):
+            self.out()
+        self.assertEqual((said, self.waits()), ([200], []), "it is gone, and one answer is enough")
 
     def test_it_comes_in_while_it_signs_out(self):
         """By the time its sign-out is looked at it is in already: that one stays, and asks again."""

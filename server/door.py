@@ -378,12 +378,13 @@ class DoorHandler(Handler):
         try:
             if not invitation.give_up(key):
                 return False
-            self.send_json({"ok": True})
         except invitation.Refused as e:
             self._say_no(e)
         except OSError as e:
             print(f"  outside: a device that was not in yet could not be taken off the list, it cannot be written down ({e})")
             self.send_json({"error": "signed out, but this server could not write it down"}, 500)
+        else:
+            self.send_json({"ok": True})
         return True
 
     def _say_no(self, e: invitation.Refused) -> None:
