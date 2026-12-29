@@ -1690,6 +1690,28 @@ input.set-field {  /* input.: the forms plugin styles [type="text"] */
 .masked { -webkit-text-security: disc; }  /* dots, without the browser's password helpers */
 input.set-field:focus { border-color: rgb(var(--wx-primary)); box-shadow: none; outline: none; }
 input.set-year { width: 6rem; }
+
+/* ── A box for each digit of the PIN (numberboxes.js): the one field lies over them, seen by nobody ── */
+.number-boxes { position: relative; display: flex; justify-content: center; gap: 0.875rem; padding: 0.25rem 0; }
+.number-box {
+  flex: 0 1 3.5rem; min-width: 0; height: 4.25rem; display: flex; align-items: center; justify-content: center;
+  border: 1px solid rgb(var(--wx-outline)); border-radius: var(--wx-radius-xl); background: rgb(var(--wx-surface-low));
+  font-size: 1.625rem; font-weight: 600; font-variant-numeric: tabular-nums; color: rgb(var(--wx-on-surface));
+}
+.number-box.is-dot { font-size: 0; }
+.number-box.is-dot::after { content: ''; width: 0.75rem; height: 0.75rem; border-radius: 999px; background: currentColor; }
+[data-theme="pixel"] .number-box.is-dot::after { border-radius: 0; }
+input.number-boxes-field { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; font-size: 1rem; cursor: text; }
+.number-boxes-field:focus ~ .number-box.is-next { border-color: rgb(var(--wx-primary)); box-shadow: 0 0 0 1px rgb(var(--wx-primary)); }
+.number-boxes-field:focus ~ .number-box.is-next::before { content: ''; width: 2px; height: 1.625rem; background: rgb(var(--wx-primary)); animation: number-box-caret 1.1s steps(1) infinite; }
+.is-full .number-boxes-field:focus ~ .number-box { border-color: rgb(var(--wx-primary)); }
+.is-wrong .number-box { border-color: rgb(var(--wx-danger)); }
+.number-boxes-name { margin-bottom: 0.75rem; text-align: center; font-size: var(--wx-text-sm); font-weight: 600; color: rgb(var(--wx-on-surface)); }
+.number-boxes-wait { width: 1.5rem; height: 1.5rem; margin: 0 auto; border: 2px solid rgb(var(--wx-primary) / 0.3); border-top-color: rgb(var(--wx-primary)); border-radius: 999px; animation: number-boxes-wait 0.9s linear infinite; }
+#pin-fields:has(.number-boxes) + #pin-error { text-align: center; }
+@keyframes number-box-caret { 50% { opacity: 0; } }
+@keyframes number-boxes-wait { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .number-boxes-field:focus ~ .number-box.is-next::before { animation: none; } .number-boxes-wait { animation-duration: 3s; } }
 .set-cover { position: relative; width: 116px; height: 116px; flex-shrink: 0; border-radius: var(--wx-radius); overflow: hidden; }
 .set-cover-label {
   position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
