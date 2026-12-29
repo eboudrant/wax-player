@@ -75,7 +75,9 @@ class Leveller:
     def __init__(self, pl):
         self.pl = pl
         self.album_key: str | None = None  # the album the volume is levelled for
+        self.seen: tuple[int | None, str | None] = (None, None)  # the queue entry of the last reading, and its album
         self.gain = 0.0  # dB applied now (0: none)
+        self.carried = False  # that gain is of the album this one was before (`_regrouped`): set anew when it is started again
         self.base: float | None = None  # the listener's volume, in dB
         self.set_at = 0.0
         self.status = "off"  # off, ready, measuring, unknown, no_volume
@@ -92,8 +94,9 @@ class Leveller:
 
     # ── readings ──────────────────────────────────────────
 
-    def observe(self, step: int | None, db: float | None, album_key: str | None, position: float) -> None:
-        """A poll's reading of the device's volume, and the album it plays."""
+    def observe(self, step: int | None, db: float | None, album_key: str | None, position: float, entry: int | None = None) -> None:
+        """A poll's reading of the device's volume, the album it plays and its queue entry."""
+        self._regrouped(entry, album_key)
         if not _plausible_db(db):
             return  # no reading, or not a volume (a device's placeholder)
         with self.lock:
@@ -115,6 +118,18 @@ class Leveller:
         if self.on() and album_key and album_key != self.album_key and position >= 0:
             self.album_starts(album_key)  # an album the player did not start itself (another page, the device)
 
+    def _regrouped(self, entry: int | None, album_key: str | None) -> None:
+        """What plays may become part of another album while it plays (discs made one, or taken apart): its volume stays, also when the
+        new album has another gain. What was timed for the next one is timed again."""
+        with self.lock:
+            before, self.seen = self.seen, (entry, album_key)
+            if entry is None or not album_key or before[0] != entry or before[1] in (None, album_key) or self.album_key != before[1]:
+                return
+            self.album_key, self.carried = album_key, True
+            self.cancel()
+            if self.on():
+                _save(self._udn(), album_key, self.gain)
+
     # ── changes ───────────────────────────────────────────
 
     def album_starts(self, album_key: str) -> None:
@@ -128,7 +143,7 @@ class Leveller:
                 return
             gain, status = loudness.album_gain(album_key)
             self.status = status
-            self.album_key = album_key
+            self.album_key, self.carried = album_key, False
             if gain is None:
                 gain = 0.0  # not measured yet: the listener's volume as it is
             self._apply(gain, album_key)

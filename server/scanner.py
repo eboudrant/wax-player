@@ -465,7 +465,7 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
-GROUPING_VERSION = 5  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+GROUPING_VERSION = 6  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
 
 
 def _grouping_version() -> int:
@@ -605,16 +605,28 @@ def _lay_sets(c, groups: dict[str, list[dict]], others: dict[str, str]) -> tuple
             continue  # none of them in the library now: the set waits for them
         key = albumsets.set_key(s["id"])
         tracks, number = [], 0
-        for d in discs:
+        for n, d in enumerate(discs, 1):
             mine = groups.pop(d["disc_key"])
             values = _album_values(mine)
-            rows.append({"disc_key": d["disc_key"], "album_key": key, "position": number + 1, "name": d["name"], **values})
+            own_discs = {"merged": int(bool(s["order"])), "disc_count": len({t["album_disc"] for t in mine})}
+            rows.append({"disc_key": d["disc_key"], "album_key": key, "position": n if s["order"] else number + 1, "name": d["name"], **own_discs, **values})
+            if s["order"]:  # one disc: the numbers are the owner's
+                tracks += mine
+                continue
             last = None
             for t in mine:  # an album of several discs takes as many numbers
                 if t["album_disc"] != last:
                     last, number = t["album_disc"], number + 1
                 t["album_disc"], t["disc_name"] = number, d["name"] or values["title"]
             tracks += mine
+        if s["order"]:
+            for t in tracks:
+                t["album_disc"], t["disc_name"], t["set_no"] = 0, "", s["order"].get(t["path"])
+            new = max(s["order"].values())
+            for t in tracks:  # a file that came since: at the end
+                if t["set_no"] is None:
+                    new = t["set_no"] = new + 1
+            tracks.sort(key=lambda t: t["set_no"])
         groups[key] = tracks
         own[key] = {"title": s["title"], "artist": s["artist"], "folder": _set_folder([d["disc_key"] for d in discs], home)}
         if s["year"]:
@@ -634,7 +646,7 @@ def _store_set_discs(c, rows: list[dict], only: set[str] | None = None) -> None:
         c.execute("DELETE FROM set_discs")
     else:
         c.executemany("DELETE FROM set_discs WHERE disc_key = ?", [(k,) for k in only])
-    fields = ("disc_key", "album_key", "position", "name", *ALBUM_FIELDS)
+    fields = ("disc_key", "album_key", "position", "name", "merged", "disc_count", *ALBUM_FIELDS)
     c.executemany(
         f"INSERT INTO set_discs ({', '.join(fields)}, album_id, {_KEPT}) VALUES ({', '.join('?' * (len(fields) + 4))})",  # nosec B608
         [(*(r[f] for f in fields), *kept.get(r["disc_key"], (None, "", "", 0.0))) for r in rows],
@@ -670,7 +682,7 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     file was read since, so nothing else can change. When their tracks turn out to be grouped in another way than before, all is done anew."""
     from server import albumedits, albumsets, boxsets
 
-    written = ("album_id", "album_disc", "home_key", "disc_name", *albumedits.TRACK_COLUMNS)
+    written = ("album_id", "album_disc", "home_key", "home_disc", "disc_name", "set_no", *albumedits.TRACK_COLUMNS)
     with database.lock():
         c = database.conn()
         only = albumsets.whole_sets(c, only) if only is not None else None
@@ -692,7 +704,7 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
             unit, disc = track_disc(t)
             t["album_folder"] = unit
             t["album_artist"] = strip_disc(t["album_artist"])[0]
-            t["disc_name"] = ""
+            t["disc_name"], t["set_no"] = "", None
             box = boxes.get(f"{unit}\x1f{disc}")
             if box:  # one disc of a box set: the box is the album
                 t["disc_name"] = t["album"]
@@ -722,7 +734,7 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
                     t["album_disc"] = t["album_disc"] or 1  # "Xen Cuts" next to "Xen Cuts - CD2": the first disc
             tracks.sort(key=lambda t: (t["album_disc"], t["track_no"], t["path"]))
             for t in tracks:
-                t["home_key"] = key
+                t["home_key"], t["home_disc"] = key, t["album_disc"]
                 old = old_keys.get(t["id"])
                 if old and old != key:
                     moves.setdefault(old, set()).add(key)
@@ -847,7 +859,8 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
     if folders is not None:
         ids = album_ids_in(folders)
         albums = [a for a in albums if a["id"] in ids]
-        touched = {r["home_key"] for r in database.query("SELECT DISTINCT home_key, folder FROM tracks WHERE disc_name != ''") if r["folder"] in folders}
+        rows = database.query("SELECT DISTINCT home_key, folder FROM tracks WHERE home_key IN (SELECT disc_key FROM set_discs)")
+        touched = {r["home_key"] for r in rows if r["folder"] in folders}
         inside = [d for d in inside if d["disc_key"] in touched]
     chosen = covers.chosen_digests()  # a cover picked by the owner wins over the files; an automatic pick does not
     todo = []

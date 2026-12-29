@@ -70,6 +70,7 @@ class SharedTest(unittest.TestCase):
             "INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, album_id)"
             " VALUES (11, 'C/1.flac', 'C', 0, 0, 'The Song', 'Artist', 'Album', 11)"
         )
+        c.execute("UPDATE tracks SET home_key = (SELECT key FROM albums a WHERE a.id = album_id)")
         c.execute("INSERT INTO tracks_fts(tracks_fts) VALUES ('rebuild')")
         c.commit()
         cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)

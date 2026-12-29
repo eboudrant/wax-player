@@ -22,6 +22,7 @@ TRACK_COLUMNS = (
     ("listens", "track_path", ""),
     ("likes", "key", " AND kind = 'track'"),
     ("playlist_tracks", "track_path", ""),
+    ("album_set_tracks", "track_path", ""),
     ("last_changes", "key", " AND what = 'track'"),
 )
 ALBUM_COLUMNS = (

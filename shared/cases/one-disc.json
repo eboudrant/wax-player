@@ -1,0 +1,31 @@
+{
+  "about": "The discs of a set as one disc: which orders its tracks can have, the best first, and where a track goes when its number is typed. Tracks are [name, album, file, number in the file's name or null, disc, track number (0: none), away]. The page does it while one looks (static/js/onedisc.js), the server for the first look (server/albumsets.py).",
+  "orders": [
+    { "name": "songs of one folder: the numbers of the files", "albums": ["b", "a"], "tracks": [["Two", "b", "02 Two.flac", 2, 0, 1], ["One", "a", "01 One.flac", 1, 0, 1]],
+      "out": { "files": ["One", "Two"], "albums": ["Two", "One"] } },
+    { "name": "two discs: both begin with 1, the tags tell them apart", "albums": ["a"],
+      "tracks": [["A1", "a", "01.flac", 1, 1, 1], ["B1", "a", "02.flac", 2, 1, 2], ["A2", "a", "01.flac", 1, 2, 1], ["B2", "a", "02.flac", 2, 2, 2]],
+      "out": { "tags": ["A1", "B1", "A2", "B2"], "albums": ["A1", "B1", "A2", "B2"] } },
+    { "name": "both fit: the files first", "albums": ["a"], "tracks": [["X", "a", "2 X.flac", 2, 0, 1], ["Y", "a", "1 Y.flac", 1, 0, 2]],
+      "out": { "files": ["Y", "X"], "tags": ["X", "Y"], "albums": ["X", "Y"] } },
+    { "name": "an album without discs chosen after one that has them: it stays after it", "albums": ["a", "b"],
+      "tracks": [["Bonus", "b", "x.flac", null, 0, 1], ["A1", "a", "a.flac", null, 1, 1], ["A2", "a", "b.flac", null, 2, 1]],
+      "out": { "albums": ["A1", "A2", "Bonus"] } },
+    { "name": "one file without a number: only as chosen", "albums": ["b", "a"], "tracks": [["One", "a", "01 One.flac", 1, 0, 0], ["Two", "b", "Two.flac", null, 0, 0]],
+      "out": { "albums": ["Two", "One"] } },
+    { "name": "10 after 9, not after 1", "albums": ["a"], "tracks": [["Ten", "a", "10 Ten.flac", 10, 0, 0], ["Nine", "a", "9 Nine.flac", 9, 0, 0], ["Eight", "a", "8 Eight.flac", 8, 0, 0]],
+      "out": { "files": ["Eight", "Nine", "Ten"], "albums": ["Ten", "Eight", "Nine"] } },
+    { "name": "one that is away comes last, and does not count", "client": true, "albums": ["a"], "tracks": [["Gone", "", "Gone.flac", null, 0, 0, true], ["B", "a", "2 B.flac", 2, 0, 1], ["A", "a", "1 A.flac", 1, 0, 1]],
+      "out": { "files": ["A", "B", "Gone"], "albums": ["A", "B", "Gone"] } }
+  ],
+  "numbered": [
+    { "name": "down the list", "tracks": ["A", "B", "C", "D"], "track": "A", "typed": "3", "out": ["B", "C", "A", "D"] },
+    { "name": "up the list", "tracks": ["A", "B", "C", "D"], "track": "D", "typed": "1", "out": ["D", "A", "B", "C"] },
+    { "name": "more than there are: the last", "tracks": ["A", "B", "C"], "track": "A", "typed": "99", "out": ["B", "C", "A"] },
+    { "name": "its own number", "tracks": ["A", "B", "C"], "track": "B", "typed": "2", "out": ["A", "B", "C"] },
+    { "name": "spaces around it", "tracks": ["A", "B", "C"], "track": "C", "typed": " 1 ", "out": ["C", "A", "B"] },
+    { "name": "nothing", "tracks": ["A", "B"], "track": "B", "typed": "", "out": ["A", "B"] },
+    { "name": "zero", "tracks": ["A", "B"], "track": "B", "typed": "0", "out": ["A", "B"] },
+    { "name": "no number", "tracks": ["A", "B"], "track": "B", "typed": "1a", "out": ["A", "B"] }
+  ]
+}

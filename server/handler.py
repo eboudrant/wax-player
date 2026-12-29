@@ -365,7 +365,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if n <= 0:
             return {}
         p = self.path.split("?")[0]
-        many = p in ("/api/player/play", "/api/player/queue/add") or (p.startswith("/api/playlists") and not self.at_door)
+        many = p in ("/api/player/play", "/api/player/queue/add") or (p.startswith(("/api/playlists", "/api/sets")) and not self.at_door)
         limit = MAX_QUEUE_BYTES if many else MAX_BODY_BYTES
         if n > limit:
             raise BadBody("the request is too big", 413)
@@ -596,7 +596,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/sets/draft":
             ids = [int(x) for x in self._query("albums").split(",") if x.isdigit()]
             try:
-                return self.send_json(albumsets.draft(ids[: albumsets.MAX_DISCS]))
+                return self.send_json(albumsets.draft(ids[: albumsets.MAX_DISCS], alone=self._query("alone") == "1"))
             except KeyError:
                 return self._404()
             except albumsets.SetError as e:

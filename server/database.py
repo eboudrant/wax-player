@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     album_disc   INTEGER NOT NULL DEFAULT 0,      -- disc in its album, set when grouping (a box set renumbers its discs)
     home_key     TEXT NOT NULL DEFAULT '',        -- key of its album before the owner's sets (server/albumsets.py)
     disc_name    TEXT NOT NULL DEFAULT '',        -- name of its disc, in a set or a box set
+    set_no       INTEGER,                         -- its number in a set the owner made one disc of; NULL: the tag's (track_no)
+    home_disc    INTEGER,                         -- album_disc without the sets: from the folder, the title, the tag or a box set
     -- what the track shows instead of its tags, from the owner's corrections of its album (server/albumedits.py); NULL: its tags
     edit_album        TEXT,
     edit_album_artist TEXT,
@@ -80,6 +82,8 @@ CREATE TABLE IF NOT EXISTS set_discs (
     album_key     TEXT NOT NULL,            -- the set's album
     album_id      INTEGER,                  -- the id it had in `albums`, and has again when it leaves the set
     position      INTEGER NOT NULL,         -- number of its first disc in the set
+    merged        INTEGER NOT NULL DEFAULT 0, -- the set is one disc: it stands for this album everywhere
+    disc_count    INTEGER NOT NULL DEFAULT 1, -- how many discs it has by itself
     name          TEXT NOT NULL,
     title         TEXT NOT NULL,
     artist        TEXT NOT NULL,
@@ -112,12 +116,16 @@ NEW_COLUMNS = (
     ("tracks", "album_disc", "INTEGER NOT NULL DEFAULT 0"),
     ("tracks", "home_key", "TEXT NOT NULL DEFAULT ''"),
     ("tracks", "disc_name", "TEXT NOT NULL DEFAULT ''"),
+    ("tracks", "set_no", "INTEGER"),
+    ("tracks", "home_disc", "INTEGER"),
     ("tracks", "edit_album", "TEXT"),
     ("tracks", "edit_album_artist", "TEXT"),
     ("tracks", "edit_artist", "TEXT"),
     ("tracks", "edit_year", "INTEGER"),
     ("tracks", "edit_genre", "TEXT"),
     ("albums", "file_values", "TEXT NOT NULL DEFAULT ''"),
+    ("set_discs", "merged", "INTEGER NOT NULL DEFAULT 0"),
+    ("set_discs", "disc_count", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 
@@ -291,6 +299,13 @@ ALBUM_LIST_COLUMNS = "id, key, title, artist, year, genre, track_count, duration
 # listens, loudness) goes under this key, so it stays with the disc when the set is taken apart
 HOME_KEY = "COALESCE(NULLIF(t.home_key, ''), a.key)"
 
+# The name of a track's album in History and Stats (set_discs d, albums a): in a set, its disc's, which is the album it was; but a set
+# made one disc is the album (server/albumsets.py)
+ALBUM = "COALESCE(CASE WHEN d.merged THEN NULL ELSE d.title END, a.title)"
+
+# The number a track shows (tracks t)
+TRACK_NO = "COALESCE(t.set_no, t.track_no)"
+
 # What a track shows (tracks t): the owner's correction of its album (server/albumedits.py), else its tag
 ARTIST = "COALESCE(t.edit_artist, t.artist)"
 YEAR = "COALESCE(t.edit_year, t.year)"
@@ -334,11 +349,21 @@ def _disc_names() -> dict[int, list]:
 def _loudness() -> tuple[dict[str, float], dict[int, list]]:
     """How loud the albums are (LUFS, server/loudness.py): by album key; and by album id -> [[disc number, loudness]] in the owner's sets,
     whose discs keep their own. For a client that turns loud ones down by itself."""
+    from server.loudness import album_lufs
+
     loud = {r["album_key"]: round(r["lufs"], 2) for r in query("SELECT album_key, lufs FROM u.album_loudness WHERE abs(lufs) < 1000")}
     discs: dict[int, list] = {}
-    for r in query("SELECT DISTINCT t.album_id, t.album_disc, t.home_key FROM set_discs d CROSS JOIN tracks t ON t.home_key = d.disc_key ORDER BY 1, 2"):
+    for r in query(
+        "SELECT DISTINCT t.album_id, t.album_disc, t.home_key FROM set_discs d CROSS JOIN tracks t ON t.home_key = d.disc_key WHERE NOT d.merged ORDER BY 1, 2"
+    ):
         if r["home_key"] in loud:
             discs.setdefault(r["album_id"], []).append([r["album_disc"], loud[r["home_key"]]])
+    merged: dict[str, list] = {}
+    for r in query("SELECT album_key, disc_key, duration FROM set_discs WHERE merged"):
+        merged.setdefault(r["album_key"], []).append((loud.get(r["disc_key"]), r["duration"]))
+    for key, values in merged.items():  # one album: one level
+        if (lufs := album_lufs(values)) is not None:
+            loud[key] = lufs
     return loud, discs
 
 
@@ -383,13 +408,13 @@ def get_album(album_id: int) -> dict | None:
     album["cover_source"] = (chosen(key) or {}).get("source", "")  # set when the owner picked the cover
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
-        "SELECT id, title, COALESCE(edit_artist, artist) AS artist, track_no, album_disc AS disc_no,"
+        "SELECT id, title, COALESCE(edit_artist, artist) AS artist, COALESCE(set_no, track_no) AS track_no, album_disc AS disc_no,"
         " COALESCE(NULLIF(disc_name, ''), edit_album, album) AS disc_title,"
         " duration, codec, sample_rate, bits, path,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = tracks.path) AS liked,"
         " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = tracks.path) AS plays,"
         " (SELECT COALESCE(SUM(l.listened), 0) FROM u.listens l WHERE +l.profile = wax_profile() AND l.track_path = tracks.path) AS listened"
-        " FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no, path",
+        " FROM tracks WHERE album_id = ? ORDER BY album_disc, COALESCE(set_no, track_no), path",
         (album_id,),
     )
     for t in album["tracks"]:
@@ -402,12 +427,16 @@ def get_album(album_id: int) -> dict | None:
 
 def _add_set(album: dict, key: str) -> None:
     """What the page of a set shows besides an album: its discs' covers, its folders, the discs not in the library now."""
-    discs = query("SELECT disc_key, position, art_hash, folder FROM set_discs WHERE album_key = ? ORDER BY position", (key,))
+    discs = query("SELECT disc_key, position, merged, art_hash, folder FROM set_discs WHERE album_key = ? ORDER BY position", (key,))
     set_id = key.partition("\x1f")[2]
     known = query("SELECT disc_key, name, title FROM u.album_set_discs WHERE set_id = ? ORDER BY position", (set_id,))
     here = {d["disc_key"] for d in discs}
     album["set_id"] = set_id
-    album["disc_art"] = {d["position"]: d["art_hash"] for d in discs}
+    album["merged"] = any(d["merged"] for d in discs)
+    if album["merged"]:  # no discs to tell apart, and the names of the albums it came from are not shown
+        for t in album["tracks"]:
+            t["disc_title"] = album["title"]
+    album["disc_art"] = {} if album["merged"] else {d["position"]: d["art_hash"] for d in discs}
     album["missing_discs"] = [d["name"] or d["title"] for d in known if d["disc_key"] not in here]
     if any(d["folder"] != album["folder"] and not d["folder"].startswith(f"{album['folder']}/") for d in discs):
         album["paths"] = list(dict.fromkeys(display_path(d["folder"]) for d in discs))
@@ -460,7 +489,8 @@ def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False
         return []
     artists = json.dumps(_artists_called(text, q))
     rows = query(
-        f"SELECT t.id, t.title, {ARTIST} AS artist, t.duration, t.track_no, t.album_disc AS disc_no, t.disc_name, t.album_id, a.title AS album, a.art_hash,"  # nosec B608 - a constant
+        f"SELECT t.id, t.title, {ARTIST} AS artist, t.duration, {TRACK_NO} AS track_no, t.album_disc AS disc_no,"  # nosec B608 - constants
+        " t.disc_name, t.album_id, a.title AS album, a.art_hash,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
         " WHERE tracks_fts MATCH ?"
@@ -502,7 +532,7 @@ def list_tracks(sort: str = "artist", desc: bool = False, text: str = "", offset
         " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = t.path) AS plays,"
         " (SELECT MAX(played_at) FROM u.plays p WHERE +p.profile = wax_profile() AND p.track_path = t.path) AS last_played"
         f" FROM tracks t JOIN albums a ON a.id = t.album_id{where}"  # nosec B608 - order is from TRACK_SORTS, values are bound
-        f" ORDER BY {order} IS NULL, {order} {'DESC' if desc else 'ASC'}, name_order(a.title), t.album_disc, t.track_no, t.path"
+        f" ORDER BY {order} IS NULL, {order} {'DESC' if desc else 'ASC'}, name_order(a.title), t.album_disc, {TRACK_NO}, t.path"
         " LIMIT ? OFFSET ?",
         (*args, max(1, min(int(limit), 500)), max(0, int(offset))),
     )
@@ -523,10 +553,10 @@ def catalog() -> dict:
     """The tracks of every album, for a client to keep. Only what the files and the owner's corrections say: it is the same for every
     profile, and stays the same while people listen, like and tag. What is empty is left out."""
     rows = query(
-        f"SELECT t.album_id, t.id, t.title, {ARTIST} AS artist, t.track_no, t.album_disc AS disc_no,"  # nosec B608 - constants
-        " COALESCE(NULLIF(t.disc_name, ''), t.edit_album, t.album) AS disc_title,"
+        f"SELECT t.album_id, t.id, t.title, {ARTIST} AS artist, {TRACK_NO} AS track_no, t.album_disc AS disc_no,"  # nosec B608 - constants
+        " CASE WHEN t.set_no IS NOT NULL THEN a.title ELSE COALESCE(NULLIF(t.disc_name, ''), t.edit_album, t.album) END AS disc_title,"
         f" t.duration, t.codec, t.sample_rate, t.bits, {YEAR} AS year, t.mtime AS added, t.path, t.size, a.title AS album, a.key AS album_key"
-        " FROM tracks t JOIN albums a ON a.id = t.album_id ORDER BY t.album_id, t.album_disc, t.track_no, t.path"
+        f" FROM tracks t JOIN albums a ON a.id = t.album_id ORDER BY t.album_id, t.album_disc, {TRACK_NO}, t.path"
     )
     albums: dict[int, dict] = {}
     for r in rows:
@@ -591,9 +621,10 @@ def set_of_disc(album_id: int) -> int | None:
     return rows[0]["id"] if rows else None
 
 
-def home_key(track_id: int) -> str:
-    """The key of the track's album, its disc's own in a set."""
-    rows = query(f"SELECT {HOME_KEY} AS key FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.id = ?", (track_id,))  # nosec B608 - a constant
+def level_key(track_id: int) -> str:
+    """What the volume is levelled by for this track: its album; in a set, its disc; in a set made one disc, the whole of it."""
+    sql = f"SELECT CASE WHEN d.merged THEN d.album_key ELSE {HOME_KEY} END AS key FROM tracks t JOIN albums a ON a.id = t.album_id"
+    rows = query(f"{sql} LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?", (track_id,))  # nosec B608 - constants
     return rows[0]["key"] if rows else ""
 
 

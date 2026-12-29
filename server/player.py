@@ -680,7 +680,7 @@ class Player:
         self.lev.cancel()
         self._seek_hold = None  # another track: a seek made in the previous one is over
         album = self._album_of(pos)
-        if album is not None and album != self.lev.album_key:
+        if album is not None and (album != self.lev.album_key or self.lev.carried):
             self.lev.album_starts(album)  # before Play: the album starts at its level
         self.times.step("sent")
         dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
@@ -1748,11 +1748,11 @@ class Player:
                 self._schedule_levelling()
             self.was_playing = playing
             lev_album = self._album_of(self.index) if ours and not self.sleep.reached else None
-            lev_position = self.position
+            lev_position, lev_entry = self.position, self.queue[self.index].entry if lev_album else None
             self._went_quiet = self._went_quiet or self.transport not in ("PLAYING", "TRANSITIONING")
             by_hand = self.transport == "PLAYING" and qpos is None and self._is_our_host(uri)
         if volume_db is not None:
-            self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position)
+            self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position, lev_entry)
 
         if not by_hand or not _played_by_hand(self, uri, seconds(pos.get("RelTime", ""))):
             self._by_hand = None
@@ -1846,10 +1846,10 @@ class Player:
         return False
 
     def _album_of(self, pos: int) -> str | None:
-        """The key of the album at this queue position (in a set, its disc's own), for levelling."""
+        """The key of the album at this queue position (in a set, its disc's own, unless it was made one disc), for levelling."""
         if not 0 <= pos < len(self.queue):
             return None
-        return database.home_key(self.queue[pos].track) or None
+        return database.level_key(self.queue[pos].track) or None
 
     def reaches(self, entry: int) -> bool:
         """Our queue plays, and this entry is the one playing or the next."""

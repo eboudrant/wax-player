@@ -145,7 +145,8 @@ marking or punctuation; an untitled disc joins; discs with titles of their own, 
 `server/albumsets.py` + `static/js/albumsets.js` (albums the owner groups into one multi-disc album: `u.album_sets`, `u.album_set_discs` by album key.
 A layer over `rebuild_albums` (`_lay_sets`): `tracks.home_key` is the album key without the sets, the albums inside leave `albums` for `set_discs`
 with their id and cover, and nothing of theirs is rewritten: plays, listens and loudness stay under the disc's key, so read them through
-`set_discs` (or `database.HOME_KEY`) and levelling works by that key, per disc. Suggestions (`_clusters`) come from folders, never from equal
+`set_discs` (or `database.HOME_KEY`) and levelling works by that key, per disc. A set can be one disc ("merged", also one album of several discs): `u.album_set_tracks` numbers its tracks by path, `tracks.set_no` shows it
+(read a number through `database.TRACK_NO`), and it is one album for levelling (`level_key`), History and Stats (`database.ALBUM`). Suggestions (`_clusters`) come from folders, never from equal
 titles, which are copies. `Selection` is the Select mode of the wall, started from the shortcuts menu), `tests/test_albumsets.py`,
 `static/js/discs.js` (an album of 4 discs or more: one disc at a time with a selector that stays at the top, or "All"; which disc is shown first is a rule of every
 client, `first` in `shared/cases/album.json`; the drawer's Album tab keeps its one list),
