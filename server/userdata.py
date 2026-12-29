@@ -159,6 +159,8 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
                 (new, old),
             )
         if len(news) == 1:
+            if c.execute("SELECT 1 FROM u.album_covers WHERE album_key = ? AND auto = 0 AND digest != ''", (old,)).fetchone():
+                c.execute("DELETE FROM u.album_covers WHERE album_key = ? AND auto = 1", (news[0],))  # the owner's wins over one found by itself
             c.execute(
                 "INSERT OR IGNORE INTO u.album_covers (album_key, digest, source, url, chosen_at, auto)"
                 " SELECT ?, digest, source, url, chosen_at, auto FROM u.album_covers"

@@ -116,8 +116,6 @@ def _follow_album(c, old: str, new: str, was: list, now: list) -> None:
     """All of the owner's data about an album, to the same album in its new place. What the new place has of its own wins,
     but for what wax-player found by itself."""
     userdata.move_tracks(c, {a["path"]: b["path"] for a, b in zip(_in_order(was), _in_order(now), strict=True)})
-    if c.execute("SELECT 1 FROM u.album_covers WHERE album_key = ? AND auto = 0 AND digest != ''", (old,)).fetchone():
-        c.execute("DELETE FROM u.album_covers WHERE album_key = ? AND auto = 1", (new,))
     c.execute("DELETE FROM u.album_info WHERE album_key = ? AND status != 'found'", (new,))
     c.execute("DELETE FROM u.album_discogs WHERE album_key = ? AND kind = ''", (new,))
     c.execute("UPDATE OR IGNORE u.album_loudness SET album_key = ? WHERE album_key = ?", (new, old))  # the same sound: not measured again

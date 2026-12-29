@@ -138,7 +138,12 @@ def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
         f = libraries.resolve(t["path"])
         if f is None:
             raise RemoveError(f"a file of this copy is missing: {t['path']}", 409)
+        root, rel = libraries.split(t["path"])
+        if f != root.path.resolve() / rel:  # what it leads to is another one's, and that is what would be moved
+            raise RemoveError(f"this copy is made of links to other files, so there is nothing to gain: {t['path']}", 409)
         files.append(f)
+    if set(files) & set(keep_files):
+        raise RemoveError("the copy kept is made of links to these files: they are the only ones", 409)
     if not files:
         raise RemoveError("this copy has no files", 409)
     parts = libraries.split(album["folder"])

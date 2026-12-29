@@ -10,7 +10,7 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, renderers, trash
+from server import config, covers, database, renderers, trash
 
 
 class TrashTest(unittest.TestCase):
@@ -85,6 +85,60 @@ class TrashTest(unittest.TestCase):
                 t.join()
         self.assertEqual(sorted(results, key=str), [409, "moved"])
         self.assertEqual([(self.music / f).is_dir() for f in ("Hi/Blue", "Old/Blue")].count(True), 1, "one copy is left")
+
+    def test_a_copy_made_of_links_is_none(self):
+        """What the links lead to are the files of the other one: whichever is removed, both would be gone."""
+        keep, _, dup, _ = self.pair()
+        third, _ = self.album("Else", "Else")
+        real = sorted((self.music / "Hi/Blue").iterdir())
+        links = sorted((self.music / "Old/Blue").iterdir())
+        for to, link in zip(real, links, strict=True):
+            link.unlink()
+            link.symlink_to(to)
+        for one, other in ((dup, keep), (keep, dup)):
+            with self.assertRaisesRegex(trash.RemoveError, "link") as e:
+                trash.remove(one, other, "Blue", self.lan)
+            self.assertEqual(e.exception.status, 409)
+        for to, link in zip(sorted((self.music / "Else").iterdir()), links, strict=True):  # to files of an album that is neither
+            link.unlink()
+            link.symlink_to(to)
+        with self.assertRaisesRegex(trash.RemoveError, "link"):
+            trash.plan(dup, keep)
+        for link in links:
+            link.unlink()
+        (self.music / "Old/Blue").rmdir()
+        for to, link in zip(real, links, strict=True):  # the folder itself is the link
+            to.rename(to.with_name(link.name))
+        (self.music / "Old/Blue").symlink_to(self.music / "Hi/Blue")
+        with self.assertRaisesRegex(trash.RemoveError, "link|not available"):
+            trash.plan(dup, keep)
+        self.assertEqual(len(list((self.music / "Hi/Blue").iterdir())), 2)
+        self.assertFalse((self.music / trash.TRASH_DIR).exists())
+        self.assertTrue(third)
+
+    def test_the_music_folder_itself_may_be_a_link(self):
+        keep, _, dup, _ = self.pair()
+        (link := Path(self.tmp.name) / "link").symlink_to(self.music)
+        with mock.patch.object(config, "MUSIC_DIR", link):
+            self.assertEqual(trash.remove(dup, keep, "Blue", self.lan)["moved"], 2)
+
+    def test_a_cover_the_owner_chose_wins_over_one_found_by_itself(self):
+        keep, keep_key, dup, dup_key = self.pair()
+        self.c.executescript(covers.COVERS_SCHEMA)
+        add = "INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, ?, 'x', '', 1, ?)"
+        self.c.executemany(add, [(keep_key, "found", 1), (dup_key, "mine", 0)])
+        self.c.commit()
+        trash.remove(dup, keep, "Blue", self.lan)
+        self.assertEqual([tuple(r.values()) for r in database.query("SELECT album_key, digest, auto FROM u.album_covers")], [(keep_key, "mine", 0)])
+
+    def test_two_covers_the_owner_chose(self):
+        keep, keep_key, dup, dup_key = self.pair()
+        self.c.executescript(covers.COVERS_SCHEMA)
+        add = "INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, ?, 'x', '', 1, ?)"
+        self.c.executemany(add, [(keep_key, "kept", 0), (dup_key, "other", 0)])
+        self.c.commit()
+        trash.remove(dup, keep, "Blue", self.lan)
+        self.assertEqual([r["digest"] for r in database.query("SELECT digest FROM u.album_covers")], ["kept"])
 
     def test_what_its_tracks_have_goes_to_the_copy_kept(self):
         """The page says that likes and plays go to the copy kept: the album's did, its tracks' were left on files that are gone."""
