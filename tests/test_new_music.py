@@ -343,6 +343,18 @@ class NewMusicTest(unittest.TestCase):
         self.look(check=True)
         self.assertEqual(len(self.tracks()), 2)
 
+    def test_a_new_album_is_told_of_though_its_cover_fails(self):
+        _tone(self.music / "Artist - Album" / "01.flac", "One", "Album", 1)
+        scanner.scan()
+        _tone(self.music / "Artist - New" / "01.flac", "One", "New", 1)
+        _age(self.music / "Artist - New" / "01.flac", 60)
+        before = scanner.grouping_count()
+        with mock.patch.object(scanner, "refresh_art", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.look(check=True)
+        self.look(check=True)  # nothing is new for this one
+        self.assertEqual(len(database.query("SELECT id FROM albums")), 2)
+        self.assertGreater(scanner.grouping_count(), before, "it is in the library: open pages must hear of it")
+
     def test_a_file_that_comes_while_its_folder_is_listed_is_found_by_the_next_check(self):
         album = self.music / "Artist - Album"
         _tone(album / "01.flac", "One", "Album", 1)
