@@ -1686,6 +1686,9 @@ body.np-full-open #now-playing { visibility: hidden; }
   .many-discs .cover-edit-btn { font-size: 0; gap: 0; }  /* the picture alone: its words would hide the cover */
   .many-discs .cover-edit-btn .bi { font-size: var(--wx-text-sm); }
 }
+/* a line of news in a step: quiet, or that something failed */
+.news-line { padding: 10px 14px; border-radius: var(--wx-radius-md); background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); }
+.news-line.failed { border-left: 3px solid rgb(var(--wx-danger)); }
 .queue-disc { padding: 10px 8px 2px; font-size: var(--wx-text-xs); color: rgb(var(--wx-primary)); }
 
 .set-hint {

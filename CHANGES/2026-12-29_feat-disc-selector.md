@@ -25,7 +25,8 @@ to show them all on a flatten way, default is filtered with a selector", then "m
 - `static/js/discs.js` (new): the bar, the choice, "All". `album.js`: the number buttons are gone, an album can be opened for one of its tracks.
 - `popmenu.js`: `last`, `number`, `{ list: true }`.
 - An album's name beside a track, in a search and in the track list, opens the album at that track's disc.
-- The component lab shows the bar.
+- Grouping discs that takes longer than 5 seconds says so, and that one can go back meanwhile (`albumsets.js`). The button keeps its width while it works.
+- The component lab shows the bar, "All" off and on, a button at work and the line of news.
 
 ## Verification
 
@@ -35,7 +36,7 @@ to show them all on a flatten way, default is filtered with a selector", then "m
 
 ## Files modified
 
-- `static/js/discs.js`, `static/js/album.js`, `static/js/popmenu.js`, `static/js/search.js`, `static/js/browse.js`, `static/styles.css`, `static/index.html`
+- `static/js/discs.js`, `static/js/album.js`, `static/js/popmenu.js`, `static/js/search.js`, `static/js/browse.js`, `static/js/albumsets.js`, `static/styles.css`, `static/index.html`
 - `static/lab/components.html`, `static/lab/themes.html`
 - `shared/cases/album.json`, `tests/shared.test.js`, `tests/screenshots/views.spec.js` and its pictures
 - `CLAUDE.md`

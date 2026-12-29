@@ -53,6 +53,7 @@ const AlbumSets = (() => {
     $('set-search').value = '';
     $('set-found').innerHTML = '';
     $('set-covers').classList.add('hidden');
+    $('set-news').textContent = '';
     $('set-error').textContent = '';
     $('set-ungroup').classList.toggle('hidden', !draft.set);
     render();
@@ -108,6 +109,7 @@ const AlbumSets = (() => {
     const save = $('set-save');
     if (draft.busy) save.innerHTML = `<span class="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"></span> ${draft.busy}`;
     else save.textContent = draft.set ? 'Save' : draft.discs.length < 2 ? 'Group discs' : `Group ${plural(Number(last), 'disc')}`;
+    if (!draft.busy) save.style.minWidth = '';
     save.disabled = !!draft.busy || draft.discs.length < 2;
     $('set-ungroup').disabled = !!draft.busy;
     $('set-hint').textContent = draft.discs.length < 2 ? 'Add another disc to make a set.' : 'Your music files are not changed. You can ungroup at any time.';
@@ -220,11 +222,18 @@ const AlbumSets = (() => {
   /** The step is still open for what was sent: it may have been closed while that was saved, or be open for something else now. */
   const stillOpen = sent => draft === sent && !!AppModal.getInstance('set-modal');
 
+  const SLOW = 5000;  // ms: longer than grouping takes, also for many discs
+  let slow = 0;
+
   /** Sent: the step says so until the answer is there, and takes no second press. */
   function working(text) {
+    const sent = draft, button = $('set-save');
     draft.busy = text;
-    $('set-error').textContent = '';
+    $('set-error').textContent = $('set-news').textContent = '';
+    button.style.minWidth = `${button.offsetWidth}px`;  // it keeps its place under the finger
     render();
+    clearTimeout(slow);  // of a try before this one
+    slow = setTimeout(() => { if (sent.busy && stillOpen(sent)) $('set-news').textContent = 'It takes longer than usual. You can go back, it goes on.'; }, SLOW);
   }
 
   /** Not done: said in the step, or in passing when it is gone. */
@@ -232,6 +241,7 @@ const AlbumSets = (() => {
     sent.busy = '';
     if (e.lost) reload().catch(() => {});  // the wall shows it, once wax-player answers again
     if (!stillOpen(sent)) return toast(e.lost ? e.message : `The set was not changed: ${e.message}`, 'error');
+    $('set-news').textContent = '';
     $('set-error').textContent = e.message;
     render();
   }

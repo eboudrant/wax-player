@@ -5866,10 +5866,15 @@ test.describe('Sets: albums grouped into one', () => {
     await page.evaluate(() => AlbumSets.save());
     await expect(dialog(page).locator('.set-footer')).toHaveScreenshot('set-working.png', { animations: 'disabled' });
     expect(sent).toBe(3);
+    const news = dialog(page).locator('#set-news');
+    await expect(news).toBeHidden();
+    await expect(news).toHaveText('It takes longer than usual. You can go back, it goes on.', { timeout: 8000 });
+    await expect(dialog(page).locator('.set-footer')).toHaveScreenshot('set-slow.png', { animations: 'disabled' });
     go();
     await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
 
     await page.getByRole('button', { name: 'Edit set' }).click();
+    await expect(news).toBeEmpty();
     await expect(save).toHaveText('Save');
     await expect(dialog(page).locator('#set-ungroup')).toBeEnabled();
     let take;
