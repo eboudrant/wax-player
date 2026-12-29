@@ -1,5 +1,5 @@
 {
- "about": "An album page's rules: a disc's own name, a track's length, an album's length",
+ "about": "An album page's rules: a disc's own name, which disc of many is shown first, a track's length, an album's length",
  "discs": [
   { "disc_title": "Karmacoma", "album": "Singles 90/98", "name": "Karmacoma" },
   { "disc_title": "Anthology [CD2]", "album": "Anthology", "name": "" },
@@ -9,6 +9,23 @@
   { "disc_title": "CD1", "album": "Harbour Box", "name": "" },
   { "disc_title": "", "album": "Harbour Box", "name": "" }
  ],
+ "first": {
+  "about": "From `from` discs on one disc is shown, with a selector; with fewer all tracks are one list (`disc` null). Shown first: the disc of the track the album is opened for (`track`), else of the track that plays (`playing`), else the disc chosen last on this device (`chosen`), else the first. A track or a disc that the album does not have counts as none. `discs`: the discs in order, each with its tracks' ids",
+  "from": 4,
+  "cases": [
+   { "name": "nothing plays, nothing chosen", "discs": [[1, [11, 12]], [2, [21]], [3, [31]], [4, [41]]], "disc": 1 },
+   { "name": "the one that plays", "discs": [[1, [11, 12]], [2, [21]], [3, [31]], [4, [41]]], "playing": 31, "disc": 3 },
+   { "name": "chosen last", "discs": [[1, [11, 12]], [2, [21]], [3, [31]], [4, [41]]], "chosen": 4, "disc": 4 },
+   { "name": "what plays goes before what was chosen", "discs": [[1, [11, 12]], [2, [21]], [3, [31]], [4, [41]]], "playing": 21, "chosen": 4, "disc": 2 },
+   { "name": "opened for a track", "discs": [[1, [11, 12]], [2, [21]], [3, [31]], [4, [41]]], "track": 41, "playing": 21, "chosen": 3, "disc": 4 },
+   { "name": "another album plays", "discs": [[1, [11, 12]], [2, [21]], [3, [31]], [4, [41]]], "playing": 99, "chosen": 2, "disc": 2 },
+   { "name": "the chosen disc is gone", "discs": [[1, [11, 12]], [2, [21]], [3, [31]], [4, [41]]], "chosen": 9, "disc": 1 },
+   { "name": "the first is not disc 1", "discs": [[3, [31]], [4, [41]], [5, [51]], [6, [61]]], "disc": 3 },
+   { "name": "a track without a disc number is of disc 0", "discs": [[0, [1]], [1, [11]], [2, [21]], [3, [31]]], "playing": 1, "chosen": 2, "disc": 0 },
+   { "name": "three discs are one list", "discs": [[1, [11]], [2, [21]], [3, [31]]], "playing": 21, "disc": null },
+   { "name": "one disc", "discs": [[0, [1, 2, 3]]], "disc": null }
+  ]
+ },
  "lengths": [
   { "seconds": 0, "track": "0:00", "album": "0 min" },
   { "seconds": 59.5, "track": "1:00", "album": "1 min" },

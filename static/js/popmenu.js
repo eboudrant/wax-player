@@ -2,15 +2,20 @@
 //  POPUP MENU: a small list beside the button that opened it, on a cover (library.js AlbumMenu) or in the top bar
 //  (shortcuts.js). One at a time, closed by any click elsewhere, by Escape, and when its button moves away.
 //  An item: { name, icon, run } does something and closes; { name, icon, says, list } opens a list in its place, `says` what is
-//  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name); { line: true } between two.
+//  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name);
+//  with `last` the choice closes the menu, and has no tick: its `mark` stands there; `number`: typed, it goes to that item; { line: true } between two.
+//  `{ list: true }` for a long list: under the button's left edge, as high as there is room, and it begins at the choice made.
 // ─────────────────────────────────────────────────────────────────
 const PopMenu = (() => {
   const GAP = 6;  // px, to the button and to the edges of the window
   const MOVED = 16;  // px
+  const TYPING = 1000;  // ms between two digits of one number
   let menu = null;
   let button = null;
   let key = '';
   let top = 0;  // where the button was when the menu opened
+  let long = false;
+  let typed = '', typedAt = 0;
 
   function close(focus = false) {
     if (!menu) return;
@@ -27,17 +32,18 @@ const PopMenu = (() => {
     top = b.top;
     const bar = document.body.classList.contains('np-full-open') ? null : document.getElementById('now-playing')?.getBoundingClientRect();
     const bottom = bar?.height ? Math.min(bar.top, innerHeight) : innerHeight;
+    if (long) menu.style.maxHeight = `${Math.max(160, bottom - b.bottom, b.top) - 2 * GAP}px`;
     const { offsetWidth: w, offsetHeight: h } = menu;
     const under = b.bottom + GAP + h <= bottom - GAP || b.top - GAP - h < GAP;  // no room above either: under it, over the bar
     menu.style.top = `${Math.max(GAP, under ? b.bottom + GAP : b.top - GAP - h)}px`;
-    menu.style.left = `${Math.max(GAP, Math.min(b.right - w, innerWidth - w - GAP))}px`;
+    menu.style.left = `${Math.max(GAP, Math.min(long ? b.left : b.right - w, innerWidth - w - GAP))}px`;
   }
 
   function _itemHtml(it) {
     if (it.line) return '<div class="pop-line" role="separator"></div>';
     const choice = it.on !== undefined;
-    return `<button type="button" role="${choice ? 'menuitemradio' : 'menuitem'}" tabindex="-1" ${choice ? `aria-checked="${it.on}"` : ''} ${it.list ? 'aria-haspopup="menu"' : ''}>
-      <i aria-hidden="true" class="bi ${choice ? (it.on ? 'bi-check-lg' : 'pop-no-icon') : it.icon}"></i>${it.mark || ''}<span class="pop-name">${esc(it.name)}</span>${it.says ? `<span class="pop-says">${esc(it.says)}</span>` : ''}${it.list ? '<i aria-hidden="true" class="bi bi-chevron-right pop-more"></i>' : ''}</button>`;
+    return `<button type="button" role="${choice ? 'menuitemradio' : 'menuitem'}" tabindex="-1" ${choice ? `aria-checked="${it.on}"` : ''} ${it.list ? 'aria-haspopup="menu"' : ''} ${it.number !== undefined ? `data-number="${it.number}"` : ''}>
+      ${it.last ? '' : `<i aria-hidden="true" class="bi ${choice ? (it.on ? 'bi-check-lg' : 'pop-no-icon') : it.icon}"></i>`}${it.mark || ''}<span class="pop-name">${esc(it.name)}</span>${it.says ? `<span class="pop-says">${esc(it.says)}</span>` : ''}${it.list ? '<i aria-hidden="true" class="bi bi-chevron-right pop-more"></i>' : ''}</button>`;
   }
 
   /** The items of `make`, a function: asked again after a choice, for what is set now. `back`: the list this one was opened from. */
@@ -50,21 +56,25 @@ const PopMenu = (() => {
       el.addEventListener('click', () => {
         if (it.back) _show(it.back.make, null, it.back.at);
         else if (it.list) _show(it.list, { name: it.name, make, at: i }, 1);
-        else if (it.on !== undefined) { it.run(); if (menu) _show(make, back, i); }
+        else if (it.on !== undefined && !it.last) { it.run(); if (menu) _show(make, back, i); }
         else { close(true); it.run(); }
       });
     });
     _place();
-    (menu.children[at] || menu.firstElementChild).focus({ preventScroll: true });
+    const start = menu.children[long ? items.findIndex(it => it.on) : at] || menu.firstElementChild;
+    if (long) menu.scrollTop = start.offsetTop - (menu.clientHeight - start.offsetHeight) / 2;
+    start.focus({ preventScroll: true });
   }
 
   /** `id`: what the menu is for; asked for again, it closes. */
-  function toggle(el, id, make) {
+  function toggle(el, id, make, { list = false } = {}) {
     const same = button && key === id;
     close();
     if (same) return;
     button = el;
     key = id;
+    long = list;
+    typed = '';
     button.setAttribute('aria-expanded', 'true');
     menu = document.createElement('div');
     menu.className = 'pop-menu';
@@ -83,6 +93,11 @@ const PopMenu = (() => {
     const at = items.indexOf(document.activeElement);
     const to = { ArrowDown: (at + 1) % items.length, ArrowUp: (at <= 0 ? items.length : at) - 1, Home: 0, End: items.length - 1 }[e.key];
     if (to !== undefined) items[to].focus();
+    else if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && items.some(b => b.dataset.number)) {
+      typed = (Date.now() - typedAt < TYPING ? typed : '') + e.key;
+      typedAt = Date.now();
+      items.find(b => b.dataset.number === typed)?.focus();
+    }
     else if (e.key === 'Escape') close(true);
     else if (e.key === 'Tab') { close(true); return; }  // on from the button
     else return;

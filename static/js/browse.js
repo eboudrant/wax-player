@@ -464,7 +464,7 @@ function _tlRowHtml(t, i) {
         <p ${rowKey([t.title, t.artist].filter(Boolean).join(', '))} data-slide class="text-sm text-on-surface truncate">${esc(t.title)}</p>
         <p class="text-xs text-on-surface-v truncate">${esc(t.artist)}<span class="tl-sm-only">${t.artist ? ' · ' : ''}${esc(t.album)}</span></p>
       </div>
-      <span class="tl-md text-sm text-on-surface-v truncate"><span class="hover:text-primary cursor-pointer" data-act="link" role="link" tabindex="0" onclick="event.stopPropagation();showAlbum(${t.album_id})">${esc(t.album)}</span></span>
+      <span class="tl-md text-sm text-on-surface-v truncate"><span class="hover:text-primary cursor-pointer" data-act="link" role="link" tabindex="0" onclick="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span></span>
       <span class="tl-md text-xs text-outline tabular-nums">${t.year || ''}</span>
       <span class="tl-xl text-xs text-outline tabular-nums truncate">${_shortDate(date)}</span>
       <span class="tl-xl text-xs text-outline tabular-nums text-right">${t.plays || ''}</span>

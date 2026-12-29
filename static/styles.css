@@ -1643,17 +1643,49 @@ body.np-full-open #now-playing { visibility: hidden; }
 
 /* ── sets: albums grouped into one (albumsets.js) ───────── */
 .disc-heading { display: flex; align-items: center; gap: 10px; padding: 12px 0 2px; scroll-margin-top: 80px; }
-.disc-strip { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 12px; }
-.disc-strip button {
-  min-width: 36px; height: 36px; padding: 0 8px;
-  border-radius: var(--wx-radius);
-  border: 1px solid rgb(var(--wx-outline-v) / 0.5);
-  font-size: var(--wx-text-xs);
-  font-variant-numeric: tabular-nums;
-  color: rgb(var(--wx-on-surface-v));
-  transition: border-color 0.15s, color 0.15s;
+/* an album of many discs (discs.js): the bar stays under the top bar while the tracks pass */
+.disc-bar {
+  position: sticky; top: calc(57px + env(safe-area-inset-top)); z-index: 30;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px;
+  margin-inline: -4px; padding: 4px;
+  border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.4);
 }
-.disc-strip button:hover { border-color: rgb(var(--wx-primary)); color: rgb(var(--wx-primary)); }
+/* large letters: "All" goes below the name when there is no room beside it */
+.disc-pick-room { flex: 1 1 14em; min-width: 0; font-size: var(--wx-text-lg); }
+.disc-pick {
+  display: inline-flex; align-items: center; gap: 10px;
+  max-width: 100%; min-height: 48px; padding: 0 8px;
+  border-radius: var(--wx-radius);
+  font-weight: 700; line-height: 1.25; text-align: left;
+  color: rgb(var(--wx-on-surface));
+}
+.disc-pick > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.disc-pick .bi { font-size: 0.8em; color: rgb(var(--wx-on-surface-v)); }
+.disc-pick:hover, .disc-pick:hover .bi { color: rgb(var(--wx-primary)); }
+.disc-all { min-width: 48px; height: 48px; padding: 0 2px; font-size: var(--wx-text-sm); font-weight: 700; }
+.disc-all > span {
+  display: flex; align-items: center; justify-content: center;
+  height: 36px; padding: 0 14px;
+  border-radius: var(--wx-radius-full);
+  background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface));
+}
+.disc-all[aria-pressed="true"] > span { background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
+.disc-line { display: flex; align-items: center; padding: 6px 12px 0 16px; font-size: var(--wx-text-xs); color: rgb(var(--wx-on-surface-v)); }
+#disc-tracks { margin-top: 8px; }
+.pop-number { flex: none; width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; color: rgb(var(--wx-outline)); }
+.pop-menu button[data-number] .pop-name { white-space: normal; overflow-wrap: anywhere; padding-block: 4px; }
+.pop-menu button[data-number] .pop-says { flex: none; }
+.pop-menu button[data-number][aria-checked="true"] { background: rgb(var(--wx-on-surface) / 0.14); font-weight: 700; }
+/* on a phone the cover stands beside the title, so that the discs show at once */
+@container (max-width: 41.99rem) {
+  .album-top.many-discs { grid-template-columns: 116px minmax(0, 1fr); gap: 1rem; align-items: center; }
+  .many-discs > :last-child { display: contents; }
+  #detail-body .many-discs > :last-child > * { grid-column: 1 / -1; margin: 0; }
+  #detail-body .many-discs > :last-child > :first-child { grid-column: 2; }
+  .many-discs h3 { font-size: var(--wx-text-2xl); }
+  .many-discs .cover-edit-btn { font-size: 0; gap: 0; }  /* the picture alone: its words would hide the cover */
+  .many-discs .cover-edit-btn .bi { font-size: var(--wx-text-sm); }
+}
 .queue-disc { padding: 10px 8px 2px; font-size: var(--wx-text-xs); color: rgb(var(--wx-primary)); }
 
 .set-hint {

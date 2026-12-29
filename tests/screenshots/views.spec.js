@@ -5612,6 +5612,159 @@ test.describe('Design system showcase (static/lab/)', () => {
   });
 });
 
+test.describe('An album of many discs', () => {
+  const NAMES = ['First Light', 'Paper Boats', 'Harbour Lights', 'Ember', 'Low Tide Letters', 'A Winter in the Valley', 'Lamp Oil', 'The Long Way Round, Part Two',
+    'Copper', '', 'Small Hours', 'Kettle', 'Demos One', 'Demos Two'];
+  const TITLES = ['Silver Garden', 'Early Lights', 'Last Tram Home', 'Slow Lantern', 'Winter Morning', 'Hollow Road', 'Amber Boats', 'Harbour Letters', 'Paper Tide', 'Northern Weather'];
+  const COUNT = n => (n === 14 ? 2 : 6 + (n * 7) % 5);  // the last one is short
+  const id = (disc, no) => 9000 + disc * 100 + no;
+
+  /** Album 1 with 14 discs. `playing`: the track that plays. */
+  async function open(page, { playing = 0, hash = '#album/1' } = {}) {
+    await mockApi(page);
+    const album = FAKE.albumDetail(1);
+    const one = album.tracks[0];
+    album.title = 'The Complete Recordings';
+    album.set = true;
+    album.tracks = NAMES.flatMap((name, d) => Array.from({ length: COUNT(d + 1) }, (_, i) => ({ ...one, id: id(d + 1, i + 1), title: TITLES[(i + d) % 10], track_no: i + 1,
+      disc_no: d + 1, disc_title: name || album.title, duration: 150 + ((i * 37 + d * 11) % 200), plays: 0, listened: 0, liked: false })));
+    album.track_count = album.tracks.length;
+    album.duration = album.tracks.reduce((s, t) => s + t.duration, 0);
+    const state = FAKE.player();
+    if (playing) state.track = { ...state.track, id: playing, album_id: 1 };
+    const sent = [];
+    await page.route('**/api/albums/1', r => r.fulfill({ json: album }));
+    await page.route('**/api/player', r => r.fulfill({ json: state }));
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/player/')) sent.push([r.url().split('/api/player/')[1], r.postDataJSON()]); });
+    await page.goto(`/${hash}`);
+    await page.waitForLoadState('networkidle');
+    return { album, sent, state };
+  }
+  const pick = page => page.locator('#disc-pick');
+  const all = page => page.locator('#disc-all');
+  const rows = page => page.locator('#disc-tracks .track-row');
+  const item = (page, name) => page.getByRole('menuitemradio', { name });
+
+  test('one disc is shown, the selector opens the others, and the choice is kept on this device', async ({ page }) => {
+    const { sent } = await open(page);
+    await expect(pick(page)).toHaveText('Disc 1 · First Light');
+    await expect(pick(page)).toHaveAccessibleName('Disc 1 of 14, First Light, choose a disc');
+    await expect(rows(page)).toHaveCount(COUNT(1));
+    await expect(page.locator('.disc-heading')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('discs.png');
+
+    await pick(page).click();
+    await expect(page.locator('.pop-menu button')).toHaveCount(14);
+    await expect(item(page, 'First Light')).toBeFocused();
+    await page.keyboard.press('1');  // a number of two digits
+    await page.keyboard.press('2');
+    await expect(item(page, 'Kettle')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(item(page, 'Small Hours')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(pick(page)).toHaveText('Disc 12 · Kettle');
+    await expect(pick(page)).toBeFocused();
+    await expect(page.locator('#disc-say')).toHaveText(`Disc 12, Kettle, ${COUNT(12)} tracks`);
+    await expect(rows(page)).toHaveCount(COUNT(12));
+    await expect(rows(page).first()).toHaveAttribute('data-track-id', String(id(12, 1)));
+
+    // a tap plays the album from there, the buttons only this disc
+    const before = NAMES.slice(0, 11).reduce((n, _, d) => n + COUNT(d + 1), 0);
+    await rows(page).nth(1).locator('[data-act="row"]').click();
+    await page.getByRole('button', { name: 'Play disc 12' }).click();
+    await page.getByRole('button', { name: 'More for disc 12' }).click();
+    await page.getByRole('menuitem', { name: 'Add to queue' }).click();
+    const ids = Array.from({ length: COUNT(12) }, (_, i) => id(12, i + 1));
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent[0]).toEqual(['play', expect.objectContaining({ album_id: 1, index: before + 1 })]);
+    expect(sent[1]).toEqual(['play', expect.objectContaining({ track_ids: ids })]);
+    expect(sent[2]).toEqual(['queue/add', expect.objectContaining({ track_ids: ids, where: 'end' })]);
+
+    await page.reload();
+    await expect(pick(page)).toHaveText('Disc 12 · Kettle');
+    await page.evaluate(() => _renderAlbumBody(_currentAlbum));  // drawn again after an edit: still there
+    await expect(pick(page)).toHaveText('Disc 12 · Kettle');
+  });
+
+  test('the disc that plays opens first and has the sound sign; a disc without a name says its number', async ({ page }) => {
+    const { state } = await open(page, { playing: id(10, 3) });
+    await expect(pick(page)).toHaveText('Disc 10');
+    await expect(rows(page).nth(2)).toHaveClass(/track-current/);
+    state.track = { ...state.track, id: id(11, 1) };  // the music goes on: the page does not change by itself
+    await page.evaluate(() => pollPlayer());
+    await expect(rows(page)).toHaveCount(COUNT(10));
+    await expect(pick(page)).toHaveText('Disc 10');
+    await pick(page).click();
+    await expect(item(page, 'Disc 10')).toHaveAttribute('aria-checked', 'true');
+    await expect(item(page, 'Disc 10')).toBeInViewport();
+    await expect(item(page, 'Small Hours').getByLabel('Playing')).toBeVisible();
+    await expect(page.locator('.pop-menu .bi-volume-up-fill')).toHaveCount(1);
+    await expect(page).toHaveScreenshot('discs-open.png');
+    await page.keyboard.press('Escape');
+    await expect(pick(page)).toBeFocused();
+    await expect(page.locator('#view-album')).toBeVisible();
+  });
+
+  test('"All" is one list; the bar stays and says the disc one is in, a choice goes there', async ({ page }) => {
+    const { album } = await open(page);
+    await expect(all(page)).toHaveAttribute('aria-pressed', 'false');
+    await all(page).click();
+    await expect(all(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows(page)).toHaveCount(album.tracks.length);
+    await expect(page.locator('.disc-heading')).toHaveCount(14);
+    const underBar = n => page.evaluate(d => document.querySelector(`#disc-tracks .disc-heading[data-disc="${d}"]`).getBoundingClientRect().top
+      - document.getElementById('disc-bar').getBoundingClientRect().bottom, n);
+
+    await pick(page).click();
+    await item(page, 'Low Tide Letters').click();
+    await expect(pick(page)).toHaveText('Disc 5 · Low Tide Letters');
+    expect(Math.abs(await underBar(5))).toBeLessThan(2);
+    await expect(page).toHaveScreenshot('discs-all.png');
+
+    await page.evaluate(() => document.querySelector('#disc-tracks .disc-heading[data-disc="7"]').scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await page.evaluate(() => window.scrollBy({ top: 60, behavior: 'instant' }));
+    await expect(pick(page)).toHaveText('Disc 7 · Lamp Oil');
+    await expect(page.locator('#disc-bar')).toBeInViewport();
+
+    await pick(page).click();  // the last one is too short to come up to the bar
+    await item(page, 'Demos Two').click();
+    await page.waitForTimeout(100);
+    await expect(pick(page)).toHaveText('Disc 14 · Demos Two');
+
+    await all(page).click();  // back to the one disc that the bar says, from its first track
+    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page).first()).toBeInViewport();
+    await all(page).click();
+    await expect(pick(page)).toHaveText('Disc 14 · Demos Two');
+    await expect(rows(page).last()).toBeInViewport();
+    await page.reload();  // it opens with one disc
+    await expect(all(page)).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('opened for a track: its disc, the track in view', async ({ page }) => {
+    await open(page, { playing: id(2, 1), hash: '#library' });
+    await page.evaluate(t => showAlbum(1, t), id(9, 8));
+    await expect(pick(page)).toHaveText('Disc 9 · Copper');
+    await expect(rows(page).nth(7)).toBeInViewport();
+    await page.evaluate(() => { location.hash = '#library'; });
+    await expect(page.locator('#view-album')).toBeHidden();
+    await page.evaluate(() => showAlbum(1));  // and not for that track again
+    await expect(pick(page)).toHaveText('Disc 2 · Paper Boats');
+  });
+
+  test('large text: "All" goes below the name', async ({ page }) => {
+    test.skip(isDesktop(page));
+    await page.addInitScript(() => localStorage.setItem('wp.discs', '[[1, 8]]'));
+    await open(page);
+    await page.evaluate(() => document.documentElement.style.setProperty('--wx-text-scale', '1.3'));
+    const [name, button] = [await pick(page).boundingBox(), await all(page).boundingBox()];
+    expect(button.y).toBeGreaterThanOrEqual(name.y + name.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
 test.describe('Sets: albums grouped into one', () => {
   const dialog = page => page.locator('#set-modal');
   const names = page => dialog(page).locator('.set-name').evaluateAll(els => els.map(e => e.value));
@@ -5765,11 +5918,12 @@ test.describe('Sets: albums grouped into one', () => {
     await dialog(page).locator('#set-title').fill('Four of a Kind');
     await dialog(page).locator('#set-save').click();
     await expect(page.locator('#detail-body h3').first()).toHaveText('Four of a Kind');
-    await expect(page.locator('#detail-body .disc-strip button')).toHaveCount(4);  // numbers to jump to a disc
     await expect(page.locator('body')).not.toHaveClass(/selecting/);
-    await page.locator('#detail-body .disc-strip').scrollIntoViewIfNeeded();
-    await page.locator('.disc-strip button').nth(2).click();
-    await expect(page.locator('#detail-body .disc-heading').nth(2)).toBeInViewport();
+    await expect(page.locator('#disc-pick')).toHaveText('Disc 1 · Neon Atlas');  // four discs: one at a time
+    await expect(page.locator('#detail-body .disc-heading')).toHaveCount(0);
+    await page.locator('#disc-pick').click();
+    await page.getByRole('menuitemradio', { name: 'Low Tide Radio' }).click();
+    await expect(page.locator('#disc-pick')).toHaveText('Disc 3 · Low Tide Radio');
   });
 
   test('the library finds a set by a disc, and the queue names its discs', async ({ page }) => {
