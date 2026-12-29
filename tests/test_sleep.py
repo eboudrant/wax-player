@@ -218,6 +218,44 @@ class SleepTest(unittest.TestCase):
         jump.join(5)
         self.assertEqual(self.pl.queue[self.pl.index].track, 1, "it does not start after the pause")
 
+    def meanwhile(self, command):
+        """`command` comes while the device wakes up for the one before, and is done first: it finds the device awake."""
+        wake = mock.patch.object(self.pl, "wake")
+        w = wake.start()
+        self.addCleanup(wake.stop)
+        w.side_effect = lambda: (setattr(w, "side_effect", None), command())
+
+    def tracks(self):
+        return [e.track for e in self.pl.queue], self.pl.index
+
+    def test_the_album_chosen_last_while_the_device_wakes_up_is_the_one_that_plays(self):
+        self.meanwhile(lambda: self.pl.play_tracks([4, 3], 1))
+        state = self.pl.play_tracks([1, 2], 0)
+        self.assertEqual((self.tracks(), state["track"]["title"]), (([4, 3], 1), "Song 3"))
+        self.meanwhile(lambda: self.pl.play_tracks([1, 2], 0))
+        with mock.patch.object(player.history, "get", return_value={"track_id": 4, "outcome": "finished", "position": 0, "duration": 9}):
+            self.pl.play_history(1)
+        self.assertEqual(self.tracks(), ([1, 2], 0), "a track of the history was asked for before")
+
+    def test_a_tap_on_a_track_that_is_gone_does_not_keep_the_album_from_playing(self):
+        self.pl.play_tracks([1, 2], 0)
+
+        def tap():
+            with self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+                self.pl.jump(1, entry=10**9)
+
+        self.meanwhile(tap)
+        self.pl.play_tracks([4, 3], 0)
+        self.assertEqual(self.tracks(), ([4, 3], 0))
+        self.meanwhile(lambda: self.pl.jump(1))
+        self.pl.play_tracks([1, 2], 0)
+        self.assertEqual(self.tracks(), ([4, 3], 1), "one that is there was chosen last")
+
+    def test_next_while_the_device_wakes_up_is_a_step_in_the_album_asked_for(self):
+        self.meanwhile(self.pl._new_command)  # a Next waits for the device as well, and comes after
+        self.pl.play_tracks([4, 3], 0)
+        self.assertEqual(self.tracks(), ([4, 3], 0))
+
     def test_a_device_that_does_not_wake_is_told_and_keeps_the_queue(self):
         self.pl.go_to_sleep()
         FakeCambridge.stuck = True
