@@ -103,6 +103,15 @@ def load(c) -> list[dict]:
     return sets
 
 
+def whole_sets(c, keys: set[str]) -> set[str]:
+    """These albums and all discs of the sets they are in: a set is never worked out from a part of it. Two sets may name the same album
+    (their discs became one when they were tagged anew), so the discs of the one lead to the other."""
+    keys, sets = set(keys), [{d["disc_key"] for d in s["discs"]} for s in load(c)]
+    while more := {k for discs in sets if discs & keys for k in discs} - keys:
+        keys |= more
+    return keys
+
+
 def follow(c, moves: dict[str, set[str]], alive: set[str]) -> None:
     """Albums whose key changed (retagged, joined or split by a rule of the scanner): the sets that hold them follow.
     `moves` and `alive` as in userdata.move_album_keys."""
@@ -693,7 +702,11 @@ def _new_genre(body: dict, sid: str, keys: list[str]) -> str | None:
         raise SetError(str(e)) from e
     units, _ = _found()
     was = _shown_genre(set_key(sid)) if sid else _genre_of([units[k] for k in keys if k in units])
-    return genre if genre != albumedits.clean_genres(was) else None  # the form's own words, written as we write them
+    try:
+        was = albumedits.clean_genres(was)  # the form's own words, written as we write them
+    except albumedits.EditError:
+        pass  # too long for a correction, so what was written is another one
+    return genre if genre != was else None
 
 
 def save(body: dict, sid: str = "") -> int | None:

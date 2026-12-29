@@ -5642,10 +5642,11 @@ test.describe('Sets: albums grouped into one', () => {
     await open(page, '#album/9');
     let go, sent = 0;
     const held = new Promise(r => { go = r; });
-    let lost = true;
+    let lost = 'all';
     await page.route('**/api/sets', async route => {
       sent += 1;
-      if (lost) return route.abort();
+      if (lost === 'all') return route.abort();
+      if (lost) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"alb' });  // cut off on its way
       await held;
       return route.fallback();
     });
@@ -5656,7 +5657,13 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(save).toHaveText('Group 2 discs');
     await expect(save).toBeEnabled();
 
-    lost = false;
+    lost = 'half';
+    await save.click();
+    await expect.poll(() => sent).toBe(2);
+    await expect(dialog(page).locator('#set-error')).toContainText('It may be done all the same');
+    await expect(save).toBeEnabled();
+
+    lost = '';
     await save.click();
     await expect(save).toHaveText('Grouping…');
     await expect(save).toBeDisabled();
@@ -5666,7 +5673,7 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(save).toHaveText('Grouping…');
     await page.evaluate(() => AlbumSets.save());
     await expect(dialog(page).locator('.set-footer')).toHaveScreenshot('set-working.png', { animations: 'disabled' });
-    expect(sent).toBe(2);
+    expect(sent).toBe(3);
     go();
     await expect(page.locator('#detail-body h3').first()).toHaveText('Tides');
 

@@ -644,8 +644,8 @@ def _store_set_discs(c, rows: list[dict], only: set[str] | None = None) -> None:
 def _around(c, only: set[str]) -> list[dict] | None:
     """The tracks of these albums, by their keys before the sets, and all that decide with them how they are grouped: those beside them
     in their folders. None: only the whole library tells, as something in it is not grouped yet."""
-    if c.execute("SELECT 1 FROM tracks WHERE home_key = '' LIMIT 1").fetchone():
-        return None
+    if _grouping_version() != GROUPING_VERSION or c.execute("SELECT 1 FROM tracks WHERE home_key = '' LIMIT 1").fetchone():
+        return None  # an update or a backup brought back, and no scan since
     c.execute("CREATE TEMP TABLE IF NOT EXISTS only_keys (key TEXT PRIMARY KEY)")
     c.execute("CREATE TEMP TABLE IF NOT EXISTS only_folders (folder TEXT PRIMARY KEY)")
     c.execute("DELETE FROM only_keys")
@@ -673,6 +673,7 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     written = ("album_id", "album_disc", "home_key", "disc_name", *albumedits.TRACK_COLUMNS)
     with database.lock():
         c = database.conn()
+        only = albumsets.whole_sets(c, only) if only is not None else None
         rows = _around(c, only) if only is not None else None
         if rows is None:
             only, rows = None, [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]

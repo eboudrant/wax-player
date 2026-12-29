@@ -13,13 +13,11 @@ const AlbumSets = (() => {
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   async function post(path, body = {}) {
-    let r;
-    try {
-      r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
-    } catch {  // sent or not, done or not: nobody knows
+    const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }).catch(() => null);
+    const data = await r?.json().catch(() => null) || (r && !r.ok ? {} : null);
+    if (!data) {  // no answer, or one that was cut off: done or not, nobody knows
       throw Object.assign(new Error('No answer from wax-player. It may be done all the same: look at your library before you try again.'), { lost: true });
     }
-    const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || `error ${r.status}`);
     return data;
   }

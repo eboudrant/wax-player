@@ -497,9 +497,11 @@ class OnlyItsAlbumsTest(unittest.TestCase):
         self.dir, self.n = Path(tmp.name), 0
         self.full = scanner.rebuild_albums
         self.whole = 0
-        p = mock.patch.object(scanner, "rebuild_albums", self.rebuild)
-        p.start()
-        self.addCleanup(p.stop)
+        self.around = scanner._around
+        for name, own in (("rebuild_albums", self.rebuild), ("_around", self.some)):
+            p = mock.patch.object(scanner, name, own)
+            p.start()
+            self.addCleanup(p.stop)
 
     def new(self):
         self.n += 1
@@ -510,6 +512,12 @@ class OnlyItsAlbumsTest(unittest.TestCase):
         if only is None:
             self.whole += 1
         return self.full(announce, only)
+
+    def some(self, c, only):
+        rows = self.around(c, only)
+        if rows is None:  # not sure: the whole library after all
+            self.whole += 1
+        return rows
 
     def dump(self) -> dict:
         with database.lock():
@@ -580,8 +588,80 @@ class OnlyItsAlbumsTest(unittest.TestCase):
                     self.assertIn("in another set", str(e))
                     continue
                 done[what] += 1
-                self.same(f"{round_}.{step} {what}")
+                if round_ % 2:
+                    self.same(f"{round_}.{step} {what}")
+            self.same(f"{round_} after all")  # and what several steps add up to
         self.assertGreater(min(done[w] for w in ("group", "change", "ungroup", "restore", "correct")), 3, done)
+
+    def three(self) -> dict:
+        self.new()
+        for title in ("Pier", "Gull", "Mole", "Fold"):
+            add_album(f"Mira/{title}", title, "Mira", 2001, ["Rope", "Crane"])
+        self.full()
+        self.whole = 0
+        return {a["title"]: a["id"] for a in database.query("SELECT id, title FROM albums")}
+
+    def test_two_sets_that_name_the_same_album(self):
+        """Their discs became one album when they were tagged anew: the older set has it."""
+        for change in ("genre", "ungroup"):
+            ids = self.three()
+            first = albumsets.save({"title": "One", "artist": "Mira", "discs": [{"id": ids["Pier"]}, {"id": ids["Gull"]}]})
+            second = albumsets.save({"title": "Two", "artist": "Mira", "discs": [{"id": ids["Mole"]}, {"id": ids["Fold"]}]})
+            sids = {i: albumsets.set_id_of(database.query("SELECT key FROM albums WHERE id = ?", (i,))[0]["key"]) for i in (first, second)}
+            with database.lock():
+                c = database.conn()
+                gull = c.execute("SELECT disc_key FROM u.album_set_discs WHERE set_id = ? ORDER BY position DESC", (sids[first],)).fetchone()[0]
+                c.execute("INSERT INTO u.album_set_discs (set_id, disc_key, position, name, title) VALUES (?, ?, 3, '', 'Gull')", (sids[second], gull))
+                c.commit()
+            self.full()
+            self.whole = 0
+            if change == "genre":
+                albumedits.save(second, {"genre": "Dub"})
+                self.assertEqual({a["title"]: a["track_count"] for a in database.query("SELECT * FROM albums")}, {"One": 4, "Two": 4})
+            else:
+                albumsets.ungroup(sids[first])
+                self.assertEqual({a["title"]: a["track_count"] for a in database.query("SELECT * FROM albums")}, {"Pier": 2, "Two": 6})
+            self.same(change)
+
+    def test_a_correction_that_a_new_set_overtook(self):
+        ids = self.three()
+        real = scanner.rebuild_albums
+
+        def late(**kw):  # another page groups it right before the correction works it out
+            with mock.patch.object(scanner, "rebuild_albums", real):
+                albumsets.save({"title": "Both", "artist": "Mira", "discs": [{"id": ids["Pier"]}, {"id": ids["Gull"]}]})
+                return real(**kw)
+
+        with mock.patch.object(scanner, "rebuild_albums", late):
+            albumedits.save(ids["Pier"], {"title": "Jetty"})
+        self.assertEqual({a["title"]: a["track_count"] for a in database.query("SELECT * FROM albums")}, {"Both": 4, "Mole": 2, "Fold": 2})
+        self.same("overtaken")
+
+    def test_a_backup_brought_back_and_not_scanned_yet(self):
+        ids = self.three()
+        albumsets.save({"title": "All", "artist": "Mira", "discs": [{"id": ids[t]} for t in ("Pier", "Gull", "Mole")]})
+        with database.lock():  # the library as it was before the set
+            database.conn().execute("UPDATE u.album_sets SET ungrouped = 1")
+            database.conn().commit()
+        self.full()
+        with database.lock():
+            database.conn().execute("UPDATE u.album_sets SET ungrouped = 0")
+            database.conn().commit()
+            database.conn().execute("PRAGMA main.user_version = 0")
+        fold = database.query("SELECT id FROM albums WHERE title = 'Fold'")[0]["id"]
+        albumedits.save(fold, {"year": "1980"})
+        self.assertEqual(self.whole, 1)
+        self.assertEqual({a["title"]: a["track_count"] for a in database.query("SELECT * FROM albums")}, {"All": 6, "Fold": 2})
+
+    def test_genres_too_long_to_keep_can_be_shortened(self):
+        ids = self.three()
+        with database.lock():
+            database.conn().execute("UPDATE tracks SET genre = ?", ("Slow; " * 80,))
+            database.conn().commit()
+        self.full()
+        albumsets.forget()
+        album = albumsets.save({"title": "Both", "artist": "Mira", "genre": "Slow", "discs": [{"id": ids["Pier"]}, {"id": ids["Gull"]}]})
+        self.assertEqual(database.query("SELECT genre FROM albums WHERE id = ?", (album,))[0]["genre"], "Slow")
 
     def test_the_whole_library_when_it_is_not_sure(self):
         self.new()
