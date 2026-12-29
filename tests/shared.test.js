@@ -295,6 +295,19 @@ test('an album\'s page: the cases, on the page\'s own code', () => {
   for (const c of lengths) assert.deepEqual([page.fmtDuration(c.seconds), page.fmtLength(c.seconds)], [c.track, c.album], `${c.seconds} s`);
 });
 
+test('the discs of a set as one disc: the cases, on the page\'s own code', () => {
+  const { orders, numbered } = json('cases/one-disc.json');
+  const page = vm.createContext({});
+  const OneDisc = vm.runInContext(`${fs.readFileSync(path.join(SHARED, '../static/js/onedisc.js'), 'utf8')};OneDisc`, page);
+  const names = list => Array.from(list, t => t.ref);
+  for (const c of orders) {
+    const tracks = c.tracks.map(([ref, disc, file, file_number, tag_disc, tag_number, missing]) => ({ ref, disc, file, file_number, tag_disc, tag_number, missing: !!missing }));
+    const out = OneDisc.orders(tracks, c.albums);
+    assert.deepEqual(Object.keys(out).map(k => [k, names(out[k])]), Object.entries(c.out), c.name);
+  }
+  for (const c of numbered) assert.deepEqual(names(OneDisc.numbered(c.tracks.map(ref => ({ ref })), c.track, c.typed)), c.out, c.name);
+});
+
 test('where the track is: the cases, on the page\'s own code', () => {
   for (const c of json('cases/position.json').cases) {
     const clock = { now: 0 };
