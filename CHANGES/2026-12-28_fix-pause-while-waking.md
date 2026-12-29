@@ -16,7 +16,7 @@ Now a Pause (or Stop) in these seconds is for the music that waits:
 - What is left: when the server starts again between the Pause and Play, the device may go back to the track it had before.
 
 ## Changes
-- `server/player.py`: `_wake_for`, `_holds`, `_hold`, `_go_on`, `_is_ready`, `_stand_ready`, `_stays`, `_quiet`, `_pause`; `play_tracks`, `play_history`, `jump`, `resume`, `next`, `previous`, `pause`, `stop`, `go_to_sleep`
+- `server/player.py`: `_wake_for`, `_holds`, `_hold`, `_go_on`, `_is_ready`, `_stand_ready`, `_stays`, `_stays_put`, `_quiet`, `_pause`; `play_tracks`, `play_history`, `jump`, `resume`, `next`, `previous`, `pause`, `stop`, `go_to_sleep`
 
 ## Verification
 - `tests/test_sleep.py`: each of these, against a pretend device that sleeps and wakes up. Not tried on a real device.

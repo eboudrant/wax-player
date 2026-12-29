@@ -399,6 +399,43 @@ class SleepTest(unittest.TestCase):
                     presses[0].join(5)
                 self.assertEqual((self.dev.transport, self.pl.state()["playing"]), ("PAUSED_PLAYBACK", False))
 
+    def test_a_pause_that_looks_what_plays_is_not_for_an_album_chosen_meanwhile(self):
+        for hold in (self.pl.pause, self.pl.stop):
+            with self.subTest(hold.__name__):
+                self.pl.play_tracks([1, 2, 3], 0)
+                self.poll("PLAYING", 5)
+                sounds, chosen = self.pl.sounds, []
+
+                def meanwhile(sounds=sounds, chosen=chosen):
+                    if not chosen:
+                        chosen.append(True)
+                        t = threading.Thread(target=lambda: self.pl._chooses(self.pl._new_command()))  # it goes on when the lock is free
+                        t.start()
+                        t.join(5)
+                    return sounds()
+
+                self.pl._waiting.add(0)  # an earlier press still waits
+                self.dev.calls.clear()
+                with mock.patch.object(self.pl, "sounds", side_effect=meanwhile):
+                    hold()
+                self.assertFalse({"Pause", "Stop"} & set(self.dev.calls))
+
+    def test_an_awake_device_does_not_lose_next(self):
+        self.pl.play_tracks([1, 2, 3], 0)
+        self.poll("PLAYING", 5)
+        control, pressed = self.pl._device_control, []
+
+        def quick(action, number=0):
+            if action == "next" and not pressed:
+                pressed.append(True)
+                self.pl.pause()
+                self.pl.resume()
+            return control(action, number)
+
+        with mock.patch.object(self.pl, "_device_control", side_effect=quick):
+            self.pl.next()
+        self.assertEqual((self.dev.transport, self.tracks()), ("PLAYING", ([1, 2, 3], 1)))
+
     def test_a_pause_right_before_the_music_starts_is_not_lost(self):
         for name, starts in (("Play", self.pl.resume), ("Next", self.pl.next), ("Back", self.pl.previous)):
             with self.subTest(name):
@@ -417,6 +454,22 @@ class SleepTest(unittest.TestCase):
                 with mock.patch.object(self.pl, "_holds", side_effect=then_pause):
                     starts()
                 self.assertEqual((self.dev.transport, self.tracks()), ("PAUSED_PLAYBACK", ([1, 2, 3], 1)))
+
+    def test_play_is_not_lost_behind_a_press_that_starts_nothing(self):
+        for name, first, then in (
+            ("Back, Play", self.pl.previous, (self.pl.resume,)),
+            ("Back, Pause, Play", self.pl.previous, (self.pl.pause, self.pl.resume)),
+            ("a track, Back, Play", lambda: self.pl.jump(2), (self.pl.previous, self.pl.resume)),
+            ("Next, Play", self.pl.next, (self.pl.resume,)),
+            ("an album, Back, Play", lambda: self.pl.play_tracks([4, 3], 0), (self.pl.previous, self.pl.resume)),
+        ):
+            with self.subTest(name):
+                self.pl.play_tracks([1, 2, 3], 1)
+                self.poll("PLAYING", 50)
+                self.pl.go_to_sleep()
+                with self.as_it_wakes(*then):
+                    first()
+                self.assertEqual((self.dev.transport, self.pl.state()["playing"]), ("PLAYING", True))
 
     def test_an_album_held_twice_still_starts_from_its_beginning(self):
         with self.as_it_wakes(self.pl.pause):
