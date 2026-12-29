@@ -10,7 +10,7 @@ Before it clicks the number, Playwright at times scrolls the list. The button of
 - The test brings a button into view before it presses it.
 
 ## Verification
-- With a record of the events, 3 of some 50 turns on GitHub failed, each with that press outside the window. With the change, 25 turns at each of the two sizes passed.
+- With a record of the events, 4 of 50 turns on GitHub failed, all at the phone size, each with that press outside the window. With the change, 25 turns at each of the two sizes passed.
 
 ## Files modified
 - `tests/screenshots/views.spec.js`
