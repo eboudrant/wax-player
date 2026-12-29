@@ -294,6 +294,25 @@ test.describe('Library', () => {
     });
   }
 
+  test('an older album list that comes late does not take the place of the newer one', async ({ page }) => {
+    await openLibrary(page);
+    const list = await page.evaluate(() => albums);
+    const newer = [...list, { ...list[0], id: 9001, title: 'Just Copied', folder: 'Just Copied' }];
+    let late = null, n = 0;
+    await page.route('**/api/albums', async route => {
+      if (n++) return route.fulfill({ json: newer });
+      await new Promise(done => { late = done; });
+      return route.fulfill({ json: list });
+    });
+    await page.evaluate(() => { loadAlbums().then(() => { window.lateCame = true; }); });
+    await expect.poll(() => late !== null).toBe(true);
+    await page.evaluate(() => { loadAlbums(); });
+    await expect.poll(() => page.evaluate(() => albums.length)).toBe(newer.length);
+    late();
+    await expect.poll(() => page.evaluate(() => window.lateCame)).toBe(true);
+    expect(await page.evaluate(() => albums.length)).toBe(newer.length);
+  });
+
   test('a new album pops up a toast: Go to opens it, Play plays it; a batch is one toast', async ({ page }) => {
     let list = FAKE.ALBUMS;
     let played = null;
