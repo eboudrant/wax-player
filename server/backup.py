@@ -544,8 +544,18 @@ def before_new_version() -> Path | None:
         data_from = last if _newer(last, config.VERSION) else ""
         user_db = config.DATA_DIR / "user.db"
         if user_db.is_file():
-            made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=(config.DATA_DIR / "library.db", user_db))
-            prune(local_dir(), 5, UPDATE_PREFIX, spare=(made,))
+            dbs = config.DATA_DIR / "library.db", user_db
+            try:
+                made = make_zip(local_dir(), UPDATE_PREFIX, include_library=False, dbs=dbs)
+            except OSError as e:
+                if local_dir() == config.BACKUP_DIR:
+                    raise
+                # the chosen folder is away or full, and this version may change the data now: rather a copy beside it than none
+                made = make_zip(config.BACKUP_DIR, UPDATE_PREFIX, include_library=False, dbs=dbs)
+                said = f"{e}. The backup before {versions.name(config.VERSION)} is in {config.BACKUP_DIR}"
+                print(f"  {said}", flush=True)
+                _set_status(error=said, error_at=time.time())
+            prune(made.parent, 5, UPDATE_PREFIX, spare=(made,))
             print(f"  new version ({last or 'unknown'} -> {config.VERSION}): your data backed up first, {made.name}", flush=True)
         mark.write_text(config.VERSION + "\n")
     except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:

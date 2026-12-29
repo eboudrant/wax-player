@@ -182,16 +182,21 @@ def _is_link(path: str, file: Path) -> bool:
 
 def _leads_to(keep: dict[str, Path], files: list[Path]) -> bool:
     """A file of the copy kept is one of `files`, through a link or as its folder is there twice. Told by the file, as one place may be spelled in
-    several ways. Hard links are files of their own: the other one stays when one goes."""
+    several ways. Hard links are files of their own: the other one stays when one goes, unless it has the same name in the same folder."""
     try:
-        going = {(s.st_dev, s.st_ino) for s in (f.stat() for f in files)}
+        going = {_number(f) for f in files}
+        places = {(_number(f.parent), f.name) for f in files}
         for path, f in keep.items():
-            s = f.stat()
-            if f in files or ((s.st_dev, s.st_ino) in going and (s.st_nlink == 1 or _is_link(path, f))):
+            if f in files or (_number(f) in going and (f.stat().st_nlink == 1 or _is_link(path, f) or (_number(f.parent), f.name) in places)):
                 return True
     except OSError as e:
         raise RemoveError(f"the files cannot be looked at right now: {e}", 409) from e
     return False
+
+
+def _number(p: Path) -> tuple[int, int]:
+    s = p.stat()
+    return s.st_dev, s.st_ino
 
 
 def _size(p: Path) -> int:

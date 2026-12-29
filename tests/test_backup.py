@@ -351,8 +351,10 @@ class BackupTest(unittest.TestCase):
         with self.assertRaisesRegex(backup.BackupError, "nothing was restored"):
             backup.restore(next(kept.glob("*.zip")), exit_after=None)
         self.assertFalse((self.data / backup.PENDING).exists())
-        with mock.patch.object(config, "VERSION", "26.9.0"):
-            self.assertIsNone(backup.before_new_version(), "said, and the server starts")
+        with mock.patch.object(config, "VERSION", "26.9.0"):  # it may change the data now: a copy where there is room for one, and where is said
+            made = backup.before_new_version()
+        self.assertEqual(made.parent, config.BACKUP_DIR)
+        self.assertRegex(backup.status()["error"], f"is not there.* is in {config.BACKUP_DIR}")
         self.assertFalse(share.parent.exists())
         backup.save_settings(dir=str(share))  # chosen again: made
         backup.run()

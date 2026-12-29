@@ -137,6 +137,23 @@ class TrashTest(unittest.TestCase):
         ):
             trash.plan(dup, keep)
 
+    def test_one_folder_that_is_in_the_library_twice(self):
+        """Mounted twice, and its files have hard links somewhere else: still one file under one name."""
+        keep, _, dup, _ = self.pair()
+        real, twice = self.music / "Old/Blue", self.music / "Hi/Blue"
+        for f in sorted(real.iterdir()):
+            os.link(f, self.music / f"elsewhere-{f.name}")
+        for one, other in zip(sorted(twice.iterdir()), sorted(real.iterdir()), strict=True):
+            one.unlink()
+            self.c.execute("UPDATE tracks SET path = ? WHERE path = ?", (f"Hi/Blue/{other.name}", f"Hi/Blue/{one.name}"))
+            os.link(other, twice / other.name)
+        self.c.commit()
+        self.assertTrue(trash.plan(dup, keep), "hard links in two folders")
+        number = trash._number
+        with mock.patch.object(trash, "_number", lambda p: number(real) if p == twice else number(p)):
+            with self.assertRaisesRegex(trash.RemoveError, "only ones"):
+                trash.plan(dup, keep)
+
     def test_hard_links_are_files_of_their_own(self):
         keep, _, dup, _ = self.pair()
         for one, other in zip(sorted((self.music / "Hi/Blue").iterdir()), sorted((self.music / "Old/Blue").iterdir()), strict=True):
