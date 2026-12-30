@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import unicodedata
 
-from server import database, userdata
+from server import database, tags, userdata
 
 # (table, column, extra condition): constants, never input
 TRACK_COLUMNS = (
@@ -46,7 +46,8 @@ _PRIVATE = {0xF020 + i: c for i, c in enumerate('"*:<>?\\| .')}
 
 def same(name: str) -> str:
     """One form for both spellings, to compare names."""
-    return unicodedata.normalize("NFC", name.translate(_PRIVATE))
+    name = name.translate(_PRIVATE)
+    return unicodedata.normalize("NFC", name) if len(name) <= tags.LONGEST else name
 
 
 def respelled(wanted: set[str], have: set[str]) -> dict[str, str]:
