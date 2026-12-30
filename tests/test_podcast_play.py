@@ -485,6 +485,26 @@ class EpisodeTest(test_podcastrelay.Publisher):
             self.assertEqual(self.place(), (0, 1) if state == "ENDED" else (900, 0))
             self.assertEqual((pl.index, pl.error), (int(state == "ENDED"), ""))
 
+    def test_a_browser_that_comes_back_goes_on_at_the_place(self):
+        """Its device was forgotten meanwhile, the player is still here: what was heard last counts, not what was kept last."""
+        page = {"uri": "", "state": "STOPPED", "position": 0, "duration": LENGTH, "cmd": 0}
+        dev = browser.BrowserDevice("abcdefgh12345678", "Browser")
+        dev.sync("tab", page)
+        self.pl = pl = player.Player(poll=False, udn=dev.udn)
+        pl.device = dev
+        pl.play_episode(self.number, from_start=True)
+        for at in (100, 1800):
+            d = dev.sync("tab", {**page, "uri": dev.uri, "cmd": dev.cmd, "state": "PLAYING", "position": at})
+            pl._poll()
+        self.assertIsNone(self.place(), "kept now and then only")
+        pl.device = dev = browser.BrowserDevice("abcdefgh12345678", "Browser")
+        dev.sync("tab", page)
+        with mock.patch.object(pl, "_seek_once_playing") as to:
+            pl.resume()
+        d = dev.sync("tab", page)
+        self.assertEqual((d["want"], str(self.number) in d["uri"]), ("PLAYING", True))
+        self.assertEqual({c.args[0] for c in to.call_args_list}, {1795.0})
+
     def test_the_volume_is_the_listeners_own(self):
         for key in ("A", None):  # None: the server has just started
             with mock.patch.object(self.pl.lev, "on", lambda: True), mock.patch.object(self.pl.lev, "_apply") as apply:
