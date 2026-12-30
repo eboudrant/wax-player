@@ -18,6 +18,8 @@ class Titles(unittest.TestCase):
             ("Fog: FOG - part 2", "FOG - part 2"),
             ("Fog: Foghorns", "Fog: Foghorns"),
             ("Fog", "Fog"),
+            ("7: 7 rules for sleep", "7: 7 rules for sleep"),
+            ("10 / 10", "10 / 10"),
             ("", ""),
         ):
             self.assertEqual(once(title), is_)
@@ -45,6 +47,13 @@ class Titles(unittest.TestCase):
 
     def test_the_name_without_a_sign(self):
         self.assertEqual(shown([f"Night Drive {n}: Fog" for n in range(5)]), [f"{n}: Fog" for n in range(5)])
+        self.assertEqual(shown([f"Night Drive #{n} Fog" for n in range(5)])[0], "#0 Fog")
+        for name, titles in (
+            ("Why", ["Why Rain matters", "Why Fog stays", "Why roads end", "Why we hum", "Why the sea is loud"]),
+            ("Night Drive", ["Night Drive with Rain", "Night Drive and the key", "Night Drive is ending", "Night Drive or not", "Night Drive in May"]),
+            ("MASSSTRASSE", [f"Ma\u00dfstra\u00dfe {n} Fog Rain" for n in range(5)]),  # other letters, as long
+        ):
+            self.assertEqual(shown(titles, name), titles)
         self.assertEqual(shown([f"Night Drives {n}: Fog" for n in range(5)])[0], "Night Drives 0: Fog", "only between words")
 
     def test_never_only_a_number_or_nothing(self):

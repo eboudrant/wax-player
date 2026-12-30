@@ -845,7 +845,7 @@ async function _queueCommand(op, body = {}) {
   let r, s;
   if (op === 'jump' && !playerState?.renderer && !await Asleep.hasDevice({ start: 'queue/jump', body, again: () => _queueCommand(op, body).then(s => s && _loadQueue(true)) })) return null;
   if (op === 'jump' && Asleep.far()) {
-    const name = _queueShown?.items.find(it => (body.entry ? it.entry === body.entry : it.pos === body.pos))?.title;
+    const name = shownTitle(_queueShown?.items.find(it => (body.entry ? it.entry === body.entry : it.pos === body.pos)));
     if (await Asleep.asks({ start: 'queue/jump', body, name, again: () => _queueCommand(op, body).then(s => s && _loadQueue(true)) })) return null;
   }
   if (op === 'jump' && !await BrowserPlayer.comeHere()) return null;
