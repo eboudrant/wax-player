@@ -1,0 +1,161 @@
+"""What a podcast's publisher sends is read as plain words (server/podcastfeed.py). Every podcast here is invented."""
+
+import time
+import unittest
+
+from server import podcastfeed as pf
+
+HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n'
+NS = 'xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/"'
+
+
+def item(n=1, extra="", url=None, length="1:00:00"):
+    url = url or f"https://files.example/walk{n}.mp3"
+    return (
+        f"<item><title>Night walk {n}</title><guid>walk-{n}</guid><pubDate>Mon, {n:02d} Jun 2026 20:00:00 +0200</pubDate>"
+        f'<enclosure url="{url}" length="1" type="audio/mpeg"/><itunes:duration>{length}</itunes:duration>{extra}</item>'
+    )
+
+
+def feed(items="", channel="<title>The Tidewater Hour</title>", before=""):
+    return f'{HEAD}{before}<rss version="2.0" {NS}><channel>{channel}{items}</channel></rss>'.encode()
+
+
+class Feeds(unittest.TestCase):
+    def test_a_feed(self):
+        channel = (
+            "<title>The Tidewater &amp; Hour</title><itunes:author>Radio Lantern</itunes:author><description>&lt;p&gt;Walks at night.&lt;/p&gt;</description>"
+            '<image><url>https://files.example/old.jpg</url><title>Another title</title></image><itunes:image href="https://files.example/new.jpg"/>'
+        )
+        f = pf.read(feed(item(1) + item(2, "<description>Along the &lt;b&gt;harbour&lt;/b&gt;</description>"), channel))
+        self.assertEqual((f.title, f.author, f.about, f.picture), ("The Tidewater & Hour", "Radio Lantern", "Walks at night.", "https://files.example/new.jpg"))
+        self.assertEqual([e.title for e in f.episodes], ["Night walk 2", "Night walk 1"])  # the newest first
+        e = f.episodes[0]
+        self.assertEqual((e.url, e.notes, e.duration, e.published), ("https://files.example/walk2.mp3", "Along the harbour", 3600, 1780423200))
+
+    def test_the_same_episode_has_the_same_key(self):
+        a, b = pf.read(feed(item(1))), pf.read(feed(item(1, url="https://files.example/moved.mp3") + item(2)))
+        self.assertEqual(a.episodes[0].key, b.episodes[1].key)
+        self.assertEqual(len(pf.read(feed(item(1) + item(1))).episodes), 1)
+
+    def test_what_is_no_feed(self):
+        for data in (b"", b"<html><body>hello</body></html>", b"<rss><channel></channel></rss>", b"<rss><channel><title>x</title>", b"\x00\x01", feed()[:-9]):
+            with self.assertRaises(pf.NoFeed):
+                pf.read(data)
+
+    def test_a_dtd_is_refused_wherever_it_stands(self):
+        dtd = '<!DOCTYPE rss [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]>'
+        for before in (dtd, f"<!-- {'x' * 3000} -->{dtd}", "<!DOCTYPE rss SYSTEM 'file:///etc/passwd'>"):
+            with self.assertRaises(pf.NoFeed):
+                pf.read(feed(item(), before=before))
+        text = feed(item(), before=f"<!-- {'x' * 3000} -->{dtd}").decode().replace("UTF-8", "UTF-16")
+        with self.assertRaises(pf.NoFeed):
+            pf.read(text.encode("utf-16"))
+        self.assertEqual(len(pf.read(feed(item()).decode().replace("UTF-8", "UTF-16").encode("utf-16")).episodes), 1)
+
+    def test_too_deep(self):
+        with self.assertRaises(pf.NoFeed):
+            pf.read(feed("<a>" * 50 + "</a>" * 50))
+
+    def test_entries_that_cannot_be_heard(self):
+        bad = "".join(
+            item(n, url=u)
+            for n, u in enumerate(
+                ("file:///etc/passwd", "javascript:alert(1)", "https://me:word@files.example/1.mp3", "/1.mp3", "https://files.example/a b.mp3"), 2
+            )
+        )
+        video = item(9).replace("audio/mpeg", "video/mp4")
+        self.assertEqual([e.title for e in pf.read(feed(item(1) + bad + video + "<item><title>Only words</title></item>")).episodes], ["Night walk 1"])
+
+    def test_scripts_and_quotes(self):
+        nasty = "&lt;script&gt;alert(1)&lt;/script&gt;Walk &lt;img src=x onerror=alert(1)&gt; &quot;one&quot;"
+        body = '<p onclick="x()">Hello <a href="javascript:alert(1)">no</a> <a href="https://files.example/more">yes</a></p><script>alert(2)</script><style>p{}</style><ul><li>one</li><li>two</li></ul>'
+        entry = f"<item><title>{nasty}</title><enclosure url='https://files.example/1.mp3'/><content:encoded><![CDATA[{body}]]></content:encoded></item>"
+        f = pf.read(
+            feed(
+                entry,
+                f"<title>{nasty}</title>",
+            )
+        )
+        for text in (f.title, f.episodes[0].title, f.episodes[0].notes):
+            self.assertNotRegex(text, r"<|onerror|onclick|javascript")
+        self.assertEqual(f.episodes[0].notes, "Hello no yes\n\n• one\n• two")
+        self.assertEqual(f.episodes[0].links, ("https://files.example/more",))
+
+    def test_notes_that_are_plain(self):
+        self.assertEqual(
+            pf.notes("One\r\nTwo &amp; three\n\n\n\nSee https://files.example/a."),
+            ("One\nTwo & three\n\nSee https://files.example/a.", ("https://files.example/a",)),
+        )
+        self.assertEqual(pf.line("a\u202eb\u200b  c\n d"), "ab c d")  # nothing turns the text round
+
+    def test_long_things_are_cut(self):
+        f = pf.read(feed(item(1, f"<description>{'word ' * 100_000}</description>").replace("Night walk 1", "n" * 5000)))
+        self.assertEqual((len(f.episodes[0].title), len(f.episodes[0].notes) <= pf.NOTES), (pf.TITLE, True))
+        many = ""
+        for n in range(3000):
+            day = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(1_600_000_000 + n * 60))
+            many += f"<item><guid>{n}</guid><title>{n}</title><pubDate>{day}</pubDate><enclosure url='https://files.example/{n}.mp3'/></item>"
+        f = pf.read(feed(many))
+        self.assertEqual((len(f.episodes), f.episodes[0].title), (pf.MOST, "2999"))
+
+    def test_lengths_and_dates(self):
+        for text, want in (
+            ("5025", 5025),
+            ("83:45", 5025),
+            ("1:23:45", 5025),
+            ("01:23:45.5", 5025),
+            ("", 0),
+            ("soon", 0),
+            ("-5", 0),
+            ("999999999", 0),
+            ("٣", 0),
+        ):
+            self.assertEqual(pf.duration(text), want, text)
+        self.assertEqual([pf.date(t) for t in ("Mon, 01 Jun 2026 20:00:00 GMT", "yesterday", "", "Mon, 01 Jun 99999 20:00:00 GMT")], [1780344000, 0, 0, 0])
+
+    def test_without_dates_the_feeds_order_stays(self):
+        items = "".join(item(n).replace(f"<pubDate>Mon, {n:02d} Jun 2026 20:00:00 +0200</pubDate>", "") for n in (3, 1, 2))
+        self.assertEqual([e.title[-1] for e in pf.read(feed(items)).episodes], ["3", "1", "2"])
+
+    def test_the_newest_is_no_advert(self):
+        ad = item(9, length="12")
+        self.assertEqual(pf.newest(pf.read(feed(ad + item(2) + item(1))).episodes).title, "Night walk 2")
+        self.assertEqual(pf.newest(pf.read(feed(ad + item(1, length="40"))).episodes).title, "Night walk 9")  # they are all short
+        self.assertIsNone(pf.newest(()))
+
+
+class Pages(unittest.TestCase):
+    AT = "https://radio.example/shows/tidewater"
+
+    def test_the_feed_a_page_names(self):
+        link = '<link rel="alternate" type="application/rss+xml" href="{}">'
+        for href, want in (
+            ("https://files.example/feed.xml", "https://files.example/feed.xml"),
+            ("/feed.xml", "https://radio.example/feed.xml"),
+            ("javascript:x", ""),
+            ("file:///etc/passwd", ""),
+        ):
+            self.assertEqual(pf.named_in(f"<html><head>{link.format(href)}</head>".encode(), self.AT), want)
+
+    def test_other_links_are_none(self):
+        for page in ('<link rel="stylesheet" type="application/rss+xml" href="/a">', '<link rel="alternate" type="text/html" href="/a">',
+                     '<body><link rel="alternate" type="application/rss+xml" href="/a">', "", "\x00<<<<"):  # fmt: skip
+            self.assertEqual(pf.named_in(page.encode(), self.AT), "")
+
+    def test_a_feed_or_a_page(self):
+        self.assertTrue(pf.looks_like_feed(feed()))
+        self.assertTrue(pf.looks_like_feed(feed().decode().encode("utf-16")))
+        self.assertFalse(pf.looks_like_feed(b"<!doctype html><html><head><title>rss</title>"))
+
+    def test_nasty_pages_take_no_time(self):
+        began = time.monotonic()
+        for piece in ("<a", "<!--", "<link rel=alternate ", "&#", "<![CDATA[", "</", '<a href="'):
+            pf.named_in((piece * (2_000_000 // len(piece))).encode(), self.AT)
+            pf.notes(piece * 100_000)
+            pf.line(piece * 100_000)
+        self.assertLess(time.monotonic() - began, 20)
+
+
+if __name__ == "__main__":
+    unittest.main()
