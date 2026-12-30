@@ -54,6 +54,8 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("POST", re.compile(r"/api/player/queue/(?:add|remove|move|jump|clear)")),
     ("GET", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern})?")),  # of their own profile, as every way to one (playlists._mine)
     ("POST", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern}/(?:add|remove|put_back|move|rename|delete|restore|purge))?")),
+    ("GET", re.compile(r"/api/podcasts(?:/(?:episodes/)?\d{1,15})?")),  # those this person follows. `look`, `add` and `check` make the server fetch: home only
+    ("POST", re.compile(r"/api/podcasts/(?:\d{1,15}/(?:remove|restore)|episodes/\d{1,15})")),
 )
 
 # what a visitor may say here in a header of ours. Not who listens, that they are an admin, or that they are another server of the house
@@ -119,7 +121,7 @@ MOST_LINES = 60  # in the log, a minute, about people who are not signed in
 MOST_FILES = 8  # of those that are music
 MOST_HEAVY = 12  # of those that read a lot of the library, being made or waiting for their turn
 HEAVY = re.compile(
-    r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue|playlists(?:/[\w-]+)?)"
+    r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue|playlists(?:/[\w-]+)?|podcasts(?:/.+)?)"
 )  # what is read; a change of a playlist: _playlists_post
 HEAVY_WAIT = 20.0  # seconds for such a turn
 BUSY = "too much at once: wait a moment"

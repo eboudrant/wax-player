@@ -21,6 +21,7 @@ from server import (
     levelling,
     player,
     playlists,
+    podcasts,
     profiles,
     renderers,
     seektime,
@@ -32,7 +33,7 @@ from server import (
 )
 from server.handler import Handler
 from server.upnp.device import MEDIA_RENDERER, Device
-from tests import test_door, test_signin
+from tests import test_door, test_podcastfeed, test_signin
 
 KIM, SAM = "kim@example.com", "sam@example.com"
 C1, C2, C3 = "browser-of-kim-1", "browser-of-sam-1", "browser-at-home-1"
@@ -88,7 +89,7 @@ class OutsideTest(test_door.Doors):
     GETS = """/ /api/hello /api/status /api/setup /api/profiles /api/albums /api/albums/1 /api/tracks /api/catalog /api/search?q=song /api/tags
         /api/liked/tracks
         /api/history /api/stats /api/stats/library /api/stats/listening /api/playing /api/renderers /api/player /api/player/queue
-        /api/playlists /auth/me""".split()
+        /api/playlists /api/podcasts /auth/me""".split()
 
     def test_one_person_has_so_many_browsers(self):
         mine = [f"browser-of-sam-{n:02d}" for n in range(player.EACH_BROWSERS + 1)]
@@ -460,6 +461,24 @@ class OutsideTest(test_door.Doors):
 
     def test_all_changes_are_tried(self):
         self.assertEqual(tuple(w for w, _ in self.CHANGES), playlists.CHANGES)
+
+    def test_podcasts_of_ones_own(self):
+        """What makes the server fetch something is for home; a feed's address may hold a key and is not told."""
+        there = mock.Mock(at="", status=200, headers={}), test_podcastfeed.feed(test_podcastfeed.item(1))
+        with mock.patch.object(podcasts, "_read", return_value=there):
+            podcasts.add(podcasts.look("https://files.example/feed?key=secret")["found"])
+            for what in ("look", "add", "check"):
+                self.assertEqual(self.out("kim", "POST", f"/api/podcasts/{what}", {"link": "https://files.example/feed"})[0], 403)
+        one = self.out("kim", "GET", "/api/podcasts/1")[1]
+        self.assertNotIn("secret", json.dumps(one))
+        n = one["items"][0]["id"]
+        asked = (("GET", "/api/podcasts/1", None), ("GET", f"/api/podcasts/episodes/{n}", None), ("POST", f"/api/podcasts/episodes/{n}", {"played": True}))
+        asked += (("POST", "/api/podcasts/1/remove", {}), ("POST", "/api/podcasts/1/restore", {}))
+        for method, path, body in asked:
+            self.assertEqual(self.out("sam", method, path, body), (404, {"error": "not found"}), path)
+            self.assertEqual(self.out("kim", method, path, body)[0], 200, path)
+        self.assertEqual(self.out("sam", "GET", "/api/podcasts")[1], {"podcasts": [], "go_on": None})
+        self.assertEqual(self.out("kim", "POST", f"/api/podcasts/episodes/{n}", {"played": "yes"})[0], 400)
 
     def test_playlists_of_ones_own(self):
         """All that home can do with them, as somebody who signed in and as a device that was let in."""

@@ -25,7 +25,7 @@ import threading
 import time
 import urllib.parse
 
-from server import database, outward, podcastfeed, profiles
+from server import config, database, outward, podcastfeed, profiles
 
 log = logging.getLogger("wax-player")
 
@@ -292,6 +292,19 @@ def due_step() -> bool:
     if rows:
         refresh(rows[0]["id"])
     return bool(rows)
+
+
+def start_background() -> None:
+    def loop():
+        while True:
+            time.sleep(20)
+            try:
+                due_step()
+            except Exception as e:  # noqa: BLE001 - one bad feed must not end the others
+                log.warning("podcasts: %s", e.__class__.__name__)  # not its words, which may hold an address
+
+    if config.METADATA_ONLINE:
+        threading.Thread(target=loop, daemon=True, name="podcasts").start()
 
 
 def check() -> dict:
