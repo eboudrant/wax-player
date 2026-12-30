@@ -360,6 +360,40 @@ class NewMusicTest(unittest.TestCase):
             scanner.scan(settle=True)
         self.assertEqual(self.titles()["01.wav"], ("Dawn", "Orbits"))
 
+    def test_a_senseless_cue_sheet_never_stops_a_scan(self):
+        self.rip("Trio/01.wav")
+        scanner.scan(settle=True)
+        self.cue("Trio/a.cue", {"01.wav": "Dawn"})
+        with open(self.music / "Trio/a.cue", "a") as f:
+            f.write(f"\n    INDEX {'9' * 5000} 00:00:00\n")
+        self.rip("New/01.wav", 1.1)
+        self.assertEqual(scanner.scan(settle=True)["files"], 2)
+        self.assertEqual(self.titles_of("Trio"), ["Dawn"])
+        self.cue("Trio/a.cue", {"01.wav": "Dawn, corrected"})
+        self.rip("Newer/01.wav", 1.2)
+        with mock.patch.object(tags, "read_cue", side_effect=ValueError("whatever")):
+            self.assertEqual(scanner.scan(settle=True)["files"], 3)
+        self.assertEqual(self.titles_of("Trio"), ["Dawn"], "it takes no name away")
+        scanner.scan(settle=True)
+        self.assertEqual(self.titles_of("Trio"), ["Dawn, corrected"])
+
+    def titles_of(self, folder):
+        return [r["title"] for r in database.query("SELECT title FROM tracks WHERE folder = ? ORDER BY path", (folder,))]
+
+    @unittest.skipIf(os.geteuid() == 0, "root opens everything")
+    def test_a_track_that_cannot_be_opened_for_a_while_gets_its_new_name_later(self):
+        self.rip("Trio/01.wav")
+        self.cue("Trio/a.cue", {"01.wav": "Dawn"})
+        scanner.scan(settle=True)
+        self.cue("Trio/a.cue", {"01.wav": "Dawn, corrected"})
+        (self.music / "Trio/01.wav").chmod(0)
+        for _ in range(scanner.CUE_TRIES + 1):
+            scanner.scan(settle=True)
+        self.assertEqual(self.titles_of("Trio"), ["Dawn"])
+        (self.music / "Trio/01.wav").chmod(0o644)
+        scanner.scan(settle=True)
+        self.assertEqual(self.titles_of("Trio"), ["Dawn, corrected"])
+
     def test_a_damaged_track_is_not_read_at_every_scan_for_a_new_cue_sheet(self):
         self.rip("Trio/01.wav")
         self.cue("Trio/a.cue", {"01.wav": "Dawn"})

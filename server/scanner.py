@@ -143,7 +143,11 @@ def _probe_one(libs: list, vpath: str, cue_cache: dict, cue_lock: threading.Lock
 def _read_cue(folder: Path) -> tuple[tuple[dict, dict], bool]:
     """What the folder's cue sheets say, and whether that is all: every sheet could be read, and there are names in them."""
     unread: list[str] = []
-    cue = tags.read_cue(folder, unread)
+    try:
+        cue = tags.read_cue(folder, unread)
+    except Exception as e:  # noqa: BLE001 - whatever is in a sheet: it never stops a scan
+        print(f"  the cue sheets in {folder} make no sense: {e!r}")
+        return ({}, {}), False
     return cue, any(cue) and not unread
 
 
@@ -1068,6 +1072,8 @@ def _other_cue(libs: list, rows: list, cues: dict[str, str], cue_cache: dict) ->
         if not whole or _cue_tries[r["path"], cues[r["folder"]]] >= CUE_TRIES:
             continue
         if r["cue"] or (r["path"] in names and tags.cue_knows_more(path, names[r["path"]], cue)):
+            if not os.access(path, os.R_OK):
+                continue  # no try: later, when it can be opened
             again.append(r["path"])
             _cue_tries[r["path"], cues[r["folder"]]] += 1
         else:
