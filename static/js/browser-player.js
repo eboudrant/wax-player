@@ -465,12 +465,14 @@ const BrowserPlayer = (() => {
   async function select() {
     unlockElements();
     if (!nativeAiff) PcmPlayer.context().resume().catch(() => {});  // created in this click, so it may start later
+    const from = WaxZone.get();
     try {
       const r = await fetch('/api/browser/select', {
         method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ client, tab, name }),
       });
       const s = await r.json();
       if (!r.ok) throw new Error(s.error || 'Could not play in this browser');
+      if (WaxZone.get() !== from) return false;  // another device was chosen meanwhile: that is what counts
       _applyState(s);
       chosen = true;
       syncSoon(0);
@@ -482,7 +484,8 @@ const BrowserPlayer = (() => {
   }
 
   /** Before a command that starts music in this browser, inside its click: the page one looks at plays it. Another tab may have become the player
-   *  meanwhile (this page was left for a moment), and a phone lets no hidden tab sound. One that plays goes on, and is told from here. false: it could not, and that was said. */
+   *  meanwhile (this page was left for a moment), and a phone lets no hidden tab sound. One that plays goes on, and is told from here. false: it could not, and that was said, or another device was chosen
+   *  meanwhile. */
   async function comeHere() {
     if (WaxZone.get() !== udn || playerState?.renderer?.udn !== udn || active || chosen || playerState.playing) return true;
     return select();
