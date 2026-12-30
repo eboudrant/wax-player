@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from collections.abc import Callable
 
 from server import database, tags, userdata
 
@@ -77,15 +78,17 @@ def _follow(c, columns: tuple, have: set[str]) -> int:
     return n
 
 
-def _follow_boxes(c, folders: set[str]) -> int:
-    """Box sets found online, keyed by folder, with the folders of their discs inside."""
+def follow_boxes(c, now_called: Callable[[set[str]], dict[str, str]]) -> int:
+    """Box sets found online, keyed by folder, with the folders of their discs inside. `now_called`: of these folders, those with another name now."""
     n = 0
     for parent, signature, discs in c.execute("SELECT parent, signature, discs FROM u.box_sets").fetchall():
         sig, positions = json.loads(signature), json.loads(discs)
-        names = respelled({parent} | {s[0] for s in sig} | {k.rpartition("\x1f")[0] for k in positions}, folders)
+        names = now_called({parent} | {s[0] for s in sig} | {k.rpartition("\x1f")[0] for k in positions})
+        box = names.get(parent, parent)
+        names = {old: new for old, new in names.items() if old == parent or new.startswith(f"{box}/")}  # a disc elsewhere: a copy, or taken out
         if not names:
             continue
-        sig = [[names.get(s[0], s[0]), *s[1:]] for s in sig]
+        sig = sorted([names.get(s[0], s[0]), *s[1:]] for s in sig)  # in the order of boxsets.candidates
         positions = {"\x1f".join((names.get(k.rpartition("\x1f")[0], k.rpartition("\x1f")[0]), k.rpartition("\x1f")[2])): p for k, p in positions.items()}
         n += c.execute(
             "UPDATE OR IGNORE u.box_sets SET parent = ?, signature = ?, discs = ? WHERE parent = ?",
@@ -105,7 +108,7 @@ def follow_files() -> bool:
                 f = f.rpartition("/")[0]
                 folders.add(f)
         tracks = _follow(c, TRACK_COLUMNS, {r[0] for r in rows})
-        regroup = _follow_boxes(c, folders) + _follow(c, (("set_refusals", "place", ""),), folders)
+        regroup = follow_boxes(c, lambda names: respelled(names, folders)) + _follow(c, (("set_refusals", "place", ""),), folders)
         c.commit()
     if tracks or regroup:
         print(f"  accented names: {tracks + regroup} entries follow the files' spelling")

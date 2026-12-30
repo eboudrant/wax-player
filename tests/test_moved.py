@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import albumedits, albumsets, config, covers, database, libraries, moved, player, playlists, renderers, scanner
+from server import albumedits, albumsets, boxsets, config, covers, database, libraries, moved, player, playlists, renderers, scanner
 
 NOW = time.time()
 
@@ -112,6 +112,100 @@ class MovedTest(unittest.TestCase):
         (told,) = moved.listing()["albums"]
         self.assertEqual((told["title"], told["from_folder"], told["to_folder"]), ("Orbits", "Ada - Orbits", "2001 Orbits"))
         self.assertEqual(told["album_id"], database.query("SELECT id FROM albums WHERE key = ?", (self.key("2001 Orbits"),))[0]["id"])
+
+    def _box(self, top="Ada"):
+        """Two singles in a folder that are one box set, as the lookup online found."""
+        self.album(f"{top}/Singles/Dawn", "Dawn", songs=("Dawn", "Dawn (long)"))
+        self.album(f"{top}/Singles/Glass", "Glass", songs=("Glass", "Glass (long)", "Kite"), pad=50)
+        self.scan()
+        cand = boxsets.candidates()[f"{top}/Singles"]
+        discs = {f"{folder}\x1f{disc}": 2 - n for n, (folder, disc, _) in enumerate(cand["discs"])}
+        boxsets._store(f"{top}/Singles", cand["signature"], "found", {"mbid": "m", "title": "The Singles", "artist": "Ada", "discs": discs})
+        scanner.rebuild_albums()
+
+    def _shown(self):
+        return database.query("SELECT title, folder FROM albums ORDER BY title")
+
+    def test_a_box_set_found_online_goes_with_its_folder(self):
+        """It fell apart into its discs until it was looked up again, and what it had stayed behind."""
+        self._box()
+        self.assertEqual(self._shown(), [{"title": "The Singles", "folder": "Ada/Singles/Glass"}], "where its first disc is")
+        with database.lock():
+            database.conn().execute("INSERT INTO u.album_tags (album_key, tag, created) SELECT key, 'night', 1 FROM albums")
+            database.conn().commit()
+        for old, new, quiet in (("Ada/Singles", "Ada/All singles", False), ("Ada", "A/Ada", True)):
+            (self.music / "A").mkdir(exist_ok=True)
+            (self.music / old).rename(self.music / new)
+            if quiet:
+                scanner.scan(folders={f"{top}/All singles{sub}" for top in ("Ada", "A/Ada") for sub in ("", "/Dawn", "/Glass")} | {"Ada", "A", "A/Ada"})
+            else:
+                self.scan()
+            place = {False: "Ada/All singles", True: "A/Ada/All singles"}[quiet]
+            self.assertEqual(self._shown(), [{"title": "The Singles", "folder": f"{place}/Glass"}])
+            self.assertEqual(len(database.query("SELECT 1 FROM albums JOIN u.album_tags ON album_key = key")), 1, "with what it had")
+            with mock.patch.object(config, "METADATA_ONLINE", True), mock.patch.object(boxsets, "lookup") as lookup:
+                self.assertFalse(boxsets.run_pass())
+            lookup.assert_not_called()
+
+    def test_one_disc_of_a_box_set_renamed(self):
+        self._box()
+        (self.music / "Ada/Singles/Dawn").rename(self.music / "Ada/Singles/2 Dawn")
+        self.scan()
+        self.assertEqual([a["title"] for a in self._shown()], ["The Singles"])
+        self.assertEqual(boxsets.to_look_up(boxsets.candidates()), [])
+
+    def test_a_disc_outside_the_box_is_none_of_it(self):
+        """A copy of it that is an album of its own, or one that the owner took out."""
+        for take_out in (False, True):
+            with self.subTest(take_out=take_out):
+                self.doCleanups()
+                self.setUp()
+                self._box()
+                disc, there = self.music / "Ada/Singles/Dawn", self.music / "Mix/Dawn"
+                there.parent.mkdir()
+                if take_out:
+                    disc.rename(there)
+                else:
+                    shutil.copytree(disc, there)
+                    self.scan()
+                    with database.lock():
+                        database.conn().execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'night', 1)", (self.key("Mix/Dawn"),))
+                        database.conn().commit()
+                    shutil.rmtree(disc)
+                self.scan()
+                self.assertIn({"title": "Dawn", "folder": "Mix/Dawn"}, self._shown())
+                self.assertNotIn("Mix", str(database.query("SELECT * FROM u.box_sets")))
+                if not take_out:
+                    self.assertEqual([r["album_key"] for r in database.query("SELECT album_key FROM u.album_tags")], [self.key("Mix/Dawn")])
+
+    def test_a_box_set_whose_files_were_all_replaced_some_time_before(self):
+        self._box()
+        for n, f in enumerate(sorted((self.music / "Ada/Singles").glob("*/*.flac"))):
+            title, rest = f.read_text().split("|", 1)
+            f.unlink()
+            (f.parent / f"{f.stem} {title}.flac").write_text(f"{title}|{rest}{'y' * (n + 200)}")  # better copies, other names
+        self.scan()
+        with database.lock():
+            database.conn().execute("UPDATE gone_tracks SET gone_at = gone_at - ?", (30 * 86400,))
+            database.conn().commit()
+        (self.music / "Ada/Singles").rename(self.music / "Ada/All singles")
+        self.scan()
+        self.assertEqual([a["title"] for a in self._shown()], ["The Singles"])
+
+    def test_a_folder_that_is_no_set_stays_none(self):
+        self.album("Other", "Other", "Kite", pad=100)
+        self.album("Ada/Orbits 1", "Orbits 1")
+        self.album("Ada/Orbits 2", "Orbits 2", pad=50)
+        self.scan()
+        albumsets.refuse("Ada")
+        (self.music / "Ada/Orbits 2/03.flac").unlink()  # some time before
+        self.scan()
+        (self.music / "Ada").rename(self.music / "Ada Reyes")
+        self.scan()
+        self.assertEqual(albumsets._refused(), {"Ada Reyes"})
+        shutil.rmtree(self.music / "Ada Reyes")
+        self.scan()
+        self.assertEqual(albumsets._refused(), {"Ada Reyes"}, "nowhere to go")
 
     def ids(self, folder):
         return {r["title"]: r["id"] for r in database.query("SELECT id, title FROM tracks WHERE folder = ? ORDER BY path", (folder,))}
