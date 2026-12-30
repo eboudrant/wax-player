@@ -1001,6 +1001,15 @@
           changed();
           return playerState();
         }
+        case 'jump': {  // from where it is now: as server/player.py jumped, shared/cases/jump.json
+          const t = current(), by = body.seconds, at = position();
+          if (!t) throw new Conflict('nothing is playing that can be moved');
+          if (typeof by !== 'number' || !(Math.abs(by) <= 600)) throw new Error('seconds');
+          s.posBase = by < 0 ? Math.max(0, at + by) : Math.max(at, Math.min(at + by, t.duration - 1));
+          s.posAt = now();
+          changed();
+          return playerState();
+        }
         case 'volume': {
           const max = s.maxVolume[s.selected] ?? 100;
           s.volume = Math.max(0, Math.min(max, Math.round(Number(body.volume) || 0)));

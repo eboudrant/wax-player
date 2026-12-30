@@ -342,6 +342,17 @@ test('music for a device that sleeps: the cases, on the page\'s own code', () =>
   for (const { name, out, ...tap } of here) assert.deepEqual(JSON.parse(JSON.stringify(Asleep.fromQueue(tap))), out, name);
 });
 
+test('a jump of some seconds, as on the server', () => {
+  const api = fakeApi(), none = new URLSearchParams(), send = (p, b) => api.handle('POST', `/api/player/${p}`, none, b);
+  const { duration } = send('play', { album_id: 1, index: 0 }).body;
+  send('pause');
+  for (const [at, by, to] of [[60, 30, 90], [60, -30, 30], [12, -30, 0], [duration - 10, 30, duration - 1], [duration - 1, 30, duration - 1]]) {
+    send('seek', { position: at });
+    assert.equal(send('jump', { seconds: by }).body.position, to);
+  }
+  for (const seconds of [undefined, '30', true, NaN, 601]) assert.equal(send('jump', { seconds }).status, 400);
+});
+
 test('where the track is: the cases, on the page\'s own code', () => {
   for (const c of json('cases/position.json').cases) {
     const clock = { now: 0 };

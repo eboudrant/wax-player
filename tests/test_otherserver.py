@@ -145,6 +145,16 @@ class OtherServerTest(unittest.TestCase):
         with self.assertRaisesRegex(UpnpError, "end of the queue"):
             self.pl.tell_other("next", {})
 
+    def test_a_jump_is_a_seek_there(self):
+        self.plays(track(894, "Song 2"))
+        self.server.told.clear()
+        at = self.pl.position
+        for by in (30, 30, -10):
+            self.pl.tell_other("jump", {"seconds": by})
+        self.assertEqual([p for p, _, _ in self.server.told], ["/api/player/seek"] * 3, "a server from before has no jump")
+        for (_, _, body), there in zip(self.server.told, (30, 60, 50), strict=True):
+            self.assertAlmostEqual(body["position"], at + there, delta=1.5)
+
     def test_its_listens_are_not_counted_here(self):
         self.plays(track(894, "Song 2"))
         self.pl._last_poll -= 3

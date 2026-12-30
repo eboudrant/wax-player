@@ -52,6 +52,7 @@ from server.upnp.didl import didl
 
 MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 POLL_SECONDS = 1.0
+JUMP_MOST = 600  # seconds of one jump
 OTHERS = -2  # the place in the queue of a track of another server (server/otherserver.py): it has none in ours
 ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
 REPEAT_MODES = ("off", "all", "one")
@@ -115,6 +116,22 @@ def _reserve_entry_ids(used: list[int]) -> None:
     global _last_entry
     with _entry_lock:
         _last_entry = max([*used, _last_entry])
+
+
+def jump_seconds(body: dict) -> float:
+    """ "seconds" of a request: a plain number, JUMP_MOST at most each way."""
+    by = body.get("seconds")
+    if isinstance(by, bool) or not isinstance(by, int | float) or not -JUMP_MOST <= by <= JUMP_MOST:  # NaN is in no range
+        raise ValueError("seconds")
+    return float(by)
+
+
+def jumped(at: float, by: float, duration: float) -> float:
+    """Where a jump of `by` seconds leads: never before the start, and a second before the end at most, so that one press too many is not the
+    end of it. A rule of every client: shared/cases/jump.json."""
+    if by < 0:
+        return max(0.0, at + by)
+    return max(at, min(at + by, duration - 1)) if duration > 0 else at + by
 
 
 class PositionClock:
@@ -242,6 +259,7 @@ class Player:
         self._told = 0  # bumped after each command to the device (pause, play, stop): the same
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
+        self._jumps = threading.Lock()  # one jump after the other: each counts from where the one before leads
         self.outside = False  # of a browser that is not at home (server/access.py)
         self.listens = ""  # their profile, while it is whose
         self.whose = ""  # of somebody who signed in there: nobody else is given it (server/door.py)
@@ -956,6 +974,13 @@ class Player:
             elsewhere = self.other if self.external else None
             if not elsewhere or command in ("play", "volume"):  # play: our own music takes the device
                 return None
+        if command == "jump":
+            with self._jumps:  # a server from before has no jump, but it can seek
+                at, to = self._jump(jump_seconds(body))
+                return self._refresh() if to == at else self._tell_server(elsewhere, "seek", {"position": to})
+        return self._tell_server(elsewhere, command, body)
+
+    def _tell_server(self, elsewhere: otherserver.Music, command: str, body: dict) -> dict:
         self._new_command()
         self.times.step("sent on to the other server")
         otherserver.tell(elsewhere, command, body)
@@ -1395,6 +1420,33 @@ class Player:
     SEEK_HOLD = 6.0  # seconds a seek's target is shown while the device still reports where it was
 
     def seek(self, position: float) -> dict:
+        self._seek_to(position)
+        return self._refresh()
+
+    def jump_by(self, by: float) -> dict:
+        """So many seconds forward, or back, from where the device is now: several quick presses add up. It starts nothing."""
+        with self._jumps:
+            at, to = self._jump(by)
+            if to != at:
+                self._seek_to(to)
+        return self._refresh()
+
+    def _jump(self, by: float) -> tuple[float, float]:
+        """Where the music is at this moment, and where a jump leads."""
+        with self.lock:
+            elsewhere = self.other if self.external else None
+            ours = not self.external and 0 <= self.index < len(self.queue) and self._slept is None and not self.standby
+            if self.transport not in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK") or not (elsewhere or ours):
+                raise UpnpError("nothing is playing that can be moved")
+            now, playing, hold, at = time.time(), self.transport == "PLAYING", self._seek_hold, self.position
+            if hold and hold.index == (OTHERS if elsewhere else self.index):  # on its way to the place of the last seek
+                at = hold.target + hold.played + (now - hold.seen if playing else 0.0)
+            elif playing and (precise := self.clock.position(now)) is not None:
+                at = precise
+            at = max(0.0, at)
+            return at, jumped(at, by, elsewhere.track["duration"] if elsewhere else self.duration)
+
+    def _seek_to(self, position: float) -> None:
         dev = self._dev()
         with self.lock:
             index = self.index
@@ -1414,7 +1466,6 @@ class Player:
             self.position = float(position)
             now = time.time()
             self._seek_hold = SeekHold(float(position), now, index, now)  # devices take a moment to report the new place
-        return self._refresh()
 
     def _held_position(self, reported: float, playing: bool, qpos: int | None) -> float | None:
         """(lock held) The seek target, moved on by the time the device has played since, while the device still reports
