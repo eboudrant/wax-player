@@ -770,10 +770,16 @@ test('an episode, as on the server: the word said by hand stays, it does not beg
   post('/api/player/play', { episode: on.id, from_start: true });
   clock.advance(60);
   assert.equal(played(), false, 'heard once more');
+  clock.advance(on.duration - 60 - 50);
+  assert.equal(played(), true, 'at its end');
+  post('/api/player/seek', { position: 600 });
+  clock.advance(60);
+  assert.equal(played(), false, 'back in the middle');
   for (const mode of ['one', 'all']) {
     post('/api/player/play', { track_ids: [101] });
     post('/api/player/repeat', { mode });
     post('/api/player/play', { episode: on.id, from_start: true });
+    assert.equal(get('/api/player').has_next, false, mode);
     clock.advance(on.duration + 5);
     assert.equal(get('/api/player').playing, false, mode);
   }

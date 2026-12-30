@@ -28,7 +28,8 @@ const Podcasts = (() => {
   let checkedAt = 0;
   let seq = 0;          // an answer that is late, or about somebody else, is not shown
   let page = null;      // the podcast whose page is open, with the episodes that are here
-  let onlyNew = false;
+  let onlyNew = false;  // which episodes its page shows
+  let choice = false;   // which were tapped last: shown once they are here
   let opened = 0;
   let fromApp = false;  // its page was opened from inside the app: Back goes back in history
   let more = null;      // the observer of the end of the list
@@ -234,7 +235,7 @@ const Podcasts = (() => {
     const same = page?.id === id, from = currentView;
     if (!same) {
       page = null;
-      onlyNew = false;
+      onlyNew = choice = false;
       $('podcast-body').innerHTML = '';
     }
     navigateTo('podcast');
@@ -242,31 +243,35 @@ const Podcasts = (() => {
     if (await _read(id, same) && !same) Keys.goTo($('podcast-body').querySelector('.album-back'));
   }
 
-  const _url = (id, start) => `/api/podcasts/${id}?start=${start}${onlyNew ? '&new=1' : ''}`;
+  const _url = (id, start, only) => `/api/podcasts/${id}?start=${start}${only ? '&new=1' : ''}`;
 
   /** The podcast from the server, as many of its episodes as are shown, or its first ones (`first`). `quiet`: a page that is there stays when
    *  it cannot be had. True when the page shows it; null when something else was asked for meanwhile. */
   async function _read(id, quiet = false, first = false) {
-    const my = ++opened, wanted = quiet && !first && page ? page.items.length : 0;
+    const my = ++opened, only = choice, wanted = quiet && !first && page ? page.items.length : 0;
     let p;
     try {
-      p = await apiGet(_url(id, 0));
+      p = await apiGet(_url(id, 0, only));
       while (p.more && p.items.length < wanted) {
-        const next = await apiGet(_url(id, p.items.length));
+        const next = await apiGet(_url(id, p.items.length, only));
         p = { ...next, items: [...p.items, ...next.items] };
       }
     } catch (e) {
       if (my !== opened || currentView !== 'podcast') return null;
-      if (quiet && e.status !== 404) return false;
+      if (quiet && e.status !== 404) {
+        choice = onlyNew;  // what is there stays
+        return false;
+      }
       toast(failureText(e, 'This podcast is not there any more'), 'error');
       page = null;
       location.hash = '#library/podcasts';
       return null;
     }
     if (my !== opened || currentView !== 'podcast') return null;
-    const answer = JSON.stringify([onlyNew, was, p]);
+    const answer = JSON.stringify([only, was, p]);
     if (quiet && page && answer === drawn) return true;
     page = p;
+    onlyNew = only;
     _drawPage();
     drawn = answer;
     return true;
@@ -293,7 +298,7 @@ const Podcasts = (() => {
     again();
     if (!at || at.isConnected) return;
     const like = [...box.querySelectorAll('button, [tabindex="0"]')].filter(el => el.className === at.className && line(el) === line(at));
-    (like.find(el => el.getAttribute('onclick') === at.getAttribute('onclick')) || like[0])?.focus({ preventScroll: true, focusVisible: seen });
+    (like.find(el => el.getAttribute('onclick') === at.getAttribute('onclick')) || like[0] || (line(at) && box.querySelector('[data-act="row"]')))?.focus({ preventScroll: true, focusVisible: seen });
   }
 
   const _drawPlay = () => _keep($('podcast-play'), () => { $('podcast-play').innerHTML = _playHtml(); });
@@ -345,7 +350,7 @@ const Podcasts = (() => {
     more?.disconnect();
     const my = opened;
     let next = null;
-    try { next = await apiGet(_url(p.id, p.items.length)); } catch (e) { /* a tap asks again */ }
+    try { next = await apiGet(_url(p.id, p.items.length, onlyNew)); } catch (e) { /* a tap asks again */ }
     loading = false;
     if (page !== p || my !== opened) return _watchEnd();
     if (!next) { $('podcast-more').innerHTML = moreFailedHtml('Podcasts.rest()'); return; }
@@ -359,14 +364,11 @@ const Podcasts = (() => {
   }
 
   async function filter(on) {
-    if (on === onlyNew || !page) return;
-    onlyNew = on;
+    if (on === choice || !page) return;
+    choice = on;
     const shown = await _read(page.id, true, true);
     if (shown === null) return;
-    if (!shown) {
-      onlyNew = !on;  // what is there stays
-      toast('This did not work. Try again.', 'error');
-    }
+    if (!shown) toast('This did not work. Try again.', 'error');
     $('podcast-body').querySelector('.filter-chip.active')?.focus({ preventScroll: true });
   }
 
@@ -480,7 +482,7 @@ const Podcasts = (() => {
   /** Plain words, and where each link really leads. */
   function notesHtml(e) {
     const text = e.notes.split(/\n{2,}/).filter(t => t.trim()).map(t => `<p class="pod-notes">${esc(t.trim())}</p>`).join('');
-    const links = e.links.map(l => `<li><a class="about-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.host)}</a></li>`).join('');
+    const links = e.links.filter(l => /^https?:\/\//i.test(l.url)).map(l => `<li><a class="about-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.host)}</a></li>`).join('');
     return `<div class="about-text">${text || '<p>Its publisher says nothing about it.</p>'}</div>${links ? `<ul class="pod-links">${links}</ul>` : ''}`;
   }
 

@@ -297,6 +297,9 @@ def _soon(least: float, most: float) -> float:
 # ── looking for new episodes ──────────────────────────────
 
 
+_unwritten: dict[int, float] = {}  # when one is due whose answer could not be written down: a full disk must not ask the publisher all the time
+
+
 def refresh(podcast: int) -> None:
     """Reads its feed again. A feed that fails is asked less and less often, a day apart at most."""
     rows = database.query("SELECT * FROM u.podcasts WHERE id = ?", (podcast,))
@@ -305,6 +308,7 @@ def refresh(podcast: int) -> None:
     p = rows[0]
     feed = answer = None
     why = ""
+    _unwritten[podcast] = time.time() + _soon(1, 1.5)
     try:
         answer, data = _read(p["feed"], {"If-None-Match": p["etag"] or None, "If-Modified-Since": p["modified"] or None})
         if answer.status == 200:
@@ -327,6 +331,7 @@ def refresh(podcast: int) -> None:
                 else:  # nothing new
                     c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + _soon(1, 1.5), podcast))
                 c.commit()
+            _unwritten.pop(podcast, None)
         except Exception as e:  # noqa: BLE001
             why = e.__class__.__name__
     if why:
@@ -335,18 +340,18 @@ def refresh(podcast: int) -> None:
             later = now + _soon(1, 1.1) * min(24, 2 ** min(p["failures"] + 1, 5))
             c.execute("UPDATE u.podcasts SET failures = failures + 1, due = ? WHERE id = ?", (later, podcast))
             c.commit()
+        _unwritten.pop(podcast, None)
         log.info("podcast %d could not be read: %s", podcast, why)  # never its address
 
 
 def due_step() -> bool:
     """The feed that waits longest is read, if one is due. Only of podcasts that somebody follows."""
-    rows = database.query(
-        f"SELECT id FROM u.podcasts p WHERE due <= ? AND {_FOLLOWED} ORDER BY due LIMIT 1",  # nosec B608 - constants
-        (time.time(),),
-    )
-    if rows:
-        refresh(rows[0]["id"])
-    return bool(rows)
+    now = time.time()
+    rows = database.query(f"SELECT id FROM u.podcasts p WHERE due <= ? AND {_FOLLOWED} ORDER BY due", (now,))  # nosec B608 - constants
+    podcast = next((r["id"] for r in rows if _unwritten.get(r["id"], 0.0) <= now), None)
+    if podcast is not None:
+        refresh(podcast)
+    return podcast is not None
 
 
 def picture_step() -> bool:

@@ -695,6 +695,7 @@
       const ended = episodeOver(at, e.duration), before = podcastsOf(l.by).places[e.id];
       if (before?.played && before.changed > l.since) return;  // said by hand since
       podcastsOf(l.by).places[e.id] = { position: ended ? 0 : Math.round(at * 10) / 10, played: ended, changed: now() };
+      l.since = now();
     }
 
     function episodeJson(e) {
@@ -830,8 +831,12 @@
       if (sleep && sleepsHere()) return null;
       if (s.repeat === 'one' && !isEpisode(s.queue[s.index].track)) return s.index;
       if (s.index + 1 < s.queue.length) return s.index + 1;
-      // as server/player.py _over_again: episodes do not begin again
-      return (s.repeat || 'off') === 'off' || isEpisode(s.queue.at(-1).track) ? null : s.queue.findIndex(e => !isEpisode(e.track));
+      return overAgain();
+    }
+
+    /** Where the queue begins again when it repeats (server/player.py _over_again). Episodes do not. */
+    function overAgain() {
+      return !s.queue.length || (s.repeat || 'off') === 'off' || isEpisode(s.queue.at(-1).track) ? null : s.queue.findIndex(e => !isEpisode(e.track));
     }
 
     /** The sleep timer stops the music after this track (server/sleeptimer.py ends_here). */
@@ -936,7 +941,7 @@
         index: s.index,
         queue_length: s.queue.length,
         queue_version: s.version,
-        has_next: s.index + 1 < s.queue.length || (!!s.repeat && s.repeat !== 'off' && s.queue.length > 0),
+        has_next: s.index + 1 < s.queue.length || overAgain() !== null,
         repeat: s.repeat || 'off',
         shuffle: !!s.shuffle,
         has_previous: s.index > 0 || allHistory().length > 0,
@@ -1068,8 +1073,7 @@
           changed();
           return playerState();
         case 'next':
-          if (!(s.index + 1 < s.queue.length) && !(s.repeat && s.repeat !== 'off' && s.queue.length)) throw new Conflict('end of the queue');
-          { const to = s.index + 1 < s.queue.length ? s.index + 1 : 0; takenOver(to); startAt(to); }
+          { const to = s.index + 1 < s.queue.length ? s.index + 1 : overAgain(); if (to === null) throw new Conflict('end of the queue'); takenOver(to); startAt(to); }
           return playerState();
         case 'repeat':
           if (!['off', 'all', 'one'].includes(body.mode)) throw new Conflict('repeat must be one of off, all, one');
