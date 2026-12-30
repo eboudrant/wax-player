@@ -120,6 +120,9 @@ class Feeds(unittest.TestCase):
     def test_addresses_that_could_be_read_as_others(self):
         for c in "\u202e\u2028\u2029\u200b\u2066\x85":
             self.assertEqual(pf.an_address(f"https://files.example/{c}a"), "")
+        for name in ("gro\u00dfbank", "GRO\u1e9eBANK", "\u03c3\u03bf\u03c6\u03cc\u03c2", "fi\u00adles", "fi\u200cles", "fi\u200dles", "fi%6ces"):
+            self.assertEqual(pf.an_address(f"https://{name}.example/"), "", ascii(name))
+        self.assertTrue(pf.an_address("https://files.example/Stra\u00dfe%20a"))  # behind the name it may stand
         self.assertEqual(pf.host("https://fіles.example/"), "xn--fles-l9d.example")  # with a letter of another alphabet
         self.assertEqual(pf.host("https://Files.example/"), "files.example")
 

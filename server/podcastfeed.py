@@ -59,13 +59,16 @@ _UNSEEN = {"script", "style", "template", "noscript", "head", "title", "svg", "i
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]")  # also those that turn the text round
 
 
+_TWO_WAYS = re.compile("[%\u00df\u03c2\u00ad\u200c\u200d]")  # in a server's name: Python and browsers go to different servers
+
+
 def an_address(text: str, base: str = "") -> str:
     """An address of the web, or ''."""
     text = (text or "").strip().replace(" ", "%20")
     try:
         full = urllib.parse.urljoin(base, text) if base else text
         parts = urllib.parse.urlsplit(full)
-        good = parts.scheme in ("https", "http") and parts.hostname and "@" not in parts.netloc
+        good = parts.scheme in ("https", "http") and parts.hostname and "@" not in parts.netloc and not _TWO_WAYS.search(parts.hostname)
     except ValueError:
         return ""
     return full if good and len(full) <= 2000 and not re.search(r"[\x00-\x20\x7f\\<>\"\u2028\u2029]", full) and not _CONTROL.search(full) else ""
