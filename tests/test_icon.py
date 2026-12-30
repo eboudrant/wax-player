@@ -59,6 +59,14 @@ class IconTest(unittest.TestCase):
         )
         self.assertEqual([e.tag.split("}")[1] for e in placed], ["style", "circle", "use"])
 
+    def test_the_title_has_the_letters_of_its_drawing(self):
+        """tools/icon/title.svg is the drawing; the pages have it in them, so that the title is there at once."""
+        kept = (t.ROOT / "tools" / "icon" / "title.svg").read_text().strip().replace(' xmlns="http://www.w3.org/2000/svg"', "")
+        for page in ("static/index.html", "static/lab/themes.html"):
+            text = (t.ROOT / page).read_text()
+            self.assertEqual(re.findall(r'<svg class="title-letters".*?</svg>', text), [kept], f"{page}: put tools/icon/title.svg in it")
+            self.assertRegex(text, r'<[^>]*aria-label="Wax Player"[^>]*><svg class="title-letters"')
+
     def test_a_drawing_that_is_not_square_is_refused(self):
         with self.assertRaises(SystemExit):
             t.svg('<svg viewBox="0 0 10 20"></svg>', 1)

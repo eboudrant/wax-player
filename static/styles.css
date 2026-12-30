@@ -46,6 +46,9 @@
   --wx-now-side: 0px;                         /* Now Playing: an edge on each side, and its colour */
   --wx-now-side-ink: var(--wx-bg);
   --wx-status-band: initial;                  /* a band under a phone's status bar (Home Screen app), whose text is always white */
+  --wx-title-letters: block;                  /* the title: "Wax" in the icon's letters, or (none) in the headline's */
+  --wx-title-word: none;
+  --wx-title-room: 2.08em;                    /* where "Player" begins after the drawing's left edge */
   --wx-knob-bg: initial;                      /* the play button: what it is made of, its icon, its rim */
   --wx-knob-ink: var(--wx-on-primary);
   --wx-knob-shadow: none;
@@ -171,6 +174,9 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 /* Pixel: white lines, keys with a grey edge, a waveform in blocks, nothing blurred and no shadow */
 [data-theme="pixel"], [data-theme="pixel"] [data-wx-part] {
+  --wx-title-letters: none;
+  --wx-title-word: inline;
+  --wx-title-room: 0px;
   --wx-meter-face: pixel;
   --wx-wave-block: 4;
   --wx-npf-bg-opacity: 0;
@@ -1342,6 +1348,11 @@ button.power-btn:hover { color: rgb(var(--wx-primary)); background: rgb(var(--wx
 .person-btn { display: inline-flex; border-radius: var(--wx-radius-full); transition: transform 0.15s; }
 .person-btn.hidden { display: none; }
 .person-btn:hover { transform: scale(1.06); }
+/* the title: the drawing (tools/icon/title.svg) stands beside "Player" without making the bar higher, and grows with the text */
+.app-title { position: relative; display: inline-block; padding-left: var(--wx-title-room); white-space: nowrap; }
+.title-letters { display: var(--wx-title-letters); position: absolute; left: 0; top: 50%; height: 1.7em; width: auto; max-width: none; transform: translateY(-54%); }
+.title-word { display: var(--wx-title-word); }
+.app-title:focus-visible { outline-offset: 5px; }  /* around the drawing too, which is higher than the text */
 /* a phone's top bar: the app's name stays on one line, the device's is cut. With several profiles there is one more button, so less room between them */
 @media (max-width: 40rem) {
   header:has(> div > div > #renderer-btn) h1 { flex-shrink: 0; white-space: nowrap; font-size: min(var(--wx-text-xl), calc(1.25rem * var(--wx-theme-scale))); }  /* a name, no text to read: larger text is for the device beside it */
