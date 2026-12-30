@@ -8,6 +8,8 @@ const Asleep = (() => {
   const WAKES = 20;  // seconds a device may take to wake up: not asked again meanwhile
   const FRESH = 1500;  // ms: a state older than this is asked for again before a start
   const LOOK = 1500;  // ms: and without an answer by then, the start goes on as it is
+  const OLD = 30000;  // ms: but not on a state as old as this, a phone that was put away. Then an answer is needed, and has longer
+  const LONG_LOOK = 5000;
   const $ = id => document.getElementById(id);
 
   /** `start`: the command, or "choose": another device is chosen in the list. `here`: the device is this browser itself.
@@ -30,6 +32,13 @@ const Asleep = (() => {
     if (start === 'previous') return at(position > 3 && now >= 0 ? now : Math.max(0, items.filter(t => t.pos < index).length - 1));
     if (now < 0) return at(Math.max(0, after));
     return position < 1 && after < 0 ? at(0) : { ...at(now), position };  // the queue was over: from its start, as the device would
+  }
+
+  /** The page shows another device than the one that a tap was about: nothing is sent, and that is said. */
+  function _left(zone) {
+    if (WaxZone.get() === zone) return false;
+    toast('Another device was chosen meanwhile: press again');
+    return true;
   }
 
   let question = null;  // { start, zone, again, queue }, and { udn, name } of the device chosen in the list
@@ -55,12 +64,17 @@ const Asleep = (() => {
   async function asks({ start, body = {}, name = '', again }) {
     const zone = WaxZone.get(), stopped = halts;
     if (!playerState?.playing && Date.now() - _levelAt > FRESH) {  // it may have gone to sleep, or woken up, since
-      try { _applyState(await apiGet('/api/player', LOOK), zone); } catch (e) { /* the state as it was */ }
-      if (halts !== stopped) return true;  // stopped meanwhile
-      if (WaxZone.get() !== zone) {
-        toast('Another device was chosen meanwhile: press again');
-        return true;
+      const old = Date.now() - _levelAt > OLD;
+      try {
+        _applyState(await apiGet('/api/player', old ? LONG_LOOK : LOOK), zone);
+      } catch (e) {  // else the state as it was
+        if (old) {
+          toast(UNREACHABLE, 'error');
+          return true;
+        }
       }
+      if (halts !== stopped) return true;  // stopped meanwhile
+      if (_left(zone)) return true;
     }
     const r = playerState?.renderer;
     if (!r || !playerState.standby) return false;
@@ -113,7 +127,7 @@ const Asleep = (() => {
 
   function wake() {
     const q = _answered();
-    if (!q) return;
+    if (!q || _left(q.zone)) return;
     woken = { udn: q.udn || playerState.renderer.udn, at: Date.now() };
     if (q.udn) toast(`Waking ${q.name}…`);  // the others say it as they are sent
     q.again();
@@ -124,11 +138,11 @@ const Asleep = (() => {
     const q = _answered();
     if (!q) return;
     if (q.start === 'choose') return AppModal.hide('renderer-modal');
-    if (!await BrowserPlayer.select()) return;
+    if (_left(q.zone) || !await BrowserPlayer.select()) return;
     if (!q.queue) return q.again();
     const { position, ...music } = q.queue;
     await playerCommand('play', music);
-    if (position >= 5 && playerState.renderer?.udn === BrowserPlayer.udn && playerState.track?.id === music.track_ids[music.index]) _seekCommand(position);
+    if (position >= 5 && WaxZone.get() === BrowserPlayer.udn && playerState.renderer?.udn === BrowserPlayer.udn && playerState.track?.id === music.track_ids[music.index]) _seekCommand(position);
   }
 
   /** Each state of the player: the question is over once the device is awake, or the page shows another one. */

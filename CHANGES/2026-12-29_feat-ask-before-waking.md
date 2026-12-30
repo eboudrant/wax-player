@@ -15,7 +15,8 @@ sleeping device is chosen in the list while music plays (there the other answer 
 shows, or from its start when it was over. That device keeps its own queue, unless there is one queue for all. After "Wake up" it does not ask again for 20 seconds. The question closes by itself when the device wakes or the page shows another one.
 
 The page asks the server how the device is before a start when it last heard more than 1.5 seconds ago, so the question is not missing for a device that has just
-gone to sleep. No answer of the server is new. The rules are in `shared/cases/asleep.json`, for every client.
+gone to sleep. After a long time away an
+answer is needed: without one nothing is sent. When another device is chosen meanwhile, no answer sends it anything. No answer of the server is new. The rules are in `shared/cases/asleep.json`, for every client.
 
 ## Changes
 - `static/js/asleep.js`: new; `player.js`, `history.js`: what starts music asks it first

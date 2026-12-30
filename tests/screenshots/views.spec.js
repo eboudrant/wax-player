@@ -2234,6 +2234,43 @@ test.describe('Player', () => {
     ]);
   });
 
+  test('another device is chosen while the question stands: neither answer sends it anything', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page);
+    await page.evaluate(() => { clearTimeout(_playerPoll); _schedulePoll = () => {}; });
+    for (const answer of ['wake', 'here']) {
+      await page.evaluate(() => { playAlbum(1); });
+      await expect(ask).toBeVisible();
+      await page.evaluate(a => { const was = WaxZone.get(); WaxZone.set('uuid:kitchen'); Asleep[a](); WaxZone.set(was); }, answer);  // by another tab
+      await expect(ask).toBeHidden();
+    }
+    await page.waitForTimeout(200);
+    expect(asked).toEqual([]);
+  });
+
+  test('another device is chosen while the queue starts here: no jump in its music', async ({ page }) => {
+    const { state, asked, ask } = await asleepRoom(page);
+    await page.route('**/api/player/play', async r => {
+      asked.push(['player/play']);
+      await page.evaluate(() => WaxZone.set('uuid:kitchen'));
+      await r.fulfill({ json: state });
+    });
+    await page.locator('#np-play').click();
+    await ask.getByRole('button', { name: 'Play in this browser' }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    await page.waitForTimeout(300);
+    expect(asked).toEqual([['player/play']]);
+  });
+
+  test('a state of long ago and no answer: nothing is sent', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page, { standby: false, connected: true });
+    await page.evaluate(() => { clearTimeout(_playerPoll); _schedulePoll = () => {}; _levelAt = 0; });
+    await page.route('**/api/player', r => r.abort());
+    await page.locator('#np-play').click();
+    await expect(page.locator('#toast-container')).toContainText(await page.evaluate(() => UNREACHABLE));
+    await expect(ask).toBeHidden();
+    expect(asked).toEqual([]);
+  });
+
   test('the queue of a device asleep cannot be read: only waking it is offered', async ({ page }) => {
     const { ask } = await asleepRoom(page);
     await page.route('**/api/player/queue', r => r.fulfill({ status: 500, json: { error: 'no' } }));
