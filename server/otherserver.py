@@ -109,7 +109,7 @@ def _read(uri: str) -> tuple[str, int, int] | None:
     """The host, the port and the track's number in the address of a file of a wax-player."""
     try:
         at = urllib.parse.urlsplit(uri)
-        m = re.fullmatch(r"/media/(\d{1,11})\.[a-z0-9]{1,5}", at.path)
+        m = re.fullmatch(r"/media/(\d{1,12})\.[a-z0-9]{1,5}", at.path)
         if at.scheme != "http" or not m or not at.hostname or at.username is not None:
             return None
         return at.hostname, at.port or 80, int(m.group(1))

@@ -14,15 +14,15 @@ def escape(text: str) -> str:
     return _escape(NOT_XML.sub("", text))
 
 
-def dlna_features() -> str:
+def dlna_features(by_time: bool = True) -> str:
     """Streaming transfer; seek by time and by bytes (OP=11), or by bytes only (OP=01, what the Phase 0 spike used)."""
     from server import config
 
-    op = "11" if config.DLNA_TIME_SEEK else "01"
+    op = "11" if by_time and config.DLNA_TIME_SEEK else "01"
     return f"DLNA.ORG_OP={op};DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
 
-def didl(url: str, mime: str, title: str, artist: str, album: str, art_url: str = "", duration: float = 0, item_id: str = "1") -> str:
+def didl(url: str, mime: str, title: str, artist: str, album: str, art_url: str = "", duration: float = 0, item_id: str = "1", by_time: bool = True) -> str:
     art = f"<upnp:albumArtURI>{escape(art_url)}</upnp:albumArtURI>" if art_url else ""
     dur = f' duration="{hms(duration)}.000"' if duration else ""
     return (
@@ -37,6 +37,6 @@ def didl(url: str, mime: str, title: str, artist: str, album: str, art_url: str 
         f"<upnp:album>{escape(album)}</upnp:album>"
         f"{art}"
         "<upnp:class>object.item.audioItem.musicTrack</upnp:class>"
-        f'<res protocolInfo="http-get:*:{mime}:{dlna_features()}"{dur}>{escape(url)}</res>'
+        f'<res protocolInfo="http-get:*:{mime}:{dlna_features(by_time)}"{dur}>{escape(url)}</res>'
         "</item></DIDL-Lite>"
     )

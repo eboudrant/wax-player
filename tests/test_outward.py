@@ -51,7 +51,9 @@ class Quiet(http.server.ThreadingHTTPServer):
 
 
 @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
-class Fetching(unittest.TestCase):
+class Internet(unittest.TestCase):
+    """A pretend one, for server/outward.py: names, a certificate, and a server that says what a test has it say."""
+
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.TemporaryDirectory()
@@ -76,6 +78,7 @@ class Fetching(unittest.TestCase):
         cls.dir.cleanup()
 
     def setUp(self):
+        super().setUp()
         self.server.asked, self.server.answers = [], {}
         self.names = {"pod.example": [PUBLIC], "files.example": ["93.184.216.35"], "other.example": [PUBLIC]}
         self.looked_up, self.dialled, self.lines = [], [], []
@@ -100,6 +103,8 @@ class Fetching(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
+
+class Fetching(Internet):
     def refused(self, address, why, kind=FEED, headers=None):
         with self.assertRaises(Refused) as e:
             outward.fetch(address, kind, headers)
@@ -445,7 +450,7 @@ class OnlyWay(unittest.TestCase):
         self.assertIsNone(re.search(r"environ|getenv|config\.|settings|check_hostname|CERT_NONE|_create_unverified", text))
 
     def test_no_second_way_for_podcasts(self):
-        way = re.compile(r"urlopen|http\.client|urllib\.request|socket|http_json|subprocess|ffmpeg|ffprobe")
+        way = re.compile(r"urlopen|http\.client|urllib\.request|socket|http_json|subprocess|ffmpeg|ffprobe|fetch_image")
         self.assertRegex((SERVER / "metadata.py").read_text(), way)  # it would be seen
         for f in SERVER.glob("podcast*.py"):
             self.assertNotRegex(f.read_text(), way, f.name)

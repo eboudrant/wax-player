@@ -109,9 +109,10 @@ device), or ?client=&zone= (images). Without them: the last network device chose
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
 GET  /api/events            the same state, sent each time it changes over a connection that stays open (server/events.py), ?every= seconds at most
 GET  /api/player/art        cover of that other source, fetched by the server
-POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
+POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i} or {"episode": number, "from_start": true}
                             or {"playlist": id, "item"?: from this line on, "shuffle"?: true}: a playlist of one's own (server/playlists.py)
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v};
+                           jump {"seconds": s}: from where the device is now, back when it is below 0; several quick ones add up;
                             sleep {"minutes": n} or {"after": "track"|"album"}, {} for off (server/sleeptimer.py)
 GET  /api/player/queue      queue entries with track and album info
 GET  /api/history?before=<id>&limit=n  listening history, newest first (each listen: times, position, outcome)
@@ -179,8 +180,10 @@ from server import (
     otherserver,
     outbox,
     outsidecheck,
+    pagefiles,
     player,
     playlists,
+    podcastrelay,
     podcasts,
     profiles,
     renderers,
@@ -326,31 +329,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _send_static(self, path: Path):
         """A file of the page: compressed, and not sent again while it is the one the browser has. `no-cache`: the browser asks
-        every time, so a new version is seen at once. Not for static/vendor/, whose names say their version: kept for a year."""
-        cache = "public, max-age=31536000, immutable" if (config.STATIC_DIR / "vendor").resolve() in path.resolve().parents else "no-cache"
+        every time, so a new version is seen at once. Kept for a year: static/vendor/, whose names say their version, and a file asked for by
+        what is in it (server/pagefiles.py)."""
         try:
-            st = path.stat()
+            data = path.read_bytes()  # once: what it is called, whether it is kept and what is sent are of the same bytes
         except OSError:
             return self._404()
-        etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        now = pagefiles.content(data)
+        kept = (config.STATIC_DIR / "vendor").resolve() in path.resolve().parents or self._query("v") == now
+        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        return self._send_bytes(str(path), data, now, mime, "public, max-age=31536000, immutable" if kept else "no-cache")
+
+    def _send_page(self):
+        """The page itself: asked for at every visit, and not sent again while nothing in it changed, its files neither."""
+        try:
+            data = pagefiles.page().encode()
+        except OSError:
+            return self._404()
+        return self._send_bytes("", data, pagefiles.content(data), "text/html", "no-cache")
+
+    def _send_bytes(self, name: str, data: bytes, now: str, mime: str, cache: str):
+        """`now`: what is in `data` (pagefiles.content). `name`: under which it is kept compressed."""
+        etag = f'W/"{now}"'
         if etag in self.headers.get("If-None-Match", ""):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
             self.end_headers()
             return None
-        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-        packed = st.st_size >= GZIP_FROM and mime.startswith(_TEXT) and self._takes_gzip()
-        try:
-            if packed:
-                kept = _packed.get(str(path))
-                if not kept or kept[0] != etag:
-                    kept = _packed[str(path)] = (etag, gzip.compress(path.read_bytes(), 6, mtime=0))
-                data = kept[1]
-            else:
-                data = path.read_bytes()
-        except OSError:
-            return self._404()
+        packed = len(data) >= GZIP_FROM and mime.startswith(_TEXT) and self._takes_gzip()
+        if packed:
+            ready = _packed.get(name)
+            if not ready or ready[0] != etag:
+                ready = _packed[name] = (etag, gzip.compress(data, 6, mtime=0))
+            data = ready[1]
         self.send_response(200)
         self.send_header("Content-Type", mime)
         if packed:
@@ -480,7 +492,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         p = self.path_only()
         if p in ("/", "/index.html"):
-            return self._send_static(config.STATIC_DIR / "index.html")
+            return self._send_page()
         if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers) and not admins.opens(p, self._query("key")):
             return self._only_an_admin()
         if p.startswith("/static/"):
@@ -921,7 +933,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     told = None if pl.testing or self.headers.get(otherserver.FROM) else pl.tell_other(command, body)
                     try:
                         told = self._player_command(pl, command, body) if told is None else told
-                    except playlists.NotHere:
+                    except (playlists.NotHere, podcasts.NotHere):
                         return self._404()
                     except playlists.PlaylistError as e:
                         raise UpnpError(str(e)) from None
@@ -1399,6 +1411,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         desired = dev.sync(tab, report, claim=select)
         if select:
             return self._play_here(client, dev)
+        pl.follow()  # its device from now on, not at the player's next step: a Play may come right after this answer
         if self._outside() and streamed.ready():  # an experiment: the page may ask for its lossless tracks compressed
             desired["compressed"] = True
         return desired
@@ -1434,6 +1447,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _player_command(self, pl: player.Player, cmd: str, body: dict) -> dict:
         if pl.testing:
             raise UpnpError("a device test is running: finish or stop it first")
+        if cmd in ("play", "queue/add") and any(podcasts.is_one(int(t)) for t in body.get("track_ids", [])):
+            raise ValueError("track_ids")  # an episode is played as one, by who follows it
+        if cmd == "play" and "episode" in body:
+            return pl.play_episode(body["episode"], body.get("from_start") is True)
         if cmd == "play":
             index = int(body.get("index", 0))
             if "playlist" in body:
@@ -1459,6 +1476,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return pl.set_sleep(float(body["minutes"]) if body.get("minutes") else None, str(body.get("after") or ""))
         if cmd == "seek":
             return pl.seek(float(body.get("position", 0)))
+        if cmd == "jump":
+            return pl.jump_by(player.jump_seconds(body))
         if cmd == "volume":
             return pl.set_volume(int(body.get("volume", 0)))
         if cmd == "queue/add":
@@ -1559,11 +1578,60 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _media(self, p: str):
         m = re.fullmatch(r"/media/([0-9]{1,18})(\.\w+)?", p)
+        if m and podcasts.is_one(int(m.group(1))):
+            return self._episode(int(m.group(1)), mine=self.at_door)
         track = database.get_track(int(m.group(1))) if m else None
         f = libraries.resolve(track["path"]) if track else None
         if not f:
             return self._404()
         return self._send_audio(f, float(track.get("duration") or 0), track_id=int(track["id"]))
+
+    def _episode(self, number: int, mine: bool):
+        """An episode of a podcast, passed on from its publisher (server/podcastrelay.py). No program ever makes something of it."""
+        try:
+            address = podcasts.address(number, mine)
+            for anew in (False, True):
+                f = podcastrelay.file(number, address, anew)
+                tag = f'"{f.version}"'
+                wanted = self.headers.get("If-Match")
+                status, start, end = self._part(tag, f.size, wanted is None or files.names(wanted, tag))
+                if status not in (200, 206) or self.command == "HEAD":
+                    return self._episode_head(f, tag, status, start, end)
+                try:
+                    reader = podcastrelay.Reader(f, start, end, self._outside())
+                    break
+                except podcastrelay.Changed:
+                    continue
+            else:
+                return self._empty(502)
+        except podcasts.NotHere:
+            return self._404()
+        except podcastrelay.Failed as e:
+            return self._empty(e.status)
+        with reader:
+            self._episode_head(f, tag, status, start, end)
+            for piece in reader.pieces():
+                self.wfile.write(piece)
+        if reader.at <= end:
+            self.close_connection = True  # cut short, as a lost connection: the client asks for the rest
+
+    def _episode_head(self, f, tag: str, status: int, start: int, end: int) -> None:
+        self.send_response(status)
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Accept-Ranges", "bytes")
+        if status != 304:
+            self.send_header("Content-Length", str(end - start + 1 if status in (200, 206) else 0))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{f.size}")
+        elif status == 416:
+            self.send_header("Content-Range", f"bytes */{f.size}")
+        if status in (200, 206):
+            self.send_header("Content-Type", f.kind)
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+            self.send_header("contentFeatures.dlna.org", didl.dlna_features(by_time=False))
+            self.send_header("transferMode.dlna.org", "Streaming")
+        self.end_headers()
 
     def _empty(self, status: int):
         self.send_response(status)
@@ -1599,6 +1667,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _stream(self, p: str):
         """A track made smaller while it plays (server/streamed.py). Its size is known before, so it is answered as a file. Kept by nobody on the way."""
+        asked = re.fullmatch(r"/api/files/([0-9]{1,18})(?:\.\w+)?", p)
+        if asked and podcasts.is_one(int(asked.group(1))):
+            return self._empty(410)
 
         def said(status: int, length: int = 0, **more):
             self.send_response(status)
@@ -1652,6 +1723,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _file(self, p: str, small: bool = False):
         """A music file for a client, never two versions of it in one answer (server/files.py), or the smaller copy of it."""
         m = re.fullmatch(r"/api/files/([0-9]{1,18})(\.\w+)?", p)
+        if m and podcasts.is_one(int(m.group(1))):  # there is no smaller copy of one: 410, as for a track without
+            return self._empty(410) if small else self._episode(int(m.group(1)), mine=True)
         track = database.get_track(int(m.group(1))) if m else None
         f = libraries.resolve(track["path"]) if track else None
         if not f:

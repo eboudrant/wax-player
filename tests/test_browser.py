@@ -81,6 +81,29 @@ class BrowserTest(unittest.TestCase):
         self.pl.pause()
         self.assertEqual(self.page.sync()["want"], "PAUSED_PLAYBACK")
 
+    def test_play_with_an_empty_queue_is_refused(self):
+        """The page has nothing to play: it is not told to, and nobody is told that it plays."""
+        before = self.page.sync()["cmd"]
+        with self.assertRaisesRegex(player.UpnpError, "nothing to play"):
+            self.pl.resume()
+        d = self.page.sync()
+        self.assertEqual((d["want"], d["uri"], d["cmd"]), ("STOPPED", "", before))
+        self.assertFalse(self.pl.state()["playing"])
+        self.pl.add([1])
+        self.assertEqual(self.pl.resume()["track"]["title"], "Song 1", "with music it plays")
+
+    def test_the_track_that_was_there_before_the_music_moved_is_no_music(self):
+        """The queue went to another device: Play here does not start its old track again, without a queue."""
+        self.pl.play_tracks([1], 0)
+        self.page.sync(state="PLAYING", pos=30)
+        self.pl._poll()
+        with self.pl.lock:
+            self.pl._hand_over()
+        self.page.sync()
+        with self.assertRaisesRegex(player.UpnpError, "nothing to play"):
+            self.pl.resume()
+        self.assertEqual(self.page.sync()["want"], "STOPPED")
+
     def test_a_report_from_before_a_command_does_not_undo_it(self):
         self.pl.play_tracks([1], 0)
         self.page.sync(state="PLAYING", pos=30)

@@ -107,6 +107,8 @@ button that changes the library, a device or a setting gets it; the owner's guid
 `server/playlists.py` + `static/js/playlists.js` (playlists, each profile's own: `u.playlists`, `u.playlist_tracks`; a change says what is done to which line, by its number `item`, never
 how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/playlists.json` runs on the server and on `demo/fake-api.js`; a track's buttons in every list are `Playlists.trackButtons`), `tests/test_playlists.py`,
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
+`static/js/volume-swipe.js` (how far a finger moves the volume: up or down 5 at most in any 250 ms, a flick exactly that, and nothing louder is given on the way;
+`shared/cases/volume-swipe.json`, `tests/volume-swipe.test.js`; to try with a finger: `static/lab/volume.html`),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
 `static/js/settings.js` `SettingsNav` (Settings is a list of categories (`PAGES`) and a page each, `#settings/<page>`: on a phone the list then a page,
 on a desktop the list beside the page; each render writes its row's summary; "Find a setting" searches `INDEX`, so a new setting gets an entry there;
@@ -140,6 +142,10 @@ repository: run it in each version's PR; it says what to expect, never what to o
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
 `server/podcasts.py` (podcasts: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
 makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a DTD refused), `tests/test_podcasts.py`, `tests/test_podcastfeed.py`,
+`server/podcastrelay.py` (an episode, `/media/<n>` and `/api/files/<n>` from `podcasts.NUMBERS` up, passed on from its publisher while it plays: nothing kept, no ffmpeg ever, a pause gives the
+place back, two files never in one answer), `tests/test_podcastrelay.py`; an episode in the player: `Player.play_episode`, `player._track` (the one place that knows both kinds: `database.get_track` knows no
+episode, so nothing that reads files gets one), the place in `_follow_episode` and `_keep_spot`, rules in `shared/cases/podcasts.json`, `tests/test_podcast_play.py`,
+`server/podcastpictures.py` (their pictures: fetched once by the server, kept in a cover's sizes, `/art/<hash>`; the address stands in library.db only as a hash), `tests/test_podcast_pictures.py`,
 `static/js/asleep.js` (music is started for a device that sleeps: asked first, nothing is sent before the answer; what starts music goes through `Asleep.asks`; rules of every
 client: `shared/cases/asleep.json`),
 `server/otherserver.py` (music that another wax-player of the house plays on the same device: found by the address the device gives (`follow`), shown by
@@ -147,7 +153,7 @@ client: `shared/cases/asleep.json`),
 inside the player it stays `external`, with `Player.other`; its answers are read field by field, only from the home network), `tests/test_otherserver.py`,
 `server/seektime.py` (the byte of a time in FLAC/MP3/WAV/AIFF, files only read; DLNA time seek answers; and the Evo's own seek byte,
 lost in long silences, corrected on the next open-ended GET range request after a seek wax-player sent: `hint`/`take_hint`/`drop_hint`, `Handler._corrected_start`;
-`DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`, `SeekHold`: in the track it was made in, moved on only while the device plays) until the device reports it,
+`DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`, `SeekHold`: in the track it was made in, moved on only while the device plays) until the device reports it; `Player.jump_by` (`/api/player/jump`: so many seconds from where the device is now, quick presses add up; `shared/cases/jump.json`),
 `server/scanner.py` (new music between scans: `watch_step` looks at folder dates every `check_minutes()`, `_settle` reads a
 file once its copy is done (`FILE_QUIET`), `_arriving` folders until `FOLDER_QUIET`, `arriving_album_ids()` skipped by album
 info, loudness, duplicates and the trash; `tests/test_new_music.py`), `server/scanner.py` `_disc_folder_titles` (disc subfolders CD1/, Disc 2/ are one album when their titles agree but for a disc

@@ -151,10 +151,12 @@ def _saved_state(pl) -> dict:
         mode = "play"
     elif ours and pl.transport == "PAUSED_PLAYBACK":
         mode = "pause"
-    pos = pl.clock.position(time.time()) if mode == "play" else None
+    at = pl.goes_on_from()
+    if mode == "play" and at == pl.position and (pos := pl.clock.position(time.time())) is not None:
+        at = pos
     # the listen goes on afterwards: what was heard still counts towards one play, not a second one
     listen = {"entry": pl.listen_entry, "listened": pl.listened, "counted": pl.counted}
-    return {"mode": mode, "index": pl.index, "at": pos if pos is not None else pl.position, "listen": listen}
+    return {"mode": mode, "index": pl.index, "at": at, "listen": listen}
 
 
 def start(pl) -> dict:

@@ -241,13 +241,13 @@ def forget_auto(album_key: str) -> None:
         c.commit()
 
 
-def _thumbnails_of(data: bytes, fmt: str) -> str:
+def thumbnails_of(data: bytes, fmt: str, most: int = 0) -> str:
     """Make the thumbnails of an image held in memory; returns its hash, '' when it cannot be read."""
     fd, tmp = tempfile.mkstemp(suffix=".img", dir=config.ART_DIR)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        return art.make_thumbnails(Path(tmp), fmt, MAX_PIXELS) if fmt else ""
+        return art.make_thumbnails(Path(tmp), fmt, most or MAX_PIXELS) if fmt else ""
     finally:
         os.unlink(tmp)
 
@@ -271,7 +271,7 @@ def upload(album_id: int, ctype: str, data: bytes) -> str:
         raise CoverError("the picture is too big: 15 MB at most")
     if starts is None or not starts(data):
         raise CoverError("use a JPEG, PNG or WebP picture")
-    digest = _thumbnails_of(data, fmt)
+    digest = thumbnails_of(data, fmt)
     if not digest:
         raise CoverError("this picture could not be read")
     return _apply(album, digest, "upload")
@@ -299,7 +299,7 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
             except discogs.DiscogsError as e:
                 raise CoverError(str(e)) from e
         _, data = fetch_image(url)
-        digest = _thumbnails_of(data, picture_type(data)[1])
+        digest = thumbnails_of(data, picture_type(data)[1])
         if not digest:
             raise CoverError("could not read the image")
         source = source if source in SOURCES else "online"

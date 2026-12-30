@@ -45,7 +45,6 @@ function albumGenres(a) {
 
 // ── artists: the album artist; "The Beatles" sorts under B ──
 
-const artistKey = name => String(name || '').trim().toLowerCase();
 const _sortName = name => String(name || '').replace(/^(the|a|an|les|la|le|los|las|die)\s+/i, '');
 
 function artistHash(name) {
@@ -334,12 +333,14 @@ function renderBrowseBody() {
   const parts = browseValue ? browseValue.split('/') : [];
   const crumbs = [['Folders', browseHash('folders', '')]];
   parts.slice(0, -1).forEach((p, i) => crumbs.push([p, browseHash('folders', parts.slice(0, i + 1).join('/'))]));
-  const shown = folders.filter(f => !q || foldText(f.name).includes(foldText(q)));
+  // by its name, or by an album in it: what found this folder still finds the folders inside
+  const name = foldText(q), words = searchWords(q);
+  const shown = folders.filter(f => !q || foldText(f.name).includes(name) || f.albums.some(a => albumHas(a, words)));
   const total = here.length + folders.reduce((n, f) => n + f.albums.length, 0);
   box.innerHTML = (browseValue ? _browseHeaderHtml(crumbs.length > 1 ? crumbs : [crumbs[0]], parts[parts.length - 1], `${total} albums`) : '') +
     (shown.length ? `<div class="${_CARD_GRID} ${here.length ? 'mb-12' : ''}">${shown.map(f =>
       _groupCardHtml(f, 'bi-folder2', 'goBrowse(\'folders\', this.dataset.path)').replace('<button ', `<button data-path="${esc(f.path)}" title="${esc(f.path)}" `)).join('')}</div>` : '');
-  return here.length > 0 || !shown.length;
+  return !shown.length || (q ? here.some(a => albumHas(a, words)) : here.length > 0);  // false: no album here, and that needs no words under the folders
 }
 
 // ── tracks: the whole library, sorted on the server, loaded a page at a time while scrolling ──

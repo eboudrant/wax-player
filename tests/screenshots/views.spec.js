@@ -1005,7 +1005,7 @@ test.describe('Profiles: who is listening', () => {
       await apiPost('/api/profiles', { name: 'Sam' });
       return (await apiPost('/api/profiles', { name: 'Kim' })).made;
     });
-    await page.evaluate(() => pollStatus());
+    await page.evaluate(() => { pollStatus(); });  // not awaited: the page may load itself anew
     await page.locator('.person-choice', { hasText: 'Kim' }).click();
     await expect(page.locator('#profile-btn')).toHaveText('K');
     await page.evaluate(id => apiPost(`/api/profiles/${id}`, { name: 'Alex' }), kim);
@@ -1604,6 +1604,43 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid > *')).toHaveCount(9);
   });
 
+  test('folders: the word that found a folder still finds the folders in it', async ({ page }) => {
+    const albums = FAKE.ALBUMS.slice(0, 3).map((a, i) => ({ ...a, artist: 'Neon Harbor', folder: ['Neon Harbor Live/LP1/First', 'Neon Harbor Live/LP2/Second', 'Else/Other'][i] }));
+    await mockApi(page, { albums });
+    await page.goto('/#library/folders');
+    await page.locator('#filter-input').fill('neon');
+    await page.locator('#browse-body .browse-card', { hasText: 'Neon Harbor Live' }).click();
+    await expect(page.locator('#browse-body .browse-card')).toHaveText([/LP1/, /LP2/]);
+    await expect(page.locator('#browse-body')).toContainText('2 albums');
+    await expect(page.locator('#library-grid')).not.toContainText('No album matches');
+    await page.locator('#filter-input').fill('nowhere');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(0);
+    await expect(page.locator('#library-grid')).toContainText('No album matches');
+  });
+
+  test('folders: one that is found has no "No album matches" under it', async ({ page }) => {
+    const albums = FAKE.ALBUMS.slice(0, 3).map((a, i) => ({ ...a, artist: i < 2 ? 'Neon Harbor' : 'Somebody', folder: ['Box/LP1/First', 'Box/LP2/Second', 'Loose'][i] }));
+    await mockApi(page, { albums });
+    await page.goto('/#library/folders');
+    await expect(page.locator('#library-grid > *')).toHaveCount(1);
+    await page.locator('#filter-input').fill('neon');
+    await expect(page.locator('#browse-body .browse-card')).toHaveText([/Box/]);
+    await expect(page.locator('#library-grid')).toHaveText('');
+    await page.locator('#filter-input').fill('somebody');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(0);
+    await expect(page.locator('#library-grid > [data-album-id]')).toHaveCount(1);
+  });
+
+  test('an album whose tracks write its artist in capitals does not repeat the name', async ({ page }) => {
+    const album = { ...FAKE.albumDetail(1), artist: 'Neon Harbor' };
+    album.tracks = album.tracks.map(t => ({ ...t, artist: 'NEON HARBOR' }));
+    await mockApi(page);
+    await page.route('**/api/albums/1', r => r.fulfill({ json: album }));
+    await page.goto('/#album/1');
+    await expect(page.locator('.track-row').first()).toBeVisible();
+    await expect(page.locator('.track-row', { hasText: 'NEON HARBOR' })).toHaveCount(0);
+  });
+
   test('track list, sorted by length', async ({ page }) => {
     await openLibrary(page);
     await page.goto('/#library/tracks');
@@ -2021,7 +2058,11 @@ test.describe('Player', () => {
   test('device picker', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#renderer-btn').click();
-    await expect(page.locator('#renderer-list')).toContainText('Living Room');
+    const chosen = page.locator('#renderer-list [aria-current="true"]');
+    await expect(chosen).toHaveCount(1);
+    await expect(chosen).toContainText('Living Room');
+    await expect(chosen.getByText('Living Room')).toHaveCSS('font-weight', '700');
+    await expect(page.locator('#renderer-list').getByText('Studio')).toHaveCSS('font-weight', '400');
     await expect(page).toHaveScreenshot('device-picker.png');
   });
 
@@ -2035,7 +2076,7 @@ test.describe('Player', () => {
     await page.route('**/api/renderers', r => r.fulfill({ json: list }));
     await page.locator('#renderer-btn').click();
     await expect(page.locator('[data-udn="uuid:fake-3"]').first()).toContainText('Kitchen, Hall, Office');
-    await expect(page.locator('[data-udn="uuid:fake-4"]').first()).toContainText('Sonos, Inc. Sonos One · 10.0.0.34');
+    await expect(page.locator('[data-udn="uuid:fake-4"]').first()).toHaveText(/Patio\s+Sonos, Inc\. Sonos One\s*$/);  // no address
     await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('device-picker-group.png');
   });
 
@@ -2055,7 +2096,7 @@ test.describe('Player', () => {
     await expect(top).toHaveClass(/bi-phone/);
     await page.locator('#renderer-btn').click();
     await expect(row.locator('i').first()).toHaveClass(/bi-phone-fill text-primary/);
-    await expect(row).toContainText('Plays on that phone');
+    await expect(row).toHaveText(/^\s*Kitchen phone\s+Phone\s*$/);
     await expect(row).not.toContainText('Out of reach');
 
     for (const [model, name, icon] of [['Web browser', 'Safari on Mac', /bi-laptop-fill/], ['Web browser', 'Safari on iPhone', /bi-phone-fill/], ['Tablet', 'Kitchen tablet', /bi-tablet-landscape-fill/]]) {
@@ -2104,7 +2145,11 @@ test.describe('Player', () => {
   test('the power button: asks before it stops music, wakes at once', async ({ page }) => {
     const { sent } = await sleepy(page);
     const list = page.locator('#renderer-list');
-    await expect(list).toContainText('Asleep · Fernhill Audio Mini');
+    const studio = list.locator('button[data-udn="uuid:fake-2"]').first(), power = b => b.evaluate(el => getComputedStyle(el).color);
+    await expect(studio).toHaveAccessibleName(/^Studio Asleep Fernhill Audio Mini$/);  // no word to see, one to hear
+    await expect(studio.locator('.sr-only')).toHaveText('Asleep');
+    expect(await power(page.getByRole('button', { name: 'Wake: Studio' }))).toMatch(/0\.35\)$/);
+    expect(await power(page.getByRole('button', { name: 'Put to sleep: Living Room' }))).toMatch(/^rgb\(/);
     await page.getByRole('button', { name: 'Wake: Studio' }).click();
     await expect(page.getByRole('button', { name: 'Put to sleep: Studio' })).toBeVisible();
     expect(sent).toEqual([{ udn: 'uuid:fake-2', on: true }]);
@@ -2760,6 +2805,32 @@ test.describe('Player', () => {
     await finger('pointermove', 32, 'turned down');  // the finger lay still meanwhile
     await expect.poll(() => sent.at(-1)).toBeLessThan(20);
     await finger('pointerup', 32);
+  });
+
+  test('volume with a finger: a quick flick up or down is one step, and nothing louder is sent on the way', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', () => {});  // no answer
+    const flick = (dx, dy) => page.evaluate(async ([dx, dy]) => {
+      _levelAt = Date.now();
+      const input = document.getElementById('np-volume'), r = input.getBoundingClientRect();
+      const finger = (type, part) => input.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true,
+        clientX: r.left + r.width / 2 + dx * part, clientY: r.top + r.height / 2 + dy * part }));
+      finger('pointerdown', 0);
+      for (let i = 1; i <= 6; i++) finger('pointermove', i / 6);
+      finger('pointerup', 1);
+    }, [dx, dy]);
+    await flick(0, -200);
+    await expect.poll(() => sent.at(-1)).toBe(37);  // from 32
+    await flick(0, -200);
+    await expect.poll(() => sent.at(-1)).toBe(42);
+    await flick(0, 200);
+    await expect.poll(() => sent.at(-1)).toBe(37);
+    expect(Math.max(...sent)).toBe(42);
+    await flick(200, 0);  // sideways as before
+    await expect.poll(() => sent.at(-1)).toBe(50);
   });
 
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {

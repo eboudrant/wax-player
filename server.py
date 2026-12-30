@@ -93,6 +93,7 @@ def main(argv=None):
         libraries,
         loudness,
         metadata,
+        pagefiles,
         player,
         podcasts,
         renderers,
@@ -123,6 +124,7 @@ def main(argv=None):
     setup.apply_saved()
     backup.start_background()
     streamed.tidy_up()  # what the last run left
+    pagefiles.start()
     smaller.start()
     metadata.start_background()
     labels.start_background()  # the label each album came out on first; nothing shows it yet
@@ -156,6 +158,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         with contextlib.suppress(KeyboardInterrupt):  # asked to stop twice: at once, then
             last_answers(1.0)
+            player.keep_places()
         door.stop()
         bonjour.stop()
         print("\n  stopped")

@@ -31,7 +31,24 @@ import threading
 import time
 import urllib.parse
 
-from server import access, admins, browser, capabilities, config, hello, invitation, letin, outsidecheck, player, playlists, profiles, renderers, signin
+from server import (
+    access,
+    admins,
+    browser,
+    capabilities,
+    config,
+    hello,
+    invitation,
+    letin,
+    outsidecheck,
+    outward,
+    pagefiles,
+    player,
+    playlists,
+    profiles,
+    renderers,
+    signin,
+)
 from server.handler import MAX_BODY_BYTES, MAX_QUEUE_BYTES, BadBody, Handler, Server
 
 OPEN: tuple[tuple[str, re.Pattern], ...] = (  # (method, the whole path)
@@ -50,7 +67,7 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("GET", re.compile(r"/api/(?:playing|renderers|events|player|player/queue)")),
     ("GET", re.compile(r"/(?:media|api/files)/\d{1,12}(?:\.\w+)?")),
     ("POST", re.compile(r"/auth/out|/api/(?:like|outbox|browser/(?:sync|select|bye))|/api/albums/\d{1,12}/tags|/api/history/\d{1,12}/play")),
-    ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|volume|repeat|shuffle|sleep)")),
+    ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|jump|volume|repeat|shuffle|sleep)")),
     ("POST", re.compile(r"/api/player/queue/(?:add|remove|move|jump|clear)")),
     ("GET", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern})?")),  # of their own profile, as every way to one (playlists._mine)
     ("POST", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern}/(?:add|remove|put_back|move|rename|delete|restore|purge))?")),
@@ -335,7 +352,10 @@ class DoorHandler(Handler):
                 self._who = signin.by_key(self._cookies[SESSION])
             elif not self._known_device(key):
                 return False
-            if not self._from_this_page():
+            if self.headers.get("User-Agent") == outward.USER_AGENT:  # a feed led this server to itself
+                self._take_body()
+                self.send_json({"error": "a podcast is not here"}, 403)
+            elif not self._from_this_page():
                 self._take_body()
                 self.send_json({"error": "this did not come from Wax Player's own page"}, 403)
             elif self._let_in(self.path_only()):
@@ -771,7 +791,7 @@ class DoorHandler(Handler):
     def _page(self):
         """The page, told that it is outside and for whom, so that it shows what there is here (static/js/api.js OUTSIDE)."""
         mark = hashlib.sha256(self._person().encode()).hexdigest()[:12]
-        text = (config.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        text = pagefiles.page()
         body = text.replace("<html ", f'<html data-outside="{mark}" ', 1).encode()
         packed = self._takes_gzip()
         body = gzip.compress(body, 6, mtime=0) if packed else body
