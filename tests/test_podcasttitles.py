@@ -32,6 +32,17 @@ class Titles(unittest.TestCase):
         others = ["A talk", "Another talk"]
         self.assertEqual(shown(titles + others), titles + others, "five of seven are not nearly all")
 
+    def test_the_first_words_of_the_name_after_a_sign(self):
+        months = "Jan. Feb. March April May June July Aug. Sept. Oct. Nov. Dec.".split()
+        plain = [f"Otto Brandt : Night Drive {m} {year}" for year in (2024, 2025, 2026) for m in months][:30]
+        special = ["Otto Brandt : Night Drive - Special : Otto Brandt : Night Drive - Special - 1987/96"] * 6
+        got = shown([*plain, *special, "Our new app"], "Night Drive with Otto Brandt")
+        self.assertEqual((got[0], got[29], got[30:]), ("Jan. 2024", "June 2026", ["Special - 1987/96"] * 6 + ["Our new app"]))
+        cooks = [f"How to {x}" for x in ("cook", "sew", "sing", "wait", "sail")]
+        self.assertEqual(shown(cooks, "How to live"), cooks, "only after a sign")
+        titles = [f"Ida : The {x}" for x in ("rain", "fog", "road", "hum", "sea")]
+        self.assertEqual(shown(titles, "The Harbour Hour")[0], "The rain")
+
     def test_the_name_without_a_sign(self):
         self.assertEqual(shown([f"Night Drive {n}: Fog" for n in range(5)]), [f"{n}: Fog" for n in range(5)])
         self.assertEqual(shown([f"Night Drives {n}: Fog" for n in range(5)])[0], "Night Drives 0: Fog", "only between words")

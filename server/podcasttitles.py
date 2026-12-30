@@ -6,8 +6,10 @@ from collections import Counter
 
 LEAST = 5  # episodes: with fewer nobody can tell what is a habit
 NEARLY_ALL = 0.8
+LETTERS = 4  # of the podcast's name: "The" alone says nothing
 
 _SIGN = re.compile(r"\s*[:|\u00b7\u2022]\s+|\s+[-\u2013\u2014/]\s+")  # what stands between two parts of a title: "A: b", "A - b", not "A-b"
+_WORD = re.compile(r"\S+")
 
 
 def once(title: str) -> str:
@@ -20,11 +22,28 @@ def once(title: str) -> str:
 
 
 def _parts(title: str, name: str) -> dict[str, str]:
-    """What this title may be said to begin with -> what stays of it then: words, never nothing or only a number."""
-    found = {title[: s.start()].casefold(): title[s.end() :] for s in [*_SIGN.finditer(title)][:12]}
+    """What this title may be said to begin with -> what stays of it then: words, never nothing or only a number. After a part that ends with a
+    sign also the first words of the podcast's name: "Otto Brandt : Night Drive May" in "Night Drive with Otto Brandt"."""
+    found: dict[str, str] = {}
+    names = name.casefold().split()[:12]
+    for sign in [*_SIGN.finditer(title)][:12]:
+        first, rest = _SIGN.sub("\0", title[: sign.start()]).casefold(), title[sign.end() :]
+        found.setdefault(first, rest)
+        said = ""
+        for word, own in zip(_WORD.finditer(rest), names, strict=False):  # as far as both go
+            if word[0].casefold() != own:
+                break
+            said = f"{said} {own}".strip()
+            if sum(x.isalpha() for x in said) >= LETTERS:
+                found.setdefault(f"{first}\0{said}", _after(rest[word.end() :]))
     if name and title.casefold().startswith(name.casefold()) and title[len(name) :][:1].isspace():
         found.setdefault(name.casefold(), title[len(name) :].lstrip())
     return {first: rest for first, rest in found.items() if first and any(x.isalpha() for x in rest)}
+
+
+def _after(rest: str) -> str:
+    sign = _SIGN.match(rest)
+    return rest[sign.end() :] if sign else rest.lstrip()
 
 
 def beginning(titles: list[str], name: str) -> str:
