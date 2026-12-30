@@ -722,7 +722,7 @@ function _applyState(s, sent) {
   }
   const idleQueue = !t && !s.external;
   const title = document.getElementById('np-title');
-  Marquee.text(title, t ? t.title
+  Marquee.text(title, t ? shownTitle(t)
     : now ? (now.title || now.source || 'Playing from another source')
     : (idleQueue ? `${s.queue_length} tracks queued` : 'Playing from another source'));
   if (!(typeof NowPlaying !== 'undefined' && NowPlaying.isOpen())) Marquee.playing(title);
@@ -895,7 +895,7 @@ function _queueRowHtml(it, total, current = -1) {
     <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${key})" title="Play this track">
       ${art}
       <div class="min-w-0">
-        <p ${rowKey([it.title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
+        <p ${rowKey([shownTitle(it), it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(shownTitle(it))}</p>
         <p class="text-xs text-on-surface-v truncate">${isEpisode(it) ? esc(it.album) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
       </div>
       <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${fmtDuration(it.duration)}</span>${buttons}</div>

@@ -536,13 +536,13 @@ const NowPlaying = (() => {
       $('npf-bg').style.backgroundImage = src ? `url("${src.replace(/"/g, '%22')}")` : '';
     }
     const idle = !t && !now;
-    const title = t ? t.title : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
+    const title = t ? shownTitle(t) : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
     const artist = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
     const albumName = episode ? episodeDay : t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
     // beside the cover one line each (the whole of them on the details side, and as a tooltip)
     Marquee.text($('npf-title'), title);
     if (open) Marquee.playing($('npf-title'));
-    $('npf-title').title = title;
+    $('npf-title').title = t?.title || title;
     const artistHtml = idle ? esc(artist) : episode ? Podcasts.link(t) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
     drawLinks($('npf-artist'), artistHtml);
     const album = $('npf-album');
@@ -552,7 +552,7 @@ const NowPlaying = (() => {
     const aboutIt = episode ? 'About this episode' : "The album's details";
     $('npf-details-btn').title = $('npf-cover').title = aboutIt;
     $('npf-details-btn').setAttribute('aria-label', aboutIt);
-    $('npf-d-title').textContent = title;
+    $('npf-d-title').textContent = t?.title || title;
     drawLinks($('npf-d-artist'), artistHtml);
     $('npf-d-album').textContent = albumName;
     $('npf-d-album').disabled = !t;

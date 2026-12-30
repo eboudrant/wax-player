@@ -7615,6 +7615,17 @@ test.describe('podcasts', () => {
     await expect(page.locator('#npf-next')).toBeVisible();
   });
 
+  test('titles without what they all begin with, the whole one on its details', async ({ page }) => {
+    await openOne(page, 3);
+    await expect(page.locator('.pod-title')).toHaveText(['The last pilot boat', 'Who paints the buoys?', 'Fog, explained by a fog horn', 'Ice in the locks']);
+    await page.locator('.pod-line').first().click();
+    await expect(page.locator('#np-title')).toHaveText('The last pilot boat');
+    await expect(page.locator('#np-artist')).toHaveText('The Harbour Hour');
+    await page.evaluate(() => openNowPlaying());
+    await expect(page.locator('#npf-title')).toHaveText('The last pilot boat');
+    await expect(page.locator('#npf-d-title')).toHaveText('The Harbour Hour - The last pilot boat');
+  });
+
   test('no longer followed, and back', async ({ page }) => {
     await openOne(page, 3);
     await page.locator('#podcast-body [aria-haspopup]').first().click();
