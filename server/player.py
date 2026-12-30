@@ -2239,7 +2239,7 @@ class Player:
             self._spot = Spot(entry.track, who, self.position, self.duration, self._said_at(now))
             if now - self._spot_kept < history.SAVE_EVERY:
                 return
-        elif not self._spot_since:  # paused since before the server started: what is said from here on is later
+        elif not self._spot_since and not self._spot:  # paused since before the server started: what is said from here on is later
             self._spot_since = now
         elif self._spot and not self._spot_kept and self.transport == "PAUSED_PLAYBACK":  # moved while it is paused
             self._spot = Spot(entry.track, who, self.position, self.duration, now)

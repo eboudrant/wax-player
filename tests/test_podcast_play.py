@@ -342,6 +342,17 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.assertEqual(self.pl._goes_on[1], 2995, "said since the start")
         self.pl._started += 1
 
+    def test_played_by_hand_stays_over_a_start_and_a_pause(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 1000)
+        podcasts.mark(self.number, True)
+        queue, index = self.pl.queue, self.pl.index
+        self.pl = self.a_player()
+        self.pl.queue, self.pl.index = queue, index
+        for state, at in (("PLAYING", 1100), ("PLAYING", 1105), ("PAUSED_PLAYBACK", 1105)):
+            self.poll(state, at)
+        self.assertEqual(self.place(), (0, 1))
+
     def test_what_a_silent_device_said_long_ago_is_not_the_last_word(self):
         for name in ("play", "keep_places", "_gone"):
             leaves = {"play": lambda: self.pl.play_tracks([1]), "keep_places": player.keep_places}.get(name) or (lambda name=name: getattr(self.pl, name)())
