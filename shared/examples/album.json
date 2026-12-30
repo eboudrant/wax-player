@@ -159,6 +159,12 @@
  "discs": 1,
  "set": false,
  "arriving": false,
+ "labels": [
+  {
+   "id": "kettledrum & moth",
+   "name": "Kettledrum & Moth"
+  }
+ ],
  "set_hint": {
   "place": "Fake Music/The Quiet Harbour - Tides",
   "disc": 1,

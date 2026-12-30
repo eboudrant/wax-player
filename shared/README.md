@@ -49,6 +49,10 @@ nothing. The server keeps the place, not in private listening. Where Play begins
 **The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the
 limit, one at least), a slanted swipe too, and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
 
+**Record labels** (`"labels"` in `can`): `GET /api/labels` is the whole list, those with the most albums first: `id`, `name`, `count` and `albums`, the numbers of the albums.
+An album's page has its own in `labels`, the first one first. An album can have several, and many have none. "X", "x" and "X Records" are one label, known by its `id`: keep
+that, never the name, which is only shown. On a new installation they come in the course of some hours. They are the labels an album came out on first, from MusicBrainz.
+
 **One disc** (`"one_disc"` in `can`): a set, or one album of several discs, can be one disc. `GET /api/sets/draft?albums=<ids>` then has `merged`, `order_from` ("files",
 "tags", "albums" or "hand") and `tracks` in their order; `&alone=1` leaves likely sets out, for one album. `POST /api/sets` and `/api/sets/<id>` take `"merged": true` and `tracks`,
 a list of `{"id"}` or `{"ref"}` in the order wanted: they get the numbers 1 to n. Without `merged` a set stays as it is. A set made one disc has `"merged": true` on its page, one

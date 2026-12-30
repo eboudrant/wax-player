@@ -28,6 +28,7 @@ CAN: tuple[str, ...] = (
     "typed_code",
     "one_disc",
     "jump",
+    "labels",
 )  # events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
 # play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
 # files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
@@ -42,6 +43,7 @@ CAN: tuple[str, ...] = (
 # typed_code: a device without a camera takes an invitation at home by 8 digits, "code" in /api/outside/reserve (server/invitation.py)
 # one_disc: a set of albums, or one album of several discs, can be one disc: "merged" and "tracks" in /api/sets/draft and /api/sets (server/albumsets.py)
 # jump: /api/player/jump, so many seconds from where the device is now (server/player.py)
+# labels: /api/labels, the record labels with their albums, and "labels" of an album (server/labels.py)
 # podcasts: only while turned on (Settings > Experimental): /api/podcasts, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
 # episode_lines: with podcasts, /api/outbox takes how far one got in an episode without the server (server/outbox.py)
 # small_stream: only while it is turned on (Settings > Experimental): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)

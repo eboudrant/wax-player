@@ -62,7 +62,7 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
         "GET",
         re.compile(r"/static/(?!(?i:lab)(?:/|$))[\w-][\w.-]*(?:/[\w-][\w.-]*)*"),
     ),  # the page's files by their plain names; the component lab is for home only
-    ("GET", re.compile(r"/api/(?:hello|status|setup|profiles|albums|tracks|catalog|search|tags|liked/tracks|history|stats(?:/library|/listening)?)")),
+    ("GET", re.compile(r"/api/(?:hello|status|setup|profiles|albums|tracks|catalog|search|tags|labels|liked/tracks|history|stats(?:/library|/listening)?)")),
     ("GET", re.compile(r"/api/albums/\d{1,12}|/api/tracks/\d{1,12}/(?:waveform|meters)")),
     ("GET", re.compile(r"/api/(?:playing|renderers|events|player|player/queue)")),
     ("GET", re.compile(r"/(?:media|api/files)/\d{1,12}(?:\.\w+)?")),
@@ -138,7 +138,7 @@ MOST_LINES = 60  # in the log, a minute, about people who are not signed in
 MOST_FILES = 8  # of those that are music
 MOST_HEAVY = 12  # of those that read a lot of the library, being made or waiting for their turn
 HEAVY = re.compile(
-    r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|liked/tracks|history|stats(?:/\w+)?|player/queue|playlists(?:/[\w-]+)?|podcasts(?:/.+)?)"
+    r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|labels|liked/tracks|history|stats(?:/\w+)?|player/queue|playlists(?:/[\w-]+)?|podcasts(?:/.+)?)"
 )  # what is read; a change of a playlist: _playlists_post
 HEAVY_WAIT = 20.0  # seconds for such a turn
 BUSY = "too much at once: wait a moment"

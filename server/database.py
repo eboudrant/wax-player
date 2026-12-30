@@ -440,12 +440,13 @@ def get_album(album_id: int) -> dict | None:
     if not rows:
         return None
     album = _with_user_data(rows[0])
-    from server import discogs
+    from server import discogs, labels
     from server.covers import chosen
     from server.metadata import get_info
 
     key = album.pop("key")
     album["info"] = get_info(key)
+    album["labels"] = labels.named(album_id)
     album["discogs_url"] = discogs.page_url(key, album["info"] or {})
     album["discogs_covers"] = discogs.enabled()  # the cover picker asks Discogs too
     album["cover_source"] = (chosen(key) or {}).get("source", "")  # set when the owner picked the cover

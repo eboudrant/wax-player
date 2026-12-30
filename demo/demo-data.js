@@ -30,7 +30,7 @@
       return FORMATS[0];
     };
 
-    const ALBUMS = [], TRACKS = new Map(), META = new Map();
+    const ALBUMS = [], TRACKS = new Map(), META = new Map(), ARTIST_NAMES = [...new Set(CATALOG.map(c => c.artist))];
     CATALOG.forEach((c, i) => {
       const id = i + 1;
       const [, label, codec, rate, bits] = format();
@@ -192,6 +192,11 @@
         scan: { ...FAKE.LIBRARIES.scan, started_at: NOW - 400, finished_at: NOW - 300, changes: { files: total, albums: ALBUMS.length } },
       },
       LIBRARY_STATS: libraryStats(),
+      // most artists stay with a label; one album in four has none that is known, as in a real library
+      LABELS: Object.fromEntries(ALBUMS.filter(a => a.id % 4).map(a => {
+        const at = ARTIST_NAMES.indexOf(a.artist), names = FAKE.LABEL_NAMES;
+        return [a.id, [names[at * at % names.length], ...(a.id % 9 ? [] : [names[(at * at + 1) % names.length]])]];
+      })),
     };
   }
 

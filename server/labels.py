@@ -3,7 +3,8 @@ wax-player: the record label an album came out on first ("the original label"), 
 MusicBrainz keeps the label with each release (an edition: a country, a year, a reissue), not with the album, so the
 editions of an album that server/metadata.py has matched already are asked for, one or two requests for each album.
 All that is sent is the album's number at MusicBrainz, never a title, a file's name or anything of the owner.
-Stored in user.db (u.album_labels, by album key), so that a rescan keeps it. Nothing shows it yet.
+Stored in user.db (u.album_labels, by album key), so that a rescan keeps it. Read as a list of labels, each with its albums (`listing`), and
+with an album (`named`); names that differ only in capitals, accents or "Records" are one label there.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 import urllib.parse
 from collections import Counter
 
@@ -149,6 +151,56 @@ def of_album(album_key: str) -> list[dict]:
         (album_key,),
     )
     return json.loads(rows[0]["labels"]) if rows else []
+
+
+# ── which albums a label has ──────────────────────────────
+
+_RECORDS = re.compile(r"(?<=[^\W_])\W+(?:records|recordings)$")
+
+
+def one(name: str) -> str:
+    """What a label is known by here: "Polydor", "polydor" and "Polydor Records" are one. MusicBrainz keeps some twice, one for each
+    company that had the name. "Virgin France" is another one than "Virgin"."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)).casefold()
+    plain = " ".join(plain.split())
+    return _RECORDS.sub("", plain) or plain
+
+
+_OF = (  # the albums (a) with the labels under their own key, and a set's with those of its discs
+    "SELECT a.id, l.labels, {own} AS own FROM albums a {discs} JOIN u.album_labels l ON l.album_key = {key}"
+    " JOIN u.album_info i ON i.album_key = l.album_key"
+    " WHERE i.status = 'found' AND json_extract(i.data, '$.mbid') = l.mbid AND l.labels != '[]'"
+)
+_ALL = f"{_OF.format(own=1, discs='', key='a.key')} UNION ALL {_OF.format(own=0, discs='JOIN set_discs d ON d.album_key = a.key', key='d.disc_key')}"
+
+
+def _by_album(album: int | None = None) -> dict[int, dict[str, str]]:
+    """An album -> its labels as {what it is known by: its name there}, the first one first. A set that has labels of its own says those."""
+    found: dict[int, dict[str, str]] = {}
+    theirs: dict[int, dict[str, str]] = {}
+    rows = database.query(f"SELECT * FROM ({_ALL}) WHERE ? IS NULL OR id = ?", (album, album))  # nosec B608 - constants
+    for r in rows:
+        mine = (found if r["own"] else theirs).setdefault(r["id"], {})
+        for label in json.loads(r["labels"]):
+            mine.setdefault(one(label["name"]), label["name"])
+    return {**theirs, **found}
+
+
+def named(album: int) -> list[dict]:
+    """[{"id", "name"}] of one album, for its page. The id is the one it has in `listing`."""
+    return [{"id": i, "name": name} for i, name in _by_album(album).get(album, {}).items()]
+
+
+def listing() -> list[dict]:
+    """Every label with the numbers of its albums, those with the most first. Its name is the one that most of them have."""
+    albums: dict[str, list[int]] = {}
+    names: dict[str, Counter] = {}
+    for album, mine in sorted(_by_album().items()):
+        for i, name in mine.items():
+            albums.setdefault(i, []).append(album)
+            names.setdefault(i, Counter())[name] += 1
+    out = [{"id": i, "name": min(names[i], key=lambda n: (-names[i][n], len(n), n)), "count": len(a), "albums": a} for i, a in albums.items()]
+    return sorted(out, key=lambda x: (-x["count"], x["id"]))
 
 
 # ── in the background ─────────────────────────────────────

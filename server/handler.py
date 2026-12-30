@@ -17,6 +17,7 @@ GET  /api/setup             first-run wizard state (needed while the library is 
 POST /api/setup/finish      {"metadata_online": bool}: ends the wizard and starts the scan
 GET  /api/catalog           the tracks of every album at once, for a client to keep; not sent again to who has it (If-None-Match)
 GET  /api/tags              tags in use with album counts
+GET  /api/labels            the record labels, each with its albums (server/labels.py)
 POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
 GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer|discogs&q=  cover candidates; /api/covers/image?u= thumbnail proxy
 POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/reset goes back to the files' art
@@ -170,6 +171,7 @@ from server import (
     hello,
     history,
     invitation,
+    labels,
     letin,
     levelling,
     libraries,
@@ -589,6 +591,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
         if p == "/api/tags":
             return self.send_json(userdata.all_tags())
+        if p == "/api/labels":
+            return self.send_json(labels.listing())
         m = re.fullmatch(r"/api/albums/(\d+)/covers", p)
         if m:
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)

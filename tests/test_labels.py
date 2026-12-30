@@ -316,13 +316,57 @@ class LabelsTest(unittest.TestCase):
         userdata.move_album_keys(self.c, {"old": {"new"}, "empty": {"other"}})
         self.assertEqual([r[0] for r in self.c.execute("SELECT album_key FROM u.album_labels")], ["new"])
 
-    def test_nothing_is_said_about_it_yet(self):
-        self.releases[number(7)] = [release("1994", 1)]
-        self.album("Low Tide", 7)
-        labels.run_pass()
+    def with_labels(self, title, n, *names):
+        key = self.album(title, n)
+        labels._store(key, number(n), [{"id": number(100 + i), "name": name} for i, name in enumerate(names)], "1994")
+        return self.c.execute("SELECT id FROM albums WHERE key = ?", (key,)).fetchone()["id"]
+
+    def test_the_list_with_its_albums(self):
+        low = self.with_labels("Low Tide", 1, "Harbour Tapes")
+        high = self.with_labels("High Tide", 2, "Paper Moon Records", "Harbour Tapes")
+        self.with_labels("Without", 3)
+        self.album("Not asked yet", 4)
+        self.assertEqual(
+            labels.listing(),
+            [
+                {"id": "harbour tapes", "name": "Harbour Tapes", "count": 2, "albums": [low, high]},
+                {"id": "paper moon", "name": "Paper Moon Records", "count": 1, "albums": [high]},
+            ],
+        )
+        self.assertEqual(labels.named(high), [{"id": "paper moon", "name": "Paper Moon Records"}, {"id": "harbour tapes", "name": "Harbour Tapes"}])
         with mock.patch.object(scanner, "arriving_album_ids", lambda: set()):
-            album = database.get_album(database.query("SELECT id FROM albums")[0]["id"])
-        self.assertNotIn("Harbour Tapes", json.dumps(album, default=str))
+            self.assertEqual(database.get_album(low)["labels"], [{"id": "harbour tapes", "name": "Harbour Tapes"}])
+
+    def test_the_same_name_written_in_other_ways_is_one(self):
+        for n, name in enumerate(("Fjäril", "FJARIL", "Fjäril", "Fjäril Records", "fjäril  recordings", "Fjäril France", "Fjäril Music"), 1):
+            self.with_labels(f"Album {n}", n, name)
+        self.assertEqual([(x["name"], x["count"]) for x in labels.listing()], [("Fjäril", 5), ("Fjäril France", 1), ("Fjäril Music", 1)])
+        self.with_labels("Both", 9, "Fjäril", "Fjäril Records")
+        self.assertEqual(labels.listing()[0]["count"], 6, "an album counts once")
+        self.assertEqual([labels.one(n) for n in ("Records", "[Records]", "***", "Ada.records", "Ada-Recordings", "Lost Records Club")],
+                         ["records", "[records]", "***", "ada", "ada", "lost records club"])  # fmt: skip
+
+    def test_an_album_matched_with_another_one_has_no_label_until_that_is_asked(self):
+        low = self.with_labels("Low Tide", 1, "Harbour Tapes")
+        metadata.store("Folder\x1fLow Tide", {"status": "found", "mbid": number(2)})
+        self.assertEqual((labels.listing(), labels.named(low)), ([], []))
+
+    def test_a_set_has_the_labels_of_its_discs_or_its_own(self):
+        box = self.with_labels("Box", 1)
+        for n, name in ((2, "Harbour Tapes"), (3, "Paper Moon")):
+            disc = self.with_labels(f"Disc {n}", n, name)
+            self.c.execute(
+                "INSERT INTO set_discs"
+                " (disc_key, album_key, album_id, position, name, title, artist, year, genre, folder, track_count, duration, format, added_at)"
+                " SELECT key, 'Folder\x1fBox', id, ?, '', title, artist, 0, '', folder, 1, 1, '', 1 FROM albums WHERE id = ?",
+                (n, disc),
+            )
+            self.c.execute("DELETE FROM albums WHERE id = ?", (disc,))
+        self.c.commit()
+        self.assertEqual([(x["name"], x["albums"]) for x in labels.listing()], [("Harbour Tapes", [box]), ("Paper Moon", [box])])
+        self.assertEqual([x["name"] for x in labels.named(box)], ["Harbour Tapes", "Paper Moon"])
+        labels._store("Folder\x1fBox", number(1), [{"id": number(9), "name": "Lantern Editions"}], "2001")
+        self.assertEqual([(x["name"], x["albums"]) for x in labels.listing()], [("Lantern Editions", [box])])
 
 
 if __name__ == "__main__":

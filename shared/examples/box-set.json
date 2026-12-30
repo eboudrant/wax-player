@@ -122,5 +122,6 @@
  "discs": 3,
  "set": false,
  "arriving": false,
+ "labels": [],
  "set_hint": null
 }
