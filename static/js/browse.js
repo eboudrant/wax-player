@@ -308,7 +308,7 @@ function renderBrowseBody() {
       const list = _groupList('artists', q, artistSort);
       box.innerHTML = list.length
         ? `<div class="${_ARTIST_GRID}">${list.map(g => _groupCardHtml(g, 'bi-person', 'goBrowse(\'artists\', this.dataset.key)', true)
-          .replace('<button ', `<button data-key="${esc(g.key)}" `)).join('')}</div>`
+          .replace('<button ', () => `<button data-key="${esc(g.key)}" `)).join('')}</div>`
         : '<p class="text-sm text-outline">Nothing matches.</p>';
       return false;
     }
@@ -330,7 +330,7 @@ function renderBrowseBody() {
       const enc = g => browseMode === 'genres' && g.key === '' ? NO_GENRE : g.key;
       box.innerHTML = list.length
         ? `<div class="${_CARD_GRID}">${list.map(g => _groupCardHtml(g, browseMode === 'genres' ? 'bi-music-note-beamed' : 'bi-tag',
-          `goBrowse('${browseMode}', this.dataset.key)`).replace('<button ', `<button data-key="${esc(enc(g))}" `)).join('')}</div>`
+          `goBrowse('${browseMode}', this.dataset.key)`).replace('<button ', () => `<button data-key="${esc(enc(g))}" `)).join('')}</div>`
         : `<p class="text-sm text-outline">${browseMode === 'tags' && !groups.length ? 'No tag yet: add tags on an album page.' : 'Nothing matches.'}</p>`;
       return false;
     }
@@ -351,7 +351,7 @@ function renderBrowseBody() {
   const total = here.length + folders.reduce((n, f) => n + f.albums.length, 0);
   box.innerHTML = (browseValue ? _browseHeaderHtml(crumbs.length > 1 ? crumbs : [crumbs[0]], parts[parts.length - 1], `${total} albums`) : '') +
     (shown.length ? `<div class="${_CARD_GRID} ${here.length ? 'mb-12' : ''}">${shown.map(f =>
-      _groupCardHtml(f, 'bi-folder2', 'goBrowse(\'folders\', this.dataset.path)').replace('<button ', `<button data-path="${esc(f.path)}" title="${esc(f.path)}" `)).join('')}</div>` : '');
+      _groupCardHtml(f, 'bi-folder2', 'goBrowse(\'folders\', this.dataset.path)').replace('<button ', () => `<button data-path="${esc(f.path)}" title="${esc(f.path)}" `)).join('')}</div>` : '');
   return !shown.length || (q ? here.some(a => albumHas(a, words)) : here.length > 0);  // false: no album here, and that needs no words under the folders
 }
 

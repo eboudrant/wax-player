@@ -110,7 +110,7 @@ const Labels = (() => {
     goBrowse('labels', id);
   }
 
-  const cardHtml = g => _groupCardHtml(g, 'bi-vinyl', 'Labels.show(this.dataset.key)').replace('<button ', `<button data-key="${esc(g.key)}" `);
+  const cardHtml = g => _groupCardHtml(g, 'bi-vinyl', 'Labels.show(this.dataset.key)').replace('<button ', () => `<button data-key="${esc(g.key)}" `);
 
   /** All of them, into `box`. */
   function draw(box, q, sort) {

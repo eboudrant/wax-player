@@ -1629,16 +1629,21 @@ test.describe('Browse', () => {
 
   test('a label opened by its address, with a name of any kind', async ({ page }) => {
     const name = 'The <b>Very</b> Long & Winding "Recording" Company of the Upper Lakes / Lower Hills';
-    await mockApi(page, { labels: [{ id: 'long / "one"', name, count: 2, albums: [1, 2] }, { id: 'gone', name: 'Gone', count: 1, albums: [999] }] });
+    await mockApi(page, { labels: [{ id: 'long / "one"', name, count: 2, albums: [1, 2] }, { id: '$$ & $\' tapes', name: '$$ & $\' Tapes', count: 2, albums: [3, 4] }, { id: 'gone', name: 'Gone', count: 1, albums: [999] }] });
     await page.goto(`/#library/labels/${encodeURIComponent('long / "one"')}`);
     await expect(page.locator('#browse-body h2')).toHaveText(name);
     await expect(page.locator('#library-grid > *')).toHaveCount(2);
     expect(await page.locator('#browse-body h2').evaluate(e => [e.children.length, e.scrollWidth <= e.clientWidth, document.documentElement.scrollWidth <= innerWidth])).toEqual([0, true, true]);
     await page.evaluate(() => goBrowse('labels'));
-    await expect(page.locator('.browse-card')).toHaveCount(1);
+    await expect(page.locator('.browse-card')).toHaveCount(2);
     await expect(page.locator('.label-line')).toHaveCount(0);  // its album is not in the library
-    await page.locator('.browse-card').click();
+    await page.locator('.browse-card', { hasText: 'Winding' }).click();
     await expect(page.locator('#browse-body h2')).toHaveText(name);
+    // signs that mean something to String.replace are plain letters of a name
+    await page.evaluate(() => goBrowse('labels'));
+    await page.locator('.browse-card', { hasText: 'Tapes' }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText("$$ & $' Tapes");
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
   });
 
   test('labels are looked for: one line says how far it is, and it goes when all is done', async ({ page }) => {

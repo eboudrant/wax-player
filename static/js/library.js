@@ -93,7 +93,7 @@ function renderChips() {
   const html = [
     chip('Liked', likedOnly, 'toggleLikedOnly()', `<i class="bi ${likedOnly ? 'bi-heart-fill' : 'bi-heart'}"></i>`),
     ...allTags.map(t => chip(`${esc(t.tag)} <span class="opacity-60">${t.count}</span>`, tagFilter === t.tag, `setTagFilter(this.dataset.tag)`)
-      .replace('<button ', `<button data-tag="${esc(t.tag)}" `)),
+      .replace('<button ', () => `<button data-tag="${esc(t.tag)}" `)),
   ];
   document.getElementById('library-chips').innerHTML = html.join('');
 }
