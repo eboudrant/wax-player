@@ -7489,6 +7489,7 @@ test.describe('podcasts', () => {
     await page.evaluate(() => openNowPlaying());
     await expect(page.locator('#npf-dur')).toHaveText(/^\u22121:1\d:\d\d$/);
     await expect(page.locator('#npf-artist')).toHaveText('Night Drive');
+    for (const id of ['#npf-stage-btn', '#npf-meters', '#npf-heart button']) await expect(page.locator(id)).toBeHidden();
     await expect(page.locator('#npf-d-about')).toContainText('Wet streets');
     await expect(page.locator('#np-full')).toHaveScreenshot('now-episode.png');
     await page.evaluate(() => playerCommand('play', { track_ids: [101] }));

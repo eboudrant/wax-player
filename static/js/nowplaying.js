@@ -30,7 +30,8 @@ const NowPlaying = (() => {
   let raf = 0;
   let wakeLock = null;
   let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged
-  let stage = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
+  let wanted = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
+  let stage = wanted;          // what it shows now: an episode has no meters, so its cover
   let side = localStorage.getItem(SIDE_KEY) === 'details' ? 'details' : 'cover';
   let returnHash = '';         // where Close goes back to when the screen was opened from a link
 
@@ -517,6 +518,10 @@ const NowPlaying = (() => {
     const t = s?.track;
     const now = !t && s?.external ? s.now : null;
     const episode = isEpisode(t);
+    if (stage !== (episode ? 'cover' : wanted)) {
+      stage = episode ? 'cover' : wanted;
+      _placeMeters();
+    }
     if (t && !episode && levels?.trackId !== t.id) {
       levels = null;
       _loadLevels(t.id);
@@ -577,7 +582,7 @@ const NowPlaying = (() => {
     $('npf-volume').classList.toggle('hidden', !vol);
     if (vol && !_volumeHeld && Date.now() - _volumeTouched > 2000) showVolume(s.volume);
     $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
-    $('npf-meters-note').classList.toggle('hidden', !now && !episode);
+    $('npf-meters-note').classList.toggle('hidden', !now);
     _fitIfChanged();
     _kick();
   }
@@ -741,8 +746,8 @@ const NowPlaying = (() => {
   function showDetails() {
     if ($('npf-cover').disabled) return;
     if (stage === 'meters') {
-      stage = 'cover';
-      localStorage.setItem(STAGE_KEY, stage);
+      stage = wanted = 'cover';
+      localStorage.setItem(STAGE_KEY, wanted);
       side = 'details';
       localStorage.setItem(SIDE_KEY, side);
       _placeMeters();
@@ -802,9 +807,11 @@ const NowPlaying = (() => {
         transport: full.querySelector('.npf-transport').offsetHeight,
         actions: $('npf-actions').offsetHeight,
         mg: parseFloat(meters.columnGap) || 0,
+        none: isEpisode(playerState?.track),
         note: note.classList.contains('hidden') ? 0 : note.offsetHeight + (parseFloat(meters.rowGap) || 0),
         infoAt: width => {
           info.style.width = `${Math.max(0, width)}px`;
+          _cutTitle();
           const h = info.offsetHeight;
           info.style.width = '';
           return h;
@@ -826,13 +833,22 @@ const NowPlaying = (() => {
     set('--npf-big', r.big);
     set('--npf-panel-h', r.panelH);
     set('--npf-pad', r.pad);
+    _cutTitle();
     _showMore();
     _kick();
   }
 
+  /** An episode's title has two lines, as its end tells one from another. One that needs more has one, and slides (longtitles.js). */
+  function _cutTitle() {
+    const title = $('npf-title');
+    if (title.classList.contains('sliding')) return;
+    title.classList.remove('one-line');
+    if (isEpisode(playerState?.track)) title.classList.toggle('one-line', title.scrollHeight > title.clientHeight + parseFloat(getComputedStyle(title).fontSize) / 2);
+  }
+
   /** The text beside the cover (one line each, an empty one none) or the big meters (a title on two lines) changed: lay out again. */
   function _fitIfChanged() {
-    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden');
+    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden') + isEpisode(playerState?.track);
     if (key !== fitKey) { fitKey = key; _fitSoon(); }
   }
 
@@ -857,8 +873,8 @@ const NowPlaying = (() => {
   }
 
   function toggleStage() {
-    stage = stage === 'meters' ? 'cover' : 'meters';
-    localStorage.setItem(STAGE_KEY, stage);
+    stage = wanted = stage === 'meters' ? 'cover' : 'meters';
+    localStorage.setItem(STAGE_KEY, wanted);
     _placeMeters();
     _kick();
   }

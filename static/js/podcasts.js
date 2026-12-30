@@ -292,7 +292,7 @@ const Podcasts = (() => {
           ${p.about ? `<p class="pod-about">${esc(p.about)}</p>` : ''}
         </div>
         <div class="min-w-0">
-          <div class="flex gap-2 mb-3" role="group" aria-label="Which episodes">
+          <div class="pod-which" role="group" aria-label="Which episodes">
             <button class="filter-chip ${onlyNew ? '' : 'active'}" aria-pressed="${!onlyNew}" onclick="Podcasts.filter(false)">All</button>
             <button class="filter-chip ${onlyNew ? 'active' : ''}" aria-pressed="${onlyNew}" onclick="Podcasts.filter(true)">New${p.new ? ` ${p.new.toLocaleString()}` : ''}</button>
           </div>

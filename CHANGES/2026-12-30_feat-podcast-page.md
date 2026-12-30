@@ -13,7 +13,8 @@ approved before; 30 seconds back and forward are part of it.
 - A podcast's page has one large button (go on, or the newest), its episodes with the newest first, and "All" or "New". A tap on an episode plays it from where
   this person stopped.
 - While an episode plays, 30 seconds back and forward stand where previous and next are; shuffle, repeat and the heart go away. The bar is plain, and the
-  right time says what is left. The meters rest: the server keeps nothing of an episode, so there are no levels.
+  right time says what is left. There are no meters: the server keeps nothing of an episode, so
+  there are no levels. Whoever has the big meters sees the cover meanwhile. An episode's title has two lines.
 - Titles and notes are a stranger's words: plain text, and a link says where it really leads.
 
 ## Changes

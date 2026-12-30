@@ -1116,6 +1116,9 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-about { display: none; font-size: var(--wx-text-sm); line-height: 1.6; color: rgb(var(--wx-on-surface-v)); white-space: pre-line; overflow-wrap: anywhere; }
 @container (min-width: 48rem) { .pod-about { display: block; } }  /* else in its menu: the episodes come first */
 .pod-trouble { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.pod-which { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.pod-which .filter-chip { padding: 7px 14px; }
+.pod-which .filter-chip:not(.active) { border-color: transparent; background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface)); }
 .pod-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 64px; padding: 0.7rem 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3); cursor: pointer; }
 .pod-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }
 .pod-title-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
@@ -1131,6 +1134,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 /* what an episode has in place of what a track has: 30 seconds back and forward, no shuffle, repeat or heart */
 body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: none; }
 .jump-30 { position: relative; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35em; line-height: 1; }
+.np-btn .jump-30 { font-size: 26px; }  /* in the small bar: the number must be read */
 .jump-30 b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: 0.08em; font-family: var(--wx-font-body); font-size: 0.34em; font-weight: 800; letter-spacing: 0; }
 
 /* ── browse: tabs, genre / tag / folder cards, the track list ── */
@@ -1594,7 +1598,7 @@ body.np-full-open #now-playing { visibility: hidden; }
   font-size: calc(clamp(1.5rem, 3.4cqw, 3.2rem) * var(--wx-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* the big meters view has no cover to turn over: the title there takes two lines, as long as the column holds them */
-.np-full.stage-meters .npf-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.np-full.stage-meters .npf-title, body.plays-episode .npf-title:not(.one-line, .sliding) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-scale)); margin-top: 0.3em; --wx-link-above: 8px; --wx-link-below: 8px; }
 .npf-album {
   display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

@@ -113,3 +113,12 @@ test('the spacing: larger on larger screens, within its limits', () => {
   assert.equal(L.gap(844, 390, true), 10);
   assert.equal(L.gap(1280, 800, true, 0.5), 29);
 });
+
+test('an episode has no small meters, whatever the room: the columns stay level', () => {
+  const m = { ...page()(), none: true };
+  for (const [W, H] of [[1280, 800], [820, 1180], [390, 844]]) {
+    const r = solve(W, H, 'cover', () => m);
+    assert.equal(r.meters, 0);
+    if (r.wide) assert.ok(rightColumn(r, m) <= r.panelH + 1);
+  }
+});
