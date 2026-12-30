@@ -31,6 +31,7 @@ from server import (
     covercolors,
     database,
     devicetest,
+    episodewave,
     history,
     levelling,
     libraries,

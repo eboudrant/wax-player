@@ -37,7 +37,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from server import config, database, gdrive, renderers, streamed, versions
+from server import config, database, episodewave, gdrive, renderers, streamed, versions
 
 PREFIX = "wax-player-backup-"
 SAFETY_PREFIX = "wax-player-before-restore-"

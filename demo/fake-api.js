@@ -1075,7 +1075,7 @@
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: mine().likedTracks.includes(t.id),
-          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast } : {}) },
+          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, waveform: true } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
@@ -1757,7 +1757,7 @@
         if ((m = path.match(/^\/api\/albums\/(\d+)\/details$/))) return details(Number(m[1])) ? ok(details(Number(m[1]))) : err(404, 'not found');
         if ((m = path.match(/^\/api\/albums\/(\d+)\/covers$/))) return ok({ candidates: D.coverCandidates(params.get('source'), Number(m[1])) });
         if ((m = path.match(/^\/api\/tracks\/(\d+)\/waveform$/))) {
-          const t = trackById.get(Number(m[1]));
+          const t = playable(Number(m[1]));
           return t ? ok(D.waveformJson(t.duration, t.id)) : err(404, 'not found');
         }
         if ((m = path.match(/^\/api\/tracks\/(\d+)\/meters$/))) {

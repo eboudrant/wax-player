@@ -252,6 +252,26 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PAUSED_PLAYBACK", 200)
         self.assertEqual(self.place(), (77, 0))
 
+    # ── its outline (server/episodewave.py) ──
+
+    def test_an_outline_is_asked_for_after_a_while(self):
+        for outside, private, wanted in ((False, False, True), (True, False, False), (False, True, False)):
+            profiles.keep("incognito", private, "main")
+            self.pl = self.a_player()
+            self.pl.outside = outside
+            with mock.patch.object(player.episodewave, "want") as want:
+                self.pl.play_episode(self.number)
+                self.poll("PLAYING", 1)
+                self.poll("PLAYING", 2)
+                want.assert_not_called()
+                if self.pl._outline_from:
+                    self.pl._outline_from = self.pl._outline_from[0], time.time() - 31
+                self.poll("PAUSED_PLAYBACK", 2)
+                want.assert_not_called()
+                self.poll("PLAYING", 32)
+                self.assertEqual(want.call_args_list, [mock.call(self.number, "main")] if wanted else [])
+        self.assertIs(self.pl.state()["track"]["waveform"], False)
+
     # ── heard elsewhere meanwhile ──
 
     def elsewhere(self, position, played=0, ago=0.0):

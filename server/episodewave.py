@@ -58,7 +58,7 @@ class _Job:
 
 _turn = threading.Lock()
 _job: _Job | None = None
-_done: dict[int, tuple[str, float]] = {}  # a number that needs nothing now -> its key, until when (time.monotonic)
+_done: dict[int, float] = {}  # a number that needs nothing now -> until when (time.monotonic)
 _fetched: list[tuple[float, int]] = []  # when, and how many bytes
 
 
@@ -67,7 +67,7 @@ def folder() -> Path:
 
 
 def _key(number: int) -> str:
-    """"" when there is no such episode."""
+    """ "" when there is no such episode."""
     rows = database.query("SELECT p.feed, e.key FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?", (number - podcasts.NUMBERS,))
     return podcasts.outline_key(rows[0]["feed"], rows[0]["key"]) if rows else ""
 
@@ -93,12 +93,12 @@ def get(number: int, mine: bool) -> dict | None:
 def want(number: int, who: str) -> None:
     """An episode plays at home for this profile, who is not in private. Never waits: the player's lock is held."""
     global _job
-    if not config.WAVEFORM or _job or _done.get(number, ("", 0.0))[1] > time.monotonic() or not podcasts.ready() or not podcasts.follows(number, who):
+    if not config.WAVEFORM or _job or _done.get(number, 0.0) > time.monotonic() or not podcasts.ready() or not podcasts.follows(number, who):
         return
     key = _key(number)
     rows = database.query("SELECT points IS NOT NULL AS there, due FROM podcast_outlines WHERE key = ?", (key,))
     if rows and (rows[0]["there"] or time.time() < rows[0]["due"] <= time.time() + AGAIN):  # further off: the clock was set back
-        _done[number] = key, time.monotonic() + SOON
+        _done[number] = time.monotonic() + SOON
         return
     with _turn:
         if _job:
@@ -123,7 +123,7 @@ def _make(job: _Job, key: str) -> None:
         log.warning("an episode gets no waveform: %s", e.__class__.__name__)
     try:
         if not job.stopped:
-            _done[job.number] = key, time.monotonic() + min(again, SOON if points else AGAIN)
+            _done[job.number] = time.monotonic() + min(again, SOON if points else AGAIN)
             _keep(key, seconds, points, time.time() + again)
     except Exception as e:  # noqa: BLE001 - a full disk: not asked for again until the server starts anew, or a day later
         log.warning("the waveform of an episode could not be kept: %s", e.__class__.__name__)
@@ -147,7 +147,7 @@ def _outline(job: _Job) -> tuple[float, bytes]:
     try:
         address = podcasts.address(job.number, mine=False)
     except podcasts.NotHere:
-        raise _No("it is gone", 0.0) from None
+        raise _No("it is gone") from None
     where = folder()
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=where)  # for the server's user only

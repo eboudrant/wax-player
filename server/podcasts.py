@@ -18,6 +18,7 @@ What the publisher sends: server/outward.py fetches it, server/podcastfeed.py ma
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import math
 import random

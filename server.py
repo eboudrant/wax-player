@@ -87,6 +87,7 @@ def main(argv=None):
         database,
         discogs,
         door,
+        episodewave,
         labels,
         launch,
         levelling,
@@ -133,6 +134,7 @@ def main(argv=None):
     scanner.start_background()
     updates.start_background()  # GitHub's latest release, once a day (never offline, or with the switch off)
     autoupdate.start_background()  # and installed at night, when the owner turned that on
+    episodewave.clean()
     podcasts.start_background()  # new episodes, once an hour or so (never offline)
     renderers.keep_settings_copy()
     renderers.start()

@@ -454,6 +454,9 @@ class OnlyWay(unittest.TestCase):
         self.assertRegex((SERVER / "metadata.py").read_text(), way)  # it would be seen
         for f in SERVER.glob("podcast*.py"):
             self.assertNotRegex(f.read_text(), way, f.name)
+        # the outline of an episode runs ffmpeg, on a file of ours only: tests/test_episodewave.py
+        reads = re.compile(r"urlopen|http\.client|urllib|socket|http_json|ffprobe|fetch_image|shell=")
+        self.assertNotRegex((SERVER / "episodewave.py").read_text(), reads)
 
     def test_a_certificate_is_asked_for(self):
         context = outward._tls()

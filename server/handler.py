@@ -163,6 +163,7 @@ from server import (
     devicetest,
     discogs,
     duplicates,
+    episodewave,
     events,
     files,
     gdrive,
