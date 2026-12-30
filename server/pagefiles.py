@@ -2,15 +2,21 @@
 file for a year and does not ask about it again. The page itself (index.html) is asked for at every visit, and a file that changed has another
 address in it, so a new version is seen at once. A file asked for without that, or with an older one, is asked about each time, as before.
 
+A release makes the page once, as it starts: its files do not change while it runs, and nobody waits at a visit for a look at each of them on a disk
+that slept. A checkout looks each time.
+
 Not from the version's number: a checkout has none, and a file that is the same in the next version is not fetched again."""
 
 import hashlib
 import re
+import threading
 from pathlib import Path
 
 from server import config
 
 _ADDRESS = re.compile(r'((?:src|href)="/static/)(?!vendor/)([\w./-]+\.(?:js|css))"')  # vendor/: their names say their version
+_making = threading.Lock()
+_made: dict[Path, str] = {}  # the folder of the page's files -> the page, of a release
 _known: dict[Path, tuple[tuple[int, int], str]] = {}  # a file -> its date and size, and what is in it
 
 
@@ -32,9 +38,30 @@ def version(path: Path) -> str:
         return ""
 
 
-def page() -> str:
-    """index.html, with the address of each of its files as it is now."""
+def start() -> None:
+    """The page of a release, made before somebody asks for it."""
+    if config.VERSION != "dev":
+        threading.Thread(target=_ahead, name="page-files", daemon=True).start()
 
+
+def _ahead() -> None:
+    try:
+        page()
+    except OSError as e:  # who asks for the page is told
+        print(f"  the page could not be read: {e}")
+
+
+def page() -> str:
+    """index.html, with the address of each of its files."""
+    if config.VERSION == "dev":
+        return _make()
+    with _making:  # somebody who comes while it is made waits for the rest of it only
+        if config.STATIC_DIR not in _made:
+            _made[config.STATIC_DIR] = _make()
+        return _made[config.STATIC_DIR]
+
+
+def _make() -> str:
     def with_version(m: re.Match) -> str:
         v = version(config.STATIC_DIR / m[2])
         return f'{m[1]}{m[2]}?v={v}"' if v else m[0]

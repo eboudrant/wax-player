@@ -190,6 +190,43 @@ class RequestsTest(unittest.TestCase):
         self.assertIn(b'"/static/gone.js"', three)
         self.assertEqual((old[1]["Cache-Control"], old[2]), ("no-cache", b"// three\n"), "the page of before gets what there is, and does not keep it")
 
+    def test_a_release_looks_at_its_files_once(self):
+        """Also when somebody comes while the page is made."""
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(config, "STATIC_DIR", Path(d)),
+            mock.patch.object(config, "VERSION", "1.2.3"),
+            mock.patch.object(pagefiles, "_made", {}),
+            mock.patch.object(pagefiles, "_known", {}),
+        ):
+            (Path(d) / "index.html").write_text('<script src="/static/a.js"></script>')
+            (Path(d) / "a.js").write_text("// one\n")
+            begun, go_on, real, looks = threading.Event(), threading.Event(), pagefiles.version, []
+
+            def slowly(path):
+                looks.append(path)
+                begun.set()
+                go_on.wait(5)
+                return real(path)
+
+            with mock.patch.object(pagefiles, "version", slowly):
+                pagefiles.start()
+                self.assertTrue(begun.wait(5))
+                threading.Timer(0.2, go_on.set).start()
+                first = self.ask("GET", "/")
+                with mock.patch.object(Path, "read_text", side_effect=AssertionError("read again")):
+                    again = self.ask("GET", "/")
+                    same = self.ask("GET", "/", If_None_Match=first[1]["ETag"])
+            self.assertEqual(len(looks), 1)
+            self.assertEqual(first[2].decode(), f'<script src="/static/a.js?v={pagefiles.content(b"// one" + bytes([10]))}"></script>')
+            self.assertEqual((again[0], again[2], again[1]["ETag"]), (200, first[2], first[1]["ETag"]))
+            self.assertEqual(same[0], 304)
+            address = first[2].decode().split('"')[1]
+            self.assertIn("immutable", self.ask("GET", address)[1]["Cache-Control"])
+            (Path(d) / "a.js").write_text("// three\n")  # changed under it, before the start that belongs to it
+            _, h, body = self.ask("GET", address)
+            self.assertEqual((h["Cache-Control"], body), ("no-cache", b"// three\n"))
+
     def test_a_file_that_changes_while_it_is_sent_is_not_kept(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):
             f = Path(d).resolve() / "a.js"
