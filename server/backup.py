@@ -412,7 +412,7 @@ def _same_server(user_db: Path) -> None:
 
 def _restart() -> None:
     """Start again with the same command, in this process (its sockets close: Python's are not inherited)."""
-    print("  wax-player starts again", flush=True)
+    print("  Wax Player starts again", flush=True)
     config.forget_env_file()
     os.execv(sys.executable, sys.orig_argv)  # nosec B606: wax-player's own command line, unchanged
 
@@ -441,7 +441,7 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
             shutil.rmtree(unpacked, ignore_errors=True)
             raise
     if exit_after is not None:
-        print(f"  restore of {zip_path.name}: wax-player starts again with it", flush=True)
+        print(f"  restore of {zip_path.name}: Wax Player starts again with it", flush=True)
         threading.Timer(exit_after, _restart).start()  # the answer goes out first
     return {"restored": zip_path.name, "created": manifest.get("created"), "safety": safety.name, "restarting": exit_after is not None}
 
