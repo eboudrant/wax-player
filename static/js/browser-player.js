@@ -58,6 +58,7 @@ const BrowserPlayer = (() => {
   let seekSeq = -1;
   let want = 'STOPPED';
   let active = false;
+  let chosen = false;  // this page was, and has not heard yet what to play
   let blocked = false;  // the browser refused to start without a click
   let error = '';
   let goal = null;  // { el, t }: where that element starts once it knows its file: until then its own clock says 0
@@ -410,7 +411,7 @@ const BrowserPlayer = (() => {
       unanswered = answered ? 0 : unanswered + 1;  // one alone can be a busy line
       if (answered) alone = false;
       else if (unanswered > 1 && active && want === 'PLAYING' && !cur.ended && cur.readyState < 3) sayLost();
-      syncing = false;
+      syncing = chosen = false;
       loadNextSoon();
     } else if (!wanted() && active) {
       silence();
@@ -471,12 +472,19 @@ const BrowserPlayer = (() => {
       const s = await r.json();
       if (!r.ok) throw new Error(s.error || 'Could not play in this browser');
       _applyState(s);
+      chosen = true;
       syncSoon(0);
       return true;
     } catch (e) {
       toast(e.message || 'Could not play in this browser', 'error');
       return false;
     }
+  }
+
+  /** Before a command that starts music in this browser, inside its click: the page one looks at plays it. Another tab may have become the player
+   *  meanwhile (this page was left for a moment), and a phone lets no hidden tab sound. One that plays goes on, and is told from here. */
+  async function comeHere() {
+    if (playerState?.renderer?.udn === udn && !active && !chosen && !playerState.playing) await select();
   }
 
   // inside the click that chose this browser: some browsers (iOS) only let an element play later if it played once
@@ -503,7 +511,7 @@ const BrowserPlayer = (() => {
   const started = sync();  // done once the server has said whether music goes on here
 
   return {
-    udn, name, select, onState, syncSoon, started, press, tell,
+    udn, name, select, comeHere, onState, syncSoon, started, press, tell,
     playing: () => active && want === 'PLAYING',
     /** Pause or Play was pressed here, and the server does not know yet. */
     untold: () => !!held,
