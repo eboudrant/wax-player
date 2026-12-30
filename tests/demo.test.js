@@ -975,6 +975,23 @@ test('podcasts: each person follows their own, and an episode goes on where they
   assert.equal(asSam('GET', `/api/podcasts/episodes/${on.id}`).status, 404);
   assert.notEqual(asSam('POST', '/api/player/play', { episode: on.id }).status, 200);
 });
+
+test('how far somebody got in an episode, told later: the last word by time, for who follows it', () => {
+  const { get, post } = setup();
+  post('/api/settings/podcasts', { on: true });
+  // the test's clock stands long before the invented places: said now, by a client whose place is the first one
+  const on = get('/api/podcasts/1').items[0], at = 1000;
+  let n = 0;
+  const line = more => ({ id: `a-place-told-later-${n++}`, what: 'episode', at, profile: 'main', podcast: on.podcast, episode: on.id, title: on.title, published: on.published, position: 700, played: false, ...more });
+  const said = (...lines) => post('/api/outbox', { server: 'demo', now: at, before: null, lines }).body.lines.map(a => a.why || a.is);
+  const first = line();
+  assert.deepEqual(said(first, first, line({ at: at - 9, position: 90 }), line({ title: 'Another', published: 1 }), line({ profile: 'gone' }), line({ position: null })),
+    ['taken', 'known', 'older', 'episode', 'profile', 'line']);
+  assert.equal(get(`/api/podcasts/episodes/${on.id}`).position, 700);
+  post('/api/settings/podcasts', { on: false });
+  assert.deepEqual(said(line()), ['off']);
+});
+
 test('a podcast: its episodes by the page, played by hand, added, and no longer followed', () => {
   const { get, post } = setup();
   post('/api/settings/podcasts', { on: true });

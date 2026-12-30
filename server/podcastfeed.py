@@ -18,6 +18,7 @@ import time
 import urllib.parse
 import xml.parsers.expat
 
+UNTITLED = "Untitled"  # an episode without a title
 MOST = 1000  # episodes kept, the newest
 TITLE, NOTES, LINKS = 300, 20_000, 50  # characters, characters, links in one episode's notes
 PIECE, SECONDS = 16 * 1024, 20.0  # bytes read at once, and for a whole feed
@@ -270,7 +271,7 @@ class _Reader:
             return
         words, links = notes(d.get("content:encoded") or d.get("description") or d.get("itunes:summary") or "")
         self.episodes[key] = Episode(
-            key, url, line(d.get("title", "")) or "Untitled", words, links, date(d.get("pubdate", "")), duration(d.get("itunes:duration", ""))
+            key, url, line(d.get("title", "")) or UNTITLED, words, links, date(d.get("pubdate", "")), duration(d.get("itunes:duration", ""))
         )
         if len(self.episodes) > 2 * MOST:
             self._newest()
