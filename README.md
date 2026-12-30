@@ -2,11 +2,12 @@
 
 # Wax Player: your own music, on your own server
 
-**Wax Player is a self-hosted music server.** You have albums as files. You install Wax Player at home, on a NAS or a computer that stays on. Your
-whole collection is then a wall of covers on your phone, tablet or computer, and one tap plays it on your hi-fi or in the browser.
+**Wax Player is a self-hosted music server.** Do you own your music as FLAC or MP3 files? Install Wax Player at home, on a NAS or a computer that stays on, and
+your whole collection becomes a wall of covers on your phone, tablet or computer. One tap plays it on your hi-fi, in the browser or, soon, on your phone
+with the iOS and Android apps.
 
-- **Your music.** It plays the files you own: FLAC, MP3, WAV and AIFF. It comes with no music, and it is not a streaming service.
-- **Your server.** It runs in your home. There is no account to make, no subscription, and your music files are not uploaded to anybody.
+- **Your music.** It plays the files you own: FLAC, MP3, WAV and AIFF.
+- **Your server.** It is self-hosted: it runs in your home, on your own machine.
 - **Your hi-fi.** The music goes straight to your network player, as it is, without being converted.
 
 **[Try the demo](https://eboudrant.github.io/wax-player/)** in your browser: the real pages with about 400 well-known albums, without sound.
@@ -28,8 +29,8 @@ whole collection is then a wall of covers on your phone, tablet or computer, and
 | | |
 |---|---|
 | **In a browser** | The server has its own web page, for phones, tablets and computers: nothing else to install |
-| **iPhone and iPad app** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
-| **Android app** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
+| **iPhone and iPad** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
+| **Android** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
 
 Until the apps are here, add the web page to your phone's Home Screen: it then opens like an app.
 
@@ -37,8 +38,8 @@ Until the apps are here, add the web page to your phone's Home Screen: it then o
 
 1. **Your music as files**, in a folder: FLAC, MP3, WAV or AIFF.
 2. **A machine that stays on** while music plays: a NAS, a home server, a Raspberry Pi, a Mac mini.
-3. **Something to play on**: a network player that says **UPnP** or **DLNA** in its specifications, on the same home network. Most streamers, AV
-   receivers and many amplifiers do. No such player? The browser plays too. [Which players work](docs/players.md)
+3. **Something to play on**: a **UPnP** or **DLNA** network player, on the same home network. No such player? The browser plays too, and soon the iOS and
+   Android apps. [Which players work](docs/players.md)
 
 ## Install it
 
@@ -56,9 +57,12 @@ Then open the address of your server in a browser. A short wizard asks where you
 - **Playlists, likes and history**, and Play goes on where you stopped.
 - **For the whole home**: one library, and a profile for each person.
 - **Album stories and missing covers**, found online if you want. Then album titles and artists are sent to the services that have them.
-- **Looks after itself**: new music shows up by itself, your likes and playlists are backed up every day, and in Docker new versions install from the page.
+- **Updates itself**: in Docker, Wax Player can install new versions at night, when nothing plays. If a new version does not start, the one before comes
+  back by itself. It is off at first: you turn it on in Settings.
+- **Looks after itself**: new music shows up by itself, and your likes and playlists are backed up every day.
 
-Wax Player leaves your music files as they are. Only a duplicate copy that you choose to remove is moved, to a trash folder.
+Wax Player never changes your music files. If you have an album twice, it can remove the copy you don't want, but only when you ask, and it goes to a
+trash folder first.
 
 **Good to know before you start:** it does not read AAC, Apple Lossless, OGG or DSD files, and it does not play the same music in several rooms in step.
 [Everything it does](docs/using.md#everything-it-does), and [what it does not do](docs/using.md#what-it-does-not-do)
