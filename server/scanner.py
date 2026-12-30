@@ -337,6 +337,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 c.executemany("DELETE FROM tracks WHERE path = ?", [(r,) for r in removed])
                 c.commit()
 
+        moved.follow_places()
         if quiet:  # the folder check: only what changed, nothing shown
             ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
             try:

@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 
-from server import albumedits, albumsets, database, userdata
+from server import albumedits, albumsets, database, spelling, userdata
 
 MOVED_SCHEMA = """
 CREATE TABLE IF NOT EXISTS gone_tracks (
@@ -79,6 +79,45 @@ def remember(c, paths: list[str]) -> None:
         f"INSERT OR REPLACE INTO gone_tracks ({_FIELDS}, gone_at) SELECT {_FIELDS}, ? FROM tracks WHERE path = ? AND home_key != ''",  # nosec B608
         [(now, p) for p in paths],
     )
+
+
+def follow_places() -> None:
+    """Before the albums are grouped: what is kept about a folder (a box set found online, "not a set") goes along when that folder has another
+    name now. It is the one place where its files are, under the same names."""
+    with database.lock():
+        c = database.conn()
+        gone = c.execute("SELECT path, size, duration FROM gone_tracks").fetchall()
+        if not gone:
+            return
+        there: dict[tuple, list[str]] | None = None
+        folders: set[str] = set()
+
+        def now_called(names: set[str]) -> dict[str, str]:
+            nonlocal there
+            if there is None:
+                there = defaultdict(list)
+                for t in c.execute("SELECT path, size, duration FROM tracks"):
+                    there[_sound(t)].append(t["path"])
+                    folder = _in(t["path"])
+                    while folder not in folders:
+                        folders.add(folder)
+                        folder = _in(folder)
+            return {f: new for f in names - folders if (new := place(f))}
+
+        def place(folder: str) -> str:
+            inside = [t for t in gone if t["path"].startswith(f"{folder}/")]
+            found = []
+            for t in inside:
+                rest = t["path"][len(folder) :]
+                if places := {p[: -len(rest)] for p in there.get(_sound(t), []) if p.endswith(rest)} - {""}:
+                    found.append(places)
+            one = set.intersection(*found) if len(found) * 2 > len(inside) else set()  # some may have been deleted before
+            return one.pop() if len(one) == 1 else ""
+
+        spelling.follow_boxes(c, now_called)
+        for old, new in now_called({r["place"] for r in c.execute("SELECT place FROM u.set_refusals")}).items():
+            c.execute("UPDATE OR IGNORE u.set_refusals SET place = ? WHERE place = ?", (new, old))
+        c.commit()
 
 
 def _sound(t) -> tuple:

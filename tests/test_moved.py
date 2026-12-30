@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import albumedits, albumsets, config, database, libraries, moved, playlists, renderers, scanner
+from server import albumedits, albumsets, boxsets, config, database, libraries, moved, playlists, renderers, scanner
 
 NOW = time.time()
 
@@ -112,6 +112,62 @@ class MovedTest(unittest.TestCase):
         (told,) = moved.listing()["albums"]
         self.assertEqual((told["title"], told["from_folder"], told["to_folder"]), ("Orbits", "Ada - Orbits", "2001 Orbits"))
         self.assertEqual(told["album_id"], database.query("SELECT id FROM albums WHERE key = ?", (self.key("2001 Orbits"),))[0]["id"])
+
+    def _box(self, top="Ada"):
+        """Two singles in a folder that are one box set, as the lookup online found."""
+        self.album(f"{top}/Singles/Dawn", "Dawn", songs=("Dawn", "Dawn (long)"))
+        self.album(f"{top}/Singles/Glass", "Glass", songs=("Glass", "Glass (long)", "Kite"), pad=50)
+        self.scan()
+        cand = boxsets.candidates()[f"{top}/Singles"]
+        discs = {f"{folder}\x1f{disc}": 2 - n for n, (folder, disc, _) in enumerate(cand["discs"])}
+        boxsets._store(f"{top}/Singles", cand["signature"], "found", {"mbid": "m", "title": "The Singles", "artist": "Ada", "discs": discs})
+        scanner.rebuild_albums()
+
+    def _shown(self):
+        return database.query("SELECT title, folder FROM albums ORDER BY title")
+
+    def test_a_box_set_found_online_goes_with_its_folder(self):
+        """It fell apart into its discs until it was looked up again, and what it had stayed behind."""
+        self._box()
+        self.assertEqual(self._shown(), [{"title": "The Singles", "folder": "Ada/Singles/Glass"}], "where its first disc is")
+        with database.lock():
+            database.conn().execute("INSERT INTO u.album_tags (album_key, tag, created) SELECT key, 'night', 1 FROM albums")
+            database.conn().commit()
+        for old, new, quiet in (("Ada/Singles", "Ada/All singles", False), ("Ada", "A/Ada", True)):
+            (self.music / "A").mkdir(exist_ok=True)
+            (self.music / old).rename(self.music / new)
+            if quiet:
+                scanner.scan(folders={f"{top}/All singles{sub}" for top in ("Ada", "A/Ada") for sub in ("", "/Dawn", "/Glass")} | {"Ada", "A", "A/Ada"})
+            else:
+                self.scan()
+            place = {False: "Ada/All singles", True: "A/Ada/All singles"}[quiet]
+            self.assertEqual(self._shown(), [{"title": "The Singles", "folder": f"{place}/Glass"}])
+            self.assertEqual(len(database.query("SELECT 1 FROM albums JOIN u.album_tags ON album_key = key")), 1, "with what it had")
+            with mock.patch.object(config, "METADATA_ONLINE", True), mock.patch.object(boxsets, "lookup") as lookup:
+                self.assertFalse(boxsets.run_pass())
+            lookup.assert_not_called()
+
+    def test_one_disc_of_a_box_set_renamed(self):
+        self._box()
+        (self.music / "Ada/Singles/Dawn").rename(self.music / "Ada/Singles/2 Dawn")
+        self.scan()
+        self.assertEqual([a["title"] for a in self._shown()], ["The Singles"])
+        self.assertEqual(boxsets.to_look_up(boxsets.candidates()), [])
+
+    def test_a_folder_that_is_no_set_stays_none(self):
+        self.album("Other", "Other", "Kite", pad=100)
+        self.album("Ada/Orbits 1", "Orbits 1")
+        self.album("Ada/Orbits 2", "Orbits 2", pad=50)
+        self.scan()
+        albumsets.refuse("Ada")
+        (self.music / "Ada/Orbits 2/03.flac").unlink()  # some time before
+        self.scan()
+        (self.music / "Ada").rename(self.music / "Ada Reyes")
+        self.scan()
+        self.assertEqual(albumsets._refused(), {"Ada Reyes"})
+        shutil.rmtree(self.music / "Ada Reyes")
+        self.scan()
+        self.assertEqual(albumsets._refused(), {"Ada Reyes"}, "nowhere to go")
 
     def test_a_track_in_a_playlist_is_the_owners_too(self):
         self.album("Ada - Orbits")
