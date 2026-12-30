@@ -516,6 +516,12 @@ def begins_at(asked: int, who: str) -> float:
     return goes_on_at(rows[0]["position"], bool(rows[0]["played"])) if rows else 0.0
 
 
+def heard_at(asked: int, who: str) -> float:
+    """When this profile's place in it was last kept: while it plays, half a minute ago at most."""
+    rows = database.query("SELECT changed FROM u.podcast_places WHERE profile = ? AND episode = ?", (who, asked - NUMBERS))
+    return rows[0]["changed"] if rows else 0.0
+
+
 def keep_place(asked: int, who: str, position: float, duration: float, since: float) -> bool:
     """How far this profile got while it played. Only in what it follows, and not over what it said by hand after `since`, or got to
     elsewhere: that it is played. The last word wins otherwise. True when it was kept."""
@@ -524,17 +530,21 @@ def keep_place(asked: int, who: str, position: float, duration: float, since: fl
     position, ended = max(0.0, min(position, LONGEST)), over(position, duration)
     with database.lock():
         c = database.conn()
-        kept = c.execute(
-            "INSERT INTO u.podcast_places (profile, episode, position, played, changed)"
-            " SELECT f.profile, e.id, ?, ?, ? FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast"
-            " WHERE e.id = ? AND f.profile = ? AND f.ended IS NULL"
-            " ON CONFLICT(profile, episode) DO UPDATE SET position = excluded.position, played = excluded.played, changed = excluded.changed"
-            " WHERE NOT (played AND changed > ?)",
-            (0.0 if ended else round(position, 1), ended, time.time(), asked - NUMBERS, who, since),
-        ).rowcount
-        if 1 <= duration < LONGEST:  # the feed did not say it
-            c.execute("UPDATE u.podcast_episodes SET duration = ? WHERE id = ? AND duration = 0", (int(duration), asked - NUMBERS))
-        c.commit()
+        try:
+            kept = c.execute(
+                "INSERT INTO u.podcast_places (profile, episode, position, played, changed)"
+                " SELECT f.profile, e.id, ?, ?, ? FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast"
+                " WHERE e.id = ? AND f.profile = ? AND f.ended IS NULL"
+                " ON CONFLICT(profile, episode) DO UPDATE SET position = excluded.position, played = excluded.played, changed = excluded.changed"
+                " WHERE NOT (played AND changed > ?)",
+                (0.0 if ended else round(position, 1), ended, time.time(), asked - NUMBERS, who, since),
+            ).rowcount
+            if 1 <= duration < LONGEST:  # the feed did not say it
+                c.execute("UPDATE u.podcast_episodes SET duration = ? WHERE id = ? AND duration = 0", (int(duration), asked - NUMBERS))
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
     return kept > 0
 
 

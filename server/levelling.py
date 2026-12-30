@@ -152,7 +152,7 @@ class Leveller:
         """What starts has no loudness of its own (an episode): the listener's volume as it is."""
         with self.lock:
             self.cancel()
-            if self.on() and self.album_key is not None and abs(self.gain) >= 0.5:
+            if self.on() and abs(self.gain) >= 0.5:
                 self._apply(0.0, None)
             self.album_key, self.carried = None, False
 

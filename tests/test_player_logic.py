@@ -475,11 +475,11 @@ class PlayerLogicTest(unittest.TestCase):
             goes_on = thread.call_args.kwargs["target"]
             self.assertEqual(self.jumps(30, 30), [], "nothing yet")
             self.dev.transport = self.pl.transport = "PLAYING"
-            with mock.patch.object(self.pl, "seek") as seek:
+            with mock.patch.object(self.pl, "_seek_to") as seek:
                 goes_on()
-            seek.assert_called_once_with(160)
+            seek.assert_called_once_with(160, by_itself=True)
             self.pl.seek(10)  # a tap on the bar meanwhile: that is the last word
-            with mock.patch.object(self.pl, "seek") as seek:
+            with mock.patch.object(self.pl, "_seek_to") as seek:
                 goes_on()
             seek.assert_not_called()
 

@@ -1436,7 +1436,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _player_command(self, pl: player.Player, cmd: str, body: dict) -> dict:
         if pl.testing:
             raise UpnpError("a device test is running: finish or stop it first")
-        if any(podcasts.is_one(int(t)) for t in body.get("track_ids", [])):
+        if cmd in ("play", "queue/add") and any(podcasts.is_one(int(t)) for t in body.get("track_ids", [])):
             raise ValueError("track_ids")  # an episode is played as one, by who follows it
         if cmd == "play" and "episode" in body:
             return pl.play_episode(body["episode"], body.get("from_start") is True)

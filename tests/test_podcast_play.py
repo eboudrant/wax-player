@@ -1,6 +1,7 @@
 """An episode is played and its place is kept (server/player.py, server/podcasts.py): a scripted device, an invented podcast, a pretend internet."""
 
 import json
+import sqlite3
 import subprocess
 import time
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest import mock
 import test_podcastrelay
 from test_player_logic import ScriptedRenderer
 
-from server import config, database, player, podcasts, profiles, renderers, streammagic
+from server import browser, config, database, player, podcastrelay, podcasts, profiles, renderers, streammagic
 from server.upnp.device import UpnpError
 
 CASES = json.loads((Path(__file__).parents[1] / "shared/cases/podcasts.json").read_text())
@@ -261,7 +262,87 @@ class EpisodeTest(test_podcastrelay.Publisher):
         podcasts.keep_place(self.number, "main", 6, 1234.6, 0)
         self.assertEqual(podcasts.episode(self.number)["duration"], 1234)
 
+    def hears(self, seconds):
+        """So much time has gone by since the last look."""
+        for name in ("_started_at", "_spot_kept", "_led_at"):
+            setattr(self.pl, name, getattr(self.pl, name) - seconds)
+
+    def refuses(self, times):
+        real, left = self.dev.call, [times]
+
+        def call(service_type, action, **args):
+            if action == "Seek" and left[0]:
+                left[0] -= 1
+                raise UpnpError("not now")
+            return real(service_type, action, **args)
+
+        self.dev.call = call
+        return left
+
+    def test_one_that_refuses_to_go_there_is_sent_again(self):
+        self.put(1800)
+        left = self.refuses(1)
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 0)
+        self.until(lambda: not left[0] and not self.pl._goes_on)
+        self.hears(40)
+        self.poll("PLAYING", 40)
+        self.assertEqual(self.place(), (1800, 0))
+        self.until(lambda: self.sought == ["0:29:55"])
+
+    def test_one_that_never_goes_there_keeps_its_place_until_somebody_moves_it(self):
+        self.put(1800)
+        left = self.refuses(99)
+        self.pl.play_episode(self.number)
+        for at in range(0, 300, 40):
+            self.poll("PLAYING", at)
+            self.until(lambda: not self.pl._goes_on)
+            self.hears(40)
+        self.poll("PAUSED_PLAYBACK", 300)
+        self.assertEqual((self.place(), 99 - left[0]), ((1800, 0), 1 + player.LED_MOST))
+        left[0] = 0
+        self.pl.seek(60)
+        self.hears(40)
+        self.poll("PLAYING", 61)
+        self.assertEqual(self.place(), (61, 0))
+
+    def test_paused_before_it_began(self):
+        self.put(1800)
+        self.pl.play_episode(self.number)
+        self.poll("TRANSITIONING", 0)
+        self.pl._goes_on[0] = -1  # it waited for long, and gave up
+        self.until(lambda: not self.pl._goes_on)
+        self.poll("PAUSED_PLAYBACK", 0)
+        self.hears(60)
+        self.poll("PLAYING", 1)
+        self.assertEqual(self.place(), (1800, 0))
+        self.until(lambda: self.sought == ["0:29:55"])
+
+    def test_from_the_start_also_when_a_pause_holds_it(self):
+        self.put(1800)
+        for at, first in ((None, 1795), (0.0, None)):
+            self.pl.queue = player._entries([self.number])
+            self.pl._stand_ready(0, at)
+            self.pl.resume()
+            self.assertEqual(self.pl._goes_on and self.pl._goes_on[1], first)
+            self.pl._goes_on = None
+
+    def test_a_full_disk_does_not_stop_the_music(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 100)
+        with mock.patch.object(podcasts, "keep_place", side_effect=sqlite3.OperationalError("disk is full")):
+            self.pl.play_tracks([1])
+        self.assertEqual(self.pl.state()["track"]["id"], 1)
+
     # ── whose it is ──
+
+    def test_who_goes_on_with_what_another_one_stopped(self):
+        other = profiles.add("Bo", None)
+        self.put(1800)
+        self.pl.queue, self.pl.index, self.pl.transport = player._entries([self.number]), 0, "STOPPED"
+        with profiles.use(other):
+            self.pl.resume()
+        self.assertEqual((self.pl._goes_on[1], self.pl.queue[0].by), (1795, other))
 
     def test_only_who_follows_it_plays_it_and_has_a_place(self):
         other = profiles.add("Bo", None)
@@ -293,14 +374,52 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.pl.version += 1
         self.pl._save_queue()
         self.assertEqual([e.track for e in self.a_player(queue_file=kept).queue], [1, self.number])
+        again = self.a_player(queue_file=kept)
+        again.queue[1].kind = "audio/mp4"
+        again.version += 1
+        again._save_queue()
+        podcastrelay._known.clear()
+        self.assertIn(".m4a?e=", self.a_player(queue_file=kept)._item(1)[0], "the address that a device has")
         with mock.patch.object(podcasts, "is_one", lambda n: False):  # as an older server reads it
             paths = json.loads(kept.read_text())["paths"]
             self.assertEqual(list(database.track_ids_by_path(paths, since=1.0).values()), [1])
         database.conn().execute("DELETE FROM u.podcast_episodes")
         self.assertEqual([e.track for e in self.a_player(queue_file=kept).queue], [1])
 
+    def test_played_by_hand_also_after_a_restart(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 100)
+        podcasts.mark(self.number, True)
+        was, self.pl = self.pl, self.a_player()
+        self.pl.queue, self.pl.index = was.queue, 0
+        self.poll("PLAYING", 140)
+        self.poll("PAUSED_PLAYBACK", 141)
+        self.assertEqual(self.place(), (0, 1))
+
+    def test_a_page_goes_on_after_a_restart(self):
+        """It began long ago, and its place was kept a moment ago."""
+        for state, after in (("TRANSITIONING", [self.number]), ("ENDED", [self.number, 1])):
+            self.put(900)
+            dev = browser.BrowserDevice("browser:abcdefgh", "Browser")
+            pl = player.Player(poll=False, udn=dev.udn)
+            pl.queue, pl.index, pl._kept_at = player._entries(after), 0, time.time() - 2500
+            pl.device = dev
+            uri = pl._item(0)[0]
+            report = {"uri": uri, "state": state, "position": 900, "duration": LENGTH, "seq": 1}
+            with (
+                mock.patch.object(podcasts, "heard_at", lambda *a: time.time() - 20),
+                mock.patch.object(browser, "counters", lambda r: True),
+                mock.patch.object(dev, "call", return_value={}),
+                mock.patch.object(dev, "take_word", return_value=True) as word,
+            ):
+                self.assertTrue(pl.goes_on(dev, "tab", report), state)
+            self.assertTrue(word.call_args.args[3], "it sounds again")
+            self.assertEqual(self.place(), (0, 1) if state == "ENDED" else (900, 0))
+            self.assertEqual((pl.index, pl.error), (int(state == "ENDED"), ""))
+
     def test_the_volume_is_the_listeners_own(self):
-        with mock.patch.object(self.pl.lev, "on", lambda: True), mock.patch.object(self.pl.lev, "_apply") as apply:
-            self.pl.lev.album_key, self.pl.lev.gain = "A", -6.0
-            self.pl.play_episode(self.number)
-        apply.assert_called_once_with(0.0, None)
+        for key in ("A", None):  # None: the server has just started
+            with mock.patch.object(self.pl.lev, "on", lambda: True), mock.patch.object(self.pl.lev, "_apply") as apply:
+                self.pl.lev.album_key, self.pl.lev.gain = key, -6.0
+                self.pl.play_episode(self.number)
+            apply.assert_called_once_with(0.0, None)

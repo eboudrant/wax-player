@@ -17,6 +17,7 @@ import json
 import math
 import random
 import re
+import sqlite3
 import threading
 import time
 import urllib.parse
@@ -54,7 +55,8 @@ from server.upnp.didl import didl
 
 MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 EXTENSIONS = {"audio/flac": ".flac", "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/aiff": ".aiff", "audio/mp4": ".m4a", "audio/aac": ".aac"}  # an episode's
-EPISODE = "//episode/"  # and its number: in a saved queue, where a track has its path. No path begins like that, so an older server leaves it out
+UNKNOWN = "audio/mpeg"  # most are
+EPISODE = "//episode/"  # and its number and kind: in a saved queue, for a path. No path begins like that, so an older server leaves it out
 POLL_SECONDS = 1.0
 JUMP_MOST = 600  # seconds of one jump
 ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
@@ -73,6 +75,7 @@ VOLUME_FOLLOWS = 4.0  # seconds a device has to report a volume it was given
 POLL_COUNTS = 3.0  # seconds that one look at the device counts as heard, at most
 AWAY_SHORT = browser.AWAY_SHORT
 GONE_SECONDS = 120.0  # a device that played and has not answered for this long no longer plays (switched off, a page closed)
+LED_NEAR, LED_AGAIN, LED_MOST = 30.0, 10.0, 3  # an episode that is so far before its place is sent there again after so many seconds, so often
 NOT_PLAYED_SECONDS = 6.0  # seconds a device stays stopped on a track it was just given: it cannot play it
 NOT_PLAYED_MOST = 3  # that many in a row, and it stays there
 NOTICE_SECONDS = 12.0  # how long the page is told of a track that was passed over
@@ -101,6 +104,7 @@ class Entry:
     entry: int  # stable id, carried in the media URL
     track: int  # library track id
     by: str = profiles.MAIN  # the profile that put it in the queue: its listen and play are theirs (server/profiles.py)
+    kind: str = ""  # of an episode's file, once its publisher was asked (podcastrelay.kind): it is in the address a device was given
 
 
 @dataclass
@@ -149,6 +153,11 @@ def _reserve_entry_ids(used: list[int]) -> None:
 def _track(number: int) -> dict | None:
     """What an entry of a queue is: a track of the library, or an episode (server/podcasts.py)."""
     return podcasts.as_track(number) if podcasts.is_one(number) else database.get_track(number)
+
+
+def _resume_point(number: int, who: str) -> float:
+    """Where it last stopped for this profile."""
+    return podcasts.begins_at(number, who) if podcasts.is_one(number) else history.resume_point(number, who)
 
 
 def _theirs(music: otherserver.Music) -> tuple:
@@ -300,8 +309,9 @@ class Player:
         self._goes_on: list | None = None  # [when it was started, where it is to go on] for a track that does not play yet
         self._spot: Spot | None = None  # of the episode that plays
         self._spot_kept = 0.0  # when it was last kept, or the episode began; 0: it was moved since
-        self._spot_since = time.time()  # what was said by hand after this is the later word (podcasts.keep_place)
+        self._spot_since = 0.0  # what was said by hand after this is the later word (podcasts.keep_place)
         self._leads_to = 0.0  # where the track just started is to go on: until it is there, how far it got is no news
+        self._led, self._led_at = 0, 0.0  # how often it was sent there, and when
         self._jumps = threading.RLock()  # one jump after the other: each counts from where the one before leads
         self.outside = False  # of a browser that is not at home (server/access.py)
         self.listens = ""  # their profile, while it is whose
@@ -348,8 +358,8 @@ class Player:
         if not (isinstance(saved_by, list) and len(saved_by) == len(paths) and all(isinstance(b, str) for b in saved_by)):
             saved_by = [profiles.MAIN] * len(paths)  # queue files from before profiles: the first profile's
         ids = database.track_ids_by_path([p for p in paths if not p.startswith(EPISODE)], since=self._kept_at)
-        episodes = [int(p[len(EPISODE) :]) for p in paths if re.fullmatch(re.escape(EPISODE) + "[0-9]{12}", p)]
-        ids.update({f"{EPISODE}{n}": n for n in episodes if podcasts.is_one(n) and podcasts.as_track(n)})
+        episodes = {p: int(p[len(EPISODE) :].split(".")[0]) for p in paths if re.fullmatch(re.escape(EPISODE) + r"[0-9]{12}\.\w{2,5}", p)}
+        ids.update({p: n for p, n in episodes.items() if podcasts.is_one(n) and podcasts.as_track(n)})
         try:
             index = int(saved.get("index", -1))
         except (TypeError, ValueError):
@@ -369,6 +379,9 @@ class Player:
             self.queue = [Entry(e, t, b) for e, t, b in zip(kept_entries, queue, kept_by, strict=True)]
         else:
             self.queue = [Entry(_new_entry_id(), t, b) for t, b in zip(queue, kept_by, strict=True)]
+        kinds = {n: next((k for k, ending in EXTENSIONS.items() if p.endswith(ending)), "") for p, n in episodes.items()}
+        for e in self.queue:
+            e.kind = kinds.get(e.track, "")
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
         self.ended = saved.get("ended") is True
         self.repeat = saved.get("repeat") if saved.get("repeat") in REPEAT_MODES else "off"
@@ -389,7 +402,7 @@ class Player:
             index, version = self.index, self.version
             modes = {"repeat": self.repeat, "shuffle": self.shuffle, "original": self._original, "ended": self.ended, "sleep": self.sleep.saved()}
         paths = {**moved.going, **database.track_paths([e.track for e in entries])}
-        paths.update({e.track: f"{EPISODE}{e.track}" for e in entries if podcasts.is_one(e.track)})
+        paths.update({e.track: f"{EPISODE}{e.track}{EXTENSIONS[e.kind or UNKNOWN]}" for e in entries if podcasts.is_one(e.track)})
         kept = [e for e in entries if e.track in paths]
         if 0 <= index < len(entries):  # a track before it has left the library: the place moves with the tracks
             index = min(sum(e.track in paths for e in entries[:index]), len(kept) - 1)
@@ -587,12 +600,15 @@ class Player:
             quiet = bool(self.sleep.missed)
             if state in ("TRANSITIONING", "ENDED") and not quiet:
                 e = self.queue[was] if 0 <= was < len(self.queue) else self.queue[pos]
-                cut = history.cut_at(e.track, dev.name, profiles.chosen(e.by))
+                who, episode = profiles.chosen(e.by), podcasts.is_one(e.track)
+                cut = podcasts.heard_at(e.track, who) if episode else history.cut_at(e.track, dev.name, who)
                 quiet = time.time() - max(cut, self._kept_at) > AWAY_SHORT
                 if state == "ENDED":
                     quiet = quiet or self.ended or pos != was or not cut
                     # two browsers can have one name, and the same track last: this queue was saved when the track began, at the latest
-                    quiet = quiet or time.time() - self._kept_at > AWAY_SHORT + (_track(e.track) or {"duration": 0})["duration"]
+                    quiet = quiet or time.time() - self._kept_at > AWAY_SHORT + (length := (_track(e.track) or {"duration": 0})["duration"])
+                    if episode and length and not quiet and not _incognito(who):
+                        podcasts.keep_place(e.track, who, length, length, cut)
             then = self._next_pos() if state == "ENDED" and not quiet else None
             try:
                 uri = self._item(pos)[0]
@@ -642,7 +658,7 @@ class Player:
         if not t:
             raise UpnpError("track no longer in the library")
         if podcasts.is_one(e.track):
-            kind = podcastrelay.known_kind(e.track) or "audio/mpeg"
+            kind = e.kind = podcastrelay.known_kind(e.track) or e.kind or UNKNOWN
             url = f"{self._base_url()}/media/{e.track}{EXTENSIONS[kind]}?e={e.entry}"
             return url, didl(url, kind, t["title"], t["artist"], t["album"], "", t["duration"], item_id=str(e.track), by_time=False)
         album = database.album_head(t["album_id"])
@@ -741,8 +757,7 @@ class Player:
                 start = 0
             if not held:
                 return self._play_at(start, at)
-            e = self.queue[start]
-            self._stand_ready(start, podcasts.begins_at(e.track, e.by) if at is None and podcasts.is_one(e.track) else 0.0)
+            self._stand_ready(start, at)
         return self._quiet(number)
 
     def play_album(self, album_id: int, start: int = 0, track_id: int | None = None) -> dict:
@@ -786,19 +801,25 @@ class Player:
         self.user_stopped, self.external, self.error, self.ended = False, False, "", False
         self._leads_to = 0.0
         self._spot_kept = self._spot_since = time.time()
-        e = self.queue[pos]
-        if podcasts.is_one(e.track) and (begins := podcasts.begins_at(e.track, profiles.chosen(e.by)) if at is None else at):
+        self._led = 0
+        if podcasts.is_one(self.queue[pos].track) and (begins := self._begins_at(pos) if at is None else at):
             self._seek_once_playing(begins)
         self._wake.set()
         return self.state()
 
-    def _stand_ready(self, pos: int, at: float = 0.0) -> None:
+    def _begins_at(self, pos: int) -> float:
+        """Where an episode begins for whoever it plays for. Music: at its start."""
+        e = self.queue[pos]
+        return podcasts.begins_at(e.track, profiles.chosen(e.by)) if podcasts.is_one(e.track) else 0.0
+
+    def _stand_ready(self, pos: int, at: float | None = None) -> None:
         """(lock held) Chosen, but Pause was pressed before it could start: the current track, not started. Play starts it, at `at` or
-        from its beginning."""
+        from its beginning (an episode: its place)."""
         self.lev.cancel()
         self._seek_hold = None
         self._close_listen("stopped")
         self.version += 1
+        at = self._begins_at(pos) if at is None else at
         self.index, self.position, self.duration, self.next_queued = pos, at, 0.0, None
         entry = self.queue[pos].entry
         self._slept, self._ready, self._fresh = (entry, at), entry, not at  # as after a sleep: the device does not have it
@@ -1318,8 +1339,8 @@ class Player:
                     return self._play_on(self._next_pos() or 0)
                 e, at, fresh = self.queue[self.index], self._slept[1], self._fresh and self._is_ready()
                 was = profiles.chosen(e.by)
-                state = self._play_on(self.index)
-                at = at or (0.0 if fresh else history.resume_point(e.track, was))
+                state = self._play_on(self.index, 0.0 if fresh else None)
+                at = at or (0.0 if fresh else _resume_point(e.track, was))
                 if at and at >= 5:
                     self._seek_once_playing(at)
                 return state
@@ -1330,7 +1351,7 @@ class Player:
                 e = self.queue[pos]
                 was = profiles.chosen(e.by)  # who it played for, also when another person goes on with it
                 state = self._play_on(pos)
-                at = history.resume_point(e.track, was)  # where this track last stopped, if part way
+                at = _resume_point(e.track, was)  # where this track last stopped, if part way
                 if at:
                     self._seek_once_playing(at)
                 return state
@@ -1347,10 +1368,10 @@ class Player:
             self.user_stopped = False
         return self._refresh()
 
-    def _play_on(self, pos: int) -> dict:
-        """(lock held) Somebody plays the queue from `pos`: it may now be theirs (`_theirs`)."""
+    def _play_on(self, pos: int, at: float | None = None) -> dict:
+        """(lock held) Somebody plays the queue from `pos`: it may now be theirs (`_theirs`). `at`: `_play_at`."""
         with self._theirs(pos, picked=True):
-            return self._play_at(pos)
+            return self._play_at(pos, at)
 
     @property
     def incognito(self) -> bool:
@@ -1479,7 +1500,7 @@ class Player:
     def _seek_once_playing(self, position: float):
         """Seek as soon as the renderer plays the track just started (a Seek right after Play is refused by some)."""
         mine = self._goes_on = [self._started, position]
-        self._leads_to = position
+        self._leads_to, self._led_at = position, time.time()
 
         def run():
             for _ in range(40):
@@ -1493,7 +1514,8 @@ class Player:
                 self._goes_on = None  # also when it never played: from now on a jump is a seek again
                 if self._started == started and self.transport == "PLAYING":
                     with contextlib.suppress(UpnpError):
-                        self.seek(mine[1])
+                        self._seek_to(mine[1], by_itself=True)
+                        self._refresh()
 
         threading.Thread(target=run, name="resume-seek", daemon=True).start()
 
@@ -1514,7 +1536,7 @@ class Player:
             if to == place.at:
                 pass
             elif place.goes_on:
-                place.goes_on[1] = to  # it is to begin somewhere, once it plays: there then
+                place.goes_on[1] = self._leads_to = to  # it is to begin somewhere, once it plays: there then
             elif place.elsewhere:
                 return self._tell_server(place.elsewhere, "seek", {"position": to})  # a server from before has no jump
             else:
@@ -1543,8 +1565,8 @@ class Player:
                 length = (track and track["duration"]) or 0
             return Place(max(0.0, min(at, length) if length else at), length or 0, self.transport == "PAUSED_PLAYBACK", entry, elsewhere, goes_on)
 
-    def _seek_to(self, position: float, entry: Entry | None = None) -> None:
-        """`entry`: only while that one is on."""
+    def _seek_to(self, position: float, entry: Entry | None = None, by_itself: bool = False) -> None:
+        """`entry`: only while that one is on. `by_itself`: nobody asked for this place just now."""
         dev = self._dev()
         with self.lock:
             index = self.index
@@ -1567,6 +1589,8 @@ class Player:
         with self.lock:
             self.lev.cancel()  # the album no longer ends when it was going to: timed again once the position is known
             self._hold_seek(float(position), index, sent)
+            if not by_itself:
+                self._leads_to = 0.0  # wanted there: this is its place
 
     def _hold_seek(self, target: float, index: int | tuple, sent: float) -> None:
         """(lock held) Devices take a moment to report the new place."""
@@ -1575,7 +1599,7 @@ class Player:
         self.clock.reset()
         self.position = target
         self._seek_hold = SeekHold(target, now, index, now, was, sent)
-        self._leads_to = self._spot_kept = 0.0  # an episode's place: the next look keeps it
+        self._spot_kept = 0.0  # an episode's place: the next look keeps it
 
     def _held_position(self, reported: float, playing: bool, qpos: int | tuple | None) -> float | None:
         """(lock held) The seek target, moved on by the time the device has played since, while the device still reports
@@ -2133,10 +2157,16 @@ class Player:
 
     def _follow_episode(self, entry: Entry, who: str, playing: bool, now: float) -> None:
         """(lock held) How far it got: kept every 30 s, and when it pauses, stops or leaves (`_close_listen`)."""
-        if self._leads_to and self.position < self._leads_to - 30 and now - self._started_at < 30:
-            return  # just started, and on its way to its place
+        if self._leads_to and self.position < self._leads_to - LED_NEAR:
+            # Not at its place yet: it was slow to start, was paused at once, or refused to go there. The place stays as it is, until it
+            # gets there or somebody moves it
+            if playing and not self._goes_on and self._led < LED_MOST and now - self._led_at > LED_AGAIN:
+                self._led += 1
+                self._seek_once_playing(self._leads_to)
+            return
         if playing:
-            self._leads_to = 0.0
+            if not self._seek_hold:  # the device says so itself
+                self._leads_to = 0.0
             self._spot = Spot(entry.track, who, self.position, self.duration)
             if now - self._spot_kept < history.SAVE_EVERY:
                 return
@@ -2150,7 +2180,11 @@ class Player:
         if not spot or spot.kept:
             return
         spot.kept = True
-        kept = podcasts.keep_place(spot.track, spot.who, spot.position, spot.length, self._spot_since)
+        try:
+            kept = podcasts.keep_place(spot.track, spot.who, spot.position, spot.length, self._spot_since)
+        except sqlite3.Error as e:  # a full disk: the music goes on
+            print(f"  the place in an episode could not be kept: {e}")
+            kept = False
         self._spot_kept = time.time()
         if kept:
             self._spot_since = self._spot_kept
