@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import threading
 import time
 import unittest
 from unittest import mock
@@ -39,7 +40,7 @@ class Pictures(test_podcastrelay.Publisher):
         return podcasts.listing()["podcasts"][0]["art_hash"]
 
     def age(self, seconds):
-        database.conn().execute("UPDATE podcast_pictures SET tried = tried - ?", (seconds,))
+        database.conn().execute("UPDATE podcast_pictures SET due = due - ?", (seconds,))
         database.conn().commit()
 
     def test_it_is_fetched_once_and_served_like_a_cover(self):
@@ -91,13 +92,67 @@ class Pictures(test_podcastrelay.Publisher):
         self.assertTrue(podcasts.picture_step())
         self.assertNotIn(self.shown(), (first, ""))
 
-    def test_its_files_are_gone(self):
+    def test_the_feed_names_another_address(self):
         podcasts.picture_step()
-        for f in (self.root / "art").iterdir():
-            f.unlink()
+        first = self.shown()
+        now = [feed(item(1)).replace(b"<item>", f'<itunes:image href="https://files.example/{n}.jpg"/><item>'.encode(), 1) for n in ("new", "newer")]
+        self.server.answers["/new.jpg"] = self.server.answers["/newer.jpg"] = lambda h: h.say(500)
+        for data in now:
+            with mock.patch.object(podcasts, "_read", lambda address, known=None, data=data: (mock.Mock(at=address, status=200, headers={}), data)):
+                podcasts.refresh(1)
+            self.assertEqual(self.shown(), first, "the one that is here, until the other has come")
+            self.assertFalse(podcasts.picture_step(), "not asked for at each feed")
         self.age(podcastpictures.AGAIN + 1)
         self.assertTrue(podcasts.picture_step())
+        self.assertEqual(self.shown(), first)
+        self.age(podcastpictures.AGAIN + 1)
+        self.server.answers["/newer.jpg"] = lambda h: h.say(200, picture("blue"))
+        self.assertTrue(podcasts.picture_step())
+        self.assertNotIn(self.shown(), (first, ""))
+        with database.lock():
+            podcasts.tidy(database.conn())
+        self.assertEqual(len(database.query("SELECT 1 FROM podcast_pictures")), 1)
+        self.assertTrue(self.shown())
+
+    def test_when_we_are_busy_it_is_asked_for_soon(self):
+        with mock.patch.object(podcastpictures.outward, "fetch", side_effect=podcastpictures.outward.Refused("busy")):
+            self.assertTrue(podcasts.picture_step())
+        self.assertFalse(podcasts.picture_step())
+        self.age(podcastpictures.BUSY + 1)
+        self.assertTrue(podcasts.picture_step())
+        self.assertTrue(self.shown())
+
+    def test_it_is_fetched_once_at_a_time(self):
+        go = threading.Event()
+        self.server.answers["/cover.jpg"] = lambda h: (go.wait(5), h.say(200, picture()))
+        got = []
+        both = [threading.Thread(target=lambda: got.append(podcastpictures.fetch(PICTURE))) for _ in range(2)]
+        for t in both:
+            t.start()
+        time.sleep(0.1)
+        go.set()
+        for t in both:
+            t.join(5)
+        self.assertEqual((len(self.server.asked), got), (1, [self.shown()] * 2))
+
+    def test_its_files_are_gone(self):
+        podcasts.picture_step()
+        for again in (404, 200):
+            for f in (self.root / "art").iterdir():
+                f.unlink()
+            self.assertEqual(self.shown(), "", "no address that leads nowhere")
+            self.sends(picture() if again == 200 else b"", again)
+            self.assertTrue(podcasts.picture_step())
+            self.assertFalse(podcasts.picture_step())
+            self.age(podcastpictures.AGAIN + 1)
         self.assertTrue(art.art_path(f"{self.shown()}-300.jpg"))
+
+    def test_one_that_is_added_has_it_soon(self):
+        podcasts._wake.clear()
+        self.assertTrue(podcasts.remove(1))
+        with mock.patch.object(podcasts, "_read", lambda address, known=None: (mock.Mock(at=address, status=200, headers={}), feed(item(1)))):
+            podcasts.add(podcasts.look("https://files.example/feed")["found"])
+        self.assertTrue(podcasts._wake.is_set())
 
     def test_a_link_that_is_looked_at_shows_it_when_it_comes_quickly(self):
         read = mock.patch.object(podcasts, "_read", lambda address, known=None: (mock.Mock(at=address, status=200, headers={}), with_picture))
@@ -105,6 +160,7 @@ class Pictures(test_podcastrelay.Publisher):
         with read, mock.patch.object(podcastpictures, "WAITS", 0.05):
             self.server.answers["/cover.jpg"] = lambda h: (time.sleep(0.3), h.say(200, picture()))
             self.assertEqual(podcasts.look("https://files.example/feed")["art_hash"], "")
+        podcastpictures.fetch(PICTURE)  # once that one is over
         with read:
             self.age(podcastpictures.RENEW)
             self.assertTrue(podcasts.look("https://files.example/feed")["art_hash"])

@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import subprocess
+import threading
 import time
 from pathlib import Path
 from unittest import mock
@@ -327,6 +328,31 @@ class EpisodeTest(test_podcastrelay.Publisher):
                 self.pl.resume()
             self.assertEqual(self.pl._leads_to, 1795, way)
             self.pl._started += 1  # its thread ends
+
+    def test_two_seeks_at_once_leave_the_wait_for_the_next(self):
+        """Each says that no look sends it back meanwhile. The last one that ends must not say so for good."""
+        real, gates = self.dev.call, {600: threading.Event(), 900: threading.Event()}
+        there = {at: threading.Event() for at in gates}
+
+        def call(service_type, action, **args):
+            if action == "Seek":
+                h, m, s = args["Target"].split(":")
+                at = int(h) * 3600 + int(m) * 60 + int(s)
+                there[at].set()
+                gates[at].wait(5)
+            return real(service_type, action, **args)
+
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 100)
+        self.dev.call = call
+        both = [threading.Thread(target=self.pl._seek_to, args=(at,)) for at in gates]
+        for thread, at in zip(both, gates, strict=True):
+            thread.start()
+            there[at].wait(5)
+        for thread, at in zip(both, gates, strict=True):
+            gates[at].set()
+            thread.join(5)
+        self.assertLessEqual(self.pl._led_at, time.time())
 
     def test_a_tap_is_the_last_word_while_the_device_is_told(self):
         self.put(1800)
