@@ -17,9 +17,9 @@ function setDrawerTab(tab) {
 
 /** Fill the drawer's current tab. */
 function loadDrawerTab() {
-  if (drawerTab === 'history') loadHistory(true);
+  if (drawerTab === 'history') loadHistory(true, true);
   else if (drawerTab === 'album') loadDrawerAlbum(true);
-  else _loadQueue(true);
+  else _loadQueue(true, true);
 }
 
 function _applyDrawerTab() {
@@ -102,7 +102,7 @@ function _drawHistory() {
   }
   if (_hist.next && _hist.failed) html += moreFailedHtml('_loadHistoryPage()');
   else if (_hist.next) html += '<div id="history-more" class="py-4 text-center text-xs text-outline">Loading…</div>';
-  Keys.keep(list, () => { list.innerHTML = html; });
+  holdPlace(list, () => Keys.keep(list, () => { list.innerHTML = html; }));
   const more = document.getElementById('history-more');
   if (more) {
     _histObserver?.disconnect();
@@ -127,11 +127,12 @@ async function _loadHistoryPage() {
   _drawHistory();
 }
 
-/** First page again (opening the tab, a new track started). Keeps the pages already loaded when nothing changed. */
-let _histPending = false;
-async function loadHistory(force = false) {
+/** First page again (opening the tab, a new track started). The pages already loaded stay, behind it, unless the tab was just `opened`. */
+let _histPending = false, _histOpened = false;
+async function loadHistory(force = false, opened = false) {
   if (_hist.loading) {
     _histPending = _histPending || force;  // reload once the current request is done
+    _histOpened = _histOpened || opened;
     return;
   }
   _hist.loading = true;
@@ -140,8 +141,10 @@ async function loadHistory(force = false) {
     const key = JSON.stringify(r.items.slice(0, 3).map(it => [it.id, it.outcome, Math.floor(it.position / 10)]));
     if (!force && key === _hist.key) return;
     _hist.key = key;
-    _hist.items = r.items;
-    _hist.next = r.next_before;
+    const had = opened ? -1 : _hist.items.findIndex(it => it.id === r.items[r.items.length - 1]?.id);
+    _hist.items = [...r.items, ...(had < 0 ? [] : _hist.items.slice(had + 1))];
+    if (had < 0) _hist.next = r.next_before;
+    if (opened) document.getElementById('history-list').scrollTop = 0;
     _hist.failed = false;
   } catch (e) {
     document.getElementById('history-list').innerHTML = '<p class="text-danger text-sm py-4 px-2">Could not load the history.</p>';
@@ -149,8 +152,9 @@ async function loadHistory(force = false) {
   } finally {
     _hist.loading = false;
     if (_histPending) {
-      _histPending = false;
-      setTimeout(() => loadHistory(true), 0);
+      const anew = _histOpened;
+      _histPending = _histOpened = false;
+      setTimeout(() => loadHistory(true, anew), 0);
     }
   }
   _drawHistory();
