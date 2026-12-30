@@ -33,14 +33,19 @@ def _key(address: str) -> str:
     return hashlib.sha256(address.encode()).hexdigest()
 
 
+def _whole(digest: str) -> bool:
+    """Every size is here. A very thin picture has no small one: it is none."""
+    return all(art.art_path(f"{digest}-{size}.jpg") for size in config.ART_SIZES)
+
+
 def _row(address: str) -> tuple[str, float]:
     """(its hash, when it is due). "" too when its files are gone: nothing would answer under it."""
     rows = database.query("SELECT art_hash, due FROM podcast_pictures WHERE address = ?", (_key(address),)) if address else []
     if not rows:
         return "", 0.0
     digest, due_at = rows[0]["art_hash"], rows[0]["due"]
-    if digest and not art.art_path(f"{digest}-{min(config.ART_SIZES)}.jpg"):
-        return "", 0.0  # and it is asked for now: that writes down what became of it
+    if digest and not _whole(digest):
+        return "", 0.0  # and it is asked for now: that writes down what became of it, and never one that is not whole (_ask)
     return digest, due_at
 
 
@@ -65,9 +70,9 @@ def fetch(address: str) -> str:
         return known(address)
     try:
         digest, again = _ask(address)
-        digest = digest or known(address)
         with database.lock():
             c = database.conn()
+            digest = digest or known(address)
             c.execute("INSERT OR REPLACE INTO podcast_pictures (address, art_hash, due) VALUES (?, ?, ?)", (key, digest, time.time() + again))
             c.commit()
     finally:
@@ -81,7 +86,7 @@ def _ask(address: str) -> tuple[str, float]:
     try:
         status, _, data = outward.fetch(address, outward.PICTURE)
         kind, fmt = covers.picture_type(data)
-        if status == 200 and kind in covers.UPLOADS and (digest := covers.thumbnails_of(data, fmt)):
+        if status == 200 and kind in covers.UPLOADS and (digest := covers.thumbnails_of(data, fmt)) and _whole(digest):
             return digest, RENEW
     except outward.Refused as e:
         log.info("the picture of a podcast could not be had: %s", e.why)  # never its address
@@ -96,7 +101,8 @@ def moved(c, was: str, now: str) -> None:
     not at once: some publishers write another address each time, for the same picture."""
     if was and now and was != now:
         c.execute(
-            "INSERT OR IGNORE INTO podcast_pictures (address, art_hash, due) SELECT ?, art_hash, MIN(due, ?) FROM podcast_pictures WHERE address = ?",
+            "INSERT INTO podcast_pictures (address, art_hash, due) SELECT ?, art_hash, MIN(due, ?) FROM podcast_pictures WHERE address = ? AND art_hash != ''"
+            " ON CONFLICT(address) DO UPDATE SET art_hash = excluded.art_hash WHERE art_hash = ''",
             (_key(now), time.time() + AGAIN, _key(was)),
         )
 

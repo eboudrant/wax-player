@@ -19,7 +19,7 @@ Prompts summary: podcasts, one step after the other, each a small change. With a
 ## Changes
 - `art_hash` in what a look finds, in the list of podcasts and in a podcast; `latest` in both, when its newest episode came out.
 - An episode that plays has the picture, also on the device, and the cover's colour.
-- Pictures have places of their own among what the server fetches: a slow one holds up no feed.
+- Pictures have places of their own among what the server fetches: a slow one takes no feed's place.
 - Chosen offline while the server runs, it looks for no episodes and no pictures any more.
 - After a seek, the wait before a slow device is sent to its place again always begins anew.
 - A test of the kept place looked at the player a moment too early now and then.
