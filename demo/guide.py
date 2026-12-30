@@ -1,7 +1,7 @@
 """
 The Synology guide as a web page: docs/install-synology.md (the one text, also read on GitHub) -> install/index.html of the
 site, with the form that writes the project's file (demo/install.js). Only the Markdown that the guide uses: headings,
-paragraphs, lists (nested, with code in them), tables, fenced code, folded parts (<details>, <summary>), images, links, bold,
+paragraphs, lists (nested, with code in them), tables, fenced code, folded parts (<details>, <summary>), links, bold,
 italics and code.
 Text between <!-- github --> and <!-- /github --> is not on the page; <!-- page: text --> is only on the page.
 """
@@ -25,7 +25,7 @@ def slug(text: str) -> str:
 
 
 def link(target: str) -> str:
-    """A link of the guide: to a file of the repository, or as it is (another site, this page, a picture beside it)."""
+    """A link of the guide: to a file of the repository, or as it is (another site, this page)."""
     if re.match(r"https?://|#", target):
         return target
     file, _, part = target.partition("#")
@@ -82,11 +82,6 @@ def blocks(lines: list[str]) -> str:
         elif m := re.match(r"(#{1,4}) +(.*)", line):
             out.append(f'<h{len(m[1])} id="{slug(m[2])}">{inline(m[2])}</h{len(m[1])}>')
             i += 1
-        elif m := re.fullmatch(r"!\[([^\]]*)\]\((\S+)\)", line.strip()):
-            if not (GUIDE.parent / m[2]).is_file():
-                raise SystemExit(f"{GUIDE.name}: no picture {m[2]}")
-            out.append(f'<figure><img src="{html.escape(m[2])}" alt="{html.escape(m[1])}" loading="lazy"></figure>')
-            i += 1
         elif line.startswith("|"):
             end = next((j for j in range(i, len(lines)) if not lines[j].startswith("|")), len(lines))
             head, *rows = [_cells(x) for x in lines[i:end] if not re.fullmatch(r"[|\s:-]+", x)]
@@ -107,7 +102,7 @@ def blocks(lines: list[str]) -> str:
             out.append(f"<{tag}>{''.join(items)}</{tag}>")
         else:
             end = i + 1
-            while end < len(lines) and lines[end].strip() and not re.match(r"```|#|\||!\[", lines[end]) and not _ITEM.match(lines[end]):
+            while end < len(lines) and lines[end].strip() and not re.match(r"```|#|\|", lines[end]) and not _ITEM.match(lines[end]):
                 end += 1
             out.append(f"<p>{inline(' '.join(x.strip() for x in lines[i:end]))}</p>")
             i = end

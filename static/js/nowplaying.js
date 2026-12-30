@@ -236,11 +236,11 @@ const NowPlaying = (() => {
   document.addEventListener('wx-themechange', () => { if (open) _showTheme(); });
   document.addEventListener('wx-textsizechange', () => { if (open) _fitSoon(); });  // the text took more or less room
 
-  // ── Blue glow: the power meter of a classic high-end amplifier: an electric blue window in black glass, one thick
+  // ── Blue glow: the power meter of a classic amplifier: an electric blue window in black glass, one thick
   // shallow scale band broken every 10 dB, watts above it (the rated power at 0 dB, milliwatts as "m"), decibels below,
   // "WATTS" and "DECIBELS" in a thin geometric type, a fine black needle on a pivot well below the window ──
 
-  /** 0.00015 W -> ".15m", 0.015 -> "15m", 0.15 -> ".15", 1.5 -> "1.5", 150 -> "150", as printed on those faces. */
+  /** 0.00015 W -> ".15m", 0.015 -> "15m", 0.15 -> ".15", 1.5 -> "1.5", 150 -> "150". */
   function _watts(v) {
     const fmt = x => (x >= 10 ? String(Math.round(x)) : String(Number(x.toPrecision(2))).replace(/^0(?=\.)/, ''));
     return v < 0.03 ? `${fmt(v * 1000)}m` : fmt(v);

@@ -1,4 +1,4 @@
-/* wax-design theme: Blue glow. Black glass and light blue: the colours of a classic high-end amplifier's meters,
+/* wax-design theme: Blue glow. Black glass and light blue: the colours of a classic amplifier's meters,
    in Saira, a squared sans like the lettering on its front panel.
    A theme sets roles and fonts only (tokens.css), under its own name; theme.js puts the name on <html>. */
 [data-theme="blue-glow"] {

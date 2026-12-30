@@ -21,8 +21,6 @@ In **File Station**, open the `docker` shared folder and create two folders, wit
 Then in **Control Panel > Shared Folder**, select your music share, **Edit**, **Permissions**. On your user's row, tick **Read/Write** or
 **Read Only**, then **Save**.
 
-![The Permissions tab of the music share: on your user's row, Read/Write is ticked](synology/permission.png)
-
 Tick it even if *Group Permissions* already says Read/Write: Wax Player does not get the group's. It cannot change your music in any case.
 
 ## 2. The project
@@ -60,8 +58,6 @@ In **Container Manager > Project > Create**:
 3. **Source**: *Upload docker-compose.yml*, **Browse**, and the file.
 4. **Next**, **Next**, **Done**. It ends with `Exit Code: 0`, after a few minutes at most.
 
-![The Create Project window: project name, path, and the uploaded file](synology/create-project.png)
-
 ## 3. First start
 
 Open `http://<nas-ip>:8780`. A short wizard asks for the music folder (`/music` is already filled in), your player, and whether to look up
@@ -82,8 +78,6 @@ Project**, open `wax-player`:
 1. **Stop**.
 2. **YAML Configurations**: after `eboudrant/wax-player:`, write the name Settings > Updates gives, such as `base-2027.1`.
 3. **Save**, *Build and start the project*, **OK**.
-
-![The project's page: the Stop button, and the YAML Configurations tab](synology/update.png)
 
 If it says instead that the Base is more than a year old, write the number of the latest release there, such as `26.7.0`.
 

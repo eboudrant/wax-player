@@ -30,8 +30,6 @@ code { font: 0.86em/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: r
   border-radius: var(--wx-radius); overflow-wrap: anywhere; }
 pre { background: rgb(var(--wx-surface)); border-radius: var(--wx-radius-lg); padding: 16px; overflow-x: auto; margin: 16px 0; }
 pre code { background: none; padding: 0; overflow-wrap: normal; white-space: pre; }
-figure { margin: 20px 0; }
-figure img { display: block; width: 100%; max-width: 764px; height: auto; border-radius: var(--wx-radius-lg); }
 .table { overflow-x: auto; margin: 16px 0; }
 table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
 th, td { text-align: left; vertical-align: top; padding: 10px 16px 10px 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.5); min-width: 11rem; }
