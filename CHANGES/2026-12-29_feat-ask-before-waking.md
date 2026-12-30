@@ -11,8 +11,8 @@ When music is started for a device that sleeps, a small dialog asks where to pla
 answer, and closing it plays nothing. It comes for an album, a playlist, a track, Play, Next, Previous, a place in the queue and a line of the history, and when a
 sleeping device is chosen in the list while music plays (there the other answer is "Keep playing on ..."). Not for Pause, for adding to the queue, nor for the power button.
 
-"Play in this browser" plays what was tapped. When the tap named nothing (Play, Next), it plays the queue of that device here, from the same place; that device
-keeps its own queue. After "Wake up" it does not ask again for 20 seconds. The question closes by itself when the device wakes or the page shows another one.
+"Play in this browser" plays what was tapped. When the tap named nothing (Play, Next), it plays the queue of that device here, from the place the device
+shows, or from its start when it was over. That device keeps its own queue, unless there is one queue for all. After "Wake up" it does not ask again for 20 seconds. The question closes by itself when the device wakes or the page shows another one.
 
 The page asks the server how the device is before a start when it last heard more than 1.5 seconds ago, so the question is not missing for a device that has just
 gone to sleep. No answer of the server is new. The rules are in `shared/cases/asleep.json`, for every client.

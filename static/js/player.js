@@ -143,7 +143,7 @@ async function searchRenderers() {
 }
 
 async function selectRenderer(udn) {
-  if (Asleep.choosing(_renderersSeen.find(r => r.udn === udn), () => selectRenderer(udn))) return;
+  if (await Asleep.choosing(udn, () => selectRenderer(udn))) return;
   try {
     const was = playerState;
     _applyState(await apiPost('/api/renderers/select', { udn }));

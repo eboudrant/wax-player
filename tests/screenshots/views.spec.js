@@ -2205,7 +2205,8 @@ test.describe('Player', () => {
     await ask.getByRole('button', { name: 'Close' }).click();  // plays nothing
     await expect(ask).toBeHidden();
     await page.locator('#np-play').click();
-    await ask.getByRole('button', { name: 'Wake up Living Room' }).click();
+    await expect(ask.getByRole('button', { name: 'Wake up Living Room' })).toBeVisible();
+    await page.evaluate(() => { Asleep.wake(); Asleep.wake(); Asleep.here(); });  // tapped twice, while the dialog goes
     await expect.poll(() => asked.map(a => a[0])).toEqual(['player/resume']);
     await expect(page.locator('#toast-container')).toContainText('Waking Living Room…');
     await page.locator('#np-next').click();  // it wakes up already: not asked again

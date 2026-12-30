@@ -1582,6 +1582,7 @@
       if (path === '/api/renderers/select') {
         if (!D.RENDERERS.renderers.some(r => r.udn === body.udn)) return err(400, 'unknown device');
         choose(body.udn);
+        if (s.playing && s.asleep[s.selected]) s.asleep = { ...s.asleep, [s.selected]: false };  // the music came along: it wakes up
         s.volume = Math.min(s.volume, s.maxVolume[s.selected] ?? 100);
         changed();
         return ok(playerState());
