@@ -660,6 +660,37 @@
    "groups": []
   },
   {
+   "id": "experimental",
+   "name": "Experimental",
+   "groups": [
+    {
+     "name": "",
+     "about": "",
+     "device": "",
+     "settings": [
+      {
+       "help": "Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.",
+       "words": "data mobile smaller compress mp3 stream lossless bandwidth slow",
+       "choices": [],
+       "min": 0,
+       "max": 0,
+       "step": 0,
+       "says": {},
+       "large": false,
+       "off": "",
+       "with": {},
+       "id": "small_stream",
+       "name": "Compressed music away from home",
+       "kind": "switch",
+       "path": "/api/settings/small_stream",
+       "field": "on",
+       "value": false
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "updates",
    "name": "Updates",
    "groups": [

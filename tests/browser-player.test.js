@@ -56,6 +56,7 @@ function page() {
   p.fetched = uri => made.some(el => el.src === uri);
   p.holdAnswer = () => { let open; gate = new Promise(r => { open = r; }); return async () => { gate = null; open(); await rest(); }; };
   p.track = () => made.find(el => el.src === A);
+  p.element = src => made.find(el => el.src === src);
   p.next = () => made.find(el => el.src === '/media/2.flac?e=2');
   p.breaks = async (error, at) => { const el = p.track(); Object.assign(el, { currentTime: at, paused: true, error: { code: error } }); el.on.error.forEach(fn => fn({ target: el })); await rest(); };
   return p;
@@ -435,4 +436,75 @@ test('the next track is fetched near the end of this one, not while its length i
   p.track().currentTime = 175;
   await p.sync();
   assert.equal(p.fetched(next), true);
+});
+
+// ── from outside, with Settings > Experimental on: lossless tracks come compressed ──
+
+const SMALL = '/api/files/1.mp3?stream=1';
+const breaks = async (p, src, code, at = 0) => {
+  const el = p.element(src);
+  Object.assign(el, { currentTime: at, paused: true, error: { code } });
+  el.on.error.forEach(fn => fn({ target: el }));
+  await p.sync();
+};
+
+test('compressed: what is heard is smaller, what the server hears of is the track', async () => {
+  const p = page();
+  await p.sync({ compressed: true, uri: '/media/1.aiff?e=1', next_uri: '/media/2.mp3?e=2' });
+  await p.sync();
+  assert.deepEqual([p.heard(), p.said.uri], [SMALL, '/media/1.aiff?e=1']);
+  p.element(SMALL).currentTime = 180;
+  await p.sync();
+  assert.ok(p.fetched('/media/2.mp3?e=2'), 'small as it is');
+});
+
+test('compressed: refused, or broken off, the track itself plays from the same place, and nothing is said', async () => {
+  for (const [code, at] of [[UNSUPPORTED, 0], [NETWORK, 73]]) {
+    const p = page();
+    await p.sync({ compressed: true, load: 2 });
+  await p.sync();
+    await breaks(p, SMALL, code, at);
+    assert.deepEqual([p.heard(), p.element(A).currentTime, p.sent, p.toasts], [A, at, [], []]);
+    await breaks(p, A, UNSUPPORTED, at);
+    assert.deepEqual(p.sent, ['next'], 'the track itself does not play either');
+  }
+});
+
+test('compressed: Safari takes a line that is cut for the end of the track: the rest plays as it is, and nothing is skipped', async () => {
+  const p = page();
+  await p.sync({ compressed: true, load: 2 });
+  await p.sync();
+  const el = p.element(SMALL), ends = at => { Object.assign(el, { currentTime: at, duration: at, ended: true, paused: true }); el.on.ended.forEach(fn => fn({ target: el })); };
+  el.on.loadedmetadata.forEach(fn => fn());
+  ends(120);
+  await p.sync();
+  assert.deepEqual([p.heard(), p.element(A).currentTime, p.said.uri, p.sent], [A, 120, A, []]);
+  el.ended = false;
+  await p.sync({ load: 3, uri: '/media/3.flac?e=3', next_uri: '/media/2.flac?e=2' });
+  await p.sync();
+  el.on.loadedmetadata.forEach(fn => fn());
+  ends(200);
+  assert.equal(p.heard(), '/api/files/2.mp3?stream=1', 'at its real end the next one follows');
+});
+
+test('compressed: the next one is refused while this one plays', async () => {
+  const p = page();
+  await p.sync({ compressed: true, load: 2 });
+  await p.sync();
+  p.element(SMALL).currentTime = 180;
+  await p.sync();
+  await breaks(p, '/api/files/2.mp3?stream=1', UNSUPPORTED);
+  assert.deepEqual([p.heard(), p.fetched('/media/2.flac?e=2'), p.sent], [SMALL, true, []]);
+});
+
+test('compressed: the server goes away and comes back, and it goes on compressed', async () => {
+  const p = page();
+  await p.sync({ compressed: true, load: 2 });
+  await p.sync();
+  p.up = false;
+  await breaks(p, SMALL, NETWORK, 73);
+  p.up = true;
+  await p.sync();
+  await p.sync();
+  assert.deepEqual([p.heard(), p.element(SMALL).currentTime, p.sent], [SMALL, 73, []]);
 });

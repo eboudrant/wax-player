@@ -16,6 +16,8 @@ server_ids() {
 }
 
 mkdir -p "$WORK/music/Artist - Album"
+# music made smaller while it plays needs it (server/streamformat.py)
+docker run --rm --entrypoint ffmpeg "$IMAGE" -hide_banner -encoders | grep libmp3lame
 docker run --rm --entrypoint ffmpeg -v "$WORK/music/Artist - Album:/out" "$IMAGE" -v error -f lavfi -i "sine=frequency=440:duration=2" \
   -metadata title=Tone -metadata artist=Artist -metadata album=Album -metadata track=1 /out/01.flac
 

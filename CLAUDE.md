@@ -72,6 +72,8 @@ the group's volume; the queue follows a new leader, `player._music_moved`; `test
 `server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),
 `server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; in the order of `began`, when the sound began, never of the ids; resume points, Back into
 history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids; `u.last_changes`, when each like and tag was last changed, `u.old_names`, what moved albums and tracks were called for a year: `tests/test_late_data.py`),
+`server/streamed.py` + `server/streamformat.py` (an experiment, off until it is turned on in Settings > Experimental, `SETTING`: a track as MP3, sent while ffmpeg makes it, with its
+size known before; all that would change with another format is in `streamformat.py`, with `RECIPE` raised when the bytes change), `tests/test_streamed.py`,
 `server/profiles.py` + `static/js/profiles.js` (profiles: likes, plays, listens, incognito, theme, meters' look and the cover's colours are each profile's (`setting`, `keep`: main's stay where they were
 in settings.json), tags shared with `added_by`; the one migration, `u.user_version` 2;
 the request's profile from `X-Wax-Profile`, read in SQL as `wax_profile()`: every query on those tables names it, `/* every profile */` when meant for all,
@@ -89,7 +91,7 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 `server/metadata.py` (album editorial: MusicBrainz + Wikidata + Wikipedia, background pass after scans, 1 req/s to MB),
 `server/listenstats.py` (detailed listening stats from `u.listens`, by the listener's time zone (its name), mirrored in `demo/fake-api.js` listeningStats),
 `server/browser.py` (the browser as a renderer: `BrowserDevice` answers the player's UPnP calls from the page's syncs),
-`static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are never converted),
+`static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are sent as they are, but for the experiment in `server/streamed.py`),
 `server/door.py` (a second port for outside, off until an admin turns it on, and never open without an admin PIN: everything is refused there before a route is looked for, but for what `OPEN` and `INSIDE`
 name; a new endpoint stays closed there until it is written down; port 8780 stays home's, without a sign-in), `tests/test_door.py`,
 `server/signin.py` (signing in with Google at that port: the people on the list, each with one profile, and their sessions; `data/google-signin.json`, `data/signed-in.json`, 0600,

@@ -1448,6 +1448,7 @@
         }
         if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: [], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
+        if (path === '/api/settings/small_stream') return ok({ on: !!s.smallStream, off: '' });
         if (path === '/api/profiles') return ok(profilesAnswer());
         if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
         if (path === '/api/player') return ok(playerState());
@@ -1580,6 +1581,12 @@
         s.volume = Math.min(s.volume, s.maxVolume[s.selected] ?? 100);
         changed();
         return ok(playerState());
+      }
+      if (path === '/api/settings/small_stream') {
+        if (typeof body.on !== 'boolean') return err(400, 'on: true or false');
+        s.smallStream = body.on;
+        changed();
+        return ok({ on: s.smallStream, off: '' });
       }
       if (path === '/api/settings/scan_check') {
         if (![0, 1, 5, 15, 60].includes(body.minutes)) return err(400, 'minutes must be one of 0, 1, 5, 15, 60');

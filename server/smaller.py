@@ -27,6 +27,7 @@ WAIT = 50  # seconds that a client is let wait: a proxy often cuts the line afte
 KEEP = 3600  # seconds after it was last sent
 MOST = 2_000_000_000  # bytes, all of them
 SPARE = 500_000_000  # bytes that stay free on the disk
+KINDS = ("*.m4a", "*.mp3")  # these, and those made while they play, which keep to less by themselves (server/streamed.py)
 
 _two = threading.Semaphore(2)  # copies at a time
 _lock = threading.Lock()
@@ -188,14 +189,19 @@ def _sweep_again():
     sweep()
     with _lock:
         _timer = None
-    if any(DIR.glob("*.m4a")):
+    if any(True for kind in KINDS for _ in DIR.glob(kind)):
         _sweep_later()
 
 
 def sweep():
     """Copies that nobody fetched for a while go, and the oldest when there are too many."""
+    for kind in KINDS:
+        _sweep(kind)
+
+
+def _sweep(kind: str):
     try:
-        there = sorted(((f.stat().st_mtime, f.stat().st_size, f) for f in DIR.glob("*.m4a")), reverse=True)
+        there = sorted(((f.stat().st_mtime, f.stat().st_size, f) for f in DIR.glob(kind)), reverse=True)
     except OSError:  # none yet, or one went just now
         return
     room = MOST

@@ -1,6 +1,7 @@
 """What somebody who signed in finds at the port for outside (server/door.py): the music, what is theirs, their own browser, and nothing of the house."""
 
 import gzip
+import http.client
 import json
 import os
 import socket
@@ -25,6 +26,7 @@ from server import (
     seektime,
     signin,
     smaller,
+    streamed,
     userdata,
     waveform,
 )
@@ -732,6 +734,60 @@ class OutsideTest(test_door.Doors):
             for path in ("/api/files/1", "/api/files/2?small=1"):
                 self.out("kim", "GET", path)
         self.assertEqual([(c.args[0].name, c.args[2]) for c in soon.call_args_list], [("01.flac", True), ("02.flac", True)])
+
+    def test_music_made_smaller_while_it_plays(self):
+        """Two people hear one track of one copy; whoever is taken off the list hears no more of it, the other goes on."""
+        c = database.conn()
+        for n in (1, 2):  # as a scan would have it
+            c.execute("UPDATE tracks SET size = 600000, mtime = ? WHERE id = ?", ((config.MUSIC_DIR / f"A/0{n}.flac").stat().st_mtime, n))
+        c.commit()
+        go, made = threading.Event(), []
+        self.addCleanup(go.set)
+
+        def make(job):
+            made.append(job.outside)
+            with job.copy.path.open("wb", buffering=0) as f:
+                streamed._write(job, f, b"m" * 1000)
+                go.wait(10)
+                streamed._write(job, f, b"m" * (job.copy.size - 1000))
+            return ""
+
+        def listen(who):
+            c = http.client.HTTPConnection(*self.door, timeout=10)
+            self.addCleanup(c.close)
+            c.request("GET", "/api/files/1.mp3?stream=1", headers={"Cookie": f"{door.SESSION}={who}"})
+            r = c.getresponse()
+            self.assertEqual((r.status, r.headers["Cache-Control"]), (200, "private, no-store"))
+            self.assertEqual(r.read(1000), b"m" * 1000)
+            return r
+
+        with (
+            mock.patch.object(smaller, "DIR", self.root / "smaller"),
+            mock.patch.object(smaller, "size", return_value=1000),
+            mock.patch.object(smaller, "_sweep_later"),
+            mock.patch.object(waveform, "soon"),
+            mock.patch.object(streamed, "encoder", return_value="abcdef01"),
+            mock.patch.object(streamed, "_make", make),
+            mock.patch.object(door, "LOOK_AGAIN", 0.1),
+        ):
+            self.assertEqual(self.out("kim", "GET", "/api/files/1.mp3?stream=1")[0], 410, "off, as it is at first")
+            self.assertEqual(self.out("kim", "POST", "/api/settings/small_stream", {"on": True})[0], 403, "turned on at home only")
+            self.assertNotIn("compressed", self.sync("kim", C1)[1])
+            renderers.save_settings(small_stream=True)
+            self.assertTrue(self.sync("kim", C1)[1]["compressed"], "the page is told")
+            here = {"client": C1, "tab": "h", "name": "Phone", "report": {}}
+            self.assertNotIn("compressed", self.at_home("/api/browser/sync", here, C1)[1], "not at home")
+            kim, sam = listen("kim"), listen("sam")
+            self.assertEqual(made, [True], "one copy, in the place for outside")
+            signin.remove_person(SAM)
+            began = time.monotonic()
+            with self.assertRaises((http.client.IncompleteRead, ConnectionError)):
+                sam.read()
+            self.assertLess(time.monotonic() - began, 4, "while they wait, not when the next byte comes")
+            go.set()
+            self.assertEqual(len(kim.read()) + 1000, int(kim.headers["Content-Length"]))
+            self.settles(lambda: dict(streamed._jobs), {}, "made")
+            self.settles(lambda: dict(door._files._now), {}, "all given back")
 
     def test_smaller_copies_for_each(self):
         for n in range(smaller.MOST_EACH):

@@ -97,6 +97,7 @@ def main(argv=None):
         scanner,
         setup,
         smaller,
+        streamed,
         updates,
     )
     from server.handler import Handler, Server, last_answers
@@ -119,7 +120,8 @@ def main(argv=None):
     database.connect()
     setup.apply_saved()
     backup.start_background()
-    smaller.start()  # what the last run left
+    streamed.tidy_up()  # what the last run left
+    smaller.start()
     metadata.start_background()
     discogs.start_background()  # links MusicBrainz does not have, once there is a token
     loudness.start_background(levelling.any_enabled)  # album loudness, while volume levelling is on for a device

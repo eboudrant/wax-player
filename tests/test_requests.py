@@ -213,7 +213,7 @@ class RequestsTest(unittest.TestCase):
                 "/api/renderers/meters": {"udn": "uuid:x", "delay_ms": 10}, "/api/browser/bye": {"client": "nobody-here"},
                 "/api/player/incognito": {"on": False}, "/api/player/repeat": {"mode": "all"}, "/api/player/shuffle": {"on": True},
                 "/api/player/queue/add": {"track_ids": [1, 2]}, "/api/player/queue/move": {"pos": 0, "to": 1}, "/api/player/queue/remove": {"pos": 0},
-                "/api/player/queue/clear": {},
+                "/api/player/queue/clear": {}, "/api/settings/small_stream": {"on": False},
             }.items():  # fmt: skip
                 with self.subTest(path=path):
                     status, _, answer = self.ask("POST", path, body)
@@ -225,7 +225,8 @@ class RequestsTest(unittest.TestCase):
             ("/api/nothing", {}, 404), ("/api/like", {"kind": "track", "id": 99, "liked": True}, 404), ("/api/like", {"kind": "song", "id": 1}, 400),
             ("/api/albums/99/tags", {"tags": []}, 404), ("/api/albums/99/details", {}, 404), ("/api/albums/99/cover", {"digest": "x"}, 404),
             ("/api/albums/1/cover", {}, 400), ("/api/albums/99/info/refresh", {}, 404), ("/api/history/limit", {"mb": 3}, 400),
-            ("/api/settings/scan_check", {"minutes": 7}, 400), ("/api/settings/theme", {"theme": "no"}, 400), ("/api/settings/queue_mode", {"mode": "no"}, 400),
+            ("/api/settings/scan_check", {"minutes": 7}, 400), ("/api/settings/small_stream", {"on": "yes"}, 400),
+            ("/api/settings/theme", {"theme": "no"}, 400), ("/api/settings/queue_mode", {"mode": "no"}, 400),
             ("/api/libraries/add", {"path": "/no/such/folder"}, 400), ("/api/libraries/remove", {"name": "no"}, 400),
             ("/api/renderers/select", {"udn": "uuid:no"}, 409), ("/api/renderers/max_volume", {"udn": "uuid:x", "max_volume": 0}, 400),
             ("/api/renderers/max_volume", {}, 400), ("/api/renderers/meters", {"udn": "browser:someone-else", "delay_ms": 1}, 403),

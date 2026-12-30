@@ -11,6 +11,7 @@ function settings(ask) {
   const values = {
     queue_mode: queue_auto ? 'auto' : queue_mode, scan_check: ask('/api/libraries').scan.check_min ?? 5, history_limit: h.limit_mb,
     backup_daily: b.local_on, backup_time: b.time, backup_keep: b.keep, backup_library: b.include_library, update_check: false,
+    small_stream: ask('/api/settings/small_stream').on,
   };
   const off = { update_check: 'Turned off for this server (UPDATE_CHECK=0).' };
   const question = (id, mb) => {

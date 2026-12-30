@@ -37,9 +37,11 @@ GET  /api/tracks/<id>/meters    sound levels per channel for the VU meters of th
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
 GET  /api/files/<id>.<ext>  the same file for a client that plays or keeps it: its version (ETag), If-Match, If-Range (also HEAD; server/files.py);
      ?small=1 a smaller copy for a client to keep (server/smaller.py), 503 while it is being made
+     ?stream=1 made smaller while it plays, an experiment (server/streamed.py): 410 there is none, 503 not now
 GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
+GET, POST /api/settings/small_stream  {"on": true|false}: an experiment, music made smaller while it plays away from home (server/streamed.py)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
 GET  /api/playing           which devices play now, from what is known already: no device is asked (server/player.py now_playing)
 POST /api/settings/queue_mode  {"mode": "auto"|"device"|"shared"}: a queue per device or one for all (like Spotify); auto: a queue per
@@ -49,7 +51,8 @@ POST /api/settings/theme  {"theme"?: "black-hifi"|"blue-glow"|..., "meters"?: "d
                           takes (server/appearance.py)
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
 POST /api/browser/sync      {"client", "tab", "name", "kind", "report": {...}}: what the page plays -> what it should play. With `load` and `seek`
-                            (the last answer's `load` and `seek.seq`) in the report, its music goes on when the server started again
+                            (the last answer's `load` and `seek.seq`) in the report, its music goes on when the server started again.
+                            `compressed`, from outside: a lossless track can be had as /api/files/<id>.mp3?stream=1
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /devicetest/<file>        a sound of the device test (server/testsounds.py)
@@ -126,6 +129,8 @@ import json
 import mimetypes
 import os
 import re
+import select
+import socket
 import threading
 import urllib.parse
 import urllib.request
@@ -182,6 +187,7 @@ from server import (
     setup,
     signin,
     smaller,
+    streamed,
     testsounds,
     trash,
     updates,
@@ -656,6 +662,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({**profiles.answer(), "admin": admins.public(self.headers, self._outside())})
         if p == "/api/catalog":
             return self.send_json(database.catalog(), tagged=True)
+        if p == "/api/settings/small_stream":
+            return self.send_json(streamed.public())
         if p == "/api/hello":
             hello.met(self.headers, self.path)
             return self.send_json(hello.answer())
@@ -664,7 +672,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p.startswith("/media/"):
             return self._shared(lambda: self._media(p))
         if p.startswith("/api/files/"):
-            return self._shared(lambda: self._file(p, "small=1" in urllib.parse.urlparse(self.path).query.split("&")))
+            asked = urllib.parse.urlparse(self.path).query.split("&")
+            return self._shared(lambda: self._stream(p) if "stream=1" in asked else self._file(p, "small=1" in asked))
         if p == "/calibration/clicks.wav":
             return self._send_audio(calibrate.click_file())
         if p.startswith("/devicetest/"):
@@ -820,6 +829,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"scan": scanner.state()})
+        if p == "/api/settings/small_stream":
+            if not isinstance(body.get("on"), bool):
+                return self.send_json({"error": "on: true or false"}, 400)
+            streamed.turn_on(body["on"])
+            return self.send_json(streamed.public())
         if p == "/api/settings/theme":
             try:
                 return self.send_json(appearance.choose(body))
@@ -1343,6 +1357,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         desired = dev.sync(tab, report, claim=select)
         if select:
             return self._play_here(client, dev)
+        if self._outside() and streamed.ready():  # an experiment: the page may ask for its lossless tracks compressed
+            desired["compressed"] = True
         return desired
 
     def _test_sound(self, p: str):
@@ -1514,6 +1530,83 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Retry-After", "5")
         self.end_headers()
 
+    def _part(self, tag: str, size: int, same: bool) -> tuple[int, int, int]:
+        """What is answered to a request for a file of this version: the status, the first and the last byte. `same`: its If-Match names it."""
+        if not same:
+            return 412, 0, size - 1
+        if files.has(self.headers.get("If-None-Match", ""), tag):
+            return 304, 0, size - 1
+        if self.headers.get("If-Range", tag).strip() == tag:
+            try:
+                found = files.part(self.headers.get("Range", ""), size)
+            except ValueError:
+                return 416, 0, size - 1
+            if found:
+                return 206, *found
+        return 200, 0, size - 1
+
+    def _still_there(self) -> None:
+        """Asked while there is nothing to send. ConnectionError: they hung up, or are not signed in any more."""
+        self.wfile.write(b"")  # which looks whether they are (server/door.py)
+        if not hasattr(select, "poll"):  # Windows: it shows with the next bytes
+            return
+        look = select.poll()
+        look.register(self.connection, select.POLLIN)
+        if look.poll(0) and not self.connection.recv(1, socket.MSG_PEEK):
+            raise ConnectionResetError("they hung up")
+
+    def _stream(self, p: str):
+        """A track made smaller while it plays (server/streamed.py). Its size is known before, so it is answered as a file. Kept by nobody on the way."""
+
+        def said(status: int, length: int = 0, **more):
+            self.send_response(status)
+            self.send_header("Cache-Control", "private, no-store")
+            if status != 304:
+                self.send_header("Content-Length", str(length))
+            for name, value in more.items():
+                self.send_header(name.replace("_", "-"), value)
+            self.end_headers()
+
+        m = re.fullmatch(r"/api/files/([0-9]{1,18})(\.\w+)?", p)
+        track = database.get_track(int(m.group(1))) if m else None
+        f = libraries.resolve(track["path"]) if track else None
+        if not f:
+            return said(404)
+        try:
+            copy = streamed.Copy(track, f)
+        except FileNotFoundError:
+            return said(404)
+        except OSError:
+            return said(503, Retry_After="5")
+        except streamed.No:
+            return said(410)
+        tag, wanted = f'"{copy.version}"', self.headers.get("If-Match")
+        status, start, end = self._part(tag, copy.size, wanted is None or files.names(wanted, tag) or files.names(wanted, f'"{copy.of}"'))
+        about = {"ETag": tag, "Accept_Ranges": "bytes"}
+        if status == 416:
+            about["Content_Range"] = f"bytes */{copy.size}"
+        if status not in (200, 206):
+            return said(status, **about)
+        about["Content_Type"] = streamed.streamformat.KIND
+        if status == 206:
+            about["Content_Range"] = f"bytes {start}-{end}/{copy.size}"
+        if self.command == "HEAD":  # nothing is made for it
+            return said(status, end - start + 1, **about)
+        try:
+            reader = streamed.Reader(copy, self._person(), self._outside(), start, end)
+        except streamed.No:
+            return said(410)
+        except (streamed.NotNow, OSError):
+            return said(503, Retry_After="5")
+        with reader:
+            if reader.job:
+                waveform.soon(f, track["duration"], self._outside())  # whoever plays it asks for its outline too
+            said(status, end - start + 1, **about)
+            for piece in reader.pieces(self._still_there):
+                self.wfile.write(piece)
+        if reader.at <= end:
+            self.close_connection = True  # cut short, as a lost connection: the client asks for the rest
+
     def _file(self, p: str, small: bool = False):
         """A music file for a client, never two versions of it in one answer (server/files.py), or the smaller copy of it."""
         m = re.fullmatch(r"/api/files/([0-9]{1,18})(\.\w+)?", p)
@@ -1548,19 +1641,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             now = os.fstat(fh.fileno())  # of the file that is sent, also when another one takes its place meanwhile
             size, version = now.st_size, files.version(now.st_size, now.st_mtime)
             tag = f'"{smaller.tag(of, size) if of else version}"'
-            status, start, end = 200, 0, size - 1
-            if wanted is not None and not files.names(wanted, tag):
-                status = 412
-            elif files.has(self.headers.get("If-None-Match", ""), tag):
-                status = 304
-            elif self.headers.get("If-Range", tag).strip() == tag:
-                try:
-                    found = files.part(self.headers.get("Range", ""), size)
-                except ValueError:
-                    status = 416
-                else:
-                    if found:
-                        status, (start, end) = 206, found
+            status, start, end = self._part(tag, size, wanted is None or files.names(wanted, tag))
             sent = status in (200, 206)
             length = end - start + 1 if sent else 0
             if sent and not of and self.command != "HEAD":

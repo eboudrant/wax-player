@@ -5207,6 +5207,30 @@ test.describe('Pages', () => {
     }
   });
 
+  test('settings: what is experimental is off until it is turned on', async ({ page }) => {
+    await mockApi(page);
+    let on = false, up = true;
+    const sent = [];
+    await page.route('**/api/settings/small_stream', r => {
+      if (!up) return r.abort();
+      if (r.request().method() === 'POST') sent.push(on = r.request().postDataJSON().on);
+      return r.fulfill({ json: { on, off: '' } });
+    });
+    await page.goto('/#settings/experimental');
+    const sw = page.getByRole('switch', { name: 'Compressed music away from home' });
+    await expect(sw).not.toBeChecked();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing turned on');
+    await expect(page).toHaveScreenshot('settings-experimental.png');
+    await sw.click();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 turned on');
+    await expect(sw).toBeChecked();
+    up = false;
+    await sw.click();
+    await expect(page.locator('body')).toContainText('Could not save the setting');
+    await expect(sw).toBeChecked();
+    expect(sent).toEqual([true]);
+  });
+
   test('outside: a server without such a port shows nothing of it', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings/outside');
