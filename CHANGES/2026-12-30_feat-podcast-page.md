@@ -32,4 +32,4 @@ approved before; 30 seconds back and forward are part of it.
 
 ## Files modified
 `static/js/podcasts.js`, `static/index.html`, `static/styles.css`, `static/js/{album,asleep,browse,browser-player,library,nowplaying,player,profiles,router,shortcuts,sleep,waveform}.js`,
-`static/lab/components.html`, `server/hello.py`, `server/podcasts.py`, `demo/`, `shared/`, `tests/`, `CLAUDE.md`
+`static/lab/components.html`, `server/hello.py`, `server/podcasts.py`, `demo/`, `shared/`, `tests/`, `docs/using.md`, `docs/configuration.md`, `skills/set-up-wax-player/SKILL.md`, `CLAUDE.md`
