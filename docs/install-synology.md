@@ -128,6 +128,6 @@ Wax Player runs as.
   `/mnt/user/appdata/wax-player:/data`, network type **Host**, `PUID=99`, `PGID=100`.
 - **TrueNAS SCALE** (Apps > Discover Apps > Custom App, or a compose file): host network on, your dataset paths, and the ids of the user that
   owns them (`568:568` is the `apps` user).
-- **A Raspberry Pi or a Linux machine**: [Docker, in the README](../README.md#docker-linux-nas).
+- **A Raspberry Pi or a Linux machine**: [Docker, in the install guide](install.md#docker-linux-nas).
 
 </details>
