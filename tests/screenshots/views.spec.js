@@ -3871,6 +3871,12 @@ test.describe('Pages', () => {
     expect([await y(), await page.evaluate(() => document.body.style.position)]).toEqual([0, '']);
     await page.goForward();
     await expect.poll(y).toBe(2000);
+    await page.evaluate(() => { openRendererPicker(); AppModal.hide('renderer-modal'); });  // on its way out when the page changes
+    await page.evaluate(() => { location.hash = '#library/genres'; });
+    await page.waitForTimeout(400);
+    expect(await y()).toBe(0);
+    await page.goBack();
+    await expect.poll(y).toBe(2000);
     await page.evaluate(() => openQueue());
     await page.goBack();
     await expect(page.locator('#browse-body .browse-card').first()).toBeAttached();

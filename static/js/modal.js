@@ -184,6 +184,7 @@ const AppModal = (() => {
       hide(id);
       _instances[id].closing?.();
     }
+    for (const inst of Object.values(_instances)) if (!inst.visible) inst.closing?.();  // on its way out: it would scroll the next page
   }
 
   function getInstance(id) {
