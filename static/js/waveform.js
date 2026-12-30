@@ -62,7 +62,7 @@ const Waveform = (() => {
 
   function update(s) {
     const t = s?.track;
-    if (!t || s.external || isEpisode(t)) {
+    if (!t || s.external || (isEpisode(t) && !t.waveform)) {  // an episode has one a while after it was played first
       wave = null;
       loadingId = null;
       _mode();

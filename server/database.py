@@ -84,6 +84,14 @@ CREATE TABLE IF NOT EXISTS podcast_pictures (
     due      REAL NOT NULL              -- when it is asked for again
 );
 
+-- the outlines of episodes (server/episodewave.py): a hash of the feed's address and the episode's key in it
+CREATE TABLE IF NOT EXISTS podcast_outlines (
+    key      TEXT PRIMARY KEY,
+    duration REAL NOT NULL,
+    points   BLOB,                      -- 1000 of 0 to 255; NULL for one that could not be made
+    due      REAL NOT NULL              -- when it is tried again
+);
+
 -- the albums the owner grouped into sets (server/albumsets.py), as they would be in `albums`
 CREATE TABLE IF NOT EXISTS set_discs (
     disc_key      TEXT PRIMARY KEY,         -- their own album key: the owner's data about them stays under it

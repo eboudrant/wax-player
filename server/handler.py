@@ -532,6 +532,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = (otherserver.levels if m.group(2) == "meters" else otherserver.waveform)(int(m.group(1)))
             return self.send_json(data) if data else self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
+        if m and podcasts.is_one(int(m.group(1))):  # what is here: only an episode that plays gets one
+            data = episodewave.get(int(m.group(1)), mine=self._outside())
+            return self.send_json(data) if data else self._404()
         if m:
             track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
             f = libraries.resolve(track["path"]) if track else None

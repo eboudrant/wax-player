@@ -71,6 +71,8 @@ FEED = Kind(10_000_000, 30, True, True, _looks)
 PICTURE = Kind(15_000_000, 30, True, False, threading.BoundedSemaphore(2))  # of its own: a slow picture must not hold up a feed
 EPISODE = Kind(1_000_000_000, 30, False, False, threading.BoundedSemaphore(4))
 
+SOUND = Kind(600_000_000, 1800, True, False, threading.BoundedSemaphore(1))  # all of an episode, for its outline (server/episodewave.py)
+
 _SAFE = "".join(map(chr, range(0x21, 0x7F)))  # what stays as it is in an address
 _LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
 
