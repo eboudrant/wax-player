@@ -94,35 +94,47 @@ def is_cue(name: str) -> bool:
 
 
 def read_cue(folder: Path) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
-    """Album-level and per-file tags from a .cue sheet (EAC style, one FILE per track)."""
+    """Album-level and per-file tags from the .cue sheets (EAC style, one FILE per track): the album from the first one, a file from the
+    first that names it (one sheet for each disc). Nothing at all when one cannot be read now: half of the names would be taken for all."""
     album: dict[str, str] = {}
     per_file: dict[str, dict[str, str]] = {}
-    for cue in sorted(p for p in folder.glob("*.cue") if is_cue(p.name)):
+    for i, cue in enumerate(sorted(p for p in folder.glob("*.cue") if is_cue(p.name) and p.is_file())):
         try:
             raw = cue.read_bytes()
         except OSError:
-            continue
+            return {}, {}
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
+        about: dict[str, str] = {}  # the album
+        named: dict[str, dict[str, str]] = {}
         current: dict[str, str] | None = None
         for line in text.splitlines():
             m = re.match(r'\s*(FILE|TITLE|PERFORMER)\s+"(.*)"', line)
             if m:
                 key, val = m.groups()
                 if key == "FILE":
-                    current = per_file.setdefault(nfc(val), {})
+                    current = named.setdefault(nfc(val), {})
                 elif current is None:
-                    album["album" if key == "TITLE" else "album_artist"] = val
+                    about["album" if key == "TITLE" else "album_artist"] = val
                 else:
                     current["title" if key == "TITLE" else "artist"] = val
                 continue
             m = re.match(r"\s*REM DATE\s+(\d{4})", line)
             if m and current is None:
-                album["year"] = m.group(1)
-        break
+                about["year"] = m.group(1)
+        if not i:
+            album = about
+        per_file = {**named, **per_file}
     return album, per_file
+
+
+def cue_knows_more(path: Path, t: dict, cue: tuple[dict[str, str], dict[str, dict[str, str]]]) -> bool:
+    """A track read without this cue sheet: one of its names is only what its file and folder are called, and the sheet has another."""
+    nothing = {"title": "", "artist": "", "album": "", "album_artist": "", "track_no": 0, "year": 0}
+    without, having = fill_fallbacks(path, nothing, ({}, {})), fill_fallbacks(path, nothing, cue)
+    return any(t[f] == without[f] != having[f] for f in ("title", "artist", "album", "album_artist", "year"))
 
 
 def _placeholder(s: str) -> bool:

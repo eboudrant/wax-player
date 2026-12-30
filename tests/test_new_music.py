@@ -327,6 +327,48 @@ class NewMusicTest(unittest.TestCase):
         self.assertEqual(scanner.scan(settle=True)["probed"], 1)
         self.assertEqual(self.titles()["01.wav"][0], "Dawn, corrected")
 
+    def test_a_cue_sheet_that_cannot_be_read_takes_no_name_away(self):
+        self.rip("Trio/01.wav")
+        self.cue("Trio/a.cue", {"01.wav": "Dawn"})
+        scanner.scan(settle=True)
+        self.cue("Trio/a.cue", {"01.wav": "Dawn, corrected"})
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError):
+            self.assertEqual(scanner.scan(settle=True)["probed"], 0)
+        self.assertEqual(self.titles()["01.wav"][0], "Dawn")
+        scanner.scan(settle=True)  # it can be read again, with the same date
+        self.assertEqual(self.titles()["01.wav"][0], "Dawn, corrected")
+
+    def test_a_track_that_was_not_read_again_does_not_hold_up_the_others(self):
+        for f in ("01.wav", "02.wav"):
+            self.rip(f"Trio/{f}")
+        self.cue("Trio/a.cue", {"01.wav": "Dawn", "02.wav": "Glass"})
+        scanner.scan(settle=True)
+        self.cue("Trio/a.cue", {"01.wav": "Dawn, corrected", "02.wav": "Glass, corrected"})
+        real = scanner._probe_one
+        with mock.patch.multiple(scanner, _probe_one=lambda libs, p, *a: None if "02" in p else real(libs, p, *a), _opens=lambda rel, libs: False):
+            scanner.scan(settle=True)
+        with mock.patch.object(scanner, "_probe_one", side_effect=real) as read:
+            scanner.scan(settle=True)
+            scanner.scan(settle=True)
+        self.assertEqual([c.args[1] for c in read.call_args_list], ["Trio/02.wav"])
+        self.assertEqual({t for t, _ in self.titles().values()}, {"Dawn, corrected", "Glass, corrected"})
+
+    def test_file_names_that_say_much_do_not_hide_the_album_of_a_cue_sheet(self):
+        self.rip("2001 - Trio/01 - Ada - Dawn.wav")
+        scanner.scan(settle=True)
+        self.cue("2001 - Trio/a.cue", {"01 - Ada - Dawn.wav": "Dawn"}, "Orbits (Live)")
+        scanner.scan(settle=True)
+        self.assertEqual(list(self.titles().values()), [("Dawn", "Orbits (Live)")])
+
+    def test_a_cue_sheet_for_each_disc_in_one_folder(self):
+        self.rip("Trio/2-01.wav")
+        self.cue("Trio/CD2.cue", {"2-01.wav": "Glass"})
+        scanner.scan(settle=True)
+        self.rip("Trio/1-01.wav")
+        self.cue("Trio/CD1.cue", {"1-01.wav": "Dawn"})
+        scanner.scan(settle=True)
+        self.assertEqual(self.titles(), {"1-01.wav": ("Dawn", "Orbits"), "2-01.wav": ("Glass", "Orbits")})
+
     def test_an_update_reads_only_what_a_cue_sheet_can_name(self):
         """The first scan that looks at cue sheets: a library full of them is not read anew."""
         _tone(self.music / "Tagged/01.flac", "One", "Album", 1)
@@ -337,7 +379,7 @@ class NewMusicTest(unittest.TestCase):
         scanner.scan(settle=True)
         with database.lock():
             database.conn().execute("UPDATE tracks SET title = '01', artist = '', album = 'Split' WHERE path = 'Split/01.wav'")
-            database.conn().execute("DELETE FROM cues")
+            database.conn().execute("UPDATE tracks SET cue = ''")
             database.conn().commit()
         self.assertEqual(scanner.scan(settle=True)["probed"], 1)
         self.assertEqual({t for t, _ in self.titles().values()}, {"One", "Dawn"})

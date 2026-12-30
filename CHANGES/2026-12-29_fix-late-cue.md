@@ -5,17 +5,18 @@ Prompts summary: a look over the server for faults that hide or split an album.
 
 ## Design
 - A rip without tags gets its names from the `.cue` beside it, but only when its tracks were read with the cue already there. While an album was copied, the first tracks kept "01" and the folder's name, the later ones had the right names: two albums, for good. A cue added or corrected later was never read at all.
-- The library remembers which cue sheet (name, date, size) a folder's tracks were read with. Another one, and they are read again, once.
-- The first scan after the update reads only folders with a cue where a track lacks a name or an artist: albums split before come together, and a library full of cue sheets is not read anew.
+- Each track in the library remembers the cue sheets (names, dates, sizes) it was read with. When its folder has others, it is read again. A sheet that cannot be read at that moment, or has no names in it, takes no name away and is tried again at the next scan.
+- The first scan after the update looks at the sheets, and reads again only the tracks with a name from the file or the folder where the sheet has another: albums split before come together, and a library full of cue sheets is not read anew.
+- A folder with a sheet for each disc: all of them are read. Until now only the first one was.
 - The small `._name.cue` that macOS writes on a share is no cue sheet. It came first by name and was read in the place of the real one.
 
 **What a user sees:** such an album is one album with its real names, whatever order its files came in.
 
 ## Changes
-- `server/scanner.py`: `_note_cue`, `_new_cues`, `_cues_read`; `server/tags.py`: `is_cue`; `server/database.py`: the table `cues` in the library, which can always be made anew
+- `server/scanner.py`: `_note_cue`, `_other_cue`; `server/tags.py`: `read_cue`, `cue_knows_more`; `server/database.py`: the column `tracks.cue` in the library, which can always be made anew
 
 ## Verification
-- New tests with real files, which failed before: the copy under way, a corrected cue, the first scan after the update, and that nothing is read twice
+- New tests with real files, which failed before: the copy under way, a corrected cue, the first scan after the update, a sheet that cannot be read, a track that cannot, two sheets in one folder, and that nothing is read twice
 
 ## Files modified
 - `server/scanner.py`, `server/tags.py`, `server/database.py`, `tests/test_new_music.py`
