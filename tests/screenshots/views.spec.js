@@ -1495,6 +1495,16 @@ test.describe('Setup wizard', () => {
     await expect(page).toHaveScreenshot('setup-folder.png');
   });
 
+  test('music that already plays: its bar does not cover the buttons', async ({ page }) => {
+    await mockApi(page, { setup: { folders: [FOLDER] } });
+    await page.goto('/#library');
+    await expect(page.locator('#setup-next')).toBeEnabled();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(300);
+    await page.locator('#setup-next').click({ timeout: 3000 });
+    await expect(page.locator('#now-playing')).toBeHidden();
+  });
+
   test('no folder yet', async ({ page }) => {
     await openSetup(page);
     await expect(page.locator('#setup-next')).toBeDisabled();
@@ -7514,6 +7524,144 @@ test.describe('playlists', () => {
 // ── what is kept right on the library's pages when answers come late, or not at all ──
 
 test.describe('library: late answers and lost ones', () => {
+  test('a heart tapped twice, then another person is chosen before it is sent: it stays with the one who tapped', async ({ page }) => {
+    await openLibrary(page, { live: 'people' });
+    const kim = await page.evaluate(async () => {
+      const p = await apiPost('/api/profiles', { name: 'Kim', color: 'sky' });
+      return p.profiles.find(x => x.name === 'Kim').id;
+    });
+    await page.evaluate(() => { WaxProfile.set('main'); return pollStatus(); });
+    await page.goto('/#album/2');
+    const heart = page.locator('#detail-body [data-like="album:2"]');
+    await expect(heart).toBeVisible();
+    const sent = [];
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/like', async route => { sent.push(route.request().headers()['x-wax-profile']); await held; return answer(route, { ok: true }); });
+    await heart.click();
+    await expect.poll(() => sent.length).toBe(1);
+    await heart.click();
+    await page.evaluate(id => Profiles.choose(id), kim);
+    await expect.poll(() => page.evaluate(() => WaxProfile.get())).toBe(kim);
+    await page.waitForLoadState('networkidle');
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    await heart.click();  // Kim's own, one tap: like, whatever still waits for the one before
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');
+    go();
+    await expect.poll(() => [...sent].sort()).toEqual([kim, 'main', 'main'].sort());
+    await page.waitForFunction(() => !_likesGoing.size);
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('Liked, a search, the album and the history in the drawer: no answer is not "nothing", and a tap asks again', async ({ page }) => {
+    await openLibrary(page);
+    let away = true;
+    for (const path of ['liked/tracks', 'search?*', 'history?*', 'albums/1']) await page.route(`**/api/${path}`, route => (away ? route.abort() : route.fallback()));
+    const tracks = page.locator('#library-tracks');
+    await page.evaluate(() => { toggleLikedOnly(); });
+    await expect(tracks).toContainText('The liked tracks did not load');
+    await expect(tracks).not.toContainText('No liked track yet');
+    away = false;
+    await tracks.getByRole('button', { name: 'Try again' }).click();
+    await expect(tracks.locator('.queue-row').first()).toBeVisible();
+    await page.evaluate(() => { toggleLikedOnly(); });
+    await page.locator('#filter-input').fill('paper');
+    await expect(tracks.locator('.queue-row').first()).toBeVisible();
+    away = true;
+    await page.locator('#filter-input').fill('paper boat');
+    await expect(tracks).toContainText('The tracks did not load');
+    await expect(tracks.locator('.queue-row')).toHaveCount(0);
+    for (const [tab, list, words, row] of [['album', '#album-panel', 'The album did not load', '.track-row'], ['history', '#history-list', 'The history did not load', '.queue-row']]) {
+      away = true;
+      await page.evaluate(t => { if (!queueIsOpen()) openQueue(); setDrawerTab(t); }, tab);
+      await expect(page.locator(list)).toContainText(words);
+      away = false;
+      await page.locator(list).getByRole('button', { name: 'Try again' }).click();
+      await expect(page.locator(`${list} ${row}`).first()).toBeVisible();
+    }
+  });
+
+  test('a heart tapped twice before the answer: liked, then not', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#album/2');
+    const heart = page.locator('#detail-body [data-like="album:2"]');
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    const sent = [];
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/like', async route => { sent.push(route.request().postDataJSON().liked); await held; return answer(route, { ok: true }); });
+    await heart.click();
+    await expect.poll(() => sent.length).toBe(1);
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');  // seen at once, not only when the answer is here
+    expect(await page.evaluate(() => heartButton('album', 2, false))).toContain('aria-pressed="true"');  // drawn from an answer of before the tap
+    await heart.click();
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    go();
+    await expect.poll(() => sent).toEqual([true, false]);
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    await page.waitForFunction(() => !_likesGoing.size);
+    await page.route('**/api/like', route => route.abort());
+    await heart.click();
+    await expect(page.locator('.toast-list')).toContainText('Could not save the like');
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');  // as the server knows it
+  });
+
+  test('the library is asked about again when an answer never comes', async ({ page }) => {
+    await openLibrary(page);
+    const patience = await page.evaluate(async () => {
+      let asked;
+      const real = AbortSignal.timeout;
+      AbortSignal.timeout = ms => { asked = ms; return real.call(AbortSignal, ms); };
+      await pollStatus();
+      AbortSignal.timeout = real;
+      return asked;
+    });
+    expect(patience).toBeGreaterThan(0);
+  });
+
+  test('Tracks: the next page goes behind the rows that are there; another order is drawn anew', async ({ page }) => {
+    await openLibrary(page);
+    const one = FAKE.albumDetail(1).tracks[0];
+    await page.route('**/api/tracks?*', route => {
+      const q = new URL(route.request().url()).searchParams, offset = Number(q.get('offset')), base = q.get('sort') === 'year' ? 5000 : 0;
+      return answer(route, { total: 450, offset, tracks: Array.from({ length: Math.min(200, 450 - offset) }, (_, i) => ({ ...one, id: base + offset + i + 1, title: `Track ${offset + i}` })) });
+    });
+    await page.goto('/#library/tracks');
+    const rows = page.locator('.tl-track');
+    await expect(rows).toHaveCount(200);
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => { document.querySelector('.tl-track').kept = true; });
+    await page.evaluate(() => window.scrollTo(0, 1e6));
+    await expect(rows).toHaveCount(400);
+    await page.evaluate(() => window.scrollTo(0, 1e6));
+    await expect(rows).toHaveCount(450);
+    await expect(page.locator('#tl-more')).toHaveCount(0);
+    expect(await page.evaluate(() => document.querySelector('.tl-track').kept)).toBe(true);
+    expect(await rows.evaluateAll(l => l.every((r, i) => r.dataset.trackId === String(i + 1) && r.getAttribute('onclick') === `playTrackList(${i})`))).toBe(true);
+    for (const size of ['', await page.evaluate(() => WaxDesign.textSizes.at(-1).id)]) {  // drawn again, far down: the same rows are seen
+      if (size) await page.evaluate(s => WaxDesign.setTextSize(s), size);
+      const moved = await page.evaluate(async () => {
+        const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+        const at = () => Math.round(document.querySelectorAll('.tl-track')[300].getBoundingClientRect().top);
+        _drawTrackList();
+        document.querySelectorAll('.tl-track')[300].scrollIntoView();
+        await frame();
+        document.querySelectorAll('.tl-track')[300].scrollIntoView();
+        await frame();
+        const was = at(), y = window.scrollY;
+        _drawTrackList();
+        window.scrollTo(0, y);
+        await frame();
+        return Math.abs(at() - was);
+      });
+      expect(moved).toBeLessThan(60);  // a row at most
+    }
+    await page.evaluate(() => { document.querySelector('.tl-track').kept = true; });
+    await page.evaluate(() => setTrackSort('year', false));
+    await expect(rows.first()).toHaveAttribute('data-track-id', '5001');
+    expect(await page.evaluate(() => document.querySelector('.tl-track').kept)).toBeUndefined();
+  });
+
   const answer = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   test('two tags one right after the other: both stay', async ({ page }) => {
@@ -7678,4 +7826,114 @@ test.describe('library: late answers and lost ones', () => {
     await page.waitForTimeout(300);
     await expect(page).toHaveURL(/#library\/folders$/);
   });
+});
+
+// ── lists and pages stay where they were ──
+
+const rowsOf = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+
+test('place: a track taken out far down in Up next: the list stays there, also when the next track begins', async ({ page }) => {
+  await openLibrary(page);
+  const { items: [one], ...queue } = FAKE.queue();
+  let version = 900, index = 0, list = rowsOf(80, i => ({ ...one, entry: 100 + i, title: `Piece ${i}` }));
+  const answer = () => ({ ...queue, version, index, items: list.map((it, pos) => ({ ...it, pos, current: pos === index, played: pos < index })) });
+  await page.route('**/api/player/queue', r => r.fulfill({ json: answer() }));
+  await page.route('**/api/player', r => r.fulfill({ json: { ...FAKE.player(), queue_version: version } }));
+  await page.route('**/api/player/queue/remove', r => {
+    list = list.filter(it => it.entry !== r.request().postDataJSON().entry);
+    version += 1;
+    return r.fulfill({ json: { ...FAKE.player(), queue_version: version } });
+  });
+  await page.evaluate(() => { setDrawerTab('queue'); openQueue(); });
+  const rows = page.locator('#queue-list .queue-row');
+  await expect(rows).toHaveCount(80);
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => { document.getElementById('queue-list').scrollTop = 2300; });
+  const top = entry => page.evaluate(e => Math.round(document.querySelector(`#queue-list [data-entry="${e}"]`).getBoundingClientRect().top), entry);
+  await page.locator('#queue-list [data-entry="146"]').scrollIntoViewIfNeeded();
+  const was = await top(145);
+  await page.locator('#queue-list [data-entry="146"] [title="Remove"]').click();
+  await expect(rows).toHaveCount(79);
+  expect(Math.abs(await top(145) - was)).toBeLessThanOrEqual(1);
+  index = 1;
+  version += 1;
+  await page.evaluate(() => pollPlayer());
+  await expect(rows).toHaveCount(78);
+  expect(Math.abs(await top(145) - was)).toBeLessThanOrEqual(1);
+  list = rowsOf(60, i => ({ ...one, entry: 500 + i, title: `Other ${i}` }));  // another album is played: what plays is seen
+  index = 0;
+  version += 1;
+  await page.evaluate(() => pollPlayer());
+  await expect(rows).toHaveCount(60);
+  await expect(page.locator('#queue-list [data-entry="500"]')).toBeInViewport();
+});
+
+test('place: the history keeps the pages it has loaded and its place when another track begins', async ({ page }) => {
+  await openLibrary(page);
+  const one = FAKE.historyItems()[1];
+  let newest = 1000;
+  await page.route('**/api/history?**', r => {
+    const before = Number(new URL(r.request().url()).searchParams.get('before') || newest + 1);
+    return r.fulfill({ json: { items: rowsOf(50, i => ({ ...one, id: before - 1 - i, title: `Piece ${before - 1 - i}` })), next_before: before - 50 } });
+  });
+  await page.evaluate(() => { setDrawerTab('history'); openQueue(); });
+  const rows = page.locator('#history-list .queue-row');
+  await expect(rows).toHaveCount(50);
+  await page.waitForFunction(() => !_hist.loading && !_histPending);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { const l = document.getElementById('history-list'); l.scrollTop = l.scrollHeight; });
+  await expect(rows).toHaveCount(100);
+  await page.evaluate(() => { document.getElementById('history-list').scrollTop = 2500; });
+  const top = () => page.evaluate(() => Math.round(document.querySelector('#history-list [data-entry="955"]').getBoundingClientRect().top));
+  const was = await top();
+  newest = 1001;
+  await page.evaluate(() => loadHistory());
+  await expect(rows).toHaveCount(101);
+  expect(Math.abs(await top() - was)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => setDrawerTab('history'));  // opened anew: the newest
+  await expect(rows).toHaveCount(50);
+});
+
+test('place: an album is where it was left, after Now Playing and with the browser\'s Back, also without an answer', async ({ page }) => {
+  await openLibrary(page);
+  const album = FAKE.albumDetail(3);
+  await page.route('**/api/albums/3', r => r.fulfill({ json: { ...album, tracks: rowsOf(40, i => ({ ...album.tracks[0], id: 900 + i, track_no: i + 1, title: `Piece ${i}` })) } }));
+  const y = () => page.evaluate(() => Math.round(window.scrollY));
+  await page.evaluate(() => showAlbum(3));
+  await expect(page.locator('#detail-body .track-row')).toHaveCount(40);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await page.evaluate(() => openNowPlaying());
+  await landed(page);
+  await page.evaluate(() => closeNowPlaying());
+  await expect(page.locator('#np-full')).toBeHidden();
+  await page.waitForLoadState('networkidle');
+  expect(await y()).toBe(1500);
+  await page.evaluate(() => { location.hash = '#library/genres'; });
+  await expect(page.locator('#view-album')).toBeHidden();
+  await page.goBack();
+  await expect(page.locator('#view-album')).toBeVisible();
+  await expect.poll(y).toBe(1500);
+  await page.route('**/api/albums/3', r => r.abort());
+  await page.evaluate(() => openNowPlaying());
+  await landed(page);
+  await page.evaluate(() => closeNowPlaying());
+  await expect(page.locator('#np-full')).toBeHidden();
+  await page.waitForLoadState('networkidle');
+  expect([await y(), await page.evaluate(() => location.hash)]).toEqual([1500, '#album/3']);
+  await page.unroute('**/api/albums/3');
+  await page.evaluate(() => { location.hash = '#library'; });
+  await expect(page.locator('#view-album')).toBeHidden();
+  await page.evaluate(() => showAlbum(3));  // opened anew: from its top
+  await expect(page.locator('#view-album')).toBeVisible();
+  await expect.poll(y).toBe(0);
+});
+
+test('place: an album gone back to after another one that did not come is never an empty page', async ({ page }) => {
+  await openLibrary(page);
+  await page.evaluate(() => showAlbum(3));
+  await expect(page.locator('#detail-body .track-row').first()).toBeVisible();
+  await page.route('**/api/albums/*', r => r.abort());
+  await page.evaluate(() => showAlbum(4));
+  await expect(page).toHaveURL(/#library$/);  // back at the one before, which does not come either
+  await expect(page.locator('#library-grid > *').first()).toBeVisible();
 });
