@@ -185,7 +185,7 @@ function _albumInfoHtml(album, discogs = false) {
   const source = info.wikipedia_url
     ? `Text from <a href="${esc(info.wikipedia_url)}" target="_blank" rel="noopener" class="underline hover:text-primary">Wikipedia${info.wikipedia_lang && info.wikipedia_lang !== 'en' ? ` (${esc(info.wikipedia_lang)})` : ''}</a>,
        <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener" class="underline hover:text-primary">CC BY-SA 4.0</a>. Album data from MusicBrainz.`
-    : 'Album data from MusicBrainz. No Wikipedia article found.';
+    : info.source ? esc(info.source) : 'Album data from MusicBrainz. No Wikipedia article found.';  // source: the demo's own albums
   return `
     <section class="space-y-3 pt-2">
       <div class="flex items-baseline justify-between gap-3">

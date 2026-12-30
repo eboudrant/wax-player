@@ -7,7 +7,7 @@ Build the demo site (GitHub Pages) into a folder, default _site/:
   sw.js, fake-*.js    the service worker and the fake API it serves (see demo/sw.js)
   release-notes.js    the app's release notes, from server/releases/ (Settings > Updates)
   install/            the Synology guide as a page, with a form that writes the project's file (demo/guide.py)
-  demo-music/         the music of the project's demo, with its list and credits, unchanged (demo/demo-music/)
+  demo-music/         the music, with its list and credits, unchanged (demo/demo-music/)
   design/             the design system's showcase: a link to the component lab (static/lab/), which needs no server
 Run: python3 demo/build.py [out_dir]
 """
@@ -51,7 +51,7 @@ def build(out: Path) -> Path:
     (out / "app.html").write_text(app)
     shutil.copy(DEMO / "index.html", out / "index.html")
     shutil.copy(DEMO / "banner.js", out / "demo-banner.js")
-    for name in ("sw.js", "fake-data.js", "fake-api.js", "demo-data.js", "catalog.js"):
+    for name in ("sw.js", "fake-data.js", "fake-api.js", "demo-levels.js", "demo-albums.js", "demo-data.js"):
         shutil.copy(DEMO / name, out / name)
     notes = [{**r, "installed": True} for r in releasenotes.with_the_code()[: releasenotes.SHOWN]]
     (out / "release-notes.js").write_text(f"self.WaxReleaseNotes = {json.dumps(notes)};\n")

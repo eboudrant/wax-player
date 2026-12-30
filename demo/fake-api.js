@@ -1,6 +1,7 @@
 // The demo site's API: wax-player's endpoints answered in the browser from demo/fake-data.js, with state (likes,
 // tags, devices, a queue and a simulated player). The demo's service worker (demo/sw.js) calls it for every /api/
-// request. Nothing is played: the "device" only moves a clock, like a renderer that reports its position.
+// request. The devices are pretend: they only move a clock, like a renderer that reports its position. In the visitor's own browser the music
+// is heard, when the data has music (D.fileOf): the page plays it and tells how far it is, as with server/browser.py.
 // Loaded with require() in Node (tests) and importScripts() in the service worker (as self.WaxFakeApi).
 
 (function (root) {
@@ -181,7 +182,8 @@
       historyLimit: 0,
       nextListen: 1,  // ids of the visit's listens, after the dataset's
       prunedBefore: 0,  // listens up to this id were removed by the size limit
-      selected: D.RENDERERS.selected,
+      selected: D.fileOf ? '' : D.RENDERERS.selected,  // with music: the visitor's own browser, as soon as it says who it is (handle)
+      air: null,  // what the page of that browser plays: see "this browser"
       queueMode: 'device',  // a queue per device, 'shared': one for all (like Spotify), or 'auto', server/player.py
       asleep: Object.fromEntries(D.RENDERERS.renderers.filter(r => r.power === 'standby').map(r => [r.udn, true])),
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
@@ -200,10 +202,10 @@
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
       nextEntry: 9,
-      index: 1,
+      index: D.fileOf ? 0 : 1,
       playing: false,
       stopped: false,
-      posBase: 83,
+      posBase: D.fileOf ? 0 : 83,
       posAt: 0,
       version: 1,
     });
@@ -784,7 +786,11 @@
     // ── the simulated device ──────────────────────────────
     const now = () => clock() / 1000;
     const current = () => (s.index >= 0 && s.index < s.queue.length ? playable(s.queue[s.index].track) : null);
-    const position = () => (s.playing ? s.posBase + (now() - s.posAt) : s.posBase);
+    const position = () => {
+      if (!s.playing || (inBrowser() && !s.air?.sounds)) return s.posBase;
+      const at = s.posBase + (now() - s.posAt);
+      return inBrowser() ? Math.min(at, current()?.duration ?? at) : at;  // the page says when the track is over
+    };
 
     /** What this profile listened to: the dataset's history is the first one's. */
     function allHistory(id = who) {
@@ -806,7 +812,7 @@
       const heard = Math.max(0, end - l.from);
       if (outcome === 'skipped' && heard < 5) return;  // only passed through (Back, Next pressed quickly): not a listen
       const row = { id: BASE.length + s.nextListen++, track: t.id, started_at: l.started_at, ended_at: Math.floor(now()),
-        position: Math.round(end), listened: Math.round(heard), outcome, counted: counts(t, heard), by };
+        position: Math.round(end), listened: Math.round(heard), outcome, counted: counts(t, heard), by, on: deviceNow()?.name };
       s.history.push(row);
       if (s.history.length > 3000) s.history.splice(0, s.history.length - 3000);
       if (row.counted) {
@@ -828,6 +834,7 @@
 
     /** `pos`: null for the start of a track, or an episode's place. */
     function startAt(index, pos = null) {
+      if (s.air) s.air.entry = null;  // the page loads it, also when it is the same track again
       if (s.listen) closeListen('skipped');
       s.index = index;
       pos ??= beginsAt(s.queue[index]?.track, chosen(s.queue[index]?.by));
@@ -869,33 +876,133 @@
       if (udn === s.selected) {
         if (s.playing) { s.posBase = position(); s.playing = false; }
         s.sleep = null;
+        if (inBrowser()) { s.air.cmd += 1; changed(); return; }  // the music pauses, and that is all
       }
       s.asleep = { ...(s.asleep || {}), [udn]: true };
       changed();
     }
 
+    // ── this browser (server/browser.py): the page plays, and tells about once a second what it does ──
+    const GONE = 120;  // seconds without a word: that page is closed. A hidden tab says something once a minute at least
+    const inBrowser = () => String(s.selected).startsWith('browser:');
+    const browserJson = () => ({ udn: s.selected, name: s.air?.name || 'This browser', manufacturer: '', model: 'Web browser', host: '', browser: true, power: 'on', max_volume: 100,
+      ask_test: false, tested: null, certified: null, capabilities: { volume: '', levelling: 'not in a browser', standby: false, gapless: true, seek: true, formats: ['aac'] } });
+    const devices = () => [...(inBrowser() ? [browserJson()] : []), ...D.RENDERERS.renderers];
+    const deviceNow = () => devices().find(r => r.udn === s.selected) || null;
+    const newAir = () => ({ cmd: 1, load: 1, seek: 0, to: 0, turn: 0, entry: null, uri: '', next: '', nextEntry: null, tab: '', seen: 0, volume: null, name: '', sounds: false, blocked: false });
+    /** Another address each time a track is to be heard: the same one twice in a row is two. */
+    const addressOf = track => `/media/${track}.m4a?v=${++s.air.turn}`;
+
+    /** What the page should have loaded, from the queue. Nothing until somebody pressed Play: a visit alone fetches no music. */
+    function lay() {
+      const air = s.air, here = s.stopped ? null : s.queue[s.index];
+      if (here && here.entry !== air.entry && (s.playing || air.uri)) {
+        Object.assign(air, { entry: here.entry, uri: addressOf(here.track), load: air.load + 1, cmd: air.cmd + 1, next: '', nextEntry: null, sounds: false, blocked: false });
+        if (s.posBase > 0) Object.assign(air, { seek: air.seek + 1, to: s.posBase });
+        changed();
+      }
+      const n = here && air.uri ? nextIndex() : null, next = n === null ? null : s.queue[n];
+      if ((next?.entry ?? null) !== air.nextEntry) {
+        Object.assign(air, { next: next ? addressOf(next.track) : '', nextEntry: next?.entry ?? null });
+        changed();
+      }
+    }
+
+    /** What the page says it does. */
+    function take(report) {
+      const air = s.air, at = Number(report.position) || 0, before = s.playing;
+      if (report.uri && report.uri === air.next) {  // it went on by itself at the end of the track
+        const entry = air.nextEntry;
+        closeListen('finished', current().duration);
+        goOn(s.queue.findIndex(q => q.entry === entry), 0);
+        Object.assign(air, { entry, uri: air.next, next: '', nextEntry: null });
+      } else if (!report.uri || report.uri !== air.uri) return;
+      if (report.state === 'ENDED') {
+        if (!s.playing) return;
+        closeListen('finished', current().duration);
+        goOn(nextIndex(), 0);
+        air.entry = null;
+        air.cmd += 1;
+        return;
+      }
+      if (air.quiet && report.state === 'PLAYING') s.playing = true;  // it was not gone after all
+      air.quiet = false;
+      air.sounds = report.state === 'PLAYING';
+      air.blocked = report.state === 'PAUSED_PLAYBACK' && s.playing;  // the browser waits for a click
+      s.posBase = Math.min(at, current().duration);
+      s.posAt = now();
+      if (before !== s.playing) changed();
+    }
+
+    function browserPost(path, body) {
+      const { client, tab, report } = body, udn = `browser:${client}`;
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(client || '')) return err(400, 'bad browser id');
+      tick();
+      if (path === '/api/browser/select') {
+        if (isEpisode(s.queue[s.index]?.track) && s.playing) return err(409, 'The demo has no recording of this episode: it plays on the pretend devices only');
+        s.air ||= newAir();
+        choose(udn);
+        if (isEpisode(s.queue[s.index]?.track)) noEpisodes();
+        Object.assign(s.air, { tab, seen: now(), name: String(body.name || '').slice(0, 60), cmd: s.air.cmd + 1 });
+        lay();
+        changed();
+        return ok(playerState());
+      }
+      if (s.selected !== udn) return ok({ active: false });
+      const air = s.air;
+      if (path === '/api/browser/bye') {
+        if (air.tab === tab) air.seen = 0;
+        return ok({ ok: true });
+      }
+      if (air.tab && air.tab !== tab && now() - air.seen < GONE) return ok({ active: false });
+      if (body.name && air.name !== body.name) { air.name = String(body.name).slice(0, 60); changed(); }
+      Object.assign(air, { tab, seen: now() });
+      if (report && Number(report.cmd) >= air.cmd) take(report);
+      lay();
+      return ok({ active: true, cmd: air.cmd, uri: air.uri, load: air.load, position: position(), next_uri: air.next,
+        want: s.stopped || !air.uri ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK', seek: { seq: air.seek, to: air.to }, volume: air.volume });
+    }
+
+    /** After a command: the page is told anew, and what it said before that counts no more. */
+    function toldAnew() {
+      if (!inBrowser() || !s.air) return;
+      s.air.cmd += 1;
+      if (!s.playing) s.air.blocked = false;
+      lay();
+    }
+
+    /** The current track is over: this one (null: none) is next, already `over` seconds in. */
+    function goOn(nxt, over) {
+      if (nxt !== null) {
+        s.index = nxt;
+        s.posBase = isEpisode(s.queue[nxt].track) ? beginsAt(s.queue[nxt].track, chosen(s.queue[nxt].by)) : over;
+        s.posAt = now();
+        const by = chosen(s.queue[nxt].by);
+        s.listen = { track: current().id, started_at: Math.floor(now() - over), since: now(), from: 0, by, quiet: mine(by).incognito };
+      } else {
+        const slept = sleepsHere(), then = nextIndex(false);
+        s.playing = false;
+        s.stopped = s.ended = true;
+        s.posBase = 0;
+        if (slept && then !== null) { s.index = then; s.ended = false; s.version += 1; }  // Play goes on with what follows
+        if (slept) fallAsleep(s.selected);
+      }
+      changed();
+    }
+
     /** Move the clock on: finished tracks are counted and the next one starts (gapless, as on the real device). */
     function tick() {
+      if (inBrowser() && s.air && s.playing && now() - Math.max(s.air.seen, s.posAt) > GONE) {  // its page is closed: the place stays
+        s.posBase = Math.min(s.posBase + (s.air.sounds ? Math.max(0, s.air.seen - s.posAt) : 0), current()?.duration || 0);
+        Object.assign(s.air, { sounds: false, quiet: true });
+        s.playing = false;
+        changed();
+      }
       let t = current();
-      while (s.playing && t && position() >= t.duration) {
+      while (!inBrowser() && s.playing && t && position() >= t.duration) {
         const over = position() - t.duration;
         closeListen('finished', t.duration);
-        const nxt = nextIndex();
-        if (nxt !== null) {
-          s.index = nxt;
-          s.posBase = isEpisode(s.queue[nxt].track) ? beginsAt(s.queue[nxt].track, chosen(s.queue[nxt].by)) : over;
-          s.posAt = now();
-          const by = chosen(s.queue[nxt].by);
-          s.listen = { track: current().id, started_at: Math.floor(now() - over), since: now(), from: 0, by, quiet: mine(by).incognito };
-        } else {
-          const slept = sleepsHere(), then = nextIndex(false);
-          s.playing = false;
-          s.stopped = s.ended = true;
-          s.posBase = 0;
-          if (slept && then !== null) { s.index = then; s.ended = false; s.version += 1; }  // Play goes on with what follows
-          if (slept) fallAsleep(s.selected);
-        }
-        changed();
+        goOn(nextIndex(), over);
         t = current();
       }
       if (s.sleep?.at && now() >= s.sleep.at) fallAsleep(s.selected);
@@ -903,7 +1010,7 @@
 
     function renderers() {
       return {
-        renderers: D.RENDERERS.renderers.map(r => ({ ...r, rooms: [], selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100, meters: meterSettings(r.udn), levelling: !!(s.levelling || {})[r.udn], idle_sleep: (s.idleSleep || {})[r.udn] ?? 20,
+        renderers: devices().map(r => ({ ...r, rooms: [], selected: r.udn === s.selected, last_seen: now(), max_volume: s.maxVolume[r.udn] ?? 100, meters: meterSettings(r.udn), levelling: !!(s.levelling || {})[r.udn], idle_sleep: (s.idleSleep || {})[r.udn] ?? 20,
           power: (s.asleep || {})[r.udn] ? 'standby' : 'on', playing: r.udn === s.selected && !!s.playing })),
         selected: s.selected, queue_mode: s.queueMode === 'shared' ? 'shared' : 'device', queue_auto: s.queueMode === 'auto', searching: false, last_search: now(), filter: '', listener_error: '',
       };
@@ -923,7 +1030,9 @@
         Object.assign(s, { queue: z.queue, index: z.index, posBase: z.posBase, posAt: now(), cursor: z.cursor, playing: false, stopped: false, ended: false });
       } else {
         delete zones[udn];  // its own queue is replaced by the one that comes along
+        Object.assign(s, { posBase: position(), posAt: now() });
       }
+      if (s.air) Object.assign(s.air, { entry: null, uri: '', next: '', nextEntry: null, sounds: false, blocked: false });
       s.zones = zones;
       s.selected = udn;
       s.version += 1;
@@ -940,13 +1049,14 @@
     function playerState() {
       tick();
       const dev = renderers().renderers.find(r => r.selected) || null;
-      const t = s.stopped ? null : current();
+      const t = s.stopped ? null : current(), waits = inBrowser() && !!s.air?.blocked;
+      const volume = inBrowser() ? s.air?.volume ?? 100 : s.volume;
       const a = !t ? null : isEpisode(t.id) ? { id: 0, title: t.of.title, art_hash: t.of.art_hash, cover_color: t.of.cover_color } : albumNow(t.album_id);
       return {
         zone: s.selected,
         renderer: dev,
-        transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
-        playing: !!t && s.playing,
+        transport: !t ? 'STOPPED' : !s.playing || waits ? 'PAUSED_PLAYBACK' : inBrowser() && !s.air?.sounds ? 'TRANSITIONING' : 'PLAYING',
+        playing: !!t && s.playing && !waits,
         external: false,
         incognito: !!mine().incognito,
         profile: who, likes: [],
@@ -962,21 +1072,21 @@
         repeat: s.repeat || 'off',
         shuffle: !!s.shuffle,
         has_previous: s.index > 0 || allHistory().length > 0,
-        volume: s.volume,
+        volume,
         can_volume: !!dev && dev.power !== 'standby',
         max_volume: dev ? dev.max_volume : 100,
-        volume_db: dev ? volumeDb(s.volume) : null,
+        volume_db: dev && !dev.browser ? volumeDb(volume) : null,
         meters: meterSettings(dev ? dev.udn : ''),
         // album gain (server/loudness.py): invented per album here, -4.5 to +3.5 dB
         levelling: dev && (s.levelling || {})[dev.udn]
           ? { on: true, gain_db: t ? ((a.id * 37) % 9) - 4.5 : null, status: t ? 'ready' : 'off' }
           : { on: false, gain_db: null, status: 'off' },
         // the precise position (server/player.py PositionClock): exact here, the demo is its own clock
-        clock: t && s.playing ? { position: Math.round(position() * 1000) / 1000, at: now(), spread: 0 } : null,
+        clock: t && s.playing && !waits && (!inBrowser() || s.air?.sounds) ? { position: Math.round(position() * 1000) / 1000, at: now(), spread: 0 } : null,
         server_time: now(),
         connected: !!dev && dev.power !== 'standby',
         standby: !!dev && dev.power === 'standby',
-        can_sleep: !!dev,
+        can_sleep: !!dev && !dev.browser,
         sleep: s.sleep ? { after: s.sleep.after, left: s.sleep.at ? Math.max(0, Math.round(s.sleep.at - now())) : null } : null,
         error: '',
       };
@@ -1023,6 +1133,7 @@
           if (body.episode !== undefined) {
             const e = episodeOf.get(Number(body.episode));
             if (!s.podcastsOn || !e || !podcastsOf().follows.includes(e.podcast)) throw new Error('not found');
+            if (inBrowser()) throw new Conflict('The demo has no recording of this episode: choose one of the pretend devices, and it plays there without sound');
             if (s.listen) closeListen('stopped');  // its place, when it is this one
             Object.assign(s, { queue: [{ entry: s.nextEntry++, track: e.id, by: who }], cursor: null, version: s.version + 1 });
             startAt(0, body.from_start ? 0 : null);
@@ -1143,6 +1254,7 @@
           const t = current();
           s.posBase = Math.max(0, Math.min(Number(body.position) || 0, t ? t.duration - 1 : 0));
           s.posAt = now();
+          if (s.air) Object.assign(s.air, { seek: s.air.seek + 1, to: s.posBase });
           changed();
           return playerState();
         }
@@ -1152,12 +1264,14 @@
           if (typeof by !== 'number' || !(Math.abs(by) <= 600)) throw new Error('seconds');
           s.posBase = by < 0 ? Math.max(0, at + by) : Math.max(at, Math.min(at + by, t.duration - 1));
           s.posAt = now();
+          if (s.air) Object.assign(s.air, { seek: s.air.seek + 1, to: s.posBase });
           changed();
           return playerState();
         }
         case 'volume': {
-          const max = s.maxVolume[s.selected] ?? 100;
-          s.volume = Math.max(0, Math.min(max, Math.round(Number(body.volume) || 0)));
+          const max = s.maxVolume[s.selected] ?? 100, volume = Math.max(0, Math.min(max, Math.round(Number(body.volume) || 0)));
+          if (inBrowser()) s.air.volume = volume;
+          else s.volume = volume;
           changed();
           return playerState();
         }
@@ -1223,7 +1337,7 @@
     function historyRow(h) {
       const t = trackById.get(h.track), a = albumNow(t.album_id);
       return { id: h.id, title: t.title, artist: t.artist, album: a.title, duration: t.duration, started_at: h.started_at, ended_at: h.ended_at,
-        position: h.position, listened: h.listened, outcome: h.outcome, renderer: 'Living Room', track_id: t.id, album_id: a.id, art_hash: a.art_hash };
+        position: h.position, listened: h.listened, outcome: h.outcome, renderer: h.on || 'Living Room', track_id: t.id, album_id: a.id, art_hash: a.art_hash };
     }
 
     function historyPage(before, limit) {
@@ -1596,6 +1710,13 @@
     function handle(method, path, params, body = {}) {
       dirty = false;
       who = chosen(params.get('profile'));
+      const client = params.get('client');
+      if (D.fileOf && client && (!s.selected || (inBrowser() && s.selected !== `browser:${client}`))) {  // the first word of this browser
+        s.selected = `browser:${client}`;
+        s.air = newAir();
+        s.playing = false;
+        changed();
+      }
       const res = route(method, path, params, body);
       return { ...res, changed: dirty };
     }
@@ -1721,7 +1842,9 @@
       }
       if ((m = path.match(/^\/api\/history\/(\d+)\/play$/))) {
         try {
-          const answer = playHistory(Number(m[1]), !!body.resume);
+          playHistory(Number(m[1]), !!body.resume);
+          toldAnew();
+          const answer = playerState();
           if (!s.asleep[s.selected]) return ok(answer);
           s.asleep = { ...s.asleep, [s.selected]: false };  // it wakes up
           return ok(playerState());
@@ -1746,7 +1869,8 @@
       if (path === '/api/setup/finish') return ok({ needed: false });
       if (path === '/api/libraries/add' || path === '/api/libraries/remove') return err(400, 'The demo has no music folders to change');
       if (path === '/api/renderers/search') return { status: 202, body: renderers() };
-      // playing in this browser needs the music files: the demo has none (server/browser.py on a real server)
+      if (path.startsWith('/api/browser/') && D.fileOf) return browserPost(path, body);
+      // playing in this browser needs the music files: this data has none (server/browser.py on a real server)
       if (path === '/api/browser/select') return err(400, 'The demo has no music files: on your own Wax Player, this plays in the browser');
       if (path === '/api/browser/sync') return ok({ active: false });
       if (path === '/api/browser/bye') return ok({ ok: true });
@@ -1853,7 +1977,9 @@
         const no = body.playlist !== undefined && playlistToPlay(body.playlist, path === '/api/player/play' ? body.item : null);
         if (no.error) return no.status === 404 ? err(404, no.error) : err(no.status, no.error, playerState());
         try {
-          return ok(command(path.slice('/api/player/'.length), body));
+          command(path.slice('/api/player/'.length), body);
+          toldAnew();
+          return ok(playerState());
         } catch (e) {
           if (e instanceof Conflict) return err(409, e.message, playerState());
           return err(400, `bad request: ${e.message}`);
