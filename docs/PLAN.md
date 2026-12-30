@@ -42,7 +42,7 @@ Same architecture and libraries as More'Wax (decided 2026-12-04):
 - `ffprobe` / `ffmpeg` subprocesses for tags, durations and cover art thumbnails (More'Wax also shells out to ffmpeg)
 - UPnP control point (Phase 2) in the standard library too: UDP sockets for SSDP, `urllib` for SOAP, the HTTP server for GENA
 - The tests' pretend renderer uses `aiohttp`; nothing else needs a package
-- Frontend: Tailwind's script (a copy in `static/vendor/`), vanilla JS modules, hash router, no build step (same as More'Wax)
+- Frontend: Tailwind (since 12/2026 as a ready file, `static/page-style.css`), vanilla JS modules, hash router (same as More'Wax)
 - Docker image for linux/amd64 (DS1621+ is a Ryzen V1500B)
 
 ## Target layout

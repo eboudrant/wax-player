@@ -253,7 +253,7 @@ jobs:
       - id: needed
         uses: ./.github/actions/needed
         with:
-          paths: static server server.py demo tests/screenshots playwright.config.js package.json Dockerfile.test .github/workflows/ci.yml .github/actions
+          paths: static server server.py demo tests/screenshots tools/page_style.js playwright.config.js package.json Dockerfile.test .github/workflows/ci.yml .github/actions
 
       # The browser's image holds no code (Dockerfile.test): made once, kept until one of these two files changes
       - name: The test image, kept from another run

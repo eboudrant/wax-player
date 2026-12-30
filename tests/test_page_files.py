@@ -4,6 +4,9 @@ nothing else says so."""
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from server import config, pagefiles
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 REF = re.compile(r"""<(?:link|script|img|source)\b[^>]*?\s(?:href|src)=["']([^"']+)["']""")
@@ -36,3 +39,22 @@ class TestPageFiles(unittest.TestCase):
         html = """<link rel="stylesheet" href="/static/wax-design/themes/gone.css"><link href="../nowhere.css" rel="stylesheet">
         <script src="/static/js/none.js"></script><script src="https://cdn.example/x.js"></script><!-- <img src="/static/old.png"> -->"""
         self.assertEqual(missing(STATIC / "lab" / "x.html", html), ["/static/wax-design/themes/gone.css", "../nowhere.css", "/static/js/none.js"])
+
+
+class TestStyle(unittest.TestCase):
+    """Tailwind's CSS is a ready file (tools/page_style.js); its script makes it in the browser only for whoever asks for that at the start."""
+
+    def test_the_page_takes_the_file_a_checkout_too(self):
+        self.assertFalse(config.STYLE_SCRIPT)
+        page = pagefiles._make()
+        self.assertRegex(page, r'href="/static/page-style\.css\?v=[0-9a-f]{12}"')
+        self.assertNotIn("tailwind-", re.sub(r"<!--.*?-->", "", page, flags=re.DOTALL))
+        self.assertLess(page.index("/static/styles.css"), page.index("/static/page-style.css"), "where the script puts its own: after the app's")
+
+    def test_the_script_when_it_is_asked_for(self):
+        with mock.patch.object(config, "STYLE_SCRIPT", True):
+            page = pagefiles._make()
+        self.assertNotIn("page-style.css", page)
+        self.assertRegex(page, r'src="/static/vendor/tailwind-[\d.]+\.js"')
+        self.assertRegex(page, r'src="/static/wax-design/tailwind-preset\.js\?v=')
+        self.assertEqual(missing(STATIC / "index.html", page), [])

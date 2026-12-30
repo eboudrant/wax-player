@@ -1,7 +1,8 @@
 # wax-design
 
 The design system of wax-player, written to be shared with More'Wax later (it knows nothing about either app).
-Plain files served as they are: no build step, Tailwind's script in the page, vanilla JS. Nothing is asked of another site.
+Plain files served as they are: vanilla JS, Tailwind by its script in the page (as here below) or as a file made with it
+(wax-player: `tools/page_style.js`). Nothing is asked of another site.
 
 - `tokens.css`: the design tokens, CSS custom properties with the `--wx-` prefix, in three layers:
   1. **palette**: raw colours (`--wx-sand-200`), never used by a component directly;
