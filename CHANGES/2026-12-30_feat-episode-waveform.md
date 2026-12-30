@@ -19,6 +19,7 @@ Prompts summary: a waveform for episodes would be nice, made on the server when 
 - The outline belongs to the episode's key in its feed, not to its number, and goes with the podcast.
 - `/api/player` says when it is there (`waveform`), so the seek bar changes while the episode plays. No new request.
 - The seek bar of an episode is as high as one with a waveform from the start, so nothing moves when it comes. It fades in, and waits while a finger is on the bar.
+  In the small bar an episode's times stand under the line, which they would hide at its ends.
 - `WAVEFORM=0`, or podcasts turned off: none is made.
 
 ## Changes
@@ -29,8 +30,10 @@ Prompts summary: a waveform for episodes would be nice, made on the server when 
   disk, podcasts turned off in the middle.
 - A page test: the waveform comes while the episode plays. Looked at in both sizes.
 - Measured: 20 invented minutes take 0.8 s on a desktop computer. Not measured on a NAS, not tried with a real podcast.
+- `tests/docker-outline.sh`, part of the image's checks: the same tests with the image's own ffmpeg, and two hours of sound read with half a processor.
 
 ## Files modified
 - `server/episodewave.py` (new), `server/outward.py`, `server/podcasts.py`, `server/player.py`, `server/handler.py`, `server/database.py`, `server/backup.py`, `server.py`
 - `static/js/waveform.js`, `demo/fake-api.js`, `shared/`, `docs/using.md`, `docs/configuration.md`, `CLAUDE.md`
-- `tests/test_episodewave.py` (new), `tests/test_podcast_play.py`, `tests/test_outward.py`, `tests/screenshots/`
+- `tests/test_episodewave.py` (new), `tests/test_podcast_play.py`, `tests/test_outward.py`, `tests/screenshots/`, `tests/docker-outline.sh` (new),
+  `tests/docker-smoke-all.sh`

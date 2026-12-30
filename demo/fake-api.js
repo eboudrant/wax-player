@@ -658,9 +658,9 @@
 
     // ── podcasts (server/podcasts.py): invented ones, and no other site is asked ──
     const EPISODES = 100000000000, PODCAST_PAGE = 50, PODCASTS = [...(D.PODCASTS || []), ...(D.PODCAST_FOUND ? [D.PODCAST_FOUND] : [])];
-    const episodeOf = new Map(PODCASTS.flatMap(p => p.episodes.map(([title, days, duration, notes], i) => {
+    const episodeOf = new Map(PODCASTS.flatMap(p => p.episodes.map(([title, days, duration, notes, short_title = title], i) => {
       const id = EPISODES + p.id * 1000 + p.episodes.length - i;  // a newer one has a higher number
-      return [id, { id, kind: 'episode', podcast: p.id, title, duration, notes, published: D.NOW - days * 86400, of: p }];
+      return [id, { id, kind: 'episode', podcast: p.id, title, short_title, duration, notes, published: D.NOW - days * 86400, of: p }];
     })));
     const isEpisode = id => episodeOf.has(id);
     /** What a line of the queue is: a track of the library, or an episode. */
@@ -702,7 +702,7 @@
 
     function episodeJson(e) {
       const { places, since } = podcastsOf(), at = places[e.id];
-      return { id: e.id, podcast: e.podcast, title: e.title, published: e.published, duration: e.duration, position: at?.position || 0, played: !!at?.played,
+      return { id: e.id, podcast: e.podcast, title: e.title, short_title: e.short_title, published: e.published, duration: e.duration, position: at?.position || 0, played: !!at?.played,
         new: !at && e.published > (since[e.podcast] ?? 0), gone: false };
     }
 
@@ -1075,7 +1075,7 @@
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: mine().likedTracks.includes(t.id),
-          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, waveform: true } : {}) },
+          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, waveform: true } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
@@ -1110,7 +1110,7 @@
         index: s.index, version: s.version,
         items: s.queue.map((e, pos) => {
           const t = playable(e.track);
-          if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', by: chosen(e.by), current: pos === s.index };
+          if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, short_title: t.short_title, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', by: chosen(e.by), current: pos === s.index };
           const a = albumNow(t.album_id);
           return { pos, entry: e.entry, id: t.id, title: t.title, artist: t.artist, duration: t.duration, album_id: a.id, album: a.title, art_hash: a.art_hash, ...discOf(t), by: chosen(e.by), current: pos === s.index };
         }),

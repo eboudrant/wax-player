@@ -7,6 +7,8 @@
 
 /** What plays, or a line of the queue: an episode of a podcast, not a track of the library. */
 const isEpisode = t => t?.kind === 'episode';
+/** What to show of a title: an episode's without what all of its podcast's titles begin with (server/podcasttitles.py). */
+const shownTitle = t => t?.short_title || t?.title || '';
 
 /** "2 h 40", "38 min": how long an episode is, or what is left of it. */
 function fmtHours(sec) {
@@ -92,11 +94,11 @@ const Podcasts = (() => {
     return `
       <div class="pod-line${e.played ? ' played' : ''}${isOn(e.id) ? ' current' : ''}" data-episode="${e.id}">
         <div class="min-w-0">
-          <p class="pod-title-row">${e.new ? '<span class="pod-dot" role="img" aria-label="New"></span>' : ''}<span ${rowKey(`${e.title}${e.new ? ', new' : ''}`)} data-slide class="pod-title">${esc(e.title)}</span></p>
+          <p class="pod-title-row">${e.new ? '<span class="pod-dot" role="img" aria-label="New"></span>' : ''}<span ${rowKey(`${shownTitle(e)}${e.new ? ', new' : ''}`)} data-slide class="pod-title">${esc(shownTitle(e))}</span></p>
           <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${esc(says.filter(Boolean).join(' · '))}</p>
           ${begun(e) ? bar(e) : ''}
         </div>
-        <button class="track-action pod-more" title="More" aria-label="More about ${esc(e.title)}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
+        <button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
       </div>`;
   }
 
@@ -150,11 +152,11 @@ const Podcasts = (() => {
         <div class="pod-go-on" data-episode="${e.id}">
           <button class="pod-cover pod-go-on-cover" onclick="Podcasts.open(${e.podcast})" aria-label="${esc(p.title || 'The podcast')}">${cover(p)}</button>
           <div class="min-w-0 flex-1">
-            <p class="text-on-surface font-medium truncate" data-slide>${esc(e.title)}</p>
-            <p class="pod-says">${esc(leftText(e))}</p>
+            <p class="text-on-surface font-medium truncate" data-slide>${esc(shownTitle(e))}</p>
+            <p class="pod-says">${esc([p.title, leftText(e)].filter(Boolean).join(' · '))}</p>
             ${bar(e)}
           </div>
-          <button class="np-btn np-btn-main pod-play" onclick="Podcasts.play(${e.id})" aria-label="${plays(e.id) ? 'Pause' : 'Go on with'} ${esc(e.title)}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i></button>
+          <button class="np-btn np-btn-main pod-play" onclick="Podcasts.play(${e.id})" aria-label="${plays(e.id) ? 'Pause' : 'Go on with'} ${esc(shownTitle(e))}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i></button>
         </div>`;
   }
 
@@ -289,7 +291,7 @@ const Podcasts = (() => {
   function _playHtml() {
     const e = _next();
     if (!e) return '';
-    const words = plays(e.id) ? 'Pause' : begun(e) || isOn(e.id) ? `Go on · ${leftText(e)}` : e.played ? 'Play the newest again' : e === page.items[0] ? 'Play the newest' : `Play ${e.title}`;
+    const words = plays(e.id) ? 'Pause' : begun(e) || isOn(e.id) ? `Go on · ${leftText(e)}` : e.played ? 'Play the newest again' : e === page.items[0] ? 'Play the newest' : `Play ${shownTitle(e)}`;
     return `<button class="btn-primary-new pod-go" onclick="Podcasts.play(${e.id})" title="${esc(e.title)}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-lg"></i> <span class="truncate">${esc(words)}</span></button>`;
   }
 
@@ -627,6 +629,6 @@ const Podcasts = (() => {
   return {
     here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day,
     lineHtml: _lineHtml, goOnHtml: _goOnHtml,
-    nameOf: id => [...(page?.items || []), mine?.go_on].find(e => e?.id === id)?.title || '',
+    nameOf: id => shownTitle([...(page?.items || []), mine?.go_on].find(e => e?.id === id)),
   };
 })();

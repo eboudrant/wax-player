@@ -15,10 +15,11 @@ start() {  # start <name> <port> <script> [its part]
 start nas 8799 docker-smoke.sh
 start update 8798 docker-update-smoke.sh update
 start night 8797 docker-update-smoke.sh night
+start outline - docker-outline.sh
 wait
 
 code=0
-for name in nas update night; do
+for name in nas update night outline; do
   echo "── $name"
   cat "$LOGS/$name"
   [ -e "$LOGS/$name.ok" ] || { echo "FAILED: $name"; code=1; }

@@ -27,7 +27,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, outward, podcastfeed, podcastpictures, profiles, renderers
+from server import config, database, outward, podcastfeed, podcastpictures, podcasttitles, profiles, renderers
 
 log = logging.getLogger("wax-player")
 
@@ -293,6 +293,7 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
         "UPDATE u.podcasts SET title = ?, author = ?, about = ?, picture = ?, etag = ?, modified = ? WHERE id = ?",
         (feed.title, feed.author, feed.about, feed.picture, _said(answer, "ETag"), _said(answer, "Last-Modified"), podcast),
     )
+    _begins.pop(podcast, None)
     if feed.episodes:  # an empty one takes nothing away
         c.execute("UPDATE u.podcast_episodes SET gone = COALESCE(gone, ?) WHERE podcast = ?", (now, podcast))
         c.executemany(
@@ -490,11 +491,27 @@ def _brief(c, p: dict) -> dict:
     }
 
 
+_begins: dict[int, tuple[str, str]] = {}  # a podcast -> its name, and what nearly all of its titles begin with; until its feed is written anew
+
+
+def _short(podcast: int, title: str) -> str:
+    """The title as it is shown: without what the others say too (server/podcasttitles.py)."""
+    with database.lock():
+        if podcast not in _begins:
+            c = database.conn()
+            name = c.execute("SELECT title FROM u.podcasts WHERE id = ?", (podcast,)).fetchone()["title"]
+            titles = c.execute("SELECT title FROM u.podcast_episodes WHERE podcast = ? AND gone IS NULL", (podcast,)).fetchall()
+            _begins[podcast] = name, podcasttitles.beginning([t["title"] for t in titles], name)
+        name, begins = _begins[podcast]
+    return podcasttitles.short(title, begins, name)
+
+
 def _episode(row) -> dict:
     return {
         "id": number(row["id"]),
         "podcast": row["podcast"],
         "title": row["title"],
+        "short_title": _short(row["podcast"], row["title"]),
         "published": row["published"],
         "duration": row["duration"],
         "position": row["position"],
@@ -575,6 +592,7 @@ def as_track(asked: int) -> dict | None:
         "kind": "episode",
         "podcast": e["podcast"],
         "title": e["title"],
+        "short_title": _short(e["podcast"], e["title"]),
         "artist": e["name"],
         "album": e["name"],
         "album_id": 0,

@@ -392,6 +392,21 @@ class Podcasts(unittest.TestCase):
         with self.assertRaises(profiles.ProfileError):
             profiles.remove(self.sam)
 
+    def test_a_shorter_title_beside_the_publishers_own(self):
+        names = ["Rain", "Fog", "Road", "Hum", "Sea"]
+
+        def items(short=()):
+            return "".join(item(n).replace(f"Night walk {n}<", f"{'' if n in short else 'Tidewater - '}{name}<") for n, name in enumerate(names, 1))
+
+        p = self.follow(items())
+        got = podcasts.get(p["id"])["items"]
+        self.assertEqual({(e["title"], e["short_title"]) for e in got}, {(f"Tidewater - {n}", n) for n in names})
+        for e in podcasts.as_track(got[0]["id"]), podcasts.episode(got[0]["id"]):
+            self.assertEqual((e["title"], e["short_title"]), (got[0]["title"], got[0]["short_title"]))
+        self.web[FEED] = feed(items(short=(3, 4, 5)))  # the publisher gave that up
+        podcasts.refresh(p["id"])
+        self.assertEqual({e["short_title"] for e in podcasts.get(p["id"])["items"]}, {"Tidewater - Rain", "Tidewater - Fog", "Road", "Hum", "Sea"})
+
 
 if __name__ == "__main__":
     unittest.main()

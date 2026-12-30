@@ -438,7 +438,7 @@ const BrowserPlayer = (() => {
     if (key !== metaKey) {
       metaKey = key;
       navigator.mediaSession.metadata = t ? new MediaMetadata({
-        title: t.title, artist: t.artist, album: t.album,
+        title: shownTitle(t), artist: t.artist, album: t.album,
         artwork: t.art_hash ? [{ src: `/art/${t.art_hash}-300.jpg`, sizes: '300x300', type: 'image/jpeg' }] : [],
       }) : null;
     }

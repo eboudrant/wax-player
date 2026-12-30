@@ -817,6 +817,9 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+/* an episode's line is plain until its waveform comes: the times under it, or they would hide its ends */
+.plays-episode .np-seek.tall .np-wave-time { top: auto; bottom: 0; transform: none; }
+.np-seek.tall .np-thumb { z-index: 1; }
 .np-seek.tall .np-wave-time.left-2 { left: 0; }
 .np-seek.tall .np-wave-time.right-2 { right: 0; }
 .np-seek.tall .np-wave-time:empty { display: none; }
