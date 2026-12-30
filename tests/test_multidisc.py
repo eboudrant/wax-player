@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, scanner
+from server import albumsets, config, database, scanner, tags
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -136,6 +136,9 @@ class DiscFolderSetTest(unittest.TestCase):
             "Cool Ruler": [("CD 1", "Cool Ruler (1)"), ("CD 2", "Cool Ruler (2)")],
             "Monkeytown": [("CD1", "Monkeytown"), ("CD2", "Unknown Title")],  # an untagged disc joins its set
             "Mode Box": [("CD1 Speak & Spell", "MODE: Speak & Spell"), ("CD2 A Broken Frame", "MODE: A Broken Frame")],
+            "Bo - Tides (Live)": [("CD1", ""), ("CD2", "")],  # no tags at all: named after the folder, as without disc subfolders
+            "Dunes": [("CD1", "Disc 1")],
+            "Kites": [("CD1", "Kites, Kites"), ("CD2", "")],
             "Parallel": [("CD 1 - Parallel", "CD 1 - Parallel"), ("CD 2 - 871", "CD 2 - 871")],
         }
         for folder, discs in sets.items():
@@ -159,6 +162,41 @@ class DiscFolderSetTest(unittest.TestCase):
         self.assertEqual(self.titles("Drukqs"), [("Drukqs", 4)])
         self.assertEqual(self.titles("Cool Ruler"), [("Cool Ruler", 4)])
         self.assertEqual(self.titles("Monkeytown"), [("Monkeytown", 4)])
+
+    def test_discs_without_a_title_are_the_album_of_their_folder(self):
+        self.assertEqual(self.titles("Bo - Tides (Live)"), [("Tides (Live)", 4)])
+        self.assertEqual(self.titles("Dunes"), [("Dunes", 2)])
+        self.assertEqual(self.titles("Kites"), [("Kites, Kites", 4)], "it joins the disc that has one")
+
+    def test_a_folder_whose_name_is_only_the_artist(self):
+        rows = [{"folder": f"{name}/CD1", "album": "CD1"} for name in ("Lu - ", "Lu -", "Bo - Tides", "CD1")]
+        self.assertEqual(scanner._disc_folder_titles(rows), {"Lu - ": "Lu -", "Lu -": "Lu -", "Bo - Tides": "Tides", "CD1": "CD1"})
+        self.assertEqual([tags.of_folder(n) for n in ("Lu - ", "Bo - Tides", "Tides")], ["Lu -", "Tides", "Tides"], "an album has a title")
+
+    def test_a_set_made_by_hand_of_discs_without_a_title_stays_as_it_is(self):
+        """By an earlier version, that showed them as two albums. As one disc under it, the names given to the discs would be lost."""
+        folder = "Bo - Tides (Live)"
+        with mock.patch.object(scanner, "_disc_folder_titles", return_value={}):
+            scanner.rebuild_albums()
+            discs = [r["id"] for r in database.query("SELECT id FROM albums WHERE folder = ? ORDER BY title", (folder,))]
+            self.assertEqual(len(discs), 2)
+            names = ["First night", "Second night"]
+            made = albumsets.save({"title": "Tides, live", "artist": "Bo", "discs": [{"id": i, "name": n} for i, n in zip(discs, names, strict=True)]})
+        for _ in range(2):
+            scanner.rebuild_albums()
+            self.assertEqual([r["name"] for r in database.query("SELECT name FROM u.album_set_discs ORDER BY position")], names)
+            self.assertEqual([(a["title"], a["track_count"]) for a in database.query("SELECT * FROM albums WHERE id = ?", (made,))], [("Tides, live", 4)])
+        sid = database.query("SELECT id FROM u.album_sets")[0]["id"]
+        albumsets.ungroup(sid)
+        self.assertEqual(self.titles(folder), [("CD1", 2), ("CD2", 2)], "taken apart, as the owner said")
+        albumsets.restore(sid)
+        self.assertEqual([r["name"] for r in database.query("SELECT name FROM u.album_set_discs ORDER BY position")], names, "and back")
+        with database.lock():  # as it was for the other tests
+            database.conn().execute("DELETE FROM u.album_sets")
+            database.conn().execute("DELETE FROM u.album_set_discs")
+            database.conn().commit()
+        scanner.rebuild_albums()
+        self.assertEqual(self.titles(folder), [("Tides (Live)", 4)])
 
     def test_discs_with_titles_of_their_own_stay_apart(self):
         self.assertEqual(self.titles("Mode Box"), [("MODE: A Broken Frame", 2), ("MODE: Speak & Spell", 2)])

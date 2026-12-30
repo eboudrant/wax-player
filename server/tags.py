@@ -164,6 +164,11 @@ def _placeholder(s: str) -> bool:
     return not s.strip(". ?")
 
 
+def of_folder(name: str) -> str:
+    """The album's title in the name of its folder: "Bo - Tides" -> "Tides"."""
+    return name.split(" - ", 1)[-1].strip() or name.strip()
+
+
 def fill_fallbacks(path: Path, t: dict, cue: tuple[dict[str, str], dict[str, dict[str, str]]]) -> dict:
     """Fill missing title/artist/album/track from the cue sheet, then the file name, then the folder name."""
     album_tags, per_file = cue
@@ -193,8 +198,7 @@ def fill_fallbacks(path: Path, t: dict, cue: tuple[dict[str, str], dict[str, dic
             t["title"] = t["title"] or m.group(2)
     t["title"] = t["title"] or stem
     if not t["album"]:
-        folder = nfc(path.parent.name)
-        t["album"] = folder.split(" - ", 1)[1] if " - " in folder else folder
+        t["album"] = of_folder(nfc(path.parent.name))
     if not t["artist"]:
         t["artist"] = t["album_artist"]
     return t
