@@ -198,3 +198,5 @@ const AppModal = (() => {
 
   return { show, hide, close, leave, getInstance, top };
 })();
+
+Acts.of('AppModal', AppModal, 'hide show');

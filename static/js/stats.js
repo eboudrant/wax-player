@@ -37,7 +37,7 @@ function _hours(seconds) {
 }
 
 function _statRow(rank, cover, title, sub, count, onclick) {
-  return `<div class="queue-row" ${onclick ? `onclick="${onclick}"` : ''}>
+  return `<div class="queue-row" ${onclick ? `data-on-click="${onclick}"` : ''}>
     ${cover}
     <div class="min-w-0"><p ${onclick ? rowKey(title) : ''} class="text-sm text-on-surface truncate">${rank ? `<span class="text-outline tabular-nums mr-2">${rank}</span>` : ''}${esc(title)}</p>
       <p class="text-xs text-on-surface-v truncate">${sub}</p></div>
@@ -92,7 +92,7 @@ async function renderStats() {
     <div class="grid md:grid-cols-2 gap-x-12 gap-y-12">
       ${section('Top albums', s.top_albums.map((a, i) => _statRow(i + 1, _cover(a.art_hash), a.album, esc(a.artist || ''), `${a.plays}×`, a.id ? `showAlbum(${a.id})` : '')).join(''))}
       ${section('Top tracks', s.top_tracks.map((tr, i) => _statRow(i + 1, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${esc(tr.album)}`, `${tr.plays}×`,
-        tr.id ? `playerCommand('play', {album_id: ${tr.album_id}, track_id: ${tr.id}})` : '')).join(''))}
+        tr.id ? `playFromTrack(${tr.album_id}, ${tr.id})` : '')).join(''))}
       ${section('Top artists', s.top_artists.map((ar, i) => _statRow(i + 1, '<div class="w-10 h-10 rounded-full bg-surface-high flex items-center justify-center"><i class="bi bi-person text-outline"></i></div>',
         ar.artist, `${ar.tracks} tracks`, `${ar.plays}×`, '')).join(''))}
       ${section('Recently played', s.recent.map(r => _statRow(0, _cover(r.art_hash), r.title, `${esc(r.artist)} · ${esc(r.album)}`, _ago(r.played_at), r.album_id ? `showAlbum(${r.album_id})` : '')).join(''))}
@@ -133,7 +133,7 @@ function _bars(items, right = it => it.count.toLocaleString(), name = esc) {
 
 function _albumRef(a, detail) {
   if (!a) return '';
-  return `<div class="queue-row" onclick="showAlbum(${a.id})">${_cover(a.art_hash)}
+  return `<div class="queue-row" data-on-click="showAlbum(${a.id})">${_cover(a.art_hash)}
     <div class="min-w-0"><p ${rowKey()} class="text-sm text-on-surface truncate">${esc(a.title)}</p><p class="text-xs text-on-surface-v truncate">${esc(a.artist)}</p></div>
     <span class="font-label text-xs text-outline tabular-nums whitespace-nowrap">${detail}</span></div>`;
 }
@@ -271,7 +271,7 @@ function _overTimeHtml(s) {
   }).join('');
   const xlabels = series.map((b, i) => (i % labelEvery === 0 ? `<span style="left:${((i + 0.5) / series.length) * 100}%">${esc(_bucketLabel(b.date, grain))}</span>` : '')).join('');
   const grains = [['auto', 'Auto'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']]
-    .map(([g, label]) => `<button class="filter-chip ${statsGrain === g ? 'active' : ''}" onclick="setStatsGrain('${g}')">${label}</button>`).join('');
+    .map(([g, label]) => `<button class="filter-chip ${statsGrain === g ? 'active' : ''}" data-on-click="setStatsGrain('${g}')">${label}</button>`).join('');
   const grid = ticks.map(v => `<div class="tl-grid" style="bottom:${(v / top) * 100}%"><span>${_axisLabel(v)}</span></div>`).join('');
   return `
     <div class="flex flex-wrap items-baseline justify-between gap-3 mb-4">
@@ -402,3 +402,5 @@ function _chartTip() {
   document.addEventListener('scroll', () => tip.classList.add('hidden'), true);
   return tip;
 }
+
+Acts.add({ setStatsGrain, setStatsPeriod, setStatsTab });

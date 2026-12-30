@@ -258,7 +258,7 @@ function _mosaicHtml(list, icon) {
 
 function _groupCardHtml(g, icon, onclick, round = false) {
   return `
-    <button class="browse-card group${round ? ' browse-card-round' : ''}" onclick="${onclick}">
+    <button class="browse-card group${round ? ' browse-card-round' : ''}" data-on-click="${onclick}">
       ${_mosaicHtml(g.albums, icon)}
       <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">${esc(g.name)}</h3>
       <p class="font-label text-3xs text-outline uppercase tracking-widest mt-1">${g.albums.length} album${g.albums.length === 1 ? '' : 's'}</p>
@@ -446,7 +446,7 @@ function _tlHeaderHtml() {
     const on = trackSort === sort;
     const def = TRACK_SORTS.find(s => s[0] === sort);
     return `<button class="tl-sort ${cls} ${on ? 'active' : ''}" aria-sort="${on ? (trackDesc ? 'descending' : 'ascending') : 'none'}"
-      onclick="setTrackSort('${sort}', ${on ? !trackDesc : def[2]})">${label}${on ? ` <i class="bi ${trackDesc ? 'bi-arrow-down' : 'bi-arrow-up'}"></i>` : ''}</button>`;
+      data-on-click="setTrackSort('${sort}', ${on ? !trackDesc : def[2]})">${label}${on ? ` <i class="bi ${trackDesc ? 'bi-arrow-down' : 'bi-arrow-up'}"></i>` : ''}</button>`;
   };
   return `
     <div class="tl-row tl-head">
@@ -467,19 +467,19 @@ function _tlRowHtml(t, i) {
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const date = trackSort === 'played' ? t.last_played : t.added;
   return `
-    <div class="tl-row tl-track" data-track-id="${t.id}" onclick="playTrackList(${i})" title="Play from this track">
+    <div class="tl-row tl-track" data-track-id="${t.id}" data-on-click="playTrackList(${i})" title="Play from this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([t.title, t.artist].filter(Boolean).join(', '))} data-slide class="text-sm text-on-surface truncate">${esc(t.title)}</p>
         <p class="text-xs text-on-surface-v truncate">${esc(t.artist)}<span class="tl-sm-only">${t.artist ? ' · ' : ''}${esc(t.album)}</span></p>
       </div>
-      <span class="tl-md text-sm text-on-surface-v truncate"><span class="hover:text-primary cursor-pointer" data-act="link" role="link" tabindex="0" onclick="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span></span>
+      <span class="tl-md text-sm text-on-surface-v truncate"><span class="hover:text-primary cursor-pointer" data-act="link" role="link" tabindex="0" data-on-click="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span></span>
       <span class="tl-md text-xs text-outline tabular-nums">${t.year || ''}</span>
       <span class="tl-xl text-xs text-outline tabular-nums truncate">${_shortDate(date)}</span>
       <span class="tl-xl text-xs text-outline tabular-nums text-right">${t.plays || ''}</span>
       <span class="tl-xl text-2xs font-label text-outline uppercase tracking-wider truncate">${esc(_quality(t))}</span>
       <span class="flex items-center justify-end gap-1">
-        <span class="track-actions" onclick="event.stopPropagation()">
+        <span class="track-actions" data-on-click="event.stopPropagation()">
           ${heartButton('track', t.id, !!t.liked)}
           ${Playlists.trackButtons(t.id)}
         </span>
@@ -496,7 +496,7 @@ function _drawTrackList() {
     <div class="flex items-baseline gap-3 mb-4">
       <h2 class="font-headline font-bold text-3xl text-on-surface">Tracks</h2>
       <span class="font-label text-xs text-outline uppercase tracking-widest">${count}</span>
-      ${_tl.tracks.length ? '<button class="ml-auto btn-ghost-new" onclick="playTrackList(0)"><i class="bi bi-play-fill"></i> Play</button>' : ''}
+      ${_tl.tracks.length ? '<button class="ml-auto btn-ghost-new" data-on-click="playTrackList(0)"><i class="bi bi-play-fill"></i> Play</button>' : ''}
     </div>
     <div class="tl" data-rows data-key="${esc(_tl.key)}">${_tl.tracks.length ? _tlHeaderHtml() : ''}${_tl.tracks.map(_tlRowHtml).join('')}</div>
     ${empty}<div id="tl-end">${_tlEndHtml()}</div>`; });
@@ -531,3 +531,5 @@ function playTrackList(i) {
   const ids = _tl.tracks.slice(i, i + 500).map(t => t.id);
   if (ids.length) playerCommand('play', { track_ids: ids, index: 0 });
 }
+
+Acts.add({ _loadTrackPage, clearFilter, goBrowse, onFilterInput, onSortChange, playTrackList, setTrackSort, toggleTrackDir });

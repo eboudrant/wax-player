@@ -60,7 +60,7 @@ function _setupFolderStep() {
     <div class="bg-surface-low rounded-lg p-2">
       <div class="flex items-center justify-between gap-2 px-2 pb-2">
         <span id="setup-path" class="font-mono text-xs text-outline break-all"></span>
-        <button class="btn-primary-new shrink-0" onclick="setupAddFolder()"><i class="bi bi-plus-lg"></i> Use this folder</button>
+        <button class="btn-primary-new shrink-0" data-on-click="setupAddFolder()"><i class="bi bi-plus-lg"></i> Use this folder</button>
       </div>
       <div id="setup-browser" class="max-h-72 overflow-y-auto"></div>
     </div>
@@ -84,7 +84,7 @@ async function setupBrowse(path) {
   }
   _setup.path = r.path;
   document.getElementById('setup-path').textContent = r.path;
-  const row = (icon, label, p) => `<button class="queue-row w-full text-left" data-path="${esc(p)}" onclick="setupBrowse(this.dataset.path)">
+  const row = (icon, label, p) => `<button class="queue-row w-full text-left" data-path="${esc(p)}" data-on-click="setupBrowse(this.dataset.path)">
       <i class="bi ${icon} text-outline text-lg"></i><span class="text-sm text-on-surface truncate">${esc(label)}</span><span></span></button>`;
   box.innerHTML = (r.parent ? row('bi-arrow-90deg-up', '..', r.parent) : '') +
     (r.folders.map(f => row('bi-folder', f, `${r.path.replace(/\/$/, '')}/${f}`)).join('') || '<p class="text-xs text-outline px-2 py-1">No sub-folders.</p>');
@@ -116,7 +116,7 @@ async function _setupDeviceStep() {
   const selected = r.renderers.find(d => d.selected);
   const list = r.renderers.map(d => `
     <button class="w-full flex items-center gap-3 rounded-lg px-4 py-3 text-left transition-colors ${d.selected ? 'bg-primary/15 ring-1 ring-primary/50' : 'bg-surface-low hover:bg-surface-high'}"
-            data-udn="${esc(d.udn)}" onclick="setupSelectDevice(this.dataset.udn)">
+            data-udn="${esc(d.udn)}" data-on-click="setupSelectDevice(this.dataset.udn)">
       <i class="bi bi-speaker text-xl ${d.selected ? 'text-primary' : 'text-outline'}"></i>
       <span class="flex-1 min-w-0">
         <span class="block text-sm text-on-surface truncate">${esc(d.name)}</span>
@@ -132,7 +132,7 @@ async function _setupDeviceStep() {
       ${r.searching ? 'Searching your network…' : `No device found yet. Check that it is on and on the same network as Wax Player.
         <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: finish these steps, then choose “This browser” with the speaker button at the top.</span>`}</p>`}</div>
     <div class="flex justify-center pt-4">
-      <button class="btn-ghost-new" onclick="setupSearchDevices()" ${r.searching ? 'disabled' : ''}>
+      <button class="btn-ghost-new" data-on-click="setupSearchDevices()" ${r.searching ? 'disabled' : ''}>
         ${r.searching ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…'
           : '<i class="bi bi-arrow-repeat"></i> Search again'}</button>
     </div>`;
@@ -170,7 +170,7 @@ function _setupOnlineStep() {
   const locked = _setup.state.metadata_online_locked;
   const card = (value, icon, title, text) => `
     <button class="w-full flex items-start gap-4 rounded-lg px-4 py-4 text-left transition-colors ${_setup.online === value ? 'bg-primary/15 ring-1 ring-primary/50' : 'bg-surface-low hover:bg-surface-high'}"
-            onclick="setupChooseOnline(${value})" ${locked ? 'disabled' : ''} aria-pressed="${_setup.online === value}">
+            data-on-click="setupChooseOnline(${value})" ${locked ? 'disabled' : ''} aria-pressed="${_setup.online === value}">
       <i class="bi ${icon} text-xl ${_setup.online === value ? 'text-primary' : 'text-outline'} mt-0.5"></i>
       <span class="flex-1">
         <span class="block text-sm text-on-surface font-medium">${title}</span>
@@ -226,3 +226,5 @@ async function setupNext(e) {
   _syncAskedAt = Date.now();
   pollStatus();
 }
+
+Acts.add({ setupAddFolder, setupBack, setupBrowse, setupChooseOnline, setupNext, setupSearchDevices, setupSelectDevice });

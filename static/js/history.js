@@ -69,10 +69,10 @@ function _historyRowHtml(it) {
   const gone = !it.track_id;
   const canResume = !gone && it.outcome === 'stopped' && it.position >= 10 && it.position < (it.duration || 0) - 10;
   const resume = canResume
-    ? `<button class="history-resume" onclick="event.stopPropagation();playFromHistory(${it.id}, true)" title="Continue where it stopped">
+    ? `<button class="history-resume" data-on-click="event.stopPropagation();playFromHistory(${it.id}, true)" title="Continue where it stopped">
          <i class="bi bi-play-fill"></i> ${fmtDuration(it.position)}</button>` : '';
   return `
-    <div class="queue-row ${it.outcome === 'playing' ? 'current' : ''} ${gone ? 'played' : ''}" data-entry="${it.id}" ${gone ? 'title="No longer in the library"' : `onclick="playFromHistory(${it.id}, false)" title="Play this track now"`}>
+    <div class="queue-row ${it.outcome === 'playing' ? 'current' : ''} ${gone ? 'played' : ''}" data-entry="${it.id}" ${gone ? 'title="No longer in the library"' : `data-on-click="playFromHistory(${it.id}, false)" title="Play this track now"`}>
       ${art}
       <div class="min-w-0">
         <p ${gone ? '' : rowKey([it.title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
@@ -194,3 +194,5 @@ function historyOnPlayerState(s) {
 }
 
 _applyDrawerTab();
+
+Acts.add({ _loadHistoryPage, loadHistory, playFromHistory, setDrawerTab });

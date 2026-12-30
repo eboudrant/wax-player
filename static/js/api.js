@@ -73,7 +73,7 @@ async function apiGet(path, patience = 0) {
 const UNREACHABLE = 'Wax Player cannot be reached';
 
 /** `what` did not come, "The rest" of a list that comes in pages: it is asked for again by a tap, never over and over. */
-const moreFailedHtml = (again, what = 'The rest') => `<p class="py-6 text-center text-sm text-on-surface-v">${what} did not load. <button class="wx-link text-primary" onclick="${again}">Try again</button></p>`;
+const moreFailedHtml = (again, what = 'The rest') => `<p class="py-6 text-center text-sm text-on-surface-v">${what} did not load. <button class="wx-link text-primary" data-on-click="${again}">Try again</button></p>`;
 
 function failureText(e, notFound = 'Not found') {
   if (e?.status === 404) return notFound;

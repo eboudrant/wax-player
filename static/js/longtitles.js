@@ -17,7 +17,7 @@ const TrackTitles = (() => {
     const text = parts.length < 3 ? esc(t.title)
       : parts.map((p, i) => `<span class="${i % 2 ? 'track-cut' : 'track-piece'}">${esc(p)}</span>`).join('');
     return `<p ${rowKey()} class="track-name text-sm text-on-surface">${text}</p>
-          <button class="track-more" aria-expanded="${open.has(t.id)}" onclick="event.stopPropagation();TrackTitles.toggle(this, ${t.id})">${open.has(t.id) ? 'Show less' : 'Show all'}</button>`;
+          <button class="track-more" aria-expanded="${open.has(t.id)}" data-on-click="event.stopPropagation();TrackTitles.toggle(this, ${t.id})">${open.has(t.id) ? 'Show less' : 'Show all'}</button>`;
   }
 
   function toggle(btn, id) {
@@ -124,3 +124,5 @@ const Marquee = (() => {
 
   return { text, playing, stop };
 })();
+
+Acts.of('TrackTitles', TrackTitles, 'toggle');
