@@ -17,6 +17,7 @@ The library by record label, Wax in black only, and a page that runs only its ow
 
 ## Verification
 - An invented library: started with 26.39.0, with this code and with 26.39.0 again. The same albums, like and tag.
+- A page of 26.39.0 left open while the server became this version went on working, without an error. It loads itself anew when nobody uses it, or with one reload.
 - Not tried: a real sign-in from outside, a cover from another site and a device's test.
 - The dry run of `release.yml` comes after the merge, before the release.
 
