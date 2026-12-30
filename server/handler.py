@@ -109,7 +109,7 @@ device), or ?client=&zone= (images). Without them: the last network device chose
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
 GET  /api/events            the same state, sent each time it changes over a connection that stays open (server/events.py), ?every= seconds at most
 GET  /api/player/art        cover of that other source, fetched by the server
-POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
+POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i} or {"episode": number, "from_start": true}
                             or {"playlist": id, "item"?: from this line on, "shuffle"?: true}: a playlist of one's own (server/playlists.py)
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v};
                            jump {"seconds": s}: from where the device is now, back when it is below 0; several quick ones add up;
@@ -933,7 +933,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     told = None if pl.testing or self.headers.get(otherserver.FROM) else pl.tell_other(command, body)
                     try:
                         told = self._player_command(pl, command, body) if told is None else told
-                    except playlists.NotHere:
+                    except (playlists.NotHere, podcasts.NotHere):
                         return self._404()
                     except playlists.PlaylistError as e:
                         raise UpnpError(str(e)) from None
@@ -1447,6 +1447,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _player_command(self, pl: player.Player, cmd: str, body: dict) -> dict:
         if pl.testing:
             raise UpnpError("a device test is running: finish or stop it first")
+        if cmd in ("play", "queue/add") and any(podcasts.is_one(int(t)) for t in body.get("track_ids", [])):
+            raise ValueError("track_ids")  # an episode is played as one, by who follows it
+        if cmd == "play" and "episode" in body:
+            return pl.play_episode(body["episode"], body.get("from_start") is True)
         if cmd == "play":
             index = int(body.get("index", 0))
             if "playlist" in body:

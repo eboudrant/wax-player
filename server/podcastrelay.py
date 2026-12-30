@@ -171,6 +171,13 @@ def file(number: int, address: str, anew: bool = False) -> File:
     return f
 
 
+def known_kind(number: int) -> str:
+    """The type of an episode that was looked at, "" when it was not, or long ago. Never asks."""
+    with _lock:
+        f, _ = _known.get(number, (None, 0.0))
+    return f.kind if f else ""
+
+
 class Reader:
     """The bytes `start` to `end` of a file, for one player. To be closed. Changed or Failed at once when they are not to be had."""
 

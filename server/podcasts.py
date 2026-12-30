@@ -19,13 +19,14 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import random
 import re
 import secrets
 import threading
 import time
 
-from server import config, database, outward, podcastfeed, profiles
+from server import config, database, outward, podcastfeed, podcastpictures, profiles
 
 log = logging.getLogger("wax-player")
 
@@ -164,7 +165,7 @@ def _online() -> None:
 
 
 def look(link) -> dict:
-    """What is at an address. Nothing is stored, and nothing is said of others who have it."""
+    """What is at an address. Nothing of it is stored but its picture (server/podcastpictures.py), and nothing is said of others who have it."""
     if not isinstance(link, str) or not link.strip():
         raise PodcastError("a link is needed")
     _online()
@@ -181,7 +182,14 @@ def look(link) -> dict:
         for w in [w for w, f in _found.items() if f[0] == me][: -(WORDS - 1)]:  # the oldest go
             del _found[w]
         _found[word] = (me, address, now + WORD_SECONDS)
-    return {"found": word, "title": feed.title, "author": feed.author, "about": feed.about, "episodes": len(feed.episodes)}
+    return {
+        "found": word,
+        "title": feed.title,
+        "author": feed.author,
+        "about": feed.about,
+        "episodes": len(feed.episodes),
+        "art_hash": podcastpictures.soon(feed.picture),
+    }
 
 
 def add(found) -> dict:
@@ -221,6 +229,7 @@ def add(found) -> dict:
             (podcast, now, _newest(c, podcast)),
         )
         c.commit()
+        _wake.set()  # its picture
         return _brief(c, _mine(c, podcast))
 
 
@@ -254,6 +263,7 @@ def _said(answer: outward.Answer, name: str) -> str:
 
 
 def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now: float) -> None:
+    podcastpictures.moved(c, c.execute("SELECT picture FROM u.podcasts WHERE id = ?", (podcast,)).fetchone()["picture"], feed.picture)
     c.execute(
         "UPDATE u.podcasts SET title = ?, author = ?, about = ?, picture = ?, etag = ?, modified = ? WHERE id = ?",
         (feed.title, feed.author, feed.about, feed.picture, _said(answer, "ETag"), _said(answer, "Last-Modified"), podcast),
@@ -339,13 +349,29 @@ def due_step() -> bool:
     return bool(rows)
 
 
+def picture_step() -> bool:
+    """One picture is fetched, if one is due. Of podcasts that somebody follows."""
+    rows = database.query(f"SELECT picture FROM u.podcasts p WHERE picture != '' AND {_FOLLOWED}")  # nosec B608 - constants
+    if address := next((r["picture"] for r in rows if podcastpictures.due(r["picture"])), ""):
+        podcastpictures.fetch(address)
+    return bool(address)
+
+
+_wake = threading.Event()
+
+
 def start_background() -> None:
     def loop():
         tidied = time.monotonic()
         while True:
-            time.sleep(20)
+            _wake.wait(20)
+            _wake.clear()
+            if not config.METADATA_ONLINE:
+                continue  # chosen since
             try:
                 due_step()
+                if picture_step():
+                    _wake.set()  # perhaps there is another one
                 if time.monotonic() - tidied > 6 * HOUR:
                     tidied = time.monotonic()
                     with database.lock():
@@ -381,6 +407,7 @@ def tidy(c) -> None:
     )
     c.execute("DELETE FROM u.podcasts WHERE id NOT IN (SELECT podcast FROM u.podcast_follows /* every profile */)")
     c.execute("DELETE FROM u.podcast_episodes WHERE podcast NOT IN (SELECT id FROM u.podcasts)")
+    podcastpictures.tidy(c)
 
 
 # ── reading ───────────────────────────────────────────────
@@ -410,8 +437,19 @@ def _mine(c, podcast) -> dict:
 
 
 def _brief(c, p: dict) -> dict:
-    n = c.execute(f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new{_FROM} WHERE e.podcast = ?{_SHOWN}", (p["id"],)).fetchone()  # nosec B608 - constants
-    return {"id": p["id"], "title": p["title"], "author": p["author"], "episodes": n["episodes"], "new": n["new"], "trouble": p["failures"] >= 3}
+    n = c.execute(
+        f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new, COALESCE(MAX(e.published), 0) AS latest{_FROM} WHERE e.podcast = ?{_SHOWN}", (p["id"],)
+    ).fetchone()  # nosec B608 - constants
+    return {
+        "id": p["id"],
+        "title": p["title"],
+        "author": p["author"],
+        "art_hash": podcastpictures.known(p["picture"]),
+        "episodes": n["episodes"],
+        "new": n["new"],
+        "latest": n["latest"],
+        "trouble": p["failures"] >= 3,
+    }
 
 
 def _episode(row) -> dict:
@@ -464,6 +502,87 @@ def episode(asked) -> dict:
             raise NotHere
         links = [{"url": u, "host": podcastfeed.host(u)} for u in row["links"].split("\n") if u]
         return {**_episode(row), "notes": row["notes"], "links": links}
+
+
+# ── playing (server/player.py) ────────────────────────────
+
+LONG = 300.0  # seconds: an episode of that length or more is over a while before its end
+CLOSING = 60.0  # which is that long: thanks, music, advertising
+END_MARGIN = 5.0  # a short one: only its end
+LONGEST = 360_000.0  # seconds, whatever a device says
+EARLIER = 5.0  # Play goes on a little before the place
+
+
+def over(position: float, duration: float) -> bool:
+    """Whether an episode that got this far is played. A rule of every client, as `goes_on_at`: shared/cases/podcasts.json."""
+    return duration > 0 and duration - position <= (CLOSING if duration >= LONG else END_MARGIN)
+
+
+def goes_on_at(position: float, played: bool) -> float:
+    return 0.0 if played else max(0.0, position - EARLIER)
+
+
+def as_track(asked: int) -> dict | None:
+    """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
+    track's number asks here (database.get_track knows no episode), so no program ever gets one."""
+    rows = database.query(
+        "SELECT e.title, e.duration, e.podcast, p.title AS name, p.picture FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
+        (asked - NUMBERS,),
+    )
+    if not rows:
+        return None
+    e = rows[0]
+    return {
+        "id": asked,
+        "kind": "episode",
+        "podcast": e["podcast"],
+        "title": e["title"],
+        "artist": e["name"],
+        "album": e["name"],
+        "album_id": 0,
+        "disc_no": None,
+        "disc_name": "",
+        "art_hash": podcastpictures.known(e["picture"]),
+        "duration": e["duration"],
+    }
+
+
+def begins_at(asked: int, who: str) -> float:
+    """Where Play begins an episode for this profile."""
+    rows = database.query("SELECT position, played FROM u.podcast_places WHERE profile = ? AND episode = ?", (who, asked - NUMBERS))
+    return goes_on_at(rows[0]["position"], bool(rows[0]["played"])) if rows else 0.0
+
+
+def heard_at(asked: int, who: str) -> float:
+    """When this profile's place in it was last kept: while it plays, half a minute ago at most."""
+    rows = database.query("SELECT changed FROM u.podcast_places WHERE profile = ? AND episode = ?", (who, asked - NUMBERS))
+    return rows[0]["changed"] if rows else 0.0
+
+
+def keep_place(asked: int, who: str, position: float, duration: float, since: float) -> bool:
+    """How far this profile got while it played. Only in what it follows, and not over what it said by hand after `since`, or got to
+    elsewhere: that it is played. The last word wins otherwise. True when it was kept."""
+    if not (math.isfinite(position) and math.isfinite(duration)):
+        return False
+    position, ended = max(0.0, min(position, LONGEST)), over(position, duration)
+    with database.lock():
+        c = database.conn()
+        try:
+            kept = c.execute(
+                "INSERT INTO u.podcast_places (profile, episode, position, played, changed)"
+                " SELECT f.profile, e.id, ?, ?, ? FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast"
+                " WHERE e.id = ? AND f.profile = ? AND f.ended IS NULL"
+                " ON CONFLICT(profile, episode) DO UPDATE SET position = excluded.position, played = excluded.played, changed = excluded.changed"
+                " WHERE NOT (played AND changed > ?)",
+                (0.0 if ended else round(position, 1), ended, time.time(), asked - NUMBERS, who, since),
+            ).rowcount
+            if 1 <= duration < LONGEST:  # the feed did not say it
+                c.execute("UPDATE u.podcast_episodes SET duration = ? WHERE id = ? AND duration = 0", (int(duration), asked - NUMBERS))
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+    return kept > 0
 
 
 # ── changes ───────────────────────────────────────────────

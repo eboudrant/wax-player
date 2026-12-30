@@ -19,7 +19,9 @@ SIZE = 3_000_000
 SOUND = b"ID3\x04" + bytes(i * 7 % 251 for i in range(SIZE - 4))
 
 
-class Relay(test_outward.Internet, test_door.Doors):
+class Publisher(test_outward.Internet, test_door.Doors):
+    """One invented podcast with an episode, and who sends its file."""
+
     def setUp(self):
         super().setUp()
         self.sound, self.mark, self.cuts, self.drip = SOUND, '"one"', [], None
@@ -64,6 +66,8 @@ class Relay(test_outward.Internet, test_door.Doors):
     def ranges(self):
         return [sent.get("Range") for _, _, sent in self.server.asked]
 
+
+class Relay(Publisher):
     # ── what is sent ──
 
     def test_the_whole_and_a_part(self):
