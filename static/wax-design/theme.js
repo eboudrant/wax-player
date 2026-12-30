@@ -126,11 +126,6 @@
   root.dataset.theme = known(current(saved)) ? current(saved) : DEFAULT;
   _showTextSize(textSize());
   document.addEventListener('DOMContentLoaded', _barColor);
-  // a theme may have two faces, black and white, after the device's own setting (themes/wax.css): the CSS changes by itself
-  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
-    _barColor();
-    document.dispatchEvent(new CustomEvent('wx-themechange', { detail: { theme: theme() } }));
-  });
 
   window.WaxDesign = { themes: THEMES, theme, apply, textSizes: TEXT_SIZES, textSize, setTextSize, token, color, lookAgain };
 })();
