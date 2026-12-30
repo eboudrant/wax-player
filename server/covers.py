@@ -108,7 +108,7 @@ def _from_files(album: dict) -> list[dict]:
     if folder is not None:
         try:
             images = sorted(
-                p for p in folder.iterdir() if p.suffix.lower() in config.IMAGE_EXTENSIONS and not p.name.startswith(".") and libraries.readable(p.name)
+                p for p in folder.iterdir() if p.suffix.lower() in config.IMAGE_EXTENSIONS and not libraries.hidden(p.name) and libraries.readable(p.name)
             )
         except OSError:
             images = []
