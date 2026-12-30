@@ -471,7 +471,7 @@ function _showExperiments(s) {
   document.getElementById('settings-small-stream').innerHTML = `
     <label class="flex items-center gap-4">
       <span class="flex-1 text-sm text-on-surface">Compressed music away from home<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off)
-    : 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes. Music played in a browser stays as it is.'}</span></span>
+    : 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.'}</span></span>
       <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} onchange="setSmallStream(this)">
     </label>`;
   SettingsNav.summary('experimental', s.on ? '1 turned on' : 'Nothing turned on');

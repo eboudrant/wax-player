@@ -24,7 +24,8 @@ section of Settings for experiments.
   is told, and is ended when it is too slow or nobody listens.
 - What cannot be made is answered with 410: the client plays the file itself. Also when the disk is nearly full. Whoever goes on to another track does
   not wait for the one they left.
-- The web page plays the original, as before.
+- **The web page uses it too**, opened from outside: the server says `compressed` in its answer to the page's sync, and only what the page's `<audio>` loads
+  is another address. Whatever goes wrong with it, the original plays from the same place. At home nothing changes.
 
 ## Changes
 - `server/streamed.py`, `server/streamformat.py`: new. `server/smaller.py` tidies these copies too.
@@ -37,6 +38,8 @@ section of Settings for experiments.
   shares and what the last run left. 359 random lengths were tried by hand as well.
 - `tests/test_outside.py`: two people and one track, one of them taken off the list while it plays.
 - A page test of the new section, with pictures.
+- `tests/browser-player.test.js`: compressed, a refusal, a line that breaks. In Chromium: a track begins in 0.07 s, its length is right, and a place far
+  ahead is found, also with a conversion slowed down to 12 times the speed of the music. Not tried in Safari and Firefox.
 - Not tried: a real NAS, whose processor is slower.
 
 ## Files modified

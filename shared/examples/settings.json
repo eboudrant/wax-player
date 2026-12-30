@@ -669,7 +669,7 @@
      "device": "",
      "settings": [
       {
-       "help": "Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes. Music played in a browser stays as it is.",
+       "help": "Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.",
        "words": "data mobile smaller compress mp3 stream lossless bandwidth slow",
        "choices": [],
        "min": 0,

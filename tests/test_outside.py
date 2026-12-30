@@ -772,7 +772,11 @@ class OutsideTest(test_door.Doors):
         ):
             self.assertEqual(self.out("kim", "GET", "/api/files/1.mp3?stream=1")[0], 410, "off, as it is at first")
             self.assertEqual(self.out("kim", "POST", "/api/settings/small_stream", {"on": True})[0], 403, "turned on at home only")
+            self.assertNotIn("compressed", self.sync("kim", C1)[1])
             renderers.save_settings(small_stream=True)
+            self.assertTrue(self.sync("kim", C1)[1]["compressed"], "the page is told")
+            here = {"client": C1, "tab": "h", "name": "Phone", "report": {}}
+            self.assertNotIn("compressed", self.at_home("/api/browser/sync", here, C1)[1], "not at home")
             kim, sam = listen("kim"), listen("sam")
             self.assertEqual(made, [True], "one copy, in the place for outside")
             signin.remove_person(SAM)

@@ -3,7 +3,8 @@
 //  The browser is one more device for the server: it keeps the queue and sends commands as usual, and this page plays
 //  them with two <audio> elements (the current track and the next one, preloaded for an almost gapless change).
 //  About once a second the page tells the server what it plays and gets back what it should play.
-//  Files are sent as they are, never converted: AIFF, which only Safari plays, goes through PcmPlayer (pcm-player.js)
+//  Files are sent as they are, but for an experiment (Settings > Experimental): from outside, lossless ones come compressed (server/streamed.py),
+//  and as they are after all when that does not work. AIFF, which only Safari plays, goes through PcmPlayer (pcm-player.js)
 //  in the other browsers. A track that still cannot be played is skipped, with a message; one whose connection was lost
 //  is not: it goes on from the same place when the server answers again.
 // ─────────────────────────────────────────────────────────────────
@@ -33,6 +34,10 @@ const BrowserPlayer = (() => {
   const probe = new Audio();
   const nativeAiff = !!(probe.canPlayType('audio/aiff') || probe.canPlayType('audio/x-aiff'));
   const needsPcm = uri => !!uri && !nativeAiff && /\.aiff?\?/i.test(uri);
+  let compressed = false;  // the server says so
+  const asItIs = new Set();  // tracks that could not be had compressed
+  const small = new WeakSet();  // elements that play a compressed one
+  const smaller = uri => (compressed && !asItIs.has(uri) && uri.replace(/^\/media\/(\d+)\.(?:flac|wav|aiff?)\?.*$/i, '/api/files/$1.mp3?stream=1')) || uri;
   let volume = 1;
 
   function makeEl(pcm) {
@@ -99,16 +104,18 @@ const BrowserPlayer = (() => {
   /** Loads `uri` in a slot; returns the element, a new one when the track needs the other kind of player. */
   function setSrc(el, uri) {
     if (goal?.el === el) goal = null;
-    const pcm = needsPcm(uri);
+    const src = smaller(uri), pcm = needsPcm(src);
     if (el instanceof PcmPlayer !== pcm) {
       el.pause();
       if (el instanceof PcmPlayer) el.src = '';
       else { el.removeAttribute('src'); el.load(); }
       el = makeEl(pcm);
     }
-    if (pcm) el.src = uri;  // loads the header
+    if (src !== uri) small.add(el);
+    else small.delete(el);
+    if (pcm) el.src = src;  // loads the header
     else {
-      if (uri) el.src = uri;
+      if (src) el.src = src;
       else el.removeAttribute('src');
       el.load();
     }
@@ -144,6 +151,7 @@ const BrowserPlayer = (() => {
     }
     const first = !active;
     active = true;
+    compressed = !!d.compressed;
     if (d.uri !== curUri || d.load !== load) {
       if (d.uri && d.uri === nextUri && d.uri !== curUri) swap();
       else {
@@ -298,6 +306,11 @@ const BrowserPlayer = (() => {
   /** The track broke off or did not start: is it the connection, or the file? A browser reports a server that is not there as a format
    *  it does not know when it happens at the start, so the server is asked. */
   async function onError(e) {
+    if (e.target === nxt && nextLoaded && nxt.error && small.has(nxt)) {
+      asItIs.add(nextUri);
+      nxt = setSrc(nxt, nextUri);
+      return;
+    }
     if (e.target !== cur || !curUri || !cur.error || broken !== null) return;
     const [uri, count, code, at] = [curUri, load, cur.error.code, place()];
     broken = at;
@@ -313,6 +326,9 @@ const BrowserPlayer = (() => {
       lost = true;
       if (told !== here) sayLost();
       told = here;
+    } else if (small.has(cur)) {
+      asItIs.add(uri);
+      goOn();
     } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== here) {
       retried = here;
       goOn();

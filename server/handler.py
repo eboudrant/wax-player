@@ -51,7 +51,8 @@ POST /api/settings/theme  {"theme"?: "black-hifi"|"blue-glow"|..., "meters"?: "d
                           takes (server/appearance.py)
 POST /api/browser/select    {"client", "tab", "name"}: play in this browser (server/browser.py)
 POST /api/browser/sync      {"client", "tab", "name", "kind", "report": {...}}: what the page plays -> what it should play. With `load` and `seek`
-                            (the last answer's `load` and `seek.seq`) in the report, its music goes on when the server started again
+                            (the last answer's `load` and `seek.seq`) in the report, its music goes on when the server started again.
+                            `compressed`, from outside: a lossless track can be had as /api/files/<id>.mp3?stream=1
 POST /api/browser/bye       {"client", "tab"}: the playing page is closing
 POST /api/renderers/max_volume  {"udn": ..., "max_volume": 1-100}: wax-player never sets that device louder (100: no limit)
 GET  /devicetest/<file>        a sound of the device test (server/testsounds.py)
@@ -1356,6 +1357,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         desired = dev.sync(tab, report, claim=select)
         if select:
             return self._play_here(client, dev)
+        if self._outside() and streamed.ready():  # an experiment: the page may ask for its lossless tracks compressed
+            desired["compressed"] = True
         return desired
 
     def _test_sound(self, p: str):
