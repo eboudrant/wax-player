@@ -5607,7 +5607,7 @@ test.describe('Hearts on a like', () => {
 test.describe('Design system showcase (static/lab/)', () => {
   test('themes side by side, each panel in its own theme', async ({ page }) => {
     await page.goto('/static/lab/themes.html');
-    await expect(page.locator('.lab-theme')).toHaveCount(5);
+    await expect(page.locator('.lab-theme')).toHaveCount(6);
     await expect(page.locator('.lab-theme[data-theme="blue-glow"] [data-face]')).toHaveText('blue');
     await expect(page.locator('#lab-version')).toHaveText(/^v\d/);
     await page.waitForLoadState('networkidle');
@@ -5636,7 +5636,7 @@ test.describe('Design system showcase (static/lab/)', () => {
     await page.goto('/static/lab/tokens.html');
     await expect(page.locator('#roles td.mono').first()).toHaveText('--wx-bg');
     await expect(page.locator('#contrast tr').nth(1)).toContainText('16.6');  // on-surface on bg, Blue glow
-    await expect(page.locator('#fonts tr[data-theme]')).toHaveCount(5);  // the fonts of every theme
+    await expect(page.locator('#fonts tr[data-theme]')).toHaveCount(6);  // the fonts of every theme
     await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('14px');
     await page.locator('#scale-pick').fill('1.5');  // only the card follows the slider
     await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('21px');
