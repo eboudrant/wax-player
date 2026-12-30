@@ -1,7 +1,7 @@
 {
   "name": "wax-player",
   "description": "Install, upgrade and troubleshoot Wax Player, a self-hosted music library that plays on UPnP / DLNA network players.",
-  "version": "26.36.0",
+  "version": "26.37.0",
   "author": { "name": "eboudrant" },
   "homepage": "https://github.com/eboudrant/wax-player",
   "repository": "https://github.com/eboudrant/wax-player",

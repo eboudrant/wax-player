@@ -253,8 +253,9 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(self.launch(), "0.10.0")
         self.assertEqual((self.state["current"], self.state["image"], self.state["previous"]), ("0.10.0", "0.10.0", ""))
         self.assertEqual(self.github.asked, [], "nothing is asked of GitHub before an update is asked for")
+        # a thread copies its lines: it answers, and could be stopped, before the first is there
+        self.until(lambda: "hello from 0.10.0" in (self.t / "log").read_text(), "what it says is in our log")
         self.assertEqual(self.stop(), 0)
-        self.assertIn("hello from 0.10.0", (self.t / "log").read_text())
 
     def test_off_without_a_key_for_root_and_for_main_images(self):
         for why, settings in (("no_key", {"keys": str(self.t)}), ("root", {"uid": 0}), ("not_release", {"image": "main-abc"})):
