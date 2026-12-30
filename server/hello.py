@@ -7,7 +7,7 @@ shared/api.json. "library" names library.db: under another name the numbers of a
 
 import re
 
-from server import access, config, database, otherserver, renderers
+from server import access, config, database, otherserver, renderers, streamed
 
 API = 1
 CAN: tuple[str, ...] = (
@@ -40,11 +40,19 @@ CAN: tuple[str, ...] = (
 # queue_entries: queue/remove, move and jump take "entry", the number of the line in /api/player/queue, and act on that one wherever it is now
 # typed_code: a device without a camera takes an invitation at home by 8 digits, "code" in /api/outside/reserve (server/invitation.py)
 # one_disc: a set of albums, or one album of several discs, can be one disc: "merged" and "tracks" in /api/sets/draft and /api/sets (server/albumsets.py)
+# small_stream: only while it is turned on (Settings > Experimental): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
 
 def answer() -> dict:
-    return {"app": "wax-player", "api": API, "version": config.VERSION, "can": list(CAN), "library": database.library_id(), "server": database.server_id()}
+    return {
+        "app": "wax-player",
+        "api": API,
+        "version": config.VERSION,
+        "can": [*CAN, *(["small_stream"] if streamed.ready() else [])],
+        "library": database.library_id(),
+        "server": database.server_id(),
+    }
 
 
 def met(headers, path: str = "") -> None:
