@@ -10,6 +10,8 @@ Prompts summary: a look over the server for faults that hide or split an album.
 
 **What a user sees:** such an album is one album after the next scan.
 
+- A tag, a name or a line of more than 10,000 characters is left as it is, and a "cue sheet" of more than 1 MB is left out: bringing a long run of accents into one spelling can take minutes.
+
 ## Changes
 - `server/tags.py`: `parse_probe`, `read_cue`; `server/scanner.py`: `_one_spelling`, `GROUPING_VERSION` 7
 
