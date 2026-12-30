@@ -8465,6 +8465,36 @@ test.describe('Zoom a cover', () => {
     await expect(lifted(page)).toHaveCount(0);
   });
 
+  test('a trackpad in Safari: it goes back when the pinch ends, also when the cover was drawn again or its page left meanwhile', async ({ page }) => {
+    await openAlbum(page);
+    // only Safari has these events: made by hand here
+    const gesture = (type, scale = 1) => page.evaluate(([type, scale]) => {
+      if (type === 'gesturestart') window.began = document.querySelector('#detail-body .album-cover img');
+      const r = document.querySelector('#detail-body .album-cover')?.getBoundingClientRect() || { x: 0, y: 0 };
+      const e = Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: r.x + 50, clientY: r.y + 50 }), { scale });
+      began.dispatchEvent(e);
+      return e.defaultPrevented;
+    }, [type, scale]);
+    const back = () => expect(lifted(page)).toHaveCount(0);
+    const place = await page.locator('#detail-body .album-cover').boundingBox();
+    expect(await gesture('gesturestart')).toBe(true);
+    await gesture('gesturechange', 2);
+    expect((await lifted(page).boundingBox()).width).toBeCloseTo(2 * place.width, 0);
+    await gesture('gestureend');
+    await back();
+    for (const change of [
+      () => { const c = document.querySelector('#detail-body .album-cover'); c.innerHTML = c.innerHTML; },
+      () => { document.querySelector('#detail-body').innerHTML = ''; },
+    ]) {
+      await gesture('gesturestart');
+      await page.evaluate(change);
+      await gesture('gesturechange', 3);
+      expect((await lifted(page).boundingBox()).width).toBeCloseTo(3 * place.width, 0);
+      await gesture('gestureend');
+      await back();
+    }
+  });
+
   test('without movement it follows the fingers, and is back at once', async ({ page }) => {
     test.skip(isDesktop(page), 'fingers');
     await page.emulateMedia({ reducedMotion: 'reduce' });

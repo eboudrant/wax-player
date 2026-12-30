@@ -17,7 +17,7 @@ The owner asked to pinch the cover larger on an album's page and on Now Playing.
 
 ## Verification
 - `tests/coverzoom.test.js`: the point under the fingers, the smallest and the largest.
-- Page tests with the browser's own touches: grows, moves, goes back, begins anew; one finger beside the cover; a page that is enlarged; Now Playing with another track meanwhile, a tap and the details; a trackpad; less motion.
+- Page tests with the browser's own touches: grows, moves, goes back, begins anew; one finger beside the cover; a page that is enlarged; Now Playing with another track meanwhile, a tap and the details; a trackpad, Safari's events too (made by hand), with the cover drawn again or its page left meanwhile; less motion.
 - Tried in Safari on a simulated iPhone, on both pages: the page keeps its size, and beside the cover the page's own zoom works as before.
 - Not tried: a real phone, a trackpad in Safari.
 

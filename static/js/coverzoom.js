@@ -22,9 +22,11 @@ const CoverZoom = (() => {
   const apart = (a, b) => Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
 
   let up = null;  // the cover that is lifted: { box, layer, dark, copy, rect, from }
+  let fingers = 0;  // on the screen
   let ctrl = false;  // the key itself is held: a wheel then is a mouse's, not a pinch
   if (typeof document !== 'undefined') {
     for (const type of ['keydown', 'keyup']) document.addEventListener(type, e => { ctrl = type === 'keydown' ? ctrl || e.key === 'Control' : ctrl && e.key !== 'Control'; }, true);
+    for (const type of ['touchstart', 'touchend', 'touchcancel']) document.addEventListener(type, e => { fingers = e.touches.length; }, { capture: true, passive: true });
     window.addEventListener('blur', () => { ctrl = false; drop(); });
     window.addEventListener('resize', () => drop());
   }
@@ -86,7 +88,6 @@ const CoverZoom = (() => {
     const can = () => shows() && (window.visualViewport?.scale || 1) < 1.01;
     let pair = null;  // the two fingers: { a, b, apart }, by their numbers
     let spent = false;  // the pinch is over, and a finger is still down: it does nothing more
-    let fingers = 0;
     let heard = null;
     let pinched = -Infinity;
     let rest = null, wheel = 1;
@@ -101,6 +102,7 @@ const CoverZoom = (() => {
       if (a && b && active()) move(between(a, b), apart(a, b) / pair.apart);
     }
     function lifted(e) {
+      fingers = e.touches.length;
       if (pair && !(finger(e, pair.a) && finger(e, pair.b))) {
         pair = null;
         spent = true;
@@ -115,12 +117,13 @@ const CoverZoom = (() => {
       spent = false;
     }
     box.addEventListener('touchstart', e => {
-      fingers = e.touches.length;
-      if (fingers === 1) begin();
+      if (e.touches.length === 1) begin();
       if (pair || spent) return e.preventDefault();  // a third one, or one more after the pinch
-      if (fingers !== 2 || !can() || !e.cancelable || ![...e.touches].every(t => box.contains(t.target))) return;
+      if (e.touches.length !== 2 || !can() || !e.cancelable || ![...e.touches].every(t => box.contains(t.target))) return;
       const [a, b] = e.touches;
       if (!lift(box, between(a, b))) return;
+      clearTimeout(rest);
+      pinch?.abort();
       pair = { a: a.identifier, b: b.identifier, apart: apart(a, b) };
       heard = new AbortController();
       for (const el of new Set([a.target, b.target])) {
@@ -129,21 +132,31 @@ const CoverZoom = (() => {
       }
       e.preventDefault();
     }, { passive: false });
-    for (const type of ['touchend', 'touchcancel']) box.addEventListener(type, e => { fingers = e.touches.length; });
 
-    // a trackpad in Safari
+    // a trackpad in Safari. The rest of it is heard on what it began on and on the window: the cover may be drawn again meanwhile, or its page left
+    let pinch = null;
     box.addEventListener('gesturestart', e => {
       if (pair || spent) return e.preventDefault();  // the page stays as large as it is
       if (fingers || !can() || !lift(box, { x: e.clientX, y: e.clientY })) return;
       e.preventDefault();
+      clearTimeout(rest);
+      pinch?.abort();
+      const mine = pinch = new AbortController();
+      const change = g => {
+        g.preventDefault();
+        if (active()) move({ x: g.clientX, y: g.clientY }, g.scale);
+      };
+      const end = () => {
+        if (mine.signal.aborted) return;
+        mine.abort();
+        if (active()) over();
+      };
+      for (const el of [e.target, window]) {
+        el.addEventListener('gesturechange', change, { capture: true, signal: mine.signal });
+        el.addEventListener('gestureend', end, { capture: true, signal: mine.signal });
+      }
     });
-    box.addEventListener('gesturechange', e => {
-      if (pair || spent) return e.preventDefault();
-      if (fingers || !active()) return;
-      e.preventDefault();
-      move({ x: e.clientX, y: e.clientY }, e.scale);
-    });
-    box.addEventListener('gestureend', () => { if (!fingers && !pair && active()) over(); });
+    box.addEventListener('gesturechange', e => { if (pair || spent) e.preventDefault(); });
 
     // and in the other browsers: a wheel with Ctrl, which nobody holds
     box.addEventListener('wheel', e => {
