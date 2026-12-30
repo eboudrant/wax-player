@@ -43,7 +43,7 @@ class InstallDocsTest(unittest.TestCase):
 
     def test_every_skill_says_what_it_is(self):
         skills = sorted((ROOT / "skills").glob("*/SKILL.md"))
-        self.assertEqual(len(skills), 2)
+        self.assertEqual(len(skills), 3)
         for s in skills:
             head = re.match(r"---\nname: (\S+)\ndescription: (.+)\n---\n", s.read_text())
             self.assertIsNotNone(head, s)
