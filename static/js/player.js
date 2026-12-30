@@ -6,6 +6,7 @@
 let playerState = null;
 let _playerPoll = null;
 let _rendererPoll = null;
+let _renderersSeen = [];  // the devices of the list, as last drawn
 let _seeking = false;
 
 // ── renderer picker ──────────────────────────────────────
@@ -100,6 +101,8 @@ async function _refreshRendererList() {
   };
   try {
     const s = await apiGet('/api/renderers');
+    _renderersSeen = s.renderers;
+    Asleep.listed(s.renderers);
     const html = _rendererListHtml(s);
     // only redraw on change: a redraw under the pointer would swallow the click
     if (list.dataset.html !== html) {
@@ -140,6 +143,7 @@ async function searchRenderers() {
 }
 
 async function selectRenderer(udn) {
+  if (Asleep.choosing(_renderersSeen.find(r => r.udn === udn), () => selectRenderer(udn))) return;
   try {
     const was = playerState;
     _applyState(await apiPost('/api/renderers/select', { udn }));
@@ -172,11 +176,16 @@ async function toggleIncognito() {
   }
 }
 
-const PLAYS = new Set(['play', 'resume', 'next', 'previous', 'queue/jump']);  // what wakes a device
+const PLAYS = new Set(['play', 'resume', 'next', 'previous', 'queue/jump']);  // what starts music
 
-/** A device asleep takes some seconds to wake up: said, so nobody taps again. */
-function _wakingToast(cmd) {
-  if (playerState?.standby && PLAYS.has(cmd)) toast(`Waking ${playerState.renderer.name}…`);
+/** What a "play" is about, as the page knows it; '' when it is several albums, or not known. */
+function _musicName({ album_id, track_id, index, playlist, track_ids }) {
+  if (playlist !== undefined) return Playlists.nameOf(playlist);
+  const seen = [...(_currentAlbum?.tracks || []), ..._searchResults];
+  if (track_id !== undefined) return seen.find(t => t.id === track_id)?.title || '';
+  if (track_ids) return track_ids.length === 1 ? seen.find(t => t.id === track_ids[0])?.title || '' : '';
+  if (index && _currentAlbum?.id === album_id) return _currentAlbum.tracks[index]?.title || '';
+  return (_currentAlbum?.id === album_id ? _currentAlbum : albums.find(a => a.id === album_id))?.title || '';
 }
 
 /** `patience`: ms after which no answer is a failure, for a command that others wait for. */
@@ -187,7 +196,8 @@ async function playerCommand(cmd, body = {}, patience = 0) {
     toast('Choose a device first');
     return;
   }
-  _wakingToast(cmd);
+  if (cmd === 'pause' || cmd === 'stop') Asleep.halted();
+  if (PLAYS.has(cmd) && Asleep.far() && await Asleep.asks({ start: cmd, body, name: _musicName(body), again: () => playerCommand(cmd, body, patience) })) return;
   if (playerState?.renderer?.udn === BrowserPlayer.udn && BrowserPlayer.press(cmd)) return _pressedHere();
   if (PLAYS.has(cmd) && !await BrowserPlayer.comeHere()) return;
   try {
@@ -680,6 +690,7 @@ function _applyState(s, sent) {
   BrowserPlayer.onState(s);
   _rendererLabel();
   Sleep.update(s);
+  Asleep.update(s);
   _applyIncognito(!!s.incognito);
   const bar = document.getElementById('now-playing');
   const t = s.track;
@@ -821,7 +832,10 @@ const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has fai
 async function _queueCommand(op, body = {}) {
   const sent = WaxZone.get();
   let r, s;
-  _wakingToast(`queue/${op}`);
+  if (op === 'jump' && Asleep.far()) {
+    const name = _queueShown?.items.find(it => (body.entry ? it.entry === body.entry : it.pos === body.pos))?.title;
+    if (await Asleep.asks({ start: 'queue/jump', body, name, again: () => _queueCommand(op, body).then(s => s && _loadQueue(true)) })) return null;
+  }
   if (op === 'jump' && !await BrowserPlayer.comeHere()) return null;
   try {
     r = await fetch(`/api/player/queue/${op}`, {

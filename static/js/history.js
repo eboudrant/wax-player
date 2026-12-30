@@ -161,6 +161,8 @@ async function loadHistory(force = false, opened = false) {
 }
 
 async function playFromHistory(id, resume) {
+  const name = document.querySelector(`#history-list [data-entry="${id}"] [data-act="row"]`)?.textContent;
+  if (Asleep.far() && await Asleep.asks({ start: 'history/play', name, again: () => playFromHistory(id, resume) })) return;
   try {
     if (!await BrowserPlayer.comeHere()) return;
     const sent = WaxZone.get();

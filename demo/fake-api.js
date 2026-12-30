@@ -183,6 +183,7 @@
       prunedBefore: 0,  // listens up to this id were removed by the size limit
       selected: D.RENDERERS.selected,
       queueMode: 'device',  // a queue per device, 'shared': one for all (like Spotify), or 'auto', server/player.py
+      asleep: Object.fromEntries(D.RENDERERS.renderers.filter(r => r.power === 'standby').map(r => [r.udn, true])),
       zones: {},  // the queues of the other devices: { udn: { queue, index, posBase, cursor } }
       maxVolume: Object.fromEntries(D.RENDERERS.renderers.map(r => [r.udn, r.max_volume])),
       levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
@@ -1549,7 +1550,10 @@
       }
       if ((m = path.match(/^\/api\/history\/(\d+)\/play$/))) {
         try {
-          return ok(playHistory(Number(m[1]), !!body.resume));
+          const answer = playHistory(Number(m[1]), !!body.resume);
+          if (!s.asleep[s.selected]) return ok(answer);
+          s.asleep = { ...s.asleep, [s.selected]: false };  // it wakes up
+          return ok(playerState());
         } catch (e) {
           return err(409, e.message, playerState());
         }
