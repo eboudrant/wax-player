@@ -62,10 +62,15 @@ def page() -> str:
         return _made[config.STATIC_DIR]
 
 
-def may() -> dict[str, str]:
+def may(outside: bool = False) -> dict[str, str]:
     """The header that goes with the page: the browser runs our own files and no other script, also none that somebody got into the page as text.
-    What a button does is no script but words that static/js/acts.js reads. Tailwind's own script needs more, on a developer's computer only."""
-    return {} if config.STYLE_SCRIPT else {"Content-Security-Policy": "script-src 'self'; object-src 'none'; base-uri 'none'"}
+    What a button does is no script but words that static/js/acts.js reads. All forms are the page's own business: none is ever sent.
+    Tailwind's own script needs more, so not on a developer's computer; at the port for outside always."""
+    if config.STYLE_SCRIPT and not outside:
+        return {}
+    return {
+        "Content-Security-Policy": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" + ("; frame-ancestors 'none'" if outside else "")
+    }
 
 
 def _style_by_script(html: str) -> str:

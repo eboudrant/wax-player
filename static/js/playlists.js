@@ -162,8 +162,8 @@ const Playlists = (() => {
         <span class="min-w-0 flex-1"><span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
           <span class="block text-xs text-on-surface-v">${p.tracks ? plural(p.tracks, 'track') : 'No tracks'} · ${plural(p.days_left, 'day')} left</span></span>
         <span class="flex flex-wrap justify-end gap-2">
-          <button class="btn-ghost-new" data-on-click="Playlists.bringBack('${esc(p.id)}')">Bring back</button>
-          <button class="btn-ghost-new" data-on-click="Playlists.purge('${esc(p.id)}')">Delete for good</button></span>
+          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.bringBack(this.dataset.id)">Bring back</button>
+          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.purge(this.dataset.id)">Delete for good</button></span>
       </div>`;
     box.innerHTML = `${_browseHeaderHtml([['Playlists', browseHash('playlists', '')]], 'Deleted playlists', '')}
       <p class="text-sm text-on-surface-v -mt-4 mb-5">They stay here for 30 days, then they are gone. Their tracks stay in your library.</p>
@@ -741,4 +741,4 @@ const Playlists = (() => {
   };
 })();
 
-Acts.add({ Playlists });
+Acts.of('Playlists', Playlists, 'addTo addToNew addTrack bringBack close make named open play purge queue remove removeGone rename trackMenu typed yes');

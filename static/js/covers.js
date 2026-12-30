@@ -71,14 +71,12 @@ function _renderCoverSource(source, list, error) {
     const current = c.digest && c.digest === _coverAlbum.art_hash;
     return `
       <button class="cover-choice ${current ? 'current' : ''}" data-on-click="chooseCover('${source}', ${i}, this)" title="Use this cover">
-        <span class="cover-thumb"><img alt="" src="${esc(thumb)}" loading="lazy" data-on-error="dropCoverChoice(this)"></span>
+        <span class="cover-thumb"><img alt="" src="${esc(thumb)}" loading="lazy" data-broken="choice"></span>
         <span class="block text-xs text-on-surface truncate mt-1">${esc(c.label || '')}</span>
         <span class="block text-3xs text-outline truncate">${esc(c.detail || '')}</span>
       </button>`;
   }).join('');
 }
-
-function dropCoverChoice(img) { img.closest('.cover-choice').remove(); }
 
 async function chooseCover(source, index, btn) {
   const c = _coverFound[source]?.[index];
@@ -156,4 +154,4 @@ function _coverApplied(album) {
   }
 }
 
-Acts.add({ chooseCover, dropCoverChoice, openCoverPicker, resetCover, searchCovers, uploadCover });
+Acts.add({ chooseCover, openCoverPicker, resetCover, searchCovers, uploadCover });

@@ -506,6 +506,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if rel.endswith("/") or rel == "lab":  # a folder (the component lab): its index page
                 rel = rel.rstrip("/") + "/index.html"
             f = self._inside(config.STATIC_DIR, rel)
+            if f and f.suffix.lower() == ".html" and (config.STATIC_DIR / "lab").resolve() not in f.resolve().parents:
+                return self._404()  # a page goes out as a page, with the header that says what may run in it; the lab is for home only
             return self._send_static(f) if f else self._404()
         if p.startswith("/art/"):
             f = art.art_path(p[len("/art/") :])

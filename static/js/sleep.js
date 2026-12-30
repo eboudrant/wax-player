@@ -18,7 +18,7 @@ const Sleep = (() => {
     if (on && asked === r.udn) return `<button class="filter-chip active shrink-0" data-udn="${esc(r.udn)}" data-on-click="Sleep.power(this.dataset.udn, false)">Stop and sleep</button>`;
     const label = `${on ? 'Put to sleep' : 'Wake'}: ${r.name}`;
     return `<button class="power-btn ${on ? 'on' : ''}" data-udn="${esc(r.udn)}" title="${esc(label)}" aria-label="${esc(label)}"
-      data-on-click="Sleep.${on && r.playing ? 'ask' : 'power'}(this.dataset.udn, ${!on})"><i class="bi bi-power"></i></button>`;
+      data-on-click="${on && r.playing ? 'Sleep.ask(this.dataset.udn)' : `Sleep.power(this.dataset.udn, ${!on})`}"><i class="bi bi-power"></i></button>`;
   }
 
   /** Something plays there: it is said before it stops. */
@@ -71,7 +71,7 @@ const Sleep = (() => {
     const box = document.getElementById('sleep-timer');
     const r = s?.renderer, t = s?.sleep;
     const ours = !!(s && !s.external && s.queue_length);  // the end of a track or an album is known for our own music only
-    const chip = (label, body, on) => `<button class="filter-chip ${on ? 'active' : ''}" aria-pressed="${on}" data-on-click="Sleep.set(${esc(JSON.stringify(body))})">${label}</button>`;
+    const chip = (label, what, on) => `<button class="filter-chip ${on ? 'active' : ''}" aria-pressed="${on}" data-on-click="Sleep.set(${what})">${label}</button>`;
     const does = r && (r.udn === BrowserPlayer.udn ? 'The music pauses' : s.can_sleep ? `${r.name} goes to sleep` : `The music on ${r.name} pauses`);
     const html = !r || s.standby ? '' : `
       <button class="w-full flex items-center gap-2 min-h-11 text-left" aria-expanded="${open}" data-on-click="Sleep.fold()">
@@ -82,8 +82,8 @@ const Sleep = (() => {
       </button>${open ? `
       <p class="text-xs ${t ? 'text-primary' : 'text-outline'} mb-2">${esc(t ? `${does} ${when(t)}` : does)}${t ? '' : ' after:'}</p>
       <div class="flex flex-wrap gap-2">
-        ${MINUTES.map(m => chip(`${m} min`, { minutes: m }, false)).join('')}
-        ${ours ? chip(`This ${track()}`, { after: 'track' }, t?.after === 'track') + (track() === 'track' ? chip('This album', { after: 'album' }, t?.after === 'album') : '') : ''}
+        ${MINUTES.map(m => chip(`${m} min`, `{ minutes: ${m} }`, false)).join('')}
+        ${ours ? chip(`This ${track()}`, "{ after: 'track' }", t?.after === 'track') + (track() === 'track' ? chip('This album', "{ after: 'album' }", t?.after === 'album') : '') : ''}
         ${t ? '<button class="update-link text-xs" data-on-click="Sleep.set({})">Turn off</button>' : ''}
       </div>` : ''}`;
     if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
@@ -129,4 +129,4 @@ const Sleep = (() => {
   return { choices, says, button, ask, power, set, fold, picker, timer, update };
 })();
 
-Acts.add({ Sleep });
+Acts.of('Sleep', Sleep, 'ask fold power set');

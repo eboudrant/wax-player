@@ -1,17 +1,20 @@
 /**
  * What a button does, written on it: data-on-click="queueJump(3)" where a page would have onclick="queueJump(3)".
- * The server tells the browser to run the files of the page and nothing else (server/pagefiles.py MAY), so a script that is written into the page is
+ * The server tells the browser to run the files of the page and nothing else (server/pagefiles.py may), so a script that is written into the page is
  * not run, whoever wrote it. These words are no script: they are read here, and can say only this:
  *   togglePlay(); Outside.typed()                 calls, one after another
  *   setVolume(this.value), showAlbum(3, 'x', [1])  with numbers, 'words', true, false, null, [lists], { names: values }
  *   this, this.value, this.checked, this.dataset.x, event, and what another call gives back: Number(this.value)
  *   event.stopPropagation(); event.preventDefault()
- * Only what a file has named with Acts.add can be called. Whatever is more than that is a function of its own.
+ * All of it is read before any of it is done. What can be called are the names that a file gave, one by one, and nothing else:
+ *   Acts.add({ showAlbum, toggleLike });  Acts.of('Outside', Outside, 'add turn');
+ * No name for what takes an address, a selector or HTML. Numbers and words of ours stand in the text itself; what comes from anywhere else (an id, a
+ * name) goes into data-x and is taken by this.dataset.x. Only what a person does is listened to, never an event that comes by itself (error, toggle).
  */
 const Acts = (() => {
-  const EVENTS = ['click', 'change', 'input', 'keydown', 'submit', 'paste', 'drop', 'dragover', 'toggle', 'error'];
+  const EVENTS = ['click', 'change', 'input', 'keydown', 'submit', 'paste', 'drop', 'dragover'];
   const SELECTOR = EVENTS.map(e => `[data-on-${e}]`).join();
-  const known = Object.assign(Object.create(null), { Number });
+  const known = new Map([['Number', [null, Number]]]);  // the written name -> [what it belongs to, the function]
   const read = new Map();  // the words -> what they mean
 
   const TOKEN = /\s*(?:('(?:[^'\\]|\\.)*')|(-?\d+(?:\.\d+)?)(?![\w.])|([A-Za-z_$][\w$]*)|([()[\]{},.:;]))/y;
@@ -28,7 +31,7 @@ const Acts = (() => {
     return out;
   }
 
-  /** The words as { steps, names }: each step, as each value, is a function of (the element, the event); `names` is what it calls or hands on. */
+  /** The words as { steps, names }: each step, as each value, is a function of (the element, the event); `names` is what it calls. */
   function parse(text) {
     const t = tokens(text), names = [];
     let i = 0;
@@ -47,7 +50,7 @@ const Acts = (() => {
       if (is('[')) { i++; const all = list(']', value); return (el, e) => all.map(v => v(el, e)); }
       if (is('{')) {
         i++;
-        const all = list('}', () => { const name = word(); need(':'); return [name, value()]; });
+        const all = list('}', () => { const name = word(); if (name === '__proto__') wrong(); need(':'); return [name, value()]; });
         return (el, e) => Object.fromEntries(all.map(([name, v]) => [name, v(el, e)]));
       }
       if (t[i] && 'value' in t[i]) { const { value: v } = t[i++]; return () => v; }
@@ -57,11 +60,11 @@ const Acts = (() => {
       while (is('.')) { i++; path.push(word()); }
       if (first === 'this') return own(path);
       if (first === 'event') return path.length ? wrong() : (el, e) => e;
-      names.push([first, ...path]);
-      if (!is('(')) return () => found(first, path)[1];
-      i++;
+      const name = [first, ...path].join('.');
+      names.push(name);
+      need('(');
       const given = list(')', value);
-      return (el, e) => { const [of, f] = found(first, path); return f.apply(of, given.map(v => v(el, e))); };
+      return (el, e) => { const [of, f] = known.get(name); return f.apply(of, given.map(v => v(el, e))); };
     }
 
     function own(path) {
@@ -87,25 +90,27 @@ const Acts = (() => {
     return { steps, names };
   }
 
-  /** [what it belongs to, the function]: a registered name, or one that a registered object has itself. */
-  function found(first, path) {
-    let of, at = known[first];
-    for (const name of path) { of = at; at = of && Object.hasOwn(of, name) ? of[name] : undefined; }
-    if (typeof at !== 'function') throw new ReferenceError(`${[first, ...path].join('.')} is not one of the page's acts`);
-    return [of, at];
-  }
-
+  /** Its steps; an error when one thing in it is not known, and then nothing of it is done. */
   function meant(text) {
     if (!read.has(text)) {
       if (read.size > 5000) read.clear();
       read.set(text, parse(text));
     }
-    return read.get(text);
+    const { steps, names } = read.get(text);
+    for (const name of names) if (!known.has(name)) throw new ReferenceError(`${name} is not one of the page's acts`);
+    return steps;
   }
+
+  function put(name, of, f) {
+    if (typeof f !== 'function') throw new TypeError(`${name} is no function`);
+    known.set(name, [of, f]);
+  }
+  function add(functions) { for (const [name, f] of Object.entries(functions)) put(name, null, f); }
+  function of(name, module, names) { for (const n of names.split(' ')) put(`${name}.${n}`, module, module[n]); }
 
   function run(e) {
     const el = e.currentTarget, text = el.getAttribute(`data-on-${e.type}`);
-    if (text) for (const step of meant(text).steps) step(el, e);
+    if (text) for (const step of meant(text)) step(el, e);
   }
 
   // The element itself listens, as with onclick, so what stops an event and what comes first stay as they were. The same listener twice is one.
@@ -124,14 +129,14 @@ const Acts = (() => {
   /** What is wrong with such words, "" when nothing is: for the tests, which look at each one that a page shows. */
   function wrong(text) {
     try {
-      for (const [first, ...path] of meant(text).names) found(first, path);
+      meant(text);
       return '';
     } catch (e) {
       return e.message;
     }
   }
 
-  return { start, wrong, EVENTS, add: names => Object.assign(known, names) };
+  return { start, wrong, EVENTS, add, of, names: () => [...known.keys()] };
 })();
 if (typeof document !== 'undefined') Acts.start();
 if (typeof module !== 'undefined' && module.exports) module.exports = Acts;

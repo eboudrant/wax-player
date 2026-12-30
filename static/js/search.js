@@ -38,7 +38,7 @@ function _trackResultHtml(t) {
     ? `<img alt="" src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   return `
-    <div class="queue-row track-row-search" data-track-id="${t.id}" data-on-click="playerCommand('play', {album_id: ${t.album_id}, track_id: ${t.id}})" title="Play the album from this track">
+    <div class="queue-row track-row-search" data-track-id="${t.id}" data-on-click="playFromTrack(${t.album_id}, ${t.id})" title="Play the album from this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([t.title, t.artist].filter(Boolean).join(', '))} data-slide class="text-sm text-on-surface truncate">${esc(t.title)}</p>
@@ -53,6 +53,8 @@ function _trackResultHtml(t) {
       </div>
     </div>`;
 }
+
+function tracksAgain() { searchTracks(document.getElementById('filter-input').value); }
 
 function showAllTracksFound() {
   _searchShowAll = true;
@@ -69,7 +71,7 @@ function _renderTrackResults(q, lost = false) {
   }
   box.classList.remove('hidden');
   if (lost) {
-    box.innerHTML = moreFailedHtml("searchTracks(document.getElementById('filter-input').value)", 'The tracks');
+    box.innerHTML = moreFailedHtml('tracksAgain()', 'The tracks');
     return;
   }
   if (!_searchResults.length) {
@@ -90,4 +92,4 @@ function _renderTrackResults(q, lost = false) {
     <h3 class="albums-below font-headline font-bold text-2xl text-on-surface mt-10">Albums</h3>`;
 }
 
-Acts.add({ showAllTracksFound });
+Acts.add({ showAllTracksFound, tracksAgain });

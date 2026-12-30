@@ -409,12 +409,15 @@
     '8px "Press Start 2P"'].map(f => document.fonts.load(f))).then(drawFaces);
   drawFaces();
   // the lab plays nothing: a click on a card does nothing, a heart only shows it
-  window.toggleLike = (kind, id, btn) => {
+  const toggleHeart = (kind, id, btn) => {
     const liked = btn.classList.toggle('liked');
     btn.querySelector('i').classList.replace(liked ? 'bi-heart' : 'bi-heart-fill', liked ? 'bi-heart-fill' : 'bi-heart');
     WaxParticles[liked ? 'hearts' : 'broken'](btn);
   };
-  window.showAlbum = window.playAlbum = window.queueAlbum = window.queueTracks = window.playerCommand = AlbumSets.open = AlbumSets.refuse = () => {};
+  const nothing = () => {};
+  Acts.add({ toggleLike: toggleHeart, ...Object.fromEntries(Acts.names().filter(n => /^(show|play|queue|open|add)[A-Z]\w*$/.test(n)).map(n => [n, nothing])) });
+  Acts.add({ playAlbum: nothing, playTracks: nothing, queueAlbum: nothing, queueTracks: nothing });  // the player's file is not here
+  Acts.of('AlbumSets', { open: nothing, refuse: nothing }, 'open refuse');
 </script>
 </body>
 </html>

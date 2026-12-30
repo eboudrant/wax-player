@@ -208,4 +208,4 @@ const Discs = (() => {
   return { FROM, many, first, html, choose, toggleAll, pick, play, more, showTrack, leave };
 })();
 
-Acts.add({ Discs });
+Acts.of('Discs', Discs, 'more pick play toggleAll');

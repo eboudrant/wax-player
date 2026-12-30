@@ -63,4 +63,4 @@ const Shortcuts = (() => {
   };
 })();
 
-Acts.add({ Shortcuts });
+Acts.of('Shortcuts', Shortcuts, 'page player');

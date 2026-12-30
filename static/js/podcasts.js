@@ -633,4 +633,4 @@ const Podcasts = (() => {
   };
 })();
 
-Acts.add({ Podcasts });
+Acts.of('Podcasts', Podcasts, 'add close filter jump load menu open play rest typed yes');

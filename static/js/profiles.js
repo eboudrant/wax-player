@@ -317,4 +317,4 @@ const Profiles = (() => {
   return { seen, heard, choose, askAgain, menu, mark, byMark, historyHead, renderSettings: renderSettingsPage, edit, save, remove, signedIn, several, me, list: () => list };
 })();
 
-Acts.add({ Profiles });
+Acts.of('Profiles', Profiles, 'choose edit menu remove save');

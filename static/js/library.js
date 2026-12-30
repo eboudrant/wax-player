@@ -234,12 +234,10 @@ function sortedFiltered(chips = true) {
   return items;
 }
 
-function coverMissing(img) { img.parentElement.innerHTML = '<i class="bi bi-vinyl text-3xl text-outline-v"></i>'; }
-
 function _coverHtml(a, cls) {
   const src = artUrl(a, 300);
   return src
-    ? `<img alt="" src="${esc(src)}" loading="lazy" class="${cls}" data-on-error="coverMissing(this)">`
+    ? `<img alt="" src="${esc(src)}" loading="lazy" class="${cls}" data-broken="record">`
     : `<i class="bi bi-vinyl text-3xl text-outline-v"></i>`;
 }
 
@@ -448,6 +446,5 @@ function _watchWall(grid) {
   for (const card of grid.children) _wallWatch.observe(card);
 }
 
-Acts.add({
-  AlbumMenu, clearChips, coverMissing, likedAgain, playLikedTracks, setTagFilter, showAllAlbumsFound, shuffleAlbums, toggleLikedOnly, toggleViewMode,
-});
+Acts.add({ clearChips, likedAgain, playLikedTracks, setTagFilter, showAllAlbumsFound, shuffleAlbums, toggleLikedOnly, toggleViewMode });
+Acts.of('AlbumMenu', AlbumMenu, 'toggle');

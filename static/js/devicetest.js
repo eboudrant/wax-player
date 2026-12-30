@@ -454,4 +454,4 @@ const DeviceTest = (() => {
   return { open, all: () => _intro(), start, wake, answer, stop, report, reported, copy, settingsHtml, verdictHtml, markHtml, askHtml, later };
 })();
 
-Acts.add({ DeviceTest });
+Acts.of('DeviceTest', DeviceTest, 'all answer copy later open report reported start stop wake');

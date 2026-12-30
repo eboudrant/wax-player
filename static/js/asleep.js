@@ -229,4 +229,4 @@ const Asleep = (() => {
 
 if (typeof module !== 'undefined') module.exports = Asleep;
 
-Acts.add({ Asleep });
+Acts.of('Asleep', Asleep, 'here wake');

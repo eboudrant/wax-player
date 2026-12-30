@@ -155,10 +155,16 @@ const FullScreen = (() => {
 
 function toggleFullscreen() { FullScreen.toggle(); }
 
-/** A button of ours for a file field, which looks different in each browser and stays hidden. */
-function pressFor(id) { document.getElementById(id).click(); }
+/** A button of ours for the file field beside it, which looks different in each browser and stays hidden. */
+function pressFileField(button) { button.parentElement.querySelector('input[type="file"]').click(); }
 
-function hidePicture(img) { img.style.display = 'none'; }
+// A picture that does not come, by its data-broken. It happens by itself, so it is no act of the page (acts.js) but one of these three.
+const BROKEN = {
+  hide: img => { img.style.display = 'none'; },
+  record: img => { img.parentElement.innerHTML = '<i class="bi bi-vinyl text-3xl text-outline-v"></i>'; },
+  choice: img => img.closest('.cover-choice').remove(),
+};
+document.addEventListener('error', e => { const what = e.target.dataset?.broken; if (what && Object.hasOwn(BROKEN, what)) BROKEN[what](e.target); }, true);
 
 /** An hour that is typed changes with each digit, a slider with each arrow key: saved once it stays as it is, is left, or the page goes.
  *  An hour half typed is empty: not saved. The page may draw the field anew meanwhile: `save` looks whether it `isConnected` still. */
@@ -187,4 +193,4 @@ const _saveAllNow = () => { for (const input of [..._savedSoon.keys()]) _saveNow
 window.addEventListener('pagehide', _saveAllNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) _saveAllNow(); });  // a phone may never say more than this
 
-Acts.add({ hidePicture, pressFor, saveSoon, toggleFullscreen });
+Acts.add({ pressFileField, toggleFullscreen });

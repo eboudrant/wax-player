@@ -132,7 +132,7 @@ const Outside = (() => {
           <button type="button" class="btn-ghost-new" aria-label="Copy the line for Google" data-on-click="Outside.copy()"><i class="bi bi-clipboard"></i></button></div>`
     : '<span class="block mt-1">It is shown here once the address is saved.</span>'}</div>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <button type="button" class="btn-ghost-new" data-on-click="pressFor('outside-file')"><i class="bi bi-filetype-json"></i> Choose Google's JSON file</button>
+        <button type="button" class="btn-ghost-new" data-on-click="pressFileField(this)"><i class="bi bi-filetype-json"></i> Choose Google's JSON file</button>
         <span class="flex-1 min-w-[12rem] text-xs text-outline">Or paste its text into either field below.</span>
         <input id="outside-file" type="file" class="hidden" accept=".json,application/json" aria-label="Google's JSON file" data-on-change="Outside.choose(this)">
       </div>
@@ -193,8 +193,8 @@ const Outside = (() => {
 
   /** Browsers and devices together, the last used first. */
   function _list() {
-    const all = [..._devices().map(d => ({ ..._device(d), out: 'takeOut', label: 'Remove' })),
-      ...state.browsers.map(b => ({ ...b, icon: DeviceKinds.icon(DeviceKinds.named(b.browser || '')), name: b.browser || 'A browser', says: `${esc(_who(b.address))}. Last used ${_when(b.used)}`, out: 'out', label: 'Sign out' }))];
+    const all = [..._devices().map(d => ({ ..._device(d), out: 'Outside.takeOut(this.dataset.id)', label: 'Remove' })),
+      ...state.browsers.map(b => ({ ...b, icon: DeviceKinds.icon(DeviceKinds.named(b.browser || '')), name: b.browser || 'A browser', says: `${esc(_who(b.address))}. Last used ${_when(b.used)}`, out: 'Outside.out(this.dataset.id)', label: 'Sign out' }))];
     return `<ul class="divide-y divide-outline-v/20">${all.sort((a, b) => !!b.new - !!a.new || b.used - a.used).map(x => `
       <li class="flex ${x.new ? 'flex-wrap sm:flex-nowrap' : ''} items-center gap-3 py-3 first:pt-0 last:pb-0">
         <i class="bi ${x.icon} text-xl text-primary"></i>
@@ -202,7 +202,7 @@ const Outside = (() => {
           <span class="block text-xs text-outline mt-0.5">${x.says}</span></span>
         <span class="flex gap-3 ml-auto">
           ${x.new ? `<button class="btn-ghost-new" aria-label="Seen: ${esc(x.name)}" data-id="${esc(x.id)}" data-on-click="Outside.seen(this.dataset.id)">Seen</button>` : ''}
-          <button class="btn-ghost-new btn-danger" aria-label="${x.label} ${esc(x.name)}" data-id="${esc(x.id)}" data-on-click="Outside.${x.out}(this.dataset.id)">Remove</button>
+          <button class="btn-ghost-new btn-danger" aria-label="${x.label} ${esc(x.name)}" data-id="${esc(x.id)}" data-on-click="${x.out}">Remove</button>
         </span>
       </li>`).join('')}</ul>`;
   }
@@ -465,4 +465,4 @@ const Outside = (() => {
   return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, cleanUp, seen, allOut, removeDevice, deviceName, day };
 })();
 
-Acts.add({ Outside });
+Acts.of('Outside', Outside, 'add allOut away change check choose cleanUp copy drop more out paste put saveAddress saveClient seen takeOut turn typed');

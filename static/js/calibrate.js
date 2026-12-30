@@ -212,4 +212,4 @@ const Calibration = (() => {
   return { open, start, stop, save, init };
 })();
 
-Acts.add({ Calibration });
+Acts.of('Calibration', Calibration, 'open save start stop');

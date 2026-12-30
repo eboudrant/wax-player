@@ -167,4 +167,4 @@ const Invite = (() => {
   return { open, choose, make, remove };
 })();
 
-Acts.add({ Invite });
+Acts.of('Invite', Invite, 'choose make open remove');

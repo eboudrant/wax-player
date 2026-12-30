@@ -801,7 +801,7 @@ class DoorHandler(Handler):
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Vary", "Accept-Encoding")
         self.send_header("Strict-Transport-Security", ONLY_HTTPS)
-        for header in pagefiles.may().items():
+        for header in pagefiles.may(outside=True).items():
             self.send_header(*header)
         self.send_header("Cache-Control", AS_IT_IS)
         self.send_header("Content-Length", str(len(body)))

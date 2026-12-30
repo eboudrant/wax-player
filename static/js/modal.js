@@ -199,4 +199,4 @@ const AppModal = (() => {
   return { show, hide, close, leave, getInstance, top };
 })();
 
-Acts.add({ AppModal });
+Acts.of('AppModal', AppModal, 'hide show');

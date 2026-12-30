@@ -289,7 +289,7 @@ docker rm wax-player</pre></details>`;
             <span class="block text-xs text-outline">${esc(why)}</span></span>
         </label>
         ${a.on && a.available ? `<label class="flex items-center gap-2 text-xs text-outline mt-2 pl-7">after
-          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled' : ''} data-on-change="saveSoon(this, Updates.setAutoTime)"
+          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled' : ''} data-on-change="Updates.timeTyped(this)"
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>` : ''}</div>`;
   }
 
@@ -550,6 +550,8 @@ docker rm wax-player</pre></details>`;
   }
 
   /** The hour: only what says it is drawn again, somebody may still be typing in it. */
+  const timeTyped = input => saveSoon(input, setAutoTime);
+
   async function setAutoTime(input) {
     try {
       await _filesPost('/api/update/auto', { time: input.value }, { keepalive: true });
@@ -564,7 +566,7 @@ docker rm wax-player</pre></details>`;
     }
   }
 
-  return { init, render, seen, setCheck, setAuto, setAutoTime, notThisOne, checkNow, checkFromMenu, opened, confirmUpdate, confirmBack, latestNotes, notesOf };
+  return { init, render, seen, setCheck, setAuto, timeTyped, notThisOne, checkNow, checkFromMenu, opened, confirmUpdate, confirmBack, latestNotes, notesOf };
 })();
 
-Acts.add({ Updates });
+Acts.of('Updates', Updates, 'checkNow confirmBack confirmUpdate latestNotes notThisOne notesOf setAuto setCheck timeTyped');

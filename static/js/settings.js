@@ -105,7 +105,8 @@ function _openDevices() {
 }
 
 /** A device opened or closed: kept, so the list looks the same after a save (it is drawn again) or another visit. */
-function deviceToggled(el) {
+document.addEventListener('toggle', e => { if (e.target.matches?.('.settings-device')) _deviceToggled(e.target); }, true);
+function _deviceToggled(el) {
   const open = _openDevices();
   if (el.open) open.add(el.dataset.udn);
   else open.delete(el.dataset.udn);
@@ -176,7 +177,7 @@ async function renderDeviceSettings() {
   }
   const open = _openDevices();
   box.innerHTML = r.renderers.map(d => `
-    <details class="settings-device bg-surface-low rounded-lg" data-udn="${esc(d.udn)}" ${open.has(d.udn) ? 'open' : ''} data-on-toggle="deviceToggled(this)">
+    <details class="settings-device bg-surface-low rounded-lg" data-udn="${esc(d.udn)}" ${open.has(d.udn) ? 'open' : ''}>
       <summary class="flex items-center gap-4 px-4 py-3">
         <i class="bi ${DeviceKinds.icon(DeviceKinds.of(d))} text-xl text-primary"></i>
         <span class="flex-1 min-w-0">
@@ -272,7 +273,7 @@ function _meterSettingsHtml(d) {
         <label class="flex items-center gap-3" title="Move the needles later or earlier to match what you hear (the device keeps some sound before playing it)">
           <span>Timing</span>
           <input type="range" min="-1000" max="1000" step="10" value="${m.delay_ms}" class="np-volume w-32" style="--fill:${(m.delay_ms + 1000) / 20}%"
-            data-udn="${udn}" data-on-input="_showMeterDelay(this)" data-on-change="saveSoon(this, saveMeterDelay)" aria-label="Meter timing for ${esc(d.name)}">
+            data-udn="${udn}" data-on-input="_showMeterDelay(this)" data-on-change="meterDelayMoved(this)" aria-label="Meter timing for ${esc(d.name)}">
           <span class="w-24 text-on-surface tabular-nums" data-delay-label>${_delayLabel(m.delay_ms)}</span>
         </label>
         <button class="text-primary hover:underline" data-udn="${udn}" data-name="${esc(d.name)}" data-on-click="Calibration.open(this.dataset.udn, this.dataset.name)"
@@ -280,7 +281,7 @@ function _meterSettingsHtml(d) {
         <label class="flex items-center gap-3" title="How far the needles go: lower it when they sit higher than the device's own meters, raise it when they sit lower">
           <span>Sensitivity</span>
           <input type="range" min="50" max="130" step="5" value="${m.sensitivity ?? 100}" class="np-volume w-32" style="--fill:${_sensitivityFill(m.sensitivity ?? 100)}"
-            data-udn="${udn}" data-on-input="_showMeterSensitivity(this)" data-on-change="saveSoon(this, saveMeterSensitivity)" aria-label="Meter sensitivity for ${esc(d.name)}">
+            data-udn="${udn}" data-on-input="_showMeterSensitivity(this)" data-on-change="meterSensitivityMoved(this)" aria-label="Meter sensitivity for ${esc(d.name)}">
           <span class="w-10 text-on-surface tabular-nums" data-sensitivity-label>${m.sensitivity ?? 100}%</span>
         </label>
         <label class="flex items-center gap-2 ${['blue', 'amber', 'silver'].includes(WaxDesign.token(null, 'meter-face')) ? '' : 'hidden'}" title="The amplifier's rated power per channel: the watts scale of the meters that have one (this power at 0 dB)">
@@ -492,6 +493,7 @@ function _showExperiment(x, s) {
 
 async function setExperiment(input, path) {
   const x = EXPERIMENTS.find(x => x.path === path);
+  if (!x) return;
   try {
     const s = await _filesPost(`/api/settings/${path}`, { on: input.checked });
     _showExperiment(x, s);
@@ -1354,9 +1356,12 @@ const SettingsNav = (() => {
   return { show, again, has, summary, tidy, find, findKey, clear, open, reveal };
 })();
 
+const meterDelayMoved = input => saveSoon(input, saveMeterDelay), meterSensitivityMoved = input => saveSoon(input, saveMeterSensitivity);
+
 Acts.add({
-  _showMaxVolume, _showMeterDelay, _showMeterSensitivity, addFolder, addFolderKey, browseFolders, copyDuplicatePath, deviceToggled, keepInstead,
-  openDuplicateAlbum, openDuplicates, openEmptyTrash, removeFolder, saveIdleSleep, saveLevelling, saveMaxVolume, saveMeterDelay, saveMeterPower,
-  saveMeterSensitivity, selectDuplicate, selectDuplicates, setCoverColors, setExperiment, setHistoryLimit, setMeterLook, setQueueMode, setScanCheck,
-  setTextSizeSetting, setTheme, SettingsNav, startFixSelected, startRemove, tryVolumeAgain,
+  _showMaxVolume, _showMeterDelay, _showMeterSensitivity, addFolder, addFolderKey, browseFolders, copyDuplicatePath, keepInstead, meterDelayMoved,
+  meterSensitivityMoved, openDuplicateAlbum, openDuplicates, openEmptyTrash, removeFolder, saveIdleSleep, saveLevelling, saveMaxVolume,
+  saveMeterPower, selectDuplicate, selectDuplicates, setCoverColors, setExperiment, setHistoryLimit, setMeterLook, setQueueMode, setScanCheck,
+  setTextSizeSetting, setTheme, startFixSelected, startRemove, tryVolumeAgain,
 });
+Acts.of('SettingsNav', SettingsNav, 'clear find findKey open');

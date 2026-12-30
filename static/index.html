@@ -655,7 +655,7 @@
           <button class="btn-ghost-new shrink-0" type="submit"><i class="bi bi-search"></i> Search</button>
         </form>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-outline">
-          <button type="button" id="cover-own" class="cover-own" data-on-click="pressFor('cover-file')"><i class="bi bi-upload"></i> Use my own picture</button>
+          <button type="button" id="cover-own" class="cover-own" data-on-click="pressFileField(this)"><i class="bi bi-upload"></i> Use my own picture</button>
           <input id="cover-file" type="file" class="hidden" accept="image/jpeg,image/png,image/webp" data-on-change="uploadCover(this)" aria-label="Your own picture">
           <span id="cover-current"></span>
           <button id="cover-reset" class="hidden text-primary hover:underline" data-on-click="resetCover()">Back to the cover from your files</button>
@@ -882,10 +882,10 @@
     <div class="flex items-center gap-1 shrink-0">
       <button id="np-shuffle" class="np-btn np-mode for-music hidden md:inline-flex" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
       <button class="np-btn hidden sm:inline-flex for-episode" data-on-click="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
-      <button id="np-prev" class="np-btn for-music hidden sm:inline-flex" data-on-click="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
+      <button id="np-prev" class="np-btn for-music hidden sm:inline-flex" data-on-click="playPrevious()" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" data-on-click="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
       <button class="np-btn for-episode" data-on-click="Podcasts.jump(30)" title="30 seconds forward" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button>
-      <button id="np-next" class="np-btn for-music" data-on-click="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
+      <button id="np-next" class="np-btn for-music" data-on-click="playNext()" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
       <button id="np-repeat" class="np-btn np-mode for-music hidden md:inline-flex" data-repeat data-on-click="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
       <button id="np-expand" class="np-btn hidden sm:inline-flex" data-on-click="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
       <button id="np-queue" class="np-btn" data-on-click="toggleQueue()" title="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list text-xl"></i></button>
@@ -954,10 +954,10 @@
       <div class="npf-transport">
         <button id="npf-shuffle" class="npf-icon npf-mode for-music" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
         <button class="npf-btn for-episode" data-on-click="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
-        <button id="npf-prev" class="npf-btn for-music" data-on-click="playerCommand('previous')" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
+        <button id="npf-prev" class="npf-btn for-music" data-on-click="playPrevious()" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
         <button id="npf-play" class="npf-btn npf-btn-main" data-on-click="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
         <button class="npf-btn for-episode" data-on-click="Podcasts.jump(30)" title="30 seconds forward" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button>
-        <button id="npf-next" class="npf-btn for-music" data-on-click="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
+        <button id="npf-next" class="npf-btn for-music" data-on-click="playNext()" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
         <button id="npf-repeat" class="npf-icon npf-mode for-music" data-repeat data-on-click="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
       </div>
       <div id="npf-actions" class="npf-actions">

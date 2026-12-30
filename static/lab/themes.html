@@ -33,6 +33,7 @@
     Silver hifi's dial, Graphite's case). It appears here, in Tokens, and in Settings &gt; Appearance.</p>
   <div class="lab-themes" id="themes"></div>
 </main>
+<script src="../js/acts.js"></script>
 <script src="../js/helpers.js"></script>
 <script src="../js/keys.js"></script>
 <script src="../js/library.js"></script>
@@ -40,7 +41,7 @@
 <script src="../js/discs.js"></script>
 <script src="lab.js"></script>
 <script>
-  window.showAlbum = window.playAlbum = window.queueAlbum = window.toggleLike = () => {};
+  Acts.add({ showAlbum: () => {}, toggleLike: () => {} });  // nothing is pressed here
   const panel = t => `
     <section class="lab-theme" data-theme="${t.id}">
       <div class="lab-theme-name"><b>${t.name}</b><code>data-theme="${t.id}" · meters: <span data-face></span></code></div>

@@ -28,7 +28,7 @@ function _discHeadingHtml(album, t) {
       ${art ? `<img src="/art/${esc(art)}-300.jpg" alt="" loading="lazy" class="w-9 h-9 rounded object-cover shrink-0">` : ''}
       <p class="min-w-0 flex-1 truncate font-label text-3xs uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}${own ? ` <span class="text-on-surface-v normal-case tracking-normal text-xs font-body ml-1">${esc(own)}</span>` : ''}</p>
       <span class="flex items-center shrink-0">
-        <button class="track-action" data-on-click="playerCommand('play', {track_ids: [${ids}]})" title="Play this disc" aria-label="Play disc ${t.disc_no}"><i class="bi bi-play-fill"></i></button>
+        <button class="track-action" data-on-click="playTracks([${ids}])" title="Play this disc" aria-label="Play disc ${t.disc_no}"><i class="bi bi-play-fill"></i></button>
         <button class="track-action" data-on-click="queueTracks([${ids}], 'next')" title="Play this disc next" aria-label="Play disc ${t.disc_no} next"><i class="bi bi-arrow-return-right"></i></button>
         <button class="track-action" data-on-click="queueTracks([${ids}], 'end')" title="Add this disc to the queue" aria-label="Add disc ${t.disc_no} to the queue"><i class="bi bi-plus-lg"></i></button>
       </span>
@@ -88,7 +88,7 @@ function _playsTitle(t) {
 function _renderAlbumBody(album, track = null) {
   const cover = artUrl(album, 800);
   const coverHtml = cover
-    ? `<div class="album-cover relative group"><img src="${esc(cover)}" alt="" data-on-error="hidePicture(this)">
+    ? `<div class="album-cover relative group"><img src="${esc(cover)}" alt="" data-broken="hide">
         <button data-home class="cover-edit-btn" data-on-click="openCoverPicker()" title="Choose another cover" aria-label="Change cover"><i class="bi bi-image"></i> Change cover</button></div>`
     : `<div class="album-cover flex flex-col gap-3 items-center justify-center text-outline-v"><i class="bi bi-vinyl text-6xl"></i>
         <button data-home class="btn-ghost-new" data-on-click="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;

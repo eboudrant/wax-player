@@ -732,4 +732,5 @@ const Selection = (() => {
   return { active, start, stop, tap, mark, refresh, init, toggleMode: () => (active() ? stop() : start()), group: () => AlbumSets.open(ids) };
 })();
 
-Acts.add({ AlbumSets, Selection });
+Acts.of('Selection', Selection, 'group stop tap');
+Acts.of('AlbumSets', AlbumSets, 'open openSuggestion pickOrder refuse refuseSuggestion save search toggleCovers ungroup');

@@ -927,6 +927,30 @@ class OutsideTest(test_door.Doors):
         """It ends the profile's listen on every device: from outside it is not there."""
         self.assertEqual(self.out("kim", "POST", "/api/player/incognito", {"on": True}, client=C1)[0], 403)
 
+    def test_no_page_goes_out_without_saying_what_may_run_in_it(self):
+        cookie = f"{door.SESSION}=kim"
+        for path in ("/static/index.html", "/static/sign-in.html", "/static/INDEX.HTML", "/static/js/../index.html"):
+            self.assertIn(self.ask(self.home, "GET", path)[0], (403, 404), path)
+            self.assertIn(self.ask(self.door, "GET", path, Cookie=cookie)[0], (400, 403, 404), path)
+        for path in ("/", "/index.html", "/nothing", "/static/nothing.html", "/static/lab/index.html"):
+            for as_whom in ({"Cookie": cookie}, {}):
+                _, headers, _ = self.ask(self.door, "GET", path, **as_whom)
+                if "text/html" in (headers["Content-Type"] or ""):
+                    self.assertIn("base-uri 'none'", headers["Content-Security-Policy"] or "", (path, as_whom))
+        self.assertEqual(self.ask(self.home, "GET", "/static/lab/index.html")[0], 200, "the component lab, at home")
+
+    def test_a_script_comes_from_the_page_s_folder_only(self):
+        """'self' in the header holds as long as nothing else that is served here can pass for one."""
+        for path in sorted((config.STATIC_DIR.parent / "server").glob("*.py")):
+            says = [
+                line
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if re.search(r"(java|ecma)script", line, re.I) and not line.lstrip().startswith("#")
+            ]
+            self.assertEqual(says, [line for line in says if line.startswith("_TEXT = ")], f"{path.name}: which files are packed, and nothing more")
+        for path in ("/api/status", "/"):
+            self.assertEqual(self.ask(self.home, "GET", path)[1]["X-Content-Type-Options"], "nosniff", path)
+
     def test_the_page_knows_that_it_is_outside(self):
         status, page = self.out("kim", "GET", "/")
         self.assertEqual(status, 200)
@@ -939,8 +963,8 @@ class OutsideTest(test_door.Doors):
         home = self.ask(self.home, "GET", "/")[1]
         again = self.ask(self.home, "GET", "/", If_None_Match=home["ETag"])
         self.assertEqual(again[0], 304)
-        for sent in headers, home, again[1]:
-            self.assertEqual(sent["Content-Security-Policy"], pagefiles.may()["Content-Security-Policy"], "only our own scripts run")
+        for sent, outside in (headers, True), (home, False), (again[1], False):
+            self.assertEqual(sent["Content-Security-Policy"], pagefiles.may(outside)["Content-Security-Policy"], "only our own scripts run")
         self.assertNotIn("public", self.ask(self.door, "GET", "/static/vendor/tailwind-3.4.17.js", Cookie=f"{door.SESSION}=kim")[1]["Cache-Control"])
         script = re.search(rb'src="(/static/js/player\.js\?v=[0-9a-f]{12})"', page)[1].decode()
         kept = self.ask(self.door, "GET", script, Cookie=f"{door.SESSION}=kim")

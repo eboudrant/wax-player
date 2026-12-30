@@ -230,4 +230,4 @@ const AlbumEdit = (() => {
   return { open, save, init, group, coverChanged, fieldHtml, FIELDS, loose: _loose };
 })();
 
-Acts.add({ AlbumEdit });
+Acts.of('AlbumEdit', AlbumEdit, 'group open save');

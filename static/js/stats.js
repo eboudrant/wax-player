@@ -92,7 +92,7 @@ async function renderStats() {
     <div class="grid md:grid-cols-2 gap-x-12 gap-y-12">
       ${section('Top albums', s.top_albums.map((a, i) => _statRow(i + 1, _cover(a.art_hash), a.album, esc(a.artist || ''), `${a.plays}×`, a.id ? `showAlbum(${a.id})` : '')).join(''))}
       ${section('Top tracks', s.top_tracks.map((tr, i) => _statRow(i + 1, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${esc(tr.album)}`, `${tr.plays}×`,
-        tr.id ? `playerCommand('play', {album_id: ${tr.album_id}, track_id: ${tr.id}})` : '')).join(''))}
+        tr.id ? `playFromTrack(${tr.album_id}, ${tr.id})` : '')).join(''))}
       ${section('Top artists', s.top_artists.map((ar, i) => _statRow(i + 1, '<div class="w-10 h-10 rounded-full bg-surface-high flex items-center justify-center"><i class="bi bi-person text-outline"></i></div>',
         ar.artist, `${ar.tracks} tracks`, `${ar.plays}×`, '')).join(''))}
       ${section('Recently played', s.recent.map(r => _statRow(0, _cover(r.art_hash), r.title, `${esc(r.artist)} · ${esc(r.album)}`, _ago(r.played_at), r.album_id ? `showAlbum(${r.album_id})` : '')).join(''))}

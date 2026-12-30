@@ -69,7 +69,7 @@ async function renderBackupSettings(saved = [], opened = false) {
       </div>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
         <label class="flex items-center gap-2">at
-          <input id="backup-time" type="time" value="${esc(s.time)}" ${off} data-on-change="saveSoon(this, saveBackupTime)"
+          <input id="backup-time" type="time" value="${esc(s.time)}" ${off} data-on-change="backupTimeTyped(this)"
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>
         <label class="flex items-center gap-2">keep the last
           <select id="backup-keep" ${off} data-on-change="saveBackupSettings({ keep: Number(this.value) })"
@@ -226,6 +226,7 @@ async function saveBackupSettings(changes) {
 }
 
 /** The hour: nothing is drawn again, somebody may still be typing in it. */
+const backupTimeTyped = input => saveSoon(input, saveBackupTime);
 async function saveBackupTime(input) {
   try {
     await _filesPost('/api/backup/settings', { time: input.value }, { keepalive: true });
@@ -303,6 +304,6 @@ function _reloadWhenBack() {
 }
 
 Acts.add({
-  backupNow, connectDrive, disconnectDrive, forgetDriveClient, saveBackupDir, saveBackupSettings, saveBackupTime, saveDriveClient, showAllBackups,
+  backupNow, backupTimeTyped, connectDrive, disconnectDrive, forgetDriveClient, saveBackupDir, saveBackupSettings, saveDriveClient, showAllBackups,
   startRestore,
 });

@@ -208,6 +208,12 @@ function _musicName({ album_id, track_id, index, playlist, track_ids, episode })
 }
 
 /** `patience`: ms after which no answer is a failure, for a command that others wait for. */
+function playPrevious() { playerCommand('previous'); }
+function playNext() { playerCommand('next'); }
+function playTracks(ids) { playerCommand('play', { track_ids: ids }); }
+/** The album, from this track on. */
+function playFromTrack(album, track) { playerCommand('play', { album_id: album, track_id: track }); }
+
 async function playerCommand(cmd, body = {}, patience = 0) {
   if (PLAYS.has(cmd) && !playerState?.renderer && !await Asleep.hasDevice({ start: cmd, body, again: () => playerCommand(cmd, body, patience) })) return;
   if (cmd === 'pause' || cmd === 'stop') Asleep.halted();
@@ -1034,6 +1040,7 @@ async function clearUpcoming() {
 }
 
 Acts.add({
-  _queueMenu, closeQueue, cycleRepeat, openRendererPicker, playAlbum, playerCommand, queueAlbum, queueJump, queueMove, queueRemove, queueTracks,
-  searchRenderers, selectRenderer, selectThisBrowser, setVolume, toggleIncognito, togglePlay, toggleQueue, toggleShuffle, volumeStep,
+  _queueMenu, closeQueue, cycleRepeat, openRendererPicker, playAlbum, playFromTrack, playNext, playPrevious, playTracks, queueAlbum, queueJump,
+  queueMove, queueRemove, queueTracks, searchRenderers, selectRenderer, selectThisBrowser, setVolume, toggleIncognito, togglePlay, toggleQueue,
+  toggleShuffle, volumeStep,
 });

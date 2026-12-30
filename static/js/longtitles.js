@@ -125,4 +125,4 @@ const Marquee = (() => {
   return { text, playing, stop };
 })();
 
-Acts.add({ TrackTitles });
+Acts.of('TrackTitles', TrackTitles, 'toggle');
