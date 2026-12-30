@@ -1369,7 +1369,10 @@
       return { ...D.LIBRARIES.scan, check_min: s.scanCheck ?? 5 };
     }
 
-    const look = () => ({ theme: mine().theme || s.theme || 'black-hifi', meters: mine().meterLook || s.meterLook || 'dark', cover_colors: mine().coverColors || s.coverColors || 'slight' });
+    const look = () => {
+      const theme = mine().theme || s.theme || 'black-hifi';
+      return { theme, meters: mine().meterLook || s.meterLook || 'dark', cover_colors: mine().coverColors || s.coverColors || (theme === 'wax' ? 'off' : 'slight') };
+    };
 
     function status() {
       tick();

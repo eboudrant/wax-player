@@ -208,6 +208,20 @@ test('every theme has its colours, and the parts that have their own', () => {
   assert.equal(theme('silver-hifi').light, true);
 });
 
+test('Wax has two faces, and its player is black in both', () => {
+  const { default: first, themes } = json('themes.json'), wax = themes.find(t => t.id === 'wax');
+  assert.equal(first, 'black-hifi', 'what a client shows for a name it does not know');
+  assert.deepEqual([wax.light, wax.colors.bg, wax.colors['on-surface']], [false, '#111111', '#ffffff']);
+  assert.deepEqual([wax.light_face.light, wax.light_face.colors.bg, wax.light_face.colors['on-surface']], [true, '#ffffff', '#111111']);
+  for (const part of ['bar', 'now']) for (const f of [wax, wax.light_face]) assert.deepEqual([f.parts[part].bg, f.parts[part]['on-surface']], ['#111111', '#ffffff'], part);
+  assert.deepEqual(themes.filter(t => t.light_face).map(t => t.id), ['wax']);
+  const CoverColors = require('../static/js/cover-colors.js');
+  for (const f of [wax, wax.light_face]) for (const back of ['bg', 'surface-low', 'surface', 'surface-high']) for (const ink of ['on-surface', 'on-surface-v', 'outline']) {
+    const c = CoverColors.contrast(CoverColors.fromHex(f.colors[ink]), CoverColors.fromHex(f.colors[back]));
+    assert.ok(c >= 4.5, `${ink} on ${back}, ${f.light ? 'white' : 'black'}: ${c.toFixed(2)}`);
+  }
+});
+
 test('the figures of Stats: the cases, on the page\'s own code', () => {
   const c = json('cases/stats.json');
   const page = vm.createContext({ localStorage: { getItem: () => null, setItem() {} } });

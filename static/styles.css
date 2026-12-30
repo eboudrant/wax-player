@@ -212,6 +212,9 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 @media (prefers-color-scheme: light) {
   [data-theme="wax"], [data-theme="wax"] [data-wx-part="chrome"] {
+    --wx-chart-finished: var(--wx-ochre-600);  /* deeper on a white page */
+    --wx-chart-skipped: var(--wx-cobalt-600);
+    --wx-chart-stopped: var(--wx-cerise-600);
     --wx-nav-shadow: var(--wx-grey-250);
     --wx-head-edge: 1px solid rgb(var(--wx-grey-950));
   }
@@ -226,6 +229,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 [data-theme="wax"] [data-wx-part="now"] {
   --wx-part-image: repeating-radial-gradient(circle at var(--wp-cover-x, 50%) var(--wp-cover-y, 38%), transparent 0 46px, rgb(var(--wx-white) / 0.1) 46.5px 48px, transparent 48.5px 49px);
+  background-image: var(--wx-part-image);  /* .np-full sets its background after the parts */
 }
 @media (max-width: 767px) {
   [data-theme="wax"] [data-wx-part="now"] { --wx-part-image: repeating-radial-gradient(circle at var(--wp-cover-x, 50%) var(--wp-cover-y, 28%), transparent 0 30px, rgb(var(--wx-white) / 0.1) 30.5px 32px, transparent 32.5px 33px); }
