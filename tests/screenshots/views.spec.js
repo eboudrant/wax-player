@@ -2025,7 +2025,7 @@ test.describe('Player', () => {
     await expect(chosen).toHaveCount(1);
     await expect(chosen).toContainText('Living Room');
     await expect(chosen.getByText('Living Room')).toHaveCSS('font-weight', '700');
-    await expect(page.locator('#renderer-list').getByText('Studio')).not.toHaveCSS('font-weight', '700');
+    await expect(page.locator('#renderer-list').getByText('Studio')).toHaveCSS('font-weight', '400');
     await expect(page).toHaveScreenshot('device-picker.png');
   });
 
@@ -2059,7 +2059,7 @@ test.describe('Player', () => {
     await expect(top).toHaveClass(/bi-phone/);
     await page.locator('#renderer-btn').click();
     await expect(row.locator('i').first()).toHaveClass(/bi-phone-fill text-primary/);
-    await expect(row).toContainText('Plays on that phone');
+    await expect(row).toHaveText(/^\s*Kitchen phone\s+Phone\s*$/);
     await expect(row).not.toContainText('Out of reach');
 
     for (const [model, name, icon] of [['Web browser', 'Safari on Mac', /bi-laptop-fill/], ['Web browser', 'Safari on iPhone', /bi-phone-fill/], ['Tablet', 'Kitchen tablet', /bi-tablet-landscape-fill/]]) {

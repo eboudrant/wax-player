@@ -40,7 +40,7 @@ function _rendererRowHtml({ selected, onclick = 'selectRenderer(this.dataset.udn
             data-udn="${esc(udn)}" onclick="${onclick}" ${selected ? 'aria-current="true"' : ''} ${gone ? 'disabled' : ''}>
       <i class="bi ${icon} ${selected && !gone ? 'text-primary' : 'text-outline'} ${gone ? 'opacity-[0.45]' : ''} text-xl"></i>
       <span class="flex-1 min-w-0">
-        <span class="block text-sm text-on-surface truncate ${selected ? 'font-bold' : ''} ${gone ? 'opacity-70' : ''}">${esc(name)}</span>${asleep ? '<span class="sr-only">Asleep</span>' : ''}
+        <span class="play-on-name block text-sm truncate ${gone ? 'opacity-70' : ''}">${esc(name)}</span>${asleep ? '<span class="sr-only">Asleep</span>' : ''}
         <span class="block text-xs text-outline truncate">${gone ? 'Out of reach' : subHtml}</span>
       </span>
     </button>`;
