@@ -46,7 +46,7 @@ The page tests run Playwright in Docker against a mocked API with invented data
 - `npm run style` makes the file again (in the page tests' image, made by
   `npm run test:screenshots:build`). A page test fails while it is old, and leaves the new one with its results.
 - While you work on the page, start the server with `STYLE_SCRIPT=1`: Tailwind's script makes the style in the browser, so a new name shows
-  at once. Without it, a name that is not in the file does nothing.
+  at once. Without it, a name that is not in the file does nothing. Movement is less smooth with it: judge that without.
 - Write a name whole (`open ? 'px-2' : 'px-4'`), never put together (`px-${n}`): it would not be found. The page tests name one they meet.
 - Two changes to the file that conflict: make it again, never join it by hand.
 
