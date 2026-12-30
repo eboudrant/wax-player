@@ -374,7 +374,7 @@ This project was vibe-coded with [Claude Code](https://claude.ai/code).
 
 Wax Player is under the [MIT](LICENSE) license.
 
-The icon was drawn by [@ahnyeshana](https://www.instagram.com/ahnyeshana/).
+The icon, and the letters of the title, were drawn by [@ahnyeshana](https://www.instagram.com/ahnyeshana/).
 
 The page's script, icons and fonts are other people's work, kept in [`static/vendor/`](static/vendor/) with their licenses: Tailwind CSS and
 Bootstrap Icons (MIT), and the fonts Barlow, Manrope, Michroma, Montserrat, Noto Serif, Press Start 2P and Saira (SIL Open Font License).

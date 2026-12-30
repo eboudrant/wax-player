@@ -1,7 +1,7 @@
 # docs: who drew the icon
 
 ## Intent
-Prompts summary: credit the artist who drew the icon.
+Prompts summary: credit the artist who drew the icon; the letters of the title are cut from the same drawing.
 
 ## Design
 - One line in the README's License section, with a link to the artist. The artist agrees that the icon is under the project's MIT license, so no exception is written.
