@@ -4156,6 +4156,7 @@ test.describe('Pages', () => {
   ];
   for (const [theme, font, face, what] of NEWER) {
     test(`${theme}: ${what}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'light' });  // only Wax has two faces: the tests' device is set to dark
       await openLibrary(page, { status: { theme } });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect.poll(() => page.evaluate(f => document.fonts.check(`16px "${f}"`), font)).toBe(true);
