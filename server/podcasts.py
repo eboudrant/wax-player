@@ -366,8 +366,7 @@ def start_background() -> None:
             _wake.wait(20)
             _wake.clear()
             try:
-                due_step()
-                if picture_step():
+                if due_step() | picture_step():
                     _wake.set()  # perhaps there is another one
                 if time.monotonic() - tidied > 6 * HOUR:
                     tidied = time.monotonic()
@@ -392,6 +391,7 @@ def check() -> dict:
             (now, now, now - CHECK_SECONDS),
         )
         c.commit()
+    _wake.set()
     return {"ok": True}
 
 

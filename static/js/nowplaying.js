@@ -458,7 +458,7 @@ const NowPlaying = (() => {
     $('npf-fill').style.width = `${pct}%`;
     $('npf-thumb').style.left = `${pct}%`;
     const p = dur ? fmtDuration(pos) : '';
-    const d = dur ? fmtDuration(dur) : '';
+    const d = !dur ? '' : isEpisode(playerState?.track) ? `\u2212${fmtDuration(Math.max(0, dur - pos))}` : fmtDuration(dur);  // an episode: what is left
     if ($('npf-pos').textContent !== p) $('npf-pos').textContent = p;
     if ($('npf-dur').textContent !== d) $('npf-dur').textContent = d;
     const seek = $('npf-seek');  // every frame: the attributes only when they change
@@ -516,7 +516,8 @@ const NowPlaying = (() => {
     _showTheme();
     const t = s?.track;
     const now = !t && s?.external ? s.now : null;
-    if (t && levels?.trackId !== t.id) {
+    const episode = isEpisode(t);
+    if (t && !episode && levels?.trackId !== t.id) {
       levels = null;
       _loadLevels(t.id);
     }
@@ -531,17 +532,20 @@ const NowPlaying = (() => {
     const idle = !t && !now;
     const title = t ? t.title : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
     const artist = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
-    const albumName = t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
+    const albumName = episode ? episodeDay : t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
     // beside the cover one line each (the whole of them on the details side, and as a tooltip)
     Marquee.text($('npf-title'), title);
     if (open) Marquee.playing($('npf-title'));
     $('npf-title').title = title;
-    const artistHtml = idle ? esc(artist) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
+    const artistHtml = idle ? esc(artist) : episode ? Podcasts.link(t) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
     drawLinks($('npf-artist'), artistHtml);
     const album = $('npf-album');
     album.textContent = albumName;
     album.disabled = !t;
     album.onclick = t ? () => openDrawer('album') : null;
+    const aboutIt = episode ? 'About this episode' : "The album's details";
+    $('npf-details-btn').title = $('npf-cover').title = aboutIt;
+    $('npf-details-btn').setAttribute('aria-label', aboutIt);
     $('npf-d-title').textContent = title;
     drawLinks($('npf-d-artist'), artistHtml);
     $('npf-d-album').textContent = albumName;
@@ -559,10 +563,10 @@ const NowPlaying = (() => {
     $('npf-seek').classList.toggle('no-track', !t?.duration);
 
     const heart = $('npf-heart');
-    const key = t ? `${t.id}:${t.liked}` : '';
+    const key = t && !episode ? `${t.id}:${t.liked}` : '';
     if (heart.dataset.key !== key) {
       heart.dataset.key = key;
-      heart.innerHTML = t ? heartButton('track', t.id, t.liked, 'text-2xl') : '';
+      heart.innerHTML = key ? heartButton('track', t.id, t.liked, 'text-2xl') : '';
     }
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
@@ -573,7 +577,7 @@ const NowPlaying = (() => {
     $('npf-volume').classList.toggle('hidden', !vol);
     if (vol && !_volumeHeld && Date.now() - _volumeTouched > 2000) showVolume(s.volume);
     $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
-    $('npf-meters-note').classList.toggle('hidden', !now);
+    $('npf-meters-note').classList.toggle('hidden', !now && !episode);
     _fitIfChanged();
     _kick();
   }
@@ -600,6 +604,7 @@ const NowPlaying = (() => {
   let factsKey;                // what the details show: an album id, or another source and its format
   let detailsAlbum = null;     // the playing album once it is in
   async function _showFacts(t, now) {
+    if (isEpisode(t)) return _showEpisode(t);
     const id = t?.album_id ?? null;
     const key = id ?? `other:${now?.encoding || ''}`;
     if (factsKey === key) { _showTrackLine(t); return; }  // the same: nothing to build again (the scroll stays)
@@ -622,6 +627,28 @@ const NowPlaying = (() => {
     _showFactsLine(playerState);
     _showTrackLine(playerState?.track);
     $('npf-d-about').innerHTML = _albumInfoHtml(a, true);
+    _showMore();
+  }
+
+  /** An episode: when it came out, under its podcast's name, and its notes on the details side. */
+  let episodeDay = '';
+  async function _showEpisode(t) {
+    const key = `episode:${t.id}`;
+    if (factsKey === key) return;
+    factsKey = key;
+    factsFor = detailsAlbum = null;
+    factsHtml = '';
+    _showFactsLine(null);
+    _showTrackLine(t);
+    $('npf-d-about').innerHTML = '';
+    $('npf-details').scrollTop = 0;
+    const say = day => { $('npf-album').textContent = $('npf-d-album').textContent = episodeDay = day; };
+    say('');
+    let e;
+    try { e = await Podcasts.withNotes(t.id); } catch (err) { return; }  // somebody else's podcast: its name is enough
+    if (factsKey !== key) return;
+    say(Podcasts.day(e.published));
+    $('npf-d-about').innerHTML = Podcasts.notesHtml(e);
     _showMore();
   }
 

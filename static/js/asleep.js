@@ -21,7 +21,9 @@ const Asleep = (() => {
   /** A resume, next, previous or a place of the queue, played here: the tracks of that device's queue, which one first, and where in it.
    *  null: nothing to play. */
   function fromQueue({ start, items, index, position = 0, repeat = 'off', entry = null, pos = null }) {
-    const at = i => ({ track_ids: items.map(t => t.id), index: i, position: 0 });
+    const music = items.filter(t => t.kind !== 'episode');
+    const at = i => (items[i].kind === 'episode' ? { episode: items[i].id, position: 0 }  // it goes on at its own place
+      : { track_ids: music.map(t => t.id), index: music.indexOf(items[i]), position: 0 });
     if (!items.length) return null;
     if (start === 'queue/jump') {
       const i = items.findIndex(t => (entry !== null ? t.entry === entry : t.pos === pos));
@@ -162,7 +164,7 @@ const Asleep = (() => {
   async function _playThere({ position, ...music }) {
     const zone = WaxZone.get();
     await playerCommand('play', music);
-    if (position >= 5 && WaxZone.get() === zone && playerState.renderer?.udn === zone && playerState.track?.id === music.track_ids[music.index]) _seekCommand(position);
+    if (position >= 5 && WaxZone.get() === zone && playerState.renderer?.udn === zone && playerState.track?.id === music.track_ids?.[music.index]) _seekCommand(position);
   }
 
   /** The device of the page was chosen in the list for a start that waited: it is woken without a question. */

@@ -1094,6 +1094,45 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 @media (max-width: 639px) { .pl-line { gap: 0.5rem; grid-template-columns: 22px 40px minmax(0, 1fr) auto auto 28px; } }
 @media (prefers-reduced-motion: reduce) { .pl-dragging .pl-line { transition: none; } }
 
+/* ── podcasts (podcasts.js) ─────────────────────────────── */
+.pod-heading { margin-bottom: 0.9rem; font-family: var(--wx-font-headline); font-size: var(--wx-text-lg); font-weight: 700; color: rgb(var(--wx-on-surface)); }
+.pod-cover { display: flex; align-items: center; justify-content: center; background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-outline)); font-size: var(--wx-text-4xl); }
+.pod-news { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; font-family: var(--wx-font-label); font-size: var(--wx-text-2xs); letter-spacing: 0.06em; text-transform: uppercase; color: rgb(var(--wx-on-surface-v)); }
+.pod-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-danger)); }  /* new: never alone, a word says it too */
+.pod-bar { display: block; height: 4px; margin-top: 0.5rem; border-radius: 2px; background: rgb(var(--wx-outline) / 0.3); overflow: hidden; }
+.pod-bar > span { display: block; height: 100%; border-radius: 2px; background: rgb(var(--wx-primary)); }
+.pod-go-on { display: flex; align-items: center; gap: 1rem; }
+.pod-go-on-cover { flex: none; width: 72px; height: 72px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-2xl); }
+.pod-play { flex: none; width: 52px; height: 52px; }
+.pod-page { display: grid; gap: 1.75rem; }
+.pod-head { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 1rem; align-items: center; align-content: start; }
+.pod-head > :not(.album-cover, .pod-names) { grid-column: 1 / -1; }
+.pod-head .album-cover { border-radius: var(--wx-radius-lg); }
+@container (min-width: 48rem) {
+  .pod-page { grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 3rem; align-items: start; }
+  .pod-head { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+}
+.pod-go { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; min-height: 48px; }
+.pod-about { font-size: var(--wx-text-sm); line-height: 1.6; color: rgb(var(--wx-on-surface-v)); white-space: pre-line; overflow-wrap: anywhere; }
+.pod-leave { justify-self: start; }
+.pod-trouble { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.pod-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 64px; padding: 0.7rem 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3); cursor: pointer; }
+.pod-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }
+.pod-title-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.pod-title { min-width: 0; font-weight: 600; color: rgb(var(--wx-on-surface)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-line.current .pod-title { color: rgb(var(--wx-primary)); }
+.pod-line.played .pod-title { font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
+.pod-says { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); font-variant-numeric: tabular-nums; }
+.pod-line .pod-more { display: inline-flex; opacity: 1; }
+.pod-found { display: flex; align-items: center; gap: 0.9rem; min-height: 72px; margin-top: 1rem; }
+.pod-found-cover { flex: none; width: 72px; height: 72px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-2xl); }
+.about-text .pod-notes { white-space: pre-line; overflow-wrap: anywhere; }
+.pod-links { font-size: var(--wx-text-sm); line-height: 2; overflow-wrap: anywhere; }
+/* what an episode has in place of what a track has: 30 seconds back and forward, no shuffle, repeat or heart */
+body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: none; }
+.jump-30 { position: relative; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35em; line-height: 1; }
+.jump-30 b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: 0.08em; font-family: var(--wx-font-body); font-size: 0.34em; font-weight: 800; letter-spacing: 0; }
+
 /* ── browse: tabs, genre / tag / folder cards, the track list ── */
 .browse-tab {
   font-family: inherit;

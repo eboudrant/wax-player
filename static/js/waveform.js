@@ -62,7 +62,7 @@ const Waveform = (() => {
 
   function update(s) {
     const t = s?.track;
-    if (!t || s.external) {
+    if (!t || s.external || isEpisode(t)) {
       wave = null;
       loadingId = null;
       _mode();

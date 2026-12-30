@@ -372,7 +372,7 @@ function renderLibrary() {
     grid.innerHTML = '';
     _placeAlbums(false);
     document.getElementById('library-tracks').classList.add('hidden');
-    document.getElementById('library-empty').classList.toggle('hidden', !!albums.length || browseMode === 'tracks' || browseMode === 'playlists');
+    document.getElementById('library-empty').classList.toggle('hidden', !!albums.length || ['tracks', 'playlists', 'podcasts'].includes(browseMode));
     return;
   }
   if (browseMode !== 'albums') {

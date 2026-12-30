@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────────────────────────
 //  BROWSE: the library by albums, artists, genres, tags, folders, or as one long track list
-//  Routes: #library, #library/playlists[/deleted] (playlists.js), #library/artists[/<artist>], #library/genres[/<genre>], #library/tags[/<tag>],
+//  Routes: #library, #library/playlists[/deleted] (playlists.js), #library/podcasts (podcasts.js), #library/artists[/<artist>], #library/genres[/<genre>], #library/tags[/<tag>],
 //          #library/folders[/<path>], #library/tracks
 // ─────────────────────────────────────────────────────────────────
 
-const BROWSE_MODES = ['albums', 'playlists', 'artists', 'genres', 'tags', 'folders', 'tracks'];
+const BROWSE_MODES = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'tags', 'folders', 'tracks'];
 let browseMode = 'albums';
 let browseValue = '';  // the genre (its key), tag or folder being looked at; '' for the list of them
 const NO_GENRE = '~none';  // the place for albums without a genre tag
@@ -22,7 +22,7 @@ function setBrowse(mode, value = '') {
   if (onScreen) _viewScroll[browseHash()] = window.scrollY;
   browseMode = mode;
   browseValue = value;
-  if (!_albumsLoaded && mode !== 'tracks' && mode !== 'playlists') return;  // not loaded yet: loadAlbums() renders
+  if (!_albumsLoaded && !['tracks', 'playlists', 'podcasts'].includes(mode)) return;  // not loaded yet: loadAlbums() renders
   renderLibrary();
   if (mode === 'albums') searchTracks(document.getElementById('filter-input').value);
   if (onScreen) window.scrollTo(0, _viewScroll[browseHash()] || 0);
@@ -120,7 +120,7 @@ function browseAlbumFilter() {
 
 /** True when the page shows a list of genres, tags or tracks rather than an album grid. */
 function browseIsList() {
-  return browseMode === 'tracks' || browseMode === 'playlists' || (['artists', 'genres', 'tags'].includes(browseMode) && browseValue === '');
+  return ['tracks', 'playlists', 'podcasts'].includes(browseMode) || (['artists', 'genres', 'tags'].includes(browseMode) && browseValue === '');
 }
 
 // ── the header: tabs, sort options per place ─────────────
@@ -151,6 +151,7 @@ function _renderBrowseChrome() {
   const html = sorts.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
   if (select.innerHTML !== html) select.innerHTML = html;
   select.value = value;
+  document.getElementById('sort-box').classList.toggle('hidden', browseMode === 'podcasts');  // they are in the order of their names
   const dir = document.getElementById('sort-dir');
   dir.classList.toggle('hidden', browseMode !== 'tracks');
   dir.innerHTML = `<i class="bi ${trackDesc ? 'bi-sort-down-alt' : 'bi-sort-up-alt'}"></i>`;
@@ -162,12 +163,12 @@ function _renderBrowseChrome() {
   document.getElementById('view-toggle').style.visibility = browseIsList() ? 'hidden' : '';
   document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
   document.getElementById('filter-input').placeholder = {
-    tracks: 'Search tracks…', playlists: 'Search playlists…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
+    tracks: 'Search tracks…', playlists: 'Search playlists…', podcasts: 'Search podcasts…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
     artists: browseValue ? undefined : 'Find an artist…',
   }[browseMode] || 'Search tracks, albums, artists, folders…';
 }
 
-/** Seven tabs are wider than a phone: the chosen one comes into view, and the names fade at an edge with more behind it (styles.css). */
+/** Eight tabs are wider than a phone: the chosen one comes into view, and the names fade at an edge with more behind it (styles.css). */
 let _tabShown = '';
 function _showTab() {
   const box = document.getElementById('browse-tabs'), on = box.querySelector('.active');
@@ -294,6 +295,10 @@ function renderBrowseBody() {
   }
   if (browseMode === 'playlists') {
     Playlists.draw();
+    return false;
+  }
+  if (browseMode === 'podcasts') {
+    Podcasts.draw();
     return false;
   }
   if (browseMode === 'artists') {

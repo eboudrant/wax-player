@@ -141,6 +141,7 @@ const Profiles = (() => {
     if (currentView === 'settings') renderSettings();
     if (currentView === 'album') reloadAlbumPage();
     Playlists.again();
+    Podcasts.again();
   }
 
   window.addEventListener('storage', e => { if (e.key === 'wp.profile') { AppModal.hide('profile-ask'); _everythingAgain(); } });  // chosen in another tab

@@ -82,6 +82,7 @@
       <nav id="browse-tabs" class="flex gap-4 md:gap-5 overflow-x-auto no-scrollbar mb-2" aria-label="Browse the library">
         <a class="browse-tab" data-mode="albums" href="#library">Albums</a>
         <a class="browse-tab" data-mode="playlists" href="#library/playlists">Playlists</a>
+        <a class="browse-tab" data-mode="podcasts" href="#library/podcasts">Podcasts</a>
         <a class="browse-tab" data-mode="artists" href="#library/artists">Artists</a>
         <a class="browse-tab" data-mode="genres" href="#library/genres">Genres</a>
         <a class="browse-tab" data-mode="tags" href="#library/tags">Tags</a>
@@ -101,7 +102,7 @@
             <i class="bi bi-x text-lg"></i>
           </button>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div id="sort-box" class="flex items-center gap-1.5 shrink-0">
           <i class="bi bi-sort-down text-primary text-sm"></i>
           <select id="sort-select" class="bg-transparent border-none focus:ring-0 font-label text-xs font-bold uppercase tracking-wider text-on-surface-v cursor-pointer pr-7" onchange="onSortChange(this.value)" aria-label="Sort">
             <option value="artist">Artist</option>
@@ -162,6 +163,13 @@
   <main class="px-6 md:px-10 xl:px-14 pt-6 pb-32 w-full">
     <div id="playlist-body" class="@container"></div>
     <p id="playlist-say" class="sr-only" aria-live="polite"></p>
+  </main>
+</div>
+
+<!-- ── VIEW: PODCAST (#podcast/<id>, podcasts.js) ───────────── -->
+<div id="view-podcast" class="view hidden">
+  <main class="px-6 md:px-10 xl:px-14 pt-6 pb-32 w-full">
+    <div id="podcast-body" class="@container"></div>
   </main>
 </div>
 
@@ -579,6 +587,38 @@
   </div>
 </div>
 
+<!-- podcasts (podcasts.js): one more from a link, and what an episode is about -->
+<div class="app-modal app-modal-small" id="podcast-add">
+  <div class="app-modal-dialog">
+    <form class="app-modal-content bg-surface rounded-xl overflow-hidden p-6" onsubmit="event.preventDefault(); Podcasts.yes()">
+      <div class="flex items-start justify-between gap-3">
+        <h3 class="font-headline font-bold text-2xl text-on-surface">Add a podcast</h3>
+        <button type="button" data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <p class="text-sm text-on-surface mt-2">Paste the link of its page, or of its feed.</p>
+      <input id="podcast-link" type="text" inputmode="url" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link" oninput="Podcasts.typed()"
+             class="w-full bg-transparent border border-outline rounded-lg mt-4 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
+      <div id="podcast-found" class="pod-found" aria-live="polite"></div>
+      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4" disabled>Add</button>
+      <p class="text-xs text-on-surface-v mt-4">Your server fetches the episodes, so the publisher sees your home's address on the internet. If the link holds a key of yours, your backups hold it too.</p>
+    </form>
+  </div>
+</div>
+<div class="app-modal" id="episode-about">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
+      <div class="p-5 pb-3 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="episode-title" class="font-headline font-bold text-xl text-on-surface break-words"></h3>
+          <p id="episode-sub" class="text-sm text-on-surface-v mt-1"></p>
+        </div>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="episode-body" class="px-5 pb-5 overflow-y-auto flex-1 min-h-0"></div>
+    </div>
+  </div>
+</div>
+
 <div class="app-modal" id="details-modal">
   <div class="app-modal-dialog app-modal-scrollable">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
@@ -852,11 +892,13 @@
       <span id="np-wave-dur" class="np-wave-time right-2"></span>
     </div>
     <div class="flex items-center gap-1 shrink-0">
-      <button id="np-shuffle" class="np-btn np-mode hidden md:inline-flex" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
-      <button id="np-prev" class="np-btn hidden sm:inline-flex" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
+      <button id="np-shuffle" class="np-btn np-mode for-music hidden md:inline-flex" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
+      <button class="np-btn hidden sm:inline-flex for-episode" onclick="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
+      <button id="np-prev" class="np-btn for-music hidden sm:inline-flex" onclick="playerCommand('previous')" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" onclick="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
-      <button id="np-next" class="np-btn" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
-      <button id="np-repeat" class="np-btn np-mode hidden md:inline-flex" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
+      <button class="np-btn for-episode" onclick="Podcasts.jump(30)" title="30 seconds forward" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button>
+      <button id="np-next" class="np-btn for-music" onclick="playerCommand('next')" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
+      <button id="np-repeat" class="np-btn np-mode for-music hidden md:inline-flex" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
       <button id="np-expand" class="np-btn hidden sm:inline-flex" onclick="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
       <button id="np-queue" class="np-btn" onclick="toggleQueue()" title="Up next" aria-controls="queue-drawer" aria-expanded="false"><i class="bi bi-music-note-list text-xl"></i></button>
     </div>
@@ -922,11 +964,13 @@
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
       <div class="npf-transport">
-        <button id="npf-shuffle" class="npf-icon npf-mode" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
-        <button id="npf-prev" class="npf-btn" onclick="playerCommand('previous')" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
+        <button id="npf-shuffle" class="npf-icon npf-mode for-music" data-shuffle onclick="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
+        <button class="npf-btn for-episode" onclick="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
+        <button id="npf-prev" class="npf-btn for-music" onclick="playerCommand('previous')" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
         <button id="npf-play" class="npf-btn npf-btn-main" onclick="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
-        <button id="npf-next" class="npf-btn" onclick="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
-        <button id="npf-repeat" class="npf-icon npf-mode" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
+        <button class="npf-btn for-episode" onclick="Podcasts.jump(30)" title="30 seconds forward" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button>
+        <button id="npf-next" class="npf-btn for-music" onclick="playerCommand('next')" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
+        <button id="npf-repeat" class="npf-icon npf-mode for-music" data-repeat onclick="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
       </div>
       <div id="npf-actions" class="npf-actions">
         <span id="npf-heart" class="npf-heart"></span>
@@ -980,6 +1024,7 @@
 <script src="/static/js/browse.js"></script>
 <script src="/static/js/links.js"></script>
 <script src="/static/js/playlists.js"></script>
+<script src="/static/js/podcasts.js"></script>
 <script src="/static/js/longtitles.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/discs.js"></script>
