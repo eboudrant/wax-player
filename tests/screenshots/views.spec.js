@@ -2196,6 +2196,131 @@ test.describe('Player', () => {
     return { state, asked, ask: page.locator('#asleep-ask') };
   }
 
+  /** No device chosen yet. `asked`: what is sent, in order; `rooms`: the devices, Living Room asleep. */
+  async function noDevice(page) {
+    const { state, asked, ask } = await asleepRoom(page, { renderer: null, zone: '', track: null, queue_length: 0 });
+    const rooms = structuredClone(FAKE.RENDERERS);
+    rooms.selected = '';
+    for (const r of rooms.renderers) Object.assign(r, { selected: false, playing: false, power: r.udn === 'uuid:fake-1' ? 'standby' : 'on' });
+    await page.route('**/api/renderers', r => r.fulfill({ json: rooms }));
+    await page.route('**/api/renderers/select', async r => {
+      const { udn } = r.request().postDataJSON();
+      asked.push(['renderers/select', udn]);
+      Object.assign(state, { zone: udn, renderer: rooms.renderers.find(d => d.udn === udn), standby: udn === 'uuid:fake-1', connected: udn !== 'uuid:fake-1' });
+      await r.fulfill({ json: state });
+    });
+    await page.evaluate(() => { WaxZone.set(''); return pollPlayer(); });
+    asked.length = 0;
+    return { state, asked, ask, list: page.locator('#renderer-modal'), room: n => page.locator(`#renderer-list button[data-udn="uuid:fake-${n}"]`).first() };
+  }
+
+  test('no device yet, Play, and one asleep is chosen: it plays there, without a second question', async ({ page }) => {
+    const { asked, ask, list, room } = await noDevice(page);
+    await page.evaluate(() => { playAlbum(1); });
+    await expect(room(1)).toContainText('Asleep');
+    expect(asked).toEqual([]);
+    await room(1).click();
+    await expect.poll(() => asked).toEqual([['renderers/select', 'uuid:fake-1'], ['player/play', 'uuid', { album_id: 1, index: 0 }]]);
+    await expect(list).toBeHidden();
+    await expect(ask).toBeHidden();
+    await expect(page.locator('#toast-container')).toContainText('Waking Living Room…');
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 25000; _levelAt = Date.now(); playAlbum(2); });
+    await expect(ask, 'later it asks as always').toBeVisible();
+    expect(asked.length).toBe(2);
+  });
+
+  test('no device yet: what was tapped is kept for each way to start music, and sent once', async ({ page }) => {
+    const { state, asked, room } = await noDevice(page);
+    const items = [{ id: 11, entry: 5, pos: 0, title: 'One' }, { id: 12, entry: 6, pos: 1, title: 'Two' }];
+    await page.route('**/api/player/queue', r => r.fulfill({ json: { items, index: -1 } }));
+    for (const [tap, want] of [
+      ["playerCommand('play', { playlist: 3, shuffle: true })", ['player/play', 'uuid', { playlist: 3, shuffle: true }]],
+      ["playerCommand('play', { album_id: 1, track_id: 7 })", ['player/play', 'uuid', { album_id: 1, track_id: 7 }]],
+      ['playFromHistory(3, true)', ['history/3/play', 'uuid', { resume: true }]],
+      ["_queueCommand('jump', { entry: 6, pos: 1 })", ['player/play', 'uuid', { track_ids: [11, 12], index: 1 }]],
+      ["playerCommand('resume')", ['player/play', 'uuid', { track_ids: [11, 12], index: 0 }]],
+    ]) {
+      Object.assign(state, { renderer: null, zone: '' });
+      await page.evaluate(() => { WaxZone.set(''); return pollPlayer(); });
+      asked.length = 0;
+      await page.evaluate(t => { eval(`${t}`); }, tap);
+      await expect(room(2)).toBeVisible();
+      await room(2).evaluate(b => { b.click(); b.click(); });
+      await expect.poll(() => asked, tap).toEqual([['renderers/select', 'uuid:fake-2'], want]);
+      await page.waitForTimeout(350);  // the list has gone, and nothing came after
+      expect(asked.length, tap).toBe(2);
+    }
+  });
+
+  test('no device yet: the list is closed, or opened by hand, and nothing plays', async ({ page }) => {
+    const { asked, list, room } = await noDevice(page);
+    await page.evaluate(() => { playAlbum(1); });
+    await expect(room(2)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await page.evaluate(() => openRendererPicker());
+    await room(2).click();
+    await expect(page.locator('#toast-container')).toContainText('Studio selected');
+    expect(asked).toEqual([['renderers/select', 'uuid:fake-2']]);
+  });
+
+  test('no device yet: one that cannot be chosen says so, and the next one plays', async ({ page }) => {
+    const { asked, room } = await noDevice(page);
+    await page.evaluate(() => { playAlbum(1); });
+    await page.route('**/api/renderers/select', r => r.fulfill({ status: 502, json: { error: 'renderer not found' } }), { times: 1 });
+    await room(1).click();
+    await expect(page.locator('#toast-container')).toContainText('Could not select this device');
+    expect(asked).toEqual([]);
+    await room(2).click();
+    await expect.poll(() => asked.map(a => a[0])).toEqual(['renderers/select', 'player/play']);
+  });
+
+  test('no device yet: a late answer neither closes the list that was opened since, nor changes what is chosen there', async ({ page }) => {
+    const { state, asked, list, room } = await noDevice(page);
+    let late;
+    const answer = new Promise(r => { late = r; });
+    await page.route('**/api/renderers/select', async r => {
+      await answer;
+      await r.fulfill({ json: { ...state, zone: 'uuid:fake-1', renderer: { udn: 'uuid:fake-1', name: 'Living Room' } } });
+    }, { times: 1 });
+    await page.evaluate(() => { playAlbum(1); });
+    await room(1).click();
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await page.evaluate(() => { playerCommand('play', { album_id: 1, track_id: 7 }); });
+    await expect(list).toBeVisible();
+    const said = page.waitForResponse('**/api/renderers/select');
+    late();
+    await said;
+    await page.waitForTimeout(350);
+    await expect(list).toBeVisible();
+    await room(2).click();
+    await expect.poll(() => asked).toEqual([['renderers/select', 'uuid:fake-2'], ['player/play', 'uuid', { album_id: 1, track_id: 7 }]]);
+    await expect(page.locator('#renderer-name')).toHaveText('Studio');
+  });
+
+  test('the device was only not found for a while: Play is for it, with the place it had', async ({ page }) => {
+    const { state, asked, list, room } = await noDevice(page);
+    Object.assign(state, { zone: 'uuid:fake-2', position: 83 });
+    await page.evaluate(() => { WaxZone.set('uuid:fake-2'); return pollPlayer(); });
+    await page.evaluate(() => { playerCommand('resume'); });
+    await room(2).click();
+    await expect.poll(() => asked).toEqual([['renderers/select', 'uuid:fake-2'], ['player/resume', 'uuid', {}]]);
+    asked.length = 0;
+    await expect(list).toBeHidden();
+    await page.evaluate(() => { playerState = { ...playerState, renderer: null }; playerCommand('resume'); });  // found since this page last asked
+    await expect.poll(() => asked).toEqual([['player/resume', 'uuid', {}]]);
+    await expect(list).toBeHidden();
+  });
+
+  test('no device yet, and this browser is chosen: it plays here', async ({ page }) => {
+    const { asked, list } = await noDevice(page);
+    await page.evaluate(() => { playAlbum(1); });
+    await list.getByRole('button', { name: 'This browser' }).click();
+    await expect.poll(() => asked).toEqual([['player/play', 'browser', { album_id: 1, index: 0 }]]);
+    await expect(list).toBeHidden();
+  });
+
   test('Play for a device asleep asks first, and wakes it only then', async ({ page }) => {
     const { asked, ask } = await asleepRoom(page);
     await page.locator('#np-play').click();

@@ -614,6 +614,23 @@ class SleepTest(unittest.TestCase):
         self.assertTrue(player.transfer(src, dst, everything=False))
         self.assertTrue(self.dev.on)
 
+    def test_a_sleeping_device_is_chosen_for_the_first_time_and_plays_at_once(self):
+        nowhere = player.Player(poll=False, udn="")
+        for everything, same in (
+            (True, False),
+            (False, False),
+            (True, True),
+            (False, True),
+        ):  # one queue for all, or each its own; or it was the page's already
+            self.dev.power(False)
+            FakeCambridge.asked.clear()
+            dst = player.Player(poll=False, udn=self.dev.udn)
+            dst.device = self.dev  # chosen, and never asked how it is
+            player.transfer(dst if same else nowhere, dst, everything)
+            self.assertTrue(dst.state()["standby"])
+            dst.play_tracks([1], 0)
+            self.assertEqual((FakeCambridge.asked, self.dev.on), (["ON"], True))
+
     def test_other_brands_have_no_power_button(self):
         other = logic.ScriptedRenderer(udn="uuid:plain", host="127.0.0.2")
         streammagic._known[other.udn] = False

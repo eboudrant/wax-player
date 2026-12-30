@@ -1,5 +1,5 @@
 {
-  "about": "Music is started for a device that sleeps (`standby` in /api/player, `power` \"standby\" in /api/renderers). `asks`: does the client ask first, and send nothing before the answer? `start` is the command, or \"choose\" when another device is chosen while music may play (`playing`); `here`: the device is this phone or browser; `since`: seconds since \"Wake up\" was pressed for it. `out`: what \"play here\" plays when the tap named no music: the tracks of the device's queue (/api/player/queue), which one first, and the second in it; null: it cannot be played here. A tap that named music (an album, a playlist, a track, a line of the history) is sent again as it was, for this phone or browser. \"Wake up\" sends the first command as it was.",
+  "about": "Music is started for a device that sleeps (`standby` in /api/player, `power` \"standby\" in /api/renderers). `asks`: does the client ask first, and send nothing before the answer? `start` is the command, or \"choose\" when another device is chosen while music may play (`playing`); `here`: the device is this phone or browser; `since`: seconds since \"Wake up\" was pressed for it. `listed`: there was no device, this start opened the list of them, and this one was chosen there. `out`: what \"play here\" plays when the tap named no music: the tracks of the device's queue (/api/player/queue), which one first, and the second in it; null: it cannot be played here. A tap that named music (an album, a playlist, a track, a line of the history) is sent again as it was, for this phone or browser. \"Wake up\" sends the first command as it was. `list`: music is started and there is no device yet. The start waits while the list of devices is open (`open`, with the start or null when the list was opened by hand), `tap`: a device is tapped, `chosen` or `refused`: the server's answer to it, `close`: the list is closed. `out`: what was sent to the device chosen, exactly as it was tapped. A place of the queue, or Play, Next and Previous, name no music: when the device chosen is the one that queue belongs to (it was only not found for a while), the command is sent as it was, else what \"play here\" would play of it. An answer to an earlier tap than the last one, or one that comes while something else waits already, is not taken.",
   "asks": [
     {"name": "play, and the device sleeps", "start": "play", "standby": true, "asks": true},
     {"name": "resume, and the device sleeps", "start": "resume", "standby": true, "asks": true},
@@ -23,7 +23,20 @@
     {"name": "and 20 seconds later it still sleeps", "start": "next", "standby": true, "since": 20, "asks": true},
     {"name": "another device is chosen while music plays: the music would go there", "start": "choose", "standby": true, "playing": true, "asks": true},
     {"name": "another device is chosen while nothing plays", "start": "choose", "standby": true, "playing": false, "asks": false},
-    {"name": "another device is chosen, and it is awake", "start": "choose", "standby": false, "playing": true, "asks": false}
+    {"name": "another device is chosen, and it is awake", "start": "choose", "standby": false, "playing": true, "asks": false},
+    {"name": "there was no device, and one that sleeps was chosen in the list which this start opened: that is the answer", "start": "play", "standby": true, "listed": true, "asks": false},
+    {"name": "the next start asks as always", "start": "play", "standby": true, "listed": false, "asks": true}
+  ],
+  "list": [
+    {"name": "a device is chosen: it plays there", "steps": [["open", "an album"], ["tap"], ["chosen"]], "out": ["an album"]},
+    {"name": "the list was opened by hand: choosing plays nothing", "steps": [["open", null], ["tap"], ["chosen"]], "out": []},
+    {"name": "closed, then opened by hand: nothing waits any more", "steps": [["open", "an album"], ["close"], ["open", null], ["tap"], ["chosen"]], "out": []},
+    {"name": "tapped twice: sent once", "steps": [["open", "an album"], ["tap"], ["tap"], ["chosen"], ["chosen"]], "out": ["an album"]},
+    {"name": "one that cannot be chosen: nothing is sent, and another one can be", "steps": [["open", "an album"], ["tap"], ["refused"], ["tap"], ["chosen"]], "out": ["an album"]},
+    {"name": "closed before the answer: chosen, and nothing plays", "steps": [["open", "an album"], ["tap"], ["close"], ["chosen"]], "out": []},
+    {"name": "closed before the answer, and something else started: the late answer does not send it", "steps": [["open", "an album"], ["tap"], ["close"], ["open", "a track"], ["chosen"]], "out": []},
+    {"name": "closed before the answer, something else started, and another device tapped: that one plays it", "steps": [["open", "an album"], ["tap"], ["close"], ["open", "a track"], ["chosen"], ["tap"], ["chosen"]], "out": ["a track"]},
+    {"name": "something else is started: only that waits", "steps": [["open", "an album"], ["close"], ["open", "a track"], ["tap"], ["chosen"]], "out": ["a track"]}
   ],
   "here": [
     {"name": "Play goes on in the track", "start": "resume", "items": [{"id": 11, "entry": 1, "pos": 0}, {"id": 12, "entry": 2, "pos": 1}, {"id": 13, "entry": 3, "pos": 2}], "index": 1, "position": 83, "out": {"track_ids": [11, 12, 13], "index": 1, "position": 83}},

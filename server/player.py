@@ -2511,11 +2511,11 @@ def play_in(pl: Player, dev: Device) -> dict:
 def transfer(src: Player, dst: Player, everything: bool) -> bool:
     """Move the queue from one device to another. `everything` ("shared" mode): the queue always goes, playing,
     paused or not. Otherwise only music that plays goes along, and only to a device that is not playing already."""
+    if dst.device and (not dst.looked or (src is not dst and not everything)):
+        dst.poll_once()  # is it playing, or asleep? (its player may not have polled it yet)
     if src is dst:
         return False
     if not everything:
-        if dst.device:
-            dst.poll_once()  # is it playing? (its player may not have polled it yet)
         with dst.lock:
             if dst._busy():
                 return False
