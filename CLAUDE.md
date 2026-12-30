@@ -109,7 +109,7 @@ button that changes the library, a device or a setting gets it; the owner's guid
 `server/playlists.py` + `static/js/playlists.js` (playlists, each profile's own: `u.playlists`, `u.playlist_tracks`; a change says what is done to which line, by its number `item`, never
 how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/playlists.json` runs on the server and on `demo/fake-api.js`; a track's buttons in every list are `Playlists.trackButtons`), `tests/test_playlists.py`,
 `static/js/podcasts.js` (the Podcasts tab, `#podcast/<id>`, adding from a link (home only), and what an episode is while it plays: `isEpisode(t)`, `body.plays-episode`, where
-`.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album, heart, waveform or levels: look at `isEpisode` before using a track's number;
+`.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album, heart or levels, and its waveform comes later: look at `isEpisode` before using a track's number;
 invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/volume-swipe.js` (how far a finger moves the volume: up or down 5 at most in any 250 ms, a flick exactly that, and nothing louder is given on the way;
@@ -152,6 +152,8 @@ makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a
 place back, two files never in one answer), `tests/test_podcastrelay.py`; an episode in the player: `Player.play_episode`, `player._track` (the one place that knows both kinds: `database.get_track` knows no
 episode, so nothing that reads files gets one), the place in `_follow_episode` and `_keep_spot`, rules in `shared/cases/podcasts.json`, `tests/test_podcast_play.py`,
 `server/podcastpictures.py` (their pictures: fetched once by the server, kept in a cover's sizes, `/art/<hash>`; the address stands in library.db only as a hash), `tests/test_podcast_pictures.py`,
+`server/episodewave.py` (an episode's waveform: once it has played for 30 seconds at home, its whole file is fetched a second time, `outward.SOUND`, one at a time, read by ffmpeg as a stranger's file and deleted;
+only the outline stays, `podcast_outlines` in library.db under `podcasts.outline_key`; asking for one starts nothing; `track.waveform` says when it is there), `tests/test_episodewave.py`,
 `static/js/asleep.js` (music is started for a device that sleeps: asked first, nothing is sent before the answer; what starts music goes through `Asleep.asks`; rules of every
 client: `shared/cases/asleep.json`),
 `server/otherserver.py` (music that another wax-player of the house plays on the same device: found by the address the device gives (`follow`), shown by

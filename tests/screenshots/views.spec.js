@@ -7615,6 +7615,33 @@ test.describe('podcasts', () => {
     await expect(page.locator('#npf-next')).toBeVisible();
   });
 
+  test('an episode gets its waveform while it plays', async ({ page }) => {
+    await page.addInitScript(() => {  // the server has none yet
+      window.noOutline = true;
+      const json = Response.prototype.json;
+      Response.prototype.json = async function () {
+        const o = await json.call(this);
+        if (window.noOutline && o?.track?.waveform) o.track.waveform = false;
+        return o;
+      };
+    });
+    const asked = [];
+    page.on('request', r => { if (/\/1\d{11}\/waveform$/.test(r.url())) asked.push(r.url()); });  // an episode's number
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => openNowPlaying());
+    await expect(page.locator('#npf-dur')).toHaveText(/^\u2212/);
+    await expect(page.locator('#npf-seek')).not.toHaveClass(/wave/);
+    expect(asked).toEqual([]);
+    await page.evaluate(() => { window.noOutline = false; });
+    await page.evaluate(() => playerCommand('jump', { seconds: 30 }));
+    await expect(page.locator('#npf-seek')).toHaveClass(/wave/);
+    await expect(page.locator('#np-seek')).toHaveClass(/wave/);
+    expect(asked.length).toBe(1);
+    await expect(page.locator('#npf-dur')).toHaveText(/^\u2212/);
+  });
+
   test('no longer followed, and back', async ({ page }) => {
     await openOne(page, 3);
     await page.locator('#podcast-body [aria-haspopup]').first().click();

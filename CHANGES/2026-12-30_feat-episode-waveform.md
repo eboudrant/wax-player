@@ -1,0 +1,33 @@
+# An episode has its waveform
+
+## Intent
+An episode of a podcast had a plain seek bar, as its sound is only passed on while it plays. Now it gets a waveform like a track, some minutes after it was
+first played.
+
+Prompts summary: a waveform for episodes would be nice, made on the server when one starts. Yes to fetching each episode a second time for it.
+
+## Design
+- What plays arrives as fast as it is heard, and an outline needs all of the sound. So the whole episode is fetched once more, measured, and deleted. Only the
+  outline is kept: 1000 numbers in `library.db`.
+- Only the player asks for one, after 30 seconds of an episode that somebody plays at home who follows the podcast. Not in private listening: the others would see
+  the waveform. Looking at a page, or asking for the waveform, starts nothing.
+- One at a time, of 600 MB at most, 3 GB in a day, with room on the disk for three times the file. One that fails is tried again a day later.
+- ffmpeg reads the finished file only, never an address. It is told the kind of file, found by its first bytes, may open nothing else, knows a few kinds of
+  sound, has a time limit and the lowest priority.
+- The outline belongs to the episode's key in its feed, not to its number, and goes with the podcast.
+- `/api/player` says when it is there (`waveform`), so the seek bar changes while the episode plays. No new request.
+- `WAVEFORM=0`, or podcasts turned off: none is made.
+
+## Changes
+- The waveform of an episode in the player bar and on Now Playing. The time left stays at the right.
+
+## Verification
+- `python3 tools/run_tests.py episodewave podcast outward`: an invented podcast, a pretend internet, the real ffmpeg; lists and scripts sent as sound, files cut off, a full
+  disk, podcasts turned off in the middle.
+- A page test: the waveform comes while the episode plays. Looked at in both sizes.
+- Measured: 20 invented minutes take 0.8 s on a desktop computer. Not measured on a NAS, not tried with a real podcast.
+
+## Files modified
+- `server/episodewave.py` (new), `server/outward.py`, `server/podcasts.py`, `server/player.py`, `server/handler.py`, `server/database.py`, `server/backup.py`, `server.py`
+- `static/js/waveform.js`, `demo/fake-api.js`, `shared/`, `docs/using.md`, `docs/configuration.md`, `CLAUDE.md`
+- `tests/test_episodewave.py` (new), `tests/test_podcast_play.py`, `tests/test_outward.py`, `tests/screenshots/`
