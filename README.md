@@ -56,7 +56,7 @@ Then open the address of your server in a browser. A short wizard asks where you
 - **Playlists, likes and history**, and Play goes on where you stopped.
 - **For the whole home**: one library, and a profile for each person.
 - **Album stories and missing covers**, found online if you want. Then album titles and artists are sent to the services that have them.
-- **Looks after itself**: new music shows up by itself, your likes and playlists are backed up every day, and new versions install from the page.
+- **Looks after itself**: new music shows up by itself, your likes and playlists are backed up every day, and in Docker new versions install from the page.
 
 Wax Player leaves your music files as they are. Only a duplicate copy that you choose to remove is moved, to a trash folder.
 
@@ -93,7 +93,6 @@ An answer may take a few days: one person makes Wax Player.
 
 ## License
 
-Wax Player is free and open source, under the [MIT](LICENSE) license. It was vibe-coded with [Claude Code](https://claude.ai/code).
+Wax Player is free and open source, under the [MIT](LICENSE) license.
 
 The icon, and the letters of the title, were drawn by [@ahnyeshana](https://www.instagram.com/ahnyeshana/).
-[Everybody else's work in it](docs/credits.md)

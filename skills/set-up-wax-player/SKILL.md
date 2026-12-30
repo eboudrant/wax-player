@@ -35,8 +35,9 @@ The guides are for people, and this skill does not repeat them. Read the one for
 - **Do not start music or change a volume.** The user presses Play.
 - **Never delete the data folder.** The user's likes, playlists and history are in it. If they want to start clean, ask what is wrong first: often a rescan
   or a restored backup is enough. Else follow "Uninstall" in `install-wax-player`.
-- Prefer the page to files. Tell the user where to press, or press it yourself in a browser you can control, after their yes. Do not write to Wax
-  Player's API or its databases.
+- Prefer the page to files. Tell the user where to press, or press it yourself in a browser you can control, after their yes; but never the switch
+  **Open to the outside**, nor anything that asks for the PIN: the user does these. Do not write to Wax
+  Player's API or its databases. Reading the API with GET is fine: `/api/player` says whether something plays.
 
 ## 1. Look first
 
@@ -46,7 +47,8 @@ Ask for the address of the server, then:
 curl -s http://<host-ip>:8780/api/status    # version, albums, tracks, and the scan
 ```
 
-Find out how it runs: ask the user, or on the machine look at `docker ps`, and at the processes for `server.py`. A setting is changed in a different place:
+Find out how it runs: ask the user, or on the machine look at `docker ps`, and at
+`lsof -nP -iTCP:<port> -sTCP:LISTEN` for the process and its folder. Stop that one process only, never by a name. A setting is changed in a different place:
 
 | It runs | Where a setting goes | Then |
 |---|---|---|
@@ -54,15 +56,16 @@ Find out how it runs: ask the user, or on the machine look at `docker ps`, and a
 | With `docker run` | `-e NAME=value` in the command | ask the user to press **Back up now**, look that `/data` and `/code` are in the new command as they were (`docker inspect wax-player`), then remove the container and run it. Without `/data` Wax Player starts empty |
 | From the source | in the command or the service that starts it, if it is there: `--port`, `--music`, `--data`, `--offline`, or a variable. They win over `data/.env`. Else a line `NAME=value` in `data/.env` | stop it and start it again the same way |
 
-In Docker, `data/.env` is not the place: the container's own variables win, and `HTTP_PORT`, `MUSIC_DIR` and `TZ` always have one. Keep a copy of a file
-before you change it.
+In Docker, `data/.env` is not the place: the container's own variables win, and `HTTP_PORT`, `MUSIC_DIR`, `TZ` and `DATA_DIR` always have one; `PUID` and `PGID` are read before
+that file. Keep a copy of a file before you change it.
 
 ## 2. Common tasks
 
 **Another music folder.** From the source: Settings > Folders and scans, the folder's path, **Add**. In Docker, the container has to see it first: add a line under `volumes`, such as
 `- /volume1/more-music:/more-music:ro`, make the container again as in step 1 (a plain restart does not see a new folder), then add `/more-music` in Settings.
 
-**No albums, or some are missing.** Settings > Folders and scans says how many files were left out. Only FLAC, MP3, WAV and AIFF are read. The log
+**No albums, or some are missing.** Settings > Folders and scans says how many files were left out, and so does
+`scan.changes.left_out` in `/api/status`. Only FLAC, MP3, WAV and AIFF are read. The log
 says `cannot read the music folder` in Docker when the user that Wax Player runs as has no permission. From the source it says `music folder not found`, or
 `not available or empty`: a share that is not mounted, for example.
 
@@ -74,11 +77,13 @@ StreamMagic players only.
 **The player shows up and does not play.** It cannot reach Wax Player. Set `PUBLIC_HOST` to the machine's address on the home network, above all with a VPN
 or several networks.
 
-**Backups elsewhere.** They are made every day, in `data/backups`. Another disk is safer. From the source: Settings > Backup. In Docker, add a line under
-`volumes`, such as `- /volume1/backup/wax-player:/backups`, and `BACKUP_DIR=/backups`: the container then makes the folder writable for Wax Player. A folder chosen
-in Settings > Backup wins over `BACKUP_DIR`, so look there too. Then ask the user to press **Back up now**, and see the new file there.
+**Backups elsewhere.** They are made every day, in `data/backups`. Another disk is safer: look whether the new folder is on one. From the source:
+Settings > Backup > Local folder > **Use this folder**. In Docker, add a line under `volumes`, such as `- /volume1/backup/wax-player:/backups`, and
+`BACKUP_DIR=/backups`, and make the container again as in step 1: it then makes an empty folder writable for Wax Player. A folder chosen
+in Settings > Backup wins over `BACKUP_DIR`, so look there too. Then ask the user to press **Back up now**, and see the new file there. Older backups stay where they are.
 
-**Another port.** `HTTP_PORT`, or `--port` when the start command has it. Everybody at home needs a new bookmark, and a firewall the new number.
+**Another port.** First look that it is free. `HTTP_PORT`, or `--port` when the start command has it. Everybody at home needs a new bookmark, and a firewall
+the new number. Never lead an old rule of a proxy, a tunnel or the router to the new port.
 
 **Fewer things sent online.** `METADATA_ONLINE=0`, or `--offline`, ends the look-ups, the check for new versions and the **Update** button. Say so before. Backups to Google Drive and
 Wax Everywhere are not part of it: they have switches of their own. To see how it is now: `curl -s http://<host-ip>:8780/api/setup`, `metadata_online`.
@@ -88,7 +93,8 @@ Wax Everywhere are not part of it: they have switches of their own. To see how i
 Ask who will listen. **Only the user:** suggest Tailscale or a VPN, with nothing open. **Others too, or any browser:** Wax Everywhere, on a second port with a
 Google sign-in. It is new and tried in one way so far, so say that, and follow the guide in its order:
 
-1. Check first that nothing leads from the internet to the home port. If something does, stop and tell the user.
+1. Check first that nothing leads from the internet to the home port. If something does, stop: the user takes that way away, then looks from a phone with its Wi-Fi off
+   that nothing answers. Only then go on.
 2. The user sets the admin PIN, gives Wax Player the address, makes the sign-in at Google, and says who may come in.
 3. You may help with the proxy or the tunnel, to the port of Wax Everywhere **only** (8782), after a yes for the exact rule. On a Synology, read
    *What else that opens* in the guide to the user first.
