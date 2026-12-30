@@ -7,8 +7,9 @@ import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from server import albumsets, backup, config, database, renderers, scanner, spelling
+from server import albumsets, backup, config, database, renderers, scanner, spelling, tags, userdata
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -39,6 +40,55 @@ class RespelledTest(unittest.TestCase):
         self.assertEqual(spelling.respelled({"Who?/1.flac"}, {"Who\uf025/1.flac"}), {"Who?/1.flac": "Who\uf025/1.flac"})  # all ASCII on the Mac
         shown = '"*:<>?\\| .'
         self.assertEqual(spelling.same("".join(chr(0xF020 + i) for i in range(10))), shown)
+
+
+class TagsTest(unittest.TestCase):
+    """The tags of one album spell its accents in two ways (files from a Mac and from elsewhere): it is one album."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.saved = config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE
+        config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE = root / "music", root / "art", False
+        database.connect(root / "library.db")
+        self.names = {}
+        for n in range(1, 5):
+            path = config.MUSIC_DIR / "Ada/Ete" / f"{n:02d}.flac"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+            self.names[path.name] = (nfc if n < 3 else nfd)("Été")
+
+    def tearDown(self):
+        config.MUSIC_DIR, config.ART_DIR, config.METADATA_ONLINE = self.saved
+        self.tmp.cleanup()
+
+    def probe(self, path):
+        name = self.names[path.name]
+        spoken = {"title": path.stem, "artist": f"{name} Trio", "album": name, "track": path.stem}
+        return {"format": {"duration": "60", "tags": spoken}, "streams": [{"codec_type": "audio", "codec_name": "flac"}]}
+
+    def scan(self):
+        with mock.patch.object(tags, "probe", self.probe):
+            return scanner.scan()
+
+    def test_one_album_and_one_artist(self):
+        self.scan()
+        self.assertEqual([(a["title"], a["track_count"]) for a in database.query("SELECT * FROM albums")], [(nfc("Été"), 4)])
+        self.assertEqual(len(database.query("SELECT DISTINCT artist FROM tracks")), 1)
+
+    def test_an_album_that_was_two_comes_together_with_all_that_is_about_it(self):
+        """A library read before the tags were spelled one way. No file is read again."""
+        with mock.patch.object(tags, "nfc", lambda s: s or ""):
+            self.scan()
+        two = database.query("SELECT id, key, title FROM albums")
+        self.assertEqual(len(two), 2)
+        other = next(a for a in two if a["title"] != nfc(a["title"]))
+        userdata.set_like("album", other["id"], True)
+        with database.lock():
+            database.conn().execute("PRAGMA main.user_version = 6")
+        self.assertEqual(self.scan()["probed"], 0)
+        albums = database.query("SELECT title, track_count, key IN (SELECT key FROM u.likes WHERE kind = 'album') AS liked FROM albums")
+        self.assertEqual([tuple(a.values()) for a in albums], [(nfc("Été"), 4, 1)])
 
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")

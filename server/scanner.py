@@ -465,7 +465,7 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
-GROUPING_VERSION = 6  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+GROUPING_VERSION = 7  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
 
 
 def _grouping_version() -> int:
@@ -672,6 +672,16 @@ def _around(c, only: set[str]) -> list[dict] | None:
     return [dict(r) for r in c.execute(f"SELECT * FROM tracks WHERE folder IN (SELECT folder FROM only_folders) {order}")]  # nosec B608 - constants
 
 
+def _one_spelling(c) -> None:
+    """The tags read before tags.parse_probe spelled accents one way (NFC): an album whose files spell them in two ways was two albums."""
+    names = ("title", "artist", "album", "album_artist", "genre")
+    # SQL is safe here: the column names are the constants above
+    for r in c.execute(f"SELECT id, {', '.join(names)} FROM tracks").fetchall():  # nosec B608
+        now = [tags.nfc(r[n]) for n in names]
+        if now != [r[n] for n in names]:
+            c.execute(f"UPDATE tracks SET {', '.join(f'{n}=?' for n in names)} WHERE id=?", (*now, r["id"]))  # nosec B608
+
+
 def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
     (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
@@ -688,6 +698,8 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
         only = albumsets.whole_sets(c, only) if only is not None else None
         rows = _around(c, only) if only is not None else None
         if rows is None:
+            if _grouping_version() != GROUPING_VERSION:
+                _one_spelling(c)
             only, rows = None, [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
         stored = {t["id"]: tuple(t[f] for f in written) for t in rows}  # only what changes is written: every request waits meanwhile
         albums = {r["key"]: dict(r) for r in c.execute("SELECT * FROM albums")}

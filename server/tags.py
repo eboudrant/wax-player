@@ -63,7 +63,7 @@ def probe(path: Path) -> dict | None:
 def parse_probe(data: dict) -> dict:
     """Normalize ffprobe JSON into track fields (keys are case-insensitive across formats)."""
     fmt = data.get("format") or {}
-    tags = {k.lower(): str(v).strip() for k, v in (fmt.get("tags") or {}).items()}
+    tags = {k.lower(): nfc(str(v)).strip() for k, v in (fmt.get("tags") or {}).items()}
     audio = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), {})
     has_art = any(s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") for s in data.get("streams") or [])
     bits = _first_int(audio.get("bits_per_raw_sample")) or _first_int(audio.get("bits_per_sample"))
@@ -102,13 +102,14 @@ def read_cue(folder: Path) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
+        text = nfc(text)
         current: dict[str, str] | None = None
         for line in text.splitlines():
             m = re.match(r'\s*(FILE|TITLE|PERFORMER)\s+"(.*)"', line)
             if m:
                 key, val = m.groups()
                 if key == "FILE":
-                    current = per_file.setdefault(nfc(val), {})
+                    current = per_file.setdefault(val, {})
                 elif current is None:
                     album["album" if key == "TITLE" else "album_artist"] = val
                 else:
