@@ -173,7 +173,7 @@ class BackupTest(unittest.TestCase):
         out = subprocess.run([sys.executable, "-c", say], cwd=root, env=env, capture_output=True, text=True, timeout=30)
         said = [line for line in out.stdout.splitlines() if line.startswith("SAID")]
         self.assertEqual(said, ["SAID /new/music None 8799"], out.stdout + out.stderr)  # the real environment still wins over the file
-        self.assertEqual(out.stdout.count("wax-player starts again"), 1, "once")
+        self.assertEqual(out.stdout.count("Wax Player starts again"), 1, "once")
 
     def _asked_for_a_restore(self):
         """A backup with the queue at 3, then other data (the queue at 9, no like, no cover, another setting), and the restore asked for."""

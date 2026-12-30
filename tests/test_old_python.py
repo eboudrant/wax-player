@@ -33,7 +33,7 @@ class OldPython(unittest.TestCase):
 
     def test_it_names_the_version_that_is_needed_and_the_one_it_has(self):
         said, code = self.started_with((3, 9, 6, "final", 0))
-        self.assertIn("wax-player needs Python 3.12 or later, and this is Python 3.9.6", said)
+        self.assertIn("Wax Player needs Python 3.12 or later, and this is Python 3.9.6", said)
         self.assertIn(sys.executable, said)
         self.assertEqual(code, 1)
 
