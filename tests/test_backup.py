@@ -292,6 +292,24 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(self.likes(), [("A\x1fa",)], "restored: the old journal is not read into it")
         self.assertEqual(list(self.data.glob("*.old")), [])
 
+    def test_a_journal_set_aside_long_ago_never_comes_back(self):
+        """The power went between the restored database and the clearing away: a later restore that failed put it beside the new one."""
+        old = self.data / "user.db-wal.old"
+        saved = backup.make_zip(config.BACKUP_DIR)
+        backup.restore(saved, exit_after=None)
+        self.c.close()
+        database._conn = None
+        (self.data / "user.db-wal").write_bytes(b"of the old one")
+        with mock.patch.object(backup, "_on_disk", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            backup.apply_pending()
+        self.assertTrue(old.exists())
+        self.assertTrue(backup.apply_pending(), "the next start goes on")
+        self.assertFalse(old.exists())
+        old.write_bytes(b"left by whatever else")
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        backup.restore(saved, exit_after=None)
+        self.assertFalse(old.exists(), "no restore waited: it is of an old one")
+
     def test_what_was_unpacked_is_on_the_disk_before_it_counts(self):
         """A power cut soon after could leave its files empty, and the next start put them in place."""
         saved = backup.make_zip(config.BACKUP_DIR)

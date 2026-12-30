@@ -432,6 +432,8 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
             manifest = _check(zip_path, unpacked)
             _same_server(unpacked / "user.db")
             _on_disk(unpacked, files=True)
+            for name in ("user.db", "library.db"):
+                _forget_journal(name)
             unpacked.replace(pending)  # whole and checked, or not there at all: what is in it is applied at the next start
         except BaseException:
             shutil.rmtree(unpacked, ignore_errors=True)
@@ -501,6 +503,11 @@ def _replace_database(new: Path, db: Path) -> None:
     aside.unlink(missing_ok=True)
 
 
+def _forget_journal(name: str) -> None:
+    """The one that was set aside is of a database replaced since: beside another one it would bring old data back."""
+    (config.DATA_DIR / f"{name}-wal.old").unlink(missing_ok=True)
+
+
 def _on_disk(folder: Path, files: bool = False) -> None:
     """The names in a folder are written to the disk, with what is in its files: a power cut can leave a new file empty until then."""
     for p in [*(p for p in folder.rglob("*") if files), folder]:
@@ -521,6 +528,8 @@ def _put_in_place(pending: Path) -> None:
     for name in ("user.db", "library.db"):
         if (pending / name).is_file():
             _replace_database(pending / name, config.DATA_DIR / name)
+        else:  # not part of it, or in place since a start that was cut
+            _forget_journal(name)
     for name in ("settings.json", ".env"):
         if (pending / name).is_file():
             (pending / name).replace(config.DATA_DIR / name)
