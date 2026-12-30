@@ -186,10 +186,11 @@ class _Connection(http.client.HTTPSConnection):
 
 
 class Answer:
-    """What came back: `status` (200, 206, 304 or 416), `headers`, and its bytes with read() until b"". To be closed."""
+    """What came back: `at`, the address after the redirects (it may hold somebody's key too),
+    `status` (200, 206, 304 or 416), `headers`, and its bytes with read() until b"". To be closed."""
 
-    def __init__(self, kind: Kind, line: _Timed, connection: http.client.HTTPConnection, response: http.client.HTTPResponse):
-        self.status, self.headers = response.status, response.headers
+    def __init__(self, kind: Kind, at: str, line: _Timed, connection: http.client.HTTPConnection, response: http.client.HTTPResponse):
+        self.at, self.status, self.headers = at, response.status, response.headers
         self._kind, self._line, self._connection, self._response, self._closed = kind, line, connection, response, False
         self._come = self._packed = 0
         self._unpack = None
@@ -262,7 +263,7 @@ class Answer:
         self.close()
 
 
-def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tuple[_Timed, http.client.HTTPConnection, http.client.HTTPResponse]:
+def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tuple[str, _Timed, http.client.HTTPConnection, http.client.HTTPResponse]:
     for _ in range(REDIRECTS + 1):
         host, target = _read(address)
         line = _connect(host, until)
@@ -272,7 +273,7 @@ def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tup
             connection.request("GET", target, headers={"User-Agent": metadata.USER_AGENT, "Accept-Encoding": "gzip" if kind.packed else "identity", **headers})
             response = connection.getresponse()
             if response.status not in (301, 302, 303, 307, 308):
-                return line, connection, response
+                return f"https://{host}{target}", line, connection, response
             to = response.headers.get("Location") or ""
             address = urllib.parse.urljoin(f"https://{host}{target}", to.encode("latin-1").decode("utf-8"))
         except TimeoutError:
@@ -298,12 +299,12 @@ def open(address: str, kind: Kind, headers: dict[str, str] | None = None) -> Ans
         raise Refused("busy")
     connection = response = None
     try:
-        line, connection, response = _ask(address, kind, {k: v for k, v in (headers or {}).items() if v is not None}, until)
+        at, line, connection, response = _ask(address, kind, {k: v for k, v in (headers or {}).items() if v is not None}, until)
         if response.status in (404, 410):
             raise Refused("gone")
         if response.status not in (200, 206, 304, 416):
             raise Refused("answer")
-        return Answer(kind, line, connection, response)
+        return Answer(kind, at, line, connection, response)
     except BaseException:
         if response:
             response.close()

@@ -231,6 +231,10 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
 
         _conn.executescript(PLAYLISTS_SCHEMA)
         tidy(_conn)
+        from server import podcasts
+
+        _conn.executescript(podcasts.PODCASTS_SCHEMA)
+        podcasts.tidy(_conn)
         _conn.commit()
         from server.metadata import INFO_SCHEMA
 
