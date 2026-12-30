@@ -13,11 +13,11 @@ not. Two fingers still enlarge the page there, as large as before: tried. In oth
 written only where `navigator.standalone` exists, which is Apple's phones and tablets.
 
 ## Changes
-- `static/js/helpers.js`
+- `static/js/init.js`
 
 ## Verification
 - Safari on an iPhone (simulator): Edit album with the keyboard, before and after; two fingers. On an iPad nothing changes
 - A page test that fails without the change
 
 ## Files modified
-- `static/js/helpers.js`, `tests/screenshots/views.spec.js`
+- `static/js/init.js`, `tests/screenshots/views.spec.js`
