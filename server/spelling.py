@@ -35,6 +35,7 @@ ALBUM_COLUMNS = (
     ("album_info", "album_key", ""),
     ("album_loudness", "album_key", ""),
     ("album_discogs", "album_key", ""),
+    ("album_labels", "album_key", ""),
     ("album_edits", "album_key", ""),
     ("last_changes", "key", " AND what != 'track'"),
 )

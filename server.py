@@ -87,6 +87,7 @@ def main(argv=None):
         database,
         discogs,
         door,
+        labels,
         launch,
         levelling,
         libraries,
@@ -126,6 +127,7 @@ def main(argv=None):
     pagefiles.start()
     smaller.start()
     metadata.start_background()
+    labels.start_background()  # the label each album came out on first; nothing shows it yet
     discogs.start_background()  # links MusicBrainz does not have, once there is a token
     loudness.start_background(levelling.any_enabled)  # album loudness, while volume levelling is on for a device
     scanner.start_background()

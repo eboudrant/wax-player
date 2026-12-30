@@ -89,6 +89,8 @@ same files, never when two fit; a new `u.` table keyed by album key must follow 
 `server/spelling.py` (accented names: macOS and a NAS spell them differently (NFD/NFC), so after a scan the data in user.db follows the library's
 spelling; a new `u.` table keyed by a path, folder or album key must be added to its lists), `tests/test_spelling.py`,
 `server/metadata.py` (album editorial: MusicBrainz + Wikidata + Wikipedia, background pass after scans, 1 req/s to MB),
+`server/labels.py` (the label an album came out on first: the editions of a matched album at MusicBrainz, by its number there and nothing else; `u.album_labels`; a pass of its own
+that lets new music go first; nothing shows it yet), `tests/test_labels.py`,
 `server/listenstats.py` (detailed listening stats from `u.listens`, by the listener's time zone (its name), mirrored in `demo/fake-api.js` listeningStats),
 `server/browser.py` (the browser as a renderer: `BrowserDevice` answers the player's UPnP calls from the page's syncs),
 `static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are sent as they are, but for the experiment in `server/streamed.py`),
