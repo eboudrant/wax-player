@@ -294,6 +294,23 @@ test.describe('Library', () => {
     });
   }
 
+  test("the title: the icon's letters in every theme but Pixel, one name for a screen reader, the bar as high as without", async ({ page }) => {
+    await openLibrary(page);
+    const title = page.getByRole('heading', { level: 1 }).getByRole('button', { name: 'Wax Player', exact: true });
+    for (const theme of ['blue-glow', 'silver-hifi', 'black-hifi', 'graphite', 'pixel']) {
+      await page.evaluate(t => WaxDesign.apply(t), theme);
+      const letters = title.locator('.title-letters'), word = title.locator('.title-word');
+      await expect(title).toBeVisible();
+      await expect(theme === 'pixel' ? word : letters, theme).toBeVisible();
+      await expect(theme === 'pixel' ? letters : word, theme).toBeHidden();
+      const high = () => page.evaluate(() => document.querySelector('header').offsetHeight);
+      const now = await high();
+      await letters.evaluate(e => { e.style.display = 'none'; });
+      expect(await high(), theme).toBe(now);
+      await letters.evaluate(e => { e.style.display = ''; });
+    }
+  });
+
   test('an older album list that comes late does not take the place of the newer one', async ({ page }) => {
     await openLibrary(page);
     const list = await page.evaluate(() => albums);
