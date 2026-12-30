@@ -514,6 +514,41 @@ class PlayerLogicTest(unittest.TestCase):
         self.assertEqual(self.poll("PLAYING", 25)["position"], 25)
         self.assertIsNone(self.pl._seek_hold)
 
+    def test_a_device_that_plays_before_it_answers(self):
+        for by in (-60, -4):
+            self.poll("PLAYING", 100)
+            self.pl._seek_hold = None
+            self.slow_seek()
+            self.pl.seek(100 + by)
+            self.pl._seek_hold.sent -= 2.3  # it took so long to say yes, and played from there meanwhile
+            self.poll("PLAYING", 102 + by)
+            self.assertIsNone(self.pl._seek_hold, by)
+
+    def test_a_tap_refused_after_the_wait_is_over(self):
+        self.poll("TRANSITIONING", 0)
+        real_call = self.dev.call
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+
+            def refuses_late(st, action, **a):
+                if action == "Seek":
+                    self.dev.transport = self.pl.transport = "PLAYING"
+                    thread.call_args.kwargs["target"]()
+                    raise UpnpError("busy")
+                return real_call(st, action, **a)
+
+            with mock.patch.object(self.dev, "call", refuses_late), self.assertRaises(UpnpError):
+                self.pl.seek(50)
+        self.poll("PLAYING", 20)
+        self.assertEqual(self.jumps(30), ["0:00:50"])
+
+    def test_the_next_track_begins_while_it_loads_after_a_seek(self):
+        self.poll("PLAYING", 190)
+        self.jumps(30)
+        self.pl.transport = "TRANSITIONING"
+        self.dev.uri, self.dev.rel = self.pl._item(1)[0], 1
+        self.assertEqual(self.jumps(-30), ["0:00:00"])
+
     def test_a_press_reported_between_two_others(self):
         self.poll("PAUSED_PLAYBACK", 20)
         self.assertEqual(self.jumps(2, 2), ["0:00:22", "0:00:24"])

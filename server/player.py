@@ -88,6 +88,7 @@ class SeekHold:
     index: int | tuple  # in our queue; `_theirs` for another server's music
     seen: float
     was: float  # where it was before
+    sent: float  # when the device was told: it may play from there long before it answers
     played: float = 0.0
 
 
@@ -104,7 +105,7 @@ class Place:
 
     at: float
     length: float  # of the track; 0: not known
-    playing: bool
+    paused: bool
     entry: Entry | None  # of our queue
     elsewhere: otherserver.Music | None  # another server's music
     goes_on: list | None  # Player._goes_on
@@ -999,6 +1000,7 @@ class Player:
     def _tell_server(self, elsewhere: otherserver.Music, command: str, body: dict) -> dict:
         self._new_command()
         self.times.step("sent on to the other server")
+        sent = time.time()
         otherserver.tell(elsewhere, command, body)
         self.times.step("taken")
         with self.lock:
@@ -1009,7 +1011,7 @@ class Player:
             if command != "seek":
                 self._seek_hold = None
             else:
-                self._hold_seek(max(0.0, float(body.get("position", 0))), _theirs(elsewhere))
+                self._hold_seek(max(0.0, float(body.get("position", 0))), _theirs(elsewhere), sent)
         return self._refresh()
 
     def _device_control(self, action: str, number: int = 0) -> dict | None:
@@ -1424,10 +1426,11 @@ class Player:
                 if self._started != mine[0] or self.transport == "PLAYING":
                     break  # another track started meanwhile, or it plays
             with self._jumps:  # a jump until then has moved it
+                started, mine[0] = mine[0], None  # over, also for a tap that is refused only later
                 if self._goes_on is not mine:
                     return
                 self._goes_on = None  # also when it never played: from now on a jump is a seek again
-                if self._started == mine[0] and self.transport == "PLAYING":
+                if self._started == started and self.transport == "PLAYING":
                     with contextlib.suppress(UpnpError):
                         self.seek(mine[1])
 
@@ -1443,7 +1446,7 @@ class Player:
         """So many seconds forward, or back, from where the device is now: several quick presses add up. It starts nothing."""
         with self._jumps:
             place = self._where()
-            if place.length and place.at > place.length - 3 and place.playing:  # the next track may have begun since the last look
+            if place.length and place.at > place.length - 3 and not place.paused:  # the next track may have begun since the last look
                 self._refresh()
                 place = self._where()
             to = jumped(place.at, by, place.length)
@@ -1477,7 +1480,7 @@ class Player:
             if entry and length <= 0:  # the device has not said it yet
                 track = database.get_track(entry.track)
                 length = (track and track["duration"]) or 0
-            return Place(max(0.0, min(at, length) if length else at), length or 0, playing, entry, elsewhere, goes_on)
+            return Place(max(0.0, min(at, length) if length else at), length or 0, self.transport == "PAUSED_PLAYBACK", entry, elsewhere, goes_on)
 
     def _seek_to(self, position: float, entry: Entry | None = None) -> None:
         """`entry`: only while that one is on."""
@@ -1491,6 +1494,7 @@ class Player:
         hinted = track is not None and not dev.udn.startswith("browser:")
         if hinted:
             seektime.hint(track, float(position))  # the media server corrects a lost byte request (before: the device asks at once)
+        sent = time.time()
         try:
             dev.call(AVT, "Seek", InstanceID=0, Unit="REL_TIME", Target=hms(position))
         except Exception:
@@ -1501,15 +1505,15 @@ class Player:
             raise
         with self.lock:
             self.lev.cancel()  # the album no longer ends when it was going to: timed again once the position is known
-            self._hold_seek(float(position), index)
+            self._hold_seek(float(position), index, sent)
 
-    def _hold_seek(self, target: float, index: int | tuple) -> None:
+    def _hold_seek(self, target: float, index: int | tuple, sent: float) -> None:
         """(lock held) Devices take a moment to report the new place."""
         now, hold = time.time(), self._seek_hold
         was = hold.was if hold and hold.index == index else self.position
         self.clock.reset()
         self.position = target
-        self._seek_hold = SeekHold(target, now, index, now, was)
+        self._seek_hold = SeekHold(target, now, index, now, was, sent)
 
     def _held_position(self, reported: float, playing: bool, qpos: int | tuple | None) -> float | None:
         """(lock held) The seek target, moved on by the time the device has played since, while the device still reports
@@ -1525,9 +1529,10 @@ class Player:
             hold.played += now - hold.seen  # buffering after the seek (TRANSITIONING) does not move it on
         hold.seen = now
         expected = hold.target + hold.played
-        # near it, and on its side of the place before: after a short seek that is near too. Devices say whole seconds
-        there = int(reported) >= int(hold.target) if hold.target >= hold.was else int(reported) <= int(expected)
-        if there and abs(reported - expected) <= 3.0:
+        there = abs(reported - expected) <= 3.0
+        if there and abs(hold.target - hold.was) <= 6.0:  # the place before is near too: on the right side of it? Devices say whole seconds
+            there = int(reported) >= int(hold.target) if hold.target >= hold.was else int(reported) <= int(hold.target + now - hold.sent)
+        if there:
             self._seek_hold = None  # the device is there
             return None
         return expected
