@@ -17,7 +17,8 @@ const PICTURES = [
   { name: 'library', size: PHONE, open: async () => {}, ready: '#library-grid [data-album-id]' },
   { name: 'now-playing', size: PHONE, open: page => page.evaluate(() => NowPlaying.openScreen()), ready: '#npf-title' },
   { name: 'history', size: PHONE, open: async page => { await page.locator('#np-queue').click(); await page.locator('#drawer-tab-history').click(); }, ready: '#history-list .history-resume' },
-  { name: 'settings', size: PHONE, open: page => page.evaluate(() => { location.hash = '#settings'; }), ready: '#settings-nav button, #settings-nav a' },
+  { name: 'settings', size: PHONE, open: page => page.evaluate(() => { location.hash = '#settings'; }), ready: '#settings-nav button, #settings-nav a',
+    last: page => page.evaluate(() => SettingsNav.tidy({ errors: 0, warnings: 0 })) },  // the demo's example of a copy to fix looks like a fault in a picture,
 ];
 
 function serve(folder) {
@@ -30,7 +31,7 @@ function serve(folder) {
   return new Promise(done => { server.listen(0, '127.0.0.1', () => done(server)); });
 }
 
-async function take(browser, address, { name, size, open, ready }) {
+async function take(browser, address, { name, size, open, ready, last }) {
   const context = await browser.newContext({ viewport: size, colorScheme: 'dark', reducedMotion: 'reduce', timezoneId: 'Europe/Paris', hasTouch: size === PHONE });
   try {
     const page = await context.newPage();
@@ -48,6 +49,7 @@ async function take(browser, address, { name, size, open, ready }) {
     await page.locator(ready).first().waitFor();
     await page.mouse.move(0, 0);
     await page.waitForTimeout(2500);  // the covers' colours, the lamps of the meters
+    await last?.(page);
     await page.screenshot({ path: path.join(OUT, `${name}.png`) });
   } finally {
     await context.close();
