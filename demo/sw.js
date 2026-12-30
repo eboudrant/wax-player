@@ -1,6 +1,6 @@
 // Demo site service worker: wax-player's web UI runs unchanged, and this worker plays the part of the server.
 // - /api/...           the fake API (demo/fake-api.js), with state kept in the Cache Storage between visits
-// - /art/<hash>-*.jpg  the album's cover on the Cover Art Archive (a redirect: the demo stores no images)
+// - /art/<hash>-*.jpg  the album's cover on the Cover Art Archive (the demo stores no images): from the archive's store, else by a redirect
 // - /static/...        the UI files, from the site's own folder (GitHub Pages serves it under /<repo>/)
 // - the site's page    the app (app.html), once this worker controls the page; index.html is only the loader
 /* global WaxFakeData, WaxFakeApi, WaxCatalog, WaxDemoData */
@@ -44,8 +44,12 @@ self.addEventListener('activate', event => event.waitUntil(self.clients.claim())
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const svg = hash => new Response(WaxFakeData.coverSvg(hash), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' } });
-const cover = (hash, size) => {
-  const url = DATA.coverUrl(hash, size);
+const cover = async (hash, size) => {
+  const near = DATA.coverNear(hash, size), url = DATA.coverUrl(hash, size);
+  if (near) {
+    const r = await fetch(near, { credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => null);
+    if (r?.ok) return r;  // else that cover was replaced there, or the store does not answer: the archive says where it is now
+  }
   return url ? Response.redirect(url, 302) : svg(hash);
 };
 

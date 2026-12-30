@@ -178,7 +178,8 @@ class RequestsTest(unittest.TestCase):
             self.assertEqual(self.ask("GET", ours[-1].split("?")[0] + other)[1]["Cache-Control"], "no-cache", other)
 
     def test_a_file_of_the_page_that_changed_has_another_address(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):
+        dev = mock.patch.object(config, "VERSION", "dev")  # a release looks once
+        with tempfile.TemporaryDirectory() as d, dev, mock.patch.object(config, "STATIC_DIR", Path(d)):
             (Path(d) / "index.html").write_text('<script src="/static/a.js"></script><script src="/static/gone.js"></script>')
             (Path(d) / "a.js").write_text("// one\n")
             _, h, one = self.ask("GET", "/")

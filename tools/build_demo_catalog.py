@@ -5,7 +5,8 @@ Resolve demo/albums.txt on MusicBrainz into demo/catalog.js, the demo site's col
 For each "Genre | Artist | Album" line: the release group (title, artist, first release date, tags), then one of its
 official releases that has a front cover on the Cover Art Archive (earliest CD or digital release first), then that
 release's track list. MusicBrainz data is CC0; covers are not downloaded: the demo shows them from the Cover Art
-Archive by release id. Polite: one request a second, with the project User-Agent.
+Archive by release id, and by `cover`, the number of the picture there, asked for once: the archive takes seconds to say it.
+Polite: one request a second with the project User-Agent; a cover's number every two seconds.
 
 Run: python3 tools/build_demo_catalog.py [--only N] [--fresh]   (about 20 minutes for 400 albums)
 Incremental: albums already in demo/catalog.js are kept (matched by their albums.txt line), so running it again only
@@ -55,6 +56,28 @@ def get(path: str, **params) -> dict:
             pass
         time.sleep(2 + 2 * attempt)  # MusicBrainz refuses some requests when busy: retry soon, still at most 1 a second
     raise RuntimeError(f"MusicBrainz keeps failing for {url}")
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def cover_number(release: str) -> str:
+    """The number of the front cover on the Cover Art Archive: where it leads to is read, the picture is not fetched. "": none."""
+    time.sleep(2)
+    try:
+        url = f"https://coverartarchive.org/release/{release}/front-250"
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "wax-player-demo-catalog/1.0"})
+        urllib.request.build_opener(_Stay).open(req, timeout=40).close()  # nosec B310 - fixed https host
+    except urllib.error.HTTPError as e:
+        if e.code in (429, 503):
+            raise SystemExit("the Cover Art Archive asks to be left alone: run it again another time") from None
+        m = re.fullmatch(rf"https?://archive\.org/download/mbid-{release}/mbid-{release}-(\d+)_thumb250\.jpg", e.headers.get("Location") or "")
+        return m[1] if m else ""
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        pass
+    return ""
 
 
 def norm(s: str) -> str:
@@ -165,6 +188,7 @@ def resolve(genre: str, artist: str, title: str) -> dict | None:
         "date": date,
         "rg": rg["id"],
         "release": rel["id"],
+        "cover": cover_number(rel["id"]),
         "discogs": discogs_page(rg["id"]),
         "tags": [t["name"] for t in tags[:4]],
         "tracks": tracks,
@@ -209,6 +233,8 @@ def main():
             a = {**known[f"{artist} | {title}"], "genre": genre}
             if "discogs" not in a:  # added to the catalog later
                 a["discogs"] = discogs_page(a["rg"])
+            if "cover" not in a:
+                a["cover"] = cover_number(a["release"])
             albums.append(a)
             continue
         try:
