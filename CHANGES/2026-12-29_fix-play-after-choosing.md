@@ -23,7 +23,7 @@ With one queue for all devices, a device that was just chosen and never asked be
 - `shared/cases/asleep.json`: `list`, `listed`
 
 ## Verification
-- Page tests: no device, Play, one asleep is chosen, it plays with one question less; each way to start; closed; refused; this browser. They fail on the code before
+- Page tests: no device, Play, one asleep is chosen, it plays with one question less; each way to start; closed; refused; this browser. All but the closed one fail on the code before
 - A server test that fails without its change. Not tried with a real device
 
 ## Files modified
