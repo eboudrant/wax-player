@@ -136,6 +136,8 @@ repository: run it in each version's PR; it says what to expect, never what to o
 `tests/test_sleep.py`,
 `server/outward.py` (the one way out to an address that a person typed or a feed named, for podcasts: https to a public address only, each redirect looked at anew, limits; nothing
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
+`static/js/asleep.js` (music is started for a device that sleeps: asked first, nothing is sent before the answer; what starts music goes through `Asleep.asks`; rules of every
+client: `shared/cases/asleep.json`),
 `server/otherserver.py` (music that another wax-player of the house plays on the same device: found by the address the device gives (`follow`), shown by
 `Player.state` as our own (a track we have too under our number, else one from `FOREIGN` up), the buttons passed on to its server (`tell`), nothing counted here;
 inside the player it stays `external`, with `Player.other`; its answers are read field by field, only from the home network), `tests/test_otherserver.py`,

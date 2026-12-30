@@ -29,6 +29,9 @@ A playlist of more than 20,000 tracks is refused for a queue there (409).
 client can draw a box for each and send the last one by itself. False is everything else: longer, not known yet, no PIN. A server from before has no such field; then, as with
 false, ask with a field and a button. A new PIN of four same digits or a row is refused (400): `cases/admin-pin.json`.
 
+**A device that sleeps** is not woken unasked: a client asks first where to play, "Wake up" or here. When it asks, what "here" plays, and that nothing is sent before
+the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/player`, `power` in `/api/renderers`.
+
 **One disc** (`"one_disc"` in `can`): a set, or one album of several discs, can be one disc. `GET /api/sets/draft?albums=<ids>` then has `merged`, `order_from` ("files",
 "tags", "albums" or "hand") and `tracks` in their order; `&alone=1` leaves likely sets out, for one album. `POST /api/sets` and `/api/sets/<id>` take `"merged": true` and `tracks`,
 a list of `{"id"}` or `{"ref"}` in the order wanted: they get the numbers 1 to n. Without `merged` a set stays as it is. A set made one disc has `"merged": true` on its page, one

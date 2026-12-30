@@ -55,7 +55,7 @@
    "selected": false,
    "last_seen": 1796126400,
    "max_volume": 100,
-   "power": "on",
+   "power": "standby",
    "playing": false,
    "meters": {
     "delay_ms": 0,

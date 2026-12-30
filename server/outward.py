@@ -70,6 +70,7 @@ FEED = Kind(10_000_000, 30, True, True, _looks)
 PICTURE = Kind(15_000_000, 30, True, False, _looks)
 EPISODE = Kind(1_000_000_000, 30, False, False, threading.BoundedSemaphore(4))
 
+_SAFE = "".join(map(chr, range(0x21, 0x7F)))  # what stays as it is in an address
 _LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
 
 
@@ -81,6 +82,7 @@ def _read(address: str) -> tuple[str, str]:
         parts = urllib.parse.urlsplit(address)
         port = parts.port
         host = (parts.hostname or "").encode("idna").decode("ascii").lower().removesuffix(".")
+        target = urllib.parse.quote(parts.path or "/", safe=_SAFE) + (f"?{urllib.parse.quote(parts.query, safe=_SAFE)}" if parts.query else "")
     except ValueError:  # UnicodeError is one
         raise Refused("address") from None
     if parts.scheme not in ("https", "http") or "@" in parts.netloc or port not in (None, 443, 80 if parts.scheme == "http" else 443):
@@ -91,8 +93,6 @@ def _read(address: str) -> tuple[str, str]:
         raise Refused("address")
     if host == signin.host().removesuffix("."):
         raise Refused("nothing")  # ourselves, by way of the internet
-    safe = "".join(map(chr, range(0x21, 0x7F)))
-    target = urllib.parse.quote(parts.path or "/", safe=safe) + (f"?{urllib.parse.quote(parts.query, safe=safe)}" if parts.query else "")
     if len(target) > 3 * LONGEST or not target.startswith("/"):
         raise Refused("address")
     return host, target
@@ -142,10 +142,10 @@ def _is_ourselves(sock: socket.socket) -> bool:
 class _Timed(ssl.SSLSocket):
     """Each read has what is left of the whole time, and never more than SILENCE."""
 
-    until: float | None = None
+    until = 0.0
 
     def recv_into(self, *args, **kwargs):
-        self.settimeout(SILENCE if self.until is None else min(SILENCE, _left(self.until)))
+        self.settimeout(min(SILENCE, _left(self.until)))
         return super().recv_into(*args, **kwargs)
 
 
@@ -172,6 +172,7 @@ def _connect(host: str, until: float) -> _Timed:
                 sock.close()
             if isinstance(e, Refused):
                 raise
+    _left(until)
     raise Refused("nothing")
 
 
@@ -187,43 +188,61 @@ class _Connection(http.client.HTTPSConnection):
 class Answer:
     """What came back: `status` (200, 206, 304 or 416), `headers`, and its bytes with read() until b"". To be closed."""
 
-    def __init__(self, kind: Kind, connection: http.client.HTTPConnection, response: http.client.HTTPResponse):
+    def __init__(self, kind: Kind, line: _Timed, connection: http.client.HTTPConnection, response: http.client.HTTPResponse):
         self.status, self.headers = response.status, response.headers
-        self._kind, self._connection, self._response, self._come, self._closed = kind, connection, response, 0, False
+        self._kind, self._line, self._connection, self._response, self._closed = kind, line, connection, response, False
+        self._come = self._packed = 0
+        self._unpack = None
+        self._empty = self.status in (304, 416)  # they say something, and bring nothing
+        if self._empty:
+            return
         packing = (response.headers.get("Content-Encoding") or "identity").strip().lower()
-        if packing != "identity" and not (kind.packed and packing in ("gzip", "x-gzip")):
-            raise Refused("answer")
-        self._unpack = zlib.decompressobj(31) if packing != "identity" else None
+        if packing != "identity":
+            if not kind.packed or packing not in ("gzip", "x-gzip"):
+                raise Refused("answer")
+            self._unpack = zlib.decompressobj(31)
         if (response.length or 0) > kind.most:
             raise Refused("big")
 
-    def _raw(self, most: int) -> bytes:
+    def _raw(self) -> bytes:
+        if not self._kind.whole:  # an episode may take hours, but each piece has to come in time: not only some byte beside it
+            self._line.until = time.monotonic() + SILENCE
         try:
-            data = self._response.read1(most)
+            data = self._response.read1(PIECE)
         except TimeoutError:
             raise Refused("slow") from None
         except (OSError, http.client.HTTPException, ValueError):
             raise Refused("broken") from None
         if not data and self._response.length:
             raise Refused("broken")  # less than was said
+        self._packed += len(data)
+        if self._packed > self._kind.most:
+            raise Refused("big")
+        return data
+
+    def _unpacked(self) -> bytes:
+        data = b""
+        while not data:
+            if self._unpack.eof:
+                if self._unpack.unused_data or self._raw():
+                    raise Refused("answer")  # something more behind it
+                break
+            packed = self._unpack.unconsumed_tail or self._raw()
+            if not packed and not self._packed:
+                break  # nothing at all is no broken gzip
+            try:
+                data = self._unpack.decompress(packed, PIECE)
+            except zlib.error:
+                raise Refused("answer") from None
+            if not packed and not data:
+                raise Refused("broken")
         return data
 
     def read(self) -> bytes:
         """The next piece, PIECE bytes at most."""
-        if self._unpack is None:
-            data = self._raw(PIECE)
-        else:
-            data = b""
-            while not data and not self._unpack.eof:
-                packed = self._unpack.unconsumed_tail or self._raw(PIECE)
-                try:
-                    data = self._unpack.decompress(packed, PIECE)
-                except zlib.error:
-                    raise Refused("answer") from None
-                if not packed and not data:
-                    raise Refused("broken")
-            if self._unpack.unused_data:
-                raise Refused("answer")  # something more behind it
+        if self._empty:
+            return b""
+        data = self._unpacked() if self._unpack else self._raw()
         self._come += len(data)
         if self._come > self._kind.most:
             raise Refused("big")
@@ -262,7 +281,7 @@ def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tup
         except (OSError, http.client.HTTPException, ValueError):
             connection.close()
             raise Refused("answer") from None
-        except Refused:
+        except BaseException:
             connection.close()
             raise
         response.close()
@@ -273,21 +292,18 @@ def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tup
 
 
 def open(address: str, kind: Kind, headers: dict[str, str] | None = None) -> Answer:
-    """Asks there. `headers`: Range, If-None-Match and the like; never anything of ours."""
+    """Asks there. `headers`: Range, If-None-Match and the like, None for one that is not known; never anything of ours."""
     until = time.monotonic() + kind.seconds
     if not kind.room.acquire(timeout=kind.seconds if kind.whole else 0):
         raise Refused("busy")
     connection = response = None
     try:
-        line, connection, response = _ask(address, kind, headers or {}, until)
+        line, connection, response = _ask(address, kind, {k: v for k, v in (headers or {}).items() if v is not None}, until)
         if response.status in (404, 410):
             raise Refused("gone")
         if response.status not in (200, 206, 304, 416):
             raise Refused("answer")
-        answer = Answer(kind, connection, response)
-        if not kind.whole:
-            line.until = None  # it began in time: from here on only silence ends it
-        return answer
+        return Answer(kind, line, connection, response)
     except BaseException:
         if response:
             response.close()

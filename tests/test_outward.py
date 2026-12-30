@@ -1,6 +1,7 @@
 """The one way out to an address that somebody typed or a feed named (server/outward.py), against a pretend internet on this machine."""
 
 import gzip
+import http.client
 import http.server
 import re
 import shutil
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,6 +21,7 @@ from server.outward import EPISODE, FEED, PAGE, Refused
 
 PUBLIC = "93.184.216.34"
 SERVER = Path(outward.__file__).parent
+DIAL, CONNECT = outward._dial, outward._connect
 
 
 class Pretend(http.server.BaseHTTPRequestHandler):
@@ -75,7 +78,7 @@ class Fetching(unittest.TestCase):
     def setUp(self):
         self.server.asked, self.server.answers = [], {}
         self.names = {"pod.example": [PUBLIC], "files.example": ["93.184.216.35"], "other.example": [PUBLIC]}
-        self.looked_up, self.dialled = [], []
+        self.looked_up, self.dialled, self.lines = [], [], []
 
         def look_up(host):
             self.looked_up.append(host)
@@ -86,8 +89,13 @@ class Fetching(unittest.TestCase):
             self.dialled.append(ip)
             return socket.create_connection(self.server.server_address, timeout=seconds)
 
+        def connect(host, until):
+            self.lines.append(CONNECT(host, until))
+            return self.lines[-1]
+
         self.dial = dial
-        for name, put in (("_look_up", look_up), ("_dial", dial), ("_is_ourselves", lambda sock: False), ("_tls", lambda: self.trusts)):
+        self.addCleanup(lambda: self.assertEqual([x.fileno() for x in self.lines], [-1] * len(self.lines), "a line stayed open"))
+        for name, put in (("_connect", connect), ("_look_up", look_up), ("_dial", dial), ("_is_ourselves", lambda sock: False), ("_tls", lambda: self.trusts)):
             p = mock.patch.object(outward, name, put)
             p.start()
             self.addCleanup(p.stop)
@@ -96,7 +104,7 @@ class Fetching(unittest.TestCase):
         with self.assertRaises(Refused) as e:
             outward.fetch(address, kind, headers)
         self.assertEqual(e.exception.why, why, address if len(address) < 200 else "")
-        for said in (str(e.exception), repr(e.exception), repr(e.exception.__cause__)):
+        for said in (str(e.exception), repr(e.exception), "".join(traceback.format_exception(e.exception))):
             self.assertNotIn("example", said)
         return e.exception
 
@@ -128,6 +136,9 @@ class Fetching(unittest.TestCase):
             "https://pod.example/a b",
             "https://pod.example/\r\nX: 1",
             "https://pod.example/\t",
+            "https://pod.example/\ud800x",
+            "https://pod.example/?\ud800x",
+            "https://\ud800.example/",
             "https://nas/",
             "https://localhost/",
             "https://pod..example/",
@@ -204,6 +215,33 @@ class Fetching(unittest.TestCase):
         ):
             self.refused("https://pod.example/feed", "nothing")
 
+    def test_the_line_goes_to_443_and_none_is_opened_unseen(self):
+        with mock.patch.object(outward.socket, "create_connection") as made:
+            DIAL(PUBLIC, 5)
+        self.assertEqual(made.call_args.args, ((PUBLIC, 443),))
+        with self.assertRaises(http.client.NotConnected):
+            outward._Connection("pod.example").request("GET", "/")
+        with self.assertRaises(Refused):
+            outward._Connection("pod.example").connect()
+
+    def test_a_line_to_ourselves_is_closed(self):
+        made = []
+        with (
+            mock.patch.object(outward, "_dial", lambda *a: made.append(self.dial(*a)) or made[-1]),
+            mock.patch.object(outward, "_is_ourselves", lambda s: True),
+        ):
+            self.refused("https://pod.example/feed", "nothing")
+        self.assertEqual([s.fileno() for s in made], [-1])
+
+    def test_a_greeting_that_never_ends(self):
+        with (
+            socket.create_server(("127.0.0.1", 0)) as silent,
+            mock.patch.object(outward, "_dial", lambda ip, s: socket.create_connection(silent.getsockname(), s)),
+        ):
+            began = time.monotonic()
+            self.refused("https://pod.example/feed", "slow", outward.dataclasses.replace(FEED, seconds=0.4))
+            self.assertLess(time.monotonic() - began, 3)
+
     def test_accents_in_an_address(self):
         self.answers("/%C3%A9t%C3%A9", body=b"x")
         self.assertEqual(outward.fetch("https://pod.example/été", FEED)[2], b"x")
@@ -249,8 +287,14 @@ class Fetching(unittest.TestCase):
         for status, why in ((404, "gone"), (410, "gone"), (403, "answer"), (500, "answer"), (204, "answer")):
             self.answers("/feed", status, body=b"" if status == 204 else b"their words")
             self.refused("https://pod.example/feed", why)
-        self.answers("/feed", 304)
-        self.assertEqual(outward.fetch("https://pod.example/feed", FEED)[0], 304)
+
+    def test_nothing_new(self):
+        for status, more in ((304, {}), (304, {"Content_Encoding": "gzip"}), (304, {"Transfer_Encoding": "chunked"}), (416, {"Content_Encoding": "gzip"})):
+            self.answers("/feed", status, **more)
+            quick = outward.dataclasses.replace(FEED, seconds=2)
+            got, _, body = outward.fetch("https://pod.example/feed", quick, {"If-None-Match": '"1"', "If-Modified-Since": None})
+            self.assertEqual((got, body), (status, b""))
+            self.assertNotIn("If-Modified-Since", self.server.asked[-1][2])
 
     def test_packed(self):
         self.answers("/feed", body=gzip.compress(b"<rss/>" * 50_000), Content_Encoding="gzip")
@@ -263,6 +307,45 @@ class Fetching(unittest.TestCase):
         self.refused("https://pod.example/feed", "broken")
         self.answers("/feed", body=b"x", Content_Encoding="br")
         self.refused("https://pod.example/feed", "answer")
+
+    def test_packed_and_empty_or_with_more_behind_it(self):
+        self.answers("/feed", body=b"", Content_Encoding="gzip")
+        self.assertEqual(outward.fetch("https://pod.example/feed", FEED)[2], b"")
+        one, two = gzip.compress(b"one"), gzip.compress(b"two")
+
+        def apart(length):
+            def answer(h):
+                h.say(body=one, length=length, Content_Encoding="gzip")
+                time.sleep(0.2)
+                h.wfile.write(two)
+                h.close_connection = True
+
+            return answer
+
+        self.server.answers["/feed"] = apart(len(one + two))  # they come one after the other
+        self.refused("https://pod.example/feed", "answer")
+        self.answers("/feed", body=one + two, Content_Encoding="gzip")  # or together
+        self.refused("https://pod.example/feed", "answer")
+
+        def short(h):
+            h.say(body=one, length=len(one) + 9, Content_Encoding="gzip")
+            h.close_connection = True
+
+        self.server.answers["/feed"] = short
+        self.refused("https://pod.example/feed", "broken")
+
+    def test_what_comes_packed_is_counted_too(self):
+        def endless_name(h):  # the head of a gzip file names it, as long as it likes
+            h.send_response(200)
+            h.send_header("Content-Encoding", "gzip")
+            h.send_header("Connection", "close")
+            h.end_headers()
+            h.wfile.write(b"\x1f\x8b\x08\x08" + bytes(6))
+            while True:
+                h.wfile.write(b"a" * 100_000)
+
+        self.server.answers["/feed"] = endless_name
+        self.refused("https://pod.example/feed", "big", PAGE)
 
     def test_too_large(self):
         self.answers("/said", body=b"", length=PAGE.most + 1)
@@ -329,6 +412,19 @@ class Fetching(unittest.TestCase):
                 answer.read()
             self.assertEqual(e.exception.why, "slow")
 
+    def test_bytes_beside_the_episode_do_not_hold_it(self):
+        def beside(h):  # lines after the last piece, each in time
+            h.wfile.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n")
+            for _ in range(100):
+                h.wfile.write(b"X: 1\r\n")
+                time.sleep(0.05)
+
+        self.server.answers["/1.mp3"] = beside
+        began = time.monotonic()
+        with mock.patch.object(outward, "SILENCE", 0.5):
+            self.refused("https://pod.example/1.mp3", "slow", EPISODE)
+        self.assertLess(time.monotonic() - began, 3)
+
     def test_so_many_at_once(self):
         self.answers("/1.mp3", body=b"x")
         held = [outward.open("https://pod.example/1.mp3", EPISODE) for _ in range(4)]
@@ -349,8 +445,10 @@ class OnlyWay(unittest.TestCase):
         self.assertIsNone(re.search(r"environ|getenv|config\.|settings|check_hostname|CERT_NONE|_create_unverified", text))
 
     def test_no_second_way_for_podcasts(self):
+        way = re.compile(r"urlopen|http\.client|urllib\.request|create_connection|http_json|subprocess|ffmpeg|ffprobe")
+        self.assertRegex((SERVER / "metadata.py").read_text(), way)  # it would be seen
         for f in SERVER.glob("podcast*.py"):
-            self.assertIsNone(re.search(r"urlopen|http\.client|urllib\.request|create_connection|http_json|subprocess", f.read_text()), f.name)
+            self.assertNotRegex(f.read_text(), way, f.name)
 
     def test_a_certificate_is_asked_for(self):
         context = outward._tls()
