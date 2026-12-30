@@ -88,7 +88,7 @@ def library_stats() -> dict:
         for g in {x.strip().casefold(): x.strip() for x in re.split(r"[,;/]", a["genre"] or "") if x.strip()}.items():
             genres[g[0]] += 1  # "Pop, Rock" counts for both; "electronic" and "Electronic" are one genre
             genre_names.setdefault(g[0], g[1][:1].upper() + g[1][1:])
-        if a["artist"] and a["artist"] != "Various Artists":
+        if a["artist"] and database.one_case(a["artist"]) != "various artists":
             album_artists[a["artist"]] += 1
 
     by_id = {a["id"]: a for a in albums}
@@ -116,7 +116,7 @@ def library_stats() -> dict:
         "decades": sorted(_pairs(decades), key=lambda d: (d["label"] == "Unknown", d["label"])),
         "added": sorted(_pairs(added), key=lambda d: d["label"]),
         "genres": [{"label": genre_names[k], "count": v} for k, v in genres.most_common(TOP)],
-        "artists": _pairs(album_artists, TOP),
+        "artists": _pairs(Counter(database.one_spelling(album_artists)), TOP),
         "folders": [{"display": f["display"], "tracks": f["tracks"], "size": sizes.get(f["name"], 0), "available": f["available"]} for f in folders],
         "yours": {
             "liked_albums": sum(a["liked"] for a in albums),
