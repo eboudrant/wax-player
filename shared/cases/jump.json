@@ -1,0 +1,15 @@
+{
+  "about": "Where a jump of some seconds leads: at (where the music is now), by, duration (0: not known), to.",
+  "cases": [
+    {"name": "forward", "at": 100, "by": 30, "duration": 300, "to": 130},
+    {"name": "back", "at": 100, "by": -30, "duration": 300, "to": 70},
+    {"name": "never before the start", "at": 12, "by": -30, "duration": 300, "to": 0},
+    {"name": "a second before the end at most", "at": 290, "by": 30, "duration": 300, "to": 299},
+    {"name": "at the end it stays", "at": 299, "by": 30, "duration": 300, "to": 299},
+    {"name": "nor does it go back there", "at": 299.5, "by": 30, "duration": 300, "to": 299.5},
+    {"name": "back from the end", "at": 299.5, "by": -30, "duration": 300, "to": 269.5},
+    {"name": "no length known", "at": 100, "by": 30, "duration": 0, "to": 130},
+    {"name": "shorter than a second", "at": 0, "by": 30, "duration": 0.5, "to": 0},
+    {"name": "hours", "at": 7190, "by": 600, "duration": 9000, "to": 7790}
+  ]
+}
