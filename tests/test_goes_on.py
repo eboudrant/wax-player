@@ -112,6 +112,8 @@ class GoesOnTest(unittest.TestCase):
         if not claim:
             pl.goes_on(dev, c.tab, c.report())
         d = dev.sync(c.tab, c.report(), claim=claim)
+        if not claim:
+            pl.follow()
         c.take(d)
         return d
 
@@ -614,6 +616,38 @@ class GoesOnTest(unittest.TestCase):
             asked.assert_not_called()
         self._forget()
         self.assertEqual(handler.Handler._browser(h, False, body)["uri"], c.uri)
+
+    def test_play_works_right_after_the_first_word(self):
+        """Its player has its device with the answer to its first sync, not a moment later."""
+        from server import handler
+
+        h = mock.Mock(spec=handler.Handler)
+        h._place.side_effect = lambda client: player.browser_zone(browser.udn_of(client))
+        h._person.return_value, h._outside.return_value = "", False
+        body = {"client": CLIENT, "tab": "tab-1", "name": "x", "report": {"cmd": 0, "uri": "", "state": "STOPPED"}}
+
+        def is_there():
+            self.assertEqual(handler.Handler._browser(h, False, body)["uri"], "")
+            return self.pl(Client())
+
+        is_there().play_tracks([1, 2])  # never seen before
+        self.assertIn("/media/1.", handler.Handler._browser(h, False, body)["uri"])
+        self.restart()
+        is_there().resume()  # the server started again: its queue is there
+        self.assertIn("/media/1.", handler.Handler._browser(h, False, body)["uri"])
+
+    def test_a_browser_that_comes_back_goes_on_in_its_track(self):
+        """Its page was closed and its device forgotten, while its player is still here and thinks that it plays."""
+        self.plays(Client(), pos=70.0)
+        browser.forget(browser.udn_of(CLIENT))
+        c = Client()
+        with mock.patch.object(player.Player, "_seek_once_playing") as to:
+            self.sync(c)
+            pl = self.pl(c)
+            pl.resume()
+            d = self.sync(c)
+        self.assertEqual(("/media/1." in d["uri"], d["want"]), (True, "PLAYING"))
+        to.assert_called_once_with(70.0)
 
     # ── the server was there all the time, the client was not ──
 

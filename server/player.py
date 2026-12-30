@@ -595,6 +595,17 @@ class Player:
         if udn and not self.device and renderers.get(udn):
             self.device = renderers.get(udn)
 
+    def follow(self) -> bool:
+        """The device as it is known now: taken when there is none yet, and the new one when it was found or made again. False: none yet, or
+        only just now."""
+        if not self.device:
+            self.restore()
+            return False
+        fresh = renderers.get(self.device.udn)
+        if fresh is not None and fresh is not self.device:
+            self.device = fresh  # found again at a new address (DHCP, reboot), or a browser that came back
+        return True
+
     def _dev(self) -> Device:
         if not self.device:
             raise UpnpError("no renderer selected")
@@ -1263,7 +1274,10 @@ class Player:
                 if at and at >= 5:
                     self._seek_once_playing(at)
                 return state
-            if self.transport in ("STOPPED", "NO_MEDIA_PRESENT") and self.queue:
+            anew = browser.is_browser(self.device) and not self.device.uri  # it came back and holds no track, whatever it did before
+            if (anew or self.transport in ("STOPPED", "NO_MEDIA_PRESENT")) and self.queue:
+                if anew:
+                    self._close_listen("stopped")  # if it is still open: its page closed there, and Play goes on from it
                 if self.ended:  # what was added after the end, or the queue from its start
                     return self._play_on(self._next_pos() or 0)
                 pos = min(max(self.index, 0), len(self.queue) - 1)
@@ -2140,12 +2154,8 @@ class Player:
             end_browser(self)
             return
         self._save_queue()
-        if not self.device:
-            self.restore()
+        if not self.follow():
             return
-        fresh = renderers.get(self.device.udn)
-        if fresh is not None and fresh is not self.device:
-            self.device = fresh  # found again at a new address (DHCP, reboot): follow it
         if not self.calibrating:  # else the clicks play: the calibration times the device itself, and gives it back after
             self.poll_once()
             if self.connected and not self.standby and devicetest.left_volume(self.device.udn):
