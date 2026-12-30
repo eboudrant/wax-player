@@ -1,7 +1,9 @@
 """What a podcast's publisher sends is read as plain words (server/podcastfeed.py). Every podcast here is invented."""
 
+import contextlib
 import time
 import unittest
+from unittest import mock
 
 from server import podcastfeed as pf
 
@@ -94,6 +96,32 @@ class Feeds(unittest.TestCase):
         self.assertLess(sum(len(e.notes) for e in f.episodes), pf.MOST_NOTES + 200 * (pf.SHORT_NOTES + 1))
         self.assertGreater(len(f.episodes[0].notes), 19_000)
         self.assertEqual(len(f.episodes[-1].notes), pf.SHORT_NOTES)
+
+    def test_a_feed_takes_no_time(self):
+        long = "x" * 1_000_000
+        for data in (
+            feed(f'<item xmlns:a="{long}">' + "<a:b/>" * 300_000 + "</item>"),
+            feed(item(1), before=f"<!DOCTYPE rss [<!ENTITY x '{long}'>" + "<!ENTITY y '%x;'>" * 100_000 + "]>"),
+        ):
+            began = time.monotonic()
+            with contextlib.suppress(pf.NoFeed):
+                pf.read(data)
+            self.assertLess(time.monotonic() - began, 5)
+        with mock.patch.object(pf, "SECONDS", -1), self.assertRaises(pf.NoFeed):
+            pf.read(feed(item(1)))
+
+    def test_where_the_html_reader_gives_up(self):
+        with mock.patch.object(pf._Words, "close", side_effect=AssertionError):
+            self.assertEqual(pf.notes("<p>Hello</p>")[0], "Hello")
+        with mock.patch.object(pf._Page, "close", side_effect=AssertionError):
+            self.assertEqual(pf.named_in(b'<link rel="alternate" type="application/rss+xml" href="/a">', "https://radio.example/"), ["https://radio.example/a"])
+        self.assertEqual(pf.notes("<p>Hello</p><![foo[x")[0][:5], "Hello")
+
+    def test_addresses_that_could_be_read_as_others(self):
+        for c in "\u202e\u2028\u2029\u200b\u2066\x85":
+            self.assertEqual(pf.an_address(f"https://files.example/{c}a"), "")
+        self.assertEqual(pf.host("https://fіles.example/"), "xn--fles-l9d.example")  # with a letter of another alphabet
+        self.assertEqual(pf.host("https://Files.example/"), "files.example")
 
     def test_too_deep(self):
         with self.assertRaises(pf.NoFeed):

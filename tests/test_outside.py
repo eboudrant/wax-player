@@ -465,7 +465,7 @@ class OutsideTest(test_door.Doors):
     def test_podcasts_of_ones_own(self):
         """What makes the server fetch something is for home; a feed's address may hold a key and is not told."""
         there = mock.Mock(at="", status=200, headers={}), test_podcastfeed.feed(test_podcastfeed.item(1))
-        with mock.patch.object(podcasts, "_read", return_value=there):
+        with mock.patch.object(podcasts, "_read", return_value=there), mock.patch.object(config, "METADATA_ONLINE", True):
             podcasts.add(podcasts.look("https://files.example/feed?key=secret")["found"])
             for what in ("look", "add", "check"):
                 self.assertEqual(self.out("kim", "POST", f"/api/podcasts/{what}", {"link": "https://files.example/feed"})[0], 403)

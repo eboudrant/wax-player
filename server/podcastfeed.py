@@ -5,6 +5,7 @@ A feed that brings a DTD of its own is refused by the parser itself, wherever in
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime
 import email.utils
@@ -13,11 +14,13 @@ import html
 import html.entities
 import html.parser
 import re
+import time
 import urllib.parse
 import xml.parsers.expat
 
 MOST = 1000  # episodes kept, the newest
 TITLE, NOTES, LINKS = 300, 20_000, 50  # characters, characters, links in one episode's notes
+PIECE, SECONDS = 16 * 1024, 20.0  # bytes read at once, and for a whole feed
 DEEP = 20  # elements inside each other
 TEXT = 200_000  # characters of one element that are looked at
 SHORT, LONG = 60, 600  # seconds: an entry under the first, among others over the second, is an advert
@@ -65,7 +68,15 @@ def an_address(text: str, base: str = "") -> str:
         good = parts.scheme in ("https", "http") and parts.hostname and "@" not in parts.netloc
     except ValueError:
         return ""
-    return full if good and len(full) <= 2000 and not re.search(r"[\x00-\x20\x7f\\<>\"]", full) else ""
+    return full if good and len(full) <= 2000 and not re.search(r"[\x00-\x20\x7f\\<>\"\u2028\u2029]", full) and not _CONTROL.search(full) else ""
+
+
+def host(address: str) -> str:
+    """The name of its server, to be shown: one in other letters as xn--, as it could be read as another."""
+    try:
+        return (urllib.parse.urlsplit(address).hostname or "").encode("idna").decode("ascii")
+    except ValueError:
+        return ""
 
 
 class _Words(html.parser.HTMLParser):
@@ -116,8 +127,9 @@ def notes(text: str) -> tuple[str, tuple[str, ...]]:
         words = html.unescape(text)
     else:
         p = _Words()
-        p.feed(re.sub(r"[\r\n]+", " ", text))
-        p.close()
+        with contextlib.suppress(AssertionError):  # html.parser of some Pythons, at "<![x[": what was read until there stays
+            p.feed(re.sub(r"[\r\n]+", " ", text))
+            p.close()
         words, links = "".join(p.out), p.links
     words = _CONTROL.sub("", words.replace("\r\n", "\n").replace("\r", "\n"))
     words = re.sub(r"\n{3,}", "\n\n", "\n".join(" ".join(row.split()) for row in words.split("\n"))).strip()
@@ -169,7 +181,7 @@ def named_in(page: bytes, address: str) -> list[str]:
     try:
         p.feed(page.decode("utf-8", "replace"))
         p.close()
-    except _Enough:
+    except (_Enough, AssertionError):
         pass
     return list(dict.fromkeys(a for x in p.found if x.strip() and (a := an_address(x, address))))
 
@@ -292,17 +304,26 @@ def _repaired(data: bytes) -> bytes:
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text).lstrip("\ufeff \t\r\n").encode("utf-8", "replace")
 
 
+def _parsed(data: bytes, encoding: str | None, until: float) -> _Reader:
+    """In pieces: the parser reads on to the end of what it was given, also after a refusal."""
+    r = _Reader(encoding)
+    for at in range(0, len(data) or 1, PIECE):
+        if time.monotonic() > until:
+            raise NoFeed
+        r.parser.Parse(data[at : at + PIECE], at + PIECE >= len(data))
+    return r
+
+
 def read(data: bytes) -> Feed:
-    """NoFeed when it is none, or one with a DTD."""
-    r = _Reader(None)
+    """NoFeed when it is none, or one with a DTD, or one that takes too long."""
+    until = time.monotonic() + SECONDS
     try:
-        r.parser.Parse(data, True)
+        r = _parsed(data, None, until)
     except NoFeed:
         raise
     except (xml.parsers.expat.ExpatError, ValueError, LookupError):
-        r = _Reader("utf-8")
         try:
-            r.parser.Parse(_repaired(data), True)
+            r = _parsed(_repaired(data), "utf-8", until)
         except (xml.parsers.expat.ExpatError, ValueError, LookupError):
             raise NoFeed from None
     r._newest()

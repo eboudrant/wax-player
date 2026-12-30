@@ -245,12 +245,30 @@ class Podcasts(unittest.TestCase):
     def test_one_that_fails_in_an_unforeseen_way_does_not_hold_the_others(self):
         self.follow(item(1))
         self.follow(item(1), "https://b.example/")
-        database.conn().execute("UPDATE u.podcasts SET due = id")
-        with mock.patch.object(podcasts, "_read", side_effect=AssertionError("https://secret.example")), self.assertLogs("wax-player", "INFO") as said:
-            podcasts.due_step()
-            podcasts.due_step()
-        self.assertFalse(podcasts.due_step())
-        self.assertNotIn("secret", "".join(said.output))
+        for where in ("_read", "_store"):
+            database.conn().execute("UPDATE u.podcasts SET due = id")
+            database.conn().commit()
+            with mock.patch.object(podcasts, where, side_effect=AssertionError("https://secret.example")), self.assertLogs("wax-player", "INFO") as said:
+                podcasts.due_step()
+                podcasts.due_step()
+            self.assertFalse(podcasts.due_step(), where)
+            self.assertNotIn("secret", "".join(said.output))
+
+    def test_a_server_without_the_internet(self):
+        self.web[FEED] = feed(item(1))
+        found = podcasts.look(FEED)["found"]
+        with mock.patch.object(config, "METADATA_ONLINE", False):
+            self.refused(409, podcasts.look, FEED)
+            self.refused(409, podcasts.add, found)
+        self.assertEqual(podcasts.add(found)["id"], 1)
+
+    def test_the_word_stays_good_when_it_was_too_busy(self):
+        self.web[FEED] = feed(item(1))
+        found = podcasts.look(FEED)["found"]
+        self.web[FEED] = "busy"
+        self.refused(503, podcasts.add, found)
+        self.web[FEED] = feed(item(1))
+        self.assertEqual(podcasts.add(found)["id"], 1)
 
     def test_what_is_due(self):
         self.follow(item(1))

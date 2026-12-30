@@ -24,7 +24,6 @@ import re
 import secrets
 import threading
 import time
-import urllib.parse
 
 from server import config, database, outward, podcastfeed, profiles
 
@@ -154,10 +153,16 @@ _found: dict[str, tuple[str, str, float]] = {}  # word -> (profile, the feed's a
 _found_lock = threading.Lock()
 
 
+def _online() -> None:
+    if not config.METADATA_ONLINE:
+        raise PodcastError("offline mode: Wax Player does not go online", 409)
+
+
 def look(link) -> dict:
     """What is at an address. Nothing is stored, and nothing is said of others who have it."""
     if not isinstance(link, str) or not link.strip():
         raise PodcastError("a link is needed")
+    _online()
     try:
         address, feed, _ = _find(link)
     except outward.Refused as e:
@@ -176,6 +181,7 @@ def look(link) -> dict:
 
 def add(found) -> dict:
     """This profile follows what `look` found."""
+    _online()
     with _found_lock:
         waits = _found.get(found) if isinstance(found, str) else None
         if not waits or waits[0] != profiles.current() or waits[2] < time.time():
@@ -189,7 +195,9 @@ def add(found) -> dict:
             answer, data = _read(address)
             feed = podcastfeed.read(data)
         except outward.Refused as e:
-            raise PodcastError(str(e), 502) from None
+            with _found_lock:
+                _found[found] = waits  # the word was not to blame
+            raise PodcastError(str(e), 503 if e.why == "busy" else 502) from None
         except podcastfeed.NoFeed:
             raise PodcastError(NO_FEED, 404) from None
     with database.lock():
@@ -259,7 +267,12 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
             " AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)",
             (podcast, now - KEEP_DAYS * 86400),
         )
-    c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + HOUR * random.uniform(1, 1.5), podcast))  # noqa: S311  # nosec B311
+    c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + _soon(1, 1.5), podcast))  # noqa: S311  # nosec B311
+
+
+def _soon(least: float, most: float) -> float:
+    """An hour or so, by chance: not all of them at once."""
+    return HOUR * random.uniform(least, most)  # noqa: S311  # nosec B311
 
 
 # ── looking for new episodes ──────────────────────────────
@@ -286,19 +299,24 @@ def refresh(podcast: int) -> None:
     except Exception as e:  # noqa: BLE001 - not foreseen: the others still have their turn
         why = e.__class__.__name__  # not its words, which may hold an address
     now = time.time()
-    with database.lock():
-        c = database.conn()
-        if why:
-            c.execute(
-                "UPDATE u.podcasts SET failures = failures + 1, due = ? WHERE id = ?",
-                (now + HOUR * min(24, 2 ** min(p["failures"] + 1, 5)) * random.uniform(1, 1.1), podcast),  # noqa: S311  # nosec B311
-            )
-            log.info("podcast %d could not be read: %s", podcast, why)  # never its address
-        elif feed:
-            _store(c, podcast, feed, answer, now)
-        else:  # nothing new
-            c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + HOUR * random.uniform(1, 1.5), podcast))  # noqa: S311  # nosec B311
-        c.commit()
+    if not why:
+        try:
+            with database.lock():
+                c = database.conn()
+                if feed:
+                    _store(c, podcast, feed, answer, now)
+                else:  # nothing new
+                    c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + _soon(1, 1.5), podcast))
+                c.commit()
+        except Exception as e:  # noqa: BLE001
+            why = e.__class__.__name__
+    if why:
+        with database.lock():
+            c = database.conn()
+            later = now + _soon(1, 1.1) * min(24, 2 ** min(p["failures"] + 1, 5))
+            c.execute("UPDATE u.podcasts SET failures = failures + 1, due = ? WHERE id = ?", (later, podcast))
+            c.commit()
+        log.info("podcast %d could not be read: %s", podcast, why)  # never its address
 
 
 def due_step() -> bool:
@@ -425,7 +443,7 @@ def get(podcast: int, start: int = 0, only_new: bool = False, outside: bool = Fa
             + " ORDER BY e.gone IS NOT NULL, e.place, e.id DESC LIMIT ? OFFSET ?",
             (podcast, PAGE + 1, max(0, min(start, 1_000_000))),
         ).fetchall()
-        where = {"host": urllib.parse.urlsplit(p["feed"]).hostname or ""} | ({} if outside else {"feed": p["feed"]})
+        where = {"host": podcastfeed.host(p["feed"])} | ({} if outside else {"feed": p["feed"]})
         return {**_brief(c, p), "about": p["about"], **where, "items": [_episode(r) for r in rows[:PAGE]], "more": len(rows) > PAGE}
 
 
@@ -435,7 +453,7 @@ def episode(asked) -> dict:
         row = database.conn().execute(_EPISODE + f" WHERE e.id = ?{_SHOWN}", (_row(asked),)).fetchone()
         if not row:
             raise NotHere
-        links = [{"url": u, "host": urllib.parse.urlsplit(u).hostname or ""} for u in row["links"].split("\n") if u]
+        links = [{"url": u, "host": podcastfeed.host(u)} for u in row["links"].split("\n") if u]
         return {**_episode(row), "notes": row["notes"], "links": links}
 
 
