@@ -213,10 +213,10 @@ test('Wax has two faces, and its player is black in both', () => {
   assert.equal(first, 'black-hifi', 'what a client shows for a name it does not know');
   assert.deepEqual([wax.light, wax.colors.bg, wax.colors['on-surface']], [false, '#111111', '#ffffff']);
   assert.deepEqual([wax.light_face.light, wax.light_face.colors.bg, wax.light_face.colors['on-surface']], [true, '#ffffff', '#111111']);
-  for (const part of ['bar', 'now']) for (const f of [wax, wax.light_face]) assert.deepEqual([f.parts[part].bg, f.parts[part]['on-surface']], ['#111111', '#ffffff'], part);
+  for (const part of ['bar', 'now']) assert.deepEqual(wax.light_face.parts[part], { ...wax.colors, 'browser-bar': wax.light_face.parts[part]['browser-bar'] }, part);
   assert.deepEqual(themes.filter(t => t.light_face).map(t => t.id), ['wax']);
   const CoverColors = require('../static/js/cover-colors.js');
-  for (const f of [wax, wax.light_face]) for (const back of ['bg', 'surface-low', 'surface', 'surface-high']) for (const ink of ['on-surface', 'on-surface-v', 'outline']) {
+  for (const f of [wax, wax.light_face]) for (const back of ['bg', 'surface-low', 'surface', 'surface-high']) for (const ink of ['on-surface', 'on-surface-v', 'outline', 'primary', 'primary-dim', 'success', 'warning', 'danger']) {
     const c = CoverColors.contrast(CoverColors.fromHex(f.colors[ink]), CoverColors.fromHex(f.colors[back]));
     assert.ok(c >= 4.5, `${ink} on ${back}, ${f.light ? 'white' : 'black'}: ${c.toFixed(2)}`);
   }

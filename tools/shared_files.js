@@ -71,9 +71,9 @@ function themes() {
       const css = read(DESIGN, 'themes', `${id}.css`), own = rules(css.replace(LIGHT, '')), white = lightRules(css);
       const page = list => list.filter(r => r.selector.split(',')[0] === `[data-theme="${id}"]`).map(r => r.tokens);  // a rule may name the page and its parts
       const start = { ...base, ...Object.assign({}, ...app.filter(r => r.selector.includes(`"${id}"`)).map(charts)) };
-      const partsOn = tokens => {
+      const partsOn = tokens => {  // the colours of the charts begin anew in each part (styles.css)
         const parts = {};
-        for (const r of own) for (const [, part] of r.selector.matchAll(/\[data-wx-part="(\w+)"\]/g)) parts[part] = colors(resolved({ ...tokens, ...r.tokens }));
+        for (const r of own) for (const [, part] of r.selector.matchAll(/\[data-wx-part="(\w+)"\]/g)) parts[part] = colors(resolved({ ...tokens, ...charts({ tokens: start }), ...r.tokens }));
         return parts;
       };
       const t = resolved(Object.assign(start, ...page(own)));

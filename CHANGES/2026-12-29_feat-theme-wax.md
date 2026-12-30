@@ -21,7 +21,7 @@ Prompts summary: "Yes, build it", to a plan with pictures: a theme in the black 
 
 ## Verification
 - Tests for the start: an empty data folder, each file that old data can consist of, a choice made before, another profile's, blue meters, a disk that takes nothing
-- Every text of both faces has 4.5:1 or more on every surface, tested, and with a cover's colour too
+- Every text of both faces has 4.5:1 or more on the page and its cards, tested, and in the player with a cover's colour too
 - Page tests: the library, an album, Now Playing and the meters in white and in black, and the change while the page is open
 - Looked at: menus, dialogs, Stats, Settings, the first start, larger text, phone, tablet and desktop
 

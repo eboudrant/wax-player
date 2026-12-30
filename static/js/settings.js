@@ -391,10 +391,10 @@ function setTextSizeSetting(select) {
 async function setTheme(select) {
   const before = WaxDesign.theme();
   WaxDesign.apply(select.value);  // at once; every other page follows with its next status
-  appearanceChoices++;
+  const choice = ++appearanceChoices;
   try {
     const now = await apiPost('/api/settings/theme', { theme: select.value });
-    if (now?.cover_colors && now.theme === WaxDesign.theme()) _seenCoverColors(now.cover_colors);  // a theme may start with less of the cover's colour
+    if (now?.cover_colors && choice === appearanceChoices) _seenCoverColors(now.cover_colors);  // a theme may start with less of the cover's colour
   } catch (e) {
     WaxDesign.apply(before);
     toast('Could not change the theme', 'error');

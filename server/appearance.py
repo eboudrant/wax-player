@@ -51,7 +51,9 @@ def at_start() -> None:
     """Before the databases are opened: a new installation begins with FIRST; one that has data keeps the theme it shows,
     written down when it never chose one."""
     settings = renderers.SETTINGS_FILE
-    new = not any(f.exists() for f in (config.DATA_DIR / "user.db", config.DATA_DIR / "library.db", settings, settings.with_name(f"{settings.name}.bak")))
+    if not settings.exists() and settings.with_name(f"{settings.name}.bak").exists():
+        return  # lost, but for the copy beside it: a save now would take its place
+    new = not any(f.exists() for f in (config.DATA_DIR / "user.db", config.DATA_DIR / "library.db", settings))
     if not new and renderers.load_settings().get("theme") is not None:
         return
     with profiles.use(profiles.MAIN):

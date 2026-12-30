@@ -173,9 +173,9 @@
       "on-danger": "#ffffff",
       "success": "#4ade80",
       "warning": "#f59e0b",
-      "chart-finished": "#965800",
-      "chart-skipped": "#1e64be",
-      "chart-stopped": "#b42864"
+      "chart-finished": "#d28e05",
+      "chart-skipped": "#338ced",
+      "chart-stopped": "#e24d8b"
      },
      "now": {
       "bg": "#111111",
@@ -200,9 +200,9 @@
       "on-danger": "#ffffff",
       "success": "#4ade80",
       "warning": "#f59e0b",
-      "chart-finished": "#965800",
-      "chart-skipped": "#1e64be",
-      "chart-stopped": "#b42864"
+      "chart-finished": "#d28e05",
+      "chart-skipped": "#338ced",
+      "chart-stopped": "#e24d8b"
      }
     }
    }
