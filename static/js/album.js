@@ -297,7 +297,7 @@ function heartButton(kind, id, liked, size = '') {
 }
 
 const _likesGoing = new Map();  // what is on its way: { wanted, saved: what the server knows, going, tail }
-const _likeGoing = key => _likesGoing.get(`${WaxProfile.get()} ${key}`);
+const _likeGoing = key => _likesGoing.size ? _likesGoing.get(`${WaxProfile.get()} ${key}`) : undefined;
 const LIKE_PATIENCE = 20000;     // ms: a line that went away unseen must not hold up the taps after it
 
 /** The heart shows the tap at once, or a slow line is tapped again to be sure. A second tap takes the first back and is told after it; what
