@@ -1,7 +1,10 @@
 """Shorter titles of episodes (server/podcasttitles.py), with invented ones."""
 
+import time
 import unittest
+from unittest import mock
 
+from server import podcastfeed, podcasttitles
 from server.podcasttitles import beginning, once, short
 
 
@@ -68,8 +71,25 @@ class Titles(unittest.TestCase):
         titles = ["Sea-saw", "Sea-side", "Sea-bed", "Sea-gull", "Sea-weed"]
         self.assertEqual(shown(titles), titles)
 
-    def test_a_very_long_one(self):
-        self.assertTrue(once("a - " * 5000))
+    def test_a_strangers_titles(self):
+        """Whatever is in them: never an empty one, never with something that was not there, and at once."""
+        parts = ("a - ", "- ", ": ", "| a", " ", "((((", "[a] ", "\u202e", "\u200f - ", "e\u0301", "\ud83d ", "\0", "Night Drive ", "\u0130 : ")
+        began = time.monotonic()
+        for part in parts:
+            for more in ("", "x", "Fog: "):
+                one = podcastfeed.line((part * 300)[:300] + more)
+                for titles in ([one] * 1000, [f"{one}{n}" for n in range(1000)]):
+                    for title, is_ in zip(titles, shown(titles), strict=True):
+                        self.assertTrue(title.endswith(is_) and bool(is_) == bool(title), (title, is_))
+        self.assertLess(time.monotonic() - began, 60)  # 84 podcasts of 1000 episodes: some seconds
+
+    def test_twice_as_many_take_twice_as_long(self):
+        def looks(n):
+            with mock.patch.object(podcasttitles, "_parts", wraps=podcasttitles._parts) as parts:
+                beginning([f"Night Drive - {x} fog" for x in range(n)], "Night Drive")
+            return parts.call_count
+
+        self.assertEqual((looks(100), looks(1000)), (100, 1000))
 
 
 if __name__ == "__main__":
