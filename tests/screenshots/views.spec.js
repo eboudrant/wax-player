@@ -6428,6 +6428,16 @@ test.describe('Sets: albums grouped into one', () => {
 });
 
 test.describe('Edit album: its details corrected, the files left alone', () => {
+  test('an iPhone does not enlarge the page at a tap in a field; elsewhere nothing changes', async ({ page }) => {
+    await openAlbum(page);
+    const largest = () => page.evaluate(() => /maximum-scale=1(,|$)/.test(document.querySelector('meta[name="viewport"]').content));
+    expect(await largest()).toBe(false);  // in other browsers it would take two fingers away too
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => false }));  // only there it is known
+    await page.reload();
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    expect(await largest()).toBe(true);
+  });
+
   const form = page => page.locator('#details-modal');
   const editButton = page => page.locator('#detail-body button', { hasText: /^\s*Edit\s*$/ });
   const field = (page, name) => form(page).locator(`.edit-field[data-field="${name}"]`);
