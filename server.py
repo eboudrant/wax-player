@@ -79,6 +79,7 @@ def main(argv=None):
     apply_args(args)
 
     from server import (
+        appearance,
         autoupdate,
         backup,
         bonjour,
@@ -114,6 +115,7 @@ def main(argv=None):
     _more_files()
     backup.at_start()  # a restore asked for before the restart: its files in place before anything opens them
     backup.before_new_version()  # the data as the last version left it, before this one opens it
+    appearance.at_start()  # before the databases are made: is there data already?
     database.connect()
     setup.apply_saved()
     backup.start_background()

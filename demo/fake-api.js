@@ -1585,7 +1585,7 @@
         return ok({ scan: scanState() });
       }
       if (path === '/api/settings/theme') {  // server/appearance.py choose: the theme, the look of its meters, or both
-        const THEMES = ['black-hifi', 'blue-glow', 'graphite', 'pixel', 'silver-hifi'];
+        const THEMES = ['black-hifi', 'blue-glow', 'graphite', 'pixel', 'silver-hifi', 'wax'];
         if ('meters' in body && !['dark', 'light'].includes(body.meters)) return err(400, 'meters must be one of dark, light');
         if ('cover_colors' in body && !['off', 'slight', 'more'].includes(body.cover_colors)) return err(400, 'cover_colors must be one of more, off, slight');
         if (('theme' in body || !('meters' in body || 'cover_colors' in body)) && !THEMES.includes(body.theme)) return err(400, `theme must be one of ${THEMES.join(', ')}`);
