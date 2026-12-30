@@ -50,8 +50,7 @@ const VolumeSwipe = (() => {
     if (Math.abs(by) < 1) return;
     s.base = Math.round(s.base + by);
     for (const p of s.past) p.v = Math.round(p.v + by);
-    s.loose += by;
-    s.value = level;
+    s.value = s.loose = level;  // what was held for a swipe sideways is over
   }
 
   /** The finger is at `x`, `y` now. The volume is not known at the moment, or not yet: this far does not count for it. */
@@ -63,12 +62,12 @@ const VolumeSwipe = (() => {
   }
 
   /** By all of the way in the last `held` ms, not by where the finger is now: up and back down is still up and down. So is a place that itself goes
-   *  further up or down than sideways, and what comes less than `held` ms after one that was. */
+   *  further up or down than sideways, but for the little that a finger does as it turns round, and what comes less than `held` ms after one that was. */
   function upright(s) {
     const lately = s.past.filter(p => p.at > s.at - TOUCH_VOLUME.held);
     const here = lately.at(-1);
     const sum = way => lately.reduce((n, p) => n + p[way], 0);
-    const is = here.tall > here.wide || sum('wide') <= sum('tall') * TOUCH_VOLUME.aside;
+    const is = here.tall > here.wide && here.tall >= TOUCH_VOLUME.still || sum('wide') <= sum('tall') * TOUCH_VOLUME.aside;
     if (is && s.went >= TOUCH_VOLUME.sure) here.up = true;
     return is || lately.some(p => p.up);
   }
@@ -82,7 +81,7 @@ const VolumeSwipe = (() => {
     s.speed = s.speed * 0.6 + (Math.hypot(dx, dy) / Math.max(1, at - s.at)) * 0.4;  // smoothed: one jerky event does not leap
     const gain = within(s.speed / TOUCH_VOLUME.speed, TOUCH_VOLUME.slow, TOUCH_VOLUME.fast);
     const by = (dx - dy) * ((s.max - s.min) / s.width) * gain;  // the screen's y grows downwards
-    const early = s.went < TOUCH_VOLUME.sure;
+    const early = s.went < TOUCH_VOLUME.sure && at - s.at < TOUCH_VOLUME.held;  // after a rest nothing that was held comes any more
     skip(s, x, y, at);
     const unsure = s.went < TOUCH_VOLUME.sure;
     s.loose = within((early ? s.loose : s.value) + by, s.min, s.max);
@@ -98,7 +97,10 @@ const VolumeSwipe = (() => {
 
   /** The finger is lifted. The volume that a flick, or a short way sideways, ends at; null: it was none, all is said. */
   function lift(s, at) {
-    if (s.moved && s.went < TOUCH_VOLUME.sure && aside(s)) return Math.round(s.loose) === Math.round(s.value) ? null : Math.round(s.loose);  // a short way sideways
+    if (s.moved && s.went < TOUCH_VOLUME.sure && aside(s)) {  // a short way sideways
+      const all = Math.round(within(s.loose, s.min, s.max));
+      return at - s.at < TOUCH_VOLUME.held && all !== Math.round(s.value) ? all : null;
+    }
     const far = p => Math.hypot(s.x - p.x, s.y - p.y);
     const speed = Math.max(far({ x: s.x0, y: s.y0 }) / Math.max(1, at - s.set),  // or from where it was first seen to move: it may have rested before
       s.first ? far(s.first) / Math.max(16, at - s.first.at) : 0);

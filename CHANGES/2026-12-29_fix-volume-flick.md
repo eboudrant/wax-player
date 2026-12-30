@@ -10,7 +10,7 @@ Prompts summary: up or down in steps of 5 when the swipe is fast and short.
 - One rule for every speed. Holding back only the start, or only a fast finger, left swipes of a third of a second and uneven ones that reached the maximum.
 - The volume is sent while the finger moves, so nothing louder is ever given on the way and taken back. What was held back is not made up for.
 - Sideways is what goes twice as far sideways as up or down, judged by the last quarter of a second: a quick slanted swipe gives 5 too. The first few points tell
-  no direction, so it is held for 60 of way; a swipe that then goes sideways gets all of it.
+  no direction, so it is held for 60 of way; a swipe that then goes sideways gets all of it, unless the finger rested meanwhile.
 - With a limit under 50 set for the device it is a tenth of the limit, one at least.
 - The time begins with the movement, not with the touch: a finger that rested first is held back too.
 - It goes by all of the way, not by where the finger is: up and back down is not "sideways".

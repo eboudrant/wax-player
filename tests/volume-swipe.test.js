@@ -111,6 +111,29 @@ test('a quick slanted swipe is one step, also when its first places say otherwis
   }
 });
 
+test('too loud and straight back: quieter at once, also with a little up or down as it turns', () => {
+  for (const wide of [96, 300]) for (const turn of [[0, 0], [0, 1], [1, 3], [0, -4]]) {
+    const s = V.start(0, 0, 0, 10, { min: 0, max: 100, width: wide });
+    let v;
+    for (const [at, x, y] of [...straight(wide, 0, 160), [168, wide + turn[0], turn[1]], ...straight(-1.2 * wide, 0, 80, 16, 168).map(m => [m[0], wide + m[1], turn[1]])]) if (V.moves(s, x, y, at)) v = V.to(s, x, y, at);
+    assert.ok(v <= 1, `${wide}, ${turn}: ${v}`);
+  }
+});
+
+test('what was held for a swipe sideways is over after a rest, and when the device says another volume', () => {
+  const right = () => {
+    const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width: 96 });
+    for (const [at, x, y] of straight(52, 0, 48)) if (V.moves(s, x, y, at)) V.to(s, x, y, at);
+    return s;
+  };
+  assert.ok(V.lift(right(), 50) > 60);
+  assert.equal(V.lift(right(), 5000), null);
+  assert.ok(V.to(right(), 60, 0, 5000) < 45, 'only what the last 8 px give');
+  const s = right();
+  V.heard(s, 10);
+  assert.equal(V.lift(s, 60), null);
+});
+
 test('lifted after anything but a flick: nothing more is said', () => {
   for (const moves of [straight(200, 0, 100), straight(0, -20, 200), straight(0, -200, 900)]) {
     const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width });
