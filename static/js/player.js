@@ -589,19 +589,23 @@ function attachTouchVolume(input, zone = input) {
     try { zone.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic pointer: the moves still come */ }
     _volumeHeld = true;
   });
-  zone.addEventListener('pointermove', e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    e.preventDefault();
+  const give = (v, level) => { if (v !== null && (v !== Number(input.value) || v !== level)) setVolume(v); };  // the slider may show another level than the device has
+  const move = e => {
     const at = [e.clientX, e.clientY, e.timeStamp];
     if (!VolumeSwipe.moves(drag.way, ...at)) return;  // still a tap. No tap any more after this, also while the level is not known
     const level = _levelNow();  // turned down on the device while the finger lay still: on from there
     if (level === null) return void VolumeSwipe.skip(drag.way, ...at);
     VolumeSwipe.heard(drag.way, level);
-    const v = VolumeSwipe.to(drag.way, ...at);
-    if (v !== Number(input.value)) setVolume(v);
+    give(VolumeSwipe.to(drag.way, ...at), level);
+  };
+  zone.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    move(e);
   });
   const end = e => {
     if (!drag || e.pointerId !== drag.id) return;
+    if (e.type === 'pointerup' && (e.clientX !== drag.way.x || e.clientY !== drag.way.y)) move(e);  // the last of its way may come only now
     const { moved, x0 } = drag.way;
     if (!moved && e.type === 'pointerup' && drag.onSlider) {  // a tap on the slider: the volume where it was tapped
       const r = input.getBoundingClientRect();
@@ -612,8 +616,7 @@ function attachTouchVolume(input, zone = input) {
     const level = moved && e.type === 'pointerup' ? _levelNow() : null;
     if (level !== null) {
       VolumeSwipe.heard(drag.way, level);
-      const v = VolumeSwipe.lift(drag.way, e.timeStamp);
-      if (v !== Number(input.value)) setVolume(v);
+      give(VolumeSwipe.lift(drag.way, e.timeStamp), level);  // nothing is sent but for a flick
     }
     const tapped = !moved && e.type === 'pointerup' && drag.touch ? drag.button : null;
     drag = null;

@@ -4,11 +4,23 @@ const assert = require('node:assert/strict');
 const { TOUCH_VOLUME, VolumeSwipe: V } = require('../static/js/volume-swipe.js');
 const { width, swipes } = require('../shared/cases/volume-swipe.json');
 
-/** The finger's places [ms, x, y] -> every volume that is given, and the one at the end. */
-function swipe(level, max, moves, lifted = moves.at(-1)[0]) {
+/** The finger's places [ms, x, y] -> every volume that is given, and the one at the end. `levels`: what the device says meanwhile, [ms, volume]. */
+function swipe(level, max, moves, lifted = moves.at(-1)[0], levels = []) {
   const s = V.start(0, 0, 0, level, { min: 0, max, width });
-  const gives = moves.flatMap(([at, x, y]) => (V.moves(s, x, y, at) ? [V.to(s, x, y, at)] : []));
-  return { gives, is: s.moved ? V.lift(s, lifted) : null };
+  const gives = [];
+  const said = [...levels];
+  let known = level;
+  for (const [at, x, y] of moves) {
+    if (!V.moves(s, x, y, at)) continue;
+    while (said.length && said[0][0] <= at) {
+      known = said.shift()[1];
+      if (known !== null) V.heard(s, known);
+    }
+    if (known === null) V.skip(s, x, y, at);
+    else known = V.to(s, x, y, at);
+    gives.push(known);
+  }
+  return { gives, is: s.moved ? V.lift(s, lifted) ?? gives.at(-1) : null };
 }
 
 /** What it was before: right and up alike, by the distance and the speed. */
@@ -31,12 +43,11 @@ const straight = (dx, dy, ms, every = 16, from = 0) => {
 };
 
 test('the shared cases (shared/cases/volume-swipe.json)', () => {
-  for (const c of swipes) assert.deepEqual(swipe(c.level, c.max, c.moves, c.lifted), { gives: c.gives, is: c.is }, c.name);
+  for (const c of swipes) assert.deepEqual(swipe(c.level, c.max, c.moves, c.lifted, c.levels), { gives: c.gives, is: c.is }, c.name);
 });
 
 test('up or down: never more than one step from where it was in the first 250 ms, however it goes', () => {
-  for (const max of [100, 60, 40, 12]) {
-    const step = Math.max(1, Math.round(max * 0.05));
+  for (const [max, step] of [[100, 5], [60, 5], [50, 5], [40, 4], [12, 1], [4, 1]]) {
     for (const level of [0, 3, Math.round(max / 2), max]) {
       for (const far of [-2000, -200, -41, 41, 200, 2000]) for (const ms of [1, 16, 60, 100, 249]) for (const every of [1, 8, 16, 50]) for (const rests of [0, 40, 3000]) {
         const { gives, is } = swipe(level, max, straight(far / 10, far, ms, every, rests));
@@ -55,6 +66,34 @@ test('each flick is one step more', () => {
   let level = 30;
   for (let i = 0; i < 4; i++) level = swipe(level, 100, straight(0, -200, 60)).is;
   assert.equal(level, 50);
+});
+
+test('fast for longer than the start, or after a rest or a drift: still one step at most', () => {
+  for (const wide of [96, 128, 300]) for (const ms of [250, 300, 350, 400, 800]) for (const before of [[], straight(0, -8, 300), straight(0, -3, 900)]) {
+    const [from, , y0] = before.at(-1) || [0, 0, 0];
+    const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width: wide });
+    let [last, drift] = [30, 0];
+    for (const [i, [at, x, y]] of [...before, ...straight(0, -ms * 0.8, ms, 16, from).map(m => [m[0], m[1], m[2] + y0])].entries()) {
+      if (V.moves(s, x, y, at)) last = V.to(s, x, y, at);
+      if (i === before.length - 1) drift = last - 30;
+      assert.ok(last <= 36 + drift, `${ms} ms on ${wide}, from ${from}: ${last}`);
+    }
+  }
+});
+
+test('a beginning that is not clearly sideways is held too', () => {
+  for (const wide of [96, 128, 300]) {
+    const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width: wide });
+    for (const [at, x, y] of [[16, 20, -18], [32, 26, -60], [48, 28, -110], [64, 28, -160]]) assert.ok(V.moves(s, x, y, at) && V.to(s, x, y, at) <= 35);
+  }
+});
+
+test('lifted after anything but a flick: nothing more is said', () => {
+  for (const moves of [straight(200, 0, 100), straight(0, -20, 200), straight(0, -200, 900)]) {
+    const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width });
+    for (const [at, x, y] of moves) if (V.moves(s, x, y, at)) V.to(s, x, y, at);
+    assert.equal(V.lift(s, moves.at(-1)[0]), null);
+  }
 });
 
 test('sideways is as it was', () => {
@@ -88,4 +127,4 @@ test('while the volume is not known nothing of the way counts', () => {
   assert.ok(V.to(s, 0, -92, 300) <= 32);
 });
 
-test('the numbers', () => assert.deepEqual([TOUCH_VOLUME.held, TOUCH_VOLUME.flick, TOUCH_VOLUME.step, TOUCH_VOLUME.still], [250, 0.5, 0.05, 6]));
+test('the numbers', () => assert.deepEqual([TOUCH_VOLUME.held, TOUCH_VOLUME.flick, TOUCH_VOLUME.step, TOUCH_VOLUME.still], [250, 0.5, 5, 6]));

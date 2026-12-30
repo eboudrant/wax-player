@@ -6,13 +6,15 @@ A quick swipe up on the volume could set it to the maximum: it counted by distan
 Prompts summary: up or down in steps of 5 when the swipe is fast and short.
 
 ## Design
-- What goes further up or down than sideways changes the volume by 5 of 100 at most in its first 250 ms. A quick flick gives exactly 5, each one 5 more.
+- What goes further up or down than sideways changes the volume by 5 at most in its first 250 ms. A quick flick gives exactly 5, each one 5 more.
 - The volume is sent while the finger moves, so nothing louder is ever given on the way and taken back.
-- A finger that stays down goes on from there as before; what was held back is not made up for.
-- With a limit set for the device it is 5 % of the limit, one step at least.
+- The same for as long as the finger is fast: a swipe of a third of a second reached the maximum too. A finger that slows down goes on from there as before;
+  what was held back is not made up for.
+- Sideways is what goes clearly sideways, one and a half times as far as up or down.
+- With a limit under 50 set for the device it is a tenth of the limit, one at least.
 - The time begins with the movement, not with the touch: a finger that rested first is held back too.
-- By all of the way, not by where the finger is: up and back down is not "sideways".
-- Sideways, the mouse, the wheel, the keys and the buttons are as they were.
+- It goes by all of the way, not by where the finger is: up and back down is not "sideways".
+- Clearly sideways, the mouse, the wheel, the keys and the buttons are as they were.
 
 ## Changes
 - `static/js/volume-swipe.js` (new): the sums, without a page. `player.js` asks it.

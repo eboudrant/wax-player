@@ -2778,12 +2778,12 @@ test.describe('Player', () => {
       finger('pointerup', 1);
     }, [dx, dy]);
     await flick(0, -200);
-    await expect.poll(() => sent.at(-1)).toBe(35);  // from 32, with a limit of 50: 5 % of it
+    await expect.poll(() => sent.at(-1)).toBe(37);  // from 32
     await flick(0, -200);
-    await expect.poll(() => sent.at(-1)).toBe(38);
+    await expect.poll(() => sent.at(-1)).toBe(42);
     await flick(0, 200);
-    await expect.poll(() => sent.at(-1)).toBe(35);
-    expect(Math.max(...sent)).toBe(38);
+    await expect.poll(() => sent.at(-1)).toBe(37);
+    expect(Math.max(...sent)).toBe(42);
     await flick(200, 0);  // sideways as before
     await expect.poll(() => sent.at(-1)).toBe(50);
   });
