@@ -225,7 +225,7 @@ function sortedFiltered(chips = true) {
 function _coverHtml(a, cls) {
   const src = artUrl(a, 300);
   return src
-    ? `<img src="${esc(src)}" loading="lazy" class="${cls}" onerror="this.parentElement.innerHTML='<i class=\\'bi bi-vinyl text-3xl text-outline-v\\'></i>'">`
+    ? `<img alt="" src="${esc(src)}" loading="lazy" class="${cls}" onerror="this.parentElement.innerHTML='<i class=\\'bi bi-vinyl text-3xl text-outline-v\\'></i>'">`
     : `<i class="bi bi-vinyl text-3xl text-outline-v"></i>`;
 }
 

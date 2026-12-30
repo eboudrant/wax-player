@@ -63,7 +63,7 @@ function _historyMeta(it) {
 }
 
 function _historyRowHtml(it) {
-  const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover" loading="lazy">`
+  const art = it.art_hash ? `<img alt="" src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover" loading="lazy">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const [icon, label] = _OUTCOME[it.outcome] || _OUTCOME.stopped;
   const gone = !it.track_id;

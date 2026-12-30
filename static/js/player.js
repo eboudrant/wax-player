@@ -695,7 +695,7 @@ function _applyState(s, sent) {
   const src = t && t.art_hash ? `/art/${t.art_hash}-300.jpg` : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}&zone=${encodeURIComponent(s.zone || '')}` : '';
   if (art.dataset.src !== src) {
     art.dataset.src = src;
-    art.innerHTML = src ? `<img src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
+    art.innerHTML = src ? `<img alt="" src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
   }
   const idleQueue = !t && !s.external;
   const title = document.getElementById('np-title');
@@ -857,7 +857,7 @@ function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where
 
 function _queueRowHtml(it, total, current = -1) {
   const key = _queueKey(it);
-  const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
+  const art = it.art_hash ? `<img alt="" src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const cls = it.current ? 'current' : (it.played ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
       <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
