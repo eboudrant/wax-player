@@ -3854,6 +3854,29 @@ test.describe('Timing calibration', () => {
 });
 
 test.describe('Pages', () => {
+  test('back: with a dialog or the drawer open it is not another page unseen behind them, and each page keeps its place', async ({ page }) => {
+    const albums = Array.from({ length: 200 }, (_, i) => ({ ...FAKE.ALBUMS[i % FAKE.ALBUMS.length], id: i + 1, folder: `Fake/${i}` }));
+    await openLibrary(page, { albums });
+    const y = () => page.evaluate(() => Math.round(window.scrollY));
+    const go = hash => page.evaluate(h => { location.hash = h; }, hash);
+    await go('#library/genres');
+    await expect(page.locator('#browse-body .browse-card').first()).toBeVisible();
+    await go('#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.evaluate(() => { window.scrollTo(0, 2000); openRendererPicker(); });
+    await expect(page.locator('#renderer-modal')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('#renderer-modal')).toBeHidden();
+    await expect(page.locator('#browse-body .browse-card').first()).toBeVisible();
+    expect([await y(), await page.evaluate(() => document.body.style.position)]).toEqual([0, '']);
+    await page.goForward();
+    await expect.poll(y).toBe(2000);
+    await page.evaluate(() => openQueue());
+    await page.goBack();
+    await expect(page.locator('#browse-body .browse-card').first()).toBeAttached();
+    expect(await page.evaluate(() => queueIsOpen())).toBe(isDesktop(page));  // beside the page it stays
+  });
+
   test('stats', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#stats');

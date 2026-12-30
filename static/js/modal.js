@@ -176,6 +176,16 @@ const AppModal = (() => {
     });
   }
 
+  /** The page behind goes to another place: the dialogs over it go, now, and it is where it was scrolled to again. One that waits for an answer
+   *  or must not end by a slip (staticBackdrop) stays, and what is under it. */
+  function leave() {
+    while (_stack.length && !_instances[top()].options.staticBackdrop) {
+      const id = top();
+      hide(id);
+      _instances[id].closing?.();
+    }
+  }
+
   function getInstance(id) {
     const inst = _instances[id];
     if (!inst || !inst.visible) return null;
@@ -184,5 +194,5 @@ const AppModal = (() => {
 
   const top = () => _stack[_stack.length - 1] || null;
 
-  return { show, hide, close, getInstance, top };
+  return { show, hide, close, leave, getInstance, top };
 })();
