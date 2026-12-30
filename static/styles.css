@@ -483,6 +483,13 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
 }
 .btn-ghost-new:hover { border-color: rgb(var(--wx-on-surface)); color: rgb(var(--wx-on-surface)); }
 
+/* a question whose two buttons both do something: one below the other on a phone, the first one on the right on a wide page */
+.two-answers { display: flex; flex-direction: column; gap: 8px; }
+.two-answers > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .two-answers { flex-flow: row-reverse wrap; justify-content: flex-start; }
+}
+
 /* ── TOAST (toasts.js): a stack, newest at the bottom, three shown, swiped away ──────── */
 #toast-container {
   position: fixed;

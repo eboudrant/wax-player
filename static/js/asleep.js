@@ -1,0 +1,161 @@
+// ─────────────────────────────────────────────────────────────────
+//  ASLEEP: music is started for a device that sleeps. Nothing wakes it unasked: the page asks where to play.
+//  Which start asks, and what "Play in this browser" plays, are rules of every client: shared/cases/asleep.json.
+// ─────────────────────────────────────────────────────────────────
+
+const Asleep = (() => {
+  const STARTS = new Set(['play', 'resume', 'next', 'previous', 'queue/jump', 'history/play']);  // what wakes a device
+  const WAKES = 20;  // seconds a device may take to wake up: not asked again meanwhile
+  const FRESH = 1500;  // ms: a state older than this is asked for again before a start
+  const LOOK = 1500;  // ms: and without an answer by then, the start goes on as it is
+  const OLD = 30000;  // ms: but not on a state as old as this, a phone that was put away. Then an answer is needed, and has longer
+  const LONG_LOOK = 5000;
+  const $ = id => document.getElementById(id);
+
+  /** `start`: the command, or "choose": another device is chosen in the list. `here`: the device is this browser itself.
+   *  `playing`: music plays where the page is now. `since`: seconds since "Wake up" was pressed for this device, null for never. */
+  const asksFor = ({ start, standby, here = false, playing = false, since = null }) =>
+    !!standby && !here && (since === null || since >= WAKES) && (start === 'choose' ? playing : STARTS.has(start));
+
+  /** A resume, next, previous or a place of the queue, played here: the tracks of that device's queue, which one first, and where in it.
+   *  null: nothing to play. */
+  function fromQueue({ start, items, index, position = 0, repeat = 'off', entry = null, pos = null }) {
+    const at = i => ({ track_ids: items.map(t => t.id), index: i, position: 0 });
+    if (!items.length) return null;
+    if (start === 'queue/jump') {
+      const i = items.findIndex(t => (entry !== null ? t.entry === entry : t.pos === pos));
+      return i < 0 ? null : at(i);
+    }
+    const now = items.findIndex(t => t.pos === index);  // -1: nothing was played yet, or it is no longer in the library
+    const after = items.findIndex(t => t.pos > index);
+    if (start === 'next') return after >= 0 ? at(after) : repeat === 'off' ? null : at(0);
+    if (start === 'previous') return at(position > 3 && now >= 0 ? now : Math.max(0, items.filter(t => t.pos < index).length - 1));
+    if (now < 0) return at(Math.max(0, after));
+    return position < 1 && after < 0 ? at(0) : { ...at(now), position };  // the queue was over: from its start, as the device would
+  }
+
+  /** The page shows another device than the one that a tap was about: nothing is sent, and that is said. */
+  function _left(zone) {
+    if (WaxZone.get() === zone) return false;
+    toast('Another device was chosen meanwhile: press again');
+    return true;
+  }
+
+  let question = null;  // { start, zone, again, queue }, and { udn, name } of the device chosen in the list
+  let woken = { udn: '', at: 0 };
+  let halts = 0;  // times the music was stopped on this page
+
+  const sinceWoken = udn => (woken.udn === udn ? (Date.now() - woken.at) / 1000 : null);
+  const isOpen = () => !!question && !!AppModal.getInstance('asleep-ask');
+
+  function open(q, device, name, here) {
+    question = q;
+    $('asleep-ask-title').textContent = `${device} is asleep`;
+    $('asleep-ask-text').textContent = name ? `Where do you want to play ${name}?` : 'Where do you want to play?';
+    $('asleep-ask-wake').textContent = `Wake up ${device}`;
+    const b = $('asleep-ask-here');
+    b.textContent = here;
+    b.disabled = false;
+    b.classList.remove('hidden');
+    AppModal.show('asleep-ask');
+  }
+
+  /** Before a command that starts music on the page's device, when that is not this browser. True: it is not sent now. */
+  async function asks({ start, body = {}, name = '', again }) {
+    const zone = WaxZone.get(), stopped = halts;
+    const age = Date.now() - _levelAt, old = age > OLD;
+    if (old || (!playerState?.playing && age > FRESH)) {  // it may have gone to sleep, or woken up, since: also one that played long ago
+      try {
+        _applyState(await apiGet('/api/player', old ? LONG_LOOK : LOOK), zone);
+      } catch (e) {  // else the state as it was
+        if (old) {
+          toast(UNREACHABLE, 'error');
+          return true;
+        }
+      }
+      if (halts !== stopped) return true;  // stopped meanwhile
+      if (_left(zone)) return true;
+    }
+    const r = playerState?.renderer;
+    if (!r || !playerState.standby) return false;
+    if (!asksFor({ start, standby: true, since: sinceWoken(r.udn) })) {
+      toast(`Waking ${r.name}…`);
+      return false;
+    }
+    const q = { start, zone, again, queue: null };
+    open(q, r.name, name, 'Play in this browser');
+    if (!['play', 'history/play'].includes(start)) _takeAlong(q, body);
+    _schedulePoll(0);  // the button that was pressed looks as if music played
+    return true;
+  }
+
+  /** The tap named no music: it is about that device's queue, read now, so that "here" can sound inside its own tap. */
+  async function _takeAlong(q, body) {
+    const b = $('asleep-ask-here');
+    b.disabled = true;
+    try {
+      const { items, index } = await apiGet('/api/player/queue', POLL_PATIENCE);
+      q.queue = fromQueue({ start: q.start, items, index, position: playerState.position || 0, repeat: playerState.repeat, entry: body.entry, pos: body.pos });
+    } catch (e) { /* no answer: it cannot be played here */ }
+    if (question !== q) return;
+    b.disabled = false;
+    b.classList.toggle('hidden', !q.queue);
+  }
+
+  /** Another device is chosen in the list while music plays: it would go there. True: asked first. */
+  async function choosing(udn, again) {
+    const s = playerState;
+    // nothing goes along from another source, nor what another wax-player of the house plays (server/otherserver.py FOREIGN)
+    const playing = !!s?.playing && !s.external && s.renderer?.udn !== udn && !(s.track?.id >= 1e12);
+    if (!playing) return false;
+    let devices = _renderersSeen;
+    try { devices = (await apiGet('/api/renderers', LOOK)).renderers; } catch (e) { /* the list as it was */ }
+    const device = devices.find(d => d.udn === udn);
+    if (!device || !asksFor({ start: 'choose', standby: device.power === 'standby', here: udn === BrowserPlayer.udn, playing, since: sinceWoken(udn) })) return false;
+    open({ start: 'choose', zone: WaxZone.get(), udn, name: device.name, again }, device.name, '',
+      s.renderer.udn === BrowserPlayer.udn ? 'Keep playing in this browser' : `Keep playing on ${s.renderer.name}`);
+    return true;
+  }
+
+  /** The question is answered, once: a second tap while the dialog goes finds none. */
+  function _answered() {
+    const q = question;
+    question = null;
+    AppModal.hide('asleep-ask');
+    return q;
+  }
+
+  function wake() {
+    const q = _answered();
+    if (!q || _left(q.zone)) return;
+    woken = { udn: q.udn || playerState.renderer.udn, at: Date.now() };
+    if (q.udn) toast(`Waking ${q.name}…`);  // the others say it as they are sent
+    q.again();
+  }
+
+  /** The other answer, inside its tap: a phone lets a page sound only then. */
+  async function here() {
+    const q = _answered();
+    if (!q) return;
+    if (q.start === 'choose') return AppModal.hide('renderer-modal');
+    if (_left(q.zone) || !await BrowserPlayer.select()) return;
+    if (!q.queue) return q.again();
+    const { position, ...music } = q.queue;
+    await playerCommand('play', music);
+    if (position >= 5 && WaxZone.get() === BrowserPlayer.udn && playerState.renderer?.udn === BrowserPlayer.udn && playerState.track?.id === music.track_ids[music.index]) _seekCommand(position);
+  }
+
+  /** Each state of the player: the question is over once the device is awake, or the page shows another one. */
+  function update(s) {
+    if (isOpen() && question.start !== 'choose' && ((s.connected && !s.standby) || WaxZone.get() !== question.zone)) AppModal.hide('asleep-ask');
+  }
+
+  /** Each list of the devices: the same for the one that was chosen there. */
+  function listed(devices) {
+    if (isOpen() && question.start === 'choose' && devices.find(d => d.udn === question.udn)?.power !== 'standby') AppModal.hide('asleep-ask');
+  }
+
+  return { asksFor, fromQueue, asks, choosing, wake, here, update, listed, halted: () => { halts += 1; }, far: () => !!playerState?.renderer && playerState.renderer.udn !== BrowserPlayer.udn };
+})();
+
+if (typeof module !== 'undefined') module.exports = Asleep;
