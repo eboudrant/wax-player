@@ -29,7 +29,9 @@ Prompts summary: a waveform for episodes would be nice, made on the server when 
 - `python3 tools/run_tests.py episodewave podcast outward`: an invented podcast, a pretend internet, the real ffmpeg; lists and scripts sent as sound, files cut off, a full
   disk, podcasts turned off in the middle.
 - A page test: the waveform comes while the episode plays. Looked at in both sizes.
-- Measured: 20 invented minutes take 0.8 s on a desktop computer. Not measured on a NAS, not tried with a real podcast.
+- Measured with invented sound: two hours read in 23 s by the image's ffmpeg (7.1.6) with half a processor. An episode of three hours went on playing without a longer
+  wait while its waveform was made (60 ms, as before); the file on the disk was as large as the episode and gone afterwards. Not measured on a NAS, not tried with a
+  real podcast.
 - `tests/docker-outline.sh`, part of the image's checks: the same tests with the image's own ffmpeg, and two hours of sound read with half a processor.
 
 ## Files modified
