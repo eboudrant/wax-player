@@ -799,6 +799,10 @@ const NowPlaying = (() => {
     set('--npf-big', r.big);
     set('--npf-panel-h', r.panelH);
     set('--npf-pad', r.pad);
+    const box = el => el.getBoundingClientRect(), at = box(full), cover = box(full.querySelector('.npf-art'));
+    const mid = cover.width ? cover : box($('npf-meters'));  // big, the meters are where the cover was, and that has no box
+    for (const [name, v] of [['--wp-cover-x', mid.width && mid.left + mid.width / 2 - at.left], ['--wp-cover-y', mid.width && mid.top + mid.height / 2 - at.top]])
+      full.style.setProperty(name, v ? `${Math.round(v)}px` : '');  // the grooves of the theme Wax go around it
     _showMore();
     _kick();
   }

@@ -9,6 +9,7 @@ Plain files served as they are: no build step, Tailwind's script in the page, va
      `--wx-on-surface`, `--wx-outline-v`, `--wx-danger`...). A theme sets these;
   3. **component tokens**, only where a component must differ from the roles.
   `:root` holds the values every theme starts from. An app names its default theme (wax-player: Black hifi).
+  A theme with a white and a black face sets the black one, and what the white one changes in `@media (prefers-color-scheme: light)`.
 - `tailwind-preset.js`: `window.waxTailwindPreset`, Tailwind's colour and font names read the tokens:
 
   ```html

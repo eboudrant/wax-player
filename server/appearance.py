@@ -9,10 +9,12 @@ the cover's colour the player takes (static/js/cover-colors.js).
 
 from server import config, profiles, renderers
 
-DEFAULT = "black-hifi"
+DEFAULT = "black-hifi"  # when nothing is written down: nobody who has the app sees another theme after an update
+FIRST = "wax"  # what a new installation begins with
 RENAMED = {"warm": DEFAULT, "ember": DEFAULT, "silver-face": "silver-hifi", "black-face": "black-hifi"}  # gone, or named anew
 METER_LOOKS = ("dark", "light")  # the first is the one a theme starts with
 COVER_COLORS = ("slight", "off", "more")  # the first is the one a profile starts with
+NO_COVER_COLOR = ("wax",)  # themes in black and white: "off" until a level is chosen
 THEMES_DIR = config.STATIC_DIR / "wax-design" / "themes"
 
 
@@ -45,6 +47,22 @@ def theme() -> str:
     return DEFAULT
 
 
+def at_start() -> None:
+    """Before the databases are opened: a new installation begins with FIRST; one that has data keeps the theme it shows,
+    written down when it never chose one."""
+    settings = renderers.SETTINGS_FILE
+    if not settings.exists() and settings.with_name(f"{settings.name}.bak").exists():
+        return  # lost, but for the copy beside it: a save now would take its place
+    new = not any(f.exists() for f in (config.DATA_DIR / "user.db", config.DATA_DIR / "library.db", settings))
+    if not new and renderers.load_settings().get("theme") is not None:
+        return
+    with profiles.use(profiles.MAIN):
+        try:
+            set_theme(FIRST if new else theme())
+        except OSError as e:
+            print(f"  the theme could not be written down: {e}", flush=True)
+
+
 def set_theme(name: str) -> str:
     if name not in themes():
         raise ValueError(f"theme must be one of {', '.join(themes())}")
@@ -68,7 +86,9 @@ def set_meters(look: str) -> str:
 def cover_colors() -> str:
     """How much of the cover's colour the player and the Now Playing screen take."""
     saved = profiles.setting("cover_colors", profiles.current()) or profiles.setting("cover_colors", profiles.MAIN)
-    return saved if saved in COVER_COLORS else COVER_COLORS[0]
+    if saved in COVER_COLORS:
+        return saved
+    return "off" if theme() in NO_COVER_COLOR else COVER_COLORS[0]
 
 
 def set_cover_colors(level: str) -> str:

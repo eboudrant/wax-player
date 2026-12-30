@@ -46,6 +46,10 @@
   --wx-now-side: 0px;                         /* Now Playing: an edge on each side, and its colour */
   --wx-now-side-ink: var(--wx-bg);
   --wx-status-band: initial;                  /* a band under a phone's status bar (Home Screen app), whose text is always white */
+  --wx-device-ink: var(--wx-success);         /* the device's name in the top bar while it answers */
+  --wx-title-letters: block;                  /* the title: "Wax" in the icon's letters, or (none) in the headline's */
+  --wx-title-word: none;
+  --wx-title-room: 2.08em;                    /* where "Player" begins after the drawing's left edge */
   --wx-knob-bg: initial;                      /* the play button: what it is made of, its icon, its rim */
   --wx-knob-ink: var(--wx-on-primary);
   --wx-knob-shadow: none;
@@ -171,6 +175,9 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 /* Pixel: white lines, keys with a grey edge, a waveform in blocks, nothing blurred and no shadow */
 [data-theme="pixel"], [data-theme="pixel"] [data-wx-part] {
+  --wx-title-letters: none;
+  --wx-title-word: inline;
+  --wx-title-room: 0px;
   --wx-meter-face: pixel;
   --wx-wave-block: 4;
   --wx-npf-bg-opacity: 0;
@@ -186,6 +193,47 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-key-lift: 4px;
   --wx-round: 3px;
   --wx-badge-ink: var(--wx-danger-soft);
+}
+/* Wax: no colour of its own, and the grooves of a record around the cover in the player (nowplaying.js says where the cover is) */
+[data-theme="wax"], [data-theme="wax"] [data-wx-part] {
+  --wx-device-ink: var(--wx-on-surface);
+  --wx-chart-hover: var(--wx-grey-500);
+  --wx-meter-face: dark;
+  --wx-wave-ahead: var(--wx-grey-500);
+  --wx-wave-pointer: var(--wx-white);
+  --wx-wave-rest-alpha: 0.6;
+  --wx-npf-album: var(--wx-on-surface-v);
+  --wx-npf-bg-opacity: 0;
+  --wx-nav-idle: 0.8;
+  --wx-count-idle: 0.85;
+  --wx-status-band: var(--wx-grey-950);
+  --wx-bar-edge: 1px solid rgb(var(--wx-grey-600));
+  --wx-head-edge: 1px solid rgb(var(--wx-grey-600));
+}
+@media (prefers-color-scheme: light) {
+  [data-theme="wax"], [data-theme="wax"] [data-wx-part="chrome"] {
+    --wx-chart-finished: var(--wx-ochre-600);  /* deeper on a white page */
+    --wx-chart-skipped: var(--wx-cobalt-600);
+    --wx-chart-stopped: var(--wx-cerise-600);
+    --wx-nav-shadow: var(--wx-grey-250);
+    --wx-head-edge: 1px solid rgb(var(--wx-grey-950));
+  }
+}
+[data-theme="wax"] [data-wx-part="bar"] {
+  --wp-cover-y: calc(100% - 33px);  /* the middle of the small cover: the last row of the bar */
+  --wx-part-image: repeating-radial-gradient(circle at 40px var(--wp-cover-y), transparent 0 21px, rgb(var(--wx-white) / 0.075) 21.5px 22.5px, transparent 23px 24px);
+  background-color: rgb(var(--wx-bg));  /* nothing of a white page shows through */
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+@media (min-width: 768px) {
+  [data-theme="wax"] [data-wx-part="bar"] { --wp-cover-y: calc(100% - 33px - env(safe-area-inset-bottom)); }
+}
+[data-theme="wax"] [data-wx-part="now"] {
+  --wx-part-image: repeating-radial-gradient(circle at var(--wp-cover-x, 50%) var(--wp-cover-y, 38%), transparent 0 46px, rgb(var(--wx-white) / 0.1) 46.5px 48px, transparent 48.5px 49px);
+  background-image: var(--wx-part-image);  /* .np-full sets its background after the parts */
+}
+@media (max-width: 767px) {
+  [data-theme="wax"] [data-wx-part="now"] { --wx-part-image: repeating-radial-gradient(circle at var(--wp-cover-x, 50%) var(--wp-cover-y, 28%), transparent 0 30px, rgb(var(--wx-white) / 0.1) 30.5px 32px, transparent 32.5px 33px); }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -1282,8 +1330,8 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .cover-choice.busy .cover-thumb { outline-color: rgb(var(--wx-primary)); animation: cover-pulse 1s ease-in-out infinite; }
 @keyframes cover-pulse { 50% { opacity: 0.6; } }
 
-/* header device button: green while the chosen device answers, muted when it does not */
-#renderer-btn.connected { color: rgb(var(--wx-success)); }
+/* header device button: green while the chosen device answers (Wax: the text's black or white), muted when it does not */
+#renderer-btn.connected { color: rgb(var(--wx-device-ink)); }
 #renderer-btn.offline { color: rgb(var(--wx-outline)); }
 #renderer-btn:hover { color: rgb(var(--wx-primary)); }
 
@@ -1342,6 +1390,11 @@ button.power-btn:hover { color: rgb(var(--wx-primary)); background: rgb(var(--wx
 .person-btn { display: inline-flex; border-radius: var(--wx-radius-full); transition: transform 0.15s; }
 .person-btn.hidden { display: none; }
 .person-btn:hover { transform: scale(1.06); }
+/* the title: the drawing (tools/icon/title.svg) stands beside "Player" without making the bar higher, and grows with the text */
+.app-title { position: relative; display: inline-block; padding-left: var(--wx-title-room); white-space: nowrap; }
+.title-letters { display: var(--wx-title-letters); position: absolute; left: 0; top: 50%; height: 1.7em; width: auto; max-width: none; transform: translateY(-54%); }
+.title-word { display: var(--wx-title-word); }
+.app-title:focus-visible { outline-offset: 5px; }  /* around the drawing too, which is higher than the text */
 /* a phone's top bar: the app's name stays on one line, the device's is cut. With several profiles there is one more button, so less room between them */
 @media (max-width: 40rem) {
   header:has(> div > div > #renderer-btn) h1 { flex-shrink: 0; white-space: nowrap; font-size: min(var(--wx-text-xl), calc(1.25rem * var(--wx-theme-scale))); }  /* a name, no text to read: larger text is for the device beside it */
@@ -1412,6 +1465,7 @@ body.np-full-open #now-playing { visibility: hidden; }
 }
 [data-wx-part][data-cover-color]::before { opacity: 1; }
 :is([data-theme="silver-hifi"], [data-theme="graphite"]) [data-wx-part="bar"][data-cover-color]::before { opacity: 0.6; }
+[data-theme="wax"] [data-wx-part="bar"]::before { background-image: var(--wx-part-image); }  /* the grooves, over the cover's colour too */
 .np-full.cover-tint .npf-bg { opacity: 0; }
 .npf-bg { transition: opacity 0.9s ease; }
 .npf-d-title, .npf-d-artist, .npf-facts, .npf-d-track, .npf-d-about { transition: color 0.9s ease; }

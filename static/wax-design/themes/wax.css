@@ -1,0 +1,76 @@
+/* wax-design theme: Wax. The black and white of the icon: greys without a tint, a black record on white paper.
+   One theme with two faces, black and white, after the device's own dark or light setting (prefers-color-scheme): what is outside
+   @media is the black face, and what is inside it is all that the white one changes. The player is the record: black in both.
+   A theme sets roles only (tokens.css), under its own name; theme.js puts the name on <html>. */
+[data-theme="wax"] {
+  --wx-radius: 2px;
+  --wx-radius-md: 3px;
+  --wx-radius-lg: 4px;
+  --wx-radius-panel: 4px;
+  --wx-radius-xl: 4px;
+  --wx-radius-2xl: 6px;
+  --wx-font-headline: Michroma, system-ui, sans-serif;
+  --wx-font-body: Barlow, system-ui, sans-serif;
+  --wx-font-label: Barlow, system-ui, sans-serif;
+  --wx-font-synthesis: none;
+  --wx-font-headline-adjust: 0.46;
+  --wx-font-source: "family=Michroma&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,700";
+}
+[data-theme="wax"], [data-theme="wax"] :is([data-wx-part="bar"], [data-wx-part="now"]) {
+  --wx-color-scheme: dark;
+  --wx-bg: var(--wx-grey-950);
+  --wx-surface-low: var(--wx-grey-930);
+  --wx-surface: var(--wx-grey-900);
+  --wx-surface-high: var(--wx-grey-850);
+  --wx-surface-top: var(--wx-grey-750);
+  --wx-on-surface: var(--wx-white);
+  --wx-on-surface-v: var(--wx-grey-200);
+  --wx-outline: var(--wx-grey-350);
+  --wx-outline-v: var(--wx-grey-600);
+  --wx-primary: var(--wx-white);
+  --wx-primary-dim: var(--wx-grey-200);
+  --wx-primary-ctr: var(--wx-white);
+  --wx-on-primary: var(--wx-grey-950);
+  --wx-danger: var(--wx-red-400);
+  --wx-danger-soft: var(--wx-red-200);
+  --wx-danger-strong: var(--wx-red-700);
+  --wx-success: var(--wx-green-400);
+  --wx-warning: var(--wx-amber-500);
+}
+@media (prefers-color-scheme: light) {
+  [data-theme="wax"] {
+    --wx-color-scheme: light;
+    --wx-bg: var(--wx-white);
+    --wx-surface-low: var(--wx-grey-50);
+    --wx-surface: var(--wx-grey-75);
+    --wx-surface-high: var(--wx-grey-100);
+    --wx-surface-top: var(--wx-grey-150);
+    --wx-on-surface: var(--wx-grey-950);
+    --wx-on-surface-v: var(--wx-grey-700);
+    --wx-outline: var(--wx-grey-550);
+    --wx-outline-v: var(--wx-grey-350);
+    --wx-primary: var(--wx-grey-950);
+    --wx-primary-dim: var(--wx-grey-800);
+    --wx-primary-ctr: var(--wx-black);
+    --wx-on-primary: var(--wx-white);
+    --wx-danger: var(--wx-signal-700);
+    --wx-danger-soft: var(--wx-signal-900);
+    --wx-danger-strong: var(--wx-signal-700);
+    --wx-success: var(--wx-pine-700);
+    --wx-warning: var(--wx-amber-800);
+    /* shadows on white: softer */
+    --wx-elevation-1: 0 1px 2px rgb(var(--wx-scrim) / 0.14);
+    --wx-elevation-2: 0 1px 5px rgb(var(--wx-scrim) / 0.14);
+    --wx-elevation-3: 0 2px 10px rgb(var(--wx-scrim) / 0.16);
+    --wx-elevation-4: 0 4px 18px rgb(var(--wx-scrim) / 0.18);
+    --wx-elevation-5: 0 12px 32px -10px rgb(var(--wx-scrim) / 0.3);
+  }
+  /* in the black player as on the black page: tokens.css */
+  [data-theme="wax"] :is([data-wx-part="bar"], [data-wx-part="now"]) {
+    --wx-elevation-1: 0 2px 8px rgb(var(--wx-scrim) / 0.4);
+    --wx-elevation-2: 0 4px 12px rgb(var(--wx-scrim) / 0.4);
+    --wx-elevation-3: 0 4px 16px rgb(var(--wx-scrim) / 0.5);
+    --wx-elevation-4: 0 8px 32px rgb(var(--wx-scrim) / 0.5);
+    --wx-elevation-5: 0 25px 50px -12px rgb(var(--wx-scrim) / 0.6);
+  }
+}

@@ -189,7 +189,8 @@ A new API endpoint or field used by the UI also needs `demo/fake-api.js` (and th
 Design system: wax-design, `static/wax-design/` (plan: `docs/design-system.md`): `tokens.css` (palette, roles, radii,
 elevation, fonts as `--wx-` custom properties, colours as RGB channels), `tailwind-preset.js` (Tailwind's names read the
 tokens), `theme.js` (`WaxDesign`: themes, apply, tokens for canvas), `themes/<id>.css` (a theme sets roles only). One theme
-for each profile (`server/appearance.py`, Settings > Appearance); a hint of the cover's colour over it, behind what plays and in the text of
+for each profile (`server/appearance.py`, Settings > Appearance; a new installation begins with Wax, `at_start`, which has a white and a black face
+after the device's own setting: `@media (prefers-color-scheme: light)` in `themes/wax.css`); a hint of the cover's colour over it, behind what plays and in the text of
 the album's details (`static/js/cover-colors.js`; the colour of each cover: `server/covercolors.py`; every client does the same sums, `shared/cases/cover-colors.json`); the app's own per-theme touches and component tokens are at the
 top of `styles.css`. Typography: fonts per theme (`--wx-font-*`, their web fonts `--wx-font-source`: after a change run `tools/vendor_files.py`, which makes `fonts.css`), the
 type scale (`--wx-text-*`, Tailwind `text-*`) times `--wx-text-scale` (Settings > Appearance > Text size, per browser). `tests/test_design_tokens.py` forbids raw colours in the app's CSS, HTML and JS: add a token instead.
@@ -198,7 +199,7 @@ Written to be shared with More'Wax later (it knows nothing about either app). `p
 Showcase (the component lab): `static/lab/` (served at /static/lab/, and on GitHub Pages at /design/): tokens, themes side by
 side, components, volume swipe; relative paths only, the app's own code on pretend data, nothing sent to a device; a new
 component goes in `components.html`, a new theme shows up by itself.
-Home Screen app: `static/manifest.webmanifest`, `static/icon.svg`, `static/logo.svg` (the tab's) and `static/icons/`, all made from the one drawing `tools/icon/icon.svg` by `tools/icon_files.py` (`tests/test_icon.py`), `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
+Home Screen app: `static/manifest.webmanifest`, `static/icon.svg`, `static/logo.svg` (the tab's) and `static/icons/`, all made from the one drawing `tools/icon/icon.svg` by `tools/icon_files.py` (`tests/test_icon.py`), the title's letters from `tools/icon/title.svg`, `FullScreen` in helpers.js (no button when opened from the Home Screen; a pull down at the top held in full screen).
 Self-update (`docs/self-update.md`): `launcher/launcher.py` is the image's first process, root.
 It starts the server as the NAS user, and when asked through a pipe (`server/launch.py`: `ready <port>`, `update X.Y.Z`, `back X.Y.Z`) fetches that
 GitHub release, checks `release.json`'s signature with `openssl` and `launcher/release-key*.pub`, rehearses it (`server.py --version`),
