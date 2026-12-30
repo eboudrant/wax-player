@@ -101,9 +101,14 @@ def number(episode: int) -> int:
     return NUMBERS + episode
 
 
+def is_one(asked: int) -> bool:
+    """Whether a number is an episode's, there or not: never a track's."""
+    return NUMBERS < asked < 2 * NUMBERS
+
+
 def _row(asked) -> int:
     """The row of an episode's number."""
-    if type(asked) is not int or not NUMBERS < asked < 2 * NUMBERS:
+    if type(asked) is not int or not is_one(asked):
         raise NotHere
     return asked - NUMBERS
 
@@ -462,6 +467,18 @@ def episode(asked) -> dict:
 
 
 # ── changes ───────────────────────────────────────────────
+
+
+def address(asked, mine: bool) -> str:
+    """Where an episode's file is. `mine`: only for who follows it; a player at home says nothing of who listens. It may hold somebody's key."""
+    row = _row(asked)
+    with database.lock():
+        if mine:
+            episode(asked)
+        found = database.conn().execute("SELECT url FROM u.podcast_episodes WHERE id = ?", (row,)).fetchone()
+    if not found:
+        raise NotHere
+    return found["url"]
 
 
 def mark(asked, played) -> dict:

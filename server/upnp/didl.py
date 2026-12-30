@@ -14,11 +14,11 @@ def escape(text: str) -> str:
     return _escape(NOT_XML.sub("", text))
 
 
-def dlna_features() -> str:
+def dlna_features(by_time: bool = True) -> str:
     """Streaming transfer; seek by time and by bytes (OP=11), or by bytes only (OP=01, what the Phase 0 spike used)."""
     from server import config
 
-    op = "11" if config.DLNA_TIME_SEEK else "01"
+    op = "11" if by_time and config.DLNA_TIME_SEEK else "01"
     return f"DLNA.ORG_OP={op};DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
 

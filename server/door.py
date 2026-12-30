@@ -31,7 +31,23 @@ import threading
 import time
 import urllib.parse
 
-from server import access, admins, browser, capabilities, config, hello, invitation, letin, outsidecheck, player, playlists, profiles, renderers, signin
+from server import (
+    access,
+    admins,
+    browser,
+    capabilities,
+    config,
+    hello,
+    invitation,
+    letin,
+    outsidecheck,
+    outward,
+    player,
+    playlists,
+    profiles,
+    renderers,
+    signin,
+)
 from server.handler import MAX_BODY_BYTES, MAX_QUEUE_BYTES, BadBody, Handler, Server
 
 OPEN: tuple[tuple[str, re.Pattern], ...] = (  # (method, the whole path)
@@ -335,7 +351,10 @@ class DoorHandler(Handler):
                 self._who = signin.by_key(self._cookies[SESSION])
             elif not self._known_device(key):
                 return False
-            if not self._from_this_page():
+            if self.headers.get("User-Agent") == outward.USER_AGENT:  # a feed led this server to itself
+                self._take_body()
+                self.send_json({"error": "a podcast is not here"}, 403)
+            elif not self._from_this_page():
                 self._take_body()
                 self.send_json({"error": "this did not come from Wax Player's own page"}, 403)
             elif self._let_in(self.path_only()):

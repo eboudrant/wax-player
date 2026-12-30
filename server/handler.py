@@ -181,6 +181,7 @@ from server import (
     outsidecheck,
     player,
     playlists,
+    podcastrelay,
     podcasts,
     profiles,
     renderers,
@@ -1559,11 +1560,60 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _media(self, p: str):
         m = re.fullmatch(r"/media/([0-9]{1,18})(\.\w+)?", p)
+        if m and podcasts.is_one(int(m.group(1))):
+            return self._episode(int(m.group(1)), mine=self.at_door)
         track = database.get_track(int(m.group(1))) if m else None
         f = libraries.resolve(track["path"]) if track else None
         if not f:
             return self._404()
         return self._send_audio(f, float(track.get("duration") or 0), track_id=int(track["id"]))
+
+    def _episode(self, number: int, mine: bool):
+        """An episode of a podcast, passed on from its publisher (server/podcastrelay.py). No program ever makes something of it."""
+        try:
+            address = podcasts.address(number, mine)
+            for anew in (False, True):
+                f = podcastrelay.file(number, address, anew)
+                tag = f'"{f.version}"'
+                wanted = self.headers.get("If-Match")
+                status, start, end = self._part(tag, f.size, wanted is None or files.names(wanted, tag))
+                if status not in (200, 206) or self.command == "HEAD":
+                    return self._episode_head(f, tag, status, start, end)
+                try:
+                    reader = podcastrelay.Reader(f, start, end, self._outside())
+                    break
+                except podcastrelay.Changed:
+                    continue
+            else:
+                return self._empty(502)
+        except podcasts.NotHere:
+            return self._404()
+        except podcastrelay.Failed as e:
+            return self._empty(e.status)
+        with reader:
+            self._episode_head(f, tag, status, start, end)
+            for piece in reader.pieces():
+                self.wfile.write(piece)
+        if reader.at <= end:
+            self.close_connection = True  # cut short, as a lost connection: the client asks for the rest
+
+    def _episode_head(self, f, tag: str, status: int, start: int, end: int) -> None:
+        self.send_response(status)
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Accept-Ranges", "bytes")
+        if status != 304:
+            self.send_header("Content-Length", str(end - start + 1 if status in (200, 206) else 0))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{f.size}")
+        elif status == 416:
+            self.send_header("Content-Range", f"bytes */{f.size}")
+        if status in (200, 206):
+            self.send_header("Content-Type", f.kind)
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+            self.send_header("contentFeatures.dlna.org", didl.dlna_features(by_time=False))
+            self.send_header("transferMode.dlna.org", "Streaming")
+        self.end_headers()
 
     def _empty(self, status: int):
         self.send_response(status)
@@ -1599,6 +1649,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _stream(self, p: str):
         """A track made smaller while it plays (server/streamed.py). Its size is known before, so it is answered as a file. Kept by nobody on the way."""
+        asked = re.fullmatch(r"/api/files/([0-9]{1,18})(?:\.\w+)?", p)
+        if asked and podcasts.is_one(int(asked.group(1))):
+            return self._empty(410)
 
         def said(status: int, length: int = 0, **more):
             self.send_response(status)
@@ -1652,6 +1705,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _file(self, p: str, small: bool = False):
         """A music file for a client, never two versions of it in one answer (server/files.py), or the smaller copy of it."""
         m = re.fullmatch(r"/api/files/([0-9]{1,18})(\.\w+)?", p)
+        if m and podcasts.is_one(int(m.group(1))):  # there is no smaller copy of one: 410, as for a track without
+            return self._empty(410) if small else self._episode(int(m.group(1)), mine=True)
         track = database.get_track(int(m.group(1))) if m else None
         f = libraries.resolve(track["path"]) if track else None
         if not f:

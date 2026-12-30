@@ -27,13 +27,14 @@ import time
 import urllib.parse
 import zlib
 
-from server import metadata, signin
+from server import signin
 
 LONGEST = 2000  # characters of an address
 REDIRECTS = 5
 SILENCE = 20  # seconds without a byte
 TRIED = 3  # addresses of one name
 PIECE = 64 * 1024
+USER_AGENT = "wax-player-podcasts"  # not what the server calls itself elsewhere: the port for outside refuses it, so it never talks to itself
 
 WHY = {
     "address": "This is not an address that can be read",
@@ -270,7 +271,7 @@ def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tup
         connection = _Connection(host, 443, context=_tls())
         connection.sock = line
         try:
-            connection.request("GET", target, headers={"User-Agent": metadata.USER_AGENT, "Accept-Encoding": "gzip" if kind.packed else "identity", **headers})
+            connection.request("GET", target, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip" if kind.packed else "identity", **headers})
             response = connection.getresponse()
             if response.status not in (301, 302, 303, 307, 308):
                 return f"https://{host}{target}", line, connection, response

@@ -1,0 +1,319 @@
+"""An episode is passed on from its publisher (server/podcastrelay.py): a pretend internet, an invented podcast, a real server of ours."""
+
+import re
+import socket
+import subprocess
+import time
+from unittest import mock
+
+import test_door
+import test_outward
+import test_signin
+from test_podcastfeed import feed, item
+
+from server import config, database, door, outward, podcastrelay, podcasts, profiles, signin
+
+URL = "https://files.example/walk1.mp3"
+SIZE = 3_000_000
+SOUND = b"ID3\x04" + bytes(i * 7 % 251 for i in range(SIZE - 4))
+
+
+class Relay(test_outward.Internet, test_door.Doors):
+    def setUp(self):
+        super().setUp()
+        self.sound, self.mark, self.cuts, self.drip = SOUND, '"one"', [], None
+        self.server.answers["/walk1.mp3"] = self.publisher
+        for obj, name, value in ((podcastrelay, "_known", {}), (config, "METADATA_ONLINE", True)):
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch("builtins.print")
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(self.all_places_are_free)
+        with mock.patch.object(podcasts, "_read", lambda address, known=None: (mock.Mock(at=address, status=200, headers={}), feed(item(1)))):
+            podcasts.add(podcasts.look("https://files.example/feed")["found"])
+        self.number = podcasts.get(1)["items"][0]["id"]
+        self.media = f"/media/{self.number}.mp3"
+
+    def all_places_are_free(self):
+        until = time.monotonic() + 3
+        while podcastrelay._readers and time.monotonic() < until:
+            time.sleep(0.02)
+        self.assertEqual((podcastrelay._readers, outward.EPISODE.room._value), (set(), 4))
+
+    def publisher(self, h):
+        """Sends the part that is asked for. `cuts`: how many bytes of an answer it sends before it hangs up."""
+        m = re.fullmatch(r"bytes=(\d+)-(\d*)", h.headers.get("Range", ""))
+        if not m or h.headers.get("If-Range", self.mark) != self.mark:
+            return h.say(200, self.sound, ETag=self.mark)
+        start, end = int(m[1]), min(int(m[2] or SIZE), len(self.sound) - 1)
+        body = self.sound[start : end + 1]
+        cut = self.cuts.pop(0) if self.cuts and len(body) > podcastrelay.HEAD else len(body)
+        h.say(206, body[:cut], len(body), ETag=self.mark, Content_Range=f"bytes {start}-{end}/{len(self.sound)}", Content_Type="text/html")
+        h.close_connection = True
+
+    def get(self, path=None, where=None, method="GET", **h):
+        return self.ask(where or self.home, method, path or self.media, **h)
+
+    def ranges(self):
+        return [sent.get("Range") for _, _, sent in self.server.asked]
+
+    # ── what is sent ──
+
+    def test_the_whole_and_a_part(self):
+        status, headers, body = self.get()
+        self.assertEqual((status, headers["Content-Length"], body == SOUND), (200, str(SIZE), True))
+        self.assertEqual((headers["Content-Type"], headers["X-Content-Type-Options"]), ("audio/mpeg", "nosniff"))
+        self.assertIn("sandbox", headers["Content-Security-Policy"])
+        self.assertIn("OP=01", headers["contentFeatures.dlna.org"])
+        for asked, first, last in (("bytes=1000-1999", 1000, 1999), ("bytes=2999990-", 2999990, SIZE - 1), ("bytes=-5", SIZE - 5, SIZE - 1)):
+            status, headers, body = self.get(Range=asked)
+            self.assertEqual((status, headers["Content-Range"], body), (206, f"bytes {first}-{last}/{SIZE}", SOUND[first : last + 1]))
+        self.assertEqual(self.get(Range="bytes=3000000-")[0], 416)
+        self.assertEqual(self.ranges(), ["bytes=0-4095", "bytes=0-2999999", "bytes=1000-1999", "bytes=2999990-2999999", "bytes=2999995-2999999"])
+
+    def test_who_only_asks_what_it_is(self):
+        for _ in range(3):
+            status, headers, body = self.get(method="HEAD")
+            self.assertEqual((status, headers["Content-Length"], headers["Accept-Ranges"], body), (200, str(SIZE), "bytes", b""))
+        self.assertEqual(self.ranges(), ["bytes=0-4095"], "asked once")
+
+    def test_nothing_of_the_publisher_is_passed_on(self):
+        _, headers, _ = self.get(Range="bytes=0-9")
+        self.assertNotIn("one", headers["ETag"])
+        self.assertNotIn("text/html", str(headers))
+        self.assertNotIn("files.example", str(headers))
+        self.assertEqual({s["User-Agent"] for _, _, s in self.server.asked}, {outward.USER_AGENT})
+        self.assertEqual({k for _, _, s in self.server.asked for k in s}, {"Host", "User-Agent", "Accept-Encoding", "Range", "If-Range"})
+
+    def test_a_client_that_goes_on_with_what_it_has(self):
+        tag = self.get(Range="bytes=0-9", path=f"/api/files/{self.number}")[1]["ETag"]
+        for h, status in (
+            ({"If_None_Match": tag}, 304),
+            ({"If_Match": tag}, 200),
+            ({"If_Match": '"other"'}, 412),
+            ({"If_Range": '"other"', "Range": "bytes=5-9"}, 200),
+        ):
+            self.assertEqual(self.get(path=f"/api/files/{self.number}", method="HEAD", **h)[0], status, h)
+
+    # ── what is no episode ──
+
+    def test_what_is_not_played(self):
+        def says(*args, **kwargs):
+            return lambda h: h.say(*args, **kwargs)
+
+        page = b"<!doctype html><html>" + b" " * 100
+        for name, answer, status in (
+            ("a page", says(206, page, Content_Range=f"bytes 0-{len(page) - 1}/{len(page)}", Content_Type="audio/mpeg"), 502),
+            ("cannot send a part", says(200, SOUND), 502),
+            ("no size", says(206, SOUND[:4096], Content_Range="bytes 0-4095/*"), 502),
+            ("another part", says(206, SOUND[:4096], Content_Range="bytes 10-4105/3000000"), 502),
+            ("more than was asked for", says(206, SOUND[:5000], Content_Range="bytes 0-4999/3000000"), 502),
+            ("past its own end", says(206, SOUND[:4096], Content_Range="bytes 0-4095/4000"), 502),
+            ("too large", says(206, SOUND[:4096], Content_Range="bytes 0-4095/1000000001"), 502),
+            ("gone", says(404), 404),
+            ("an error", says(500), 502),
+        ):
+            podcastrelay._known.clear()
+            self.server.answers["/walk1.mp3"] = answer
+            for method in ("HEAD", "GET"):
+                got, _, body = self.get(method=method)
+                self.assertEqual((got, body), (status, b""), name)
+
+    def test_offline_nothing_is_asked(self):
+        with mock.patch.object(config, "METADATA_ONLINE", False):
+            self.assertEqual(self.get()[0], 502)
+        self.assertEqual(self.server.asked, [])
+
+    def test_a_file_that_becomes_a_page(self):
+        self.assertEqual(self.get(Range="bytes=0-9")[0], 206)
+        self.sound = b"<html>" + SOUND[6:]
+        self.assertEqual(self.get()[::2], (502, b""), "looked at each time, also under the same version and size")
+
+    def test_numbers_that_are_none(self):
+        for n in (self.number + 1, podcasts.NUMBERS, podcasts.NUMBERS * 2 - 1):
+            for path in (f"/media/{n}.mp3", f"/api/files/{n}"):
+                self.assertEqual(self.get(path)[0], 404)
+        self.assertEqual(self.server.asked, [])
+
+    def test_no_program_makes_something_of_it(self):
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a program was started")):
+            for path, status in (
+                (f"/api/files/{self.number}?small=1", 410),
+                (f"/api/files/{self.number}.mp3?stream=1", 410),
+                (f"/api/tracks/{self.number}/waveform", 404),
+                (f"/api/tracks/{self.number}/meters", 404),
+            ):
+                self.assertEqual(self.get(path)[0], status, path)
+            self.assertEqual(self.get(Range="bytes=0-99999")[0], 206)
+
+    def test_kinds(self):
+        for head, what in (
+            (b"fLaC\0\0\0\x22", "audio/flac"), (b"\0\0\0\x20ftypM4A ", "audio/mp4"), (b"RIFF\0\0\0\0WAVEfmt ", "audio/wav"),
+            (b"FORM\0\0\0\0AIFF", "audio/aiff"), (b"\xff\xfb\x90\x64", "audio/mpeg"), (b"\xff\xf3\x40\xc0", "audio/mpeg"), (b"\xff\xf1\x50\x80", "audio/aac"),
+            (b"", ""), (b"\xff\xfe<\0h\0", ""), (b"\xff\xfb\xf0\x64", ""), (b"OggS\0\2", ""), (b"#EXTM3U\n", ""), (b"RIFF\0\0\0\0AVI ", ""), (b"PK\3\4", ""),
+        ):  # fmt: skip
+            self.assertEqual(podcastrelay.kind(head), what, head)
+
+    # ── a publisher that hangs up, or sends another file ──
+
+    def test_it_is_opened_again_where_it_was(self):
+        self.cuts = [700_000, 1_200_000]
+        self.assertEqual(self.get()[2] == SOUND, True)
+        self.assertEqual(self.ranges()[1:], ["bytes=0-2999999", "bytes=700000-2999999", "bytes=1900000-2999999"])
+        self.assertEqual(self.server.asked[2][2]["If-Range"], '"one"')
+
+    def test_opening_again_has_an_end(self):
+        self.cuts = [1000] * 50
+        with mock.patch.object(podcastrelay.time, "sleep"):
+            with self.assertRaises(Exception):  # noqa: B017 - less than was said
+                self.get()
+        self.assertEqual(len(self.ranges()), 1 + 1 + podcastrelay.TRIES)
+
+    def test_a_publisher_that_hangs_up_now_and_then_all_along(self):
+        with mock.patch.object(podcastrelay, "STEP", 100_000), mock.patch.object(podcastrelay.time, "sleep"):
+            self.cuts = [200_000] * 14
+            self.assertTrue(self.get()[2] == SOUND, "each time it had sent enough")
+
+    def test_two_files_are_never_put_together(self):
+        def other(h):
+            self.sound, self.mark = b"ID3\x04" + b"x" * (SIZE - 4), '"two"'
+            self.publisher(h)
+
+        self.cuts = [700_000]
+        answers = iter([self.publisher, self.publisher, other])
+        self.server.answers["/walk1.mp3"] = lambda h: next(answers)(h)
+        with self.assertRaises(test_door.http.client.IncompleteRead) as e:
+            self.get()
+        self.assertTrue(e.exception.partial == SOUND[:700_000])
+        self.server.answers["/walk1.mp3"] = self.publisher
+        self.assertTrue(self.get(Range="bytes=700000-700009")[2] == b"x" * 10, "asked anew: the other one")
+
+    def test_where_it_led_is_asked_first_and_then_the_feed_s_address(self):
+        led = ["/a", "/b"]
+        self.server.answers |= {"/walk1.mp3": lambda h: h.say(302, Location=f"https://pod.example{led[0]}"), "/a": self.publisher, "/b": self.publisher}
+        self.assertTrue(self.get()[2] == SOUND)
+        self.assertEqual([p for _, p, _ in self.server.asked], ["/walk1.mp3", "/a", "/a"])
+        del self.server.asked[:]
+        self.server.answers["/a"] = lambda h: h.say(404)
+        led.pop(0)
+        self.assertTrue(self.get(Range="bytes=5-")[2] == SOUND[5:])
+        self.assertEqual([p for _, p, _ in self.server.asked], ["/a", "/walk1.mp3", "/b", "/b"])
+
+    def test_one_that_sends_next_to_nothing(self):
+        def drip(h):
+            if h.headers["Range"] == "bytes=0-4095":
+                return self.publisher(h)
+            h.say(206, SOUND[:20], SIZE, ETag=self.mark, Content_Range=f"bytes 0-{SIZE - 1}/{SIZE}")
+            for _ in range(100):
+                time.sleep(0.02)
+                h.wfile.write(b"x")
+
+        self.server.answers["/walk1.mp3"] = drip
+        began = time.monotonic()
+        with mock.patch.object(podcastrelay, "SLOW_SECONDS", 0.3), self.assertRaises(test_door.http.client.IncompleteRead):
+            self.get()
+        self.assertLess(time.monotonic() - began, 1.5)
+
+    # ── pauses and places ──
+
+    def paused(self, port=None):
+        """A player that asks for all of it and takes nothing more."""
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        s.settimeout(10)
+        s.connect(port or self.home)
+        self.addCleanup(s.close)
+        s.sendall(f"GET {self.media} HTTP/1.0\r\n\r\n".encode())
+        return s, s.recv(100)
+
+    def rest(self, s, got):
+        while piece := s.recv(1 << 20):
+            got += piece
+        return got.split(b"\r\n\r\n", 1)[1]
+
+    def wait_for(self, what):
+        until = time.monotonic() + 5
+        while not what():
+            self.assertLess(time.monotonic(), until)
+            time.sleep(0.01)
+
+    def big(self):
+        """More than what fits on the way to a player that takes nothing."""
+        self.sound = SOUND * 8
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(
+            206, self.sound[int(h.headers["Range"][6:].split("-")[0]) :][: 4096 if h.headers["Range"].endswith("-4095") else None],
+            Content_Range="bytes {}-{}/{}".format(*h.headers["Range"][6:].split("-"), len(self.sound)), ETag=self.mark,
+        )  # fmt: skip
+
+    def test_a_long_pause_hangs_up_and_goes_on_where_it_was(self):
+        self.big()
+        with mock.patch.object(podcastrelay, "LET_GO", 0.2), mock.patch.object(podcastrelay, "LOOKS", 0.05):
+            s, got = self.paused()
+            self.wait_for(lambda: outward.EPISODE.room._value == 4)
+            self.assertEqual(len(podcastrelay._readers), 1, "the player's own line stays")
+            self.assertTrue(self.rest(s, got) == self.sound)
+        self.assertEqual(self.ranges()[1], f"bytes=0-{len(self.sound) - 1}")
+        self.assertGreater(len(self.ranges()), 2)
+        self.wait_for(lambda: not podcastrelay._readers)
+        self.wait_for(lambda: not podcastrelay._minds)
+
+    def test_who_is_paused_makes_room(self):
+        self.big()
+        for _ in range(4):
+            self.paused()
+        self.wait_for(lambda: outward.EPISODE.room._value == 0)
+        self.assertEqual(self.get(Range="bytes=0-9")[0], 503, "they may be about to go on")
+        with mock.patch.object(podcastrelay, "WAITS", 0.0):
+            self.wait_for(lambda: all(r._gives for r in list(podcastrelay._readers)))
+            self.assertEqual(self.get(Range="bytes=0-9")[0], 206)
+
+    def test_who_leaves_ends_it(self):
+        self.big()
+        s, _ = self.paused()
+        s.close()
+        self.all_places_are_free()
+
+    # ── outside ──
+
+    def outside(self):
+        signin._read.clear()
+        self.pin()
+        sam = profiles.add("Sam", None, False)
+        people = [{"address": f"{w}@example.com", "profile": p, "mark": "m"} for w, p in (("kim", profiles.MAIN), ("sam", sam))]
+        signin._save("google-signin.json", {**test_signin.CLIENT, "people": people})
+        now = time.time()
+        signin._save(
+            "signed-in.json", {"sessions": {signin._hash(w): {"address": f"{w}@example.com", "mark": "m", "made": now, "used": now} for w in ("kim", "sam")}}
+        )
+
+    def test_away_from_home_only_for_who_follows_it(self):
+        self.outside()
+        for path in (self.media, f"/api/files/{self.number}"):
+            for who, status in (("kim", 206), ("sam", 404), ("nobody", 401)):
+                got = self.get(path, self.door, Range="bytes=0-9", Cookie=f"{door.SESSION}={who}")
+                self.assertEqual(got[0], status, (path, who))
+        self.assertEqual(self.get(Range="bytes=0-9", X_Wax_Profile=profiles.public()[1]["id"])[0], 206, "a player at home says nothing of who listens")
+        self.assertEqual(self.get(f"/api/files/{self.number}", X_Wax_Profile=profiles.public()[1]["id"])[0], 404)
+
+    def test_a_place_is_left_for_home(self):
+        f = podcastrelay.file(self.number, URL)
+        away = [podcastrelay.Reader(f, 0, 99, True) for _ in range(podcastrelay.AWAY)]
+        with self.assertRaises(podcastrelay.Failed) as e:
+            podcastrelay.Reader(f, 0, 99, True)
+        self.assertEqual(e.exception.status, 503)
+        away.append(podcastrelay.Reader(f, 0, 99))
+        for r in away:
+            r.close()
+
+    def test_a_server_never_talks_to_itself(self):
+        self.outside()
+        for path in ("/", "/api/hello", self.media):
+            self.assertEqual(self.get(path, self.door, User_Agent=outward.USER_AGENT, Cookie=f"{door.SESSION}=kim")[0], 403)
+
+    def test_the_address_is_in_no_log(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(500)
+        self.get()
+        self.assertNotIn("example", str(print.mock_calls))
+        self.assertEqual(database.conn().in_transaction, False)
