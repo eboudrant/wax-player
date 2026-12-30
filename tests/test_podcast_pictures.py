@@ -114,6 +114,26 @@ class Pictures(test_podcastrelay.Publisher):
         self.assertEqual(len(database.query("SELECT 1 FROM podcast_pictures")), 1)
         self.assertTrue(self.shown())
 
+    def test_a_very_thin_picture_is_none_and_not_asked_for_again_and_again(self):
+        self.sends(picture(size="1500x1"))
+        self.assertTrue(podcasts.picture_step())
+        self.assertEqual(self.shown(), "")
+        self.assertFalse(podcasts.picture_step())
+        self.assertEqual(len(self.server.asked), 1)
+
+    def test_what_is_known_of_the_other_address(self):
+        """One that could not be had is not kept back, and the picture that is here stays though the new address failed for somebody before."""
+        new = "https://files.example/new.jpg"
+        for here, there, want in (("", None, ("", True)), ("a" * 16, "", ("a" * 16, False)), ("a" * 16, "b" * 16, ("b" * 16, False))):
+            with database.lock(), mock.patch.object(podcastpictures, "_whole", lambda digest: True):
+                c = database.conn()
+                c.execute("DELETE FROM podcast_pictures")
+                for address, digest in ((PICTURE, here), (new, there)):
+                    if digest is not None:
+                        c.execute("INSERT INTO podcast_pictures VALUES (?, ?, ?)", (podcastpictures._key(address), digest, time.time() + 1000))
+                podcastpictures.moved(c, PICTURE, new)
+                self.assertEqual((podcastpictures.known(new), podcastpictures.due(new)), want)
+
     def test_when_we_are_busy_it_is_asked_for_soon(self):
         with mock.patch.object(podcastpictures.outward, "fetch", side_effect=podcastpictures.outward.Refused("busy")):
             self.assertTrue(podcasts.picture_step())
