@@ -161,24 +161,36 @@ _RECORDS = re.compile(r"(?<=[^\W_])\W+(?:records|recordings)$")
 def one(name: str) -> str:
     """What a label is known by here: "Polydor", "polydor" and "Polydor Records" are one. MusicBrainz keeps some twice, one for each
     company that had the name. "Virgin France" is another one than "Virgin"."""
-    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)).casefold()
-    plain = " ".join(plain.split())
+    kept: list[str] = []
+    latin = False
+    for c in unicodedata.normalize("NFKD", name):
+        if not unicodedata.combining(c):
+            latin = c < "\u0250"
+        elif latin:
+            continue  # an accent; in other scripts such a mark makes another letter
+        kept.append(c)
+    plain = " ".join(unicodedata.normalize("NFC", "".join(kept)).casefold().split())
     return _RECORDS.sub("", plain) or plain
 
 
 _OF = (  # the albums (a) with the labels under their own key, and a set's with those of its discs
-    "SELECT a.id, l.labels, {own} AS own FROM albums a {discs} JOIN u.album_labels l ON l.album_key = {key}"
+    "SELECT a.id, l.labels, {own} AS own, {place} AS place FROM albums a {discs} JOIN u.album_labels l ON l.album_key = {key}"
     " JOIN u.album_info i ON i.album_key = l.album_key"
-    " WHERE i.status = 'found' AND json_extract(i.data, '$.mbid') = l.mbid AND l.labels != '[]'"
+    " WHERE i.status = 'found' AND json_extract(i.data, '$.mbid') = l.mbid AND l.labels != '[]' AND {which}"
 )
-_ALL = f"{_OF.format(own=1, discs='', key='a.key')} UNION ALL {_OF.format(own=0, discs='JOIN set_discs d ON d.album_key = a.key', key='d.disc_key')}"
+_DISCS = "JOIN set_discs d ON d.album_key = a.key"
+
+
+def _asked(which: str) -> str:
+    alone = _OF.format(own=1, place=0, discs="", key="a.key", which=which)
+    return f"{alone} UNION ALL {_OF.format(own=0, place='d.position', discs=_DISCS, key='d.disc_key', which=which)} ORDER BY 1, 4"
 
 
 def _by_album(album: int | None = None) -> dict[int, dict[str, str]]:
     """An album -> its labels as {what it is known by: its name there}, the first one first. A set that has labels of its own says those."""
     found: dict[int, dict[str, str]] = {}
     theirs: dict[int, dict[str, str]] = {}
-    rows = database.query(f"SELECT * FROM ({_ALL}) WHERE ? IS NULL OR id = ?", (album, album))  # nosec B608 - constants
+    rows = database.query(_asked("1")) if album is None else database.query(_asked("a.id = ?"), (album, album))
     for r in rows:
         mine = (found if r["own"] else theirs).setdefault(r["id"], {})
         for label in json.loads(r["labels"]):
@@ -208,9 +220,10 @@ def listing() -> list[dict]:
 
 def albums_to_ask() -> list[dict]:
     """Matched at MusicBrainz, and never asked for its label, asked under another match, or long ago without an answer;
-    the newest first, and those that failed last after all others: they must not keep them from their turn."""
+    the discs of a set too; the newest first, and those that failed last after all others: they must not keep them from their turn."""
     rows = database.query(
-        "SELECT a.id, a.key, json_extract(i.data, '$.mbid') AS mbid FROM albums a JOIN u.album_info i ON i.album_key = a.key"
+        "SELECT a.id, a.key, json_extract(i.data, '$.mbid') AS mbid FROM"
+        " (SELECT id, key, added_at FROM albums UNION ALL SELECT album_id, disc_key, added_at FROM set_discs) a JOIN u.album_info i ON i.album_key = a.key"
         " LEFT JOIN u.album_labels l ON l.album_key = a.key"
         " WHERE i.status = 'found' AND json_extract(i.data, '$.mbid') IS NOT NULL"
         " AND (l.album_key IS NULL OR l.mbid != json_extract(i.data, '$.mbid') OR (l.labels = '[]' AND l.checked_at < ?))"
@@ -235,7 +248,7 @@ def run_pass() -> tuple[int, int, bool]:
     todo = albums_to_ask()
     if not todo:
         return 0, 0, True
-    total = database.query("SELECT COUNT(*) AS n FROM albums")[0]["n"]
+    total = database.query("SELECT (SELECT COUNT(*) FROM albums) + (SELECT COUNT(*) FROM set_discs) AS n")[0]["n"]
     _state.update(running=True, done=total - len(todo), total=total)
     try:
         return _ask_for(todo, answers)
