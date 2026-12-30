@@ -141,7 +141,8 @@ repository: run it in each version's PR; it says what to expect, never what to o
 `tests/test_sleep.py`,
 `server/outward.py` (the one way out to an address that a person typed or a feed named, for podcasts: https to a public address only, each redirect looked at anew, limits; nothing
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
-`server/podcasts.py` (podcasts: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
+`server/podcasts.py` (podcasts, off until an admin turns them on in Settings > Experimental: `ready()` is the one question, asked before anything is answered, fetched or played,
+`player.switch_podcasts` ends what plays: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
 makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a DTD refused), `tests/test_podcasts.py`, `tests/test_podcastfeed.py`,
 `server/podcastrelay.py` (an episode, `/media/<n>` and `/api/files/<n>` from `podcasts.NUMBERS` up, passed on from its publisher while it plays: nothing kept, no ffmpeg ever, a pause gives the
 place back, two files never in one answer), `tests/test_podcastrelay.py`; an episode in the player: `Player.play_episode`, `player._track` (the one place that knows both kinds: `database.get_track` knows no

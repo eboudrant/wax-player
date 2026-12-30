@@ -710,7 +710,23 @@
       return { id: p.id, title: p.title, author: p.author, art_hash: p.art_hash, episodes: list.length, new: list.filter(e => e.new).length, latest: Math.max(...list.map(e => e.published)), trouble: !!p.trouble };
     }
 
+    const podcastsOff = () => ({ status: 404, body: { error: 'Podcasts are turned off (Settings > Experimental)' } });
+
+    /** Podcasts were turned off: what plays of one ends, and none waits in the queue. */
+    function noEpisodes() {
+      const here = isEpisode(s.queue[s.index]?.track);
+      const before = s.queue.slice(0, Math.max(0, s.index)).filter(q => !isEpisode(q.track)).length;
+      if (here) {
+        closeListen('stopped');
+        Object.assign(s, { playing: false, stopped: true, posBase: 0 });
+      }
+      s.queue = s.queue.filter(q => !isEpisode(q.track));
+      s.index = s.queue.length ? Math.min(before, s.queue.length - 1) : -1;
+      s.version++;
+    }
+
     function podcastsGet(path, params) {
+      if (!s.podcastsOn) return podcastsOff();
       tick();
       if (s.playing) keepPlace();
       const { follows, places } = podcastsOf(), m = path.match(/^\/api\/podcasts(?:\/(episodes\/)?(\d{1,15}))?$/);
@@ -731,6 +747,7 @@
     }
 
     function podcastsPost(path, body) {
+      if (!s.podcastsOn) return podcastsOff();
       const mineNow = podcastsOf(), follow = id => { if (!mineNow.follows.includes(id)) mineNow.follows.push(id); changed(); };
       const m = path.match(/^\/api\/podcasts\/(?:(look|add|check)|(\d{1,15})\/(remove|restore)|episodes\/(\d{1,15}))$/);
       const no = { status: 404, body: { error: 'not found' } }, bad = error => ({ status: 400, body: { error } });
@@ -1005,7 +1022,7 @@
         case 'play': {
           if (body.episode !== undefined) {
             const e = episodeOf.get(Number(body.episode));
-            if (!e || !podcastsOf().follows.includes(e.podcast)) throw new Error('not found');
+            if (!s.podcastsOn || !e || !podcastsOf().follows.includes(e.podcast)) throw new Error('not found');
             if (s.listen) closeListen('stopped');  // its place, when it is this one
             Object.assign(s, { queue: [{ entry: s.nextEntry++, track: e.id, by: who }], cursor: null, version: s.version + 1 });
             startAt(0, body.from_start ? 0 : null);
@@ -1531,7 +1548,7 @@
       return {
         albums: listed().length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: s.regrouped,
         album_info: { running: false }, covers: { running: false }, box_sets: { running: false }, version: 'demo', library: 'demo',
-        profiles: profiles(), profile: who, admin: admin(), ...look(),
+        profiles: profiles(), profile: who, admin: admin(), podcasts: !!s.podcastsOn, ...look(),
       };
     }
 
@@ -1600,6 +1617,7 @@
         }
         if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: [], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
+        if (path === '/api/settings/podcasts') return ok({ on: !!s.podcastsOn, off: '' });
         if (path === '/api/settings/small_stream') return ok({ on: !!s.smallStream, off: '' });
         if (path === '/api/profiles') return ok(profilesAnswer());
         if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
@@ -1739,6 +1757,13 @@
         s.volume = Math.min(s.volume, s.maxVolume[s.selected] ?? 100);
         changed();
         return ok(playerState());
+      }
+      if (path === '/api/settings/podcasts') {
+        if (typeof body.on !== 'boolean') return err(400, 'on: true or false');
+        s.podcastsOn = body.on;
+        if (!body.on) noEpisodes();
+        changed();
+        return ok({ on: s.podcastsOn, off: '' });
       }
       if (path === '/api/settings/small_stream') {
         if (typeof body.on !== 'boolean') return err(400, 'on: true or false');

@@ -16,7 +16,7 @@ function browseHash(mode = browseMode, value = browseValue) {
 
 /** Hash -> browse state, from the router. Keeps each place's scroll position, like the views do. */
 function setBrowse(mode, value = '') {
-  if (!BROWSE_MODES.includes(mode)) mode = 'albums';
+  if (!BROWSE_MODES.includes(mode) || (mode === 'podcasts' && Podcasts.off())) mode = 'albums';
   if (mode === browseMode && value === browseValue) return;
   const onScreen = currentView === 'library';
   if (onScreen) _viewScroll[browseHash()] = window.scrollY;

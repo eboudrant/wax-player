@@ -23,6 +23,7 @@ const Podcasts = (() => {
   const ICON = 'bi-mic';
   const JUMP = 30;           // seconds
 
+  let on = null;        // whether there are podcasts here (Settings > Experimental); null: the server has not said yet
   let mine = null;      // GET /api/podcasts; null: not asked yet, false: it could not be had
   let askedAt = 0;
   let checkedAt = 0;
@@ -590,6 +591,18 @@ const Podcasts = (() => {
     if (_onTab()) draw();
   }
 
+  /** Whether podcasts are turned on here (GET /api/status): their tab, and what shows them. */
+  function here(now) {
+    if (!!now === on) return;
+    const before = on;
+    on = !!now;
+    document.querySelector('.browse-tab[data-mode="podcasts"]').classList.toggle('hidden', !on);
+    const leave = !on && (currentView === 'podcast' || _onTab());
+    if (!on && browseMode === 'podcasts') setBrowse('albums');
+    if (before !== null) again();  // before the address is set: it goes to the list from a podcast's page
+    if (leave) location.replace('#library');
+  }
+
   function _listen() {
     $('podcast-body').addEventListener('click', e => {
       const id = Number(e.target.closest('.pod-line')?.dataset.episode), one = page?.items.find(x => x.id === id);
@@ -605,7 +618,7 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day,
+    here, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day,
     lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => [...(page?.items || []), mine?.go_on].find(e => e?.id === id)?.title || '',
   };

@@ -121,7 +121,9 @@ function fakeApi(HISTORY = []) {
   const D = require('../demo/fake-data.js');
   const { createFakeApi } = require('../demo/fake-api.js');
   const now = () => D.NOW * 1000;
-  return withUpdates(withSettings(createFakeApi({ ...D, HISTORY }, null, now)), now);
+  const api = createFakeApi({ ...D, HISTORY }, null, now);
+  api.handle('POST', '/api/settings/podcasts', new URLSearchParams(), { on: true });  // an experiment, off at first: the examples show it
+  return withUpdates(withSettings(api), now);
 }
 
 /** { 'themes.json': text, 'examples/albums.json': text, ... } */

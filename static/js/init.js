@@ -53,6 +53,7 @@ async function pollStatus() {
     if (s.theme && current) WaxDesign.apply(s.theme);  // the theme of who listens here, chosen on any page (Settings > Appearance)
     if (s.meters && current) MeterFaces.setLook(s.meters);  // and the look of its meters, when it has two
     if (current) _seenCoverColors(s.cover_colors || 'off');  // and how much of the cover's colour the player takes
+    Podcasts.here(s.podcasts);
     _renderStatus(s);
     Profiles.seen(s);
     Updates.seen(s.version);

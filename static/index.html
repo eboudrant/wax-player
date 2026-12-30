@@ -82,7 +82,7 @@
       <nav id="browse-tabs" class="flex gap-4 md:gap-5 overflow-x-auto no-scrollbar mb-2" aria-label="Browse the library">
         <a class="browse-tab" data-mode="albums" href="#library">Albums</a>
         <a class="browse-tab" data-mode="playlists" href="#library/playlists">Playlists</a>
-        <a class="browse-tab" data-mode="podcasts" href="#library/podcasts">Podcasts</a>
+        <a class="browse-tab hidden" data-mode="podcasts" href="#library/podcasts">Podcasts</a>
         <a class="browse-tab" data-mode="artists" href="#library/artists">Artists</a>
         <a class="browse-tab" data-mode="genres" href="#library/genres">Genres</a>
         <a class="browse-tab" data-mode="tags" href="#library/tags">Tags</a>
@@ -460,6 +460,7 @@
         <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
         <h2 class="settings-title">Experimental</h2>
         <p class="text-sm text-outline mb-5">New things to try. They may change, or go away again.</p>
+        <div id="settings-podcasts" class="bg-surface-low rounded-lg px-4 py-3 mb-3"></div>
         <div id="settings-small-stream" class="bg-surface-low rounded-lg px-4 py-3"></div>
       </section>
 

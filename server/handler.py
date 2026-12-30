@@ -43,6 +43,7 @@ GET  /api/files/<id>.<ext>  the same file for a client that plays or keeps it: i
 GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
+GET, POST /api/settings/podcasts  {"on": true|false}: an experiment, podcasts for everybody here (server/podcasts.py); off: /api/podcasts is not there
 GET, POST /api/settings/small_stream  {"on": true|false}: an experiment, music made smaller while it plays away from home (server/streamed.py)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
 GET  /api/playing           which devices play now, from what is known already: no device is asked (server/player.py now_playing)
@@ -679,6 +680,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({**profiles.answer(), "admin": admins.public(self.headers, self._outside())})
         if p == "/api/catalog":
             return self.send_json(database.catalog(), tagged=True)
+        if p == "/api/settings/podcasts":
+            return self.send_json(podcasts.public())
         if p == "/api/settings/small_stream":
             return self.send_json(streamed.public())
         if p == "/api/hello":
@@ -723,6 +726,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "admin": admins.public(self.headers, self._outside()),  # whether there is a PIN, and what may be changed from here
             "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
             "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
+            "podcasts": podcasts.ready(),  # turned on in Settings > Experimental: the page shows its tab
             "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
         }
 
@@ -848,6 +852,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({"scan": scanner.state()})
+        if p == "/api/settings/podcasts":
+            if not isinstance(body.get("on"), bool):
+                return self.send_json({"error": "on: true or false"}, 400)
+            return self.send_json(player.switch_podcasts(body["on"]))
         if p == "/api/settings/small_stream":
             if not isinstance(body.get("on"), bool):
                 return self.send_json({"error": "on: true or false"}, 400)
@@ -1113,10 +1121,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except playlists.PlaylistError as e:
             return self.send_json({"error": str(e)}, e.status)
 
+    def _no_podcasts(self):
+        return self.send_json({"error": "Podcasts are turned off (Settings > Experimental)"}, 404)
+
     def _podcasts_get(self, p: str):
         m = re.fullmatch(r"/api/podcasts(?:/(episodes/)?([0-9]{1,15}))?", p)
         if not m:
             return self._404()
+        if not podcasts.ready():
+            return self._no_podcasts()
         try:
             if not m.group(2):
                 return self.send_json(podcasts.listing(), tagged=True)
@@ -1134,6 +1147,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/podcasts/(?:(look|add|check)|([0-9]{1,15})/(remove|restore)|episodes/([0-9]{1,15}))", p)
         if not m:
             return self._404()
+        if not podcasts.ready():
+            return self._no_podcasts()
         what, n, change, episode = m.groups()
         try:
             if what == "check":
@@ -1599,6 +1614,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._episode_head(f, tag, status, start, end)
                 try:
                     reader = podcastrelay.Reader(f, start, end, self._outside())
+                    if not podcasts.ready():  # turned off meanwhile: end_all may not have seen this one
+                        reader.close()
+                        raise podcasts.NotHere
                     break
                 except podcastrelay.Changed:
                     continue

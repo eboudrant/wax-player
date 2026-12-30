@@ -21,6 +21,8 @@ https or on localhost (a browser rule).
 
 ## Podcasts
 
+Podcasts are new, and off at first: an admin turns them on for everybody in Settings > Experimental, at home. Turned off again, nothing is lost.
+
 In **Library > Podcasts**, press **Add a podcast** and paste the link of its page or of its feed. You see what was found before anything is added. This works
 at home only.
 
@@ -64,7 +66,7 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 - **Queues**: one per player, or one that follows you from player to player.
 - **Now Playing**: a big cover and analog VU meters that move with the music.
 - **Playlists**: each person makes their own, from tracks and albums, at home and away.
-- **Podcasts**: from a link, and each person goes on where they stopped.
+- **Podcasts**: from a link, and each person goes on where they stopped. Off until you turn them on in Settings > Experimental.
 - **History**: every listen, and Play resumes a track where it stopped. Likes, tags and statistics too. Incognito records nothing.
 - **Profiles**: several people, one library. Each has their own likes, history, statistics and theme.
 - **Album pages**: story, label, release date and missing covers, found online. Box sets are grouped as one album.

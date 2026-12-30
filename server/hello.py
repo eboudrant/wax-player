@@ -7,7 +7,7 @@ shared/api.json. "library" names library.db: under another name the numbers of a
 
 import re
 
-from server import access, config, database, otherserver, renderers, streamed
+from server import access, config, database, otherserver, podcasts, renderers, streamed
 
 API = 1
 CAN: tuple[str, ...] = (
@@ -28,7 +28,6 @@ CAN: tuple[str, ...] = (
     "typed_code",
     "one_disc",
     "jump",
-    "podcasts",
 )  # events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
 # play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
 # files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
@@ -43,7 +42,7 @@ CAN: tuple[str, ...] = (
 # typed_code: a device without a camera takes an invitation at home by 8 digits, "code" in /api/outside/reserve (server/invitation.py)
 # one_disc: a set of albums, or one album of several discs, can be one disc: "merged" and "tracks" in /api/sets/draft and /api/sets (server/albumsets.py)
 # jump: /api/player/jump, so many seconds from where the device is now (server/player.py)
-# podcasts: /api/podcasts, each profile's own, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
+# podcasts: only while turned on (Settings > Experimental): /api/podcasts, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
 # small_stream: only while it is turned on (Settings > Experimental): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
@@ -53,7 +52,7 @@ def answer() -> dict:
         "app": "wax-player",
         "api": API,
         "version": config.VERSION,
-        "can": [*CAN, *(["small_stream"] if streamed.ready() else [])],
+        "can": [*CAN, *(["podcasts"] if podcasts.ready() else []), *(["small_stream"] if streamed.ready() else [])],
         "library": database.library_id(),
         "server": database.server_id(),
     }

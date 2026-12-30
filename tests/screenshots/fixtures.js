@@ -26,6 +26,7 @@ function libraryFiles() {
 /** The albums, tags, queue and sets of a page that changes them (opts.live): the demo's fake API with its state. */
 function liveApi(of) {
   const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
+  if (of === 'podcasts') api.handle('POST', '/api/settings/podcasts', new URLSearchParams(), { on: true });  // an experiment, off at first
   const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/(tags|details)|sets(\/.*)?|tags|search|like|status|playlists(\/.*)?|player(\/queue)?(\/(add|clear))?)$/;
   const theirs = /^\/api\/(profiles(\/.*)?|admin\/\w+|liked\/tracks|history(\/usage)?|stats(\/listening)?|settings\/theme|player\/\w+)$/;  // what is about who listens
   const heard = /^\/api\/(podcasts(\/.*)?|player\/(?!art)\w+)$/;
@@ -112,6 +113,7 @@ async function mockApi(page, opts = {}) {
       if ('cover_colors' in b) coverColors = b.cover_colors;
       return json(route, { theme, meters, cover_colors: coverColors });
     }
+    if (p === '/api/settings/podcasts') return json(route, { on: !!route.request().postDataJSON()?.on, off: '' });
     if (p === '/api/settings/small_stream') return json(route, { on: !!route.request().postDataJSON()?.on, off: '' });
     if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
     if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });

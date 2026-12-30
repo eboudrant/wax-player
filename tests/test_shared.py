@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import calibrate, config, database, devicetest, hello, history, libraries, meters, renderers, versions, waveform
+from server import calibrate, config, database, devicetest, hello, history, libraries, meters, podcasts, renderers, versions, waveform
 from server.handler import Handler
 
 SHARED = Path(__file__).parent.parent / "shared"
@@ -49,6 +49,9 @@ class SharedTest(unittest.TestCase):
         (root / "music").mkdir()
         cls.saved = (config.DATA_DIR, config.MUSIC_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE)
         config.DATA_DIR, config.MUSIC_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE = root, root / "music", False, root / "settings.json"
+        shows = mock.patch.object(podcasts, "ready", lambda: True)  # an experiment, off at first
+        shows.start()
+        cls.addClassCleanup(shows.stop)
         database.connect(root / "library.db", root / "user.db")
         c = database.conn()
         # an album with all its tags, and one with as few as the scanner leaves
@@ -147,7 +150,7 @@ class SharedTest(unittest.TestCase):
                 "app": "wax-player",
                 "api": hello.API,
                 "version": config.VERSION,
-                "can": list(hello.CAN),
+                "can": [*hello.CAN, "podcasts"],
                 "library": database.library_id(),
                 "server": database.server_id(),
             },

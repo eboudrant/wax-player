@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, outward, podcastfeed, podcastpictures, profiles
+from server import config, database, outward, podcastfeed, podcastpictures, profiles, renderers
 
 log = logging.getLogger("wax-player")
 
@@ -92,6 +92,30 @@ class PodcastError(ValueError):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
+
+
+SETTING = "podcasts"  # in settings.json: an experiment, off until an admin turns it on in Settings > Experimental
+
+
+def is_on() -> bool:
+    return renderers.load_settings().get(SETTING) is True
+
+
+def ready() -> bool:
+    """Whether there are podcasts here. Not: nothing of them is answered, fetched or played, and what is kept stays for when they are on again."""
+    return config.METADATA_ONLINE and is_on()
+
+
+def public() -> dict:
+    """For Settings. `off`: why it cannot be turned on, "" when it can."""
+    return {"on": is_on(), "off": "" if config.METADATA_ONLINE else "This server does not go online."}
+
+
+def turn_on(on: bool) -> None:
+    """For player.switch_podcasts only, which ends what plays."""
+    renderers.save_settings(**{SETTING: on})
+    if on:
+        _wake.set()
 
 
 class NotHere(KeyError):
@@ -371,8 +395,8 @@ def start_background() -> None:
         while True:
             _wake.wait(20)
             _wake.clear()
-            if not config.METADATA_ONLINE:
-                continue  # chosen since
+            if not ready():
+                continue
             try:
                 if due_step() | picture_step():
                     _wake.set()  # perhaps there is another one
@@ -596,6 +620,8 @@ def keep_place(asked: int, who: str, position: float, duration: float, since: fl
 def address(asked, mine: bool) -> str:
     """Where an episode's file is. `mine`: only for who follows it; a player at home says nothing of who listens. It may hold somebody's key."""
     row = _row(asked)
+    if not ready():
+        raise NotHere
     with database.lock():
         if mine:
             episode(asked)

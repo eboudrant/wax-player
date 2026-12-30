@@ -7494,6 +7494,37 @@ test.describe('podcasts', () => {
   };
   const says = page => page.locator('.pod-line').evaluateAll(rows => rows.slice(0, 3).map(r => r.querySelector('.pod-says').textContent.trim()));
 
+  test('off until they are turned on in Settings > Experimental', async ({ page }) => {
+    await mockApi(page);
+    let on = false;
+    await page.route('**/api/settings/podcasts', r => {
+      if (r.request().method() === 'POST') on = r.request().postDataJSON().on;
+      return r.fulfill({ json: { on, off: '' } });
+    });
+    const tab = page.locator('#browse-tabs [data-mode="podcasts"]');
+    await page.goto('/#library/podcasts');  // an address kept from before
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(tab).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+    await page.goto('/#podcast/1');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await page.goto('/#settings/experimental');
+    await page.getByRole('switch', { name: 'Podcasts' }).click();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 turned on');
+    await expect(tab).not.toHaveClass(/hidden/);
+    await page.getByRole('switch', { name: 'Podcasts' }).click();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing turned on');
+    await expect(tab).toHaveClass(/hidden/);
+  });
+
+  test('the page of a podcast is left when they are turned off elsewhere', async ({ page }) => {
+    await openOne(page);
+    await page.evaluate(() => Podcasts.here(false));
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(page.locator('#browse-tabs [data-mode="podcasts"]')).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
   test('the tab: going on, the podcasts, the search', async ({ page }) => {
     await openTab(page);
     await expect(page.locator('.pod-go-on')).toContainText('1 h 12 left');

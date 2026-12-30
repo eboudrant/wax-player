@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from server import autoupdate, backup, history, scanner, streamed, updates
+from server import autoupdate, backup, history, podcasts, scanner, streamed, updates
 
 PAGES = json.loads((Path(__file__).parent / "settingslist.json").read_text(encoding="utf-8"))
 EMPTY = {"help": "", "words": "", "choices": [], "min": 0, "max": 0, "step": 0, "says": {}, "large": False, "off": "", "with": {}}
@@ -58,9 +58,9 @@ def _own(queue_mode: str) -> tuple[dict, dict, dict]:
         "backup_library": b["include_library"],
         "update_check": u["check"]["on"] and not u["check"]["offline"],
     }
-    small = streamed.public()
-    values["small_stream"] = small["on"]
-    off = {"small_stream": small["off"]}
+    small, shows = streamed.public(), podcasts.public()
+    values |= {"podcasts": shows["on"], "small_stream": small["on"]}
+    off = {"podcasts": "" if shows["on"] else shows["off"], "small_stream": small["off"]}
     if u["check"]["locked"]:
         off["update_check"] = "Turned off for this server (UPDATE_CHECK=0)."
     elif u["check"]["offline"]:

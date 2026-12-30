@@ -42,6 +42,7 @@
   {"id": "services", "name": "Services", "groups": []},
   {"id": "experimental", "name": "Experimental", "groups": [
     {"settings": [
+      {"id": "podcasts", "name": "Podcasts", "help": "Follow podcasts from their link, and go on where you stopped. For everybody here.", "words": "podcast episode feed rss show radio", "kind": "switch", "path": "/api/settings/podcasts", "field": "on"},
       {"id": "small_stream", "name": "Compressed music away from home", "help": "Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.", "words": "data mobile smaller compress mp3 stream lossless bandwidth slow", "kind": "switch", "path": "/api/settings/small_stream", "field": "on"}]}]},
   {"id": "updates", "name": "Updates", "groups": [
     {"settings": [

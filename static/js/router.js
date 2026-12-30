@@ -49,7 +49,7 @@ function routeFromHash(hash = location.hash) {
     return;
   }
   const c = hash.match(/^#podcast\/([1-9]\d{0,14})$/);
-  if (c) {
+  if (c && !Podcasts.off()) {
     Podcasts.show(Number(c[1]));
     return;
   }

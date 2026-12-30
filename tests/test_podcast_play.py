@@ -48,6 +48,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
+        renderers.save_settings(podcasts=True)
         with renderers._lock:
             renderers._devices[self.dev.udn] = self.dev
         self.addCleanup(renderers._devices.pop, self.dev.udn, None)
@@ -492,11 +493,12 @@ class EpisodeTest(test_podcastrelay.Publisher):
         dev.sync("tab", page)
         self.pl = pl = player.Player(poll=False, udn=dev.udn)
         pl.device = dev
+        self.put(600)
         pl.play_episode(self.number, from_start=True)
         for at in (100, 1800):
             d = dev.sync("tab", {**page, "uri": dev.uri, "cmd": dev.cmd, "state": "PLAYING", "position": at})
             pl._poll()
-        self.assertIsNone(self.place(), "kept now and then only")
+        self.assertEqual(self.place(), (600, 0), "kept now and then only")
         pl.device = dev = browser.BrowserDevice("abcdefgh12345678", "Browser")
         dev.sync("tab", page)
         with mock.patch.object(pl, "_seek_once_playing") as to:
@@ -511,3 +513,110 @@ class EpisodeTest(test_podcastrelay.Publisher):
                 self.pl.lev.album_key, self.pl.lev.gain = key, -6.0
                 self.pl.play_episode(self.number)
             apply.assert_called_once_with(0.0, None)
+
+    # ── the switch in Settings > Experimental ──
+
+    def switch(self, on):
+        player._zones[self.dev.udn] = self.pl
+        status, _, body = self.ask(self.home, "POST", "/api/settings/podcasts", json.dumps({"on": on}), Content_Type="application/json")
+        self.assertEqual((status, json.loads(body)), (200, {"on": on, "off": ""}))
+
+    def says(self, path, body=None):
+        if body is None:
+            return self.ask(self.home, "GET", path)
+        return self.ask(self.home, "POST", path, json.dumps(body), Content_Type="application/json")
+
+    def test_off_at_first_also_where_podcasts_are_followed(self):
+        renderers.save_settings(podcasts=None)
+        self.server.asked.clear()
+        for path in ("/api/podcasts", "/api/podcasts/1", f"/api/podcasts/episodes/{self.number}"):
+            self.assertEqual(self.says(path)[0], 404, path)
+        for path, body in (
+            ("look", {"link": "https://files.example/feed"}), ("add", {"found": "x"}), ("check", {}), ("1/remove", {}), ("1/restore", {}),
+            (f"episodes/{self.number}", {"played": True}),
+        ):  # fmt: skip
+            self.assertEqual(self.says(f"/api/podcasts/{path}", body)[0], 404, path)
+        for path in (self.media, f"/api/files/{self.number}"):
+            self.assertEqual(self.says(path)[0], 404, path)
+        with self.assertRaises(podcasts.NotHere):
+            self.pl.play_episode(self.number)
+        self.assertEqual(self.server.asked, [], "nobody is asked anything")
+        self.assertFalse(json.loads(self.says("/api/status")[2])["podcasts"])
+        self.assertNotIn("podcasts", json.loads(self.says("/api/hello")[2])["can"])
+        self.switch(True)
+        self.assertEqual(json.loads(self.says("/api/podcasts")[2])["podcasts"][0]["id"], 1, "nothing was lost")
+        self.assertTrue(json.loads(self.says("/api/status")[2])["podcasts"])
+        self.assertIn("podcasts", json.loads(self.says("/api/hello")[2])["can"])
+
+    def test_no_podcast_is_looked_at_while_they_are_off(self):
+        looked, passes = [], []
+
+        def wait(_):
+            passes.append(1)
+            if len(passes) > 3:
+                raise SystemExit
+
+        with (
+            mock.patch.object(podcasts, "due_step", lambda: looked.append(1)),
+            mock.patch.object(podcasts, "picture_step", lambda: False),
+            mock.patch.object(podcasts, "_wake", mock.Mock(wait=wait)),
+            mock.patch.object(podcasts.threading, "Thread") as thread,
+        ):
+            podcasts.start_background()
+            for on, online, times in ((False, True, 0), (True, False, 0), (True, True, 3)):
+                renderers.save_settings(podcasts=on)
+                passes.clear()
+                with mock.patch.object(config, "METADATA_ONLINE", online), self.assertRaises(SystemExit):
+                    thread.call_args.kwargs["target"]()
+                self.assertEqual(len(looked), times, (on, online))
+
+    def test_turned_off_while_one_plays(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 0)
+        self.poll("PLAYING", 700)
+        self.switch(False)
+        self.assertEqual([c for c in self.dev.calls if c in ("Play", "Pause", "Stop")][-1], "Stop")
+        self.assertEqual((self.pl.queue, self.pl.index), ([], -1))
+        self.assertEqual(self.place()[0], 700)
+        said = len(self.dev.calls)
+        self.poll("STOPPED", 0)
+        self.assertNotIn("Play", str(self.dev.calls[said:]), "no try after another")
+        self.switch(True)
+        self.pl.play_episode(self.number)
+        self.assertEqual(self.pl._leads_to, 695)
+
+    def test_turned_off_while_music_plays_and_one_waits(self):
+        self.pl.play_tracks([1, 2])
+        self.pl.queue[1:1] = player._entries([self.number])
+        self.poll("PLAYING", 20, 200)
+        self.dev.calls.clear()
+        self.switch(False)
+        self.assertEqual(([e.track for e in self.pl.queue], self.pl.index), ([1, 2], 0))
+        self.assertNotIn("Stop", str(self.dev.calls), "the music goes on")
+
+    def test_turned_off_while_one_plays_before_music(self):
+        self.pl.play_tracks([1, 2])
+        self.pl.queue[1:1] = player._entries([self.number])
+        self.pl._play_at(1)
+        self.poll("PLAYING", 30)
+        self.dev.calls.clear()
+        self.switch(False)
+        self.assertEqual(([e.track for e in self.pl.queue], self.pl.index), ([1, 2], 1))
+        self.assertNotIn("SetAVTransportURI", str(self.dev.calls), "nothing begins by itself")
+
+    def test_a_saved_queue_while_they_are_off(self):
+        saved = self.root / "queue.json"
+        first = self.a_player(queue_file=saved)
+        first.queue, first.index, first.version = player._entries([1, self.number, 2]), 0, 1
+        first._save_queue()
+        renderers.save_settings(podcasts=False)
+        self.assertEqual([e.track for e in self.a_player(queue_file=saved).queue], [1, 2])
+
+    def test_a_stream_ends_when_they_are_turned_off(self):
+        f = podcastrelay.file(self.number, podcasts.address(self.number, mine=False))
+        with podcastrelay.Reader(f, 0, f.size - 1) as reader:
+            pieces = reader.pieces()
+            self.assertTrue(next(pieces))
+            self.switch(False)
+            self.assertEqual(list(pieces), [])
+            self.assertFalse(reader.holds, "its place at the publisher is free")

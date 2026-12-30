@@ -756,6 +756,7 @@ test('the demo has playlists: of tracks that are there, and a deleted one', () =
 
 test('podcasts: each person follows their own, and an episode goes on where they stopped', () => {
   const { api, clock, get, post } = setup();
+  post('/api/settings/podcasts', { on: true });
   const list = get('/api/podcasts');
   assert.deepEqual(list.podcasts.map(p => p.title), ['Night Drive', 'Small Rooms', 'The Harbour Hour', 'Two Turntables, One Kitchen']);
   assert.equal(list.podcasts[0].new, 1);
@@ -782,6 +783,7 @@ test('podcasts: each person follows their own, and an episode goes on where they
 });
 test('a podcast: its episodes by the page, played by hand, added, and no longer followed', () => {
   const { get, post } = setup();
+  post('/api/settings/podcasts', { on: true });
   const p = get('/api/podcasts/1');
   assert.deepEqual([p.items.length, p.more, p.episodes], [50, true, 65]);
   assert.deepEqual([get('/api/podcasts/1', 'start=50').items.length, get('/api/podcasts/1', 'new=1').items.length], [15, 1]);
@@ -800,6 +802,7 @@ test('a podcast: its episodes by the page, played by hand, added, and no longer 
 
 test('an episode, as on the server: the word said by hand stays, it does not begin again, and who follows a podcast has something', () => {
   const { api, clock, get, post } = setup();
+  post('/api/settings/podcasts', { on: true });
   const on = get('/api/podcasts').go_on, played = () => get(`/api/podcasts/episodes/${on.id}`).played;
   post('/api/player/play', { episode: on.id });
   clock.advance(60);
@@ -827,4 +830,22 @@ test('an episode, as on the server: the word said by hand stays, it does not beg
   const asSam = (path, body) => api.handle('POST', path, new URLSearchParams({ profile: sam }), body);
   asSam('/api/podcasts/add', { found: asSam('/api/podcasts/look', { link: 'attic.example' }).body.found });
   assert.equal(empty(), false);
+});
+
+test('podcasts are off until they are turned on, and off again ends the one that plays', () => {
+  const { api, clock, get, post } = setup();
+  const status = p => api.handle('GET', p, new URLSearchParams()).status;
+  assert.equal(get('/api/status').podcasts, false);
+  assert.equal(status('/api/podcasts'), 404);
+  post('/api/settings/podcasts', { on: true });
+  assert.equal(get('/api/status').podcasts, true);
+  const e = get('/api/podcasts/1').items[0];
+  post('/api/player/play', { episode: e.id, from_start: true });
+  clock.advance(100);
+  post('/api/settings/podcasts', { on: false });
+  const s = get('/api/player');
+  assert.deepEqual([s.playing, s.track, s.queue_length], [false, null, 0]);
+  assert.equal(status('/api/podcasts/1'), 404);
+  post('/api/settings/podcasts', { on: true });
+  assert.equal(Math.round(get(`/api/podcasts/episodes/${e.id}`).position), 100);
 });
