@@ -1373,7 +1373,7 @@ body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: 
 .cover-choice.busy .cover-thumb { outline-color: rgb(var(--wx-primary)); animation: cover-pulse 1s ease-in-out infinite; }
 @keyframes cover-pulse { 50% { opacity: 0.6; } }
 
-/* header device button: green while the chosen device answers (Wax: the text's black or white), muted when it does not */
+/* header device button: green while the chosen device answers (Wax: the text's white), muted when it does not */
 #renderer-btn.connected { color: rgb(var(--wx-device-ink)); }
 #renderer-btn.offline { color: rgb(var(--wx-outline)); }
 #renderer-btn:hover { color: rgb(var(--wx-primary)); }

@@ -5,7 +5,7 @@ Wax is black for everybody for now, whatever the light or dark setting of the de
 they can use the hifi one."
 
 ## Design
-- The black face stays as it was. The white one is gone, not switched off: it left in one commit of its own, so that reverting that commit brings it back.
+- The black face stays as it was. The white one is gone, not switched off: it is all this pull request does, so reverting its merge brings the white face back with its tests and pictures.
 - Who wants a light page takes Silver hifi in Settings > Appearance.
 - The page for signing in keeps its own light and dark look.
 
