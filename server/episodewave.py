@@ -6,7 +6,8 @@ plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg
 - Only the player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
   the outline is seen by the others. A page that asks for the outline is given what is here, and starts nothing.
 - One at a time. Whoever plays asks again with each look at the device, so the next one starts when there is room, and one that no longer plays is
-  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN.
+  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile.
+- It must be the file that plays, by its place and its size, whole: another one can have other advertising in it, and other lengths.
 - It comes in by the one way out (server/outward.py). ffmpeg never gets an address, only a file that is whole. A stranger made that file: ffmpeg is
   told what it is, by its first bytes, and may open nothing else, read no list of other files, and decode a few kinds of sound only. It has a small
   environment, an end to its time, and the lowest priority. Nothing it says is kept but POINTS numbers.
@@ -51,6 +52,10 @@ class _No(Exception):
         self.again = again
 
 
+class _Refused(_No):
+    """The publisher was not to be had, or hung up."""
+
+
 class _Job:
     def __init__(self, number: int):
         self.number, self.stopped, self.process = number, False, None
@@ -72,9 +77,22 @@ def _key(number: int) -> str:
     return podcasts.outline_key(rows[0]["feed"], rows[0]["key"]) if rows else ""
 
 
+def _row(number: int, key: str):
+    """What is kept of it: (points, duration, due, whether it is of the file that plays). Publishers may send another file each time, with other
+    advertising in it: its outline would stand in the wrong places."""
+    rows = database.query("SELECT points, duration, due, size FROM podcast_outlines WHERE key = ?", (key,))
+    if not rows:
+        return None, 0.0, 0.0, False
+    plays = podcastrelay.known(number)
+    return rows[0]["points"], rows[0]["duration"], rows[0]["due"], not plays or plays.size == rows[0]["size"]
+
+
 def there(number: int) -> bool:
     """Whether there is one: a page then asks for it."""
-    return config.WAVEFORM and bool(database.query("SELECT 1 FROM podcast_outlines WHERE key = ? AND points IS NOT NULL", (_key(number),)))
+    if not config.WAVEFORM:
+        return False
+    points, _, _, fits = _row(number, _key(number))
+    return points is not None and fits
 
 
 def get(number: int, mine: bool) -> dict | None:
@@ -86,8 +104,8 @@ def get(number: int, mine: bool) -> dict | None:
             podcasts.episode(number)
         except podcasts.NotHere:
             return None
-    rows = database.query("SELECT duration, points FROM podcast_outlines WHERE key = ? AND points IS NOT NULL", (_key(number),))
-    return {"duration": rows[0]["duration"], "points": list(rows[0]["points"])} if rows else None
+    points, duration, _, fits = _row(number, _key(number))
+    return {"duration": duration, "points": list(points)} if points and fits else None
 
 
 def want(number: int, who: str) -> None:
@@ -96,8 +114,8 @@ def want(number: int, who: str) -> None:
     if not config.WAVEFORM or _job or _done.get(number, 0.0) > time.monotonic() or not podcasts.ready() or not podcasts.follows(number, who):
         return
     key = _key(number)
-    rows = database.query("SELECT points IS NOT NULL AS there, due FROM podcast_outlines WHERE key = ?", (key,))
-    if rows and (rows[0]["there"] or time.time() < rows[0]["due"] <= time.time() + AGAIN):  # further off: the clock was set back
+    points, _, due, fits = _row(number, key)
+    if points and fits or time.time() < due <= time.time() + AGAIN:  # further off: the clock was set back
         _done[number] = time.monotonic() + SOON
         return
     with _turn:
@@ -112,48 +130,59 @@ def want(number: int, who: str) -> None:
 
 def _make(job: _Job, key: str) -> None:
     global _job
-    again, points, seconds = AGAIN, None, 0.0
+    again, size, seconds, points = AGAIN, 0, 0.0, None
     try:
-        seconds, points = _outline(job)
-        log.info("an episode has its waveform")
-    except _No as e:
-        again = e.again
-        log.info("an episode gets no waveform: %s", e)
+        # Written down before anything is fetched: whatever happens now, also to this server, it is asked for again a day later at the earliest
+        _done[job.number] = time.monotonic() + AGAIN
+        _keep(key, 0.0, None, AGAIN, 0)
+        try:
+            plays = podcastrelay.known(job.number)
+            if not plays:
+                raise _No("nobody knows its file", SOON)
+            size = plays.size
+            seconds, points = _outline(job, plays)
+            log.info("an episode has its waveform")
+        except _No as e:
+            again = e.again
+            log.info("an episode gets no waveform: %s", e)
+        if points or again < AGAIN:
+            _keep(key, seconds, points, again, size)
+            _done[job.number] = time.monotonic() + min(again, SOON)
     except Exception as e:  # noqa: BLE001 - never its words: they may hold the address
         log.warning("an episode gets no waveform: %s", e.__class__.__name__)
-    try:
-        if not job.stopped:
-            _done[job.number] = time.monotonic() + min(again, SOON if points else AGAIN)
-            _keep(key, seconds, points, time.time() + again)
-    except Exception as e:  # noqa: BLE001 - a full disk: not asked for again until the server starts anew, or a day later
-        log.warning("the waveform of an episode could not be kept: %s", e.__class__.__name__)
     finally:
         with _turn:
             _job = None
 
 
-def _keep(key: str, seconds: float, points: bytes | None, due: float) -> None:
+def _keep(key: str, seconds: float, points: bytes | None, again: float, size: int) -> None:
     with database.lock():
         c = database.conn()
         try:
-            c.execute("INSERT OR REPLACE INTO podcast_outlines (key, duration, points, due) VALUES (?, ?, ?, ?)", (key, round(seconds, 1), points, due))
+            c.execute(
+                "INSERT OR REPLACE INTO podcast_outlines (key, duration, points, due, size) VALUES (?, ?, ?, ?, ?)",
+                (key, round(seconds, 1), points, time.time() + again, size),
+            )
             c.commit()
         except Exception:
             c.rollback()
             raise
 
 
-def _outline(job: _Job) -> tuple[float, bytes]:
-    try:
-        address = podcasts.address(job.number, mine=False)
-    except podcasts.NotHere:
-        raise _No("it is gone") from None
+def _outline(job: _Job, plays: podcastrelay.File) -> tuple[float, bytes]:
+    if not podcasts.ready():
+        raise _No("stopped", 0.0)
     where = folder()
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=where)  # for the server's user only
     try:
         with os.fdopen(fd, "wb") as out:
-            kind = _fetch(job, address, out)
+            try:
+                kind = _fetch(job, plays.at, plays.size, out)  # where the one that plays comes from
+            except _Refused:
+                if plays.at == plays.address or out.tell():
+                    raise
+                kind = _fetch(job, plays.address, plays.size, out)  # that place held for a while only
         return _measure(job, Path(name), kind)
     finally:
         with contextlib.suppress(OSError):
@@ -166,23 +195,26 @@ def _left_today() -> int:
     return DAY - sum(size for _, size in _fetched)
 
 
-def _fetch(job: _Job, address: str, out) -> str:
-    """The whole file, and what it is."""
+def _fetch(job: _Job, address: str, size: int, out) -> str:
+    """The whole file, the one of that size, and what it is."""
     if _left_today() <= 0:
         raise _No("enough was fetched today", SOON)
     got, looked, head, kind = 0, -LOOKS, b"", ""
     try:
         with outward.open(address, outward.SOUND) as answer:
             said = answer.headers.get("Content-Length") or ""
-            size = int(said) if said.isascii() and said.isdigit() and len(said) < 13 else 0
             if answer.status != 200:
                 raise _No("the publisher sent something else")
+            if said and said != str(size):
+                raise _No("it is another file than the one that plays")
             if size > _left_today():
                 raise _No("enough was fetched today", SOON)
             while piece := answer.read():
                 if job.stopped:
                     raise _No("stopped", 0.0)
                 got += len(piece)
+                if got > size:
+                    break
                 if not kind:
                     head += piece
                     kind = podcastrelay.kind(head)
@@ -190,15 +222,15 @@ def _fetch(job: _Job, address: str, out) -> str:
                         raise _No("it is no sound that is known")
                 if got - looked >= LOOKS:
                     looked = got
-                    if shutil.disk_usage(folder()).free + got < SPARE * max(size, got):
+                    if shutil.disk_usage(folder()).free + got < SPARE * size:
                         raise _No("the disk is too full", SOON)
-                    if got > _left_today():
-                        raise _No("enough was fetched today", SOON)
                 out.write(piece)
     except outward.Refused as e:
-        raise _No(e.why, SOON if e.why == "busy" else AGAIN) from None
+        raise _Refused(e.why, SOON if e.why == "busy" else AGAIN) from None
     finally:
         _fetched.append((time.monotonic(), got))
+    if got != size:  # also one that was cut off, by a publisher that says no length
+        raise _No("it is another file than the one that plays")
     if not kind:
         raise _No("it is no sound that is known")
     return kind

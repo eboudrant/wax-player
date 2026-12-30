@@ -4,6 +4,7 @@ import functools
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -14,7 +15,7 @@ from unittest import mock
 
 import test_podcastrelay
 
-from server import config, database, episodewave, player, podcasts, profiles, renderers
+from server import config, database, episodewave, player, podcastrelay, podcasts, profiles, renderers
 
 PLAYLIST = b"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttps://files.example/part.ts\n#EXT-X-ENDLIST\n"
 CONCAT = b"ffconcat version 1.0\nfile '/etc/hosts'\n"
@@ -62,7 +63,14 @@ class Outlines(test_podcastrelay.Publisher):
             time.sleep(0.01)
         self.assertIsNone(episodewave._job)
 
-    def wants(self, number=None, who="main"):
+    def plays(self, size=None, at=None):
+        """What the relay knows of the file that plays."""
+        url = test_podcastrelay.URL
+        file = podcastrelay.File(url, at or url, len(self.sound) if size is None else size, "", "audio/mpeg", "v")
+        podcastrelay._known[self.number] = file, time.monotonic()
+
+    def wants(self, number=None, who="main", **file):
+        self.plays(**file)
         episodewave.want(number or self.number, who)
         self.over()
         self.assertEqual(list(episodewave.folder().glob("*")) if episodewave.folder().is_dir() else [], [], "no file stays")
@@ -176,11 +184,37 @@ class Outlines(test_podcastrelay.Publisher):
         self.assertEqual(self.ran, [], "only a whole file is read")
         self.again()
         self.server.answers["/walk1.mp3"] = lambda h: hangs_up(h, whole[:200], 700_000_000)
-        self.assertIsNone(self.wants())
+        self.assertIsNone(self.wants(size=700_000_000))
         self.again()
         self.server.answers["/walk1.mp3"] = lambda h: h.say(206, whole)
         self.assertIsNone(self.wants(), "a part that nobody asked for")
+
+        def no_length(h, body):
+            h.close_connection = True
+            h.send_response(200)
+            h.end_headers()
+            h.wfile.write(body)
+
+        for body in (whole[: len(whole) // 2], whole + b"more"):
+            self.again()
+            self.server.answers["/walk1.mp3"] = lambda h, body=body: no_length(h, body)
+            self.assertIsNone(self.wants(), "nobody says that this is not all")
         self.assertEqual(self.ran, [])
+
+    def test_it_is_of_the_file_that_plays(self):
+        self.assertIsNone(self.wants(size=len(self.sound) + 1), "with other advertising in it")
+        self.assertEqual(self.ran, [])
+        self.again()
+        self.server.answers["/here.mp3"] = self.publisher
+        self.assertIsNotNone(self.wants(at="https://files.example/here.mp3"))
+        self.plays(size=5)
+        self.assertFalse(episodewave.there(self.number), "another one plays now")
+        self.assertIsNone(episodewave.get(self.number, mine=False))
+        self.plays()
+        self.assertTrue(episodewave.there(self.number))
+        self.again()
+        self.assertIsNotNone(self.wants(at="https://files.example/no-more.mp3"), "that place is gone: where the feed says")
+        self.assertEqual([asked[1] for asked in self.server.asked], ["/walk1.mp3", "/here.mp3", "/no-more.mp3", "/walk1.mp3"])
 
     def test_ffmpeg_that_does_not_end(self):
         slow = "import sys, time\nprint('RMS_level=-3', flush=True)\ntime.sleep(60)"
@@ -212,6 +246,25 @@ class Outlines(test_podcastrelay.Publisher):
             self.wants()
         self.assertEqual(self.fetched(), 2)
 
+    def test_whatever_happens_it_waits_a_day(self):
+        with mock.patch.object(episodewave, "_outline", side_effect=RuntimeError):
+            self.wants()
+        episodewave._done.clear()  # the server started anew
+        self.assertIsNone(self.wants())
+        self.again()
+        with mock.patch.object(episodewave, "_keep", side_effect=sqlite3.OperationalError("disk")):
+            self.wants()
+        self.assertEqual(self.fetched(), 0, "it could not be written down")
+        real = episodewave._keep
+        with mock.patch.object(episodewave, "_keep", side_effect=lambda *a: real(*a) if a[2] is None else 1 / 0):
+            episodewave._done.clear()
+            self.wants()
+            later = time.monotonic() + 80_000
+            with mock.patch.object(episodewave.time, "monotonic", lambda: later):
+                episodewave.want(self.number, "main")
+        self.assertIsNone(episodewave._job)
+        self.assertEqual(self.fetched(), 1)
+
     def test_a_day_has_an_end(self):
         with mock.patch.object(episodewave, "DAY", len(self.sound) + 10):
             self.assertIsNotNone(self.wants())
@@ -231,6 +284,7 @@ class Outlines(test_podcastrelay.Publisher):
         gate = threading.Event()
         whole = self.sound
         self.server.answers["/walk1.mp3"] = lambda h: (gate.wait(5), h.say(200, whole))
+        self.plays()
         for _ in range(5):
             episodewave.want(self.number, "main")
         self.assertEqual(oct(episodewave.folder().stat().st_mode)[-3:] if episodewave.folder().is_dir() else "700", "700")
@@ -286,12 +340,13 @@ class Outlines(test_podcastrelay.Publisher):
             h.wfile.write(whole[9000:])
 
         self.server.answers["/walk1.mp3"] = slowly
+        self.plays()
         episodewave.want(self.number, "main")
         self.assertTrue(came.wait(5))
         player.switch_podcasts(False)
         gate.set()
         self.over()
-        self.assertEqual((self.ran, database.query("SELECT * FROM podcast_outlines")), ([], []))
+        self.assertEqual((self.ran, database.query("SELECT * FROM podcast_outlines WHERE points IS NOT NULL")), ([], []))
         player.switch_podcasts(True)
         self.server.answers["/walk1.mp3"] = self.publisher
         self.assertIsNotNone(self.wants(), "and later it is made after all")
@@ -299,6 +354,7 @@ class Outlines(test_podcastrelay.Publisher):
     def test_turned_off_while_ffmpeg_reads(self):
         slow = "import time\nprint('RMS_level=-3', flush=True)\ntime.sleep(60)"
         with mock.patch.object(episodewave, "_command", lambda path, kind: [shutil.which("python3"), "-c", slow]):
+            self.plays()
             episodewave.want(self.number, "main")
             end = time.monotonic() + 5
             while not self.ran and time.monotonic() < end:

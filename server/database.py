@@ -88,7 +88,8 @@ CREATE TABLE IF NOT EXISTS podcast_pictures (
 CREATE TABLE IF NOT EXISTS podcast_outlines (
     key      TEXT PRIMARY KEY,
     duration REAL NOT NULL,
-    points   BLOB,                      -- 1000 of 0 to 255; NULL for one that could not be made
+    points   BLOB,                      -- 1000 of 0 to 255; NULL for one that could not be made, or not yet
+    size     INTEGER NOT NULL,          -- of the file it was made from: another one has another outline
     due      REAL NOT NULL              -- when it is tried again
 );
 

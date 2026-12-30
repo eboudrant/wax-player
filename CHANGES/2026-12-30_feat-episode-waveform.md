@@ -12,6 +12,8 @@ Prompts summary: a waveform for episodes would be nice, made on the server when 
 - Only the player asks for one, after 30 seconds of an episode that somebody plays at home who follows the podcast. Not in private listening: the others would see
   the waveform. Looking at a page, or asking for the waveform, starts nothing.
 - One at a time, of 600 MB at most, 3 GB in a day, with room on the disk for three times the file. One that fails is tried again a day later.
+- It must be the file that plays, from the same place and of the same size: a publisher may put other advertising in each time, and the outline would then
+  stand in the wrong places.
 - ffmpeg reads the finished file only, never an address. It is told the kind of file, found by its first bytes, may open nothing else, knows a few kinds of
   sound, has a time limit and the lowest priority.
 - The outline belongs to the episode's key in its feed, not to its number, and goes with the podcast.

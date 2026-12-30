@@ -254,6 +254,10 @@ class EpisodeTest(test_podcastrelay.Publisher):
 
     # ── its outline (server/episodewave.py) ──
 
+    def long_ago(self):
+        if self.pl._outline_from:
+            self.pl._outline_from = self.pl._outline_from[0], time.monotonic() - 31
+
     def test_an_outline_is_asked_for_after_a_while(self):
         for outside, private, wanted in ((False, False, True), (True, False, False), (False, True, False)):
             profiles.keep("incognito", private, "main")
@@ -264,10 +268,12 @@ class EpisodeTest(test_podcastrelay.Publisher):
                 self.poll("PLAYING", 1)
                 self.poll("PLAYING", 2)
                 want.assert_not_called()
-                if self.pl._outline_from:
-                    self.pl._outline_from = self.pl._outline_from[0], time.time() - 31
+                self.long_ago()
                 self.poll("PAUSED_PLAYBACK", 2)
-                want.assert_not_called()
+                self.poll("PLAYING", 3)
+                want.assert_not_called()  # a pause does not count
+                self.long_ago()
+                want.side_effect = sqlite3.OperationalError("disk")  # and the music goes on
                 self.poll("PLAYING", 32)
                 self.assertEqual(want.call_args_list, [mock.call(self.number, "main")] if wanted else [])
         self.assertIs(self.pl.state()["track"]["waveform"], False)
