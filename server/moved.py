@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 
-from server import albumedits, albumsets, database, userdata
+from server import albumedits, albumsets, database, spelling, userdata
 
 MOVED_SCHEMA = """
 CREATE TABLE IF NOT EXISTS gone_tracks (
@@ -72,13 +72,83 @@ _OWN = (
 )
 
 
+# The queues, the open pages and the address that a device plays from name a track by its id. So a track that is found again keeps the one it had.
+# Nothing that knows an id outlives the server, but for a saved queue, which has the paths (database.track_ids_by_path).
+_ids: dict[str, int] = {}  # path -> the id it had, of the tracks that left since the start
+going: dict[int, str] = {}  # id -> path, of those that left in this scan and may be found again at its end: a queue saved now keeps them
+_newest = 0  # the last id given before this scan
+renumbered = False  # the last `follow` gave a track its id back: what goes by the ids (the search index) is made again
+
+
+def begin() -> None:
+    """A scan starts. A track that is there already has an id that somebody may use: only those that come now can take the one of a track that went."""
+    global _newest
+    going.clear()
+    _newest = database.query("SELECT COALESCE(MAX(id), 0) AS n FROM tracks")[0]["n"]
+
+
+def _keep_ids(c, moves: dict[str, str]) -> None:
+    global renumbered
+    for old, new in moves.items():
+        there = c.execute("SELECT id FROM tracks WHERE path = ?", (new,)).fetchone()
+        if c.execute("SELECT 1 FROM tracks WHERE path = ?", (old,)).fetchone():
+            continue  # another file has its name now, and with it the id; what is in _ids is of one that went before
+        had = _ids.get(old)
+        if had and there and there["id"] > _newest and had != there["id"] and not c.execute("SELECT 1 FROM tracks WHERE id = ?", (had,)).fetchone():
+            c.execute("UPDATE tracks SET id = ? WHERE id = ?", (had, there["id"]))
+            renumbered = True
+
+
 def remember(c, paths: list[str]) -> None:
     """Tracks about to leave the library. `c` is the library connection, inside the caller's lock."""
     now = time.time()
+    for p in paths:
+        if r := c.execute("SELECT id FROM tracks WHERE path = ?", (p,)).fetchone():
+            _ids[p] = r["id"]
+            going[r["id"]] = p
     c.executemany(
         f"INSERT OR REPLACE INTO gone_tracks ({_FIELDS}, gone_at) SELECT {_FIELDS}, ? FROM tracks WHERE path = ? AND home_key != ''",  # nosec B608
         [(now, p) for p in paths],
     )
+
+
+def follow_places() -> None:
+    """Before the albums are grouped: what is kept about a folder (a box set found online, "not a set") goes along when that folder has another
+    name now. It is the one place where its files are, under the same names."""
+    with database.lock():
+        c = database.conn()
+        gone = c.execute("SELECT path, size, duration FROM gone_tracks").fetchall()
+        if not gone:
+            return
+        there: dict[tuple, list[str]] | None = None
+        folders: set[str] = set()
+
+        def now_called(names: set[str]) -> dict[str, str]:
+            nonlocal there
+            if there is None:
+                there = defaultdict(list)
+                for t in c.execute("SELECT path, size, duration FROM tracks"):
+                    there[_sound(t)].append(t["path"])
+                    folder = _in(t["path"])
+                    while folder not in folders:
+                        folders.add(folder)
+                        folder = _in(folder)
+            return {f: new for f in names - folders if (new := place(f))}
+
+        def place(folder: str) -> str:
+            inside = [t for t in gone if t["path"].startswith(f"{folder}/")]
+            found = []
+            for t in inside:
+                rest = t["path"][len(folder) :]
+                if places := {p[: -len(rest)] for p in there.get(_sound(t), []) if p.endswith(rest)} - {""}:
+                    found.append(places)
+            one = set.intersection(*found) if len(found) * 2 > len(inside) else set()  # some may have been deleted before
+            return one.pop() if len(one) == 1 else ""
+
+        spelling.follow_boxes(c, now_called)
+        for old, new in now_called({r["place"] for r in c.execute("SELECT place FROM u.set_refusals")}).items():
+            c.execute("UPDATE OR IGNORE u.set_refusals SET place = ? WHERE place = ?", (new, old))
+        c.commit()
 
 
 def _sound(t) -> tuple:
@@ -115,7 +185,9 @@ def _has_own(c, key: str, paths: list[str]) -> bool:
 def _follow_album(c, old: str, new: str, was: list, now: list) -> None:
     """All of the owner's data about an album, to the same album in its new place. What the new place has of its own wins,
     but for what wax-player found by itself."""
-    userdata.move_tracks(c, {a["path"]: b["path"] for a, b in zip(_in_order(was), _in_order(now), strict=True)})
+    moves = {a["path"]: b["path"] for a, b in zip(_in_order(was), _in_order(now), strict=True)}
+    _keep_ids(c, moves)
+    userdata.move_tracks(c, moves)
     c.execute("DELETE FROM u.album_info WHERE album_key = ? AND status != 'found'", (new,))
     c.execute("DELETE FROM u.album_discogs WHERE album_key = ? AND kind = ''", (new,))
     c.execute("UPDATE OR IGNORE u.album_loudness SET album_key = ? WHERE album_key = ?", (new, old))  # the same sound: not measured again
@@ -152,11 +224,13 @@ def follow(waiting: set[str] | frozenset = frozenset()) -> set[str]:
     """After the albums are grouped: the owner's data follows what moved. Returns the folders of the albums it went to; the
     caller groups the albums again when there are any (a correction or a set may be among it).
     `waiting`: folders with files that are still being written. Their files are looked at when all of them are read."""
+    global renumbered
     with database.lock():
-        c = database.conn()
+        c, renumbered = database.conn(), False
         folders = _follow(c, waiting)
         numbers = albumsets.renumbered(c)
         c.commit()  # after an error the lock takes all of it back: what was noted is still there for the next scan
+        going.clear()
     if folders:
         print(f"  moved folders: what you added follows, in {len(folders)} folder{'s' if len(folders) > 1 else ''}")
     return folders | numbers
@@ -288,6 +362,7 @@ def _follow_renamed(c, gone: list, read: list, now: dict) -> None:
         name = f"{p}{ASIDE}{at:.6f}"
         userdata.move_tracks(c, {p: name})
         _keep(c, name, left[p], at)
+    _keep_ids(c, pairs)
     userdata.move_tracks(c, pairs)
     c.executemany("DELETE FROM gone_tracks WHERE path = ?", [(p,) for p in pairs])
 

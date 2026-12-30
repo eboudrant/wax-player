@@ -247,13 +247,16 @@ def _move(p: dict, stamp: str) -> tuple[int, str]:
         e.moved = moved  # type: ignore[attr-defined]
         raise
     finally:
-        if moved:  # what moved is gone from this copy: the owner's data goes to the copy kept
-            gone = p["_tracks"] if p["whole_folder"] else p["_tracks"][:moved]
+        # what the owner added to a track that is in the trash now goes to the copy kept. What the album has goes once none of it is left here
+        gone = [t for t, f in zip(p["_tracks"], p["_paths"], strict=True) if not os.path.lexists(f) and os.path.lexists(dest_root / f.relative_to(base))]
+        if gone:
+            old, new = p["_album_key"], p["_keep_key"]
+            stays = {old} if len(gone) < len(p["_tracks"]) else set()
             with database.lock():
                 c = database.conn()
                 userdata.move_tracks(c, {t: p["_same"][t] for t in gone if t in p["_same"]})
-                albumedits.follow(c, {p["_album_key"]: {p["_keep_key"]}}, set())  # the corrections made by hand; the kept copy's own come first
-                userdata.move_album_keys(c, {p["_album_key"]: {p["_keep_key"]}}, same_album=True)
+                albumedits.follow(c, {old: {new}}, stays)  # the corrections made by hand; the kept copy's own come first
+                userdata.move_album_keys(c, {old: {new}}, {p["_same"].get(t, t): new for t in gone}, alive=stays, same_album=True)
                 c.commit()
     root = next((r for r in libraries.roots() if r.path.resolve() == base), None)
     return moved, (f"{root.display.rstrip('/')}/{TRASH_DIR}/{stamp}" if root else str(dest_root))
