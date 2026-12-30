@@ -2765,6 +2765,17 @@ test.describe('Now Playing screen', () => {
     await expect(page).toHaveScreenshot('now-playing-meters.png');
   });
 
+  test('the grooves of the theme Wax go around the cover, and around the big meters in its place', async ({ page }) => {
+    await openScreen(page);
+    const off = around => page.evaluate(el => {
+      const full = document.getElementById('np-full'), at = full.getBoundingClientRect(), r = document.getElementById(el).getBoundingClientRect(), css = getComputedStyle(full);
+      return Math.max(Math.abs(at.left + parseFloat(css.getPropertyValue('--wp-cover-x')) - r.left - r.width / 2), Math.abs(at.top + parseFloat(css.getPropertyValue('--wp-cover-y')) - r.top - r.height / 2));
+    }, around);
+    await expect.poll(() => off('npf-art')).toBeLessThan(2);
+    await page.locator('#npf-stage-btn').click();
+    await expect.poll(() => off('npf-meters')).toBeLessThan(2);
+  });
+
   test('the info button in the top bar: the details or the cover, from the big meters too', async ({ page }) => {
     await openScreen(page);
     const btn = page.locator('#npf-details-btn');
