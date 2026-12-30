@@ -5,7 +5,7 @@
  *   npm run style                                                            (in the page tests' image)
  *   npm install && npx playwright install chromium && node tools/page_style.js       (without Docker)
  * It takes every word that stands in the page and its scripts, and Tailwind keeps those it knows. So a name is written whole, never put together
- * from pieces (`px-${n}`): the page tests name one that was missed (tests/screenshots/page-style.js).
+ * from pieces (`px-${n}`): the page tests name one they meet that was missed (tests/screenshots/page-style.js).
  */
 const fs = require('node:fs'), path = require('node:path');
 

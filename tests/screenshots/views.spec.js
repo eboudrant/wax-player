@@ -2,9 +2,10 @@
 const { test, expect } = require('@playwright/test');
 const { mockApi, updateState } = require('./fixtures');
 const FAKE = require('../../demo/fake-data.js');
-const { missed } = require('./page-style');
+const { watch, missed } = require('./page-style');
 
 // every place that a test opens: is each of its style names in static/page-style.css?
+test.beforeEach(({ page }) => watch(page));
 test.afterEach(async ({ page, browser }) => {
   expect(await missed(page, browser), 'names that Tailwind knows and static/page-style.css lacks: write them whole, then npm run style').toEqual([]);
 });

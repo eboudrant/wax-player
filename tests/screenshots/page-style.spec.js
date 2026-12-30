@@ -3,7 +3,7 @@ const fs = require('node:fs'), path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { mockApi } = require('./fixtures');
 const { OUT, words, make } = require('../../tools/page_style.js');
-const { missed } = require('./page-style');
+const { watch, missed } = require('./page-style');
 
 test('the ready-made style is that of the page: after a new style name, npm run style', async ({ browser, page }) => {
   test.skip(page.viewportSize().width < 768, 'once is enough');
@@ -13,10 +13,12 @@ test('the ready-made style is that of the page: after a new style name, npm run 
 });
 
 test('the page has its style without a script, and a name put together from pieces is found', async ({ browser, page }) => {
+  await watch(page);
   await mockApi(page);
   await page.goto('/#library');
   await expect(page.locator('#library-grid > *').first()).toBeVisible();
   expect(await page.evaluate(() => 'tailwind' in window)).toBe(false);
-  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p class="mt-[123px] our-own-name-7 px-4">x</p>'));
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="soon-gone" class="mt-[123px] our-own-name-7 px-4">x</p>'));
+  await page.evaluate(() => document.getElementById('soon-gone').remove());
   expect(await missed(page, browser)).toEqual([`mt-[${123}px]`]);
 });

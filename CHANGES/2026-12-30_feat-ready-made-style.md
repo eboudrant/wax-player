@@ -12,7 +12,7 @@ The owner said yes to making it once instead.
   `static/page-style.css`: 32 KB, 7 KB compressed, one rule a line. Nothing new is downloaded or installed.
 - It hands over every word that stands in the page and its scripts; Tailwind keeps those it knows. The file stands where the script put its
   own, right after `styles.css`, so what wins over what is as before.
-- A name put together from pieces cannot be found this way. The page tests look at every name on the pages they open and tell of one that is missing.
+- A name put together from pieces cannot be found this way. The page tests note every name that comes on the pages they open and tell of one that is missing.
 - Another page test makes the file anew and compares: it fails while the file is old, and the new one comes with its results.
 - Everybody gets the file, a checkout too. `STYLE_SCRIPT=1` at the start brings the script back, for whoever works on the page.
 - The component lab keeps the script: its pages have names of their own.
@@ -31,4 +31,4 @@ The owner said yes to making it once instead.
 - `server/config.py`, `server/pagefiles.py`, `tools/page_style.js`, `package.json`, `.github/workflows/ci.yml`
 - `tests/test_page_files.py`, `tests/screenshots/page-style.js`, `tests/screenshots/page-style.spec.js`, `tests/screenshots/views.spec.js`,
   `tests/screenshots/run.sh`
-- `CLAUDE.md`, `docs/development.md`, `docs/design-system.md`
+- `CLAUDE.md`, `docs/development.md`, `docs/design-system.md`, `docs/PLAN.md`, `.claude/agents/server-web.md`
