@@ -53,6 +53,31 @@
   function _barColor() {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = color(token(root, 'browser-bar'));
+    lookAgain();
+  }
+
+  let _strips = null;
+  /** Safari on a phone or tablet asks nobody for the colour of its bars: it takes the one at the edge of the page when something new is there, and
+   *  keeps it, whatever the page does since (another theme, a dialog that was over the page and closed). So something new is there for a moment:
+   *  a thin strip at each edge, in the page's own colour. */
+  function lookAgain() {
+    if (navigator.standalone !== false || !document.body || _strips) return;  // only there it is false: elsewhere it is not known, and the Home Screen app has no bars
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', lookAgain, { once: true });
+      return;
+    }
+    _strips = ['top:0;height:12px', 'bottom:0;height:4px'].map(edge => {
+      const strip = document.createElement('div');
+      strip.className = 'wx-edge';
+      strip.setAttribute('aria-hidden', 'true');
+      strip.style.cssText = `position:fixed;left:0;right:0;${edge};z-index:9999;pointer-events:none;background:rgb(var(--wx-bg))`;
+      document.body.append(strip);
+      return strip;
+    });
+    setTimeout(() => {
+      _strips.forEach(strip => strip.remove());
+      _strips = null;
+    }, 250);
   }
 
   function apply(id, { save = true } = {}) {
@@ -96,5 +121,5 @@
     document.dispatchEvent(new CustomEvent('wx-themechange', { detail: { theme: theme() } }));
   });
 
-  window.WaxDesign = { themes: THEMES, theme, apply, textSizes: TEXT_SIZES, textSize, setTextSize, token, color };
+  window.WaxDesign = { themes: THEMES, theme, apply, textSizes: TEXT_SIZES, textSize, setTextSize, token, color, lookAgain };
 })();
