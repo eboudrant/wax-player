@@ -250,6 +250,81 @@ class BackupTest(unittest.TestCase):
             (self.data / "queues" / "evo.json").write_text('{"index": 3}')
             (config.ART_DIR / "abc123-300.jpg").write_bytes(b"jpeg")
 
+    def test_a_restore_that_fails_keeps_the_last_changes(self):
+        """They are in the journal beside the database when the server starts again without closing it: they were gone."""
+        saved = backup.make_zip(config.BACKUP_DIR)
+        self.c.execute("PRAGMA u.wal_checkpoint(TRUNCATE)")
+        self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', 'late', 2)")
+        self.c.commit()
+        user, journal = self.data / "user.db", self.data / "user.db-wal"
+        as_left = {p: p.read_bytes() for p in (user, journal)}  # before the connection closes and folds the journal in
+        backup.restore(saved, exit_after=None)
+        self.c.close()
+        database._conn = None
+        real = Path.replace
+
+        def start(stop):
+            """One start, where moving the restored database ends with `stop`."""
+
+            def replace(path, target):
+                if stop and backup.PENDING in path.parts and path.name == "user.db":
+                    raise stop
+                return real(path, target)
+
+            with mock.patch.object(Path, "replace", replace):
+                return backup.apply_pending()
+
+        for p, was in as_left.items():
+            p.write_bytes(was)
+        with self.assertRaises(KeyboardInterrupt):  # the power goes
+            start(KeyboardInterrupt())
+        self.assertFalse(start(PermissionError("read only")), "and the next start cannot write")
+        self.assertIn("your data is as it was", backup.status()["error"])
+        self.assertEqual(sorted(self.likes()), [("A\x1fa",), ("late",)])
+        self.assertEqual(list(self.data.glob("*.old")), [])
+
+        for p, was in as_left.items():
+            p.write_bytes(was)
+        backup.restore(saved, exit_after=None)
+        for p, was in as_left.items():
+            p.write_bytes(was)
+        self.assertTrue(start(None))
+        self.assertEqual(self.likes(), [("A\x1fa",)], "restored: the old journal is not read into it")
+        self.assertEqual(list(self.data.glob("*.old")), [])
+
+    def test_a_journal_set_aside_long_ago_never_comes_back(self):
+        """The power went between the restored database and the clearing away: a later restore that failed put it beside the new one."""
+        old = self.data / "user.db-wal.old"
+        saved = backup.make_zip(config.BACKUP_DIR)
+        backup.restore(saved, exit_after=None)
+        self.c.close()
+        database._conn = None
+        (self.data / "user.db-wal").write_bytes(b"of the old one")
+        with mock.patch.object(backup, "_on_disk", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            backup.apply_pending()
+        self.assertTrue(old.exists())
+        self.assertTrue(backup.apply_pending(), "the next start goes on")
+        self.assertFalse(old.exists())
+        old.write_bytes(b"left by whatever else")
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        backup.restore(saved, exit_after=None)
+        self.assertFalse(old.exists(), "no restore waited: it is of an old one")
+
+    def test_what_was_unpacked_is_on_the_disk_before_it_counts(self):
+        """A power cut soon after could leave its files empty, and the next start put them in place."""
+        saved = backup.make_zip(config.BACKUP_DIR)
+        real, seen = os.fsync, set()
+
+        def fsync(fd):
+            seen.add(os.fstat(fd).st_ino)
+            real(fd)
+
+        with mock.patch.object(os, "fsync", fsync):
+            backup.restore(saved, exit_after=None)
+        files = [p for p in (self.data / backup.PENDING).rglob("*") if p.is_file()]
+        self.assertGreater(len(files), 3)
+        self.assertEqual([p.name for p in files if p.stat().st_ino not in seen], [])
+
     def test_a_backup_half_unpacked_is_never_applied(self):
         saved = backup.make_zip(config.BACKUP_DIR)
         with mock.patch.object(backup, "_check", side_effect=backup.BackupError("damaged")) as check, self.assertRaises(backup.BackupError):
