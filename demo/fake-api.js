@@ -931,7 +931,10 @@
       air.blocked = report.state === 'PAUSED_PLAYBACK' && s.playing;  // the browser waits for a click
       s.posBase = Math.min(at, current().duration);
       s.posAt = now();
-      if (before !== s.playing) changed();
+      if (before !== s.playing || now() - (air.saved || 0) > 10) {  // its place, for a page that goes without a word
+        air.saved = now();
+        changed();
+      }
     }
 
     function browserPost(path, body) {
@@ -942,7 +945,7 @@
         if (isEpisode(s.queue[s.index]?.track) && s.playing) return err(409, 'The demo has no recording of this episode: it plays on the pretend devices only');
         s.air ||= newAir();
         choose(udn);
-        if (isEpisode(s.queue[s.index]?.track)) noEpisodes();
+        if (s.queue.some(q => isEpisode(q.track))) noEpisodes();
         Object.assign(s.air, { tab, seen: now(), name: String(body.name || '').slice(0, 60), cmd: s.air.cmd + 1 });
         lay();
         changed();
@@ -951,12 +954,17 @@
       if (s.selected !== udn) return ok({ active: false });
       const air = s.air;
       if (path === '/api/browser/bye') {
-        if (air.tab === tab) air.seen = 0;
+        if (air.tab === tab) {  // it is quiet there now, and its place is kept
+          Object.assign(s, { posBase: position(), posAt: now() });
+          Object.assign(air, { seen: 0, sounds: false });
+          changed();
+        }
         return ok({ ok: true });
       }
       if (air.tab && air.tab !== tab && now() - air.seen < GONE) return ok({ active: false });
       if (body.name && air.name !== body.name) { air.name = String(body.name).slice(0, 60); changed(); }
       Object.assign(air, { tab, seen: now() });
+      if (!report?.uri && !s.playing) Object.assign(air, { entry: null, uri: '', next: '', nextEntry: null });  // a page just opened: nothing to fetch before Play
       if (report && Number(report.cmd) >= air.cmd) take(report);
       lay();
       return ok({ active: true, cmd: air.cmd, uri: air.uri, load: air.load, position: position(), next_uri: air.next,
@@ -1174,7 +1182,12 @@
             takenOver(from);
             startAt(from, at);
           }
-          else { s.posAt = now(); s.playing = true; changed(); }
+          else if (!s.playing) {
+            Object.assign(s, { posAt: now(), playing: true });
+            const t = current(), by = chosen(s.queue[s.index]?.by);
+            if (t) s.listen ||= { track: t.id, started_at: Math.floor(now()), since: now(), from: s.posBase, by, quiet: mine(by).incognito };  // the queue of a first visit
+            changed();
+          }
           return playerState();
         case 'sleep': {  // server/sleeptimer.py
           if (s.asleep?.[s.selected] && (body.minutes || body.after)) throw new Conflict('The device is asleep already');
@@ -1939,10 +1952,10 @@
         return ok(renderers());
       }
       if (path.startsWith('/api/devicetest')) {
-        return err(409, 'The demo has no sound: the device test needs a real device');
+        return err(409, 'The devices of the demo are pretend: the device test needs a real one');
       }
       if (path.startsWith('/api/calibration')) {
-        return err(409, 'The demo has no sound: the timing calibration needs a real device');
+        return err(409, 'The devices of the demo are pretend: the timing calibration needs a real one');
       }
       if (path === '/api/renderers/meters') {
         const m = { ...meterSettings(body.udn) };
@@ -1969,7 +1982,8 @@
         const v = Math.round(Number(body.max_volume));
         if (!(v >= 1 && v <= 100)) return err(400, 'max volume must be between 1 and 100');
         s.maxVolume[body.udn] = v;
-        if (body.udn === s.selected) s.volume = Math.min(s.volume, v);
+        if (body.udn === s.selected && inBrowser()) s.air.volume = Math.min(s.air.volume ?? 100, v);
+        else if (body.udn === s.selected) s.volume = Math.min(s.volume, v);
         changed();
         return ok(renderers());
       }

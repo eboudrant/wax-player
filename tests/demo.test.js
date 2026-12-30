@@ -272,6 +272,52 @@ test('an episode has no recording in the demo: it is said, and the music stays',
   assert.equal(get('/api/player/queue').items[0].album_id, 1);
 });
 
+test('a page that was closed: its time away is not heard, its place is kept, and nothing is fetched before Play', () => {
+  const v = visit();
+  v.post('/api/player/resume');  // the queue that waits at the first visit
+  let d = v.sync();
+  d = v.sync({ cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: 20 });
+  assert.equal(v.get('/api/history', 'limit=1').items[0].title, 'Aria', 'it is in History');
+  v.post('/api/browser/bye', { client: 'demo-browser-1', tab: 'a' });
+  v.advance(100);
+  d = v.sync({}, 'b');
+  assert.deepEqual([d.want, d.position], ['PLAYING', 20], 'back within two minutes: it goes on');
+  v.post('/api/browser/bye', { client: 'demo-browser-1', tab: 'b' });
+  const later = visit(v.api.state());
+  later.advance(86400);
+  d = later.sync({}, 'c');
+  assert.deepEqual([d.want, d.uri, d.position], ['STOPPED', '', 20]);
+  later.post('/api/player/resume');
+  d = later.sync({}, 'c');
+  assert.deepEqual([d.want, d.seek.to], ['PLAYING', 20]);
+  assert.match(d.uri, /1001/);
+});
+
+test('the place of what plays is saved now and then, the limit of this browser is its own, and no episode comes with a queue', () => {
+  const { api, get, post, sync, advance } = visit();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  let d = sync();
+  let saves = 0;
+  for (let at = 1; at <= 60; at++) {
+    advance(1);
+    const r = api.handle('POST', '/api/browser/sync', new URLSearchParams('client=demo-browser-1'), { client: 'demo-browser-1', tab: 'a', name: 'Chrome on Mac',
+      report: { cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: at } });
+    saves += r.changed ? 1 : 0;
+  }
+  assert.ok(saves >= 5 && saves <= 8, String(saves));
+  post('/api/player/volume', { volume: 80 });
+  post('/api/renderers/max_volume', { udn: get('/api/player').zone, max_volume: 40 });
+  assert.equal(sync().volume, 40);
+  post('/api/settings/podcasts', { on: true });
+  post('/api/renderers/select', { udn: 'uuid:fake-1' });
+  assert.equal(get('/api/player').volume, 32, 'the other device keeps its own');
+  post('/api/player/play', { episode: get('/api/podcasts').go_on.id });
+  post('/api/player/queue/add', { album_id: 1 });
+  post('/api/player/next');
+  post('/api/browser/select', { client: 'demo-browser-1', tab: 'a', name: 'Chrome on Mac' });
+  assert.ok(get('/api/player/queue').items.every(t => t.id < 1e6));
+});
+
 test('a worker that starts again goes on where the page is', () => {
   const one = visit();
   one.post('/api/player/play', { album_id: 1, index: 0 });

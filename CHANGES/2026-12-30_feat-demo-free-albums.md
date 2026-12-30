@@ -28,7 +28,7 @@ it, and play them; and the README's pictures should show the same.
 - Gone: `demo/catalog.js`, `demo/albums.txt`, `tools/build_demo_catalog.py`, `tests/test_demo_catalog.py`
 
 ## Verification
-- `tests/demo.test.js`: the albums against the list of the music, the credits, playing on by itself, commands, a click that the browser waits for, a closed page, moving to
+- `tests/demo.test.js`: the albums against the list of the music, the credits, playing on by itself, commands, a click that the browser waits for, a closed page and its place, moving to
   another device and back, a worker that starts again
 - The built site in Chrome, without sound: nothing fetched at opening, then playing, a jump, a pause, the next track by itself, a reload, no error
 - Not tried: Safari, Firefox, a phone
