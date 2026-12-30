@@ -175,6 +175,9 @@ function toggleViewMode() {
 
 const _cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
 
+/** Names with the same key are one artist, whatever their capital letters. */
+const artistKey = name => String(name || '').trim().toLowerCase();
+
 /** Text as it is typed in a search: no accents, no case ("beyonce" finds Beyoncé). */
 const foldText = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/\u2019/g, "'").toLowerCase();
 

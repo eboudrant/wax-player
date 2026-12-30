@@ -228,7 +228,8 @@ def _as_written(c, key: str, tag: str) -> str:
     """The tag as other albums have it: "Late Night" is their "late night", not a second tag. (What a client tells
     later stays as it was told: `tag_at`.)"""
     r = c.execute(
-        "SELECT tag FROM u.album_tags WHERE album_key != ? AND one_case(tag) = ? GROUP BY tag ORDER BY COUNT(*) DESC, tag LIMIT 1",
+        "SELECT t.tag FROM u.album_tags t JOIN albums a ON a.key = t.album_key WHERE a.key != ? AND one_case(t.tag) = ?"  # what is shown (`all_tags`)
+        " GROUP BY t.tag ORDER BY COUNT(*) DESC, t.tag LIMIT 1",
         (key, database.one_case(tag)),
     ).fetchone()
     return r["tag"] if r else tag

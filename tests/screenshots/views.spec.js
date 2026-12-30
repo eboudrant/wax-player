@@ -1618,6 +1618,29 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid')).toContainText('No album matches');
   });
 
+  test('folders: one that is found has no "No album matches" under it', async ({ page }) => {
+    const albums = FAKE.ALBUMS.slice(0, 3).map((a, i) => ({ ...a, artist: i < 2 ? 'Neon Harbor' : 'Somebody', folder: ['Box/LP1/First', 'Box/LP2/Second', 'Loose'][i] }));
+    await mockApi(page, { albums });
+    await page.goto('/#library/folders');
+    await expect(page.locator('#library-grid > *')).toHaveCount(1);
+    await page.locator('#filter-input').fill('neon');
+    await expect(page.locator('#browse-body .browse-card')).toHaveText([/Box/]);
+    await expect(page.locator('#library-grid')).toHaveText('');
+    await page.locator('#filter-input').fill('somebody');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(0);
+    await expect(page.locator('#library-grid > [data-album-id]')).toHaveCount(1);
+  });
+
+  test('an album whose tracks write its artist in capitals does not repeat the name', async ({ page }) => {
+    const album = { ...FAKE.albumDetail(1), artist: 'Neon Harbor' };
+    album.tracks = album.tracks.map(t => ({ ...t, artist: 'NEON HARBOR' }));
+    await mockApi(page);
+    await page.route('**/api/albums/1', r => r.fulfill({ json: album }));
+    await page.goto('/#album/1');
+    await expect(page.locator('.track-row').first()).toBeVisible();
+    await expect(page.locator('.track-row', { hasText: 'NEON HARBOR' })).toHaveCount(0);
+  });
+
   test('track list, sorted by length', async ({ page }) => {
     await openLibrary(page);
     await page.goto('/#library/tracks');

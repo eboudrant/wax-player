@@ -88,7 +88,7 @@ def library_stats() -> dict:
         for g in {x.strip().casefold(): x.strip() for x in re.split(r"[,;/]", a["genre"] or "") if x.strip()}.items():
             genres[g[0]] += 1  # "Pop, Rock" counts for both; "electronic" and "Electronic" are one genre
             genre_names.setdefault(g[0], g[1][:1].upper() + g[1][1:])
-        if a["artist"] and a["artist"] != "Various Artists":
+        if a["artist"] and database.one_case(a["artist"]) != "various artists":
             album_artists[a["artist"]] += 1
 
     by_id = {a["id"]: a for a in albums}

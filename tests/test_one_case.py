@@ -36,6 +36,19 @@ class OneCaseTest(unittest.TestCase):
         self.assertEqual(userdata.all_tags(), [{"tag": "late night", "count": 2}, {"tag": "New", "count": 1}])
         self.assertEqual(userdata.set_album_tags(2, ["late night", "NEW"]), ["late night", "NEW"], "its own spelling can be changed")
 
+    def test_a_tag_that_nobody_can_see(self):
+        """Of an album that is gone from the library, or of a disc inside a set: no spelling comes from there."""
+        c = database.conn()
+        c.execute("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES ('gone', 'LATE night', 0, 'main')")
+        c.commit()
+        self.assertEqual(userdata.set_album_tags(1, ["Late Night"]), ["Late Night"])
+
+    def test_various_artists_are_no_artist(self):
+        c = database.conn()
+        c.execute("UPDATE albums SET artist = 'VARIOUS ARTISTS' WHERE id IN (1, 2, 5)")
+        c.commit()
+        self.assertNotIn("VARIOUS ARTISTS", [a["label"] for a in libstats.library_stats()["artists"]])
+
     def test_the_search_of_tracks(self):
         for name, ids in (("bicep", {1, 2, 5}), ("beyoncé", {3}), ("beyonce", {3}), ("кино", {6}), ("song mira", {4})):
             for text in (name, name.upper(), name.title()):

@@ -194,7 +194,7 @@ def _setup_library(c) -> None:
 
 @functools.lru_cache(65536)
 def one_case(name: str | None) -> str:
-    """What two spellings of one name have in common: "BICEP" and "Bicep" are one artist, as on the page (browse.js `artistKey`)."""
+    """What two spellings of one name have in common: "BICEP" and "Bicep" are one artist, as on the page (library.js `artistKey`)."""
     return (name or "").strip().casefold()
 
 
@@ -209,6 +209,7 @@ def one_spelling(counts: dict[str, float]) -> dict[str, float]:
     return {name: total for name, _, total in out.values()}
 
 
+@functools.lru_cache(65536)
 def name_order(name: str | None) -> str | None:
     """What a name is sorted by, as the page sorts the albums: no accents, no case, and numbers by their value ("Volume 2" before "Volume 10")."""
     if not name:
