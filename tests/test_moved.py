@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import albumedits, albumsets, config, database, libraries, moved, playlists, renderers, scanner
+from server import albumedits, albumsets, config, database, libraries, moved, player, playlists, renderers, scanner
 
 NOW = time.time()
 
@@ -49,7 +49,7 @@ class MovedTest(unittest.TestCase):
 
     @staticmethod
     def clear():
-        for kept in (scanner._seen, scanner._arriving, scanner._dirs, scanner._damaged, scanner._tries, scanner._lost):
+        for kept in (scanner._seen, scanner._arriving, scanner._dirs, scanner._damaged, scanner._tries, scanner._lost, moved._ids):
             kept.clear()
 
     def album(self, folder, title="Orbits", artist="Ada", songs=("Dawn", "Glass", "Moon"), pad=0):
@@ -112,6 +112,47 @@ class MovedTest(unittest.TestCase):
         (told,) = moved.listing()["albums"]
         self.assertEqual((told["title"], told["from_folder"], told["to_folder"]), ("Orbits", "Ada - Orbits", "2001 Orbits"))
         self.assertEqual(told["album_id"], database.query("SELECT id FROM albums WHERE key = ?", (self.key("2001 Orbits"),))[0]["id"])
+
+    def ids(self, folder):
+        return {r["title"]: r["id"] for r in database.query("SELECT id, title FROM tracks WHERE folder = ?", (folder,))}
+
+    def queue(self, folder):
+        file = self.music.parent / "queue.json"
+        p = player.Player(file, poll=False)
+        p.queue, p.index = player._entries(list(self.ids(folder).values())), 1
+        p.version += 1
+        p._save_queue()
+        return p, file
+
+    def test_the_queue_and_open_pages_know_the_tracks_of_a_renamed_folder(self):
+        """Its tracks came back as others: the queue was empty, and the song that played stopped at the next request of the device."""
+        self.album("Ada - Orbits")
+        self.scan()
+        before = self.ids("Ada - Orbits")
+        p, file = self.queue("Ada - Orbits")
+        (self.music / "Ada - Orbits").rename(self.music / "2001 Orbits")
+        scanner.scan(folders={"Ada - Orbits", "2001 Orbits"})  # the folder check
+        self.assertEqual(self.ids("2001 Orbits"), before)
+        self.assertTrue(all(database.get_track(e.track) for e in p.queue))
+        self.assertEqual([t["id"] for t in database.search_tracks("glass")], [before["Glass"]], "the search knows them too")
+        again = player.Player(file, poll=False)  # saved before the folder was renamed
+        self.assertEqual((len(again.queue), again.index), (3, 1))
+        (self.music / "2001 Orbits/02.flac").rename(self.music / "2001 Orbits/02 Glass.flac")
+        self.scan()
+        self.assertEqual(self.ids("2001 Orbits"), before, "a file renamed inside its album")
+        self.assertEqual([t["id"] for t in database.search_tracks("glass")], [before["Glass"]])
+        self.assertEqual(len(player.Player(file, poll=False).queue), 3)
+
+    def test_a_copy_that_was_there_already_keeps_its_ids(self):
+        """Somebody may have it in a queue."""
+        self.album("Ada - Orbits")
+        self.scan()
+        shutil.copytree(self.music / "Ada - Orbits", self.music / "Copy")
+        self.scan()
+        copy = self.ids("Copy")
+        shutil.rmtree(self.music / "Ada - Orbits")
+        self.scan()
+        self.assertEqual(self.ids("Copy"), copy)
 
     def test_a_track_in_a_playlist_is_the_owners_too(self):
         self.album("Ada - Orbits")

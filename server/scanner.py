@@ -272,6 +272,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         pending: list[tuple] = []
         lost: set[str] = set()  # new or changed files that could not be read, though the fault is not in them
         moved.note(changed)
+        moved.begin()
 
         def flush():
             with database.lock():
@@ -369,9 +370,11 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         if spelling.follow_albums():
             albums = rebuild_albums()
             database.rebuild_search_index()
-        if (changed or removed or ready) and moved.follow(waiting):
-            albums = rebuild_albums()
-            database.rebuild_search_index()
+        if changed or removed or ready:
+            if came := moved.follow(waiting):
+                albums = rebuild_albums()
+            if came or moved.renumbered:
+                database.rebuild_search_index()
         playlists.follow()
         _set(phase="cover art")
         arts = refresh_art(libs)

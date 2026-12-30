@@ -602,6 +602,10 @@ def track_ids_by_path(paths: list[str]) -> dict[str, int]:
 
         have = {r["path"]: r["id"] for r in query("SELECT id, path FROM tracks")}
         out.update({old: have[new] for old, new in spelling.respelled(set(paths), set(have)).items()})
+        # a file renamed or moved since (server/moved.py)
+        now = query("SELECT old, new FROM u.old_names WHERE kind = 'track' ORDER BY at") if any(p not in out for p in paths) else []
+        lost = set(paths) - set(out)
+        out.update({r["old"]: have[r["new"]] for r in now if r["old"] in lost and r["new"] in have})
     return out
 
 
