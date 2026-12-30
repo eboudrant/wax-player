@@ -1,0 +1,24 @@
+# Release 26.40.0
+
+## Intent
+The library by record label, Wax in black only, and a page that runs only its own scripts. **Prompts summary:** one release with what is on `main`, as a normal update.
+
+## Design
+- 26.40.0: something new is in it, so the second number goes up.
+- Kind: normal, for the owner to say.
+- **Wax is black** whatever the device's own setting is: who has a light device sees their page turn black, so the notes say it, and that Silver hifi is the light one.
+- **Stored data:** nothing new. The labels are looked up and kept since 26.38.0; this version shows them.
+- Going back to 26.39.0 needs nothing.
+- The API got additions only: `/api/labels`, the `labels` of an album, how far the looking up is in `/api/status`.
+- The Base stays base-2026.1: nothing of the image or the launcher changed.
+
+## Changes
+- The release notes and the plugin's version. The list of certified devices was looked at again: nothing new.
+
+## Verification
+- An invented library: started with 26.39.0, with this code and with 26.39.0 again. The same albums, like and tag.
+- Not tried: a real sign-in from outside, a cover from another site and a device's test.
+- The dry run of `release.yml` comes after the merge, before the release.
+
+## Files modified
+- `server/releases/26.40.0.md`, `.claude-plugin/plugin.json`
