@@ -285,6 +285,22 @@ class NewMusicTest(unittest.TestCase):
     def test_no_folder_check_before_a_first_look(self):
         self.assertEqual(scanner._changed_folders(libraries.roots()), set(), "nothing to compare with yet")
 
+    def test_music_whose_name_begins_with_a_dot(self):
+        """An album called "...And More" and an artist called ".38 Something" were taken for hidden folders and never shown."""
+        names = ("Artist/...And More/01.flac", ".38 Something/Album/01.flac", "Artist/Album/...Once More.flac")
+        hidden = ("Artist/Album/._...Once More.flac", "Artist/Album/.01.part.flac.x", ".wax-trash/2026/01.flac", ".hidden/01.flac", ".Trashes/01.flac")
+        for n, name in enumerate((*names, *hidden), 1):
+            _tone(self.music / name, f"T{n}", f"A{n}", n) if name.endswith(".flac") else (self.music / name).write_bytes(b"x")
+            _age(self.music / name, 3600)
+        _image(self.music / "Artist/...And More/...front.jpg")
+        scanner.scan(self.music, settle=True)
+        self.assertEqual(sorted(self.tracks()), sorted(names), "a full scan")
+        self.assertTrue(database.query("SELECT art_hash FROM albums WHERE title = 'A1'")[0]["art_hash"], "its cover too")
+        _tone(self.music / "Artist/...Later/..One.flac", "Later", "Later", 1)
+        _age(self.music / "Artist/...Later/..One.flac", 3600)
+        self.look(check=True)
+        self.assertEqual(sorted(self.tracks()), sorted([*names, "Artist/...Later/..One.flac"]), "the folder check")
+
     def test_a_name_that_is_not_text_is_left_out_and_said(self):
         """A name in Latin-1 (an old system's, kept by Linux) reached the database, which refuses it: the scan stopped there,
         and no music was found at all."""

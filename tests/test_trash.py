@@ -281,6 +281,13 @@ class TrashTest(unittest.TestCase):
         trash.remove(dup, keep, "Blue", self.lan)
         self.assertEqual(sorted(f.name for f in (self.music / "Old/Blue").iterdir()), ["bonus.ogg"])
 
+    def test_a_track_whose_name_begins_with_a_dot_is_music(self):
+        keep, _, dup, _ = self.pair()
+        (self.music / "Old/Blue/._x.mp3").write_bytes(b"the system's own")
+        self.assertTrue(trash.plan(dup, keep)["whole_folder"])
+        (self.music / "Old/Blue/...Bonus.mp3").write_bytes(b"other music")
+        self.assertFalse(trash.plan(dup, keep)["whole_folder"])
+
     def test_never_the_copy_kept_never_an_album_that_is_not_a_duplicate(self):
         keep, _, dup, _ = self.pair()
         other, _ = self.album("Other", "Other")

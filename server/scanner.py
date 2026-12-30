@@ -76,7 +76,7 @@ def walk(
 
     dated(str(root))
     for dirpath, dirnames, filenames in os.walk(root, onerror=failed):
-        dirnames[:] = sorted(d for d in dirnames if d not in config.SKIP_DIRS and not d.startswith("."))
+        dirnames[:] = sorted(d for d in dirnames if d not in config.SKIP_DIRS and not libraries.hidden(d))
         if odd is not None:
             odd += [d for d in dirnames if not libraries.readable(d)]
         dirnames[:] = [d for d in dirnames if libraries.readable(d)]
@@ -86,9 +86,9 @@ def walk(
             dated(os.path.join(dirpath, d))
         for name in filenames:
             kind = Path(name).suffix.lower()
-            if other is not None and kind in config.OTHER_AUDIO and not name.startswith("."):
+            if other is not None and kind in config.OTHER_AUDIO and not libraries.hidden(name):
                 other[kind[1:].upper()] += 1
-            if name.startswith(".") or kind not in config.AUDIO_EXTENSIONS:
+            if libraries.hidden(name) or kind not in config.AUDIO_EXTENSIONS:
                 continue
             if not libraries.readable(name):
                 if odd is not None:
@@ -979,7 +979,7 @@ def _holds_something(root: Path) -> bool:
     """A music folder that answers and has something in it (an empty one is a mount point without its share)."""
     try:
         with os.scandir(root) as it:
-            return any(e.name not in config.SKIP_DIRS and not e.name.startswith(".") for e in it)
+            return any(e.name not in config.SKIP_DIRS and not libraries.hidden(e.name) for e in it)
     except OSError:
         return False
 
@@ -1021,7 +1021,7 @@ def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]
         try:
             with os.scandir(real) as it:
                 for e in it:
-                    if e.name.startswith(".") or Path(e.name).suffix.lower() not in config.AUDIO_EXTENSIONS or not e.is_file():
+                    if libraries.hidden(e.name) or Path(e.name).suffix.lower() not in config.AUDIO_EXTENSIONS or not e.is_file():
                         continue
                     if not libraries.readable(e.name):
                         continue
@@ -1130,7 +1130,7 @@ def _finished(now: float) -> list[str]:
 
 
 def _is_music_dir(e: os.DirEntry) -> bool:
-    return e.is_dir(follow_symlinks=False) and e.name not in config.SKIP_DIRS and not e.name.startswith(".") and libraries.readable(e.name)
+    return e.is_dir(follow_symlinks=False) and e.name not in config.SKIP_DIRS and not libraries.hidden(e.name) and libraries.readable(e.name)
 
 
 def _folder_dates(libs: list) -> dict[str, float]:
@@ -1191,7 +1191,7 @@ def _around_arrivals(libs: list) -> set[str]:
                 *(
                     p
                     for p in sub.rglob("*")
-                    if p.is_dir() and not any(x in config.SKIP_DIRS or x.startswith(".") or not libraries.readable(x) for x in p.relative_to(sub).parts)
+                    if p.is_dir() and not any(x in config.SKIP_DIRS or libraries.hidden(x) or not libraries.readable(x) for x in p.relative_to(sub).parts)
                 ),
             ]:
                 vd = _virtual_dir(r, d.relative_to(r.path).as_posix())
