@@ -2,6 +2,12 @@
 const { test, expect } = require('@playwright/test');
 const { mockApi, updateState } = require('./fixtures');
 const FAKE = require('../../demo/fake-data.js');
+const { missed } = require('./page-style');
+
+// every place that a test opens: is each of its style names in static/page-style.css?
+test.afterEach(async ({ page, browser }) => {
+  expect(await missed(page, browser), 'names that Tailwind knows and static/page-style.css lacks: write them whole, then npm run style').toEqual([]);
+});
 
 const isDesktop = page => page.viewportSize().width >= 768;
 
@@ -3812,36 +3818,6 @@ test.describe('Smooth movements', () => {
       expect(await edges()).toEqual([]);
     });
   }
-
-  test('the player, its cover and an album open without Tailwind reading the page again', async ({ page }) => {
-    await mockApi(page);
-    await page.goto('/#library');
-    await expect(page.locator('#library-grid [data-album-id]').first()).toBeVisible();
-    await page.waitForTimeout(500);
-    await page.evaluate(() => {  // Tailwind writes its <style> again at each new class: one missing in waxLaterClasses is named
-      window.__made = 0;
-      const known = new Set([...document.querySelectorAll('[class]')].flatMap(e => [...e.classList]).concat(window.waxLaterClasses));
-      window.__late = () => [...new Set([...document.querySelectorAll('[class]')].flatMap(e => [...e.classList]))].filter(c => !known.has(c) && !c.startsWith('bi-'));
-      new MutationObserver(rs => { window.__made += rs.filter(r => (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.tagName === 'STYLE' || [...r.addedNodes].some(n => n.tagName === 'STYLE')).length; })
-        .observe(document.head, { childList: true, subtree: true, characterData: true });
-    });
-    await page.evaluate(() => NowPlaying.openScreen());
-    await expect(page.locator('#np-full')).toBeVisible();
-    await page.waitForTimeout(400);
-    await page.evaluate(() => NowPlaying.toggleDetails());
-    await page.waitForTimeout(500);
-    expect(await page.evaluate(() => (window.__made ? window.__late() : [])), 'classes to add to waxLaterClasses in index.html').toEqual([]);
-    expect(await page.evaluate(() => window.__made)).toBe(0);
-    await page.goBack();
-    await expect(page.locator('#np-full')).toBeHidden();
-    await page.locator('#library-grid [data-album-id]').first().click();
-    await expect(page.locator('#detail-body .album-cover')).toBeVisible();
-    // a class nobody has used yet still gets its CSS
-    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="new-class" class="mt-[123px]">x</p>'));
-    await expect(page.locator('#new-class')).toHaveCSS('margin-top', '123px');
-    await page.evaluate(() => { document.getElementById('new-class').className = 'mt-[77px]'; });
-    await expect(page.locator('#new-class')).toHaveCSS('margin-top', '77px');
-  });
 
   test('albums far from the screen are skipped, the near ones are left alone', async ({ page }) => {
     await mockApi(page);

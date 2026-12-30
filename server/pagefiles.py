@@ -15,6 +15,7 @@ from pathlib import Path
 from server import config
 
 _ADDRESS = re.compile(r'((?:src|href)="/static/)(?!vendor/)([\w./-]+\.(?:js|css))"')  # vendor/: their names say their version
+STYLE = '<link rel="stylesheet" href="/static/page-style.css">'  # Tailwind's CSS, ready made (tools/page_style.js)
 _making = threading.Lock()
 _made: dict[Path, str] = {}  # the folder of the page's files -> the page, of a release
 _known: dict[Path, tuple[tuple[int, int], str]] = {}  # a file -> its date and size, and what is in it
@@ -61,9 +62,20 @@ def page() -> str:
         return _made[config.STATIC_DIR]
 
 
+def _style_by_script(html: str) -> str:
+    """The page with Tailwind's own script instead of the ready file, for whoever works on it: `STYLE_SCRIPT=1`."""
+    script = next((config.STATIC_DIR / "vendor").glob("tailwind-*.js")).name
+    return html.replace(
+        STYLE,
+        f'<script src="/static/vendor/{script}"></script>\n  <script src="/static/wax-design/tailwind-preset.js"></script>\n'
+        "  <script>tailwind.config = { darkMode: 'class', presets: [window.waxTailwindPreset] };</script>",
+    )
+
+
 def _make() -> str:
     def with_version(m: re.Match) -> str:
         v = version(config.STATIC_DIR / m[2])
         return f'{m[1]}{m[2]}?v={v}"' if v else m[0]
 
-    return _ADDRESS.sub(with_version, (config.STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+    html = (config.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    return _ADDRESS.sub(with_version, _style_by_script(html) if config.STYLE_SCRIPT else html)

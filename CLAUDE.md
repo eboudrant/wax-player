@@ -22,7 +22,9 @@ Owner: GitHub `eboudrant`.
   `sqlite3` for the library, `ffprobe`/`ffmpeg` subprocesses for tags, durations and cover art (no mutagen, no Pillow).
   UPnP control in Phase 2 will also be stdlib (sockets for SSDP, urllib for SOAP, http.server for GENA events).
   The Phase 0 tools in `tools/` keep aiohttp/async-upnp-client/mutagen as dev-only dependencies (`pip install -e .[tools]`);
-  frontend is Tailwind's script + vanilla JS modules, no build step. What the page needs of others (Tailwind, icons, fonts) is in
+  frontend is Tailwind + vanilla JS modules. Its CSS is a file in the repository, `static/page-style.css`, made by `npm run style` (`tools/page_style.js`)
+  after a new style name in `index.html` or `static/js/` (write a name whole, never glued from pieces: a page test names what is missing);
+  `STYLE_SCRIPT=1 python3 server.py` has Tailwind's script make it in the page while you work. No other build step. What the page needs of others (Tailwind, icons, fonts) is in
   `static/vendor/`, fetched by `tools/vendor_files.py`: the page asks no other site for its look (`tests/test_vendor.py`).
 - Images: `docker.yml` publishes `eboudrant/wax-player` on Docker Hub (amd64 + arm64, tags `main` and the short sha) after
   each merge to `main`; `release.yml` (run by hand with a version) tags `vX.Y.Z`, makes the GitHub release and pushes
@@ -178,8 +180,7 @@ a new item is a second way to something that has its own place) over `popmenu.js
 `static/js/keys.js` (cards and rows with the keyboard: the title is the button, `rowKey()`, Enter is the click of its row; a list says `data-rows`
 (`grid` for the wall), one Tab stop with arrows inside, and is drawn again through `Keys.keep` so the focus stays; a new list of rows does the same),
 `static/js/coverflight.js` (an album opens: its cover grows from the wall into the page, and back; `motionOk()` in helpers.js before any movement),
-kept smooth by `static/wax-design/tailwind-watch.js` (Tailwind's script only hears of a class it has not met; a class the player or an album adds as it opens
-goes in `waxLaterClasses` in `index.html`, a page test names one that is missing) and `_watchWall` in `library.js` (albums far from the screen are skipped),
+kept smooth by `_watchWall` in `library.js` (albums far from the screen are skipped),
 `server/albumedits.py` + `static/js/albumedit.js` (the owner's corrections of an album: title, artist, year, genres; `u.album_edits` by album key.
 Files are never written, and the key comes from the tags only, never from a correction, so nothing the owner liked, tagged or played moves.
 `rebuild_albums` groups by the tags, then lays the corrections (`lay`): `albums` and `tracks.edit_*` say what is shown, the tag columns stay as

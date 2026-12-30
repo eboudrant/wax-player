@@ -55,6 +55,9 @@ ART_DIR.mkdir(exist_ok=True)
 # Release version (set by the Docker build), or "dev" when run from a checkout
 VERSION = os.environ.get("WAX_VERSION") or "dev"
 
+# While working on the page: Tailwind's script makes its style, so a new name shows at once (docs/development.md)
+STYLE_SCRIPT = os.environ.get("STYLE_SCRIPT", "").strip().lower() in ("1", "true", "yes", "on")
+
 HTTP_PORT = int(os.environ.get("HTTP_PORT", 8780))
 # A second port for outside, where everybody signs in (server/door.py): Settings > Wax Everywhere opens it
 _outside = os.environ.get("OUTSIDE", "").strip().lower()
