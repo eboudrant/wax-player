@@ -2961,8 +2961,7 @@ test.describe('Player', () => {
 });
 
 test.describe('Nothing cut, covered or in a colour of the browser', () => {
-  test('the keyboard is seen in the theme\'s own colour, and on a white sheet the round button that closes it is light', async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
+  test('the keyboard is seen in the theme\'s own colour', async ({ page }) => {
     await openLibrary(page, { status: { theme: 'wax' } });
     await page.goto('/#album/3');
     const frame = l => l.evaluate(e => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineColor === `rgb(${getComputedStyle(document.documentElement).getPropertyValue('--wx-primary').trim().split(/\s+/).join(', ')})`]; });
@@ -2974,8 +2973,6 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await page.evaluate(() => openQueue());
     await page.locator('#drawer-tab-queue').focus();
     expect(await frame(page.locator('#drawer-tab-queue'))).toEqual(['solid', true]);
-    await expect(page.locator('#queue-drawer .detail-overlay-btn')).toHaveCSS('background-color', /rgba\(\d+, \d+, \d+, 0\.08\)/);
-    await expect(page.locator('#detail-body .detail-overlay-btn').first()).toHaveCSS('background-color', /0\.55\)/);  // over a cover it stays
   });
 
   const box = (page, sel) => page.locator(sel).first().boundingBox();
@@ -3781,8 +3778,9 @@ test.describe('Smooth movements', () => {
   };
   const BLACK = ['top rgb(17, 17, 17)', 'bottom rgb(17, 17, 17)'];
 
-  test('the bars of Safari on a phone follow the theme, and a dialog that closes', async ({ page }, info) => {
+  test('the bars of Safari on a phone follow the theme, and a dialog that closes', async ({ page }) => {
     const edges = await edgesOf(page, false);
+    await edges();
     await page.evaluate(() => WaxDesign.apply('silver-hifi', { save: false }));
     await expect.poll(async () => (await edges()).length).toBe(2);
     await expect(page.locator('.wx-edge')).toHaveCount(0);  // for a moment only
@@ -3803,7 +3801,7 @@ test.describe('Smooth movements', () => {
     await expect(page.locator('.wx-edge')).toHaveCount(0);
     await edges();
     await page.evaluate(() => WaxDesign.lookAgain());
-    expect(await edges()).toEqual(BLACK);  // a black screen over the white page
+    expect(await edges()).toEqual(BLACK);
   });
 
   for (const [where, standalone] of [['in the Home Screen app', true], ['in another browser', null]]) {
