@@ -563,12 +563,18 @@ def get(podcast: int, start: int = 0, only_new: bool = False, outside: bool = Fa
     return {**brief, "about": p["about"], **where, "items": [_episode(r) for r in rows[:PAGE]], "more": len(rows) > PAGE}
 
 
-def episode(asked) -> dict:
-    """One with its notes, and where its links really lead."""
+def _of_mine(asked):
+    """The row of an episode this profile may see."""
     with database.lock():
         row = database.conn().execute(_EPISODE + f" WHERE e.id = ?{_SHOWN}", (_row(asked),)).fetchone()
-        if not row:
-            raise NotHere
+    if not row:
+        raise NotHere
+    return row
+
+
+def episode(asked) -> dict:
+    """One with its notes, and where its links really lead."""
+    row = _of_mine(asked)
     links = [{"url": u, "host": podcastfeed.host(u)} for u in row["links"].split("\n") if u]
     return {**_episode(row), "notes": row["notes"], "links": links}
 
@@ -714,7 +720,7 @@ def address(asked, mine: bool) -> str:
         raise NotHere
     with database.lock():
         if mine:
-            episode(asked)
+            _of_mine(asked)
         found = database.conn().execute("SELECT url FROM u.podcast_episodes WHERE id = ?", (row,)).fetchone()
     if not found:
         raise NotHere
@@ -726,7 +732,7 @@ def mark(asked, played) -> dict:
     if type(played) is not bool:
         raise PodcastError("played is true or false")
     with database.lock():
-        episode(asked)  # only one of mine
+        _of_mine(asked)
         c = database.conn()
         c.execute(
             "INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES (wax_profile(), ?, 0, ?, ?)"
@@ -734,7 +740,7 @@ def mark(asked, played) -> dict:
             (_row(asked), played, time.time()),
         )
         c.commit()
-        return episode(asked)
+    return episode(asked)
 
 
 def remove(podcast) -> dict:

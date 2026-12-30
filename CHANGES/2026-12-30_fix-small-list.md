@@ -14,7 +14,7 @@ Small things that were left from the last versions. Prompts summary: the short l
 - `docs/development.md`: movement is less smooth with `STYLE_SCRIPT=1`.
 
 ## Verification
-- Tests that fail before: the database is free while the titles are looked at, in all four places.
+- Tests that fail before: the database is free while the titles are looked at, whoever asks for them.
 - A test for titles that are written anew at that very moment.
 
 ## Files modified

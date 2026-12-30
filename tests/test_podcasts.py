@@ -421,7 +421,14 @@ class Podcasts(unittest.TestCase):
             return real(titles, name)
 
         with mock.patch.object(podcasttitles, "beginning", slowly):
-            for ask in podcasts.listing, lambda: podcasts.get(p["id"]), lambda: podcasts.episode(first), lambda: podcasts.as_track(first):
+            for ask in (
+                lambda: podcasts.get(p["id"]),
+                lambda: podcasts.episode(first),
+                lambda: podcasts.as_track(first),
+                lambda: podcasts.mark(first, True),
+                lambda: podcasts.remove(p["id"]) and podcasts.restore(p["id"]),
+                lambda: self.assertTrue(podcasts.address(first, mine=True)),
+            ):
                 podcasts._begins.clear()
                 free.clear()
                 ask()
