@@ -42,7 +42,7 @@ You cannot ask the owner yourself when another session called you: when a decisi
 | A table or column in `user.db` | an older `user.db` gets it at the start, without loss, with a test that begins with the old one. Keyed by an album key: `_OWN` in `moved.py`, `ALBUM_COLUMNS` in `spelling.py`, `move_album_keys` in `userdata.py`. Keyed by a track's path: `_has_own` in `moved.py`, `TRACK_COLUMNS` in `spelling.py`, `move_tracks` in `userdata.py` |
 | A query on likes, plays or listens | it names the profile, or says `/* every profile */` |
 | A setting | `INDEX` in `static/js/settings.js`, and when it is a simple one: `server/settingslist.json`, its value in `settingslist.py` and in `tools/fake_settings.js` (left out there, it is missing from the examples and no test says so), then `node tools/shared_files.js` |
-| A class of Tailwind's that comes with the player or an album | `waxLaterClasses` in `static/index.html` |
+| A new style name of Tailwind's | written whole, then `npm run style` (`static/page-style.css`) |
 | A `tests/*.test.js` | its name in the JavaScript check of `.github/workflows/ci.yml`: GitHub runs only those listed there |
 
 A thread, a request and the player may all be in the database at once, on one connection. Read with `database.query()`, write inside `with database.lock():` and `commit()` before you leave it.

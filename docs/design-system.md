@@ -103,6 +103,9 @@ and the lab shows the swatches.
 
 ## 3. How Tailwind (its script in the page, no build step) reads the tokens
 
+(Since the end of 2026 the page takes a file that the same script made, `static/page-style.css`: [Development](development.md#development).
+The component lab still runs the script.)
+
 The inline `tailwind.config` in `index.html` becomes:
 
 ```html

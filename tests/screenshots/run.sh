@@ -10,6 +10,7 @@ PART="${PART:-}"
 # No network: a page that needs another site for its look fails here
 exec docker run --rm --network none ${CI:+-e CI=true} -e PART="$PART" -e PLAYWRIGHT_JSON_OUTPUT_NAME="/app/test-results/report${PART:+-${PART%/*}}.json" \
   -v "$PWD/static:/app/static:ro" -v "$PWD/server:/app/server:ro" -v "$PWD/server.py:/app/server.py:ro" -v "$PWD/demo:/app/demo:ro" \
+  -v "$PWD/tools/page_style.js:/app/tools/page_style.js:ro" \
   -v "$PWD/playwright.config.js:/app/playwright.config.js:ro" -v "$PWD/tests/screenshots:/app/tests/screenshots" \
   -v "$PWD/test-results:/app/test-results" waxplayer-test sh -c '
     set -eu
