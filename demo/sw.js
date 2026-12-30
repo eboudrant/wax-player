@@ -48,7 +48,7 @@ const cover = async (hash, size) => {
   const near = DATA.coverNear(hash, size), url = DATA.coverUrl(hash, size);
   if (near) {
     const r = await fetch(near, { credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => null);
-    if (r?.ok) return r;  // else that cover was replaced there, or the store does not answer: the archive says where it is now
+    if (r?.ok) return r;  // else that cover was replaced there, or the store refuses: the archive says where it is now
   }
   return url ? Response.redirect(url, 302) : svg(hash);
 };

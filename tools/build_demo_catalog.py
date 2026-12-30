@@ -63,8 +63,15 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def cover_number(release: str) -> str:
-    """The number of the front cover on the Cover Art Archive: where it leads to is read, the picture is not fetched. "": none."""
+_left_alone = False  # the archive asked for it: no more questions in this run
+
+
+def cover_number(release: str) -> str | None:
+    """The number of the front cover on the Cover Art Archive: where it leads to is read, the picture is not fetched. "": it has none.
+    None: not known, a later run asks again."""
+    global _left_alone
+    if _left_alone:
+        return None
     time.sleep(2)
     try:
         url = f"https://coverartarchive.org/release/{release}/front-250"
@@ -72,12 +79,19 @@ def cover_number(release: str) -> str:
         urllib.request.build_opener(_Stay).open(req, timeout=40).close()  # nosec B310 - fixed https host
     except urllib.error.HTTPError as e:
         if e.code in (429, 503):
-            raise SystemExit("the Cover Art Archive asks to be left alone: run it again another time") from None
+            _left_alone = True
+            print("  the Cover Art Archive asks to be left alone: the other covers another day", file=sys.stderr)
         m = re.fullmatch(rf"https?://archive\.org/download/mbid-{release}/mbid-{release}-(\d+)_thumb250\.jpg", e.headers.get("Location") or "")
-        return m[1] if m else ""
+        return m[1] if m else "" if e.code == 404 else None
     except (urllib.error.URLError, TimeoutError, ConnectionError):
         pass
-    return ""
+    return None
+
+
+def with_cover(a: dict) -> dict:
+    """The album with the number of its cover, once that is known."""
+    n = a["cover"] if "cover" in a else cover_number(a["release"])
+    return a if n is None else {**a, "cover": n}
 
 
 def norm(s: str) -> str:
@@ -188,7 +202,6 @@ def resolve(genre: str, artist: str, title: str) -> dict | None:
         "date": date,
         "rg": rg["id"],
         "release": rel["id"],
-        "cover": cover_number(rel["id"]),
         "discogs": discogs_page(rg["id"]),
         "tags": [t["name"] for t in tags[:4]],
         "tracks": tracks,
@@ -233,9 +246,7 @@ def main():
             a = {**known[f"{artist} | {title}"], "genre": genre}
             if "discogs" not in a:  # added to the catalog later
                 a["discogs"] = discogs_page(a["rg"])
-            if "cover" not in a:
-                a["cover"] = cover_number(a["release"])
-            albums.append(a)
+            albums.append(with_cover(a))
             continue
         try:
             a = resolve(genre, artist, title)
@@ -243,7 +254,7 @@ def main():
             print(f"  {e}", file=sys.stderr)
             a = None
         if a:
-            albums.append(a)
+            albums.append(with_cover(a))
             if len(albums) % 10 == 0:
                 write(albums)  # progress survives an interruption: the next run skips these
             print(f"[{i}/{len(lines)}] {a['artist']} - {a['title']} ({a['date'][:4]}, {len(a['tracks'])} tracks)", flush=True)

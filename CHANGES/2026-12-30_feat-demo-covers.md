@@ -18,7 +18,8 @@ Prompts summary: the covers of the demo take 10 to 25 seconds at a first visit; 
 - `demo/catalog.js`: the numbers of 353 of the 393 albums, asked for once, one after the other, until the archive said that it was enough. The
   other 40 go the old way
 - `demo/demo-data.js` (`coverNear`), `demo/sw.js`: the short way, and the way back
-- `tools/build_demo_catalog.py`: an album that is new in the list gets its number too
+- `tools/build_demo_catalog.py`: an album that is new in the list gets its number too; when the archive says that it is
+  enough, no more is asked in that run, and nothing is lost
 
 ## Verification
 - The page of the demo in a fresh browser with an empty cache, old and new in turns, three times each, on the same line. Until every cover on the
@@ -27,5 +28,5 @@ Prompts summary: the covers of the demo take 10 to 25 seconds at a first visit; 
 - `tests/demo.test.js` runs the demo's worker: the short way, a number that leads to nothing, no line, a catalog without numbers
 
 ## Files modified
-- `demo/catalog.js`, `demo/demo-data.js`, `demo/sw.js`, `tools/build_demo_catalog.py`, `tests/demo.test.js`, `tests/test_requests.py` (a test that failed when
+- `demo/catalog.js`, `demo/demo-data.js`, `demo/sw.js`, `tools/build_demo_catalog.py`, `tests/demo.test.js`, `tests/test_demo_catalog.py`, `tests/test_requests.py` (a test that failed when
   run as a release)
