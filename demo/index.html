@@ -22,6 +22,7 @@
     <noscript><p>The demo needs JavaScript.</p></noscript>
   </main>
   <script>
+    try { localStorage.getItem('wax-design-theme') || localStorage.setItem('wax-design-theme', 'wax'); } catch (e) { /* private mode */ }  // the demo's first look, before the page asks
     (function () {
       const msg = document.getElementById('msg');
       if (!('serviceWorker' in navigator)) {

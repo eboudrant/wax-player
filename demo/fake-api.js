@@ -197,7 +197,7 @@
       pin: '', pinKnown: false,  // the admins' PIN (server/admins.py), and whether it was typed in this browser
       profile: { name: 'Me', color: 'sand' },  // the first profile (server/profiles.py): what is its own is in this state, as before there were others
       others: [],  // the others: { id, name, color, and what is theirs: likedAlbums, likedTracks, plays, lastPlayed, prunedBefore, incognito, theme, meterLook, coverColors }
-      theme: 'black-hifi',  // the profile's theme (server/appearance.py, Settings > Appearance)
+      theme: D.theme || 'black-hifi',  // the profile's theme (server/appearance.py, Settings > Appearance)
       meterLook: 'dark',  // the look of its meters, when it has two
       volume: 32,
       queue: [...D.tracksFor(start[0]), ...D.tracksFor(start[1]).slice(0, 2)].map((t, i) => ({ entry: i + 1, track: t.id })),
@@ -1666,7 +1666,7 @@
     }
 
     const look = () => {
-      const theme = mine().theme || s.theme || 'black-hifi';
+      const theme = mine().theme || s.theme;
       return { theme, meters: mine().meterLook || s.meterLook || 'dark', cover_colors: mine().coverColors || s.coverColors || (theme === 'wax' ? 'off' : 'slight') };
     };
 

@@ -2,13 +2,14 @@
 /**
  * The README's pictures, docs/pictures/: the demo site in a browser, without its strip at the top. Run after a change that they should show:
  *   npm install && npx playwright install chromium && node tools/readme_pictures.js
+ * They are in the light face of the demo's theme; SCHEME=dark takes the dark one, OUT=<folder> puts them elsewhere.
  * The music "plays" on one of the demo's pretend devices, so nothing is heard and any Chromium will do.
  */
 const fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
 
-const ROOT = path.join(__dirname, '..'), OUT = path.join(ROOT, 'docs', 'pictures');
+const ROOT = path.join(__dirname, '..'), OUT = process.env.OUT || path.join(ROOT, 'docs', 'pictures');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 
 const PHONE = { width: 390, height: 844 }, COMPUTER = { width: 1280, height: 800 };
@@ -32,7 +33,7 @@ function serve(folder) {
 }
 
 async function take(browser, address, { name, size, open, ready, last }) {
-  const context = await browser.newContext({ viewport: size, colorScheme: 'dark', reducedMotion: 'reduce', timezoneId: 'Europe/Paris', hasTouch: size === PHONE });
+  const context = await browser.newContext({ viewport: size, colorScheme: process.env.SCHEME || 'light', reducedMotion: 'reduce', timezoneId: 'Europe/Paris', hasTouch: size === PHONE });
   try {
     const page = await context.newPage();
     await page.goto(address);

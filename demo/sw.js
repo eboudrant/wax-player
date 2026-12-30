@@ -25,7 +25,8 @@ const ready = (async () => {
     const r = await (await caches.open(STATE_CACHE)).match(STATE_URL);
     if (r) saved = await r.json();
   } catch (e) { /* first visit, or storage unavailable: start fresh */ }
-  if (saved && saved.dataset !== DATA_VERSION) saved = null;  // the collection changed since the last visit: start over
+  // the collection changed since the last visit: start over, but in the theme that was chosen (black-hifi was the first one for everybody then)
+  if (saved && saved.dataset !== DATA_VERSION) saved = saved.theme && saved.theme !== 'black-hifi' ? { theme: saved.theme } : null;
   api = WaxFakeApi.createFakeApi(DATA, saved);
 })();
 

@@ -183,7 +183,7 @@
     ];
     return {
       PODCASTS: FAKE.PODCASTS, PODCAST_PLACES: FAKE.PODCAST_PLACES, PODCAST_FOUND: FAKE.PODCAST_FOUND, PLAYLISTS, NOW, ALBUMS, SETS: [], tracksFor, albumDetail, coverCandidates, waveformJson, metersJson, coverSvg,
-      HISTORY, START_ALBUMS: [ALBUMS[0].id, ALBUMS[1].id], fileOf: id => PIECES.get(id)?.file || null,
+      HISTORY, START_ALBUMS: [ALBUMS[0].id, ALBUMS[1].id], theme: 'wax', fileOf: id => PIECES.get(id)?.file || null,
       RENDERERS: FAKE.RENDERERS,
       LIBRARIES: {
         folders: [{ name: '', path: '/music', display: '/volume1/music', primary: true, available: true, tracks: total }],

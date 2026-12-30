@@ -146,6 +146,16 @@ test('the demo collection: three real albums many times, each with a cover of it
   assert.equal(data.LIBRARY_STATS.totals.tracks, 300);
 });
 
+test('the demo begins in Wax, the invented data of the page tests does not', () => {
+  const { api, get, post } = visit();
+  assert.deepEqual([get('/api/status').theme, get('/api/status').cover_colors], ['wax', 'off']);
+  post('/api/settings/theme', { theme: 'pixel' });
+  assert.equal(visit(api.state()).get('/api/status').theme, 'pixel');
+  const kept = visit({ theme: 'pixel' });  // what sw.js keeps of a visit before the albums changed
+  assert.deepEqual([kept.get('/api/status').theme, kept.get('/api/player/queue').items.length], ['pixel', visit().get('/api/player/queue').items.length]);
+  assert.equal(setup().get('/api/status').theme, 'black-hifi');
+});
+
 test('each album of the demo says whose music it is, by what licence, and that it is there again', () => {
   const { get } = visit();
   for (const id of [1, 2, 3, 4, 59]) {

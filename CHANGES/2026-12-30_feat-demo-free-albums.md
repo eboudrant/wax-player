@@ -16,6 +16,7 @@ it, and play them; and the README's pictures should show the same.
 - The other devices stay pretend: they move a clock, without sound. The invented podcasts have no recordings: they play on those devices only, and the page says so.
 - Nothing is asked of the Cover Art Archive or MusicBrainz any more.
 - The files under `demo/demo-music/` are the same, at the same addresses.
+- The demo begins in the theme Wax, as a new installation does, light or dark after the visitor's own setting. Who chose another theme before keeps it.
 - The README's pictures are files of their own, so the page tests' pictures stay as they are.
 
 ## Changes
