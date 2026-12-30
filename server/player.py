@@ -34,6 +34,7 @@ from server import (
     levelling,
     libraries,
     loudness,
+    moved,
     otherserver,
     profiles,
     renderers,
@@ -285,7 +286,7 @@ class Player:
         saved_by = saved.get("by")
         if not (isinstance(saved_by, list) and len(saved_by) == len(paths) and all(isinstance(b, str) for b in saved_by)):
             saved_by = [profiles.MAIN] * len(paths)  # queue files from before profiles: the first profile's
-        ids = database.track_ids_by_path(paths)
+        ids = database.track_ids_by_path(paths, since=self._kept_at)
         try:
             index = int(saved.get("index", -1))
         except (TypeError, ValueError):
@@ -324,7 +325,7 @@ class Player:
             entries = list(self.queue)
             index, version = self.index, self.version
             modes = {"repeat": self.repeat, "shuffle": self.shuffle, "original": self._original, "ended": self.ended, "sleep": self.sleep.saved()}
-        paths = database.track_paths([e.track for e in entries])
+        paths = {**moved.going, **database.track_paths([e.track for e in entries])}
         kept = [e for e in entries if e.track in paths]
         if 0 <= index < len(entries):  # a track before it has left the library: the place moves with the tracks
             index = min(sum(e.track in paths for e in entries[:index]), len(kept) - 1)
