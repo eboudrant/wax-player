@@ -4,6 +4,7 @@ import gzip
 import http.client
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -926,6 +927,11 @@ class OutsideTest(test_door.Doors):
         headers = self.ask(self.door, "GET", "/", Cookie=f"{door.SESSION}=kim")[1]
         self.assertEqual(headers["Cache-Control"], "no-store, no-transform")
         self.assertNotIn("public", self.ask(self.door, "GET", "/static/vendor/tailwind-3.4.17.js", Cookie=f"{door.SESSION}=kim")[1]["Cache-Control"])
+        script = re.search(rb'src="(/static/js/player\.js\?v=[0-9a-f]{12})"', page)[1].decode()
+        kept = self.ask(self.door, "GET", script, Cookie=f"{door.SESSION}=kim")
+        self.assertEqual((kept[0], kept[1]["Cache-Control"].split(",")[0]), (200, "private"), "kept by this browser only")
+        self.assertIn("immutable", kept[1]["Cache-Control"])
+        self.assertNotIn("Cache-Control: private, max-age=31536000", str(self.ask(self.door, "GET", script)[1]), "a stranger gets no file")
 
 
 if __name__ == "__main__":

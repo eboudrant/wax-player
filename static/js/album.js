@@ -52,7 +52,7 @@ function _tracklistHtml(album, only = null) {
   const discs = new Set(album.tracks.map(t => t.disc_no || 0));
   const multiDisc = discs.size > 1;
   let lastDisc = null;
-  const various = album.artist === 'Various Artists' || album.tracks.some(t => t.artist && t.artist !== album.artist);
+  const various = artistKey(album.artist) === 'various artists' || album.tracks.some(t => t.artist && artistKey(t.artist) !== artistKey(album.artist));
   return album.tracks.map((t, i) => {
     if (only !== null && (t.disc_no || 0) !== only) return '';
     let header = '';

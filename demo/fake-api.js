@@ -1333,6 +1333,20 @@
       return { total: rows.length, offset, tracks: rows.slice(offset, offset + limit) };
     }
 
+    // names that differ by their capital letters only are one (server/database.py one_case, one_spelling, userdata.py _as_written)
+    const oneCase = name => String(name || '').trim().toLowerCase();
+    const oneSpelling = counts => {
+      const out = new Map();
+      for (const [name, n] of counts) {
+        const same = out.get(oneCase(name)) || { name, n, total: 0 };
+        if (n > same.n) Object.assign(same, { name, n });
+        same.total += n;
+        out.set(oneCase(name), same);
+      }
+      return new Map([...out.values()].map(e => [e.name, e.total]));
+    };
+    const asWritten = (id, tag) => Object.entries(s.tags).flatMap(([other, list]) => (Number(other) === id ? [] : list)).find(t => oneCase(t) === oneCase(tag)) || tag;
+
     function tags() {
       const counts = {};
       for (const a of listed()) for (const t of s.tags[a.id] || []) counts[t] = (counts[t] || 0) + 1;
@@ -1362,11 +1376,11 @@
         days: days || null,
         totals: {
           plays: tracks.length, seconds: tracks.reduce((n, t) => n + t.duration, 0), tracks: new Set(tracks.map(t => t.id)).size,
-          albums: new Set(tracks.map(t => album(t).id)).size, artists: new Set(tracks.map(t => t.artist)).size, first: plays.length ? plays[0][1] : null,
+          albums: new Set(tracks.map(t => album(t).id)).size, artists: new Set(tracks.map(t => oneCase(t.artist))).size, first: plays.length ? plays[0][1] : null,
         },
         top_albums: by(t => album(t).id).map(e => ({ album: album(e.t).title, plays: e.n, id: album(e.t).id, artist: album(e.t).artist, art_hash: album(e.t).art_hash })),
         top_tracks: by(t => t.id).map(e => ({ title: e.t.title, artist: e.t.artist, album: album(e.t).title, plays: e.n, id: e.t.id, album_id: album(e.t).id, art_hash: album(e.t).art_hash })),
-        top_artists: by(t => t.artist).map(e => ({ artist: e.t.artist, plays: e.n, tracks: e.ids.size })),
+        top_artists: by(t => oneCase(t.artist)).map(e => ({ artist: e.t.artist, plays: e.n, tracks: e.ids.size })),
         recent: allHistory().filter(h => h.counted).slice(-20).reverse().map(({ track: id, ended_at: at }) => {
           const t = trackById.get(id);
           return t && { title: t.title, artist: t.artist, album: album(t).title, played_at: at, id: t.id, album_id: album(t).id, art_hash: album(t).art_hash };
@@ -1424,7 +1438,7 @@
           const age = w.getUTCFullYear() - a.year;
           add(ages, AGES[age <= 0 ? 0 : age < 5 ? 1 : age < 20 ? 2 : age < 50 ? 3 : 4], heard);
         }
-        tracks.add(t.id); albums.add(a.id); artists.add(a.artist || t.artist);
+        tracks.add(t.id); albums.add(a.id); artists.add(oneCase(a.artist || t.artist));
         const ended = r.started_at + (r.position || 0);
         const ss = sessions[sessions.length - 1];
         if (ss && r.started_at - ss.end <= 1800) {
@@ -1483,7 +1497,7 @@
         longest_session: ls && { start: Math.round(ls.start), end: Math.round(ls.end), seconds: Math.round(ls.seconds), listens: ls.listens },
         sessions: sessions.length,
         heatmap: heat.map(row => row.map(Math.round)),
-        genres: ranked(genres),
+        genres: ranked(oneSpelling(genres)),
         decades: ranked(decades, 99).sort((x, y) => (x.label === 'Unknown') - (y.label === 'Unknown') || x.label.localeCompare(y.label)),
         formats: ranked(formats, 99),
         quality: ranked(quality, 99),
@@ -1663,7 +1677,7 @@
           const tag = String(t).trim().replace(/\s+/g, ' ').slice(0, 40);
           if (tag && !clean.some(c => c.toLowerCase() === tag.toLowerCase())) clean.push(tag);
         }
-        s.tags[id] = clean.slice(0, 30);
+        s.tags[id] = clean.slice(0, 30).map(t => ((s.tags[id] || []).includes(t) ? t : asWritten(id, t)));
         changed();
         return ok(albumDetail(id));
       }

@@ -1381,9 +1381,13 @@ body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: 
 #renderer-btn.offline { color: rgb(var(--wx-outline)); }
 #renderer-btn:hover { color: rgb(var(--wx-primary)); }
 
-/* the device picker: the power button of a device that can sleep, lit while it is on */
-.power-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: var(--wx-radius-full); color: rgb(var(--wx-outline)); font-size: calc(18px * var(--wx-scale)); transition: color 0.15s, background 0.15s; }
-.power-btn.on { color: rgb(var(--wx-success)); }
+/* the device picker: the chosen device's name is bold, the others' plain, in themes whose rows are heavier too */
+.play-on-name { color: rgb(var(--wx-on-surface)); font-weight: 400; }
+[aria-current="true"] .play-on-name { font-weight: 700; }
+[data-theme="pixel"] button:not([aria-current="true"]) .play-on-name { color: rgb(var(--wx-on-surface-v)); }  /* its letters have one weight */
+/* the device picker: the power button of a device that can sleep: the text's colour while it is on, faint while it is asleep, which no word says */
+.power-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: var(--wx-radius-full); color: rgb(var(--wx-on-surface) / 0.35); font-size: calc(18px * var(--wx-scale)); transition: color 0.15s, background 0.15s; }
+.power-btn.on { color: rgb(var(--wx-on-surface)); }
 button.power-btn:hover { color: rgb(var(--wx-primary)); background: rgb(var(--wx-surface-high) / 0.6); }
 
 /* settings: re-sync progress bars */

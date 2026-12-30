@@ -108,6 +108,8 @@ how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/p
 `.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album, heart, waveform or levels: look at `isEpisode` before using a track's number;
 invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
+`static/js/volume-swipe.js` (how far a finger moves the volume: up or down 5 at most in any 250 ms, a flick exactly that, and nothing louder is given on the way;
+`shared/cases/volume-swipe.json`, `tests/volume-swipe.test.js`; to try with a finger: `static/lab/volume.html`),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
 `static/js/settings.js` `SettingsNav` (Settings is a list of categories (`PAGES`) and a page each, `#settings/<page>`: on a phone the list then a page,
 on a desktop the list beside the page; each render writes its row's summary; "Find a setting" searches `INDEX`, so a new setting gets an entry there;

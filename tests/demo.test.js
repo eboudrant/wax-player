@@ -193,6 +193,45 @@ test('listening stats: summer has its own time', () => {
   assert.equal(ask('zone=Mars/Olympus&tz=60').per_day[0].day, '2026-06-30', 'no such zone: the minutes');
 });
 
+test('a cover comes straight from the store of the archive, and by the archive itself when that leads to nothing', async () => {
+  const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
+  const release = '11111111-2222-3333-4444-555555555555', near = `https://archive.org/download/mbid-${release}/mbid-${release}-77_thumb250.jpg`;
+  const albums = more => Array.from({ length: 30 }, (_, i) => ({
+    q: `a | ${i}`, genre: 'Jazz', artist: 'a', title: `Album ${i}`, date: '1960-01-01', rg: `rg-${i}`, release, tags: [],
+    tracks: Array.from({ length: 8 }, (_, n) => [`Song ${n}`, 200, 0]), ...more,
+  }));
+  const { createDemoData } = require('../demo/demo-data.js');
+  const covers = async (catalog, store) => {
+    const heard = {}, asked = [];
+    const self = { registration: { scope: 'https://demo.test/' }, location: { origin: 'https://demo.test' }, addEventListener: (n, f) => { heard[n] = f; } };
+    const world = {
+      self, importScripts: () => {}, WaxCatalog: catalog, WaxFakeData: D, WaxDemoData: { createDemoData }, WaxFakeApi: { createFakeApi }, URL, Response, console,
+      caches: { open: async () => { throw new Error('none'); } }, fetch: async u => { asked.push(String(u)); return store(); },
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../demo/sw.js'), 'utf8'), world);
+    let answer;
+    const hash = createDemoData(catalog, D).ALBUMS[0].art_hash;
+    heard.fetch({ request: { url: `https://demo.test/art/${hash}-300.jpg`, method: 'GET', mode: 'no-cors' }, respondWith: r => { answer = r; } });
+    const r = await answer;
+    return { status: r.status, to: r.headers.get('Location'), body: await r.text(), asked };
+  };
+  const old = `https://coverartarchive.org/release/${release}/front-250`;
+  let r = await covers(albums({ cover: '77' }), async () => new Response('picture'));
+  assert.deepEqual([r.status, r.body, r.asked], [200, 'picture', [near]]);
+  r = await covers(albums({ cover: '77' }), async () => new Response('gone', { status: 404 }));
+  assert.deepEqual([r.status, r.to], [302, old], 'replaced there since');
+  r = await covers(albums({ cover: '77' }), async () => { throw new TypeError('no line'); });
+  assert.deepEqual([r.status, r.to], [302, old]);
+  r = await covers(albums({}), async () => assert.fail('nothing to ask'));
+  assert.deepEqual([r.status, r.to, r.asked], [302, old, []], 'a catalog without the numbers goes on as before');
+});
+
+test('the demo catalog knows where its covers are', () => {
+  const catalog = require('../demo/catalog.js');
+  assert.ok(catalog.every(a => !a.cover || /^\d+$/.test(a.cover)));
+  assert.ok(catalog.filter(a => a.cover).length > catalog.length * 0.85);
+});
+
 test('listening stats of the demo collection: sessions, streak, skips', () => {
   const CATALOG = require('../demo/catalog.js');
   const { createDemoData } = require('../demo/demo-data.js');

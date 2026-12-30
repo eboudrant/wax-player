@@ -40,6 +40,9 @@ queue, the music stops after it, and repeat does not apply. In `/api/player` and
 playlist, no waveform, no levels. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
 `cases/podcasts.json`. 404: not one of this profile's.
 
+**The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the
+limit, one at least), a slanted swipe too, and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
+
 **One disc** (`"one_disc"` in `can`): a set, or one album of several discs, can be one disc. `GET /api/sets/draft?albums=<ids>` then has `merged`, `order_from` ("files",
 "tags", "albums" or "hand") and `tracks` in their order; `&alone=1` leaves likely sets out, for one album. `POST /api/sets` and `/api/sets/<id>` take `"merged": true` and `tracks`,
 a list of `{"id"}` or `{"ref"}` in the order wanted: they get the numbers 1 to n. Without `merged` a set stays as it is. A set made one disc has `"merged": true` on its page, one

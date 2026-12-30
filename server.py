@@ -92,6 +92,7 @@ def main(argv=None):
         libraries,
         loudness,
         metadata,
+        pagefiles,
         player,
         podcasts,
         renderers,
@@ -122,6 +123,7 @@ def main(argv=None):
     setup.apply_saved()
     backup.start_background()
     streamed.tidy_up()  # what the last run left
+    pagefiles.start()
     smaller.start()
     metadata.start_background()
     discogs.start_background()  # links MusicBrainz does not have, once there is a token

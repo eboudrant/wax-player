@@ -180,6 +180,7 @@ from server import (
     otherserver,
     outbox,
     outsidecheck,
+    pagefiles,
     player,
     playlists,
     podcastrelay,
@@ -328,31 +329,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _send_static(self, path: Path):
         """A file of the page: compressed, and not sent again while it is the one the browser has. `no-cache`: the browser asks
-        every time, so a new version is seen at once. Not for static/vendor/, whose names say their version: kept for a year."""
-        cache = "public, max-age=31536000, immutable" if (config.STATIC_DIR / "vendor").resolve() in path.resolve().parents else "no-cache"
+        every time, so a new version is seen at once. Kept for a year: static/vendor/, whose names say their version, and a file asked for by
+        what is in it (server/pagefiles.py)."""
         try:
-            st = path.stat()
+            data = path.read_bytes()  # once: what it is called, whether it is kept and what is sent are of the same bytes
         except OSError:
             return self._404()
-        etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        now = pagefiles.content(data)
+        kept = (config.STATIC_DIR / "vendor").resolve() in path.resolve().parents or self._query("v") == now
+        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        return self._send_bytes(str(path), data, now, mime, "public, max-age=31536000, immutable" if kept else "no-cache")
+
+    def _send_page(self):
+        """The page itself: asked for at every visit, and not sent again while nothing in it changed, its files neither."""
+        try:
+            data = pagefiles.page().encode()
+        except OSError:
+            return self._404()
+        return self._send_bytes("", data, pagefiles.content(data), "text/html", "no-cache")
+
+    def _send_bytes(self, name: str, data: bytes, now: str, mime: str, cache: str):
+        """`now`: what is in `data` (pagefiles.content). `name`: under which it is kept compressed."""
+        etag = f'W/"{now}"'
         if etag in self.headers.get("If-None-Match", ""):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
             self.end_headers()
             return None
-        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-        packed = st.st_size >= GZIP_FROM and mime.startswith(_TEXT) and self._takes_gzip()
-        try:
-            if packed:
-                kept = _packed.get(str(path))
-                if not kept or kept[0] != etag:
-                    kept = _packed[str(path)] = (etag, gzip.compress(path.read_bytes(), 6, mtime=0))
-                data = kept[1]
-            else:
-                data = path.read_bytes()
-        except OSError:
-            return self._404()
+        packed = len(data) >= GZIP_FROM and mime.startswith(_TEXT) and self._takes_gzip()
+        if packed:
+            ready = _packed.get(name)
+            if not ready or ready[0] != etag:
+                ready = _packed[name] = (etag, gzip.compress(data, 6, mtime=0))
+            data = ready[1]
         self.send_response(200)
         self.send_header("Content-Type", mime)
         if packed:
@@ -482,7 +492,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         p = self.path_only()
         if p in ("/", "/index.html"):
-            return self._send_static(config.STATIC_DIR / "index.html")
+            return self._send_page()
         if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers) and not admins.opens(p, self._query("key")):
             return self._only_an_admin()
         if p.startswith("/static/"):
@@ -1401,6 +1411,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         desired = dev.sync(tab, report, claim=select)
         if select:
             return self._play_here(client, dev)
+        pl.follow()  # its device from now on, not at the player's next step: a Play may come right after this answer
         if self._outside() and streamed.ready():  # an experiment: the page may ask for its lossless tracks compressed
             desired["compressed"] = True
         return desired

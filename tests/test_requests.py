@@ -6,6 +6,7 @@ import http.client
 import http.server
 import io
 import json
+import re
 import socket
 import tempfile
 import threading
@@ -13,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import browser, config, database, player, renderers, scanner, userdata
+from server import browser, config, database, handler, pagefiles, player, renderers, scanner, userdata
 from server.handler import MAX_BODY_BYTES, Handler
 
 
@@ -161,6 +162,99 @@ class RequestsTest(unittest.TestCase):
         self.assertIn("immutable", h["Cache-Control"], "their names say their version")
         self.assertIn("immutable", self.ask("GET", f"/static/vendor/fonts/{font.name}", If_None_Match=h["ETag"])[1]["Cache-Control"])
         self.assertEqual(self.ask("GET", "/static/wax-design/fonts.css")[1]["Cache-Control"], "no-cache", "ours: a new one is seen at once")
+
+    def test_the_files_of_the_page_are_kept_until_they_change(self):
+        _, h, body = self.ask("GET", "/")
+        self.assertEqual((h["Content-Type"], h["Cache-Control"]), ("text/html", "no-cache"), "the page is asked for at every visit")
+        self.assertEqual(self.ask("GET", "/", If_None_Match=h["ETag"])[::2], (304, b""))
+        ours = re.findall(r'(?:src|href)="(/static/(?!vendor/)[^"]+\.(?:js|css)[^"]*)"', body.decode())
+        self.assertGreater(len(ours), 50)
+        for address in ours:
+            self.assertRegex(address, r"\?v=[0-9a-f]{12}$")
+        _, h, body = self.ask("GET", ours[-1], Accept_Encoding="gzip")
+        self.assertIn("immutable", h["Cache-Control"])
+        self.assertEqual(gzip.decompress(body), (config.STATIC_DIR / ours[-1][8:].split("?")[0]).read_bytes())
+        for other in ("", "?v=", "?v=000000000000"):
+            self.assertEqual(self.ask("GET", ours[-1].split("?")[0] + other)[1]["Cache-Control"], "no-cache", other)
+
+    def test_a_file_of_the_page_that_changed_has_another_address(self):
+        dev = mock.patch.object(config, "VERSION", "dev")  # a release looks once
+        with tempfile.TemporaryDirectory() as d, dev, mock.patch.object(config, "STATIC_DIR", Path(d)):
+            (Path(d) / "index.html").write_text('<script src="/static/a.js"></script><script src="/static/gone.js"></script>')
+            (Path(d) / "a.js").write_text("// one\n")
+            _, h, one = self.ask("GET", "/")
+            (Path(d) / "a.js").write_text("// three\n")
+            status, _, three = self.ask("GET", "/", If_None_Match=h["ETag"])
+            old = self.ask("GET", one.decode().split('"')[1])
+        self.assertEqual(status, 200)
+        self.assertNotEqual(one, three)
+        self.assertIn(b'"/static/gone.js"', three)
+        self.assertEqual((old[1]["Cache-Control"], old[2]), ("no-cache", b"// three\n"), "the page of before gets what there is, and does not keep it")
+
+    def test_a_release_looks_at_its_files_once(self):
+        """Also when somebody comes while the page is made."""
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(config, "STATIC_DIR", Path(d)),
+            mock.patch.object(config, "VERSION", "1.2.3"),
+            mock.patch.object(pagefiles, "_made", {}),
+            mock.patch.object(pagefiles, "_known", {}),
+        ):
+            (Path(d) / "index.html").write_text('<script src="/static/a.js"></script>')
+            (Path(d) / "a.js").write_text("// one\n")
+            begun, go_on, real, looks = threading.Event(), threading.Event(), pagefiles.version, []
+
+            def slowly(path):
+                looks.append(path)
+                begun.set()
+                go_on.wait(5)
+                return real(path)
+
+            with mock.patch.object(pagefiles, "version", slowly):
+                pagefiles.start()
+                self.assertTrue(begun.wait(5))
+                threading.Timer(0.2, go_on.set).start()
+                first = self.ask("GET", "/")
+                with mock.patch.object(Path, "read_text", side_effect=AssertionError("read again")):
+                    again = self.ask("GET", "/")
+                    same = self.ask("GET", "/", If_None_Match=first[1]["ETag"])
+            self.assertEqual(len(looks), 1)
+            self.assertEqual(first[2].decode(), f'<script src="/static/a.js?v={pagefiles.content(b"// one" + bytes([10]))}"></script>')
+            self.assertEqual((again[0], again[2], again[1]["ETag"]), (200, first[2], first[1]["ETag"]))
+            self.assertEqual(same[0], 304)
+            address = first[2].decode().split('"')[1]
+            self.assertIn("immutable", self.ask("GET", address)[1]["Cache-Control"])
+            (Path(d) / "a.js").write_text("// three\n")  # changed under it, before the start that belongs to it
+            _, h, body = self.ask("GET", address)
+            self.assertEqual((h["Cache-Control"], body), ("no-cache", b"// three\n"))
+
+    def test_a_file_that_changes_while_it_is_sent_is_not_kept(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):
+            f = Path(d).resolve() / "a.js"
+            f.write_text("// one\n")
+            v, real = pagefiles.version(f), Path.read_bytes
+
+            def written_again(path):
+                if path == f:
+                    f.write_text("// three\n")
+                return real(path)
+
+            with mock.patch.object(Path, "read_bytes", written_again):
+                _, h, body = self.ask("GET", f"/static/a.js?v={v}")
+        self.assertEqual((h["Cache-Control"], body), ("no-cache", b"// three\n"))
+
+    def test_two_pages_at_once_each_with_its_own_name(self):
+        """An older page that is compressed at the same time does not go out under the newer one's name."""
+        old = ('W/"old"', gzip.compress(b"<html>" + b"old " * 1000))
+
+        class Kept(dict):
+            def __setitem__(self, name, value):
+                super().__setitem__(name, value)
+                super().__setitem__(name, old)
+
+        with mock.patch.object(handler, "_packed", Kept()):
+            _, h, body = self.ask("GET", "/", Accept_Encoding="gzip")
+        self.assertEqual(h["ETag"], f'W/"{pagefiles.content(gzip.decompress(body))}"')
 
     def test_a_file_that_changed_is_sent_again(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):

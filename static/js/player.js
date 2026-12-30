@@ -31,18 +31,18 @@ function _rendererLabel() {
     : `${r.name} is not answering. Choose the device to play on`;
 }
 
-/** `udn`: an id the device gives itself. Read from data-udn, never written inside the script: a quote in it would be code.
+/** A device of the list. The chosen one's name is bold and its icon filled; the power button (sleep.js) shows whether it is asleep, a screen reader hears both.
+ *  `udn`: an id the device gives itself. Read from data-udn, never written inside the script: a quote in it would be code. `subHtml`: what the device is.
  *  `gone`: out of reach: faint, it says so, and it cannot be chosen until it answers. */
-function _rendererRowHtml(selected, onclick, icon, title, sub, udn = '', gone = false) {
+function _rendererRowHtml({ selected, onclick = 'selectRenderer(this.dataset.udn)', icon, name, subHtml, udn = '', gone = false, asleep = false }) {
   return `
-    <button class="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
-            data-udn="${esc(udn)}" onclick="${onclick}" ${gone ? 'disabled' : ''}>
+    <button class="flex-1 min-w-0 w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors hover:bg-surface-high/60"
+            data-udn="${esc(udn)}" onclick="${onclick}" ${selected ? 'aria-current="true"' : ''} ${gone ? 'disabled' : ''}>
       <i class="bi ${icon} ${selected && !gone ? 'text-primary' : 'text-outline'} ${gone ? 'opacity-[0.45]' : ''} text-xl"></i>
       <span class="flex-1 min-w-0">
-        <span class="block text-sm text-on-surface truncate ${gone ? 'opacity-70' : ''}">${esc(title)}</span>
-        <span class="block text-xs text-outline truncate">${gone ? 'Out of reach' : esc(sub)}</span>
+        <span class="play-on-name block text-sm truncate ${gone ? 'opacity-70' : ''}">${esc(name)}</span>${asleep ? '<span class="sr-only">Asleep</span>' : ''}
+        <span class="block text-xs text-outline truncate">${gone ? 'Out of reach' : subHtml}</span>
       </span>
-      ${selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
     </button>`;
 }
 
@@ -50,8 +50,8 @@ function _rendererListHtml(s) {
   // this browser first: always there, it needs no network device (server/browser.py)
   const mine = BrowserPlayer.udn;
   const kind = DeviceKinds.named(BrowserPlayer.name);
-  const here = _rendererRowHtml(s.selected === mine, 'selectThisBrowser()', DeviceKinds.icon(kind, s.selected === mine),
-    'This browser', `${BrowserPlayer.name} · plays on this ${kind === 'computer' ? 'computer' : 'phone or tablet'}`);
+  const here = _rendererRowHtml({ selected: s.selected === mine, onclick: 'selectThisBrowser()', icon: DeviceKinds.icon(kind, s.selected === mine), name: 'This browser',
+    subHtml: esc(BrowserPlayer.name) });
   const devices = s.renderers.filter(r => r.udn !== mine);
   if (!devices.length) {
     return `${here}<div class="text-center py-6 text-outline">
@@ -60,20 +60,12 @@ function _rendererListHtml(s) {
       ${s.filter ? `<p class="text-xs mt-2">Showing devices matching “${esc(s.filter)}”.</p>` : ''}
     </div>`;
   }
-  return here + devices.map(r => r.browser
-    ? _rendererRowHtml(r.selected, 'selectRenderer(this.dataset.udn)', DeviceKinds.icon(DeviceKinds.of(r), r.selected), r.name, DeviceKinds.says(r), r.udn, DeviceKinds.gone(r, playerState))
+  return here + devices.map(r => (r.browser
+    ? _rendererRowHtml({ selected: r.selected, icon: DeviceKinds.icon(DeviceKinds.of(r), r.selected), name: r.name, subHtml: esc(DeviceKinds.says(r)), udn: r.udn, gone: DeviceKinds.gone(r, playerState) })
     : `
-    <div class="flex items-center gap-2">
-    <button class="flex-1 min-w-0 flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${r.selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
-            data-udn="${esc(r.udn)}" onclick="selectRenderer(this.dataset.udn)">
-      <i class="bi ${r.selected ? 'bi-speaker-fill text-primary' : 'bi-speaker text-outline'} text-xl"></i>
-      <span class="flex-1 min-w-0">
-        <span class="block text-sm text-on-surface truncate">${esc(r.name)}</span>
-        <span class="block text-xs text-outline truncate">${r.power === 'standby' ? 'Asleep · ' : ''}${r.rooms?.length ? esc(r.rooms.join(', ')) : `${esc(r.manufacturer)} ${esc(r.model)}${DeviceTest.markHtml(r)} · ${esc(r.host)}`}</span>
-      </span>
-      ${r.selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
-    </button>${Sleep.button(r)}
-    </div>`).join('') + DeviceTest.askHtml(devices);
+    <div class="flex items-center gap-2">${_rendererRowHtml({ selected: r.selected, icon: DeviceKinds.icon('', r.selected), name: r.name, udn: r.udn, asleep: r.power === 'standby',
+    subHtml: r.rooms?.length ? esc(r.rooms.join(', ')) : `${esc(r.manufacturer)} ${esc(r.model)}${DeviceTest.markHtml(r)}` })}${Sleep.button(r)}
+    </div>`)).join('') + DeviceTest.askHtml(devices);
 }
 
 let _choices = 0;  // taps in the list: an answer that comes after a later tap is not taken
@@ -552,11 +544,6 @@ function showVolumeOsd(v) {
   _osdTimer = setTimeout(() => osd.classList.remove('show'), 1200);
 }
 
-// mouse wheel over the volume: up louder, down quieter (a wheel notch is 1 step, trackpads add up).
-// Also over the whole Now Playing screen (nowplaying.js).
-const TOUCH_VOLUME = { slow: 0.25, fast: 1.5, speed: 0.8, still: 6 };  // tuned on the iPad: 0.4 / 2.5 / 0.6 was too sensitive  // gain at a crawl, at a flick, the speed (px/ms) of 1x;
-// how far (px) a finger may wander and still be a tap
-
 /** The mouse button is down on a volume slider. */
 function _holdVolume() {
   _volumeHeld = true;
@@ -571,15 +558,15 @@ function _holdVolume() {
 
 /**
  * Volume with a finger (an iPad, a phone), on the whole volume area (`zone`: the slider, its icons, the level): a swipe
- * in any direction, right or up louder, left or down quieter, by its distance and speed (fine when slow, further when
- * fast), sent while it moves; a tap on the slider sets the volume there (its end is the device's limit, Settings), a
+ * in any direction, right or up louder, left or down quieter, by its distance and speed, and a quick flick up or down
+ * 5 (volume-swipe.js), sent while it moves; a tap on the slider sets the volume there (its end is the device's limit, Settings), a
  * tap on a button is that button's. The mouse keeps the browser's slider.
  * While held, no update from the device moves it, for the mouse too. Let go, it follows the device, also with the focus still on it.
  */
 function attachTouchVolume(input, zone = input) {
   if (!input || !zone || zone.dataset.touch) return;
   zone.dataset.touch = '1';
-  let drag = null;  // { id, x, y, x0, y0, at, value, speed, moved, onSlider }
+  let drag = null;  // { id, onSlider, button, touch, way: where the finger is (VolumeSwipe) }
   // the browser's own slider (and the page's scroll) must not act on a finger too
   for (const type of ['touchstart', 'touchmove']) zone.addEventListener(type, e => {
     e.preventDefault();
@@ -589,43 +576,42 @@ function attachTouchVolume(input, zone = input) {
     if (e.pointerType === 'mouse' && e.target === input && e.button === 0 && !e.ctrlKey) _holdVolume();
     if (e.pointerType === 'mouse' || drag) return;
     if (!e.target.closest('button')) e.preventDefault();  // no jump to where the finger lands
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp,
-             value: Number(input.value), speed: 0, moved: false, onSlider: e.target === input, button: e.target.closest('button') };
+    const range = { min: Number(input.min || 0), max: Number(input.max || 100), width: input.getBoundingClientRect().width };
+    drag = { id: e.pointerId, onSlider: e.target === input, button: e.target.closest('button'),
+             way: VolumeSwipe.start(e.clientX, e.clientY, e.timeStamp, Number(input.value), range) };  // the event's time: when the finger was there, not when a busy page heard of it
     try { zone.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic pointer: the moves still come */ }
     _volumeHeld = true;
   });
+  const give = (v, level) => { if (v !== null && (v !== Number(input.value) || v !== level)) setVolume(v); };  // the slider may show another level than the device has
+  const move = e => {
+    const at = [e.clientX, e.clientY, e.timeStamp];
+    if (!VolumeSwipe.moves(drag.way, ...at)) return;  // still a tap. No tap any more after this, also while the level is not known
+    const level = _levelNow();  // turned down on the device while the finger lay still: on from there
+    if (level === null) return void VolumeSwipe.skip(drag.way, ...at);
+    VolumeSwipe.heard(drag.way, level);
+    give(VolumeSwipe.to(drag.way, ...at), level);
+  };
   zone.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
-    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < TOUCH_VOLUME.still) return;  // still a tap
-    drag.moved = true;  // no tap any more, also while the level is not known
-    const level = _levelNow();  // turned down on the device while the finger lay still: on from there. Its own steps of less than one stay
-    if (level === null) return void Object.assign(drag, { x: e.clientX, y: e.clientY, at: e.timeStamp });  // not known yet: this far does not count
-    if (Math.abs(level - drag.value) >= 1) drag.value = level;
-    const dx = e.clientX - drag.x;
-    const dy = e.clientY - drag.y;
-    const now = e.timeStamp;  // when the finger was there, not when a busy page heard of it
-    const dt = Math.max(1, now - drag.at);
-    drag.speed = drag.speed * 0.6 + (Math.hypot(dx, dy) / dt) * 0.4;  // smoothed: one jerky event does not leap
-    const gain = Math.min(TOUCH_VOLUME.fast, Math.max(TOUCH_VOLUME.slow, drag.speed / TOUCH_VOLUME.speed));
-    const span = Number(input.max || 100) - Number(input.min || 0);
-    const width = input.getBoundingClientRect().width || 200;
-    const along = dx - dy;  // right and up: louder (the screen's y grows downwards)
-    drag.value = Math.min(Number(input.max || 100), Math.max(Number(input.min || 0), drag.value + along * (span / width) * gain));
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-    drag.at = now;
-    if (Math.round(drag.value) !== Number(input.value)) setVolume(Math.round(drag.value));
+    move(e);
   });
   const end = e => {
     if (!drag || e.pointerId !== drag.id) return;
-    if (!drag.moved && e.type === 'pointerup' && drag.onSlider) {  // a tap on the slider: the volume where it was tapped
+    if (e.type === 'pointerup' && (e.clientX !== drag.way.x || e.clientY !== drag.way.y)) move(e);  // the last of its way may come only now
+    const { moved, x0 } = drag.way;
+    if (!moved && e.type === 'pointerup' && drag.onSlider) {  // a tap on the slider: the volume where it was tapped
       const r = input.getBoundingClientRect();
       const min = Number(input.min || 0);
-      const f = Math.min(1, Math.max(0, (drag.x0 - r.left) / (r.width || 1)));
+      const f = Math.min(1, Math.max(0, (x0 - r.left) / (r.width || 1)));
       setVolume(Math.round(min + f * (Number(input.max || 100) - min)));
     }
-    const tapped = !drag.moved && e.type === 'pointerup' && drag.touch ? drag.button : null;
+    const level = moved && e.type === 'pointerup' ? _levelNow() : null;
+    if (level !== null) {
+      VolumeSwipe.heard(drag.way, level);
+      give(VolumeSwipe.lift(drag.way, e.timeStamp), level);  // nothing is sent but for a flick
+    }
+    const tapped = !moved && e.type === 'pointerup' && drag.touch ? drag.button : null;
     drag = null;
     _volumeHeld = false;
     tapped?.click();
@@ -640,6 +626,8 @@ function attachTouchVolume(input, zone = input) {
   zone.addEventListener('pointercancel', end);
 }
 
+// mouse wheel over the volume: up louder, down quieter (a wheel notch is 1 step, trackpads add up).
+// Also over the whole Now Playing screen (nowplaying.js).
 const WHEEL_PAUSE = 60;   // ms: an event after it starts something new, a notch or a swipe
 const WHEEL_NOTCH = 120;  // px: what a notch sends at most, and what a swipe on a trackpad moves for one step more
 

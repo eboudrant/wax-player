@@ -74,6 +74,14 @@ class ListenStatsTest(unittest.TestCase):
         self.assertEqual({f["label"] for f in s["formats"]}, {"FLAC", "MP3"})
         self.assertEqual([a["label"] for a in s["ages"]], ["Same year", "50 years or more"])
 
+    def test_names_in_other_capital_letters_are_one(self):
+        rows = [row(1, ts(2026, 1, 1), genre="Hip Hop", heard=150), row(2, ts(2026, 1, 2), genre="HIP HOP"), row(3, ts(2026, 1, 3), genre="hip hop", heard=100)]
+        for r, name in zip(rows, ("Bicep", "BICEP", "bicep"), strict=True):
+            r["album_artist"] = name
+        s = listenstats.compute(rows, LIB, now=ts(2026, 1, 4))
+        self.assertEqual(s["genres"], [{"label": "HIP HOP", "seconds": 450}], "called as it was heard most")
+        self.assertEqual(s["totals"]["artists"], 1)
+
     def test_skips_and_full_albums(self):
         t = ts(2026, 3, 1)
         rows = [
