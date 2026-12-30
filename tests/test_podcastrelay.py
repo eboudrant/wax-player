@@ -24,7 +24,7 @@ class Relay(test_outward.Internet, test_door.Doors):
         super().setUp()
         self.sound, self.mark, self.cuts, self.drip = SOUND, '"one"', [], None
         self.server.answers["/walk1.mp3"] = self.publisher
-        for obj, name, value in ((podcastrelay, "_known", {}), (config, "METADATA_ONLINE", True)):
+        for obj, name, value in ((podcastrelay, "_known", {}), (podcastrelay, "_missed", {}), (config, "METADATA_ONLINE", True)):
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -42,6 +42,10 @@ class Relay(test_outward.Internet, test_door.Doors):
         while podcastrelay._readers and time.monotonic() < until:
             time.sleep(0.02)
         self.assertEqual((podcastrelay._readers, outward.EPISODE.room._value), (set(), 4))
+
+    def forget(self):
+        podcastrelay._known.clear()
+        podcastrelay._missed.clear()
 
     def publisher(self, h):
         """Sends the part that is asked for. `cuts`: how many bytes of an answer it sends before it hangs up."""
@@ -80,7 +84,7 @@ class Relay(test_outward.Internet, test_door.Doors):
         for head in heads:
             for size in (12, 13, 4095, 4096, 4097, 300_000):
                 self.sound = (head + SOUND[len(head) :])[:size]
-                podcastrelay._known.clear()
+                self.forget()
                 for last in (0, 1, 3, 7, 10, size - 1):
                     status, headers, body = self.get(Range=f"bytes=0-{last}")
                     self.assertEqual((status, headers["Content-Range"], body), (206, f"bytes 0-{last}/{size}", self.sound[: last + 1]))
@@ -129,7 +133,7 @@ class Relay(test_outward.Internet, test_door.Doors):
             ("gone", says(404), 404),
             ("an error", says(500), 502),
         ):
-            podcastrelay._known.clear()
+            self.forget()
             self.server.answers["/walk1.mp3"] = answer
             for method in ("HEAD", "GET"):
                 got, _, body = self.get(method=method)
@@ -139,6 +143,38 @@ class Relay(test_outward.Internet, test_door.Doors):
         with mock.patch.object(config, "METADATA_ONLINE", False):
             self.assertEqual(self.get()[0], 502)
         self.assertEqual(self.server.asked, [])
+
+    def test_one_that_cannot_be_had_is_not_asked_again_at_once(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(500)
+        self.assertEqual([self.get()[0] for _ in range(5)], [502] * 5)
+        self.assertEqual(len(self.ranges()), 1)
+        self.server.answers["/walk1.mp3"] = self.publisher
+        with mock.patch.object(podcastrelay, "AGAIN", 0):
+            podcastrelay._missed[self.number] = URL, 502, 0
+            self.assertEqual(self.get(Range="bytes=0-9")[0], 206)
+
+    def test_a_drip_holds_no_place(self):
+        """Before anything is passed on there is one end for all of it, whether the player still waits or not."""
+
+        def drip(h):
+            first, last = h.headers["Range"][6:].split("-")
+            if slow_later and last == "4095":
+                return self.publisher(h)
+            h.say(206, SOUND[:1], int(last) + 1, ETag=self.mark, Content_Range=f"bytes {first}-{last}/{SIZE}")
+            for _ in range(100):
+                time.sleep(0.05)
+                h.wfile.write(b"x")
+
+        slow_later = False
+        self.server.answers["/walk1.mp3"] = drip
+        for later in (False, True):
+            slow_later = later
+            self.forget()
+            with mock.patch.multiple(podcastrelay, FIRST=0.2, LEAST=50):
+                began = time.monotonic()
+                self.assertEqual(self.get()[0], 502)
+                self.assertLess(time.monotonic() - began, 2)
+            self.all_places_are_free()
 
     def test_a_file_that_becomes_a_page(self):
         self.assertEqual(self.get(Range="bytes=0-9")[0], 206)
@@ -220,7 +256,7 @@ class Relay(test_outward.Internet, test_door.Doors):
         for date in ("Mon, 01 Jun 2026 20:00:00 GMT", None):
             for changes in (False, True):
                 self.sound = SOUND
-                podcastrelay._known.clear()
+                self.forget()
 
                 def answer(h, date=date, changes=changes):
                     first, last = h.headers["Range"][6:].split("-")

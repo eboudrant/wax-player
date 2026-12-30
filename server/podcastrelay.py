@@ -33,6 +33,8 @@ SLOW_SECONDS, SLOW_BYTES = 300.0, 100_000  # less than this in so many seconds o
 AWAY = 3  # places for those outside, of the four there are (outward.EPISODE)
 HEAD = 4096
 LEAST = 12  # bytes that tell what a file is
+FIRST = 10.0  # seconds for what is looked at before anything is passed on, and one last read (outward.SILENCE)
+AGAIN = 10.0  # seconds one that could not be had is not asked for again
 HOLDS = 6 * 3600.0  # seconds what is known of a file is kept, after its last use
 KNOWN = 50
 
@@ -61,6 +63,7 @@ class File:
 
 _lock = threading.Lock()
 _known: dict[int, tuple[File, float]] = {}  # an episode's number -> what was found, when it was last used
+_missed: dict[int, tuple[str, int, float]] = {}  # the number of one that could not be had -> its address, what was answered, until when that holds
 _readers: set[Reader] = set()
 _minds = False
 
@@ -115,13 +118,20 @@ def _with_room(what, outside: bool = False):
         return what()
 
 
+def _take(answer: outward.Answer, least: int) -> bytes:
+    """So many bytes or some more, less only at the end. Not for ever: some publisher's drip would hold a place that nobody listens to."""
+    got, until = b"", time.monotonic() + FIRST
+    while len(got) < least and (piece := answer.read()):
+        got += piece
+        if len(got) < least and time.monotonic() > until:
+            raise outward.Refused("slow")
+    return got
+
+
 def _look(number: int, address: str) -> File:
     answer, last, size, mark = _part(address, 0, HEAD - 1)
     with answer:
-        head = b""
-        while len(head) <= last and (piece := answer.read()):
-            head += piece
-        what = kind(head)
+        what = kind(_take(answer, last + 1))
         if not what:
             raise outward.Refused("answer")
         version = hashlib.sha256(f"{number}\n{address}\n{mark}\n{size}".encode()).hexdigest()[:32]
@@ -138,10 +148,19 @@ def file(number: int, address: str, anew: bool = False) -> File:
         if f and not anew and f.address == address and now - used < HOLDS:
             _known[number] = f, now
             return f
+        missed, status, until = _missed.get(number, ("", 0, 0.0))
+        if missed == address and now < until:
+            raise Failed(status)
     try:
         f = _look(number, address)
     except outward.Refused as e:
-        raise Failed({"busy": 503, "gone": 404}.get(e.why, 502)) from None
+        status = {"busy": 503, "gone": 404}.get(e.why, 502)
+        if e.why != "busy":
+            with _lock:
+                for n in [n for n, m in _missed.items() if m[2] <= now]:
+                    del _missed[n]
+                _missed[number] = address, status, time.monotonic() + AGAIN
+        raise Failed(status) from None
     with _lock:
         _known.pop(number, None)
         _known[number] = f, now
@@ -171,7 +190,7 @@ class Reader:
         try:
             self._open()
             if start == 0:  # each time: what is at an address can become something else
-                self._ready = self._take(LEAST)
+                self._ready = _take(self._answer, LEAST)
                 if kind(self._ready) != f.kind:
                     raise Changed
             _mind()
@@ -198,7 +217,7 @@ class Reader:
         if size != self.file.size or mark != self.file.mark:
             raise Changed
         if back:
-            again = self._take(back)
+            again = _take(self._answer, back)
             if again[:back] != self._tail:
                 raise Changed
             self._ready = again[back:]
@@ -208,13 +227,6 @@ class Reader:
             if self.outside and sum(r.outside and r.holds for r in _readers) >= AWAY:
                 raise outward.Refused("busy")
             self.holds = True
-
-    def _take(self, least: int) -> bytes:
-        """So many bytes or some more, less only at the end."""
-        got = b""
-        while len(got) < least and (piece := self._answer.read()):
-            got += piece
-        return got
 
     def _hang_up(self) -> None:
         if self._answer:
