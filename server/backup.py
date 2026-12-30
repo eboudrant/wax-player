@@ -23,6 +23,7 @@ a newer version than this one is refused.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import re
@@ -430,6 +431,7 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
         try:
             manifest = _check(zip_path, unpacked)
             _same_server(unpacked / "user.db")
+            _on_disk(unpacked, files=True)
             unpacked.replace(pending)  # whole and checked, or not there at all: what is in it is applied at the next start
         except BaseException:
             shutil.rmtree(unpacked, ignore_errors=True)
@@ -482,12 +484,43 @@ def at_start() -> None:
         _restart()
 
 
+def _replace_database(new: Path, db: Path) -> None:
+    """The old journal must not be read into the restored file. It holds the last changes of the old one: it goes when that is
+    replaced, and comes back when it cannot be."""
+    journal, aside = Path(f"{db}-wal"), Path(f"{db}-wal.old")
+    if journal.exists():
+        journal.replace(aside)
+    try:
+        Path(f"{db}-shm").unlink(missing_ok=True)
+        new.replace(db)
+    except OSError:
+        if aside.exists():
+            aside.replace(journal)
+        raise
+    _on_disk(db.parent)
+    aside.unlink(missing_ok=True)
+
+
+def _on_disk(folder: Path, files: bool = False) -> None:
+    """The names in a folder are written to the disk, with what is in its files: a power cut can leave a new file empty until then."""
+    for p in [*(p for p in folder.rglob("*") if files), folder]:
+        try:
+            fd = os.open(p, os.O_RDONLY)
+        except OSError:  # some systems open no folder
+            continue
+        try:
+            os.fsync(fd)
+        except OSError as e:
+            if p.is_file() and e.errno not in (errno.EINVAL, errno.ENOTSUP):  # a disk that cannot keep it; a share may only not know how
+                raise
+        finally:
+            os.close(fd)
+
+
 def _put_in_place(pending: Path) -> None:
     for name in ("user.db", "library.db"):
         if (pending / name).is_file():
-            for side in ("-wal", "-shm"):  # the old journal must not be replayed over the restored file
-                Path(f"{config.DATA_DIR / name}{side}").unlink(missing_ok=True)
-            (pending / name).replace(config.DATA_DIR / name)
+            _replace_database(pending / name, config.DATA_DIR / name)
     for name in ("settings.json", ".env"):
         if (pending / name).is_file():
             (pending / name).replace(config.DATA_DIR / name)
