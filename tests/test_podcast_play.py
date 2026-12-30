@@ -310,6 +310,38 @@ class EpisodeTest(test_podcastrelay.Publisher):
             self.assertEqual(self.pl._goes_on[1], begins)
             self.pl._started += 1  # its thread ends
 
+    def test_another_person_goes_on_where_the_one_it_played_for_got(self):
+        robin = profiles.add("Robin")
+        for slept in (True, False):
+            self.pl = self.a_player()
+            self.put(0)
+            self.paused_at(1200)
+            with self.pl.lock:
+                if slept:
+                    self.pl._slept, self.pl.position = (self.pl.queue[0].entry, 1200), 0
+            self.elsewhere(3000)
+            with mock.patch.object(self.pl, "_wake_for", lambda number, slept=slept: slept), mock.patch.object(profiles, "current", lambda: robin):
+                self.pl.resume()
+            self.assertEqual(self.pl._goes_on[1], 2995)
+            self.pl._started += 1
+
+    def test_moved_while_it_was_paused_after_the_server_started(self):
+        self.paused_at(1200)
+        queue, index = self.pl.queue, self.pl.index
+        self.pl = self.a_player()
+        self.pl.queue, self.pl.index = queue, index
+        self.poll("PAUSED_PLAYBACK", 1200)
+        self.pl.seek(2500)
+        self.poll("PAUSED_PLAYBACK", 2500)
+        starts = self.dev.calls.count("SetAVTransportURI")
+        self.pl.resume()
+        self.assertEqual((self.dev.calls.count("SetAVTransportURI"), self.pl._goes_on), (starts, None))
+        self.elsewhere(3000)
+        self.poll("PAUSED_PLAYBACK", 2500)
+        self.pl.resume()
+        self.assertEqual(self.pl._goes_on[1], 2995, "said since the start")
+        self.pl._started += 1
+
     def test_what_a_silent_device_said_long_ago_is_not_the_last_word(self):
         for name in ("play", "keep_places", "_gone"):
             leaves = {"play": lambda: self.pl.play_tracks([1]), "keep_places": player.keep_places}.get(name) or (lambda name=name: getattr(self.pl, name)())
