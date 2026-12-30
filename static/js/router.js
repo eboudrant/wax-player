@@ -58,7 +58,7 @@ function routeFromHash(hash = location.hash) {
 
 window.addEventListener('hashchange', () => {
   AppModal.leave();  // Back on a phone, with a dialog open or the drawer over the whole page: not another page unseen behind it
-  if (queueIsOpen() && !window.matchMedia('(min-width: 1024px)').matches) closeQueue();
+  if (location.hash !== '#now' && queueIsOpen() && !window.matchMedia('(min-width: 1024px)').matches) closeQueue();
   routeFromHash();
 });
 
