@@ -1605,6 +1605,11 @@ test.describe('Browse', () => {
     await page.locator('#filter-input').fill('moth');
     await expect(cards).toHaveCount(1);
     await expect(lines).toHaveCount(0);
+    await cards.click();  // the words found the label: they do not look for its albums too
+    await expect(body.locator('h2')).toHaveText('Kettledrum & Moth');
+    await expect(page.locator('#filter-input')).toHaveValue('');
+    await expect(page.locator('#library-grid [data-album-id]')).toHaveCount(3);
+    await page.goBack();
     await page.locator('#filter-input').fill('ferry');
     await expect(cards).toHaveCount(0);
     await expect(body.locator('.label-rest')).toHaveCount(0);
@@ -1651,8 +1656,20 @@ test.describe('Browse', () => {
     await page.evaluate(() => pollStatus());
     await expect(page.locator('#labels-sought')).toHaveText('Looking for labels: 7 of 14 albums');
     await expect(body.locator('.label-line')).toContainText('Ferrywhistle');
+    // an answer that is on its way while more is found: another one follows it, and what has the focus keeps it
+    const line = body.locator('[data-act="row"]', { hasText: 'Ferrywhistle' });
+    await line.focus();
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/labels', async route => { const was = labels; await held; await route.fulfill({ json: was }); });
+    sought = { running: true, done: 8, total: 14 };
+    await page.evaluate(() => pollStatus());
+    labels = [...labels, { id: 'y', name: 'Tin Weathercock', count: 2, albums: [2, 3] }];
     sought = { running: false, done: 14, total: 14 };
     await page.evaluate(() => pollStatus());
+    go();
+    await expect(body.locator('.browse-card')).toContainText('Tin Weathercock');
+    await expect(line).toBeFocused();
     await expect(page.locator('#labels-sought')).toBeHidden();
   });
 

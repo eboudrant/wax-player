@@ -4,7 +4,8 @@
 // ─────────────────────────────────────────────────────────────────
 
 const Labels = (() => {
-  let list = null, asking = null, failed = false, sought = {}, told = '';
+  let list = null, old = false;  // old: another one is to be asked for
+  let asking = null, asked = 0, failed = false, sought = {}, told = '';
 
   const labelHash = id => browseHash('labels', id);
   const count = (n, one = 'album') => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
@@ -30,23 +31,38 @@ const Labels = (() => {
     };
   }
 
-  async function load() {
-    if (asking) return asking;
-    asking = (async () => {
-      try {
-        const got = await apiGet('/api/labels');
-        const changed = failed || JSON.stringify(got) !== JSON.stringify(list);
-        list = got;
-        failed = false;
-        if (changed && browseMode === 'labels') renderLibrary();
-      } catch (e) {
-        failed = !list;  // what is there stays
-        if (failed && browseMode === 'labels') renderLibrary();
-      } finally {
-        asking = null;
-      }
-    })();
+  /** The library's page drawn again; what had the focus has it again, where it still is. */
+  function redraw() {
+    const box = document.getElementById('browse-body'), on = box?.contains(document.activeElement) ? document.activeElement : null;
+    const key = on?.closest('[data-key]')?.dataset.key, seen = on?.matches(':focus-visible');
+    renderLibrary();
+    if (!on) return;
+    const again = key === undefined ? box.querySelector('.album-back') : [...box.querySelectorAll('[data-key]')].find(el => el.dataset.key === key);
+    (again?.querySelector('[data-act="row"]') || again)?.focus({ preventScroll: true, focusVisible: seen });
+  }
+
+  /** Reads the list. Asked for once more while an answer is on its way: that one may know less, and another follows it. */
+  function load() {
+    asked++;
+    asking ||= read().finally(() => { asking = null; });
     return asking;
+  }
+  async function read() {
+    let got, n;
+    try {
+      do {
+        n = asked;
+        got = await apiGet('/api/labels');
+      } while (n !== asked);
+    } catch (e) {
+      failed = !list;  // what is there stays, and is asked for again when the tab is looked at the next time
+      if (failed && browseMode === 'labels') redraw();
+      return;
+    }
+    const changed = failed || JSON.stringify(got) !== JSON.stringify(list);
+    list = got;
+    failed = old = false;
+    if (changed && browseMode === 'labels') redraw();
   }
 
   function again() {
@@ -55,10 +71,10 @@ const Labels = (() => {
     renderLibrary();
   }
 
-  /** The library was read anew. */
+  /** The library was read anew, or the server knows more labels: what is here is shown until the new list has come. */
   function stale() {
-    if (list && browseMode === 'labels') load();
-    else list = null;
+    old = true;
+    if (asking || browseMode === 'labels') load();
   }
 
   const soughtText = () => (sought.running && sought.done < sought.total ? `Looking for labels: ${sought.done.toLocaleString()} of ${count(sought.total)}` : '');
@@ -66,34 +82,39 @@ const Labels = (() => {
   /** /api/status says how far the server's looking is: the line changes in its place, and the list is asked for when there is more. */
   function seen(s) {
     sought = s || {};
+    if (browseMode !== 'labels') failed = false;  // the next look at the tab asks anew
     const now = `${sought.running} ${sought.done}`;
     if (now === told) return;
     const first = !told;
     told = now;
-    if (browseMode !== 'labels') {
-      if (!first) list = null;
-      return;
-    }
+    if (!first) stale();
+    if (browseMode !== 'labels') return;
     const line = document.getElementById('labels-sought');
-    if (list && !groups().length) renderLibrary();  // the line stands alone, or the words that there is none yet
+    if (list && !groups().length) redraw();  // the line stands alone, or the words that there is none yet
     else if (line) line.textContent = soughtText();
-    if (!first) load();
   }
 
-  const lineHtml = ({ name, albums: [a] }) => `
-    <button class="label-line" data-on-click="showAlbum(${a.id})">
+  const lineHtml = ({ key, name, albums: [a] }) => `
+    <div class="label-line" data-key="${esc(key)}" data-on-click="showAlbum(${a.id})">
       ${a.art_hash ? `<img alt="" src="${esc(artUrl(a, 300))}" loading="lazy" class="w-12 h-12 rounded object-cover shrink-0">`
         : '<span class="w-12 h-12 rounded bg-surface-low flex items-center justify-center shrink-0"><i class="bi bi-vinyl text-outline-v"></i></span>'}
       <span class="min-w-0">
-        <span class="block text-sm text-on-surface truncate">${esc(name)}</span>
+        <span ${rowKey([name, a.title, a.artist].filter(Boolean).join(', '))} class="block text-sm text-on-surface truncate">${esc(name)}</span>
         <span class="block text-xs text-on-surface-v truncate">${esc([a.title, a.artist].filter(Boolean).join(' · '))}</span>
       </span>
-    </button>`;
+    </div>`;
 
-  const cardHtml = g => _groupCardHtml(g, 'bi-vinyl', 'goBrowse(\'labels\', this.dataset.key)').replace('<button ', `<button data-key="${esc(g.key)}" `);
+  /** A label is opened: what was typed to find it does not look for its albums too. */
+  function show(id) {
+    if (document.getElementById('filter-input').value) clearFilter();
+    goBrowse('labels', id);
+  }
+
+  const cardHtml = g => _groupCardHtml(g, 'bi-vinyl', 'Labels.show(this.dataset.key)').replace('<button ', `<button data-key="${esc(g.key)}" `);
 
   /** All of them, into `box`. */
   function draw(box, q, sort) {
+    if (old && list && !asking) load();
     if (!list) {
       if (!failed) load();
       box.innerHTML = failed ? moreFailedHtml('Labels.again()')
@@ -108,12 +129,13 @@ const Labels = (() => {
         : !many.length && !single.length ? '<p class="text-sm text-outline">Nothing matches.</p>' : ''}
       ${many.length ? `<div class="${_CARD_GRID} ${single.length ? 'mb-12' : ''}">${many.map(cardHtml).join('')}</div>` : ''}
       ${single.length ? `<h3 class="font-label text-xs text-outline uppercase tracking-widest mb-3">With one album · ${count(single.length, 'label')}</h3>
-        <div class="label-lines">${single.map(lineHtml).join('')}</div>` : ''}
-      ${!none && rest.length ? `<a class="label-rest" href="${esc(labelHash(NO_GENRE))}">Label not known · ${count(rest.length)}<i class="bi bi-chevron-right"></i></a>` : ''}`;
+        <div class="label-lines" data-rows="grid">${single.map(lineHtml).join('')}</div>` : ''}
+      ${!none && rest.length ? `<a class="label-rest" data-key="${NO_GENRE}" href="${esc(labelHash(NO_GENRE))}">Label not known · ${count(rest.length)}<i class="bi bi-chevron-right"></i></a>` : ''}`;
   }
 
   /** The head over one label's albums; false while they are not here yet. */
   function drawOne(box, id) {
+    if (old && list && !asking) load();
     if (!list) {
       draw(box, '', '');
       return false;
@@ -132,7 +154,7 @@ const Labels = (() => {
   const chips = labels => (labels || []).slice(0, 3).map(l =>
     `<a class="wx-link ${_GENRE_CHIP} text-on-surface-v" href="${esc(labelHash(l.id))}" title="All albums on ${esc(l.name)}">${esc(l.name)}</a>`).join('');
 
-  return { again, chips, draw, drawOne, filter, found, load, seen, stale, without };
+  return { again, chips, draw, drawOne, filter, found, load, seen, show, stale, without };
 })();
 
-Acts.of('Labels', Labels, 'again');
+Acts.of('Labels', Labels, 'again show');
