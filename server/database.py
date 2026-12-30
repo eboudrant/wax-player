@@ -193,6 +193,23 @@ def _setup_library(c) -> None:
 
 
 @functools.lru_cache(65536)
+def one_case(name: str | None) -> str:
+    """What two spellings of one name have in common: "BICEP" and "Bicep" are one artist, as on the page (library.js `artistKey`)."""
+    return (name or "").strip().casefold()
+
+
+def one_spelling(counts: dict[str, float]) -> dict[str, float]:
+    """Names with how much there is of each: those that differ by their capital letters only become one, called as most of it is."""
+    out: dict[str, list] = {}
+    for name, n in counts.items():
+        same = out.setdefault(one_case(name), [name, n, 0])
+        if n > same[1]:
+            same[:2] = name, n
+        same[2] += n
+    return {name: total for name, _, total in out.values()}
+
+
+@functools.lru_cache(65536)
 def name_order(name: str | None) -> str | None:
     """What a name is sorted by, as the page sorts the albums: no accents, no case, and numbers by their value ("Volume 2" before "Volume 10")."""
     if not name:
@@ -219,6 +236,7 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         _conn = sqlite3.connect(str(db_file), check_same_thread=False)
         _conn.row_factory = sqlite3.Row
         _conn.create_function("name_order", 1, name_order, deterministic=True)
+        _conn.create_function("one_case", 1, one_case, deterministic=True)
         _conn.execute("PRAGMA journal_mode=WAL")
         _setup_library(_conn)
         _conn.execute("ATTACH DATABASE ? AS u", (str(user_db_file),))
