@@ -116,6 +116,12 @@ def find(digest: str) -> str:
     return color
 
 
+def known(digest: str) -> str | None:
+    """The colour of a picture that is no album's; None: nobody looked for it yet."""
+    rows = database.query("SELECT color FROM cover_colors WHERE art_hash = ?", (digest,))
+    return rows[0]["color"] if rows else None
+
+
 def soon(digest: str) -> None:
     """Finds it in the background: who asks what plays does not wait, the colour is in one of the next answers."""
     global _working

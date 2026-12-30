@@ -141,6 +141,7 @@ makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a
 `server/podcastrelay.py` (an episode, `/media/<n>` and `/api/files/<n>` from `podcasts.NUMBERS` up, passed on from its publisher while it plays: nothing kept, no ffmpeg ever, a pause gives the
 place back, two files never in one answer), `tests/test_podcastrelay.py`; an episode in the player: `Player.play_episode`, `player._track` (the one place that knows both kinds: `database.get_track` knows no
 episode, so nothing that reads files gets one), the place in `_follow_episode` and `_keep_spot`, rules in `shared/cases/podcasts.json`, `tests/test_podcast_play.py`,
+`server/podcastpictures.py` (their pictures: fetched once by the server, kept in a cover's sizes, `/art/<hash>`; the address stands in library.db only as a hash), `tests/test_podcast_pictures.py`,
 `static/js/asleep.js` (music is started for a device that sleeps: asked first, nothing is sent before the answer; what starts music goes through `Asleep.asks`; rules of every
 client: `shared/cases/asleep.json`),
 `server/otherserver.py` (music that another wax-player of the house plays on the same device: found by the address the device gives (`follow`), shown by

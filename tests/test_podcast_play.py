@@ -71,7 +71,8 @@ class EpisodeTest(test_podcastrelay.Publisher):
 
     def later(self, seconds=31):
         """The last time a place was kept is so long ago."""
-        self.pl._spot_kept -= seconds
+        with self.pl.lock:
+            self.pl._spot_kept -= seconds
 
     def place(self, who="main"):
         rows = database.query("SELECT position, played FROM u.podcast_places WHERE profile = ? AND episode = 1", (who,))
@@ -169,7 +170,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PLAYING", 1)
         self.until(lambda: self.sought)
         self.assertEqual(self.sought, ["0:29:55"])
-        self.until(lambda: self.pl._goes_on is None)
+        self.until(lambda: self.place() == (1795, 0))  # the look at the device after it
         self.later()
         self.poll("PLAYING", 1797)
         self.assertEqual(self.place(), (1797, 0))

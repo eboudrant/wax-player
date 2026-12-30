@@ -661,7 +661,8 @@ class Player:
         if podcasts.is_one(e.track):
             kind = e.kind = podcastrelay.known_kind(e.track) or e.kind or UNKNOWN
             url = f"{self._base_url()}/media/{e.track}{EXTENSIONS[kind]}?e={e.entry}"
-            return url, didl(url, kind, t["title"], t["artist"], t["album"], "", t["duration"], item_id=str(e.track), by_time=False)
+            art = f"{self._base_url()}/art/{t['art_hash']}-800.jpg" if t["art_hash"] else ""
+            return url, didl(url, kind, t["title"], t["artist"], t["album"], art, t["duration"], item_id=str(e.track), by_time=False)
         album = database.album_head(t["album_id"])
         ext = "." + t["path"].rsplit(".", 1)[-1].lower()
         base = self._base_url()
@@ -1580,7 +1581,7 @@ class Player:
             if entry and not (0 <= index < len(self.queue) and self.queue[index] is entry):
                 return
             waits, self._goes_on = self._goes_on, None  # the last word is this one
-            led_at, self._led_at = self._led_at, math.inf  # no look at the device sends it back to its place meanwhile
+            self._led_at = math.inf  # no look at the device sends it back to its place meanwhile
             track = self.queue[index].track if 0 <= index < len(self.queue) else None
         hinted = track is not None and not podcasts.is_one(track) and not dev.udn.startswith("browser:")
         if hinted:
@@ -1593,12 +1594,12 @@ class Player:
                 seektime.drop_hint(track)  # no seek: the device's next request is its own
             with self.lock:
                 self._goes_on = self._goes_on or waits
-                self._led_at = led_at
+                self._led_at = time.time()
             raise
         with self.lock:
             self.lev.cancel()  # the album no longer ends when it was going to: timed again once the position is known
             self._hold_seek(float(position), index, sent)
-            self._led_at = led_at
+            self._led_at = time.time()
             if not by_itself:
                 self._leads_to = 0.0  # wanted there: this is its place
 
@@ -2382,7 +2383,10 @@ class Player:
             elif elsewhere or (0 <= self.index < len(self.queue) and not self.external):
                 t = _track(elsewhere.track["id"] if elsewhere else self.queue[self.index].track)
                 if t and t.get("kind"):
-                    track = {**t, "cover_color": None, "duration": self.duration or t["duration"], "liked": False}
+                    color = covercolors.known(t["art_hash"])
+                    if color is None:
+                        covercolors.soon(t["art_hash"])
+                    track = {**t, "cover_color": color, "duration": self.duration or t["duration"], "liked": False}
                 elif t:
                     album = database.album_head(t["album_id"])  # at every poll of every page: not the whole album
                     if album and album["cover_color"] is None:

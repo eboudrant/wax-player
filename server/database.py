@@ -77,6 +77,13 @@ CREATE TABLE IF NOT EXISTS cover_colors (
     color    TEXT NOT NULL
 );
 
+-- the pictures of podcasts (server/podcastpictures.py): a hash of the address, never the address
+CREATE TABLE IF NOT EXISTS podcast_pictures (
+    address  TEXT PRIMARY KEY,
+    art_hash TEXT NOT NULL,             -- '' for one that could not be had
+    tried    REAL NOT NULL
+);
+
 -- the albums the owner grouped into sets (server/albumsets.py), as they would be in `albums`
 CREATE TABLE IF NOT EXISTS set_discs (
     disc_key      TEXT PRIMARY KEY,         -- their own album key: the owner's data about them stays under it

@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, outward, podcastfeed, profiles
+from server import config, database, outward, podcastfeed, podcastpictures, profiles
 
 log = logging.getLogger("wax-player")
 
@@ -182,7 +182,14 @@ def look(link) -> dict:
         for w in [w for w, f in _found.items() if f[0] == me][: -(WORDS - 1)]:  # the oldest go
             del _found[w]
         _found[word] = (me, address, now + WORD_SECONDS)
-    return {"found": word, "title": feed.title, "author": feed.author, "about": feed.about, "episodes": len(feed.episodes)}
+    return {
+        "found": word,
+        "title": feed.title,
+        "author": feed.author,
+        "about": feed.about,
+        "episodes": len(feed.episodes),
+        "art_hash": podcastpictures.soon(feed.picture),
+    }
 
 
 def add(found) -> dict:
@@ -222,6 +229,7 @@ def add(found) -> dict:
             (podcast, now, _newest(c, podcast)),
         )
         c.commit()
+        _wake.set()  # its picture
         return _brief(c, _mine(c, podcast))
 
 
@@ -340,13 +348,27 @@ def due_step() -> bool:
     return bool(rows)
 
 
+def picture_step() -> bool:
+    """One picture is fetched, if one is due. Of podcasts that somebody follows."""
+    rows = database.query(f"SELECT picture FROM u.podcasts p WHERE picture != '' AND {_FOLLOWED}")  # nosec B608 - constants
+    if address := next((r["picture"] for r in rows if podcastpictures.due(r["picture"])), ""):
+        podcastpictures.fetch(address)
+    return bool(address)
+
+
+_wake = threading.Event()
+
+
 def start_background() -> None:
     def loop():
         tidied = time.monotonic()
         while True:
-            time.sleep(20)
+            _wake.wait(20)
+            _wake.clear()
             try:
                 due_step()
+                if picture_step():
+                    _wake.set()  # perhaps there is another one
                 if time.monotonic() - tidied > 6 * HOUR:
                     tidied = time.monotonic()
                     with database.lock():
@@ -411,8 +433,19 @@ def _mine(c, podcast) -> dict:
 
 
 def _brief(c, p: dict) -> dict:
-    n = c.execute(f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new{_FROM} WHERE e.podcast = ?{_SHOWN}", (p["id"],)).fetchone()  # nosec B608 - constants
-    return {"id": p["id"], "title": p["title"], "author": p["author"], "episodes": n["episodes"], "new": n["new"], "trouble": p["failures"] >= 3}
+    n = c.execute(
+        f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new, COALESCE(MAX(e.published), 0) AS latest{_FROM} WHERE e.podcast = ?{_SHOWN}", (p["id"],)
+    ).fetchone()  # nosec B608 - constants
+    return {
+        "id": p["id"],
+        "title": p["title"],
+        "author": p["author"],
+        "art_hash": podcastpictures.known(p["picture"]),
+        "episodes": n["episodes"],
+        "new": n["new"],
+        "latest": n["latest"],
+        "trouble": p["failures"] >= 3,
+    }
 
 
 def _episode(row) -> dict:
@@ -489,7 +522,7 @@ def as_track(asked: int) -> dict | None:
     """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
     track's number asks here (database.get_track knows no episode), so no program ever gets one."""
     rows = database.query(
-        "SELECT e.title, e.duration, e.podcast, p.title AS name FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
+        "SELECT e.title, e.duration, e.podcast, p.title AS name, p.picture FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
         (asked - NUMBERS,),
     )
     if not rows:
@@ -505,7 +538,7 @@ def as_track(asked: int) -> dict | None:
         "album_id": 0,
         "disc_no": None,
         "disc_name": "",
-        "art_hash": "",
+        "art_hash": podcastpictures.known(e["picture"]),
         "duration": e["duration"],
     }
 
