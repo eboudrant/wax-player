@@ -108,6 +108,25 @@ class BackupTest(unittest.TestCase):
         backup.save_settings(local_on=False)
         self.assertEqual(backup.run()["done"], [], "off: nothing written")
 
+    def test_the_ones_from_before_another_folder_was_chosen(self):
+        """They were still there, and neither in the list nor to be restored."""
+        own = backup.make_zip(config.BACKUP_DIR)
+        (config.BACKUP_DIR / "holiday.zip").write_bytes(b"not one of ours")
+        chosen = Path(self.tmp.name) / "chosen"
+        backup.save_settings(dir=str(chosen))
+        with mock.patch.object(time, "strftime", stamp_of(time.time() + 60)):
+            new = backup.make_zip(chosen)
+        self.assertEqual([b["name"] for b in backup.list_local()], [new.name, own.name])
+        self.assertEqual([backup.local_file(n) for n in (new.name, own.name)], [new, own])
+        (chosen / own.name).write_bytes(own.read_bytes())  # copied there by hand: once in the list
+        self.assertEqual([b["name"] for b in backup.list_local()], [new.name, own.name])
+        self.assertEqual(backup.local_file(own.name), chosen / own.name)
+        for name in ("holiday.zip", "../backups/" + own.name, "", None):
+            with self.assertRaises(backup.BackupError):
+                backup.local_file(name)
+        backup.prune(chosen, 1)
+        self.assertTrue(own.is_file(), "only those of the chosen folder are cleared away")
+
     def test_every_day_once_at_its_time(self):
         t = time.mktime((2026, 12, 12, 10, 0, 0, 0, 0, -1))
         self.assertFalse(backup._due(t, "11:00", None), "not yet")
