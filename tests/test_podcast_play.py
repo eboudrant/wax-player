@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import subprocess
+import threading
 import time
 from pathlib import Path
 from unittest import mock
@@ -169,7 +170,9 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PLAYING", 1)
         self.until(lambda: self.sought)
         self.assertEqual(self.sought, ["0:29:55"])
-        self.until(lambda: self.pl._goes_on is None)
+        for t in [t for t in threading.enumerate() if t.name == "resume-seek"]:
+            t.join(5)  # it looks at the device once more, after it says that it has sought
+        self.assertIsNone(self.pl._goes_on)
         self.later()
         self.poll("PLAYING", 1797)
         self.assertEqual(self.place(), (1797, 0))
