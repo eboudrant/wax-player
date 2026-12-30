@@ -647,7 +647,7 @@ function _zoneChanged(zone) {
   WaxZone.set(zone);
   _anchor = null;
   _queueVersion = -1;
-  if (queueIsOpen() && drawerTab === 'queue') setTimeout(() => _loadQueue(true), 0);
+  if (queueIsOpen() && drawerTab === 'queue') setTimeout(() => _loadQueue(true, true), 0);
 }
 
 /** `sent`: the device the request was about. An answer about a device this page has left since is dropped. */
@@ -874,7 +874,8 @@ function _queueRowHtml(it, total, current = -1) {
     </div>`;
 }
 
-async function _loadQueue(force = false) {
+/** `opened`: the list is looked at anew, from what plays. Else it stays where it was scrolled to. */
+async function _loadQueue(force = false, opened = false) {
   let q;
   try {
     q = await apiGet('/api/player/queue', POLL_PATIENCE);
@@ -907,8 +908,8 @@ async function _loadQueue(force = false) {
     last = it;
     html += _queueRowHtml(it, total, q.index);  // nothing moves above the current track: that is the past
   });
-  Keys.keep(list, () => { list.innerHTML = html; });
-  list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+  const held = holdPlace(list, () => Keys.keep(list, () => { list.innerHTML = html; }));
+  if (opened || !held) list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
   return true;
 }
 
