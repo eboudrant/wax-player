@@ -1590,6 +1590,106 @@ test.describe('Browse', () => {
     await expect(page.locator('#browse-body .browse-card').first()).toBeVisible();
   });
 
+  test('record labels: cards, lines for those with one album, and the albums without', async ({ page }) => {
+    await openLibrary(page, { labels: true });
+    await page.locator('#browse-tabs [data-mode="labels"]').click();
+    await expect(page).toHaveURL(/#library\/labels$/);
+    const body = page.locator('#browse-body'), cards = body.locator('.browse-card'), lines = body.locator('.label-line');
+    await expect(cards.locator('h3')).toHaveText(['Kettledrum & Moth', 'Lopsided Lantern', 'Ninth Umbrella Records']);
+    await expect(lines).toHaveCount(2);
+    await expect(body).toContainText('With one album · 2 labels');
+    await expect(page).toHaveScreenshot('browse-labels.png');
+    await body.locator('.label-rest').scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot('browse-labels-end.png');
+
+    await page.locator('#filter-input').fill('moth');
+    await expect(cards).toHaveCount(1);
+    await expect(lines).toHaveCount(0);
+    await cards.click();  // the words found the label: they do not look for its albums too
+    await expect(body.locator('h2')).toHaveText('Kettledrum & Moth');
+    await expect(page.locator('#filter-input')).toHaveValue('');
+    await expect(page.locator('#library-grid [data-album-id]')).toHaveCount(3);
+    await page.goBack();
+    await page.locator('#filter-input').fill('ferry');
+    await expect(cards).toHaveCount(0);
+    await expect(body.locator('.label-rest')).toHaveCount(0);
+    await lines.click();  // its one album
+    await expect(page).toHaveURL(/#album\/8$/);
+    const chip = page.locator('.album-chips').getByRole('link', { name: 'Ferrywhistle' });
+    await expect(chip).toHaveAttribute('href', '#library/labels/ferrywhistle');
+    await chip.click();
+    await expect(body.locator('h2')).toHaveText('Ferrywhistle');
+    await expect(page.locator('#library-grid > *')).toHaveCount(1);
+
+    await page.evaluate(() => { location.hash = '#library/labels'; });
+    await body.locator('.label-rest').click();
+    await expect(body.locator('h2')).toHaveText('Label not known');
+    await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
+  });
+
+  test('a label opened by its address, with a name of any kind', async ({ page }) => {
+    const name = 'The <b>Very</b> Long & Winding "Recording" Company of the Upper Lakes / Lower Hills';
+    await mockApi(page, { labels: [{ id: 'long / "one"', name, count: 2, albums: [1, 2] }, { id: '$$ & $\' tapes', name: '$$ & $\' Tapes', count: 2, albums: [3, 4] }, { id: 'gone', name: 'Gone', count: 1, albums: [999] }] });
+    await page.goto(`/#library/labels/${encodeURIComponent('long / "one"')}`);
+    await expect(page.locator('#browse-body h2')).toHaveText(name);
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+    expect(await page.locator('#browse-body h2').evaluate(e => [e.children.length, e.scrollWidth <= e.clientWidth, document.documentElement.scrollWidth <= innerWidth])).toEqual([0, true, true]);
+    await page.evaluate(() => goBrowse('labels'));
+    await expect(page.locator('.browse-card')).toHaveCount(2);
+    await expect(page.locator('.label-line')).toHaveCount(0);  // its album is not in the library
+    await page.locator('.browse-card', { hasText: 'Winding' }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText(name);
+    // signs that mean something to String.replace are plain letters of a name
+    await page.evaluate(() => goBrowse('labels'));
+    await page.locator('.browse-card', { hasText: 'Tapes' }).click();
+    await expect(page.locator('#browse-body h2')).toHaveText("$$ & $' Tapes");
+    await expect(page.locator('#library-grid > *')).toHaveCount(2);
+  });
+
+  test('labels are looked for: one line says how far it is, and it goes when all is done', async ({ page }) => {
+    let labels = [], sought = { running: true, done: 0, total: 14 };
+    await mockApi(page);
+    await page.route('**/api/labels', route => route.fulfill({ json: labels }));
+    await page.route('**/api/status', route => route.fulfill({ json: { albums: 14, tracks: 90, version: '1.2.3', theme: 'black-hifi', scan: { running: false }, profiles: [], profile: 'main', labels: sought } }));
+    await page.goto('/#library/labels');
+    const body = page.locator('#browse-body');
+    await expect(page.locator('#labels-sought')).toHaveText('Looking for labels: 0 of 14 albums');
+    await expect(body).not.toContainText('Label not known');
+    await expect(body).not.toContainText('No label');
+    labels = [{ id: 'x', name: 'Ferrywhistle', count: 1, albums: [8] }];
+    sought = { running: true, done: 7, total: 14 };
+    await page.evaluate(() => pollStatus());
+    await expect(page.locator('#labels-sought')).toHaveText('Looking for labels: 7 of 14 albums');
+    await expect(body.locator('.label-line')).toContainText('Ferrywhistle');
+    // an answer that is on its way while more is found: another one follows it, and what has the focus keeps it
+    const line = body.locator('[data-act="row"]', { hasText: 'Ferrywhistle' });
+    await line.focus();
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/labels', async route => { const was = labels; await held; await route.fulfill({ json: was }); });
+    sought = { running: true, done: 8, total: 14 };
+    await page.evaluate(() => pollStatus());
+    labels = [...labels, { id: 'y', name: 'Tin Weathercock', count: 2, albums: [2, 3] }];
+    sought = { running: false, done: 14, total: 14 };
+    await page.evaluate(() => pollStatus());
+    go();
+    await expect(body.locator('.browse-card')).toContainText('Tin Weathercock');
+    await expect(line).toBeFocused();
+    await expect(page.locator('#labels-sought')).toBeHidden();
+  });
+
+  test('the labels did not come: a button asks again', async ({ page }) => {
+    await mockApi(page, { labels: true });
+    let fails = true;
+    await page.route('**/api/labels', route => (fails ? route.abort() : route.fallback()));
+    await page.goto('/#library/labels');
+    const again = page.locator('#browse-body button');
+    await expect(again).toBeVisible();
+    fails = false;
+    await again.click();
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(3);
+  });
+
   test('tags', async ({ page }) => {
     await openLibrary(page);
     await page.goto('/#library/tags');

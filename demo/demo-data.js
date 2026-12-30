@@ -195,6 +195,8 @@
       // most artists stay with a label; one album in four has none that is known, as in a real library
       LABELS: Object.fromEntries(ALBUMS.filter(a => a.id % 4).map(a => {
         const at = ARTIST_NAMES.indexOf(a.artist), names = FAKE.LABEL_NAMES;
+        const once = { 5: 3, 14: 6, 23: 7, 33: 8, 42: 11 }[a.id];  // and some labels have a single album
+        if (once) return [a.id, [names[once]]];
         return [a.id, [names[at * at % names.length], ...(a.id % 9 ? [] : [names[(at * at + 1) % names.length]])]];
       })),
     };

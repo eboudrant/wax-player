@@ -54,6 +54,7 @@ async function pollStatus() {
     if (s.meters && current) MeterFaces.setLook(s.meters);  // and the look of its meters, when it has two
     if (current) _seenCoverColors(s.cover_colors || 'off');  // and how much of the cover's colour the player takes
     Podcasts.here(s.podcasts, podcasts);
+    Labels.seen(s.labels);
     _renderStatus(s);
     Profiles.seen(s);
     Updates.seen(s.version);

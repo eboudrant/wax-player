@@ -360,7 +360,7 @@ body { overscroll-behavior: none; }
 :where(button, a[href], summary, [role="button"], [role="tab"], [tabindex="0"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
 :is(.browse-tab, .pl-pick, .set-cover):focus-visible { outline-offset: -2px; }  /* in lists that cut what is around them */
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
-:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .label-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
 #library-grid > :not(.wall-card):has([data-act="row"]:focus-visible) { outline-offset: 6px; }
 .wall-card:has(:focus-visible) .wall-card-inner { transform: rotateY(180deg); }
 body.selecting .wall-card:has(:focus-visible) .wall-card-inner { transform: none; }
@@ -1167,6 +1167,11 @@ body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: 
 /* artists: round portraits made of their covers, names centred */
 .browse-card-round { text-align: center; }
 .browse-card-round .browse-mosaic { border-radius: var(--wx-radius-full); }
+.label-lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); column-gap: 1.5rem; }
+.label-line { cursor: pointer; display: flex; align-items: center; gap: 0.75rem; min-width: 0; padding: 0.45rem 0; text-align: left; }
+.label-line:hover .text-on-surface { color: rgb(var(--wx-primary)); }
+.label-rest { display: flex; align-items: center; justify-content: space-between; margin-top: 2rem; padding: 1rem 0; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.label-rest:hover { color: rgb(var(--wx-primary)); }
 .tl-row {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;

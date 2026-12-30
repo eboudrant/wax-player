@@ -1,0 +1,110 @@
+{
+ "about": "The library by record label (static/js/labels.js), from /api/labels: the labels with two albums or more (many), then those with one (single), always by name, then the albums without a label (without). A label's albums that are not in the library do not count. The search looks at the names; while something is searched, the albums without a label are not shown.",
+ "albums": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7
+ ],
+ "labels": [
+  {
+   "id": "kettledrum & moth",
+   "name": "Kettledrum & Moth",
+   "count": 3,
+   "albums": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "ferrywhistle",
+   "name": "Ferrywhistle",
+   "count": 2,
+   "albums": [
+    3,
+    4
+   ]
+  },
+  {
+   "id": "tin weathercock",
+   "name": "Tin Weathercock",
+   "count": 2,
+   "albums": [
+    5,
+    99
+   ]
+  },
+  {
+   "id": "etude",
+   "name": "Étude",
+   "count": 1,
+   "albums": [
+    6
+   ]
+  },
+  {
+   "id": "gone",
+   "name": "Gone",
+   "count": 1,
+   "albums": [
+    98
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "name": "most albums first",
+   "sort": "count",
+   "many": [
+    "kettledrum & moth",
+    "ferrywhistle"
+   ],
+   "single": [
+    "etude",
+    "tin weathercock"
+   ],
+   "without": [
+    7
+   ]
+  },
+  {
+   "name": "by name",
+   "sort": "name",
+   "many": [
+    "ferrywhistle",
+    "kettledrum & moth"
+   ],
+   "single": [
+    "etude",
+    "tin weathercock"
+   ],
+   "without": [
+    7
+   ]
+  },
+  {
+   "name": "searched, both kinds",
+   "sort": "count",
+   "search": "ET",
+   "many": [
+    "kettledrum & moth"
+   ],
+   "single": [
+    "etude"
+   ],
+   "without": []
+  },
+  {
+   "name": "nothing found",
+   "sort": "count",
+   "search": "zzz",
+   "many": [],
+   "single": [],
+   "without": []
+  }
+ ]
+}
