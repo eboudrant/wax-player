@@ -118,7 +118,7 @@ const Labels = (() => {
       return false;
     }
     const g = id === NO_GENRE ? { name: 'Label not known', albums: without() } : groups().find(x => x.key === id);
-    box.innerHTML = _browseHeaderHtml([['Labels', labelHash('')]], g ? g.name : id, g ? count(g.albums.length) : 'no album');
+    box.innerHTML = _browseHeaderHtml([['Labels', labelHash('')]], g ? g.name : id, g ? count(g.albums.length) : 'no album', true);
     return true;
   }
 
@@ -131,7 +131,7 @@ const Labels = (() => {
   const chips = labels => (labels || []).slice(0, 3).map(l =>
     `<a class="wx-link ${_GENRE_CHIP} text-on-surface-v" href="${esc(labelHash(l.id))}" title="All albums on ${esc(l.name)}">${esc(l.name)}</a>`).join('');
 
-  return { again, chips, draw, drawOne, filter, found, load, seen, stale };
+  return { again, chips, draw, drawOne, filter, found, load, seen, stale, without };
 })();
 
 Acts.of('Labels', Labels, 'again');

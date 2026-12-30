@@ -2,7 +2,7 @@
 // The whole API is mocked with page.route(), so no real library is ever involved.
 
 const {
-  NOW, ALBUMS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, coverSvg, coverCandidates, historyItems,
+  NOW, ALBUMS, LABELS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, coverSvg, coverCandidates, historyItems,
 } = require('../../demo/fake-data.js');
 const FAKE = require('../../demo/fake-data.js');
 const { createFakeApi } = require('../../demo/fake-api.js');
@@ -60,6 +60,13 @@ function updateState(over = {}) {
   };
 }
 
+const labelsOf = id => (LABELS[id] || []).map(name => ({ id: name.toLowerCase().replace(/ records$/, ''), name }));
+function allLabels(albums) {
+  const by = {};
+  for (const a of albums) for (const l of labelsOf(a.id)) (by[l.id] ||= { ...l, albums: [] }).albums.push(a.id);
+  return Object.values(by).map(l => ({ ...l, count: l.albums.length }));
+}
+
 async function mockApi(page, opts = {}) {
   // the title that plays slides once on a touch screen, in every picture with the bar: only for the test about it (opts.slides)
   if (!opts.slides) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { if (typeof Marquee !== 'undefined') Marquee.playing = () => {}; }));
@@ -85,7 +92,8 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/albums') return json(route, albums);
     if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
     if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
-    if (m) return json(route, albumDetail(Number(m[1])));
+    if (m) return json(route, { ...albumDetail(Number(m[1])), labels: opts.labels ? labelsOf(Number(m[1])) : [] });
+    if (p === '/api/labels') return json(route, opts.labels ? opts.labels === true ? allLabels(albums) : opts.labels : []);
     if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters, cover_colors: coverColors });
     if (p === '/api/profiles') return json(route, peopleAnswer(opts.people));
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), zone: '', track: null, renderer: null, queue_length: 0 } : player(opts.player));

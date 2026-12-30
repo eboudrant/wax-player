@@ -294,6 +294,20 @@ test('artists, genres, tags and folders: the cases, on the page\'s own code', ()
   for (const c of qualities) assert.equal(page._quality(c), c.is);
 });
 
+test('the record labels: the cases, on the page\'s own code', async () => {
+  const { albums, labels, cases } = json('cases/labels.json');
+  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null }, apiGet: async () => labels });
+  for (const f of ['library.js', 'browse.js', 'labels.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
+  page.given = albums.map(id => ({ id }));
+  await vm.runInContext('albums = given; Labels.load()', page);
+  for (const c of cases) {
+    const { many, single } = vm.runInContext(`Labels.found(${JSON.stringify(c.search || '')}, '${c.sort}')`, page);
+    assert.equal(many.map(g => g.key).join(), c.many.join(), c.name);
+    assert.equal(single.map(g => g.key).join(), c.single.join(), c.name);
+    if (!c.search) assert.equal(vm.runInContext('Labels.without().map(a => a.id).join()', page), c.without.join(), c.name);
+  }
+});
+
 test('an album\'s page: the cases, on the page\'s own code', () => {
   const { discs, first, lengths } = json('cases/album.json');
   const page = vm.createContext({ Acts, window: { addEventListener() {} }, document: { addEventListener() {}, querySelectorAll: () => [] }, localStorage: { getItem: () => null }, addEventListener() {} });
