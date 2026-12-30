@@ -941,6 +941,7 @@ const NowPlaying = (() => {
 
   function init() {
     _initSeek();
+    CoverZoom.on($('npf-cover'), () => side === 'cover' && !flip);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { _keepAwake(); _kick(); } });
     // Escape: a dialog or the drawer closes first (their own handlers), then this screen
     document.addEventListener('keydown', e => {

@@ -166,6 +166,7 @@ a new item is a second way to something that has its own place) over `popmenu.js
 `static/js/keys.js` (cards and rows with the keyboard: the title is the button, `rowKey()`, Enter is the click of its row; a list says `data-rows`
 (`grid` for the wall), one Tab stop with arrows inside, and is drawn again through `Keys.keep` so the focus stays; a new list of rows does the same),
 `static/js/coverflight.js` (an album opens: its cover grows from the wall into the page, and back; `motionOk()` in helpers.js before any movement),
+`static/js/coverzoom.js` (two fingers on a cover, or a trackpad's pinch: `CoverZoom.on(box, shows)`; anywhere else, and once the page is enlarged, two fingers are the browser's),
 kept smooth by `static/wax-design/tailwind-watch.js` (Tailwind's script only hears of a class it has not met; a class the player or an album adds as it opens
 goes in `waxLaterClasses` in `index.html`, a page test names one that is missing) and `_watchWall` in `library.js` (albums far from the screen are skipped),
 `server/albumedits.py` + `static/js/albumedit.js` (the owner's corrections of an album: title, artist, year, genres; `u.album_edits` by album key.

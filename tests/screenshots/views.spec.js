@@ -8347,3 +8347,134 @@ test('place: an album gone back to after another one that did not come is never 
   await expect(page).toHaveURL(/#library$/);  // back at the one before, which does not come either
   await expect(page.locator('#library-grid > *').first()).toBeVisible();
 });
+
+test.describe('Zoom a cover', () => {
+  /** Several fingers at once, the browser's own: each { x, y }. */
+  async function fingers(page) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ ...p, id: p.id ?? id })) });
+    return { down: (...p) => send('touchStart', p), move: (...p) => send('touchMove', p), up: (...left) => send('touchEnd', left) };
+  }
+  const lifted = page => page.locator('.cover-zoom-cover');
+  const near = (a, b) => ['x', 'y', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) < 1.5);
+  const middle = r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+  test('two fingers on an album\'s cover: it grows and moves with them, and goes back once one lifts', async ({ page }) => {
+    test.skip(isDesktop(page), 'fingers');
+    await openAlbum(page);
+    const cover = page.locator('#detail-body .album-cover');
+    const place = await cover.boundingBox();
+    const c = middle(place);
+    const hand = await fingers(page);
+    await hand.down({ x: c.x - 40, y: c.y });
+    await expect(lifted(page)).toHaveCount(0);
+    await hand.down({ x: c.x - 40, y: c.y }, { x: c.x + 40, y: c.y });
+    await hand.move({ x: c.x - 80, y: c.y - 30 }, { x: c.x + 80, y: c.y - 30 });
+    const large = await lifted(page).boundingBox();
+    expect(near(large, { x: c.x - place.width, y: c.y - 30 - place.height, width: 2 * place.width, height: 2 * place.height }), JSON.stringify(large)).toBe(true);
+    await expect(cover.locator('img')).toHaveCSS('opacity', '0');  // its place is empty
+    await expect(page.locator('.cover-zoom-dark')).toHaveCSS('opacity', '0.72');
+    await hand.move({ x: c.x - 10, y: c.y }, { x: c.x + 10, y: c.y });  // together: never smaller than its place
+    expect(near(await lifted(page).boundingBox(), place)).toBe(true);
+    await hand.move({ x: c.x - 80, y: c.y }, { x: c.x + 80, y: c.y });
+    await hand.up({ x: c.x - 80, y: c.y });
+    await expect(lifted(page)).toHaveCount(0);  // one is still down
+    await expect(cover.locator('img')).toHaveCSS('opacity', '1');
+    const y = await page.evaluate(() => scrollY);
+    await hand.move({ x: c.x - 80, y: c.y - 200 });
+    expect(await page.evaluate(() => scrollY)).toBe(y);  // it does nothing more
+    await hand.up();
+    await hand.down({ x: c.x - 40, y: c.y });  // and the next time it begins anew
+    await hand.down({ x: c.x - 40, y: c.y }, { x: c.x + 40, y: c.y });
+    await expect(lifted(page)).toHaveCount(1);
+    await hand.up();
+    await expect(lifted(page)).toHaveCount(0);
+  });
+
+  test('one finger on the cover and one beside it are the browser\'s, as is one alone', async ({ page }) => {
+    test.skip(isDesktop(page), 'fingers');
+    await openAlbum(page);
+    const place = await page.locator('#detail-body .album-cover').boundingBox();
+    const c = middle(place);
+    await page.evaluate(() => { window.held = []; addEventListener('touchstart', e => held.push(e.defaultPrevented)); });
+    const hand = await fingers(page);
+    await hand.down(c);
+    await hand.down(c, { x: c.x, y: place.y + place.height + 60 });
+    await hand.up();
+    await hand.down({ x: c.x, y: place.y + place.height + 60 });
+    await hand.down({ x: c.x, y: place.y + place.height + 60 }, c);
+    await hand.up();
+    // and two on the cover, once the page itself is enlarged: they make it small again
+    await page.evaluate(() => { Object.defineProperty(window, 'visualViewport', { value: { scale: 1.9 } }); });
+    await hand.down({ x: c.x - 30, y: c.y }, { x: c.x + 30, y: c.y });
+    await hand.up();
+    expect(await page.evaluate(() => held.some(Boolean))).toBe(false);
+    await expect(lifted(page)).toHaveCount(0);
+  });
+
+  test('on Now Playing: a pinch is no tap, another track meanwhile does not matter, and there is none on the details', async ({ page }) => {
+    test.skip(isDesktop(page), 'fingers');
+    await openLibrary(page);
+    await page.locator('#np-title').click();
+    await landed(page);
+    const cover = page.locator('#npf-cover');
+    await expect(cover.locator('img')).toBeVisible();
+    const c = middle(await cover.boundingBox());
+    const two = d => [{ x: c.x - d, y: c.y }, { x: c.x + d, y: c.y }];
+    const hand = await fingers(page);
+    await hand.down(...two(30));
+    await hand.move(...two(60));
+    await cover.evaluate(el => { el.innerHTML = el.innerHTML; });  // drawn again, as for the next album
+    await hand.move(...two(90));
+    expect((await lifted(page).boundingBox()).width).toBeGreaterThan(2.5 * (await cover.boundingBox()).width);
+    await hand.up();
+    await expect(lifted(page)).toHaveCount(0);
+    await expect(page.locator('#npf-art')).not.toHaveClass(/show-details/);
+    await page.waitForTimeout(450);
+    await page.touchscreen.tap(c.x, c.y);  // a tap still is one
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await expect(page.locator('#npf-art')).not.toHaveClass(/flipping/);
+    await hand.down(...two(30));
+    await hand.move(...two(60));
+    await expect(lifted(page)).toHaveCount(0);
+    await hand.up();
+  });
+
+  test('a pinch on a trackpad does the same; a wheel with the Ctrl key held is the browser\'s', async ({ page }) => {
+    test.skip(!isDesktop(page), 'a trackpad');
+    await openAlbum(page);
+    const place = await page.locator('#detail-body .album-cover').boundingBox();
+    const c = middle(place);
+    const cdp = await page.context().newCDPSession(page);
+    const pinch = deltaY => cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...c, deltaX: 0, deltaY, modifiers: 2 });
+    await page.keyboard.down('Control');
+    await pinch(-40);
+    await page.keyboard.up('Control');
+    await expect(lifted(page)).toHaveCount(0);
+    await page.evaluate(() => {
+      window.widest = 0;
+      new MutationObserver(() => { widest = Math.max(widest, document.querySelector('.cover-zoom-cover')?.getBoundingClientRect().width || 0); })
+        .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+    });
+    await pinch(-40);
+    await pinch(-40);
+    await expect.poll(() => page.evaluate(() => widest)).toBeGreaterThan(place.width * 2);
+    await expect(lifted(page)).toHaveCount(0);  // it is over: back by itself
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.wheel(0, 200);  // a wheel alone scrolls
+    await expect(lifted(page)).toHaveCount(0);
+  });
+
+  test('without movement it follows the fingers, and is back at once', async ({ page }) => {
+    test.skip(isDesktop(page), 'fingers');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openAlbum(page);
+    const c = middle(await page.locator('#detail-body .album-cover').boundingBox());
+    const hand = await fingers(page);
+    await hand.down({ x: c.x - 40, y: c.y }, { x: c.x + 40, y: c.y });
+    await hand.move({ x: c.x - 90, y: c.y }, { x: c.x + 90, y: c.y });
+    await expect(lifted(page)).toHaveCount(1);
+    await hand.up();
+    expect(await lifted(page).count()).toBe(0);
+  });
+});

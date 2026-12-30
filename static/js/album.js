@@ -152,6 +152,7 @@ ${_pathsHtml(album)}
     </div>`;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
   TrackTitles.watch(document.getElementById('detail-body'));
+  if (cover) CoverZoom.on(document.querySelector('#detail-body .album-cover'));
 }
 
 // ── about this album (MusicBrainz + Wikipedia, fetched by the server after scans) ──

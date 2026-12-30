@@ -88,6 +88,15 @@
       <code>arriving-badge</code> <code>album-play</code> <code>pop-menu</code> · <b>Tokens</b> primary, on-primary, surface-high, surface-low, on-surface, on-surface-v, outline, font-headline, radius-lg</div>
   </div>
 
+  <h2>Zoom a cover</h2>
+  <div class="lab-component">
+    <div class="lab-stage">
+      <div class="lab-state" style="width:220px"><small>two fingers, or a pinch on a trackpad</small><div id="cover-zoom-demo" class="album-cover" style="width:100%"></div></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>CoverZoom.on(box, shows)</code> (coverzoom.js): it follows the fingers over the darkened page and goes back once one lifts ·
+      <b>Classes</b> <code>cover-lifted</code> <code>cover-zoom</code> <code>cover-zoom-dark</code> <code>cover-zoom-cover</code> · <b>Tokens</b> scrim, surface-high; the corners are the cover's</div>
+  </div>
+
   <h2>Sets of discs</h2>
   <div class="lab-component">
     <div class="lab-stage" style="display:block">
@@ -327,6 +336,7 @@
 <script src="../js/playlists.js"></script>
 <script src="../js/album.js"></script>
 <script src="../js/discs.js"></script>
+<script src="../js/coverzoom.js"></script>
 <script src="../js/onedisc.js"></script>
 <script src="../js/albumsets.js"></script>
 <script src="../js/albumedit.js"></script>
@@ -348,6 +358,9 @@
   const picked = document.getElementById('card-3').firstElementChild;
   picked.classList.add('selected');
   picked.querySelector('.select-on').insertAdjacentHTML('beforeend', '<span class="select-mark">1</span>');
+  const zoomed = document.getElementById('cover-zoom-demo');
+  zoomed.innerHTML = `<img src="${esc(artUrl(a1, 800))}" alt="">`;
+  CoverZoom.on(zoomed);
   // a set of discs: the hint, the bar and one heading, drawn by the app's own code
   const discs = ['First Light', 'Low Tide', 'Remixes', 'Demos'].map((name, i) => ({ id: i + 1, disc_no: i + 1, disc_title: name }));
   const set = { id: 1, title: 'Orbits', tracks: discs };
