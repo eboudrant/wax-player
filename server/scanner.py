@@ -559,11 +559,18 @@ def disc_set_title(title: str) -> str:
     return t or title
 
 
-def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
+def _untitled_discs_in_sets(c) -> set[str]:
+    """Folders whose discs without a title the owner has put in a set by hand: it stays as it is, with the names given there."""
+    keys = [r[0].split("\x1f") for r in c.execute("SELECT disc_key FROM u.album_set_discs")]
+    return {k[0] for k in keys if len(k) == 2 and _untitled(k[1])}
+
+
+def _disc_folder_titles(rows: list[dict], in_sets: set[str] | frozenset = frozenset()) -> dict[str, str]:
     """Folders whose disc subfolders (CD1/, CD 2/, Disc 3/, Disk4/, "CD5 Name/") are one album: every disc's title,
     without its disc marking, punctuation and case, is the same (an untitled disc joins them). Folder -> the album's
     title (the one of the first disc). Discs with titles of their own (a box of albums, "Parallel" and "871") stay apart.
-    Where no disc has a title (a rip without tags), the folder's name is the album's, as for an album without disc subfolders."""
+    Where no disc has a title (a rip without tags), the folder's name is the album's, as for an album without disc subfolders;
+    not for one of `in_sets`."""
     discs: dict[str, dict[int, list[str]]] = {}
     for t in rows:
         unit, disc = album_folder(t["folder"])
@@ -574,8 +581,8 @@ def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
         titled = {d: [v for v in vs if not _untitled(v)] for d, vs in by_disc.items()}
         keys = {_loose(v) for vs in titled.values() for v in vs}
         if not keys and not (unit.startswith("@") and "/" not in unit):  # "@name" is a music folder of the settings, not an album
-            name = strip_disc(tags.nfc(unit.rpartition("/")[2]))[0]
-            out[unit] = name.split(" - ", 1)[-1]
+            if "/".join(strip_disc(p)[0] for p in unit.split("/")) not in in_sets:
+                out[unit] = tags.of_folder(strip_disc(tags.nfc(unit.rpartition("/")[2]))[0])
         if len(keys) != 1 or len(by_disc) < 2:
             continue  # titles of their own: leave the discs as they are
         first = next(vs for _, vs in sorted(titled.items()) if vs)
@@ -773,7 +780,7 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
         }
         boxes = boxsets.mapping(c)
         side_by_side = _same_title_discs(rows)
-        disc_sets = _disc_folder_titles(rows)
+        disc_sets = _disc_folder_titles(rows, _untitled_discs_in_sets(c))
         groups: dict[str, list[dict]] = {}
         for t in rows:
             group, title, _, by_parent = album_group(t["folder"], t["album"])
