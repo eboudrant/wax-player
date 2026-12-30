@@ -23,10 +23,6 @@ function rules(css) {
   }));
 }
 
-/** The rules for a device in its light setting: a theme with two faces has them (themes/wax.css). */
-const LIGHT = /@media \(prefers-color-scheme: light\) \{\n([\s\S]*?)\n\}/g;
-const lightRules = css => [...css.matchAll(LIGHT)].flatMap(m => rules(m[1]));
-
 /** What a browser works out for one element: var() replaced, from the same element's values. */
 function resolved(tokens) {
   const value = (v, depth = 0) => {
@@ -59,7 +55,6 @@ function themes() {
   const styles = rules(read(DESIGN, '../styles.css'));
   const app = styles.filter(r => /^:root|^\[data-theme/.test(r.selector));
   const charts = r => Object.fromEntries(Object.entries(r.tokens).filter(([k]) => k.startsWith('chart-')));  // the app's own: of its other tokens, none is shared
-  const onWhite = lightRules(read(DESIGN, '../styles.css'));
   const base = Object.assign({}, ...rules(read(DESIGN, 'tokens.css')).map(r => r.tokens), ...app.filter(r => r.selector.startsWith(':root')).map(charts));
   const family = v => v.split(',')[0].replace(/["']/g, '').trim();
   const people = Object.entries(resolved(base)).filter(([k]) => k.startsWith('person-')).map(([k, v]) => [k.slice(7), hex(v)]);
@@ -68,7 +63,7 @@ function themes() {
     people: Object.fromEntries(people),  // the colours of the people who listen, the same in every theme
     default: js.match(/const DEFAULT = '([\w-]+)'/)[1],
     themes: list.map(({ id, name }) => {
-      const css = read(DESIGN, 'themes', `${id}.css`), own = rules(css.replace(LIGHT, '')), white = lightRules(css);
+      const own = rules(read(DESIGN, 'themes', `${id}.css`));
       const page = list => list.filter(r => r.selector.split(',')[0] === `[data-theme="${id}"]`).map(r => r.tokens);  // a rule may name the page and its parts
       const start = { ...base, ...Object.assign({}, ...app.filter(r => r.selector.includes(`"${id}"`)).map(charts)) };
       const partsOn = tokens => {  // the colours of the charts begin anew in each part (styles.css)
@@ -77,7 +72,6 @@ function themes() {
         return parts;
       };
       const t = resolved(Object.assign(start, ...page(own)));
-      const light = white.length ? resolved(Object.assign({}, start, ...onWhite.filter(r => r.selector.includes(`"${id}"`)).map(charts), ...page(white))) : null;
       // of the app's own rules, the last one that names this theme (or all) says the look of its meters; it may have two
       const look = Object.assign({}, ...styles.filter(r => !r.selector.includes('data-meters=') && (r.selector.startsWith(':root') || r.selector.includes(`"${id}"`))).map(r => r.tokens));
       const faces = (look['meter-choice'] === 'none' ? look['meter-face'] : look['meter-choice']).split(/\s+/);
@@ -88,8 +82,6 @@ function themes() {
         meters: faces,  // the looks of its VU meters: the first is the one it starts with
         colors: colors(t),
         parts: partsOn(t),  // a part of the app with colours of its own: chrome (the bars), bar (the player's), now (Now Playing)
-        // a theme with two faces: the one above for a device in its dark setting, this one for the light setting
-        ...(light && { light_face: { light: light['color-scheme'] === 'light', colors: colors(light), parts: partsOn(light) } }),
       };
     }),
   };
