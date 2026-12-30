@@ -1234,6 +1234,8 @@ class Player:
                 return state
             anew = browser.is_browser(self.device) and not self.device.uri  # it came back and holds no track, whatever it did before
             if (anew or self.transport in ("STOPPED", "NO_MEDIA_PRESENT")) and self.queue:
+                if anew:
+                    self._close_listen("stopped")  # if it is still open: its page closed there, and Play goes on from it
                 if self.ended:  # what was added after the end, or the queue from its start
                     return self._play_on(self._next_pos() or 0)
                 pos = min(max(self.index, 0), len(self.queue) - 1)

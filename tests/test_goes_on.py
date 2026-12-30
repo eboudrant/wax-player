@@ -112,6 +112,8 @@ class GoesOnTest(unittest.TestCase):
         if not claim:
             pl.goes_on(dev, c.tab, c.report())
         d = dev.sync(c.tab, c.report(), claim=claim)
+        if not claim:
+            pl.follow()
         c.take(d)
         return d
 
@@ -633,10 +635,19 @@ class GoesOnTest(unittest.TestCase):
         self.restart()
         is_there().resume()  # the server started again: its queue is there
         self.assertIn("/media/1.", handler.Handler._browser(h, False, body)["uri"])
-        browser.forget(browser.udn_of(CLIENT))  # its page was closed, and its device forgotten, while its player is still here
-        is_there().resume()
-        d = handler.Handler._browser(h, False, body)
+
+    def test_a_browser_that_comes_back_goes_on_in_its_track(self):
+        """Its page was closed and its device forgotten, while its player is still here and thinks that it plays."""
+        self.plays(Client(), pos=70.0)
+        browser.forget(browser.udn_of(CLIENT))
+        c = Client()
+        with mock.patch.object(player.Player, "_seek_once_playing") as to:
+            self.sync(c)
+            pl = self.pl(c)
+            pl.resume()
+            d = self.sync(c)
         self.assertEqual(("/media/1." in d["uri"], d["want"]), (True, "PLAYING"))
+        to.assert_called_once_with(70.0)
 
     # ── the server was there all the time, the client was not ──
 
