@@ -9,7 +9,8 @@ on at once: nothing of them is kept here, and no program ever gets the publisher
 - A pause: a player that takes nothing for LET_GO seconds holds its line to us, and we hang up at the publisher. Once it wants more, the file is
   opened again at the byte where it was. So a few paused devices do not take all the places.
 - A publisher that hangs up is asked again at that byte, but not for ever (TRIES), and one that sends next to nothing comes to an end too.
-- Two files are never put together: with another size or version the answer is cut short, and the player asks anew. Publishers may put other
+- Two files are not put together: with another size or version, or other bytes where there is no version, the answer is cut short, and the player
+  asks anew. Publishers may put other
   advertising in for each request, so the place that the first answer led to is asked first, for as long as it holds.
 """
 
@@ -100,10 +101,8 @@ def _part(address: str, start: int, end: int | None = None, mark: str = "") -> t
             raise outward.Refused("answer")
         if size > outward.EPISODE.most:
             raise outward.Refused("big")
-        tag, date = answer.headers.get("ETag") or "", answer.headers.get("Last-Modified") or ""
-        if not re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', tag):
-            tag = date if re.fullmatch(r"[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d GMT", date, re.ASCII) else ""
-        return answer, last, size, tag
+        tag = answer.headers.get("ETag") or ""  # not the date: some publishers say now, each time
+        return answer, last, size, tag if re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', tag) else ""
     except BaseException:
         answer.close()
         raise
@@ -128,13 +127,16 @@ def _take(answer: outward.Answer, least: int) -> bytes:
     return got
 
 
-def _look(number: int, address: str) -> File:
+def _look(number: int, address: str, before: File | None) -> File:
     answer, last, size, mark = _part(address, 0, HEAD - 1)
     with answer:
-        what = kind(_take(answer, last + 1))
+        head = _take(answer, last + 1)[: last + 1]
+        what = kind(head)
         if not what:
             raise outward.Refused("answer")
-        version = hashlib.sha256(f"{number}\n{address}\n{mark}\n{size}".encode()).hexdigest()[:32]
+        if before and before.address == address and before.size == size and before.mark != mark:
+            mark = ""  # another one at each request, perhaps: the bytes tell (Reader._tail)
+        version = hashlib.sha256(f"{number}\n{address}\n{mark}\n{size}\n".encode() + head).hexdigest()[:32]
         return File(address, answer.at, size, mark, what, version)
 
 
@@ -152,7 +154,7 @@ def file(number: int, address: str, anew: bool = False) -> File:
         if missed == address and now < until:
             raise Failed(status)
     try:
-        f = _look(number, address)
+        f = _look(number, address, f)
     except outward.Refused as e:
         status = {"busy": 503, "gone": 404}.get(e.why, 502)
         if e.why != "busy":
@@ -213,8 +215,8 @@ class Reader:
         except BaseException:
             self.holds = False
             raise
-        self._answer, self._until, self._address = answer, last + 1, answer.at
-        if size != self.file.size or mark != self.file.mark:
+        self._answer, self._part_from, self._until, self._address = answer, begin, last + 1, answer.at
+        if size != self.file.size or self.file.mark and mark != self.file.mark:
             raise Changed
         if back:
             again = _take(self._answer, back)
@@ -268,7 +270,6 @@ class Reader:
                     if not piece:
                         if self._answer is None:
                             self._open()
-                            self._part_from = self.at
                         piece, self._ready = self._ready or self._answer.read(), b""
                 except Changed:
                     return b""
@@ -278,7 +279,7 @@ class Reader:
                             return b""
                         time.sleep(LOOKS)
                         continue
-                    if e.why in ("gone", "answer"):
+                    if e.why in ("gone", "answer") or self._tries > 1:
                         self._address = self.file.address  # where it led holds no longer: the feed's own address may lead elsewhere now
                 self._waited += time.monotonic() - began
                 piece = piece[: max(0, self._until - self.at)]

@@ -252,7 +252,7 @@ class Relay(test_outward.Internet, test_door.Doors):
         self.assertEqual([p for _, p, _ in self.server.asked], ["/a", "/walk1.mp3", "/b", "/b"])
 
     def test_two_files_of_one_size_without_a_version(self):
-        """No ETag: the date counts, and without one too, what was there before has to be there still."""
+        """No ETag: what was there before has to be there still, whatever the date says."""
         for date in ("Mon, 01 Jun 2026 20:00:00 GMT", None):
             for changes in (False, True):
                 self.sound = SOUND
@@ -281,6 +281,51 @@ class Relay(test_outward.Internet, test_door.Doors):
                     self.assertTrue(e.exception.partial == SOUND[:700_000])
                 else:
                     self.assertTrue(self.get()[2] == SOUND, date)
+
+    def test_versions_that_cannot_be_relied_on(self):
+        """A date or an ETag of its own for each request, and a weak one with a publisher that knows no If-Range."""
+        asked = []
+
+        def answer(h):
+            asked.append(h.headers["If-Range"])
+            n, (first, last) = len(asked), map(int, h.headers["Range"][6:].split("-"))
+            headers = {"date": {"Last_Modified": f"Mon, 01 Jun 2026 20:00:{n:02} GMT"}, "weak": {"ETag": 'W/"1"'}, "moving": {"ETag": f'"{n}"'}}[how]
+            if h.headers["If-Range"] and how == "weak":
+                return h.say(200, SOUND, **headers)
+            body = SOUND[first : last + 1]
+            h.say(206, body[:700_000], len(body), Content_Range=f"bytes {first}-{last}/{SIZE}", **headers)
+            h.close_connection = True
+
+        self.server.answers["/walk1.mp3"] = answer
+        for way in ("date", "weak", "moving"):
+            how = way
+            asked.clear()
+            self.forget()
+            with self.subTest(way), mock.patch.object(podcastrelay.time, "sleep"):
+                status, headers, body = self.get(Range="bytes=5-99")
+                self.assertEqual((status, body), (206, SOUND[5:100]))
+                again = self.get()
+                self.assertTrue(again[2] == SOUND)
+                self.assertEqual(again[1]["ETag"], headers["ETag"], "a player goes on with what it has")
+
+    def test_parts_of_64_kb_without_a_version(self):
+        def answer(h):
+            first, last = map(int, h.headers["Range"][6:].split("-"))
+            last = min(last, first + 65_535)
+            h.say(206, SOUND[first : last + 1], Content_Range=f"bytes {first}-{last}/{SIZE}")
+
+        self.server.answers["/walk1.mp3"] = answer
+        self.assertTrue(self.get()[2] == SOUND)
+
+    def test_where_it_led_is_no_more(self):
+        led = ["https://pod.example/a", "https://files.example/b"]
+        self.server.answers |= {"/walk1.mp3": lambda h: h.say(302, Location=led[0]), "/a": self.publisher, "/b": self.publisher}
+        with podcastrelay.Reader(podcastrelay.file(self.number, URL), 0, SIZE - 1) as r, mock.patch.object(podcastrelay.time, "sleep"):
+            self.let_go(r)
+            at = r.at
+            led.pop(0)
+            self.names["pod.example"] = []
+            self.assertTrue(b"".join(r.pieces()) == SOUND[at:])
 
     def test_a_publisher_that_sends_less_at_a_time(self):
         def answer(h):
