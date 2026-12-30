@@ -1565,7 +1565,7 @@
       tick();
       return {
         albums: listed().length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: s.regrouped,
-        album_info: { running: false }, covers: { running: false }, box_sets: { running: false }, version: 'demo', library: 'demo',
+        album_info: { running: false }, covers: { running: false }, labels: { running: false, done: 0, total: 0 }, box_sets: { running: false }, version: 'demo', library: 'demo',
         profiles: profiles(), profile: who, admin: admin(), podcasts: !!s.podcastsOn, ...look(),
       };
     }

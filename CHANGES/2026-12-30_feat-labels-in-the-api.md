@@ -9,6 +9,7 @@ first, only additions to the API; where the filter stands on the page comes late
   filter the wall, as with genres.
 - An album's page says its labels, the first one first.
 - Names that differ only in capitals, accents or "Records" at the end are one label. MusicBrainz keeps some names twice, one for each company that had it. Country branches stay apart.
+- While the server looks for labels, `/api/status` says for how many of the albums that is done.
 - A set has the labels of its discs, unless it has its own.
 - Signed in from outside, the list is there as genres and tags are.
 

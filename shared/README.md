@@ -51,7 +51,7 @@ limit, one at least), a slanted swipe too, and a quick flick exactly that: `case
 
 **Record labels** (`"labels"` in `can`): `GET /api/labels` is the whole list, those with the most albums first: `id`, `name`, `count` and `albums`, the numbers of the albums.
 An album's page has its own in `labels`, the first one first. An album can have several, and many have none. "X", "x" and "X Records" are one label, known by its `id`: keep
-that, never the name, which is only shown. On a new installation they come in the course of some hours. They are the labels an album came out on first, from MusicBrainz.
+that, never the name, which is only shown. On a new installation they come in the course of some hours: `labels` in `/api/status` says for how many albums that is done (`running`, `done`, `total`). They are the labels an album came out on first, from MusicBrainz.
 
 **One disc** (`"one_disc"` in `can`): a set, or one album of several discs, can be one disc. `GET /api/sets/draft?albums=<ids>` then has `merged`, `order_from` ("files",
 "tags", "albums" or "hand") and `tracks` in their order; `&alone=1` leaves likely sets out, for one album. `POST /api/sets` and `/api/sets/<id>` take `"merged": true` and `tracks`,
