@@ -345,6 +345,18 @@ class EpisodeTest(test_podcastrelay.Publisher):
             self.assertEqual(self.pl._goes_on[1], 2995)
             self.pl._started += 1
 
+    def test_a_refused_play_changes_nothing(self):
+        robin = profiles.add("Robin")
+        self.paused_at(1200)
+        self.elsewhere(3000)
+        self.pl._paused_at = time.time() - player.PAUSE_ENDS_LISTEN - 1
+        with mock.patch.object(self.dev, "call", side_effect=UpnpError("no answer")), mock.patch.object(profiles, "current", lambda: robin):
+            self.assertRaises(UpnpError, self.pl.resume)
+        self.assertEqual(([e.by for e in self.pl.queue], self.place(), self.place(robin)), (["main"], (3000, 0), None))
+        self.pl.resume()
+        self.assertEqual(self.pl._goes_on[1], 2995, "asked once more, it goes on there")
+        self.pl._started += 1
+
     def test_moved_while_it_was_paused_after_the_server_started(self):
         self.paused_at(1200)
         queue, index = self.pl.queue, self.pl.index
