@@ -1,11 +1,11 @@
-// The demo site's collection: demo/catalog.js (real albums, MusicBrainz data, CC0) turned into the same shape as the
-// screenshot tests' fake data (demo/fake-data.js), so demo/fake-api.js serves either.
-// The owner's part is invented and seeded, so every visitor starts from the same library: file formats, folders,
-// date added, tags, likes and about two years of listening history. Covers come from the Cover Art Archive.
+// The demo site's collection: demo/demo-albums.js turned into the same shape as the screenshot tests' fake data
+// (demo/fake-data.js), so demo/fake-api.js serves either.
+// The owner's part is invented and seeded, so every visitor starts from the same library: folders, date added, tags, likes
+// and about two years of listening history.
 // Loaded with require() in Node and importScripts() in the service worker (as self.WaxDemoData).
 
 (function (root) {
-  function createDemoData(CATALOG, FAKE) {
+  function createDemoData({ ALBUMS: CATALOG, MIX }, FAKE) {
     const NOW = Math.floor(Date.now() / 1000 / 86400) * 86400;  // today, so "recently added" and stats look current
     const DAY = 86400;
 
@@ -17,55 +17,35 @@
     };
     const pick = list => list[Math.floor(rand() * list.length)];
 
-    const FORMATS = [
-      [0.52, 'FLAC 16/44.1', 'flac', 44100, 16], [0.12, 'FLAC 24/96', 'flac', 96000, 24], [0.06, 'FLAC 24/48', 'flac', 48000, 24],
-      [0.04, 'FLAC 24/192', 'flac', 192000, 24], [0.18, 'MP3', 'mp3', 44100, 0], [0.05, 'AIFF 16/44.1', 'aiff', 44100, 16],
-      [0.03, 'WAV 16/44.1', 'wav', 44100, 16],
-    ];
-    const format = () => {
-      let r = rand();
-      for (const f of FORMATS) if ((r -= f[0]) <= 0) return f;
-      return FORMATS[0];
-    };
     const TAGS = ['desert island', 'sunday morning', 'late night', 'own on vinyl', 'road trip', 'dinner', 'headphones'];
 
-    // the colour of some covers (server/covercolors.py), by the start of their release id: the demo has no server to look at the others
-    const COVER_COLORS = {
-      '03689b03': '#2084b3', '064fa38d': '#294c4b', '0ba087fc': '#b69d77', '0c727a84': '#b98246', '10600476': '#97834c', '1bba876e': '#c8bd30',
-      '21d098df': '#a49c7e', '232ed2df': '#93729d', '23a92dc8': '#c96063', '29605d1d': '#594c8a', '2e6cec99': '#bb7e52', '3b1206b6': '#365139',
-      '46c3472f': '#714f3d', '4d8ca766': '#b4423c', '4f2aadf4': '#598178', '554484cc': '#7c563b', '5fc810b6': '#c1989b', '8294645a': '#6a4131',
-      '87b4a614': '#a4a58b', '8925c61b': '#8594b3', '89c1282b': '#f9fbdf', '9795c506': '#1d2e54', '9fe22563': '#aa9a68', 'a93dbb10': '#f37626',
-      'bb059eb0': '#a5a083', 'c77121b6': '#8fb19a', 'd6e5c70c': '#dcd9bc', 'db2e5495': '#3f2128', 'e272a5ce': '#d9c690', 'f54d9c67': '#7e6574',
-      'f96df5d2': '#cc4a4a',
-    };
-
-    const ALBUMS = [], TRACKS = new Map(), META = new Map();
+    const ALBUMS = [], TRACKS = new Map(), META = new Map(), PIECES = new Map();  // of a track: its file in demo-music/, outline and levels
     CATALOG.forEach((c, i) => {
       const id = i + 1;
-      const [, label, codec, rate, bits] = format();
+      const [codec, rate, bits] = ['aac', 44100, 0];
       const year = Number((c.date || '').slice(0, 4)) || 0;
-      const tracks = c.tracks.map(([title, duration, disc], n) => ({ title, duration, disc }));
-      const added = NOW - Math.floor(rand() * 3 * 365) * DAY - Math.floor(rand() * DAY);
+      const tracks = c.tracks.map(([title, duration, disc, piece]) => ({ title, duration, disc, piece }));
+      const added = NOW - c.added * DAY;
       const tags = [];
       for (const t of TAGS) if (rand() < 0.07) tags.push(t);
       const album = {
-        id, title: c.title, artist: c.artist, year, genre: c.genre, format: label,
+        id, title: c.title, artist: c.artist, year, genre: c.genre, format: c.format,
         track_count: tracks.length, duration: tracks.reduce((s, t) => s + t.duration, 0), added_at: added,
-        art_hash: `mb${String(id).padStart(4, '0')}`, cover_color: COVER_COLORS[c.release.slice(0, 8)] ?? null,
+        art_hash: `demo${id}`, cover_color: c.color,
         folder: `${c.genre}/${c.artist.replace(/\//g, '-')} - ${c.title.replace(/\//g, '-')}${year ? ` (${year})` : ''}`,
         tags, liked: rand() < 0.1, plays: 0,
       };
       ALBUMS.push(album);
-      META.set(id, { c, codec, rate, bits });
+      META.set(id, c);
       let disc = 0, no = 0;
       TRACKS.set(id, tracks.map((t, n) => {
         if (t.disc !== disc) { disc = t.disc; no = 0; }
         no += 1;
-        const ext = codec === 'aiff' ? 'aif' : codec;
+        if (t.piece) PIECES.set(id * 1000 + n + 1, t.piece);
         return {
           id: id * 1000 + n + 1, title: t.title, artist: c.artist, track_no: no, disc_no: t.disc, disc_title: c.title,
           duration: t.duration, codec, sample_rate: rate, bits,
-          path: `${album.folder}/${t.disc ? `${t.disc}-` : ''}${String(no).padStart(2, '0')}.${ext}`,
+          path: `${album.folder}/${t.disc ? `${t.disc}-` : ''}${String(no).padStart(2, '0')}.m4a`,
           liked: rand() < 0.03, plays: 0,
         };
       }));
@@ -105,54 +85,32 @@
       if (t.duration >= 30 && heard >= Math.min(t.duration / 2, 240)) t.plays += 1;  // a play, as the server counts it
     }
     for (const a of ALBUMS) a.plays = TRACKS.get(a.id).reduce((s, t) => s + t.plays, 0);
-    // start with the most played album in the queue
     const top = [...ALBUMS].sort((x, y) => y.plays - x.plays);
 
-    const coverUrl = (hash, size) => {
-      const id = Number(String(hash).replace(/^mb/, ''));
-      const m = META.get(id);
-      return m ? `https://coverartarchive.org/release/${m.c.release}/front-${size > 300 ? 500 : 250}` : null;
-    };
-
-    /** The same cover straight from the archive's store: its first service takes seconds to say where that is, so the catalog knows it (`cover`).
-     * null: not known. It may lead to nothing once somebody replaces the cover there: `coverUrl` always leads to the one of now. */
-    const coverNear = (hash, size) => {
-      const c = META.get(Number(String(hash).replace(/^mb/, '')))?.c;
-      return c?.cover ? `https://archive.org/download/mbid-${c.release}/mbid-${c.release}-${c.cover}_thumb${size > 300 ? 500 : 250}.jpg` : null;
-    };
+    const coverSvg = hash => META.get(Number(String(hash).replace(/^demo/, '')))?.cover || FAKE.coverSvg(String(hash));  // a podcast's picture is FAKE's
 
     function tracksFor(album) {
       return (TRACKS.get(album.id) || []).map(t => ({ ...t }));
     }
 
-    // a likely set to group (the demo's fake API suggestions): two records of one series
-    const idOf = title => ALBUMS.find(a => a.title === title)?.id;
-    const ambient = [[idOf('Ambient 1: Music for Airports'), 'Music for Airports'], [idOf('Ambient 2: The Plateaux of Mirror'), 'The Plateaux of Mirror']];
-    const SETS = ambient.every(([id]) => id) ? [{ place: 'Ambient/Brian Eno - Ambient', title: 'Ambient', artist: 'Brian Eno', year: 1978, discs: ambient }] : [];
-
     function albumDetail(id) {
       const a = ALBUMS.find(x => x.id === id) || ALBUMS[0];
-      const { c } = META.get(a.id);
+      const c = META.get(a.id);
       return {
-        ...a, path: `/volume1/music/${a.folder}`, tracks: tracksFor(a),
-        discogs_url: c.discogs ? `https://www.discogs.com/${c.discogs}` : '', discogs_covers: false,  // the demo has no token
-        info: {
-          status: 'found', first_release_date: c.date, primary_type: 'Album', genres: c.tags,
-          links: [{ type: 'MusicBrainz', url: `https://musicbrainz.org/release-group/${c.rg}` }],
-        },
+        ...a, path: `/volume1/music/${a.folder}`, tracks: tracksFor(a), discogs_url: '', discogs_covers: false,  // the demo has no token
+        info: { status: 'found', first_release_date: c.date, primary_type: 'Album', genres: c.tags, lead: c.about, source: c.source, links: c.links },
       };
     }
 
     function coverCandidates(source, albumId) {
       const a = ALBUMS.find(x => x.id === Number(albumId));
-      if (!a) return [];
-      const url = coverUrl(a.art_hash, 500);
-      if (source === 'files') return [{ source, label: 'folder.jpg', detail: '', digest: a.art_hash, thumb: `/art/${a.art_hash}-300.jpg` }];
-      if (source === 'musicbrainz') return [{ source, label: a.title, detail: `${a.year} · Cover Art Archive`, thumb: coverUrl(a.art_hash, 250), url }];
-      return [];
+      return a && source === 'files' ? [{ source, label: 'folder.jpg', detail: '', digest: a.art_hash, thumb: `/art/${a.art_hash}-300.jpg` }] : [];
     }
 
+    const bytesOf = text => Array.from(atob(text), ch => ch.charCodeAt(0));
     function waveformJson(duration, trackId = 0) {
+      const piece = PIECES.get(trackId);
+      if (piece) return { duration, points: bytesOf(piece.outline) };
       let s = trackId * 7919 + 17;
       const r = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
       const a = 4 + r() * 10, b = r() * 6, intro = 0.04 + r() * 0.1, outro = 0.8 + r() * 0.15;
@@ -164,10 +122,15 @@
       return { duration, points };
     }
 
+    function metersJson(duration, trackId) {
+      const piece = PIECES.get(trackId);
+      return piece ? { rate: piece.rate, duration, frames: atob(piece.levels).length / 4, levels: piece.levels } : FAKE.metersJson(duration, trackId);
+    }
+
     // library statistics, as /api/stats/library computes them on a real server
     function libraryStats() {
       const all = ALBUMS.flatMap(a => TRACKS.get(a.id).map(t => ({ t, a })));
-      const bytesPerSec = t => (t.codec === 'mp3' ? 40000 : (t.sample_rate * t.bits * 2) / 8 * (t.codec === 'flac' ? 0.6 : 1));
+      const bytesPerSec = t => (t.codec === 'aac' ? 16000 : (t.sample_rate * t.bits * 2) / 8 * (t.codec === 'flac' ? 0.6 : 1));
       const size = list => list.reduce((s, { t }) => s + t.duration * bytesPerSec(t), 0);
       const dur = list => list.reduce((s, { t }) => s + t.duration, 0);
       const group = (key, list = all) => {
@@ -181,8 +144,8 @@
       };
       const count = (m, f = v => v.length) => [...m].map(([label, v]) => ({ label, count: f(v) })).sort((x, y) => y.count - x.count);
       const albumsOnly = list => new Set(list.map(x => x.a.id)).size;
-      const formats = [...group(({ t }) => t.codec.toUpperCase().replace('AIFF', 'AIFF'))].map(([label, v]) => ({ label, tracks: v.length, size: size(v), duration: dur(v) }));
-      const quality = count(group(({ t }) => (t.codec === 'mp3' ? 'Lossy' : t.bits > 16 || t.sample_rate > 48000 ? 'Hi-res' : 'CD quality')));
+      const formats = [...group(({ t }) => t.codec.toUpperCase())].map(([label, v]) => ({ label, tracks: v.length, size: size(v), duration: dur(v) }));
+      const quality = count(group(({ t }) => (t.codec === 'aac' ? 'Lossy' : t.bits > 16 || t.sample_rate > 48000 ? 'Hi-res' : 'CD quality')));
       const resolutions = count(group(({ t }) => (t.bits ? `${t.bits} bit / ${t.sample_rate / 1000} kHz` : 'Lossy')))
         .filter(r => r.label !== 'Lossy');
       const decades = count(group(({ a }) => (a.year ? `${Math.floor(a.year / 10) * 10}s` : 'Unknown')), albumsOnly).sort((x, y) => x.label.localeCompare(y.label));
@@ -212,14 +175,15 @@
     // the owner's playlists: a track of each of some albums, one thrown away (server/playlists.py)
     const nth = (list, n) => list.map((a, i) => TRACKS.get(a.id)[(n + i) % TRACKS.get(a.id).length].id);
     const PLAYLISTS = [
-      { id: 'demo-playlist-0001', name: 'Sunday morning', changed: NOW - 7200, tracks: nth(top.slice(0, 14), 1) },
-      { id: 'demo-playlist-0002', name: 'For the train', changed: NOW - 3 * 86400, tracks: nth(top.slice(6, 15), 0) },
-      { id: 'demo-playlist-0003', name: 'Rain on the roof', changed: NOW - 9 * 86400, tracks: nth(top.slice(10, 18), 2) },
-      { id: 'demo-playlist-0004', name: 'Old favourites', changed: NOW - 40 * 86400, deleted_at: NOW - 5 * 86400, tracks: nth(top.slice(2, 7), 0) },
+      { id: 'demo-playlist-0001', name: 'Demo mix', changed: NOW - 3600, tracks: MIX.map(([a, t]) => TRACKS.get(a + 1)[t].id) },
+      { id: 'demo-playlist-0002', name: 'Sunday morning', changed: NOW - 7200, tracks: nth(top.slice(0, 14), 1) },
+      { id: 'demo-playlist-0003', name: 'For the train', changed: NOW - 3 * 86400, tracks: nth(top.slice(6, 15), 0) },
+      { id: 'demo-playlist-0004', name: 'Rain on the roof', changed: NOW - 9 * 86400, tracks: nth(top.slice(10, 18), 2) },
+      { id: 'demo-playlist-0005', name: 'Old favourites', changed: NOW - 40 * 86400, deleted_at: NOW - 5 * 86400, tracks: nth(top.slice(2, 7), 0) },
     ];
     return {
-      PODCASTS: FAKE.PODCASTS, PODCAST_PLACES: FAKE.PODCAST_PLACES, PODCAST_FOUND: FAKE.PODCAST_FOUND, PLAYLISTS, NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverNear, coverSvg: FAKE.coverSvg,
-      HISTORY, START_ALBUMS: [top[0].id, top[1].id],
+      PODCASTS: FAKE.PODCASTS, PODCAST_PLACES: FAKE.PODCAST_PLACES, PODCAST_FOUND: FAKE.PODCAST_FOUND, PLAYLISTS, NOW, ALBUMS, SETS: [], tracksFor, albumDetail, coverCandidates, waveformJson, metersJson, coverSvg,
+      HISTORY, START_ALBUMS: [ALBUMS[0].id, ALBUMS[1].id], theme: 'wax', fileOf: id => PIECES.get(id)?.file || null,
       RENDERERS: FAKE.RENDERERS,
       LIBRARIES: {
         folders: [{ name: '', path: '/music', display: '/volume1/music', primary: true, available: true, tracks: total }],

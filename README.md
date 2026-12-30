@@ -10,19 +10,19 @@ with the iOS and Android apps.
 - **Your server.** It is self-hosted: it runs in your home, on your own machine.
 - **Your hi-fi.** The music goes straight to your network player, as it is, without being converted.
 
-**[Try the demo](https://eboudrant.github.io/wax-player/)** in your browser: the real pages with about 400 well-known albums, without sound.
+**[Try the demo](https://eboudrant.github.io/wax-player/)** in your browser: the real pages with free recordings that you can play.
 
 <p align="center">
-  <img src="tests/screenshots/desktop/album.png" width="820" alt="An album's page on a computer">
+  <img src="docs/pictures/album.png" width="820" alt="An album's page on a computer">
 </p>
 <p align="center">
-  <img src="tests/screenshots/mobile/library.png" width="200" alt="The library on a phone">
-  <img src="tests/screenshots/mobile/now-playing.png" width="200" alt="The Now Playing screen">
-  <img src="tests/screenshots/mobile/history.png" width="200" alt="History">
-  <img src="tests/screenshots/mobile/settings.png" width="200" alt="Settings">
+  <img src="docs/pictures/library.png" width="200" alt="The library on a phone">
+  <img src="docs/pictures/now-playing.png" width="200" alt="The Now Playing screen">
+  <img src="docs/pictures/history.png" width="200" alt="History">
+  <img src="docs/pictures/settings.png" width="200" alt="Settings">
 </p>
 
-<sub>The albums and covers in the pictures are invented.</sub>
+<sub>The pictures show the demo. Its music is by [Kimiko Ishizaka and Chris Zabriskie](demo/demo-music/v2/CREDITS.md), its covers are drawn for it, and the listener is invented.</sub>
 
 ## How you use it
 

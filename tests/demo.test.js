@@ -108,26 +108,237 @@ test('track list sorts, pages and searches; unknown paths are 404', () => {
   assert.equal(api.handle('POST', '/api/libraries/add', new URLSearchParams(), { path: '/' }).status, 400);
 });
 
-test('demo collection: real albums become the fake API data, the same for every visitor', () => {
+/** The demo site as a visitor has it: its albums, and the browser that asks. */
+function visit(saved = null) {
   const { createDemoData } = require('../demo/demo-data.js');
-  const catalog = Array.from({ length: 30 }, (_, i) => ({
-    q: `Artist ${i} | Album ${i}`, genre: i % 2 ? 'Jazz' : 'Rock', artist: `Artist ${i}`, title: `Album ${i}`, date: `19${60 + i}-01-01`,
-    rg: `rg-${i}`, release: `rel-${i}`, tags: ['jazz'],
-    tracks: Array.from({ length: 8 }, (_, n) => [`Song ${n}`, 200 + n, i === 3 ? (n < 4 ? 1 : 2) : 0]),
-  }));
-  const a = createDemoData(catalog, D), b = createDemoData(catalog, D);
-  assert.deepEqual(a.ALBUMS, b.ALBUMS, 'seeded: every visitor gets the same library');
-  assert.equal(a.ALBUMS.length, 30);
-  assert.equal(a.tracksFor(a.ALBUMS[3]).filter(t => t.disc_no === 2)[0].track_no, 1, 'track numbers restart on each disc');
-  assert.match(a.coverUrl(a.ALBUMS[5].art_hash, 800), /^https:\/\/coverartarchive\.org\/release\/rel-5\/front-500$/);
-  assert.equal(a.albumDetail(6).info.links[0].url, 'https://musicbrainz.org/release-group/rg-5');
-  assert.ok(a.HISTORY.length > 1000);
-  const api = createFakeApi(a, null);
-  const stats = api.handle('GET', '/api/stats', new URLSearchParams('days=30')).body;
-  assert.ok(stats.totals.plays > 0 && stats.top_albums.length > 0);
-  const q = api.handle('GET', '/api/player/queue', new URLSearchParams()).body;
-  assert.equal(q.items[0].album_id, a.START_ALBUMS[0], 'the queue starts with the most played album');
-  assert.equal(a.LIBRARY_STATS.totals.tracks, 240);
+  const data = createDemoData(require('../demo/demo-albums.js'), D);
+  let t = 1_000_000;
+  const api = createFakeApi(data, saved, () => t), me = 'client=demo-browser-1';
+  const get = (p, q = '') => api.handle('GET', p, new URLSearchParams(`${me}&${q}`)).body;
+  const post = (p, b = {}) => api.handle('POST', p, new URLSearchParams(me), b);
+  /** What the page says and hears back: `report` over what a page with nothing says. */
+  const sync = (report = {}, tab = 'a') => post('/api/browser/sync', { client: 'demo-browser-1', tab, name: 'Chrome on Mac',
+    report: { cmd: 0, uri: '', state: 'STOPPED', load: 0, seek: 0, position: 0, volume: 100, ...report } }).body;
+  return { data, api, get, post, sync, advance: s => { t += s * 1000; } };
+}
+
+test('the demo collection: three real albums many times, each with a cover of its own, the same for every visitor', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const { data, get } = visit(), again = visit().data;
+  assert.deepEqual(data.ALBUMS, again.ALBUMS, 'seeded: every visitor gets the same library');
+  assert.equal(data.ALBUMS.length, 60);
+  assert.equal(new Set(data.ALBUMS.map(a => a.title)).size, 60);
+  const covers = data.ALBUMS.map(a => data.coverSvg(a.art_hash));
+  assert.equal(new Set(covers).size, 60);
+  assert.ok(covers.every(c => c.startsWith('<svg') && !/NaN|undefined/.test(c)));
+  const list = JSON.parse(fs.readFileSync(path.join(__dirname, '../demo/demo-music/v2/list.json'), 'utf8')).tracks;
+  const shown = data.ALBUMS.slice(0, 3).flatMap(a => data.tracksFor(a).map(t => ({ ...t, file: data.fileOf(t.id) })));
+  assert.deepEqual(shown.map(t => [t.file, t.title, t.artist, t.duration]).sort(), list.map(t => [`${t.in || 'v2'}/${t.file}`, t.title, t.artist, t.seconds]).sort(),
+    'every piece of the list, by its own name (tools/build_demo_levels.py makes demo-levels.js again)');
+  for (const t of shown) {
+    assert.ok(fs.existsSync(path.join(__dirname, '../demo/demo-music', t.file)));
+    assert.equal(get(`/api/tracks/${t.id}/waveform`).points.length, 1000);
+    const m = get(`/api/tracks/${t.id}/meters`);
+    assert.ok(Math.abs(m.frames / m.rate - t.duration) < 1, t.title);
+  }
+  const q = get('/api/player/queue');
+  assert.equal(q.items[0].album_id, 1);
+  assert.equal(data.LIBRARY_STATS.totals.tracks, 300);
+});
+
+test('the demo begins in Wax, the invented data of the page tests does not', () => {
+  const { api, get, post } = visit();
+  assert.deepEqual([get('/api/status').theme, get('/api/status').cover_colors], ['wax', 'off']);
+  post('/api/settings/theme', { theme: 'pixel' });
+  assert.equal(visit(api.state()).get('/api/status').theme, 'pixel');
+  const kept = visit({ theme: 'pixel' });  // what sw.js keeps of a visit before the albums changed
+  assert.deepEqual([kept.get('/api/status').theme, kept.get('/api/player/queue').items.length], ['pixel', visit().get('/api/player/queue').items.length]);
+  assert.equal(setup().get('/api/status').theme, 'black-hifi');
+});
+
+test('each album of the demo says whose music it is, by what licence, and that it is there again', () => {
+  const { get } = visit();
+  for (const id of [1, 2, 3, 4, 59]) {
+    const { info, artist } = get(`/api/albums/${id}`);
+    assert.ok(info.lead.includes(artist));
+    assert.ok(info.links.some(l => l.type === 'CC BY 4.0' && l.url === 'https://creativecommons.org/licenses/by/4.0/'));
+    assert.ok(info.links.some(l => l.url.endsWith('/demo/demo-music/v2/CREDITS.md')));
+    assert.ok(info.links.every(l => l.url.startsWith('https://')));
+    assert.match(info.source, /made into smaller files/);
+    assert.equal(/This is the album “.+” again/.test(info.lead), id > 3);
+  }
+});
+
+test('the demo plays in this browser: nothing is fetched before Play, then track after track', () => {
+  const { get, post, sync, advance } = visit();
+  assert.equal(get('/api/player').zone, 'browser:demo-browser-1', 'the first thing chosen');
+  assert.equal(get('/api/renderers').renderers[0].browser, true);
+  let d = sync();
+  assert.deepEqual([d.active, d.uri, d.next_uri], [true, '', '']);
+  assert.equal(post('/api/player/play', { album_id: 1, index: 0 }).body.transport, 'TRANSITIONING');
+  d = sync({ cmd: d.cmd });
+  assert.match(d.uri, /^\/media\/1001\.m4a\?v=/);
+  assert.match(d.next_uri, /^\/media\/1002\.m4a\?v=/);
+  assert.equal(d.want, 'PLAYING');
+  const said = more => ({ cmd: d.cmd, load: d.load, seek: d.seek.seq, uri: d.uri, state: 'PLAYING', ...more });
+  advance(5);
+  assert.equal(get('/api/player').position, 0, 'it counts when it sounds');
+  d = sync(said({ position: 1 }));
+  advance(0.5);
+  const s = get('/api/player');
+  assert.deepEqual([s.transport, s.clock.position], ['PLAYING', 1.5]);
+  const second = d.next_uri, load = d.load;
+  advance(400);  // longer than the track: the page says when it is over
+  assert.equal(get('/api/player').index, 0);
+  d = sync(said({ uri: second, position: 0.2 }));
+  assert.deepEqual([d.uri, d.load], [second, load], 'the page went on by itself: it is not told to load it again');
+  assert.equal(get('/api/player').index, 1);
+  assert.deepEqual([get('/api/history', 'limit=1').items[0].outcome, get('/api/albums/1').tracks[0].plays > 0], ['playing', true]);
+  assert.equal(get('/api/history', 'limit=2').items[1].renderer, 'Chrome on Mac');
+});
+
+test('commands reach the page that plays, and what it said before them counts no more', () => {
+  const { get, post, sync, advance } = visit();
+  post('/api/player/play', { album_id: 1, index: 0 });
+  let d = sync();
+  const said = more => ({ cmd: d.cmd, load: d.load, seek: d.seek.seq, uri: d.uri, state: 'PLAYING', ...more });
+  d = sync(said({ position: 10 }));
+  const old = said({ position: 11 });
+  post('/api/player/seek', { position: 60 });
+  d = sync(old);
+  assert.deepEqual([d.seek.to, Math.floor(d.position)], [60, 60]);
+  d = sync(said({ position: 61 }));
+  post('/api/player/pause');
+  d = sync(old);
+  assert.equal(d.want, 'PAUSED_PLAYBACK');
+  d = sync(said({ state: 'PAUSED_PLAYBACK', position: 61 }));
+  advance(50);
+  assert.deepEqual([get('/api/player').position, get('/api/player').playing], [61, false]);
+  post('/api/player/resume');
+  const before = d.uri;
+  d = sync(said({ state: 'PAUSED_PLAYBACK', position: 61 }));
+  assert.deepEqual([d.want, d.uri], ['PLAYING', before], 'the same file goes on');
+  post('/api/player/volume', { volume: 40 });
+  assert.equal(sync(old).volume, 40);
+  post('/api/player/next');
+  d = sync(old);
+  assert.match(d.uri, /1002/);
+  post('/api/player/previous');
+  d = sync(old);
+  assert.match(d.uri, /1001/);
+  post('/api/player/repeat', { mode: 'one' });
+  d = sync(old);
+  assert.match(d.next_uri, /1001/);
+  assert.notEqual(d.next_uri, d.uri, 'the same track again has another address');
+  const twice = d.next_uri;
+  d = sync(said({ uri: twice, position: 0 }));
+  assert.equal(d.uri, twice);
+  assert.ok(d.next_uri && d.next_uri !== twice);
+});
+
+test('the queue ends, the browser waits for a click, and a closed page is no music', () => {
+  const { get, post, sync, advance } = visit();
+  post('/api/player/play', { track_ids: [2002], index: 0 });
+  let d = sync();
+  const said = more => ({ cmd: d.cmd, load: d.load, seek: d.seek.seq, uri: d.uri, state: 'PLAYING', ...more });
+  assert.equal(d.next_uri, '');
+  d = sync(said({ state: 'PAUSED_PLAYBACK' }));
+  assert.deepEqual([d.want, get('/api/player').playing], ['PLAYING', false], 'it plays with the click, and says until then that it does not');
+  d = sync(said({ position: 300 }));
+  d = sync(said({ state: 'ENDED', position: 301 }));
+  assert.deepEqual([d.want, get('/api/player').track], ['STOPPED', null]);
+  post('/api/player/resume');
+  d = sync(said({ state: 'ENDED' }));
+  assert.equal(d.want, 'PLAYING');
+  d = sync(said({ position: 20 }));
+  assert.deepEqual(sync({}, 'b'), { active: false }, 'another tab leaves the music where it is');
+  advance(600);
+  const s = get('/api/player');
+  assert.deepEqual([s.playing, s.position], [false, 20], 'its place stays');
+});
+
+test('the music moves to a pretend device and back to this browser', () => {
+  const { get, post, sync, advance } = visit();
+  post('/api/player/play', { album_id: 3, index: 1 });
+  let d = sync();
+  d = sync({ cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: 30 });
+  assert.equal(post('/api/renderers/select', { udn: 'uuid:fake-1' }).body.playing, true);
+  assert.deepEqual(sync(), { active: false });
+  advance(10);
+  assert.equal(get('/api/player').position, 40, 'it moves its clock');
+  const s = post('/api/browser/select', { client: 'demo-browser-1', tab: 'a', name: 'Chrome on Mac' }).body;
+  assert.deepEqual([s.zone, s.track.id], ['browser:demo-browser-1', 3002]);
+  d = sync();
+  assert.deepEqual([d.want, d.seek.to], ['PLAYING', 40]);
+  assert.match(d.uri, /3002/);
+});
+
+test('an episode has no recording in the demo: it is said, and the music stays', () => {
+  const { get, post } = visit();
+  post('/api/settings/podcasts', { on: true });
+  const r = post('/api/player/play', { episode: get('/api/podcasts').go_on.id });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /no recording/);
+  assert.equal(get('/api/player/queue').items[0].album_id, 1);
+});
+
+test('a page that was closed: its time away is not heard, its place is kept, and nothing is fetched before Play', () => {
+  const v = visit();
+  v.post('/api/player/resume');  // the queue that waits at the first visit
+  let d = v.sync();
+  d = v.sync({ cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: 20 });
+  assert.equal(v.get('/api/history', 'limit=1').items[0].title, 'Aria', 'it is in History');
+  v.post('/api/browser/bye', { client: 'demo-browser-1', tab: 'a' });
+  v.advance(100);
+  d = v.sync({}, 'b');
+  assert.deepEqual([d.want, d.position], ['PLAYING', 20], 'back within two minutes: it goes on');
+  d = v.sync({ cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: 20 }, 'b');
+  v.advance(90);
+  assert.equal(v.sync({}, 'b').position, 20, 'the same when it went without a word');
+  v.post('/api/browser/bye', { client: 'demo-browser-1', tab: 'b' });
+  const later = visit(v.api.state());
+  later.advance(86400);
+  d = later.sync({}, 'c');
+  assert.deepEqual([d.want, d.uri, d.position], ['STOPPED', '', 20]);
+  later.post('/api/player/resume');
+  d = later.sync({}, 'c');
+  assert.deepEqual([d.want, d.seek.to], ['PLAYING', 20]);
+  assert.match(d.uri, /1001/);
+});
+
+test('the place of what plays is saved now and then, the limit of this browser is its own, and no episode comes with a queue', () => {
+  const { api, get, post, sync, advance } = visit();
+  post('/api/player/play', { album_id: 2, index: 0 });
+  let d = sync();
+  let saves = 0;
+  for (let at = 1; at <= 60; at++) {
+    advance(1);
+    const r = api.handle('POST', '/api/browser/sync', new URLSearchParams('client=demo-browser-1'), { client: 'demo-browser-1', tab: 'a', name: 'Chrome on Mac',
+      report: { cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: at } });
+    saves += r.changed ? 1 : 0;
+  }
+  assert.ok(saves >= 5 && saves <= 8, String(saves));
+  post('/api/player/volume', { volume: 80 });
+  post('/api/renderers/max_volume', { udn: get('/api/player').zone, max_volume: 40 });
+  assert.equal(sync().volume, 40);
+  post('/api/settings/podcasts', { on: true });
+  post('/api/renderers/select', { udn: 'uuid:fake-1' });
+  assert.equal(get('/api/player').volume, 32, 'the other device keeps its own');
+  post('/api/player/play', { episode: get('/api/podcasts').go_on.id });
+  post('/api/player/queue/add', { album_id: 1 });
+  post('/api/player/next');
+  post('/api/browser/select', { client: 'demo-browser-1', tab: 'a', name: 'Chrome on Mac' });
+  assert.ok(get('/api/player/queue').items.every(t => t.id < 1e6));
+});
+
+test('a worker that starts again goes on where the page is', () => {
+  const one = visit();
+  one.post('/api/player/play', { album_id: 1, index: 0 });
+  let d = one.sync();
+  d = one.sync({ cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: 12 });
+  const two = visit(one.api.state());
+  const e = two.sync({ cmd: d.cmd, load: d.load, seek: d.seek.seq, uri: d.uri, state: 'PLAYING', position: 14 });
+  assert.deepEqual([e.uri, e.load, e.want, e.position], [d.uri, d.load, 'PLAYING', 14]);
 });
 
 test('history: listens with their outcome, Back into the history, resume, size limit', () => {
@@ -193,55 +404,38 @@ test('listening stats: summer has its own time', () => {
   assert.equal(ask('zone=Mars/Olympus&tz=60').per_day[0].day, '2026-06-30', 'no such zone: the minutes');
 });
 
-test('a cover comes straight from the store of the archive, and by the archive itself when that leads to nothing', async () => {
+test('the worker draws the covers and sends the part of the music that the browser asks for', async () => {
   const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
-  const release = '11111111-2222-3333-4444-555555555555', near = `https://archive.org/download/mbid-${release}/mbid-${release}-77_thumb250.jpg`;
-  const albums = more => Array.from({ length: 30 }, (_, i) => ({
-    q: `a | ${i}`, genre: 'Jazz', artist: 'a', title: `Album ${i}`, date: '1960-01-01', rg: `rg-${i}`, release, tags: [],
-    tracks: Array.from({ length: 8 }, (_, n) => [`Song ${n}`, 200, 0]), ...more,
-  }));
-  const { createDemoData } = require('../demo/demo-data.js');
-  const covers = async (catalog, store) => {
-    const heard = {}, asked = [];
-    const self = { registration: { scope: 'https://demo.test/' }, location: { origin: 'https://demo.test' }, addEventListener: (n, f) => { heard[n] = f; } };
-    const world = {
-      self, importScripts: () => {}, WaxCatalog: catalog, WaxFakeData: D, WaxDemoData: { createDemoData }, WaxFakeApi: { createFakeApi }, URL, Response, console,
-      caches: { open: async () => { throw new Error('none'); } }, fetch: async u => { asked.push(String(u)); return store(); },
-    };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../demo/sw.js'), 'utf8'), world);
-    let answer;
-    const hash = createDemoData(catalog, D).ALBUMS[0].art_hash;
-    heard.fetch({ request: { url: `https://demo.test/art/${hash}-300.jpg`, method: 'GET', mode: 'no-cors' }, respondWith: r => { answer = r; } });
-    const r = await answer;
-    return { status: r.status, to: r.headers.get('Location'), body: await r.text(), asked };
+  const heard = {}, asked = [];
+  const self = { registration: { scope: 'https://demo.test/site/' }, location: { origin: 'https://demo.test' }, addEventListener: (n, f) => { heard[n] = f; } };
+  const world = {
+    self, importScripts: () => {}, WaxDemoAlbums: require('../demo/demo-albums.js'), WaxFakeData: D, WaxDemoData: require('../demo/demo-data.js'), WaxFakeApi: { createFakeApi }, URL, Response, console,
+    caches: { open: async () => { throw new Error('none'); } }, fetch: async (u, how) => { asked.push([String(u), how.headers.Range]); return new Response('part', { status: 206 }); },
   };
-  const old = `https://coverartarchive.org/release/${release}/front-250`;
-  let r = await covers(albums({ cover: '77' }), async () => new Response('picture'));
-  assert.deepEqual([r.status, r.body, r.asked], [200, 'picture', [near]]);
-  r = await covers(albums({ cover: '77' }), async () => new Response('gone', { status: 404 }));
-  assert.deepEqual([r.status, r.to], [302, old], 'replaced there since');
-  r = await covers(albums({ cover: '77' }), async () => { throw new TypeError('no line'); });
-  assert.deepEqual([r.status, r.to], [302, old]);
-  r = await covers(albums({}), async () => assert.fail('nothing to ask'));
-  assert.deepEqual([r.status, r.to, r.asked], [302, old, []], 'a catalog without the numbers goes on as before');
-});
-
-test('the demo catalog knows where its covers are', () => {
-  const catalog = require('../demo/catalog.js');
-  assert.ok(catalog.every(a => !a.cover || /^\d+$/.test(a.cover)));
-  assert.ok(catalog.filter(a => a.cover).length > catalog.length * 0.85);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../demo/sw.js'), 'utf8'), world);
+  const ask = async (path, headers = {}) => {
+    let answer;
+    heard.fetch({ request: { url: `https://demo.test${path}`, method: 'GET', mode: 'no-cors', headers: new Headers(headers) }, respondWith: r => { answer = r; } });
+    return answer;
+  };
+  const cover = await ask('/art/demo5-300.jpg');
+  assert.equal(cover.headers.get('Content-Type'), 'image/svg+xml');
+  assert.match(await cover.text(), /^<svg/);
+  assert.equal((await ask('/media/1001.m4a?v=3', { Range: 'bytes=0-1' })).status, 206);
+  assert.deepEqual(asked, [['https://demo.test/site/demo-music/v1/aria.m4a', 'bytes=0-1']]);
+  assert.equal((await ask('/media/999999.m4a')).status, 404);
+  assert.equal(asked.length, 1);
 });
 
 test('listening stats of the demo collection: sessions, streak, skips', () => {
-  const CATALOG = require('../demo/catalog.js');
   const { createDemoData } = require('../demo/demo-data.js');
-  const api = createFakeApi(createDemoData(CATALOG, D), null);
+  const api = createFakeApi(createDemoData(require('../demo/demo-albums.js'), D), null);
   const st = api.handle('GET', '/api/stats/listening', new URLSearchParams(`tz=${-new Date().getTimezoneOffset()}`)).body;
   assert.ok(st.totals.listens >= 2600);
   assert.ok(st.streak.current >= 7, 'the last week every day');
   assert.ok(st.full_albums > 50);
   assert.ok(st.skip_rate > 0.03 && st.skip_rate < 0.2);
-  assert.ok(st.genres.length > 5 && st.ages.length >= 3);
+  assert.equal(st.genres.length, 2);
   const evening = st.heatmap.reduce((n, row) => n + row[21], 0), night = st.heatmap.reduce((n, row) => n + row[4], 0);
   assert.ok(evening > night * 5, 'listening hours: evenings more than 4 am');
 });
@@ -326,7 +520,7 @@ test('profiles: likes, plays, history and theme apart, a track counts for who qu
   assert.deepEqual(post(`/api/profiles/${kim}/remove`).body.profiles.map(p => p.name), ['Me', 'Sam']);
 });
 
-test('playing in this browser is explained, not faked (the demo has no music files)', () => {
+test('playing in this browser is explained, not faked (data without music)', () => {
   const { post } = setup();
   const r = post('/api/browser/select', { client: 'demo-browser-1', tab: 't', name: 'Chrome on Mac' });
   assert.equal(r.status, 400);
@@ -742,11 +936,11 @@ test('a playlist plays: from a line, shuffled, or after what is there', () => {
 
 test('the demo has playlists: of tracks that are there, and a deleted one', () => {
   const { createDemoData } = require('../demo/demo-data.js');
-  const data = createDemoData(require('../demo/catalog.js'), D);
+  const data = createDemoData(require('../demo/demo-albums.js'), D);
   const api = createFakeApi(data);
   const get = (p, q = '') => api.handle('GET', p, new URLSearchParams(q)).body;
   const { playlists, deleted } = get('/api/playlists');
-  assert.equal(playlists.length, 3);
+  assert.deepEqual([playlists.length, playlists[0].name, playlists[0].tracks], [4, 'Demo mix', 15]);
   assert.equal(deleted, 1);
   for (const p of playlists) {
     assert.equal(p.covers.length, 4);

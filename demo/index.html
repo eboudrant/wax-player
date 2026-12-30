@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Wax Player demo</title>
-  <meta name="description" content="Try Wax Player, a self-hosted music library and UPnP/DLNA player, with about 400 well-known albums, and an invented listener and players. No sound.">
+  <meta name="description" content="Try Wax Player, a self-hosted music library and UPnP/DLNA player, with free recordings that play in your browser, and an invented listener and players.">
   <link rel="icon" type="image/svg+xml" href="static/logo.svg">
   <style>
     body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #131313;
@@ -22,6 +22,7 @@
     <noscript><p>The demo needs JavaScript.</p></noscript>
   </main>
   <script>
+    try { localStorage.getItem('wax-design-theme') || localStorage.setItem('wax-design-theme', 'wax'); } catch (e) { /* private mode */ }  // the demo's first look, before the page asks
     (function () {
       const msg = document.getElementById('msg');
       if (!('serviceWorker' in navigator)) {

@@ -53,7 +53,8 @@ The page tests run Playwright in Docker against a mocked API with invented data
 Every change goes through a pull request with a note in [`CHANGES/`](../CHANGES).
 
 **The demo site** is made from [`demo/`](../demo) by `python3 demo/build.py`, into `_site/`: the real page, with a pretend server in the
-browser, an invented listener, and the albums of [`demo/albums.txt`](../demo/albums.txt).
+browser, an invented listener, and the albums of [`demo/demo-albums.js`](../demo/demo-albums.js): three free recordings, twenty times each, that play in the
+visitor's browser. After new music in `demo/demo-music/`: `python3 tools/build_demo_levels.py`. The README's pictures are taken from it: `node tools/readme_pictures.js`.
 
 **Releases**: run the **Release** workflow with the short number (`26.6.0` for app-2026.6, see
 [docs/version-names.md](version-names.md)) and its kind: `normal`, `urgent`, or `manual` for a large change. The release's
