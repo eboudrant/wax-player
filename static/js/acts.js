@@ -109,12 +109,13 @@ const Acts = (() => {
   function of(name, module, names) { for (const n of names.split(' ')) put(`${name}.${n}`, module, module[n]); }
 
   function run(e) {
+    if (!EVENTS.includes(e.type)) return;
     const el = e.currentTarget, text = el.getAttribute(`data-on-${e.type}`);
     if (text) for (const step of meant(text)) step(el, e);
   }
 
   // The element itself listens, as with onclick, so what stops an event and what comes first stay as they were. The same listener twice is one.
-  function listen(el) { for (const { name } of el.attributes) if (name.startsWith('data-on-')) el.addEventListener(name.slice(8), run); }
+  function listen(el) { for (const e of EVENTS) if (el.hasAttribute(`data-on-${e}`)) el.addEventListener(e, run); }
   function look(node) {
     if (node.nodeType !== 1) return;
     if (node.matches(SELECTOR)) listen(node);
