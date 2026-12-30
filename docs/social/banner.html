@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- The picture of a shared link to the repository, 1280x640. Open it at that size and take a picture: banner.png -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Wax Player: social banner</title>
+<style>
+  @font-face { font-family: Michroma; src: url(../../static/vendor/fonts/michroma-v21-400-latin.woff2); }
+  @font-face { font-family: Barlow; font-weight: 500; src: url(../../static/vendor/fonts/barlow-v13-500-latin.woff2); }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 640px; overflow: hidden; position: relative; background: radial-gradient(900px 640px at 82% 45%, #4a3524, #171513 72%); color: #f4efe8; font-family: Barlow, sans-serif; }
+  .text { position: absolute; left: 72px; top: 0; bottom: 0; width: 560px; display: flex; flex-direction: column; justify-content: center; }
+  .name { display: flex; align-items: center; gap: 20px; font: 400 30px Michroma; }
+  .name img { width: 76px; }
+  h1 { font: 400 43px/1.3 Michroma; margin: 40px 0 26px; letter-spacing: -1px; }
+  p { font-size: 28px; line-height: 1.4; color: #d9cbbb; }
+  .shot { position: absolute; border-radius: 12px; box-shadow: 0 24px 70px #000b; }
+  .wide { left: 680px; top: 112px; width: 680px; }
+  .phone { left: 1010px; top: 176px; width: 196px; border: 5px solid #0b0a09; border-radius: 26px; }
+</style>
+<div class="text">
+  <div class="name"><img src="../../static/logo.svg" alt="">Wax Player</div>
+  <h1>Your own music,<br>on your own server</h1>
+  <p>Self-hosted, with its own web player.<br>FLAC, MP3, WAV and AIFF, on your hi-fi<br>or in the browser.</p>
+</div>
+<img class="shot wide" src="../../tests/screenshots/desktop/album.png" alt="">
+<img class="shot phone" src="../../tests/screenshots/mobile/now-playing.png" alt="">
+</html>

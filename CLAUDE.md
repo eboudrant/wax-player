@@ -249,7 +249,8 @@ At each release Claude writes that file in the version's PR, from `CHANGES/` sin
 `make_release.py` refuse a version without it. `show` names a setting of `INDEX` or a place, `for` what it is about (`USED`).
 Agent install guide: `skills/install-wax-player/SKILL.md`, and `skills/install-on-synology/SKILL.md` (in DSM's pages, in a browser;
 `tests/test_install_docs.py` keeps the compose file, the guide and the skills the same), also a Claude Code plugin and marketplace (`.claude-plugin/`):
-keep it in step with the README's install and configuration sections. At each release, bump the version in `plugin.json` and write its
+keep it in step with `docs/install.md` and `docs/configuration.md`. `skills/set-up-wax-player/SKILL.md` is for a server that is installed: it leads to the guides.
+The README is short and for people; what is technical goes in a guide of `docs/` (its `README.md` lists them), never back into the README. At each release, bump the version in `plugin.json` and write its
 notes. The first release of a repository has none before it: `release.yml` then reads `tools/last-release/`, the signed list of the release that
 came before it elsewhere. The compose file, the guide and both skills name the image by its Base (`eboudrant/wax-player:base-2026.1`, which `release.yml`
 moves to each release): they change with a new Base only (`tests/test_install_docs.py`).

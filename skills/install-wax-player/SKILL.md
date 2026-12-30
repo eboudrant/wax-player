@@ -151,7 +151,7 @@ Raspberry Pi OS), `winget install ffmpeg` (Windows). On Windows use `py server.p
 
 Options: `--music DIR` (more folders can be added later in Settings), `--data DIR` (default `./data`),
 `--port N`, `--offline` (never look anything up online). The same settings exist as environment variables, or in
-`<data>/.env`; see the Configuration table in the README.
+`<data>/.env`; see `docs/configuration.md`.
 
 **macOS**: the first time the server looks for devices, macOS asks whether the app that started it (Terminal,
 iTerm, the IDE) may find devices on the local network. It must be allowed (System Settings, Privacy & Security,
@@ -213,14 +213,13 @@ missing covers are looked up online (MusicBrainz, Wikipedia, Apple, Deezer: albu
 them; say so to the user). The first scan reads every file with `ffprobe`; a large library on a NAS share takes a while,
 and albums appear as they are read.
 
-Discogs covers and more Discogs links need the user's own token, pasted by them in Settings > Services (the README's
-"Discogs" section); never ask for it in the conversation.
+Discogs covers and more Discogs links need the user's own token, pasted by them in Settings > Services ("Discogs" in `docs/using.md`); never ask for it in the conversation.
 
 On an iPad or a phone, suggest Safari > Share > Add to Home Screen: Wax Player then opens as an app, without the
 browser's bars (it keeps its own settings: choose the device again there once).
 
 The install is done when the library shows albums and the user's device is listed under the speaker button in the
-header. Let the user press Play.
+header. Let the user press Play. For what comes after, use the `set-up-wax-player` skill.
 
 ## 6. Troubleshooting
 
