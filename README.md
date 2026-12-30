@@ -2,8 +2,9 @@
 
 # Wax Player: your own music, on your own server
 
-**Wax Player is a self-hosted music server.** You have albums as files. You install Wax Player at home, on a NAS or a computer that stays on. Your
-whole collection is then a wall of covers on your phone, tablet or computer, and one tap plays it on your hi-fi or in the browser.
+**Wax Player is a self-hosted music server.** Do you own your music as FLAC or MP3 files? Install Wax Player at home, on a NAS or a computer that stays on, and
+your whole collection becomes a wall of covers on your phone, tablet or computer. One tap plays it on your hi-fi, in the browser or, soon, on your phone
+with the iOS and Android apps.
 
 - **Your music.** It plays the files you own: FLAC, MP3, WAV and AIFF. It comes with no music, and it is not a streaming service.
 - **Your server.** It runs in your home. There is no account to make, no subscription, and your music files are not uploaded to anybody.
