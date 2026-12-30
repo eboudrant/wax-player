@@ -615,6 +615,25 @@ class GoesOnTest(unittest.TestCase):
         self._forget()
         self.assertEqual(handler.Handler._browser(h, False, body)["uri"], c.uri)
 
+    def test_play_works_right_after_the_first_word(self):
+        """Its player has its device with the answer to its first sync, not a moment later."""
+        from server import handler
+
+        h = mock.Mock(spec=handler.Handler)
+        h._place.side_effect = lambda client: player.browser_zone(browser.udn_of(client))
+        h._person.return_value, h._outside.return_value = "", False
+        body = {"client": CLIENT, "tab": "tab-1", "name": "x", "report": {"cmd": 0, "uri": "", "state": "STOPPED"}}
+
+        def is_there():
+            self.assertEqual(handler.Handler._browser(h, False, body)["uri"], "")
+            return self.pl(Client())
+
+        is_there().play_tracks([1, 2])  # never seen before
+        self.assertIn("/media/1.", handler.Handler._browser(h, False, body)["uri"])
+        self.restart()
+        is_there().resume()  # the server started again: its queue is there
+        self.assertIn("/media/1.", handler.Handler._browser(h, False, body)["uri"])
+
     # ── the server was there all the time, the client was not ──
 
     def away(self, c: Client, seconds: float, bye=False) -> browser.BrowserDevice:
