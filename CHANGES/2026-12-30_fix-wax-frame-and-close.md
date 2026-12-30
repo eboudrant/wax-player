@@ -8,7 +8,7 @@ Prompts summary: look at the theme Wax in the places not seen yet; the design re
 
 ## Design
 - What had no frame of its own for the keyboard got the browser's, which is blue. All buttons and links have the theme's now, 2 px away from the text.
-  One rule in `:where()`: whatever has a rule of its own keeps it.
+  One rule in `:where()`: whatever has a rule of its own keeps it. Firefox still draws its own frame: Tailwind's base rule for it is stronger.
 - On a white sheet the round close button was the dark veil made for covers, the heaviest thing there. It is a light grey circle; over a cover
   nothing changes.
 

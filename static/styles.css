@@ -379,6 +379,7 @@ body { overscroll-behavior: none; }
 [data-act="row"]:focus { outline: none; }
 /* the keyboard's place, in the theme's colour instead of the browser's blue; :where: any rule of its own for something wins */
 :where(button, a[href], summary, [role="button"], [role="tab"], [tabindex="0"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
+:is(.browse-tab, .pl-pick, .set-cover):focus-visible { outline-offset: -2px; }  /* in lists that cut what is around them */
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
 :is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
 #library-grid > :not(.wall-card):has([data-act="row"]:focus-visible) { outline-offset: 6px; }
