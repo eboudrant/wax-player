@@ -39,7 +39,9 @@ section of Settings for experiments.
 - `tests/test_outside.py`: two people and one track, one of them taken off the list while it plays.
 - A page test of the new section, with pictures.
 - `tests/browser-player.test.js`: compressed, a refusal, a line that breaks. In Chromium: a track begins in 0.07 s, its length is right, and a place far
-  ahead is found, also with a conversion slowed down to 12 times the speed of the music. Not tried in Safari and Firefox.
+  ahead is found, also with a conversion slowed down to 12 times the speed of the music. In Safari's engine on a Mac, with the page itself: a line that is cut
+  is no error there but the end of the track, so a compressed track that ends too early goes on as it is, from the same place. Not tried on a phone,
+  nor in Firefox.
 - Not tried: a real NAS, whose processor is slower.
 
 ## Files modified

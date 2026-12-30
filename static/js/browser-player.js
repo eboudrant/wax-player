@@ -37,6 +37,7 @@ const BrowserPlayer = (() => {
   let compressed = false;  // the server says so
   const asItIs = new Set();  // tracks that could not be had compressed
   const small = new WeakSet();  // elements that play a compressed one
+  const lengths = new WeakMap();  // how long an element's track is, as its header said
   const smaller = uri => (compressed && !asItIs.has(uri) && uri.replace(/^\/media\/(\d+)\.(?:flac|wav|aiff?)\?.*$/i, '/api/files/$1.mp3?stream=1')) || uri;
   let volume = 1;
 
@@ -46,6 +47,7 @@ const BrowserPlayer = (() => {
     el.volume = volume;
     el.addEventListener('ended', onEnded);
     el.addEventListener('error', onError);
+    el.addEventListener('loadedmetadata', () => lengths.set(el, el.duration));
     return el;
   }
   let curUri = '';
@@ -295,6 +297,12 @@ const BrowserPlayer = (() => {
 
   function onEnded(e) {
     if (e.target !== cur) return;
+    if (small.has(cur) && cur.currentTime < lengths.get(cur) - 2) {  // Safari takes a line that is cut for the end: the rest as it is
+      broken = cur.currentTime;
+      asItIs.add(curUri);
+      goOn();
+      return;
+    }
     if (nextUri) {
       swap();
       moves += 1;

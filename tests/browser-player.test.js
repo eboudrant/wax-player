@@ -470,6 +470,23 @@ test('compressed: refused, or broken off, the track itself plays from the same p
   }
 });
 
+test('compressed: Safari takes a line that is cut for the end of the track: the rest plays as it is, and nothing is skipped', async () => {
+  const p = page();
+  await p.sync({ compressed: true, load: 2 });
+  await p.sync();
+  const el = p.element(SMALL), ends = at => { Object.assign(el, { currentTime: at, duration: at, ended: true, paused: true }); el.on.ended.forEach(fn => fn({ target: el })); };
+  el.on.loadedmetadata.forEach(fn => fn());
+  ends(120);
+  await p.sync();
+  assert.deepEqual([p.heard(), p.element(A).currentTime, p.said.uri, p.sent], [A, 120, A, []]);
+  el.ended = false;
+  await p.sync({ load: 3, uri: '/media/3.flac?e=3', next_uri: '/media/2.flac?e=2' });
+  await p.sync();
+  el.on.loadedmetadata.forEach(fn => fn());
+  ends(200);
+  assert.equal(p.heard(), '/api/files/2.mp3?stream=1', 'at its real end the next one follows');
+});
+
 test('compressed: the next one is refused while this one plays', async () => {
   const p = page();
   await p.sync({ compressed: true, load: 2 });
