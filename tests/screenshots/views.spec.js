@@ -1977,6 +1977,13 @@ test.describe('Player', () => {
     await starts(() => page.evaluate(() => playFromHistory(1, true)), 'history/play');
   });
 
+  test('another tab of this browser is the player: another device chosen there meanwhile is not given up', async ({ page }) => {
+    const asked = await otherTab(page, false);
+    await page.evaluate(() => localStorage.setItem('wp.zone', 'uuid:kitchen'));  // the other tab, a moment ago
+    await page.locator('#np-play').click();
+    await expect.poll(() => asked.join(' ')).toBe('player/resume');
+  });
+
   test('music that plays in another tab stays there', async ({ page }) => {
     const asked = await otherTab(page, true);
     await page.locator('#np-next').click();

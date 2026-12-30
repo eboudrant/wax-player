@@ -482,9 +482,10 @@ const BrowserPlayer = (() => {
   }
 
   /** Before a command that starts music in this browser, inside its click: the page one looks at plays it. Another tab may have become the player
-   *  meanwhile (this page was left for a moment), and a phone lets no hidden tab sound. One that plays goes on, and is told from here. */
+   *  meanwhile (this page was left for a moment), and a phone lets no hidden tab sound. One that plays goes on, and is told from here. false: it could not, and that was said. */
   async function comeHere() {
-    if (playerState?.renderer?.udn === udn && !active && !chosen && !playerState.playing) await select();
+    if (WaxZone.get() !== udn || playerState?.renderer?.udn !== udn || active || chosen || playerState.playing) return true;
+    return select();
   }
 
   // inside the click that chose this browser: some browsers (iOS) only let an element play later if it played once
