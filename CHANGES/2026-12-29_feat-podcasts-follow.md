@@ -1,4 +1,4 @@
-# feat: podcasts that somebody follows (server only, draft)
+# feat: podcasts that somebody follows (server only)
 
 **Date:** 2026-12-29
 **Type:** feat
@@ -21,6 +21,7 @@ The feed is read by expat with a DTD refused, and all its texts become plain wor
 
 ## Verification
 - tests of the feed, of the store and of the requests at home and from outside, with invented podcasts. Not tried with a real one.
+- 26.36.0 started on data that holds podcasts: it leaves them alone, and this code finds them unchanged. A backup holds them, as all of user.db, with the addresses of the feeds.
 
 ## Files modified
 - the files above, `server.py`, `server/database.py`, `server/profiles.py`, `CLAUDE.md`, tests
