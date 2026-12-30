@@ -21,7 +21,7 @@ FOLDER_NAMES = ("folder", "cover", "front", "album", "albumart")
 
 def find_folder_image(folder: Path) -> Path | None:
     try:
-        images = [p for p in folder.iterdir() if p.suffix.lower() in config.IMAGE_EXTENSIONS and not p.name.startswith(".") and libraries.readable(p.name)]
+        images = [p for p in folder.iterdir() if p.suffix.lower() in config.IMAGE_EXTENSIONS and not libraries.hidden(p.name) and libraries.readable(p.name)]
     except OSError:
         return None
     if not images:
