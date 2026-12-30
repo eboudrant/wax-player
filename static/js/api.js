@@ -72,8 +72,8 @@ async function apiGet(path, patience = 0) {
 /** What to tell when a request failed: the server is not reachable (no answer at all), or it answered with an error. */
 const UNREACHABLE = 'Wax Player cannot be reached';
 
-/** At the end of a list that comes in pages, when the next one did not: it is asked for again by a tap, never over and over. */
-const moreFailedHtml = again => `<p class="py-6 text-center text-sm text-on-surface-v">The rest did not load. <button class="wx-link text-primary" onclick="${again}">Try again</button></p>`;
+/** `what` did not come, "The rest" of a list that comes in pages: it is asked for again by a tap, never over and over. */
+const moreFailedHtml = (again, what = 'The rest') => `<p class="py-6 text-center text-sm text-on-surface-v">${what} did not load. <button class="wx-link text-primary" onclick="${again}">Try again</button></p>`;
 
 function failureText(e, notFound = 'Not found') {
   if (e?.status === 404) return notFound;
@@ -86,11 +86,12 @@ function ownWords(e) {
   return e instanceof TypeError ? UNREACHABLE : e.message;
 }
 
-async function apiPost(path, body = {}) {
+async function apiPost(path, body = {}, patience = 0, extra = {}) {
   const r = await fetch(path, {
     method: 'POST',
-    headers: waxHeaders({ 'Content-Type': 'application/json' }),
+    headers: waxHeaders({ 'Content-Type': 'application/json', ...extra }),
     body: JSON.stringify(body),
+    signal: patience ? AbortSignal.timeout?.(patience) : undefined,
   });
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   return r.json();

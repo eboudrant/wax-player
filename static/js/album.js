@@ -255,7 +255,7 @@ async function loadDrawerAlbum(force = false) {
   try {
     album = await playingAlbum(t.album_id, force);
   } catch (e) {
-    el.innerHTML = '<p class="text-danger text-sm py-6 text-center">Could not load the album.</p>';
+    if (_drawerAlbumId === t.album_id) el.innerHTML = moreFailedHtml('loadDrawerAlbum(true)', 'The album');
     return;
   }
   if (_drawerAlbumId !== album.id) return;  // another album meanwhile
@@ -291,21 +291,47 @@ async function loadDrawerAlbum(force = false) {
 // ── likes and tags ───────────────────────────────────────
 
 function heartButton(kind, id, liked, size = '') {
+  liked = _likeGoing(`${kind}:${id}`)?.wanted ?? liked;  // the list may be from before the tap
   return `<button class="heart-btn ${liked ? 'liked' : ''}" data-like="${kind}:${id}" onclick="toggleLike('${kind}', ${id}, this)" aria-label="Like" aria-pressed="${!!liked}" title="${liked ? 'Unlike' : 'Like'}">
     <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'} ${size}"></i></button>`;
 }
 
+const _likesGoing = new Map();  // what is on its way: { wanted, saved: what the server knows, going, tail }
+const _likeGoing = key => _likesGoing.size ? _likesGoing.get(`${WaxProfile.get()} ${key}`) : undefined;
+const LIKE_PATIENCE = 20000;     // ms: a line that went away unseen must not hold up the taps after it
+
+/** The heart shows the tap at once, or a slow line is tapped again to be sure. A second tap takes the first back and is told after it; what
+ *  could not be saved goes back to what the server knows. */
 async function toggleLike(kind, id, btn) {
-  const liked = !btn.classList.contains('liked');
-  _likedHere.set(`${kind}:${id}`, Date.now());
+  const who = WaxProfile.get();  // it is this person's, also when another one is chosen before it is sent
+  const key = `${kind}:${id}`, mine = `${who} ${key}`;
+  const was = btn.classList.contains('liked');
+  const s = _likesGoing.get(mine) || { wanted: was, saved: was, going: 0, tail: Promise.resolve() };
+  const liked = !s.wanted;
+  s.wanted = liked;
+  s.going++;
+  _likesGoing.set(mine, s);
+  _likedHere.set(key, Date.now());
+  showLike(kind, id, liked);
+  const told = s.tail.then(() => apiPost('/api/like', { kind, id, liked }, LIKE_PATIENCE, { 'X-Wax-Profile': who }));
+  s.tail = told.then(() => { s.saved = liked; }, () => {});
+  let failed = false;
   try {
-    await apiPost('/api/like', { kind, id, liked });
+    await told;
   } catch (e) {
-    toast('Could not save the like', 'error');
+    failed = true;
+  }
+  await s.tail;
+  if (--s.going) return;  // tapped again meanwhile: the last one says how it is
+  _likesGoing.delete(mine);
+  if (who !== WaxProfile.get()) {  // the page is about somebody else by now
+    if (failed) toast('Could not save the like', 'error');
     return;
   }
-  const hearts = showLike(kind, id, liked);
-  WaxParticles[liked ? 'hearts' : 'broken'](btn.isConnected ? btn : hearts.find(b => b.offsetParent) || btn);  // drawn again meanwhile: the new one
+  if (!failed) _likedHere.set(key, Date.now());
+  const hearts = showLike(kind, id, s.saved);
+  if (failed) toast('Could not save the like', 'error');
+  else WaxParticles[liked ? 'hearts' : 'broken'](btn.isConnected ? btn : hearts.find(b => b.offsetParent) || btn);  // drawn again meanwhile: the new one
   if (typeof onLikesChanged === 'function') onLikesChanged();
 }
 
@@ -339,7 +365,8 @@ function likesSaid(state) {
   const said = state.likes || [];
   const last = said.length ? said[said.length - 1].n : 0;
   if (!_likesSeen || _likesSeen.of !== state.profile) { _likesSeen = { of: state.profile, n: last }; return; }
-  const news = said.filter(l => l.n > _likesSeen.n && !(Date.now() - _likedHere.get(`${l.kind}:${l.id}`) < LIKED_HERE_MS));
+  for (const l of said) if (l.n > _likesSeen.n && _likeGoing(`${l.kind}:${l.id}`)) _likeGoing(`${l.kind}:${l.id}`).saved = l.liked;  // its own answer may be lost
+  const news = said.filter(l => l.n > _likesSeen.n && !_likeGoing(`${l.kind}:${l.id}`) && !(Date.now() - _likedHere.get(`${l.kind}:${l.id}`) < LIKED_HERE_MS));
   _likesSeen.n = Math.max(_likesSeen.n, last);
   if (!news.length) return;
   news.forEach(l => showLike(l.kind, l.id, l.liked));
