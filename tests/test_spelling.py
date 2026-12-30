@@ -178,6 +178,7 @@ class FollowTest(unittest.TestCase):
         self.run_sql("INSERT INTO u.album_info VALUES (?, 'found', '{}', 1, '')", key)
         self.run_sql("INSERT INTO u.album_loudness VALUES (?, -12, 'r128', 1, 1)", key)
         self.run_sql("INSERT INTO u.album_discogs VALUES (?, 'master', 5, 1)", key)
+        self.run_sql("INSERT INTO u.album_labels VALUES (?, 'm', '[]', '', 1)", key)
         self.run_sql("INSERT INTO u.playlist_tracks VALUES (?, 1, 0, ?, 't', 'a', 'b', 9, 1, '', NULL)", key, path)
         self.run_sql("INSERT INTO u.album_set_tracks VALUES (?, ?, 1)", key, path)
 
@@ -189,7 +190,7 @@ class FollowTest(unittest.TestCase):
             self.assertEqual((self.column(table, "track_path"), self.column(table, "album_key")), ([self.path], [self.key]), table)
         self.assertEqual([r["track_path"] for r in database.query("SELECT track_path FROM u.playlist_tracks")], [self.path])
         self.assertEqual([r["track_path"] for r in database.query("SELECT track_path FROM u.album_set_tracks")], [self.path])
-        for table in ("album_tags", "album_covers", "album_info", "album_loudness", "album_discogs"):
+        for table in ("album_tags", "album_covers", "album_info", "album_loudness", "album_discogs", "album_labels"):
             self.assertEqual(self.column(table, "album_key"), [self.key], table)
 
     def test_no_other_data_is_touched(self):
