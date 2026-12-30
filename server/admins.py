@@ -41,7 +41,7 @@ PIN_RE = re.compile(r"[0-9]{4,12}")
 _ANYONE = re.compile(
     r"/api/(?:"
     r"player/.+|browser/(?:select|sync|bye)|history/\d+/play|like|outbox|scan"
-    r"|playlists(?:/.+)?"  # each profile's own (server/playlists.py)
+    r"|playlists(?:/.+)?|podcasts/.+"  # each profile's own (server/playlists.py, server/podcasts.py)
     r"|albums/\d+/(?:tags|details|info/refresh|cover(?:/reset|/upload)?)|sets(?:/.+)?"
     r"|renderers/(?:search|select|power|volume_again)|settings/theme"
     r"|admin/(?:pin|unlock|lock)|outside/(?:reserve|prove)"  # who has an invitation is no admin

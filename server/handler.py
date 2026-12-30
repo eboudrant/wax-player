@@ -28,6 +28,8 @@ POST /api/outbox            {"server", "now", "before", "lines": [...]}: likes, 
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
 GET  /api/playlists, /api/playlists/<id>; POST /api/playlists, /api/playlists/<id>/<change>  this profile's playlists (server/playlists.py)
+GET  /api/podcasts, /api/podcasts/<id>?start=&new=1, /api/podcasts/episodes/<number>; POST /api/podcasts/look {"link"}, /add {"found"}, /check,
+     /<id>/remove, /<id>/restore, /episodes/<number> {"played"}  the podcasts this profile follows (server/podcasts.py)
 GET  /api/stats?days=n      listening statistics (all time without days)
 GET  /api/stats/listening?days=n&zone=name&tz=minutes  history statistics: over time, when, what, skips
 GET  /api/stats/library     library statistics: size, formats, quality, decades, genres, folders
@@ -179,6 +181,7 @@ from server import (
     outsidecheck,
     player,
     playlists,
+    podcasts,
     profiles,
     renderers,
     scanner,
@@ -593,6 +596,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(playlists.get(p.removeprefix("/api/playlists/")), tagged=True)
             except KeyError:
                 return self._404()
+        if p == "/api/podcasts" or p.startswith("/api/podcasts/"):
+            return self._podcasts_get(p)
         if p == "/api/library/duplicates":
             return self.send_json(duplicates.find())
         if p == "/api/library/moved":
@@ -743,6 +748,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._profiles_post(p, body)
         if p == "/api/playlists" or p.startswith("/api/playlists/"):
             return self._playlists_post(p, body)
+        if p.startswith("/api/podcasts/"):
+            return self._podcasts_post(p, body)
         if p == "/api/scan":
             covers.request_retry()  # a re-sync asked by the owner also looks again for missing covers
             boxsets.request_retry()  # and for box sets
@@ -1092,6 +1099,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except KeyError:
             return self._404()
         except playlists.PlaylistError as e:
+            return self.send_json({"error": str(e)}, e.status)
+
+    def _podcasts_get(self, p: str):
+        m = re.fullmatch(r"/api/podcasts(?:/(episodes/)?([0-9]{1,15}))?", p)
+        if not m:
+            return self._404()
+        try:
+            if not m.group(2):
+                return self.send_json(podcasts.listing(), tagged=True)
+            n = int(m.group(2))
+            if m.group(1):
+                return self.send_json(podcasts.episode(n), tagged=True)
+            start = self._query("start")
+            return self.send_json(
+                podcasts.get(n, int(start) if re.fullmatch(r"[0-9]{1,6}", start) else 0, self._query("new") == "1", self.at_door), tagged=True
+            )
+        except podcasts.NotHere:
+            return self._404()
+
+    def _podcasts_post(self, p: str, body: dict):
+        m = re.fullmatch(r"/api/podcasts/(?:(look|add|check)|([0-9]{1,15})/(remove|restore)|episodes/([0-9]{1,15}))", p)
+        if not m:
+            return self._404()
+        what, n, change, episode = m.groups()
+        try:
+            if what == "check":
+                return self.send_json(podcasts.check())
+            if what:
+                return self.send_json(podcasts.look(body.get("link")) if what == "look" else podcasts.add(body.get("found")))
+            if change:
+                return self.send_json(podcasts.remove(int(n)) if change == "remove" else podcasts.restore(int(n)))
+            return self.send_json(podcasts.mark(int(episode), body.get("played")))
+        except podcasts.NotHere:
+            return self._404()
+        except podcasts.PodcastError as e:
             return self.send_json({"error": str(e)}, e.status)
 
     def _profiles_post(self, p: str, body: dict):

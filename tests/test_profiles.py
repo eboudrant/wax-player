@@ -56,7 +56,11 @@ class EveryQueryNamesTheProfileTest(unittest.TestCase):
         missing = []
         for f in sorted(SERVER.rglob("*.py")):
             for line, text in _sql_texts(ast.parse(f.read_text(encoding="utf-8"))):
-                if not any(t in text for t in ("u.likes", "u.plays", "u.listens", "u.playlists")) or text.startswith(SCHEMA_CHANGES) or "CREATE TABLE" in text:
+                if (
+                    not any(t in text for t in ("u.likes", "u.plays", "u.listens", "u.playlists", "u.podcast_follows", "u.podcast_places"))
+                    or text.startswith(SCHEMA_CHANGES)
+                    or "CREATE TABLE" in text
+                ):
                     continue
                 if "profile" not in text:
                     missing.append(f"{f.relative_to(SERVER.parent)}:{line}: {text[:90]}")
