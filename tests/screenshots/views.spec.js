@@ -2961,6 +2961,26 @@ test.describe('Player', () => {
   });
 });
 
+test('a script that got into the page as text is not run, and a button of ours still does what it says', async ({ page }) => {
+  await openLibrary(page);
+  await page.evaluate(() => {
+    window.ran = [];
+    document.getElementById('library-grid').insertAdjacentHTML('beforebegin', `<div id="smuggled"><img src="/nothing.jpg" onerror="ran.push('error')"><b onclick="ran.push('click')">x</b>
+      <i data-on-click="ran.push(1)">y</i><i data-on-click="fetch('/api/status')">z</i></div>`);
+    const s = document.createElement('script');
+    s.textContent = "ran.push('script')";
+    document.body.append(s);
+  });
+  const said = [];
+  page.on('pageerror', e => said.push(e.message));
+  for (const tag of ['b', 'i >> nth=0', 'i >> nth=1']) await page.locator(`#smuggled ${tag}`).click();
+  await expect.poll(() => said).toEqual(['ran.push is not one of the page\'s acts', "fetch is not one of the page's acts"]);
+  expect(await page.evaluate(() => ran)).toEqual([]);
+  await page.evaluate(() => { document.getElementById('smuggled').remove(); window.__actsMet.clear(); });  // what the end of each test would find
+  await page.locator('[data-on-click="openRendererPicker()"]:visible').first().click();
+  await expect(page.locator('#renderer-modal')).toBeVisible();
+});
+
 test.describe('Nothing cut, covered or in a colour of the browser', () => {
   test('the keyboard is seen in the theme\'s own colour, and on a white sheet the round button that closes it is light', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });

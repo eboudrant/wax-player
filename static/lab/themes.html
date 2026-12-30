@@ -42,6 +42,7 @@
 <script src="lab.js"></script>
 <script>
   Acts.add({ showAlbum: () => {}, toggleLike: () => {} });  // nothing is pressed here
+  Acts.of('Selection', { tap: () => {} }, 'tap');
   const panel = t => `
     <section class="lab-theme" data-theme="${t.id}">
       <div class="lab-theme-name"><b>${t.name}</b><code>data-theme="${t.id}" · meters: <span data-face></span></code></div>
