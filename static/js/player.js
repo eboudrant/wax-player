@@ -78,8 +78,13 @@ function _rendererListHtml(s) {
 
 async function selectThisBrowser() {
   const was = playerState;
-  if (await BrowserPlayer.select()) {
+  const tap = Asleep.forList.tapped();
+  if (tap === false) return;
+  if (!await BrowserPlayer.select()) Asleep.forList.refused(tap);
+  else {
+    const again = Asleep.forList.chosen(tap);
     AppModal.hide('renderer-modal');
+    if (again) return again();
     toast(playerState?.playing ? 'Now playing in this browser' : 'This browser selected', 'success');
     _toastLeftBehind(was);
   }
@@ -125,9 +130,12 @@ async function _refreshRendererList() {
   }
 }
 
-function openRendererPicker() {
+/** `again`: the start of music that opens the list, played on the device chosen there. */
+function openRendererPicker(again = null) {
   if (OUTSIDE) return;  // this browser is the only device
+  Asleep.forList.opened(again);
   AppModal.show('renderer-modal');
+  document.getElementById('renderer-modal').addEventListener('modal:hide', Asleep.forList.closed, { once: true });
   Sleep.picker();
   _refreshRendererList();
 }
@@ -143,14 +151,22 @@ async function searchRenderers() {
 }
 
 async function selectRenderer(udn) {
-  if (await Asleep.choosing(udn, () => selectRenderer(udn))) return;
+  const tap = Asleep.forList.tapped();
+  if (tap === false) return;
+  if (!tap && await Asleep.choosing(udn, () => selectRenderer(udn))) return;
   try {
     const was = playerState;
     _applyState(await apiPost('/api/renderers/select', { udn }));
+    const again = Asleep.forList.chosen(tap);
     AppModal.hide('renderer-modal');
+    if (again) {
+      Asleep.meant();
+      return again();
+    }
     toast(playerState.playing ? `Now playing on ${playerState.renderer.name}` : `${playerState.renderer.name} selected`, 'success');
     _toastLeftBehind(was);
   } catch (e) {
+    Asleep.forList.refused(tap);
     toast('Could not select this device', 'error');
   }
 }
@@ -190,12 +206,7 @@ function _musicName({ album_id, track_id, index, playlist, track_ids }) {
 
 /** `patience`: ms after which no answer is a failure, for a command that others wait for. */
 async function playerCommand(cmd, body = {}, patience = 0) {
-  if (OUTSIDE && !playerState?.renderer && cmd === 'play' && !await BrowserPlayer.select()) return;
-  if (!playerState?.renderer && cmd === 'play') {
-    openRendererPicker();
-    toast('Choose a device first');
-    return;
-  }
+  if (PLAYS.has(cmd) && !playerState?.renderer && !await Asleep.hasDevice({ start: cmd, body, again: () => playerCommand(cmd, body, patience) })) return;
   if (cmd === 'pause' || cmd === 'stop') Asleep.halted();
   if (PLAYS.has(cmd) && Asleep.far() && await Asleep.asks({ start: cmd, body, name: _musicName(body), again: () => playerCommand(cmd, body, patience) })) return;
   if (playerState?.renderer?.udn === BrowserPlayer.udn && BrowserPlayer.press(cmd)) return _pressedHere();
@@ -832,6 +843,7 @@ const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has fai
 async function _queueCommand(op, body = {}) {
   const sent = WaxZone.get();
   let r, s;
+  if (op === 'jump' && !playerState?.renderer && !await Asleep.hasDevice({ start: 'queue/jump', body })) return null;
   if (op === 'jump' && Asleep.far()) {
     const name = _queueShown?.items.find(it => (body.entry ? it.entry === body.entry : it.pos === body.pos))?.title;
     if (await Asleep.asks({ start: 'queue/jump', body, name, again: () => _queueCommand(op, body).then(s => s && _loadQueue(true)) })) return null;

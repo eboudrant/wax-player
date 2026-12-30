@@ -13,9 +13,10 @@ const Asleep = (() => {
   const $ = id => document.getElementById(id);
 
   /** `start`: the command, or "choose": another device is chosen in the list. `here`: the device is this browser itself.
-   *  `playing`: music plays where the page is now. `since`: seconds since "Wake up" was pressed for this device, null for never. */
-  const asksFor = ({ start, standby, here = false, playing = false, since = null }) =>
-    !!standby && !here && (since === null || since >= WAKES) && (start === 'choose' ? playing : STARTS.has(start));
+   *  `playing`: music plays where the page is now. `since`: seconds since "Wake up" was pressed for this device, null for never.
+   *  `listed`: there was no device, this start opened the list of them, and this one was chosen there: that is the answer. */
+  const asksFor = ({ start, standby, here = false, playing = false, since = null, listed = false }) =>
+    !!standby && !here && !listed && (since === null || since >= WAKES) && (start === 'choose' ? playing : STARTS.has(start));
 
   /** A resume, next, previous or a place of the queue, played here: the tracks of that device's queue, which one first, and where in it.
    *  null: nothing to play. */
@@ -32,6 +33,31 @@ const Asleep = (() => {
     if (start === 'previous') return at(position > 3 && now >= 0 ? now : Math.max(0, items.filter(t => t.pos < index).length - 1));
     if (now < 0) return at(Math.max(0, after));
     return position < 1 && after < 0 ? at(0) : { ...at(now), position };  // the queue was over: from its start, as the device would
+  }
+
+  /** Music was started and there is no device: the start waits while the list of them is open, and plays on the one that is chosen, once.
+   *  Closed, or opened by hand: nothing waits. */
+  function waitingStart() {
+    let held = null;  // { start }: anything, given back by `chosen`
+    let busy = false;
+    return {
+      opened(start = null) { held = start === null ? null : { start }; busy = false; },
+      closed() { held = null; busy = false; },
+      /** A device of the list is tapped. false: one is being chosen for this start already. Else what `chosen` or `refused` is told. */
+      tapped() {
+        if (held && busy) return false;
+        busy = !!held;
+        return held;
+      },
+      refused(tap) { if (tap === held) busy = false; },  // another one can be chosen
+      /** It is chosen: the start that goes there now, or null. */
+      chosen(tap) {
+        if (!tap || tap !== held) return null;
+        held = null;
+        busy = false;
+        return tap.start;
+      },
+    };
   }
 
   /** The page shows another device than the one that a tap was about: nothing is sent, and that is said. */
@@ -102,6 +128,33 @@ const Asleep = (() => {
     b.classList.toggle('hidden', !q.queue);
   }
 
+  const forList = waitingStart();
+
+  /** Before a command that starts music, when the page has no device. False: not sent, the list of them is open, and `again` runs once one is chosen there. */
+  async function hasDevice({ start, body = {}, again }) {
+    if (!playerState && start !== 'play') return true;  // the page is just opening: the server knows
+    const named = ['play', 'history/play'].includes(start);
+    if (OUTSIDE) return named ? BrowserPlayer.select() : true;  // this browser is the only device
+    if (!named) {  // it is about the queue of no device, which another one does not have
+      let music = null;
+      try {
+        const { items, index } = await apiGet('/api/player/queue', POLL_PATIENCE);
+        music = fromQueue({ start, items, index, repeat: playerState.repeat, entry: body.entry, pos: body.pos });
+      } catch (e) { /* no answer: the command says so itself */ }
+      if (!music) return true;
+      again = () => playerCommand('play', { track_ids: music.track_ids, index: music.index });
+    }
+    openRendererPicker(again);
+    toast('Choose a device first');
+    return false;
+  }
+
+  /** The device of the page was chosen in the list for a start that waited: it is woken without a question. */
+  function meant() {
+    const udn = playerState?.renderer?.udn;
+    if (udn) woken = { udn, at: Date.now() };
+  }
+
   /** Another device is chosen in the list while music plays: it would go there. True: asked first. */
   async function choosing(udn, again) {
     const s = playerState;
@@ -155,7 +208,7 @@ const Asleep = (() => {
     if (isOpen() && question.start === 'choose' && devices.find(d => d.udn === question.udn)?.power !== 'standby') AppModal.hide('asleep-ask');
   }
 
-  return { asksFor, fromQueue, asks, choosing, wake, here, update, listed, halted: () => { halts += 1; }, far: () => !!playerState?.renderer && playerState.renderer.udn !== BrowserPlayer.udn };
+  return { asksFor, fromQueue, waitingStart, forList, hasDevice, meant, asks, choosing, wake, here, update, listed, halted: () => { halts += 1; }, far: () => !!playerState?.renderer && playerState.renderer.udn !== BrowserPlayer.udn };
 })();
 
 if (typeof module !== 'undefined') module.exports = Asleep;

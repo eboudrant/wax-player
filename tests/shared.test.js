@@ -324,7 +324,20 @@ test('the discs of a set as one disc: the cases, on the page\'s own code', () =>
 
 test('music for a device that sleeps: the cases, on the page\'s own code', () => {
   const Asleep = vm.runInContext(`${fs.readFileSync(path.join(SHARED, '../static/js/asleep.js'), 'utf8')};Asleep`, vm.createContext({}));
-  const { asks, here } = json('cases/asleep.json');
+  const { asks, here, list } = json('cases/asleep.json');
+  for (const { name, steps, out } of list) {
+    const waits = Asleep.waitingStart();
+    const sent = [];
+    let tap = null;  // the first one is what the server answers
+    for (const [step, start] of steps) {
+      if (step === 'open') waits.opened(start);
+      if (step === 'close') waits.closed();
+      if (step === 'tap') tap = waits.tapped() || tap;
+      if (step === 'refused') waits.refused(tap);
+      if (step === 'chosen') sent.push(waits.chosen(tap));
+    }
+    assert.deepEqual(sent.filter(s => s !== null), out, name);
+  }
   for (const { name, asks: want, ...start } of asks) assert.equal(Asleep.asksFor(start), want, name);
   for (const { name, out, ...tap } of here) assert.deepEqual(JSON.parse(JSON.stringify(Asleep.fromQueue(tap))), out, name);
 });

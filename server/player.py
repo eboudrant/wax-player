@@ -2513,9 +2513,9 @@ def transfer(src: Player, dst: Player, everything: bool) -> bool:
     paused or not. Otherwise only music that plays goes along, and only to a device that is not playing already."""
     if src is dst:
         return False
+    if dst.device and not (everything and dst.looked):
+        dst.poll_once()  # is it playing, or asleep? (its player may not have polled it yet)
     if not everything:
-        if dst.device:
-            dst.poll_once()  # is it playing? (its player may not have polled it yet)
         with dst.lock:
             if dst._busy():
                 return False
