@@ -210,17 +210,8 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-bar-edge: 1px solid rgb(var(--wx-grey-600));
   --wx-head-edge: 1px solid rgb(var(--wx-grey-600));
 }
-@media (prefers-color-scheme: light) {
-  [data-theme="wax"], [data-theme="wax"] [data-wx-part="chrome"] {
-    --wx-chart-finished: var(--wx-ochre-600);  /* deeper on a white page */
-    --wx-chart-skipped: var(--wx-cobalt-600);
-    --wx-chart-stopped: var(--wx-cerise-600);
-    --wx-nav-shadow: var(--wx-grey-250);
-    --wx-head-edge: 1px solid rgb(var(--wx-grey-950));
-  }
-}
 [data-theme="wax"] [data-wx-part="bar"] {
-  background-color: rgb(var(--wx-bg));  /* nothing of a white page shows through */
+  background-color: rgb(var(--wx-bg));  /* nothing of the page shows through */
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 
@@ -432,10 +423,6 @@ a.info-chip:hover { background: rgb(var(--wx-primary) / 0.12); }
 }
 .detail-overlay-btn:hover { background: rgb(var(--wx-scrim) / 0.75); }
 .detail-overlay-btn:disabled { opacity: 0.25; pointer-events: none; }
-@media (prefers-color-scheme: light) {  /* on a white sheet the veil made for covers would be the heaviest thing */
-  [data-theme="wax"] :is(.app-modal, .queue-drawer) .detail-overlay-btn { background: rgb(var(--wx-on-surface) / 0.08); color: rgb(var(--wx-on-surface)); }
-  [data-theme="wax"] :is(.app-modal, .queue-drawer) .detail-overlay-btn:hover { background: rgb(var(--wx-on-surface) / 0.16); }
-}
 
 /* ── BUTTONS ────────────────────────────────────────────── */
 .btn-primary-new {
@@ -1386,7 +1373,7 @@ body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: 
 .cover-choice.busy .cover-thumb { outline-color: rgb(var(--wx-primary)); animation: cover-pulse 1s ease-in-out infinite; }
 @keyframes cover-pulse { 50% { opacity: 0.6; } }
 
-/* header device button: green while the chosen device answers (Wax: the text's black or white), muted when it does not */
+/* header device button: green while the chosen device answers (Wax: the text's white), muted when it does not */
 #renderer-btn.connected { color: rgb(var(--wx-device-ink)); }
 #renderer-btn.offline { color: rgb(var(--wx-outline)); }
 #renderer-btn:hover { color: rgb(var(--wx-primary)); }

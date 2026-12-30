@@ -7,7 +7,7 @@ Plain JSON files, no code.
 | `examples/` | answers of the API, with invented music | `node tools/shared_files.js` |
 | `api.json` | the shape of those answers | by hand |
 | `cases/` | what goes in and what must come out, for a rule that every client follows | by hand; `cover-colors.json`: `node tools/shared_files.js` |
-| `themes.json` | every wax-design theme, its colours worked out; one with a `light_face` has two faces, and follows the device's own light or dark setting | `node tools/shared_files.js` |
+| `themes.json` | every wax-design theme, its colours worked out | `node tools/shared_files.js` |
 
 `node --test tests/shared.test.js` says when a made file is out of date, and runs the cases on the page's own code; `queue.json`, the queue's rules, is run on
 the server's player by `tests/test_queue_cases.py`.

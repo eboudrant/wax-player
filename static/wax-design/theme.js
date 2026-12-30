@@ -56,7 +56,7 @@
     lookAgain();
   }
 
-  /** What stands at that edge, when nothing shows through it (a black screen over a white page), else the page. */
+  /** What stands at that edge, when nothing shows through it (a screen in a colour of its own), else the page. */
   function _colorAt(edge) {
     let el = document.elementFromPoint(innerWidth / 2, edge === 'top' ? 1 : innerHeight - 1);
     for (; el; el = el.parentElement) {
@@ -126,11 +126,6 @@
   root.dataset.theme = known(current(saved)) ? current(saved) : DEFAULT;
   _showTextSize(textSize());
   document.addEventListener('DOMContentLoaded', _barColor);
-  // a theme may have two faces, black and white, after the device's own setting (themes/wax.css): the CSS changes by itself
-  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
-    _barColor();
-    document.dispatchEvent(new CustomEvent('wx-themechange', { detail: { theme: theme() } }));
-  });
 
   window.WaxDesign = { themes: THEMES, theme, apply, textSizes: TEXT_SIZES, textSize, setTextSize, token, color, lookAgain };
 })();
