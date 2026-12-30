@@ -470,11 +470,11 @@ async function renderExperiments() {
 function _showExperiments(s) {
   document.getElementById('settings-small-stream').innerHTML = `
     <label class="flex items-center gap-4">
-      <span class="flex-1 text-sm text-on-surface">Smaller music away from home<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off)
-    : 'Lossless music is sent as MP3 at 256 kbit/s, made while it plays: far less data. At home nothing changes, and a browser plays the original.'}</span></span>
+      <span class="flex-1 text-sm text-on-surface">Compressed music away from home<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off)
+    : 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes. Music played in a browser stays as it is.'}</span></span>
       <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} onchange="setSmallStream(this)">
     </label>`;
-  SettingsNav.summary('experimental', s.on ? '1 thing is tried out' : 'Nothing is tried out');
+  SettingsNav.summary('experimental', s.on ? '1 turned on' : 'Nothing turned on');
 }
 
 async function setSmallStream(input) {
@@ -1099,7 +1099,7 @@ const SettingsNav = (() => {
     history: 'Listening history', backup: 'Backup', services: 'Services', outside: 'Wax Everywhere', experimental: 'Experimental', updates: 'Updates' };
   const WORDS = { outside: 'outside listen away from home' };  // other words for a whole page: one that has a name says what it is about
   const ICONS = { devices: 'bi-speaker', profiles: 'bi-people', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
-    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', outside: 'bi-door-open', experimental: 'bi-eyedropper', updates: 'bi-arrow-repeat' };
+    history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', outside: 'bi-door-open', experimental: 'bi-flask', updates: 'bi-arrow-repeat' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
   const INDEX = [
     ['Queue: one per device or one for all', 'devices', '#settings-queue', 'automatic spotify zones shared'],
@@ -1139,7 +1139,7 @@ const SettingsNav = (() => {
     ['Browsers signed in from outside', 'outside', '#outside-browsers', 'sign out sessions devices remove log out old unused inactive clean up'],
     ['Invite a device', 'outside', '#outside-invite', 'invitation code qr scan phone tablet without google account'],
     ['The address for outside, and Google', 'outside', '#outside-setup', 'sign in client id secret name domain login'],
-    ['Smaller music away from home', 'experimental', '#settings-small-stream', 'data mobile compressed compress mp3 stream lossless bandwidth slow experiment'],
+    ['Compressed music away from home', 'experimental', '#settings-small-stream', 'data mobile smaller compress mp3 stream lossless bandwidth slow experiment'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
     ['App', 'updates', '#updates-version', 'version update release about running number'],
     ['Latest release', 'updates', '#updates-latest', 'new version release notes whats new github'],

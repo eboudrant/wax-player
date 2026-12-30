@@ -1,4 +1,4 @@
-# Music made smaller while it plays: an experiment
+# Compressed music away from home: an experiment
 
 **Date:** 2026-12-29
 **Type:** feat

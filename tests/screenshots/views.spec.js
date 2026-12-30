@@ -5161,12 +5161,12 @@ test.describe('Pages', () => {
       return r.fulfill({ json: { on, off: '' } });
     });
     await page.goto('/#settings/experimental');
-    const sw = page.getByRole('switch', { name: 'Smaller music away from home' });
+    const sw = page.getByRole('switch', { name: 'Compressed music away from home' });
     await expect(sw).not.toBeChecked();
-    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing is tried out');
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing turned on');
     await expect(page).toHaveScreenshot('settings-experimental.png');
     await sw.click();
-    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 thing is tried out');
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 turned on');
     await expect(sw).toBeChecked();
     up = false;
     await sw.click();
