@@ -465,7 +465,7 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
-GROUPING_VERSION = 7  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+GROUPING_VERSION = 8  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
 
 
 def _grouping_version() -> int:
@@ -507,6 +507,12 @@ def _loose(title: str) -> str:
     return re.sub(r"[\W_]+", "", title.casefold().replace("&", " and "))
 
 
+def _untitled(title: str) -> bool:
+    """No title of its own: none, a program's word for none, or only the number of the disc (a rip without tags is named after "CD1")."""
+    m = DISC_FOLDER.fullmatch(title.strip())
+    return _loose(title) in _UNTITLED or bool(m and not _loose(m.group(3) or ""))
+
+
 def disc_set_title(title: str) -> str:
     """The album title of one disc without its disc marking: "Disc 1 - Drukqs", "Drukqs - CD1", "Drukqs (1)" -> "Drukqs"."""
     t = DISC_PREFIX.sub("", strip_disc(title)[0]).strip()
@@ -517,7 +523,8 @@ def disc_set_title(title: str) -> str:
 def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
     """Folders whose disc subfolders (CD1/, CD 2/, Disc 3/, Disk4/, "CD5 Name/") are one album: every disc's title,
     without its disc marking, punctuation and case, is the same (an untitled disc joins them). Folder -> the album's
-    title (the one of the first disc). Discs with titles of their own (a box of albums, "Parallel" and "871") stay apart."""
+    title (the one of the first disc). Discs with titles of their own (a box of albums, "Parallel" and "871") stay apart.
+    Where no disc has a title (a rip without tags), the folder's name is the album's, as for an album without disc subfolders."""
     discs: dict[str, dict[int, list[str]]] = {}
     for t in rows:
         unit, disc = album_folder(t["folder"])
@@ -525,12 +532,13 @@ def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
             discs.setdefault(unit, {}).setdefault(disc, []).append(disc_set_title(t["album"]))
     out: dict[str, str] = {}
     for unit, by_disc in discs.items():
-        if len(by_disc) < 2:
-            continue
-        titled = {d: [v for v in vs if _loose(v) not in _UNTITLED] for d, vs in by_disc.items()}
+        titled = {d: [v for v in vs if not _untitled(v)] for d, vs in by_disc.items()}
         keys = {_loose(v) for vs in titled.values() for v in vs}
-        if len(keys) != 1:
-            continue  # titles of their own (or no title at all): leave the discs as they are
+        if not keys and not (unit.startswith("@") and "/" not in unit):  # "@name" is a music folder of the settings, not an album
+            name = strip_disc(tags.nfc(unit.rpartition("/")[2]))[0]
+            out[unit] = name.split(" - ", 1)[-1]
+        if len(keys) != 1 or len(by_disc) < 2:
+            continue  # titles of their own: leave the discs as they are
         first = next(vs for _, vs in sorted(titled.items()) if vs)
         out[unit] = _most_common(first)
     return out
