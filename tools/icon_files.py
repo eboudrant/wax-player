@@ -2,7 +2,9 @@
 """Every file of the icon, from one drawing: python3 tools/icon_files.py
 
 A new icon: put the drawing in tools/icon/icon.svg (round, edge to edge in a square viewBox: what is cut out shows the white behind), run this,
-look at the files, commit them all. tests/test_icon.py says so when they are not of this drawing. It needs rsvg-convert (`brew install librsvg`) and ffmpeg."""
+look at the files, commit them all. tests/test_icon.py says so when they are not of this drawing. The title's letters are a drawing
+of their own, tools/icon/title.svg: cut it from the new icon by hand, and put it in the pages that test
+names. It needs rsvg-convert (`brew install librsvg`) and ffmpeg."""
 
 import hashlib
 import json

@@ -279,7 +279,7 @@ test.describe('Library', () => {
     });
   }
 
-  for (const theme of ['blue-glow', 'silver-hifi', 'black-hifi', 'graphite', 'pixel']) {
+  for (const theme of ['wax', 'blue-glow', 'silver-hifi', 'black-hifi', 'graphite', 'pixel']) {
     test(`sort menu in ${theme}: the theme's colours, the chosen item and the focus marked`, async ({ page }) => {
       test.skip(!isDesktop(page), 'the same menu on a phone, drawn by the phone');
       await openLibrary(page, { status: { theme } });
@@ -293,6 +293,27 @@ test.describe('Library', () => {
       await expect(page).toHaveScreenshot(`sort-menu-${theme}.png`, { clip: { x: box.x - 200, y: box.y - 16, width: 420, height: 230 } });
     });
   }
+
+  test("the title: the icon's letters in every theme but Pixel, one name for a screen reader, the bar as high as without", async ({ page }) => {
+    await openLibrary(page);
+    const title = page.getByRole('heading', { level: 1 }).getByRole('button', { name: 'Wax Player', exact: true });
+    for (const theme of ['wax', 'blue-glow', 'silver-hifi', 'black-hifi', 'graphite', 'pixel']) {
+      await page.evaluate(t => WaxDesign.apply(t), theme);
+      const letters = title.locator('.title-letters'), word = title.locator('.title-word');
+      await expect(title).toBeVisible();
+      await expect(theme === 'pixel' ? word : letters, theme).toBeVisible();
+      await expect(theme === 'pixel' ? letters : word, theme).toBeHidden();
+      const [now, plain] = await page.evaluate(() => {  // the same bar with nothing but the words
+        const bar = document.querySelector('header'), b = document.getElementById('app-name'), was = [b.className, b.innerHTML], high = bar.offsetHeight;
+        b.className = '';
+        b.textContent = 'Wax Player';
+        const words = bar.offsetHeight;
+        [b.className, b.innerHTML] = was;
+        return [high, words];
+      });
+      expect(now, theme).toBe(plain);
+    }
+  });
 
   test('an older album list that comes late does not take the place of the newer one', async ({ page }) => {
     await openLibrary(page);
@@ -1666,7 +1687,7 @@ test.describe('Album', () => {
     await expect(page.locator('#cover-src-discogs')).toHaveCount(0);
   });
 
-  for (const theme of ['black-hifi', 'silver-hifi', 'graphite', 'pixel', 'blue-glow']) {
+  for (const theme of ['wax', 'black-hifi', 'silver-hifi', 'graphite', 'pixel', 'blue-glow']) {
     test(`the playing track has a filled row and a speaker: ${theme}`, async ({ page }) => {
       await openLibrary(page, { status: { theme } });
       await page.goto('/#album/1');
@@ -2742,6 +2763,17 @@ test.describe('Now Playing screen', () => {
     await page.locator('#npf-stage-btn').click();
     await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
     await expect(page).toHaveScreenshot('now-playing-meters.png');
+  });
+
+  test('the grooves of the theme Wax go around the cover, and around the big meters in its place', async ({ page }) => {
+    await openScreen(page);
+    const off = around => page.evaluate(el => {
+      const full = document.getElementById('np-full'), at = full.getBoundingClientRect(), r = document.getElementById(el).getBoundingClientRect(), css = getComputedStyle(full);
+      return Math.max(Math.abs(at.left + parseFloat(css.getPropertyValue('--wp-cover-x')) - r.left - r.width / 2), Math.abs(at.top + parseFloat(css.getPropertyValue('--wp-cover-y')) - r.top - r.height / 2));
+    }, around);
+    await expect.poll(() => off('npf-art')).toBeLessThan(2);
+    await page.locator('#npf-stage-btn').click();
+    await expect.poll(() => off('npf-meters')).toBeLessThan(2);
   });
 
   test('the info button in the top bar: the details or the cover, from the big meters too', async ({ page }) => {
@@ -4086,7 +4118,7 @@ test.describe('Pages', () => {
     await expect(power).toBeHidden();  // for the blue meters only
     await page.evaluate(() => { location.hash = '#settings/appearance'; });  // on a phone the list is behind the page
     await expect(page.locator('#theme-select')).toHaveValue('graphite');
-    await expect(page.locator('#theme-select option')).toHaveText(['Blue glow', 'Silver hifi', 'Black hifi', 'Graphite', 'Pixel']);
+    await expect(page.locator('#theme-select option')).toHaveText(['Wax', 'Blue glow', 'Silver hifi', 'Black hifi', 'Graphite', 'Pixel']);
     const saved = page.waitForRequest(r => r.url().endsWith('/api/settings/theme'));
     await page.locator('#theme-select').selectOption('blue-glow');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'blue-glow');
@@ -4116,6 +4148,7 @@ test.describe('Pages', () => {
 
   // the newer themes: a light one and two-tone ones (data-wx-part), their meters (meter-faces.js)
   const NEWER = [
+    ['wax', 'Michroma', 'dark', 'the white face of the black and white theme, the player black'],
     ['silver-hifi', 'Michroma', 'silver', 'a light aluminium front, the player and its meters in silver too'],
     ['black-hifi', 'Michroma', 'amber', 'the same receiver in black, the play button in gold'],
     ['graphite', 'Montserrat', 'dark', 'a black screen in a grey case, the dark meters first'],
@@ -4123,6 +4156,7 @@ test.describe('Pages', () => {
   ];
   for (const [theme, font, face, what] of NEWER) {
     test(`${theme}: ${what}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'light' });  // only Wax has two faces: the tests' device is set to dark
       await openLibrary(page, { status: { theme } });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect.poll(() => page.evaluate(f => document.fonts.check(`16px "${f}"`), font)).toBe(true);
@@ -4144,6 +4178,22 @@ test.describe('Pages', () => {
       await expect(page).toHaveScreenshot(`${theme}-meters.png`, { maxDiffPixels: 12000 });
     });
   }
+
+  test("Wax in the device's dark setting: the page is black too, and it follows the device at once", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await openLibrary(page, { status: { theme: 'wax' } });
+    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const bar = () => page.evaluate(() => [getComputedStyle(document.getElementById('now-playing')).backgroundColor, document.querySelector('meta[name="theme-color"]').content.replace(/, 1\)$/, ')').replace('rgba', 'rgb')]);
+    expect([await bg(), ...await bar()]).toEqual(['rgb(17, 17, 17)', 'rgb(17, 17, 17)', 'rgb(17, 17, 17)']);
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page).toHaveScreenshot('wax-black-library.png');
+    await page.goto('/#album/1');
+    await expect(page.locator('#detail-body h3').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('wax-black-album.png');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect.poll(async () => [await bg(), ...await bar()]).toEqual(['rgb(255, 255, 255)', 'rgb(17, 17, 17)', 'rgb(255, 255, 255)']);  // the player stays the record
+  });
 
   test('every meter face fills the same frame: the same box for the meters in every theme', async ({ page }) => {
     const boxes = {};
@@ -5569,7 +5619,7 @@ test.describe('Hearts on a like', () => {
 test.describe('Design system showcase (static/lab/)', () => {
   test('themes side by side, each panel in its own theme', async ({ page }) => {
     await page.goto('/static/lab/themes.html');
-    await expect(page.locator('.lab-theme')).toHaveCount(5);
+    await expect(page.locator('.lab-theme')).toHaveCount(6);
     await expect(page.locator('.lab-theme[data-theme="blue-glow"] [data-face]')).toHaveText('blue');
     await expect(page.locator('#lab-version')).toHaveText(/^v\d/);
     await page.waitForLoadState('networkidle');
@@ -5598,7 +5648,7 @@ test.describe('Design system showcase (static/lab/)', () => {
     await page.goto('/static/lab/tokens.html');
     await expect(page.locator('#roles td.mono').first()).toHaveText('--wx-bg');
     await expect(page.locator('#contrast tr').nth(1)).toContainText('16.6');  // on-surface on bg, Blue glow
-    await expect(page.locator('#fonts tr[data-theme]')).toHaveCount(5);  // the fonts of every theme
+    await expect(page.locator('#fonts tr[data-theme]')).toHaveCount(6);  // the fonts of every theme
     await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('14px');
     await page.locator('#scale-pick').fill('1.5');  // only the card follows the slider
     await expect(page.locator('#scale code', { hasText: 'text-sm' })).toContainText('21px');
