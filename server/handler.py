@@ -180,6 +180,7 @@ from server import (
     otherserver,
     outbox,
     outsidecheck,
+    pagefiles,
     player,
     playlists,
     podcastrelay,
@@ -328,8 +329,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _send_static(self, path: Path):
         """A file of the page: compressed, and not sent again while it is the one the browser has. `no-cache`: the browser asks
-        every time, so a new version is seen at once. Not for static/vendor/, whose names say their version: kept for a year."""
-        cache = "public, max-age=31536000, immutable" if (config.STATIC_DIR / "vendor").resolve() in path.resolve().parents else "no-cache"
+        every time, so a new version is seen at once. Kept for a year: static/vendor/, whose names say their version, and a file asked for by
+        what is in it (server/pagefiles.py)."""
+        asked = self._query("v")
+        kept = (config.STATIC_DIR / "vendor").resolve() in path.resolve().parents or (asked and asked == pagefiles.version(path))
+        cache = "public, max-age=31536000, immutable" if kept else "no-cache"
         try:
             st = path.stat()
         except OSError:
@@ -361,6 +365,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", cache)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+        return None
+
+    def _send_page(self):
+        """The page itself: asked for at every visit, and not sent again while nothing in it changed, its files neither."""
+        try:
+            data = pagefiles.page().encode()
+        except OSError:
+            return self._404()
+        etag = f'W/"{hashlib.sha256(data).hexdigest()[:16]}"'
+        same, packed = etag in self.headers.get("If-None-Match", ""), self._takes_gzip()
+        self.send_response(304 if same else 200)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
+        if same:
+            return self.end_headers()
+        if packed:
+            if _packed.get("", ("",))[0] != etag:
+                _packed[""] = (etag, gzip.compress(data, 6, mtime=0))
+            data = _packed[""][1]
+        self.send_header("Content-Type", "text/html")
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -482,7 +513,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         p = self.path_only()
         if p in ("/", "/index.html"):
-            return self._send_static(config.STATIC_DIR / "index.html")
+            return self._send_page()
         if admins.ADMIN_READS.fullmatch(p) and not admins.may(self.headers) and not admins.opens(p, self._query("key")):
             return self._only_an_admin()
         if p.startswith("/static/"):

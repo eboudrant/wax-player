@@ -42,6 +42,7 @@ from server import (
     letin,
     outsidecheck,
     outward,
+    pagefiles,
     player,
     playlists,
     profiles,
@@ -790,7 +791,7 @@ class DoorHandler(Handler):
     def _page(self):
         """The page, told that it is outside and for whom, so that it shows what there is here (static/js/api.js OUTSIDE)."""
         mark = hashlib.sha256(self._person().encode()).hexdigest()[:12]
-        text = (config.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        text = pagefiles.page()
         body = text.replace("<html ", f'<html data-outside="{mark}" ', 1).encode()
         packed = self._takes_gzip()
         body = gzip.compress(body, 6, mtime=0) if packed else body

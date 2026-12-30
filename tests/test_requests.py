@@ -6,6 +6,7 @@ import http.client
 import http.server
 import io
 import json
+import re
 import socket
 import tempfile
 import threading
@@ -161,6 +162,33 @@ class RequestsTest(unittest.TestCase):
         self.assertIn("immutable", h["Cache-Control"], "their names say their version")
         self.assertIn("immutable", self.ask("GET", f"/static/vendor/fonts/{font.name}", If_None_Match=h["ETag"])[1]["Cache-Control"])
         self.assertEqual(self.ask("GET", "/static/wax-design/fonts.css")[1]["Cache-Control"], "no-cache", "ours: a new one is seen at once")
+
+    def test_the_files_of_the_page_are_kept_until_they_change(self):
+        _, h, body = self.ask("GET", "/")
+        self.assertEqual((h["Content-Type"], h["Cache-Control"]), ("text/html", "no-cache"), "the page is asked for at every visit")
+        self.assertEqual(self.ask("GET", "/", If_None_Match=h["ETag"])[::2], (304, b""))
+        ours = re.findall(r'(?:src|href)="(/static/(?!vendor/)[^"]+\.(?:js|css)[^"]*)"', body.decode())
+        self.assertGreater(len(ours), 50)
+        for address in ours:
+            self.assertRegex(address, r"\?v=[0-9a-f]{12}$")
+        _, h, body = self.ask("GET", ours[-1], Accept_Encoding="gzip")
+        self.assertIn("immutable", h["Cache-Control"])
+        self.assertEqual(gzip.decompress(body), (config.STATIC_DIR / ours[-1][8:].split("?")[0]).read_bytes())
+        for other in ("", "?v=", "?v=000000000000"):
+            self.assertEqual(self.ask("GET", ours[-1].split("?")[0] + other)[1]["Cache-Control"], "no-cache", other)
+
+    def test_a_file_of_the_page_that_changed_has_another_address(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):
+            (Path(d) / "index.html").write_text('<script src="/static/a.js"></script><script src="/static/gone.js"></script>')
+            (Path(d) / "a.js").write_text("// one\n")
+            _, h, one = self.ask("GET", "/")
+            (Path(d) / "a.js").write_text("// three\n")
+            status, _, three = self.ask("GET", "/", If_None_Match=h["ETag"])
+            old = self.ask("GET", one.decode().split('"')[1])
+        self.assertEqual(status, 200)
+        self.assertNotEqual(one, three)
+        self.assertIn(b'"/static/gone.js"', three)
+        self.assertEqual((old[1]["Cache-Control"], old[2]), ("no-cache", b"// three\n"), "the page of before gets what there is, and does not keep it")
 
     def test_a_file_that_changed_is_sent_again(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):
