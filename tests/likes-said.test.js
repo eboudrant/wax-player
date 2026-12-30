@@ -8,7 +8,7 @@ const vm = require('node:vm');
 test('a like made on another screen is shown once, and only for the one who listens', () => {
   const code = fs.readFileSync(path.join(__dirname, '../static/js/album.js'), 'utf8');
   const shown = [];
-  const page = { Date, Map, Math, showLike: (kind, id, liked) => shown.push(`${kind} ${id} ${liked}`), onLikesChanged: () => shown.push('list') };
+  const page = { _likeGoing: () => null, Date, Map, Math, showLike: (kind, id, liked) => shown.push(`${kind} ${id} ${liked}`), onLikesChanged: () => shown.push('list') };
   vm.runInNewContext(`${code.match(/^const _likedHere[\s\S]*?^}/m)[0]}\nthis.said = likesSaid; this.here = _likedHere;`, page);
   const one = { n: 5, kind: 'album', id: 1, liked: true }, two = { n: 6, kind: 'track', id: 2, liked: false };
   page.said({});  // nobody is named, nothing is said

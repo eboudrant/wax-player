@@ -7486,8 +7486,15 @@ test.describe('library: late answers and lost ones', () => {
     await expect.poll(() => sent.length).toBe(1);
     await heart.click();
     await page.evaluate(id => Profiles.choose(id), kim);
+    await expect.poll(() => page.evaluate(() => WaxProfile.get())).toBe(kim);
+    await page.waitForLoadState('networkidle');
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    await heart.click();  // Kim's own, one tap: like, whatever still waits for the one before
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');
     go();
-    await expect.poll(() => sent).toEqual(['main', 'main']);
+    await expect.poll(() => [...sent].sort()).toEqual([kim, 'main', 'main'].sort());
+    await page.waitForFunction(() => !_likesGoing.size);
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('Liked, a search, the album and the history in the drawer: no answer is not "nothing", and a tap asks again', async ({ page }) => {
@@ -7530,6 +7537,7 @@ test.describe('library: late answers and lost ones', () => {
     await heart.click();
     await expect.poll(() => sent.length).toBe(1);
     await expect(heart).toHaveAttribute('aria-pressed', 'true');  // seen at once, not only when the answer is here
+    expect(await page.evaluate(() => heartButton('album', 2, false))).toContain('aria-pressed="true"');  // drawn from an answer of before the tap
     await heart.click();
     await expect(heart).toHaveAttribute('aria-pressed', 'false');
     go();

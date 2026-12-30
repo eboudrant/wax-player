@@ -291,11 +291,13 @@ async function loadDrawerAlbum(force = false) {
 // ── likes and tags ───────────────────────────────────────
 
 function heartButton(kind, id, liked, size = '') {
+  liked = _likeGoing(`${kind}:${id}`)?.wanted ?? liked;  // the list may be from before the tap
   return `<button class="heart-btn ${liked ? 'liked' : ''}" data-like="${kind}:${id}" onclick="toggleLike('${kind}', ${id}, this)" aria-label="Like" aria-pressed="${!!liked}" title="${liked ? 'Unlike' : 'Like'}">
     <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'} ${size}"></i></button>`;
 }
 
 const _likesGoing = new Map();  // what is on its way: { wanted, saved: what the server knows, going, tail }
+const _likeGoing = key => _likesGoing.get(`${WaxProfile.get()} ${key}`);
 const LIKE_PATIENCE = 20000;     // ms: a line that went away unseen must not hold up the taps after it
 
 /** The heart shows the tap at once, or a slow line is tapped again to be sure. A second tap takes the first back and is told after it; what
@@ -326,7 +328,7 @@ async function toggleLike(kind, id, btn) {
     if (failed) toast('Could not save the like', 'error');
     return;
   }
-  _likedHere.set(key, Date.now());
+  if (!failed) _likedHere.set(key, Date.now());
   const hearts = showLike(kind, id, s.saved);
   if (failed) toast('Could not save the like', 'error');
   else WaxParticles[liked ? 'hearts' : 'broken'](btn.isConnected ? btn : hearts.find(b => b.offsetParent) || btn);  // drawn again meanwhile: the new one
@@ -363,7 +365,7 @@ function likesSaid(state) {
   const said = state.likes || [];
   const last = said.length ? said[said.length - 1].n : 0;
   if (!_likesSeen || _likesSeen.of !== state.profile) { _likesSeen = { of: state.profile, n: last }; return; }
-  const news = said.filter(l => l.n > _likesSeen.n && !(Date.now() - _likedHere.get(`${l.kind}:${l.id}`) < LIKED_HERE_MS));
+  const news = said.filter(l => l.n > _likesSeen.n && !_likeGoing(`${l.kind}:${l.id}`) && !(Date.now() - _likedHere.get(`${l.kind}:${l.id}`) < LIKED_HERE_MS));
   _likesSeen.n = Math.max(_likesSeen.n, last);
   if (!news.length) return;
   news.forEach(l => showLike(l.kind, l.id, l.liked));
