@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -21,6 +22,7 @@ def fresh(test: unittest.TestCase) -> None:
     for there in (streamed._jobs, streamed._began, streamed._served, streamed._cannot):
         there.clear()
     streamed._running.update({True: None, False: None})
+    streamed._speed = 0.0
     test.addCleanup(until, test, lambda: not streamed._jobs)
     test.addCleanup(streamed.stop)
 
@@ -82,6 +84,8 @@ class StreamedTest(Streams):
             self.assertEqual((r.status, got), (206, part), piece)
         self.assertEqual(self.stream(Range=f"bytes={len(body)}-")[0].status, 416)
         self.assertEqual(self.stream(If_Match='"old"')[0].status, 412)
+        r, _ = self.stream(If_None_Match=head.headers["ETag"])
+        self.assertEqual((r.status, r.headers["Content-Length"]), (304, None))
         self.assertEqual(self.stream(If_Match=f'"{files.version(self.file.stat().st_size, self.file.stat().st_mtime)}"')[0].status, 200)
         shutil.rmtree(self.dir)
         self.assertEqual(self.stream()[1], body, "made again it is the same")
@@ -177,8 +181,10 @@ class StreamedTest(Streams):
         with mock.patch.object(streamed, "is_on", return_value=False):
             self.assertEqual(self.stream()[0].status, 410, "turned off")
         with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10)), mock.patch.object(smaller, "SPARE", 100):
+            self.assertEqual(self.stream()[0].status, 410, "no room, and in five seconds neither")
+        with mock.patch.object(streamed, "MOST", 1000):
             r, _ = self.stream()
-            self.assertEqual((r.status, r.headers["Retry-After"]), (503, "5"), "no room")
+            self.assertEqual((r.status, r.headers["Retry-After"]), (503, "5"), "too much is being made")
         self.assertEqual(self.ask("/api/files/9.mp3?stream=1")[0].status, 404)
         self.assertEqual(self.stream()[0].status, 200)
 
@@ -197,6 +203,24 @@ class StreamedTest(Streams):
         until(self, lambda: not streamed._jobs)
         self.assertIsNotNone(made[0].poll(), "gone, and waited for")
         self.assertEqual(list(self.dir.glob("*.mp3")), [])
+
+    def test_somebody_who_hangs_up_while_they_wait_is_no_reader(self):
+        self.sound()
+        go = threading.Event()
+        self.addCleanup(go.set)
+
+        def make(job):
+            go.wait(10)
+            return "stopped"
+
+        with mock.patch.object(streamed, "_make", make):
+            line = socket.create_connection(self.address)
+            line.sendall(b"GET /api/files/1.mp3?stream=1 HTTP/1.0\r\n\r\n")
+            until(self, lambda: any(j.readers for j in streamed._jobs.values()))
+            line.close()
+            until(self, lambda: not any(j.readers for j in streamed._jobs.values()), 3)
+            go.set()
+            until(self, lambda: not streamed._jobs)
 
     def test_only_a_file_and_only_its_first_sound(self):
         self.sound()
@@ -239,6 +263,9 @@ class TurnsTest(unittest.TestCase):
         for what in (mock.patch.object(smaller, "DIR", Path(tmp.name)), mock.patch.object(smaller, "SPARE", 0), mock.patch.object(smaller, "_sweep_later")):
             what.start()
             self.addCleanup(what.stop)
+        on = mock.patch.object(streamed, "is_on", return_value=True)
+        self.on = on.start()
+        self.addCleanup(on.stop)
         fresh(self)
         self.made, self.go = [], threading.Semaphore(0)
 
@@ -271,6 +298,21 @@ class TurnsTest(unittest.TestCase):
         self.assertEqual(self.made[3:], ["kim-2", "sam-2"], "then the one who waited longest")
         self.go.release()
 
+    def test_nobody_waits_long_behind_a_long_track(self):
+        self.ask("long")
+        until(self, lambda: self.made == ["long"])
+        self.ask("sam-1", "sam")
+        with mock.patch.object(streamed, "PATIENCE", 0), self.assertRaises(streamed.No):
+            self.ask("sam-1", "sam")
+        self.assertEqual(set(streamed._jobs), {"long"})
+        streamed._speed = 1000 / (streamed.PATIENCE + 1)  # known by now: it takes longer than that
+        with self.assertRaises(streamed.No):
+            self.ask("sam-1", "sam")
+        self.assertEqual((set(streamed._jobs), len(streamed._began["sam"])), ({"long"}, 1), "nothing is begun for it")
+        self.ask("next")  # their own next one waits for it, whatever it takes
+        self.ask("long", "sam")
+        self.ask("at home", "", False)
+
     def test_home_does_not_wait_for_outside(self):
         self.ask("kim-1")
         until(self, lambda: self.made == ["kim-1"])
@@ -290,6 +332,53 @@ class TurnsTest(unittest.TestCase):
         self.ask("2", "sam")
         self.ask("4")
         self.assertEqual(set(streamed._jobs), {"2", "3", "4"}, "one that somebody else wants is not ended")
+
+    def test_who_goes_on_to_another_track_does_not_wait_for_the_one_they_left(self):
+        self.ask("next").__exit__()
+        until(self, lambda: self.made == ["next"])
+        with mock.patch.object(streamed, "LEFT", 0.3):
+            time.sleep(0.4)
+            self.assertEqual(set(streamed._jobs), {"next"}, "a line that is cut for a moment ends nothing")
+            self.ask("picked")
+            until(self, lambda: self.made == ["next", "picked"], 3)
+        self.assertEqual(set(streamed._jobs), {"picked"})
+
+    def test_the_one_they_listen_to_goes_first(self):
+        self.ask("sams", "sam")
+        until(self, lambda: self.made == ["sams"])
+        self.ask("next").__exit__()
+        self.ask("picked")
+        self.go.release()
+        until(self, lambda: self.made == ["sams", "picked"])
+
+    def test_whoever_is_refused_keeps_what_they_had(self):
+        self.ask("1")
+        self.ask("2").__exit__()
+        (smaller.DIR / "old.mp3").write_bytes(b"x" * 1000)
+        for what, value, no in (("STARTS", 2, streamed.No), ("WAITING", 2, streamed.NotNow), ("MOST", 2500, streamed.NotNow)):
+            with mock.patch.object(streamed, what, value), self.assertRaises(no):
+                self.ask("3")
+        streamed._cannot["3"] = time.monotonic()
+        with self.assertRaises(streamed.No):
+            self.ask("3")
+        streamed._cannot.clear()
+        with mock.patch.object(streamed, "MOST", 3000), mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10)):
+            for name, outside in (("3", True), ("at home", False)):
+                with self.assertRaises((streamed.No, streamed.NotNow)):
+                    self.ask(name, "sam", outside)
+        self.assertEqual(set(streamed._jobs), {"1", "2"})
+        self.assertTrue((smaller.DIR / "old.mp3").exists(), "no copy goes for one that is not made")
+        self.on.return_value = False
+        with self.assertRaises(streamed.No):
+            self.ask("turned off meanwhile")
+
+    def test_a_copy_that_is_tidied_away_while_it_is_read(self):
+        copy = FakeCopy("1")
+        copy.path.write_bytes(b"x" * 1000)
+        reader = streamed.Reader(copy, "kim", True, 0, 899)
+        copy.path.unlink()
+        self.assertEqual(b"".join(reader.pieces(lambda: None)), b"x" * 900)
+        reader.__exit__()
 
     def test_a_line_that_is_cut_ends_nothing_by_itself(self):
         self.ask("1").__exit__()

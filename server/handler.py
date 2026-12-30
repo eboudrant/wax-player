@@ -128,6 +128,8 @@ import json
 import mimetypes
 import os
 import re
+import select
+import socket
 import threading
 import urllib.parse
 import urllib.request
@@ -1540,13 +1542,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return 206, *found
         return 200, 0, size - 1
 
+    def _still_there(self) -> None:
+        """Asked while there is nothing to send. ConnectionError: they hung up, or are not signed in any more."""
+        self.wfile.write(b"")  # which looks whether they are (server/door.py)
+        look = select.poll()
+        look.register(self.connection, select.POLLIN)
+        if look.poll(0) and not self.connection.recv(1, socket.MSG_PEEK):
+            raise ConnectionResetError("they hung up")
+
     def _stream(self, p: str):
         """A track made smaller while it plays (server/streamed.py). Its size is known before, so it is answered as a file. Kept by nobody on the way."""
 
         def said(status: int, length: int = 0, **more):
             self.send_response(status)
             self.send_header("Cache-Control", "private, no-store")
-            self.send_header("Content-Length", str(length))
+            if status != 304:
+                self.send_header("Content-Length", str(length))
             for name, value in more.items():
                 self.send_header(name.replace("_", "-"), value)
             self.end_headers()
@@ -1586,7 +1597,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if reader.job:
                 waveform.soon(f, track["duration"], self._outside())  # whoever plays it asks for its outline too
             said(status, end - start + 1, **about)
-            for piece in reader.pieces(lambda: self.wfile.write(b"")):  # which looks whether they are signed in still (server/door.py)
+            for piece in reader.pieces(self._still_there):
                 self.wfile.write(piece)
         if reader.at <= end:
             self.close_connection = True  # cut short, as a lost connection: the client asks for the rest

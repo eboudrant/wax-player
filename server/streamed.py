@@ -34,10 +34,12 @@ SETTING = "small_stream"
 LONGEST = 30 * 60  # seconds of music: a longer track is played as it is, or everybody would wait for it
 QUIET = 6  # seconds without a byte, then the line is cut: a client hangs up by itself after 8
 IDLE = 30  # seconds that nobody reads a copy: it is given up
-MOST = 500_000_000  # bytes of all these copies, those being made too
+LEFT = 3  # the same, when the one who wanted it waits for another track: they went on to that one
+MOST = 500_000_000  # bytes of all these copies; those being made for outside, or at home, half of it
 EACH = 2  # copies being made for one person
 STARTS, WITHIN = 30, 600  # copies begun for one person, in so many seconds
 WAITING = 16  # copies being made or waiting, for home and for outside each
+PATIENCE = 15  # seconds that a track waits behind somebody else's: longer, and the client plays the file itself
 AGAIN = 600  # seconds after which a file that could not be made is tried again
 HELD = 4096  # the last bytes of the music, kept back until all is well
 CHUNK = 65_536
@@ -50,6 +52,7 @@ _began: dict[str, collections.deque] = {}  # person -> when copies were begun
 _served: dict[str, float] = {}  # person -> when a copy of theirs was last begun
 _cannot: dict[str, float] = {}  # name -> when it could not be made
 _order = 0
+_speed = 0.0  # bytes a second of the last copy, 0: not known yet
 
 
 class No(Exception):
@@ -126,12 +129,24 @@ class Job:
         self.people: dict[str, int] = {}  # who wants it, and since when, as a number that goes up
         self.readers: collections.Counter = collections.Counter()
         self.left = time.monotonic()  # when the last reader went
+        self.asked = time.monotonic()
+        self.begun = 0.0  # when its turn came
         self.have = 0  # bytes in the file
         self.done = self.failed = self.stopped = False
         self.process: subprocess.Popen | None = None
 
     def idle(self) -> bool:
-        return not self.readers and time.monotonic() - self.left > IDLE
+        """With `_turn` held."""
+        alone = 0 if self.readers else time.monotonic() - self.left
+        if alone <= LEFT or not self.begun:
+            return alone > IDLE
+        return alone > IDLE or any(j.readers and not j.begun and self.people.keys() <= j.people.keys() for j in _jobs.values())
+
+    def to_go(self) -> float:
+        """Seconds until it is whole, about; 0 when nothing is known yet."""
+        took = time.monotonic() - self.begun
+        speed = self.have / took if took > 1 and self.have > CHUNK else _speed
+        return (self.copy.size - self.have) / speed if speed else 0.0
 
     def give_up(self) -> None:
         self.stopped = True
@@ -155,11 +170,20 @@ def _wanted(copy: Copy, who: str, outside: bool) -> Job:
     """With `_turn` held: the job that makes this copy, a new one if need be."""
     global _order
     now = time.monotonic()
+    if not is_on():  # turned off since they asked
+        raise No
     for j in [j for j in _jobs.values() if j.idle() and not j.stopped]:
         j.give_up()
     job = _jobs.get(copy.name)
     if job and job.stopped:
         raise NotNow
+    before = _running[job.outside if job else outside]
+    if before and before is not job and who not in before.people:
+        if before.to_go() > PATIENCE or (job and now - job.asked > PATIENCE):
+            if job and job.people.pop(who, None) and not job.people:
+                job.give_up()
+            raise No
+    old = None
     if outside and not (job and who in job.people):
         mine = [j for j in _jobs.values() if who in j.people and not j.stopped]
         if len(mine) >= EACH:
@@ -167,9 +191,6 @@ def _wanted(copy: Copy, who: str, outside: bool) -> Job:
             if not unread:
                 raise NotNow
             old = min(unread, key=lambda j: j.people[who])
-            del old.people[who]
-            if not old.people:
-                old.give_up()
     if not job:
         if now - _cannot.get(copy.name, -AGAIN) < AGAIN:
             raise No
@@ -181,36 +202,48 @@ def _wanted(copy: Copy, who: str, outside: bool) -> Job:
                 began.popleft()
             if len(began) >= STARTS:
                 raise No
-        _make_room(copy.size)
+        _make_room(copy.size, outside)
         _order += 1
         job = _jobs[copy.name] = Job(copy, outside, _order)
         if outside:
             began.append(now)
     elif job.outside and not outside and job is not _running[True]:
         job.outside = False  # home wants it too: it leaves the queue of the others
+    if old:  # last: whoever is refused keeps what they had
+        del old.people[who]
+        if not old.people:
+            old.give_up()
     if who not in job.people:
         _order += 1
         job.people[who] = _order
     return job
 
 
-def _make_room(size: int) -> None:
-    """The oldest copies go for a new one. NotNow: there is no room, or little left on the disk."""
-    smaller.DIR.mkdir(parents=True, exist_ok=True)
-    coming = sum(j.copy.size for j in _jobs.values())
-    there = []
-    for f in smaller.DIR.glob(f"*{streamformat.ENDING}"):
-        if f.name not in _jobs:
-            with contextlib.suppress(OSError):
-                there.append((f.stat().st_mtime, f.stat().st_size, f))
-    there.sort(reverse=True)
-    while there and sum(t[1] for t in there) + coming + size > MOST:
-        with contextlib.suppress(OSError):
-            there[-1][2].unlink()
-        there.pop()
-    not_yet = sum(j.copy.size - j.have for j in _jobs.values())
-    if coming + size > MOST or shutil.disk_usage(smaller.DIR).free - not_yet - size < smaller.SPARE:
+def _make_room(size: int, outside: bool) -> None:
+    """The oldest copies go for a new one. NotNow: too much is being made. No: the disk has little left, and that will not change soon."""
+    coming = [j.copy.size for j in _jobs.values()]
+    if sum(coming) + size > MOST or sum(j.copy.size for j in _jobs.values() if j.outside == outside) + size > MOST // 2:
         raise NotNow
+    there = []
+    try:
+        smaller.DIR.mkdir(parents=True, exist_ok=True)
+        for f in smaller.DIR.glob(f"*{streamformat.ENDING}"):
+            if f.name not in _jobs:
+                with contextlib.suppress(FileNotFoundError):
+                    there.append((f.stat().st_mtime, f.stat().st_size, f))
+        free = shutil.disk_usage(smaller.DIR).free - sum(j.copy.size - j.have for j in _jobs.values())
+        there.sort(reverse=True)
+        have, go = sum(t[1] for t in there), []
+        while there and have + sum(coming) + size > MOST:
+            go.append(there.pop())
+            have -= go[-1][1]
+        if free + sum(t[1] for t in go) - size < smaller.SPARE:
+            raise No
+        for _, _, f in go:
+            f.unlink(missing_ok=True)
+    except OSError as e:  # nothing can be written there
+        log.warning("no room for music made smaller: %s", e)
+        raise No from None
 
 
 def _next(outside: bool) -> None:
@@ -220,9 +253,14 @@ def _next(outside: bool) -> None:
     waiting = [j for j in _jobs.values() if j.outside == outside and not j.stopped and not j.idle()]
 
     def turn(j: Job):
-        """What somebody plays (the first they asked for of those that are not whole), then who waited longest since their last one."""
+        """What somebody plays (the first they asked for of those that they read), then who waited longest since their last one."""
         return min(
-            (sum(who in o.people and o.people[who] < since for o in _jobs.values() if not o.stopped), _served.get(who, 0.0), j.order)
+            (
+                not j.readers[who],
+                sum(bool(o.readers[who]) and o.people.get(who, since) < since for o in _jobs.values() if not o.stopped),
+                _served.get(who, 0.0),
+                j.order,
+            )
             for who, since in j.people.items()
         )
 
@@ -230,7 +268,7 @@ def _next(outside: bool) -> None:
         return
     job = min(waiting, key=turn)
     who = min(job.people, key=job.people.get)
-    _running[outside] = job
+    _running[outside], job.begun = job, time.monotonic()
     try:
         threading.Thread(target=_work, args=(job, outside), daemon=True, name="streamed").start()
     except RuntimeError:  # no more threads now
@@ -243,6 +281,7 @@ def _next(outside: bool) -> None:
 
 
 def _work(job: Job, lane: bool) -> None:
+    global _speed
     ok, why = False, ""
     try:
         why = _make(job)
@@ -252,6 +291,8 @@ def _work(job: Job, lane: bool) -> None:
     finally:
         with _turn:
             job.done, job.failed = ok, not ok
+            if ok:
+                _speed = job.copy.size / max(time.monotonic() - job.begun, 0.001)
             if why and not job.stopped:
                 log.warning("no smaller music of a track: %s", why)
                 if len(_cannot) >= 1000:
@@ -285,8 +326,9 @@ def _make(job: Job) -> str:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            preexec_fn=smaller._nice if os.name == "posix" else None,  # noqa: PLW1509 - only lowers the child's priority
         )
+    with contextlib.suppress(OSError, AttributeError):  # not with preexec_fn: that can hang where there are many threads, and here all would wait
+        os.setpriority(os.PRIO_PROCESS, p.pid, 19)
     said: collections.deque = collections.deque(maxlen=5)  # read as it comes, or ffmpeg would stop when nobody takes it
     listener = threading.Thread(target=lambda: said.extend(p.stderr), daemon=True)
     listener.start()
@@ -305,10 +347,10 @@ def _make(job: Job) -> str:
                 if len(held) > HELD:
                     _write(job, out, held[:-HELD])
                     held = held[-HELD:]
-                if job.idle():
-                    with _turn:
+                with _turn:
+                    if job.idle():
                         job.stopped = True
-                    return "stopped"
+                        return "stopped"
             status = p.wait()
             now = copy.source.stat()
             if job.stopped:
@@ -350,8 +392,9 @@ class Reader:
         with _turn:
             if _whole(copy):
                 with contextlib.suppress(OSError):
+                    self.file = copy.path.open("rb")  # now: it may be tidied away before the first piece goes out
                     os.utime(copy.path)  # it stays for another while
-            else:
+            if not self.file:
                 self.job = _wanted(copy, who, outside)
                 self.job.readers[who] += 1
                 _next(self.job.outside)
@@ -392,7 +435,10 @@ class Reader:
                 if to <= self.at:
                     return
                 if not self.file:
-                    self.file = self.copy.path.open("rb")
+                    try:
+                        self.file = self.copy.path.open("rb")
+                    except FileNotFoundError:  # given up just now
+                        return
                 self.file.seek(self.at)
                 piece = self.file.read(to - self.at)
             if not piece:

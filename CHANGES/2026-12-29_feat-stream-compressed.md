@@ -18,10 +18,12 @@ section of Settings for experiments.
   `server/streamformat.py`.
 - **A place that is not made yet is waited for**, six seconds at most, then the line is cut and the client asks again. The end goes out only when ffmpeg
   ended well, the size is the one that was said, and the music file is still the same.
-- **Limits:** one at a time from outside and one at home; two for each person, what plays before any next track; 30 begun in ten minutes; tracks up to
+- **Limits:** one at a time from outside and one at home; two for each person (for each device, where one was invited), what plays before any next track;
+  nobody waits longer than 15 seconds behind somebody else's track, the client then plays the file itself; 30 begun in ten minutes; tracks up to
   half an hour; 500 MB of copies, and 500 MB stay free on the disk. ffmpeg runs with the lowest priority, reads one local file in the one format it
   is told, and is ended when it is too slow or nobody listens.
-- What cannot be made is answered with 410: the client plays the file itself.
+- What cannot be made is answered with 410: the client plays the file itself. Also when the disk is nearly full. Whoever goes on to another track does
+  not wait for the one they left.
 - The web page plays the original, as before.
 
 ## Changes
