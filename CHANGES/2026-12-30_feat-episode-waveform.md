@@ -16,6 +16,7 @@ Prompts summary: a waveform for episodes would be nice, made on the server when 
   sound, has a time limit and the lowest priority.
 - The outline belongs to the episode's key in its feed, not to its number, and goes with the podcast.
 - `/api/player` says when it is there (`waveform`), so the seek bar changes while the episode plays. No new request.
+- The seek bar of an episode is as high as one with a waveform from the start, so nothing moves when it comes. It fades in, and waits while a finger is on the bar.
 - `WAVEFORM=0`, or podcasts turned off: none is made.
 
 ## Changes

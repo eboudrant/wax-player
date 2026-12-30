@@ -732,9 +732,9 @@ body.has-now-playing .app-modal-content,
 body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc(90vh - 72px); }
 /* below lg the waveform makes the bar 46px taller (phones: full-screen dialogs, see below) */
 @media (min-width: 640px) and (max-width: 1023px) {
-  body.has-now-playing.np-has-wave .app-modal.app-modal-visible { padding-bottom: 134px; }
-  body.has-now-playing.np-has-wave .app-modal-content,
-  body.has-now-playing.np-has-wave .app-modal-scrollable .app-modal-content { max-height: calc(90vh - 118px); }
+  body.has-now-playing.np-tall-seek .app-modal.app-modal-visible { padding-bottom: 134px; }
+  body.has-now-playing.np-tall-seek .app-modal-content,
+  body.has-now-playing.np-tall-seek .app-modal-scrollable .app-modal-content { max-height: calc(90vh - 118px); }
 }
 @media (max-width: 639px) {
   body.has-now-playing .app-modal.app-modal-visible { padding-bottom: 0; }
@@ -781,23 +781,30 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
 }
 .np-seek:hover .np-thumb, .np-seek:focus-visible .np-thumb, .np-seek.dragging .np-thumb { width: 16px; height: 16px; }
 .np-seek.dragging .np-progress, .np-seek.dragging .np-thumb { transition: none; }
-/* waveform mode (static/js/waveform.js): the bars are the seek bar, SoundCloud style */
+/* waveform mode (static/js/waveform.js): the bars are the seek bar, SoundCloud style. "tall": there is room for a waveform,
+   which an episode has from the start, as its waveform can come while it plays; "wave": it is there */
 .np-wave, .np-wave-time { display: none; }
 /* below lg the seek bar is the first line of the bar, edge to edge; from lg it sits in the row, between title and
    controls (index.html) */
 @media (max-width: 1023px) {
   .np-seek { order: -1; flex: 0 0 calc(100% + 2rem); margin: -0.5rem -1rem 0.5rem; }
-  .np-seek.wave { margin-top: -0.125rem; }
+  .np-seek.tall { margin-top: -0.125rem; }
 }
 @media (min-width: 1024px) {
   .np-seek { flex: 1 1 auto; min-width: 0; }
-  body.np-has-wave #np-time { display: none; }  /* the times are on the waveform */
+  body.np-tall-seek #np-time { display: none; }  /* the times are on the waveform */
 }
-.np-seek.wave { height: 44px; }
-.np-seek.wave::before { inset: 0; }
-.np-seek.wave .np-seek-line, .np-seek.wave .np-thumb { display: none; }
-.np-seek.wave .np-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
-.np-seek.wave .np-wave-time {
+.np-seek.tall { height: 44px; }
+.np-seek.tall::before { inset: 0; }
+.np-seek.tall .np-seek-line { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; }
+.np-seek.wave .np-seek-line, .np-seek.wave .np-thumb, .npf-seek.wave .npf-seek-line, .npf-seek.wave .npf-thumb { visibility: hidden; opacity: 0; }
+.np-seek.tall .np-wave, .npf-seek.tall .npf-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.np-seek.wave .np-wave, .npf-seek.wave .npf-wave { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {  /* it comes over the line */
+  .plays-episode .wave .np-wave, .plays-episode .wave .npf-wave { transition: opacity 0.3s; }
+  .plays-episode .wave .np-seek-line, .plays-episode .wave .np-thumb, .plays-episode .wave .npf-seek-line, .plays-episode .wave .npf-thumb { transition: opacity 0.3s, visibility 0.3s; }
+}
+.np-seek.tall .np-wave-time {
   display: block;
   position: absolute;
   top: 68%;
@@ -810,10 +817,10 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
-.np-seek.wave .np-wave-time.left-2 { left: 0; }
-.np-seek.wave .np-wave-time.right-2 { right: 0; }
-.np-seek.wave .np-wave-time:empty { display: none; }
-@media (max-width: 767px) { .np-seek.wave { height: 36px; } }
+.np-seek.tall .np-wave-time.left-2 { left: 0; }
+.np-seek.tall .np-wave-time.right-2 { right: 0; }
+.np-seek.tall .np-wave-time:empty { display: none; }
+@media (max-width: 767px) { .np-seek.tall { height: 36px; } }
 .np-seek.no-track { cursor: default; }
 .np-seek.no-length { visibility: hidden; }  /* keeps its place in the one-row bar */
 .np-seek.no-track .np-thumb { display: none; }
@@ -949,7 +956,7 @@ body.queue-open .queue-drawer { transform: none; visibility: visible; transition
 }
 /* each tab ends above the player bar, so its last lines stay reachable */
 body.has-now-playing .queue-drawer [role="tabpanel"] { padding-bottom: 96px; }
-body.has-now-playing.np-has-wave .queue-drawer [role="tabpanel"] { padding-bottom: 140px; }
+body.has-now-playing.np-tall-seek .queue-drawer [role="tabpanel"] { padding-bottom: 140px; }
 #np-queue.active { color: rgb(var(--wx-primary)); }
 /* wide screens: the drawer sits beside the page, which makes room for it */
 @media (min-width: 1024px) {
@@ -1737,12 +1744,10 @@ body.np-full-open #now-playing { visibility: hidden; }
 
 /* the Now Playing seek bar as a waveform (waveform.js), when the track has one: the line and thumb give way to it */
 .npf-wave { display: none; }
-.npf-seek.wave { height: 56px; }
-.npf-seek.wave .npf-seek-line, .npf-seek.wave .npf-thumb { display: none; }
-.npf-seek.wave .npf-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.npf-seek.tall { height: 56px; }
 .npf-seek.wave .seek-tip { bottom: calc(100% + 4px); }
-@container npfull (max-width: 600px) { .npf-seek.wave { height: 44px; } }
-@container npfull (max-height: 520px) { .npf-seek.wave { height: 32px; } }
+@container npfull (max-width: 600px) { .npf-seek.tall { height: 44px; } }
+@container npfull (max-height: 520px) { .npf-seek.tall { height: 32px; } }
 
 /* ── sets: albums grouped into one (albumsets.js) ───────── */
 .disc-heading { display: flex; align-items: center; gap: 10px; padding: 12px 0 2px; scroll-margin-top: 80px; }

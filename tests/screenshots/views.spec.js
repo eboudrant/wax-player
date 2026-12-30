@@ -7634,12 +7634,26 @@ test.describe('podcasts', () => {
     await expect(page.locator('#npf-dur')).toHaveText(/^\u2212/);
     await expect(page.locator('#npf-seek')).not.toHaveClass(/wave/);
     expect(asked).toEqual([]);
-    await page.evaluate(() => { window.noOutline = false; });
+    await page.waitForTimeout(400);
+    const places = () => page.evaluate(() => ['npf-cover', 'npf-title', 'npf-seek', 'npf-dur', 'npf-play', 'np-seek', 'now-playing'].map(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return [id, Math.round(r.top), Math.round(r.height)];
+    }));
+    const before = await places();
+    // a finger is on the bar: it waits until that lets go
+    await page.evaluate(() => { document.getElementById('npf-seek').classList.add('dragging'); window.noOutline = false; });
     await page.evaluate(() => playerCommand('jump', { seconds: 30 }));
+    await expect.poll(() => asked.length).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(page.locator('#npf-seek')).not.toHaveClass(/wave/);
+    await page.evaluate(() => document.getElementById('npf-seek').classList.remove('dragging'));
     await expect(page.locator('#npf-seek')).toHaveClass(/wave/);
+    expect(await places()).toEqual(before);  // nothing moves when it comes
     await expect(page.locator('#np-seek')).toHaveClass(/wave/);
     expect(asked.length).toBe(1);
     await expect(page.locator('#npf-dur')).toHaveText(/^\u2212/);
+    await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
+    await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
   });
 
   test('no longer followed, and back', async ({ page }) => {
