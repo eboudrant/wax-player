@@ -344,7 +344,7 @@ test('music for a device that sleeps: the cases, on the page\'s own code', () =>
 
 test('a jump of some seconds, as on the server', () => {
   const api = fakeApi(), none = new URLSearchParams(), send = (p, b) => api.handle('POST', `/api/player/${p}`, none, b);
-  const { duration } = send('play', { album_id: 1, index: 0 }).body;
+  const { duration } = send('play', { album_id: 1, index: 0 }).body.track;
   send('pause');
   for (const [at, by, to] of [[60, 30, 90], [60, -30, 30], [12, -30, 0], [duration - 10, 30, duration - 1], [duration - 1, 30, duration - 1]]) {
     send('seek', { position: at });
