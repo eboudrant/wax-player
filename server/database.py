@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     folder       TEXT NOT NULL,             -- relative parent folder
     mtime        REAL NOT NULL,
     size         INTEGER NOT NULL,
+    cue          TEXT NOT NULL DEFAULT '',  -- the cue sheets it was read with (scanner._note_cue)
     title        TEXT NOT NULL DEFAULT '',
     artist       TEXT NOT NULL DEFAULT '',
     album        TEXT NOT NULL DEFAULT '',
@@ -123,6 +124,7 @@ NEW_COLUMNS = (
     ("tracks", "edit_artist", "TEXT"),
     ("tracks", "edit_year", "INTEGER"),
     ("tracks", "edit_genre", "TEXT"),
+    ("tracks", "cue", "TEXT NOT NULL DEFAULT ''"),
     ("albums", "file_values", "TEXT NOT NULL DEFAULT ''"),
     ("set_discs", "merged", "INTEGER NOT NULL DEFAULT 0"),
     ("set_discs", "disc_count", "INTEGER NOT NULL DEFAULT 1"),

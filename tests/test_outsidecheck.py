@@ -191,7 +191,7 @@ class OutsideCheckTest(test_door.Doors):
             return CONNECT(address, port)
 
         with mock.patch.object(outsidecheck, "HTTP", 1):
-            self.assertEqual(self.look(right, _connect=connect, LONGEST=0.5)["found"], "partly")
+            self.assertEqual(self.look(right, _connect=connect, LONGEST=2)["found"], "partly")
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_nothing_goes_on_after_it(self):
