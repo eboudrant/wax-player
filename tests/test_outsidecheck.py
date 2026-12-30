@@ -58,9 +58,10 @@ class OutsideCheckTest(test_door.Doors):
             "google-signin.json",
             {"on": True, "by": signin.BY[True], "host": NAME, "client_id": "1.apps.googleusercontent.com", "client_secret": "x", "people": people},
         )
-        with socket.socket() as s:  # nobody listens there
-            s.bind(("127.0.0.1", 0))
-            self.nowhere = s.getsockname()[1]
+        kept = socket.socket()  # nobody listens there, and no other test gets that port meanwhile
+        self.addCleanup(kept.close)
+        kept.bind(("127.0.0.1", 0))
+        self.nowhere = kept.getsockname()[1]
         for p in (
             mock.patch("builtins.print"),
             mock.patch.object(config, "HTTP_PORT", self.nowhere),
@@ -148,7 +149,7 @@ class OutsideCheckTest(test_door.Doors):
     def test_a_certificate_that_no_browser_trusts(self):
         for to, found in ((self.door, "outside"), (self.home, "home")):
             there = self.https(self.proxy(to))
-            said = self.look(there.server_address[1], _secured=SECURED)
+            said = self.look(there.server_address[1], _secured=SECURED, LONGEST=9)  # it asks twice, on a machine that may be busy
             self.assertEqual((said["found"], said["trusted"]), (found, found == "home"), "what matters more is said first")
             near = self.look(there.server_address[1], _secured=SECURED, _near=lambda here, address: True)
             self.assertEqual((near["found"], near["trusted"]), ("inside", False) if found == "outside" else ("home", True))
