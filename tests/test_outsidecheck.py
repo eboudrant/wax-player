@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import http.server
 import json
+import random
 import shutil
 import socket
 import ssl
@@ -49,6 +50,14 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def nobodys_port() -> int:
+    """Nobody listens there, nor will: the system gives ports from 32768 up by itself, so no other test gets it meanwhile."""
+    while True:
+        with socket.socket() as s, contextlib.suppress(OSError):
+            s.bind(("127.0.0.1", port := random.randrange(20000, 32000)))  # noqa: S311
+            return port
+
+
 class OutsideCheckTest(test_door.Doors):
     def setUp(self):
         super().setUp()
@@ -58,10 +67,7 @@ class OutsideCheckTest(test_door.Doors):
             "google-signin.json",
             {"on": True, "by": signin.BY[True], "host": NAME, "client_id": "1.apps.googleusercontent.com", "client_secret": "x", "people": people},
         )
-        kept = socket.socket()  # nobody listens there, and no other test gets that port meanwhile
-        self.addCleanup(kept.close)
-        kept.bind(("127.0.0.1", 0))
-        self.nowhere = kept.getsockname()[1]
+        self.nowhere = nobodys_port()
         for p in (
             mock.patch("builtins.print"),
             mock.patch.object(config, "HTTP_PORT", self.nowhere),
