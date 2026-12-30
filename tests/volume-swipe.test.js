@@ -68,16 +68,32 @@ test('each flick is one step more', () => {
   assert.equal(level, 50);
 });
 
-test('fast for longer than the start, or after a rest or a drift: still one step at most', () => {
-  for (const wide of [96, 128, 300]) for (const ms of [250, 300, 350, 400, 800]) for (const before of [[], straight(0, -8, 300), straight(0, -3, 900)]) {
-    const [from, , y0] = before.at(-1) || [0, 0, 0];
+test('up or down: one step at most in any quarter of a second, at any speed and with uneven events', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const wide of [96, 128, 300]) for (let n = 0; n < 4000; n++) {
     const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width: wide });
-    let [last, drift] = [30, 0];
-    for (const [i, [at, x, y]] of [...before, ...straight(0, -ms * 0.8, ms, 16, from).map(m => [m[0], m[1], m[2] + y0])].entries()) {
-      if (V.moves(s, x, y, at)) last = V.to(s, x, y, at);
-      if (i === before.length - 1) drift = last - 30;
-      assert.ok(last <= 36 + drift, `${ms} ms on ${wide}, from ${from}: ${last}`);
+    const [speed, uneven, bends] = [0.1 + random() * 2, random(), random() * 0.5];
+    const given = [[0, 30]];
+    let [at, x, y] = [random() < 0.3 ? 900 : 0, 0, 0];
+    const ends = at + 200 + random() * 900;
+    while (at < ends) {
+      const dt = 4 + random() * 20;
+      const way = speed * dt * (1 + uneven * (random() * 2 - 1));
+      [at, x, y] = [at + dt, x + way * bends, y - way];
+      if (V.moves(s, x, y, at)) given.push([at, V.to(s, x, y, at)]);
     }
+    for (const [i, [now, v]] of given.entries()) {
+      const lately = given.filter(([t], k) => k <= i && t > now - 249);
+      assert.ok(v - Math.min(...lately.map(g => g[1])) <= 5, `${speed} px/ms on ${wide}: ${given.map(g => g[1])}`);
+    }
+  }
+});
+
+test('slow up or down is as it was', () => {
+  for (const far of [-20, -60, -100, 60]) {
+    const moves = straight(0, far, 1200);
+    assert.ok(Math.abs(swipe(50, 100, moves).is - before(50, 100, moves)) <= 1, `${far}`);
   }
 });
 

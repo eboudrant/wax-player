@@ -6,15 +6,14 @@ A quick swipe up on the volume could set it to the maximum: it counted by distan
 Prompts summary: up or down in steps of 5 when the swipe is fast and short.
 
 ## Design
-- What goes further up or down than sideways changes the volume by 5 at most in its first 250 ms. A quick flick gives exactly 5, each one 5 more.
-- The volume is sent while the finger moves, so nothing louder is ever given on the way and taken back.
-- The same for as long as the finger is fast: a swipe of a third of a second reached the maximum too. A finger that slows down goes on from there as before;
-  what was held back is not made up for.
-- Sideways is what goes clearly sideways, one and a half times as far as up or down.
+- Up or down changes the volume by 5 at most in any quarter of a second, however far, fast or uneven the finger goes. A quick flick gives exactly 5, each one 5 more.
+- One rule for every speed. Holding back only the start, or only a fast finger, left swipes of a third of a second and uneven ones that reached the maximum.
+- The volume is sent while the finger moves, so nothing louder is ever given on the way and taken back. What was held back is not made up for.
+- Sideways is what goes clearly sideways, one and a half times as far as up or down, judged by the last quarter of a second.
 - With a limit under 50 set for the device it is a tenth of the limit, one at least.
 - The time begins with the movement, not with the touch: a finger that rested first is held back too.
 - It goes by all of the way, not by where the finger is: up and back down is not "sideways".
-- Clearly sideways, the mouse, the wheel, the keys and the buttons are as they were.
+- Sideways (from about twice as far as up or down), slowly up or down, the mouse, the wheel, the keys and the buttons are as they were.
 
 ## Changes
 - `static/js/volume-swipe.js` (new): the sums, without a page. `player.js` asks it.
@@ -22,7 +21,7 @@ Prompts summary: up or down in steps of 5 when the swipe is fast and short.
 - The lab's volume page has the two new numbers to try.
 
 ## Verification
-- `node --test tests/volume-swipe.test.js`: the cases, some thousand swipes of all lengths and speeds, and sideways against the sums from before.
+- `node --test tests/volume-swipe.test.js`: the cases, thousands of swipes of all lengths and speeds, even and uneven, and sideways against the sums from before.
 - A page test sends real pointer events and looks at what the server was sent.
 - Not tried with a finger on a phone yet: 250 ms and the speed of a flick are a proposal.
 
