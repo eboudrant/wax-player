@@ -66,7 +66,7 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("GET", re.compile(r"/api/(?:playing|renderers|events|player|player/queue)")),
     ("GET", re.compile(r"/(?:media|api/files)/\d{1,12}(?:\.\w+)?")),
     ("POST", re.compile(r"/auth/out|/api/(?:like|outbox|browser/(?:sync|select|bye))|/api/albums/\d{1,12}/tags|/api/history/\d{1,12}/play")),
-    ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|volume|repeat|shuffle|sleep)")),
+    ("POST", re.compile(r"/api/player/(?:play|pause|resume|stop|next|previous|seek|jump|volume|repeat|shuffle|sleep)")),
     ("POST", re.compile(r"/api/player/queue/(?:add|remove|move|jump|clear)")),
     ("GET", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern})?")),  # of their own profile, as every way to one (playlists._mine)
     ("POST", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern}/(?:add|remove|put_back|move|rename|delete|restore|purge))?")),

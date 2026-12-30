@@ -147,7 +147,7 @@ client: `shared/cases/asleep.json`),
 inside the player it stays `external`, with `Player.other`; its answers are read field by field, only from the home network), `tests/test_otherserver.py`,
 `server/seektime.py` (the byte of a time in FLAC/MP3/WAV/AIFF, files only read; DLNA time seek answers; and the Evo's own seek byte,
 lost in long silences, corrected on the next open-ended GET range request after a seek wax-player sent: `hint`/`take_hint`/`drop_hint`, `Handler._corrected_start`;
-`DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`, `SeekHold`: in the track it was made in, moved on only while the device plays) until the device reports it,
+`DEBUG_MEDIA=1` logs renderer requests), `Player.seek` holds the target (`SEEK_HOLD`, `SeekHold`: in the track it was made in, moved on only while the device plays) until the device reports it; `Player.jump_by` (`/api/player/jump`: so many seconds from where the device is now, quick presses add up; `shared/cases/jump.json`),
 `server/scanner.py` (new music between scans: `watch_step` looks at folder dates every `check_minutes()`, `_settle` reads a
 file once its copy is done (`FILE_QUIET`), `_arriving` folders until `FOLDER_QUIET`, `arriving_album_ids()` skipped by album
 info, loudness, duplicates and the trash; `tests/test_new_music.py`), `server/scanner.py` `_disc_folder_titles` (disc subfolders CD1/, Disc 2/ are one album when their titles agree but for a disc

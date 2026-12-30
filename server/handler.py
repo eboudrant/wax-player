@@ -112,6 +112,7 @@ GET  /api/player/art        cover of that other source, fetched by the server
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i}
                             or {"playlist": id, "item"?: from this line on, "shuffle"?: true}: a playlist of one's own (server/playlists.py)
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v};
+                           jump {"seconds": s}: from where the device is now, back when it is below 0; several quick ones add up;
                             sleep {"minutes": n} or {"after": "track"|"album"}, {} for off (server/sleeptimer.py)
 GET  /api/player/queue      queue entries with track and album info
 GET  /api/history?before=<id>&limit=n  listening history, newest first (each listen: times, position, outcome)
@@ -1460,6 +1461,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return pl.set_sleep(float(body["minutes"]) if body.get("minutes") else None, str(body.get("after") or ""))
         if cmd == "seek":
             return pl.seek(float(body.get("position", 0)))
+        if cmd == "jump":
+            return pl.jump_by(player.jump_seconds(body))
         if cmd == "volume":
             return pl.set_volume(int(body.get("volume", 0)))
         if cmd == "queue/add":
