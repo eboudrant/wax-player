@@ -82,6 +82,29 @@ class Podcasts(unittest.TestCase):
         self.assertEqual(podcasts.add(seen["found"])["episodes"], 2)
         self.assertEqual(podcasts.get(1)["feed"], "https://radio.example/feed")
 
+    def test_one_address_one_podcast(self):
+        self.web = {"https://radio.example/show": PAGE.format("http://files.example/feed").encode(), "https://files.example/feed": feed(item(1))}
+        for link in (
+            "radio.example/show",
+            "https://files.example/feed",
+            "http://files.example/feed",
+            "feed://files.example/feed",
+            "feed:https://files.example/feed",
+            "files.example/feed",
+        ):
+            with mock.patch.object(podcasts, "MOST_OF_ONE", 1), mock.patch.object(podcasts, "MOST", 1):  # the same one always has room
+                self.assertEqual(podcasts.add(podcasts.look(link)["found"])["id"], 1, link)
+
+    def test_a_page_of_news_names_the_podcast_later(self):
+        head = "".join(PAGE.format(f"/{n}") for n in ("gone", "news", "show"))
+        self.web = {
+            "https://radio.example/": head.replace("<body></body>", "").encode(),
+            "https://radio.example/news": feed(),
+            "https://radio.example/show": feed(item(1)),
+        }
+        self.assertEqual(podcasts.add(podcasts.look("radio.example/")["found"])["episodes"], 1)
+        self.assertEqual(podcasts.get(1)["feed"], "https://radio.example/show")
+
     def test_what_is_no_podcast(self):
         self.web = {
             "https://a.example/": b"<html>",
@@ -160,9 +183,9 @@ class Podcasts(unittest.TestCase):
     def test_only_the_newest_is_new_at_first_then_what_comes(self):
         self.assertEqual(self.follow(item(1) + item(2) + item(9, length="12"))["new"], 1)  # no advert
         self.assertEqual(self.titles(1, only_new=True), ["2"])
-        self.web[FEED] = feed(item(1) + item(2) + item(3))
+        self.web[FEED] = feed(item(1) + item(2) + item(4) + item(3, year=2099))
         podcasts.refresh(1)
-        self.assertEqual((self.titles(1), self.titles(1, only_new=True)), (["3", "2", "1"], ["3", "2"]))
+        self.assertEqual((self.titles(1), self.titles(1, only_new=True)), (["3", "4", "2", "1"], ["3", "2"]))  # 4 came late, and is old
         n = podcasts.get(1)["items"][0]["id"]
         podcasts.mark(n, True)
         self.assertEqual(podcasts.listing()["podcasts"][0]["new"], 1)
@@ -201,8 +224,33 @@ class Podcasts(unittest.TestCase):
         self.web[FEED] = feed(item(1) + item(2) + item(3))
         podcasts.refresh(1)
         now = {e["title"][-1]: e["id"] for e in podcasts.get(1)["items"]}
+        self.assertEqual((now, self.titles(1, only_new=True)), (ids, ["3"]))  # the same ones, and no old one is new
+        self.web[FEED] = feed(item(3))
+        podcasts.refresh(1)
+        database.conn().execute("UPDATE u.podcast_episodes SET gone = gone - 31 * 86400")
+        podcasts.refresh(1)
+        self.web[FEED] = feed(item(1) + item(2) + item(3))
+        podcasts.refresh(1)
+        now = {e["title"][-1]: e["id"] for e in podcasts.get(1)["items"]}
         self.assertEqual(now["1"], ids["1"])
         self.assertNotIn(now["2"], ids.values())  # a number is never used again
+
+    def test_a_podcast_that_nobody_followed_is_read_again(self):
+        self.follow(item(1))
+        podcasts.remove(1)
+        with profiles.use(self.sam):
+            self.assertEqual(self.follow(item(1) + item(2))["episodes"], 2)
+            self.assertEqual(self.titles(1, only_new=True), ["2"])
+
+    def test_one_that_fails_in_an_unforeseen_way_does_not_hold_the_others(self):
+        self.follow(item(1))
+        self.follow(item(1), "https://b.example/")
+        database.conn().execute("UPDATE u.podcasts SET due = id")
+        with mock.patch.object(podcasts, "_read", side_effect=AssertionError("https://secret.example")), self.assertLogs("wax-player", "INFO") as said:
+            podcasts.due_step()
+            podcasts.due_step()
+        self.assertFalse(podcasts.due_step())
+        self.assertNotIn("secret", "".join(said.output))
 
     def test_what_is_due(self):
         self.follow(item(1))
@@ -243,6 +291,10 @@ class Podcasts(unittest.TestCase):
         podcasts.remove(1)
         self.follow()  # or by adding it again
         self.assertTrue(podcasts.episode(n)["played"])
+        podcasts.remove(1)
+        database.conn().execute("UPDATE u.podcast_follows SET ended = ended - 31 * 86400 /* every profile */")
+        with self.assertRaises(podcasts.NotHere):  # too late, also before it is tidied up
+            podcasts.restore(1)
 
     def test_after_30_days_it_goes_for_good(self):
         self.follow(item(1))

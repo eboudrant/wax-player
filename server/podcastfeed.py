@@ -6,9 +6,11 @@ A feed that brings a DTD of its own is refused by the parser itself, wherever in
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import email.utils
 import hashlib
 import html
+import html.entities
 import html.parser
 import re
 import urllib.parse
@@ -19,8 +21,8 @@ TITLE, NOTES, LINKS = 300, 20_000, 50  # characters, characters, links in one ep
 DEEP = 20  # elements inside each other
 TEXT = 200_000  # characters of one element that are looked at
 SHORT, LONG = 60, 600  # seconds: an entry under the first, among others over the second, is an advert
-ITUNES = "http://www.itunes.com/dtds/podcast-1.0.dtd"
-CONTENT = "http://purl.org/rss/1.0/modules/content/"
+MOST_NOTES = 1_000_000  # characters for all episodes of one podcast: after that, the older ones have SHORT_NOTES of them
+SHORT_NOTES = 500
 
 
 class NoFeed(ValueError):
@@ -56,7 +58,7 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u2
 
 def an_address(text: str, base: str = "") -> str:
     """An address of the web, or ''."""
-    text = (text or "").strip()
+    text = (text or "").strip().replace(" ", "%20")
     try:
         full = urllib.parse.urljoin(base, text) if base else text
         parts = urllib.parse.urlsplit(full)
@@ -96,9 +98,13 @@ class _Words(html.parser.HTMLParser):
             self.out.append(data if data.strip() else " ")
 
 
+_TAG = re.compile(r"</?[a-zA-Z][^<>]{0,500}>")
+
+
 def line(text: str, most: int = TITLE) -> str:
     """One line of plain words."""
-    text = _CONTROL.sub("", html.unescape(re.sub(r"</?[a-zA-Z][^<>]{0,500}>", "", text[: 10 * most])))
+    text = html.unescape(_TAG.sub("", text[: 10 * most]))
+    text = _CONTROL.sub("", _TAG.sub("", text))  # some write their tags twice as text
     return " ".join(text.split())[:most].rstrip()
 
 
@@ -128,7 +134,8 @@ def duration(text: str) -> int:
 
 def date(text: str) -> int:
     try:
-        when = int(email.utils.parsedate_to_datetime((text or "").strip()[:100]).timestamp())
+        day = email.utils.parsedate_to_datetime((text or "").strip()[:100])
+        when = int((day if day.tzinfo else day.replace(tzinfo=datetime.UTC)).timestamp())  # a zone that is none: not the server's own
     except (ValueError, TypeError, OverflowError, IndexError):
         return 0
     return when if 0 < when < 2**33 else 0
@@ -144,30 +151,27 @@ class _Enough(Exception):
 class _Page(html.parser.HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.found = ""
+        self.found: list[str] = []
 
     def handle_starttag(self, tag, attrs):
-        if tag == "body":
+        if tag == "body" or len(self.found) >= 20:
             raise _Enough
         a = {k: v or "" for k, v in attrs}
-        kind = a.get("type", "").split(";")[0].strip().lower()
-        if tag == "link" and "alternate" in a.get("rel", "").lower().split() and kind in ("application/rss+xml", "application/atom+xml"):
-            self.found = a.get("href", "")
-            if self.found:
-                raise _Enough
+        if tag == "link" and "alternate" in a.get("rel", "").lower().split() and a.get("type", "").split(";")[0].strip().lower() == "application/rss+xml":
+            self.found.append(a.get("href", ""))
 
     handle_startendtag = handle_starttag
 
 
-def named_in(page: bytes, address: str) -> str:
-    """The address of the feed that a page at `address` names in its head, or ''."""
+def named_in(page: bytes, address: str) -> list[str]:
+    """The addresses of the feeds that a page at `address` names in its head. A page of news may name those of its articles too."""
     p = _Page()
     try:
         p.feed(page.decode("utf-8", "replace"))
         p.close()
     except _Enough:
         pass
-    return an_address(p.found, address) if p.found else ""
+    return list(dict.fromkeys(a for x in p.found if x.strip() and (a := an_address(x, address))))
 
 
 def looks_like_feed(data: bytes) -> bool:
@@ -180,22 +184,21 @@ def looks_like_feed(data: bytes) -> bool:
 
 # ── the feed ──────────────────────────────────────────────
 
-_FIELDS = {
-    "title", "link", "description", "guid", "pubDate", f"{ITUNES} author", f"{ITUNES} summary", f"{ITUNES} duration", f"{CONTENT} encoded", "url", "language",
-}  # fmt: skip
+# Names as feeds write them, without looking at what their prefixes stand for: many a feed forgets to say it, or says it wrongly
+_FIELDS = {"title", "description", "guid", "pubdate", "itunes:author", "itunes:summary", "itunes:duration", "content:encoded", "url"}
 
 
 class _Reader:
     """Keeps only the few elements that are used, and of each entry only while it is read."""
 
-    def __init__(self):
+    def __init__(self, encoding: str | None):
         self.path: list[str] = []
         self.channel: dict[str, str] = {}
         self.item: dict[str, str] | None = None
         self.episodes: dict[str, Episode] = {}
         self._text: list[str] | None = None
         self._long = 0
-        p = self.parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+        p = self.parser = xml.parsers.expat.ParserCreate(encoding)
         p.StartDoctypeDeclHandler = self._refuse
         p.EntityDeclHandler = self._refuse
         p.ExternalEntityRefHandler = self._refuse
@@ -207,6 +210,7 @@ class _Reader:
         raise NoFeed
 
     def _start(self, tag, attrs):
+        tag = tag.lower()
         if len(self.path) >= DEEP or (not self.path and tag != "rss"):
             raise NoFeed
         self.path.append(tag)
@@ -214,7 +218,7 @@ class _Reader:
             self.item = {}
         elif tag == "enclosure" and self.item is not None and "enclosure" not in self.item:
             self.item["enclosure"], self.item["type"] = attrs.get("url", ""), attrs.get("type", "")
-        elif tag == f"{ITUNES} image" and self.item is None:
+        elif tag == "itunes:image" and self.item is None:
             self.channel.setdefault("picture", attrs.get("href", ""))
         self._text, self._long = ([], 0) if tag in _FIELDS else (None, 0)
 
@@ -223,8 +227,8 @@ class _Reader:
             self._text.append(data)
             self._long += len(data)
 
-    def _end(self, tag):
-        inside = self.path[:-1]
+    def _end(self, _):
+        tag, inside = self.path[-1], self.path[:-1]
         if self._text is not None:
             text = "".join(self._text)
             if inside == ["rss", "channel", "item"] and self.item is not None:
@@ -244,12 +248,14 @@ class _Reader:
         kind = d.get("type", "").split("/")[0].strip().lower()
         if not url or kind in ("video", "image", "text"):
             return  # nothing to listen to
-        key = hashlib.sha256((d.get("guid", "").strip() or url).encode("utf-8", "replace")).hexdigest()[:32]
+        # without a name of its own: what stays the same when the publisher counts each request in the address
+        name = d.get("guid", "").strip() or f"{url.partition('?')[0]}\n{d.get('title', '').strip()}"
+        key = hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:32]
         if key in self.episodes:
             return
-        words, links = notes(d.get(f"{CONTENT} encoded") or d.get("description") or d.get(f"{ITUNES} summary") or "")
+        words, links = notes(d.get("content:encoded") or d.get("description") or d.get("itunes:summary") or "")
         self.episodes[key] = Episode(
-            key, url, line(d.get("title", "")) or "Untitled", words, links, date(d.get("pubDate", "")), duration(d.get(f"{ITUNES} duration", ""))
+            key, url, line(d.get("title", "")) or "Untitled", words, links, date(d.get("pubdate", "")), duration(d.get("itunes:duration", ""))
         )
         if len(self.episodes) > 2 * MOST:
             self._newest()
@@ -260,21 +266,57 @@ class _Reader:
         self.episodes = dict(kept)
 
 
+# What a feed may be written in. Not whatever Python can decode: some of that is no writing, or slow
+_WRITTEN = re.compile(
+    rb"(?:utf-?8|utf-?16|us-ascii|iso-8859-\d{1,2}|windows-125\d|koi8-[ru]|shift[_-]jis|windows-31j|euc-(?:jp|kr)|gb2312|gbk|gb18030|big5)", re.I
+)
+_KNOWN = {"amp", "lt", "gt", "quot", "apos"}
+
+
+def _repaired(data: bytes) -> bytes:
+    """The same in UTF-8, without what many feeds have and a strict reader stops at: names of HTML, a single &, control characters."""
+    said = re.match(rb"\s*<\?xml[^>]{0,200}encoding\s*=\s*[\"']([\w-]{1,40})", data)
+    name = said.group(1) if said and _WRITTEN.fullmatch(said.group(1)) else b"utf-8"
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        name = b"utf-16"
+    text = data.decode(name.decode(), "replace")
+
+    def known(m):
+        if m[1] is None:
+            return "&amp;"
+        if m[1][0] == "#" or m[1] in _KNOWN:
+            return m[0]
+        return html.unescape(m[0]) if f"{m[1]};" in html.entities.html5 else f"&amp;{m[1]};"
+
+    text = re.sub(r"&(?:(#\d{1,7}|#x[0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{0,31});)?", known, text)
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text).lstrip("\ufeff \t\r\n").encode("utf-8", "replace")
+
+
 def read(data: bytes) -> Feed:
     """NoFeed when it is none, or one with a DTD."""
-    r = _Reader()
+    r = _Reader(None)
     try:
         r.parser.Parse(data, True)
-    except (xml.parsers.expat.ExpatError, ValueError, LookupError):  # NoFeed is a ValueError
-        raise NoFeed from None
+    except NoFeed:
+        raise
+    except (xml.parsers.expat.ExpatError, ValueError, LookupError):
+        r = _Reader("utf-8")
+        try:
+            r.parser.Parse(_repaired(data), True)
+        except (xml.parsers.expat.ExpatError, ValueError, LookupError):
+            raise NoFeed from None
     r._newest()
     c = r.channel
     title = line(c.get("title", ""))
     if not title:
         raise NoFeed
     picture = an_address(c.get("picture", "")) or an_address(c.get("image", ""))
-    about = notes(c.get("description") or c.get(f"{ITUNES} summary") or "")[0]
-    return Feed(title, line(c.get(f"{ITUNES} author", "")), about, picture, tuple(r.episodes.values()))
+    about = notes(c.get("description") or c.get("itunes:summary") or "")[0]
+    episodes, room = [], MOST_NOTES
+    for e in r.episodes.values():
+        room -= len(e.notes)
+        episodes.append(e if room >= 0 or len(e.notes) <= SHORT_NOTES else dataclasses.replace(e, notes=e.notes[:SHORT_NOTES].rstrip() + "…"))
+    return Feed(title, line(c.get("itunes:author", "")), about, picture, tuple(episodes))
 
 
 def newest(episodes) -> Episode | None:

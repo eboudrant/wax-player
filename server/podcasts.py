@@ -17,6 +17,7 @@ What the publisher sends: server/outward.py fetches it, server/podcastfeed.py ma
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import random
 import re
@@ -55,7 +56,7 @@ CREATE TABLE IF NOT EXISTS u.podcast_episodes (
     duration  INTEGER NOT NULL,
     seen      REAL NOT NULL,                  -- first
     place     INTEGER NOT NULL,               -- in the feed, 0 the newest
-    gone      INTEGER NOT NULL DEFAULT 0,     -- no longer in the feed
+    gone      REAL,                           -- since when it is no longer in the feed
     UNIQUE (podcast, key)
 );
 CREATE TABLE IF NOT EXISTS u.podcast_follows (
@@ -111,6 +112,9 @@ def _row(asked) -> int:
 # ── what the publisher has ────────────────────────────────
 
 NO_FEED = "No podcast was found at this address"
+AGAIN = "Look at the link again first"
+NAMED = 3  # feeds of one page that are tried
+_FOLLOWED = "EXISTS (SELECT 1 FROM u.podcast_follows f /* every profile */ WHERE f.podcast = p.id AND f.ended IS NULL)"
 
 
 def _read(address: str, known: dict[str, str] | None = None) -> tuple[outward.Answer, bytes]:
@@ -118,20 +122,32 @@ def _read(address: str, known: dict[str, str] | None = None) -> tuple[outward.An
         return answer, b"".join(iter(answer.read, b""))
 
 
+def _address(link: str) -> str:
+    """One address, one podcast: also when it is written for an app, or with http."""
+    link = re.sub(r"^(?:feed|itpc|pcast):(?://(?!/))?(?=\S)", "", link.strip(), flags=re.I)
+    return re.sub(r"^http://", "https://", link if "://" in link else f"https://{link}", flags=re.I)
+
+
 def _find(link: str) -> tuple[str, podcastfeed.Feed, outward.Answer]:
     """(the feed's address, the feed): at this address, or named by the page there."""
-    link = link.strip()
-    link = re.sub(r"^http://", "https://", link if "://" in link else f"https://{link}", flags=re.I)  # one address, one podcast
+    link = _address(link)
     answer, data = _read(link)
-    if not podcastfeed.looks_like_feed(data):
-        link = podcastfeed.named_in(data[: outward.PAGE.most], answer.at)
-        if not link:
-            raise PodcastError(NO_FEED, 404)
-        answer, data = _read(link)
-    try:
-        return link, podcastfeed.read(data), answer
-    except podcastfeed.NoFeed:
-        raise PodcastError(NO_FEED, 404) from None
+    if podcastfeed.looks_like_feed(data):
+        with contextlib.suppress(podcastfeed.NoFeed):
+            return link, podcastfeed.read(data), answer
+        raise PodcastError(NO_FEED, 404)
+    empty = None
+    for named in podcastfeed.named_in(data[: outward.PAGE.most], answer.at)[:NAMED]:  # the first with something to listen to
+        link = _address(named)
+        with contextlib.suppress(podcastfeed.NoFeed, outward.Refused):
+            answer, data = _read(link)
+            feed = podcastfeed.read(data)
+            if feed.episodes:
+                return link, feed, answer
+            empty = empty or (link, feed, answer)
+    if not empty:
+        raise PodcastError(NO_FEED, 404)
+    return empty
 
 
 _found: dict[str, tuple[str, str, float]] = {}  # word -> (profile, the feed's address, until)
@@ -163,53 +179,54 @@ def add(found) -> dict:
     with _found_lock:
         waits = _found.get(found) if isinstance(found, str) else None
         if not waits or waits[0] != profiles.current() or waits[2] < time.time():
-            raise PodcastError("Look at the link again first", 410)
+            raise PodcastError(AGAIN, 410)
         del _found[found]
     address = waits[1]
-    if not database.query("SELECT 1 FROM u.podcasts WHERE feed = ?", (address,)):
-        _room()  # before it is asked for
+    _room(address)  # before it is asked for
+    feed = answer = None
+    if not database.query(f"SELECT 1 FROM u.podcasts p WHERE feed = ? AND {_FOLLOWED}", (address,)):  # else it is looked at each hour  # nosec B608
         try:
-            _, feed, answer = _find(address)
+            answer, data = _read(address)
+            feed = podcastfeed.read(data)
         except outward.Refused as e:
             raise PodcastError(str(e), 502) from None
-    else:
-        feed = answer = None
+        except podcastfeed.NoFeed:
+            raise PodcastError(NO_FEED, 404) from None
     with database.lock():
-        _room(known=address)
+        _room(address)
         c = database.conn()
         now = time.time()
         row = c.execute("SELECT id FROM u.podcasts WHERE feed = ?", (address,)).fetchone()
-        if row:
-            podcast = row["id"]
-        elif feed is None:
-            raise PodcastError("Look at the link again first", 410)  # it went away this very moment
-        else:
-            podcast = c.execute("INSERT INTO u.podcasts (feed, title) VALUES (?, ?)", (address, feed.title)).lastrowid
+        if not row and not feed:
+            raise PodcastError(AGAIN, 410)  # it went away this very moment
+        podcast = row["id"] if row else c.execute("INSERT INTO u.podcasts (feed, title) VALUES (?, ?)", (address, feed.title)).lastrowid
+        if feed:
             _store(c, podcast, feed, answer, now)
-        newest = _newest(c, podcast)
         c.execute(
             "INSERT INTO u.podcast_follows (profile, podcast, since, first) VALUES (wax_profile(), ?, ?, ?)"
             " ON CONFLICT(profile, podcast) DO UPDATE SET ended = NULL",  # once more: with its places, and what was new stays so
-            (podcast, now, newest),
+            (podcast, now, _newest(c, podcast)),
         )
         c.commit()
         return _brief(c, _mine(c, podcast))
 
 
-def _room(known: str | None = "") -> None:
-    """`known`: a feed that needs no room when the server has it already; None: the podcast is here."""
-    c = database.conn()
+def _room(address: str = "") -> None:
+    """For the podcast at this address, or for one that is here already."""
     with database.lock():
-        if c.execute("SELECT COUNT(*) FROM u.podcast_follows WHERE profile = wax_profile() AND ended IS NULL").fetchone()[0] >= MOST_OF_ONE:
+        c = database.conn()
+        others = (
+            "SELECT COUNT(*) FROM u.podcast_follows WHERE profile = wax_profile() AND ended IS NULL"
+            " AND podcast NOT IN (SELECT id FROM u.podcasts WHERE feed = ?)"
+        )
+        if c.execute(others, (address,)).fetchone()[0] >= MOST_OF_ONE:
             raise PodcastError(f"There can be {MOST_OF_ONE} podcasts at most: take one away first", 409)
-        if known is None or c.execute("SELECT 1 FROM u.podcasts WHERE feed = ?", (known,)).fetchone():
-            return
-        if c.execute("SELECT COUNT(*) FROM u.podcasts").fetchone()[0] >= MOST:
+        if address and c.execute("SELECT COUNT(*) FROM u.podcasts WHERE feed != ?", (address,)).fetchone()[0] >= MOST:
             raise PodcastError("There is no room for another podcast", 409)
 
 
 def _newest(c, podcast: int) -> int:
-    rows = c.execute("SELECT id, duration FROM u.podcast_episodes WHERE podcast = ? AND NOT gone ORDER BY place", (podcast,)).fetchall()
+    rows = c.execute("SELECT id, duration FROM u.podcast_episodes WHERE podcast = ? AND gone IS NULL ORDER BY place", (podcast,)).fetchall()
     found = podcastfeed.newest([podcastfeed.Episode(str(r["id"]), "", "", duration=r["duration"]) for r in rows])
     return int(found.key) if found else 0
 
@@ -229,18 +246,18 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
         (feed.title, feed.author, feed.about, feed.picture, _said(answer, "ETag"), _said(answer, "Last-Modified"), podcast),
     )
     if feed.episodes:  # an empty one takes nothing away
-        c.execute("UPDATE u.podcast_episodes SET gone = 1 WHERE podcast = ?", (podcast,))
+        c.execute("UPDATE u.podcast_episodes SET gone = COALESCE(gone, ?) WHERE podcast = ?", (now, podcast))
         c.executemany(
             "INSERT INTO u.podcast_episodes (podcast, key, url, title, notes, links, published, duration, seen, place) VALUES (?,?,?,?,?,?,?,?,?,?)"
             " ON CONFLICT(podcast, key) DO UPDATE SET url = excluded.url, title = excluded.title, notes = excluded.notes, links = excluded.links,"
             " published = excluded.published, duration = CASE excluded.duration WHEN 0 THEN duration ELSE excluded.duration END,"
-            " place = excluded.place, gone = 0",
+            " place = excluded.place, gone = NULL",
             [(podcast, e.key, e.url, e.title, e.notes, "\n".join(e.links), e.published, e.duration, now, i) for i, e in enumerate(feed.episodes)],
         )
         c.execute(
-            "DELETE FROM u.podcast_episodes WHERE podcast = ? AND gone"
+            "DELETE FROM u.podcast_episodes WHERE podcast = ? AND gone < ?"  # not at once: a feed that is short for a day brings them back as they were
             " AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)",
-            (podcast,),
+            (podcast, now - KEEP_DAYS * 86400),
         )
     c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + HOUR * random.uniform(1, 1.5), podcast))  # noqa: S311  # nosec B311
 
@@ -266,6 +283,8 @@ def refresh(podcast: int) -> None:
         why = e.why
     except podcastfeed.NoFeed:
         why = "no feed"
+    except Exception as e:  # noqa: BLE001 - not foreseen: the others still have their turn
+        why = e.__class__.__name__  # not its words, which may hold an address
     now = time.time()
     with database.lock():
         c = database.conn()
@@ -285,8 +304,7 @@ def refresh(podcast: int) -> None:
 def due_step() -> bool:
     """The feed that waits longest is read, if one is due. Only of podcasts that somebody follows."""
     rows = database.query(
-        "SELECT id FROM u.podcasts p WHERE due <= ? AND EXISTS (SELECT 1 FROM u.podcast_follows f /* every profile */"
-        " WHERE f.podcast = p.id AND f.ended IS NULL) ORDER BY due LIMIT 1",
+        f"SELECT id FROM u.podcasts p WHERE due <= ? AND {_FOLLOWED} ORDER BY due LIMIT 1",  # nosec B608 - constants
         (time.time(),),
     )
     if rows:
@@ -296,10 +314,16 @@ def due_step() -> bool:
 
 def start_background() -> None:
     def loop():
+        tidied = time.monotonic()
         while True:
             time.sleep(20)
             try:
                 due_step()
+                if time.monotonic() - tidied > 6 * HOUR:
+                    tidied = time.monotonic()
+                    with database.lock():
+                        tidy(database.conn())
+                        database.conn().commit()
             except Exception as e:  # noqa: BLE001 - one bad feed must not end the others
                 log.warning("podcasts: %s", e.__class__.__name__)  # not its words, which may hold an address
 
@@ -322,7 +346,7 @@ def check() -> dict:
 
 
 def tidy(c) -> None:
-    """At the start: what nobody has followed for KEEP_DAYS goes, with the places in it."""
+    """At the start and now and then: what nobody has followed for KEEP_DAYS goes, with the places in it."""
     c.execute("DELETE FROM u.podcast_follows /* every profile */ WHERE ended < ?", (time.time() - KEEP_DAYS * 86400,))
     c.execute(
         "DELETE FROM u.podcast_places /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_episodes e"
@@ -334,11 +358,13 @@ def tidy(c) -> None:
 
 # ── reading ───────────────────────────────────────────────
 
-_NEW = "(NOT e.gone AND s.episode IS NULL AND (e.seen > f.since OR e.id = f.first))"  # no place yet, and it came after one began to follow
+# No place yet, and it came after one began to follow: here, and by its own date, as an old one can come back into a feed
+_NEW = "(e.gone IS NULL AND s.episode IS NULL AND (e.id = f.first OR (e.seen > f.since AND (e.published = 0 OR e.published > f.since - 86400))))"
 _FROM = (
     " FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast AND f.profile = wax_profile() AND f.ended IS NULL"
     " LEFT JOIN u.podcast_places s ON s.episode = e.id AND s.profile = wax_profile()"
 )
+_SHOWN = " AND (e.gone IS NULL OR s.episode IS NOT NULL)"  # one that left the feed: for who has a place in it
 _EPISODE = f"SELECT e.*, COALESCE(s.position, 0) AS position, COALESCE(s.played, 0) AS played, {_NEW} AS new{_FROM}"  # nosec B608 - constants
 
 
@@ -357,7 +383,7 @@ def _mine(c, podcast) -> dict:
 
 
 def _brief(c, p: dict) -> dict:
-    n = c.execute(f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new{_FROM} WHERE e.podcast = ?", (p["id"],)).fetchone()  # nosec B608 - constants
+    n = c.execute(f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new{_FROM} WHERE e.podcast = ?{_SHOWN}", (p["id"],)).fetchone()  # nosec B608 - constants
     return {"id": p["id"], "title": p["title"], "author": p["author"], "episodes": n["episodes"], "new": n["new"], "trouble": p["failures"] >= 3}
 
 
@@ -371,7 +397,7 @@ def _episode(row) -> dict:
         "position": row["position"],
         "played": bool(row["played"]),
         "new": bool(row["new"]),
-        "gone": bool(row["gone"]),
+        "gone": row["gone"] is not None,
     }
 
 
@@ -393,7 +419,10 @@ def get(podcast: int, start: int = 0, only_new: bool = False, outside: bool = Fa
         c = database.conn()
         p = _mine(c, podcast)
         rows = c.execute(
-            _EPISODE + " WHERE e.podcast = ?" + (f" AND {_NEW}" if only_new else "") + " ORDER BY e.gone, e.place, e.id DESC LIMIT ? OFFSET ?",
+            _EPISODE
+            + f" WHERE e.podcast = ?{_SHOWN}"
+            + (f" AND {_NEW}" if only_new else "")
+            + " ORDER BY e.gone IS NOT NULL, e.place, e.id DESC LIMIT ? OFFSET ?",
             (podcast, PAGE + 1, max(0, min(start, 1_000_000))),
         ).fetchall()
         where = {"host": urllib.parse.urlsplit(p["feed"]).hostname or ""} | ({} if outside else {"feed": p["feed"]})
@@ -403,7 +432,7 @@ def get(podcast: int, start: int = 0, only_new: bool = False, outside: bool = Fa
 def episode(asked) -> dict:
     """One with its notes, and where its links really lead."""
     with database.lock():
-        row = database.conn().execute(_EPISODE + " WHERE e.id = ?", (_row(asked),)).fetchone()
+        row = database.conn().execute(_EPISODE + f" WHERE e.id = ?{_SHOWN}", (_row(asked),)).fetchone()
         if not row:
             raise NotHere
         links = [{"url": u, "host": urllib.parse.urlsplit(u).hostname or ""} for u in row["links"].split("\n") if u]
@@ -441,9 +470,12 @@ def remove(podcast) -> dict:
 
 def restore(podcast) -> dict:
     with database.lock():
-        _room(known=None)
+        _room()
         c = database.conn()
         if type(podcast) is int and 0 < podcast < 2**62:
-            c.execute("UPDATE u.podcast_follows SET ended = NULL WHERE profile = wax_profile() AND podcast = ?", (podcast,))
+            c.execute(
+                "UPDATE u.podcast_follows SET ended = NULL WHERE profile = wax_profile() AND podcast = ? AND ended > ?",
+                (podcast, time.time() - KEEP_DAYS * 86400),
+            )
             c.commit()
         return _brief(c, _mine(c, podcast))
