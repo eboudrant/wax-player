@@ -114,7 +114,7 @@ class MovedTest(unittest.TestCase):
         self.assertEqual(told["album_id"], database.query("SELECT id FROM albums WHERE key = ?", (self.key("2001 Orbits"),))[0]["id"])
 
     def ids(self, folder):
-        return {r["title"]: r["id"] for r in database.query("SELECT id, title FROM tracks WHERE folder = ?", (folder,))}
+        return {r["title"]: r["id"] for r in database.query("SELECT id, title FROM tracks WHERE folder = ? ORDER BY path", (folder,))}
 
     def queue(self, folder):
         file = self.music.parent / "queue.json"
