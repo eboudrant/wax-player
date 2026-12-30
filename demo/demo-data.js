@@ -114,6 +114,13 @@
       return m ? `https://coverartarchive.org/release/${m.c.release}/front-${size > 300 ? 500 : 250}` : null;
     };
 
+    /** The same cover straight from the archive's store: its first service takes seconds to say where that is, so the catalog knows it (`cover`).
+     * null: not known. It may lead to nothing once somebody replaces the cover there: `coverUrl` always leads to the one of now. */
+    const coverNear = (hash, size) => {
+      const c = META.get(Number(String(hash).replace(/^mb/, '')))?.c;
+      return c?.cover ? `https://archive.org/download/mbid-${c.release}/mbid-${c.release}-${c.cover}_thumb${size > 300 ? 500 : 250}.jpg` : null;
+    };
+
     function tracksFor(album) {
       return (TRACKS.get(album.id) || []).map(t => ({ ...t }));
     }
@@ -211,7 +218,7 @@
       { id: 'demo-playlist-0004', name: 'Old favourites', changed: NOW - 40 * 86400, deleted_at: NOW - 5 * 86400, tracks: nth(top.slice(2, 7), 0) },
     ];
     return {
-      PLAYLISTS, NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverSvg: FAKE.coverSvg,
+      PLAYLISTS, NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverNear, coverSvg: FAKE.coverSvg,
       HISTORY, START_ALBUMS: [top[0].id, top[1].id],
       RENDERERS: FAKE.RENDERERS,
       LIBRARIES: {
