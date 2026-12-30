@@ -965,6 +965,10 @@
       if (body.name && air.name !== body.name) { air.name = String(body.name).slice(0, 60); changed(); }
       Object.assign(air, { tab, seen: now() });
       if (!report?.uri && !s.playing) Object.assign(air, { entry: null, uri: '', next: '', nextEntry: null });  // a page just opened: nothing to fetch before Play
+      if (!report?.uri && air.sounds) {  // a page that went without a word: from its last place on
+        s.posAt = now();
+        air.sounds = false;
+      }
       if (report && Number(report.cmd) >= air.cmd) take(report);
       lay();
       return ok({ active: true, cmd: air.cmd, uri: air.uri, load: air.load, position: position(), next_uri: air.next,

@@ -292,6 +292,9 @@ test('a page that was closed: its time away is not heard, its place is kept, and
   v.advance(100);
   d = v.sync({}, 'b');
   assert.deepEqual([d.want, d.position], ['PLAYING', 20], 'back within two minutes: it goes on');
+  d = v.sync({ cmd: d.cmd, uri: d.uri, state: 'PLAYING', position: 20 }, 'b');
+  v.advance(90);
+  assert.equal(v.sync({}, 'b').position, 20, 'the same when it went without a word');
   v.post('/api/browser/bye', { client: 'demo-browser-1', tab: 'b' });
   const later = visit(v.api.state());
   later.advance(86400);
