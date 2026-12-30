@@ -57,7 +57,9 @@ Then open the address of your server in a browser. A short wizard asks where you
 - **Playlists, likes and history**, and Play goes on where you stopped.
 - **For the whole home**: one library, and a profile for each person.
 - **Album stories and missing covers**, found online if you want. Then album titles and artists are sent to the services that have them.
-- **Looks after itself**: new music shows up by itself, your likes and playlists are backed up every day, and in Docker new versions install from the page.
+- **Updates itself**: in Docker, Wax Player can install new versions at night, when nothing plays. If a new version does not start, the one before comes
+  back by itself. It is off at first: you turn it on in Settings.
+- **Looks after itself**: new music shows up by itself, and your likes and playlists are backed up every day.
 
 Wax Player never changes your music files. If you have an album twice, it can remove the copy you don't want, but only when you ask, and it goes to a
 trash folder first.

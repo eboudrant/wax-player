@@ -8,7 +8,7 @@ The opening asks whether you own your music as files, and says "soon" for the ap
 does with them, and when.
 
 ## Changes
-- README, the opening, its first two points and the end of "What it does", and the names of two rows in "How you use it"; "What you need" is shorter on players, and says that the apps will play too.
+- README, the opening, its first two points and the end of "What it does", and the names of two rows in "How you use it"; "What you need" is shorter on players, and says that the apps will play too. "What it does" has a point of its own on updates at night.
 
 ## Verification
 - `ruff`, all the tests.
