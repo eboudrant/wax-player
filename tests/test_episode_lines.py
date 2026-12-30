@@ -91,6 +91,11 @@ class EpisodeLineTest(test_podcastrelay.Publisher):
         self.change("UPDATE u.podcast_episodes SET published = 0 WHERE id = 1")
         self.assertEqual(self.said(self.line(title="Another", published=0)), ["refused:episode"])
 
+    def test_no_title_is_no_proof(self):
+        self.change("UPDATE u.podcast_episodes SET title = 'Untitled' WHERE id = 1")
+        self.assertEqual(self.said(self.line(title="Untitled", published=1)), ["refused:episode"])
+        self.assertEqual(self.said(self.line(title="Untitled")), ["taken"], "its date is")
+
     def test_one_that_left_the_feed_keeps_its_place(self):
         self.change("UPDATE u.podcast_episodes SET gone = ? WHERE id = 1", time.time())
         self.assertEqual(self.said(self.line()), ["taken"])

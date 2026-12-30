@@ -588,12 +588,20 @@ def heard_at(asked: int, who: str) -> float:
     return rows[0]["changed"] if rows else 0.0
 
 
-def keep_place(asked: int, who: str, position: float, duration: float, since: float) -> bool:
+def got_elsewhere(asked: int, who: str, since: float, position: float) -> bool:
+    """This profile has another place in it than `position`, said or reached somewhere else after `since`. Not when it is played: Play on one
+    that is paused then goes on where it is."""
+    rows = database.query("SELECT position, played, changed FROM u.podcast_places WHERE profile = ? AND episode = ?", (who, asked - NUMBERS))
+    return bool(rows) and not rows[0]["played"] and rows[0]["changed"] > since and abs(rows[0]["position"] - position) > 2 * EARLIER
+
+
+def keep_place(asked: int, who: str, position: float, duration: float, since: float, seen: float | None = None) -> bool:
     """How far this profile got while it played. Only in what it follows, and not over what it said by hand after `since`, or got to
-    elsewhere: that it is played. The last word wins otherwise. True when it was kept."""
+    elsewhere: that it is played. The last word wins otherwise: `seen`, when the device said so (None: now), which can be a while ago for one
+    that has gone silent. True when it was kept."""
     if not (math.isfinite(position) and math.isfinite(duration)):
         return False
-    position, ended = max(0.0, min(position, LONGEST)), over(position, duration)
+    position, ended, now = max(0.0, min(position, LONGEST)), over(position, duration), time.time()
     with database.lock():
         c = database.conn()
         try:
@@ -602,8 +610,8 @@ def keep_place(asked: int, who: str, position: float, duration: float, since: fl
                 " SELECT f.profile, e.id, ?, ?, ? FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast"
                 " WHERE e.id = ? AND f.profile = ? AND f.ended IS NULL"
                 " ON CONFLICT(profile, episode) DO UPDATE SET position = excluded.position, played = excluded.played, changed = excluded.changed"
-                " WHERE NOT (played AND changed > ?)",
-                (0.0 if ended else round(position, 1), ended, time.time(), asked - NUMBERS, who, since),
+                " WHERE NOT (played AND changed > ?) AND (excluded.changed >= changed OR changed > ?)",  # later than now: the clock was set back
+                (0.0 if ended else round(position, 1), ended, min(now, seen or now), asked - NUMBERS, who, since, now),
             ).rowcount
             if 1 <= duration < LONGEST:  # the feed did not say it
                 c.execute("UPDATE u.podcast_episodes SET duration = ? WHERE id = ? AND duration = 0", (int(duration), asked - NUMBERS))
@@ -627,7 +635,7 @@ def said_later(c, who: str, podcast, asked, title, published) -> int | None:
         " WHERE e.id = ? AND e.podcast = ? AND f.profile = ? AND f.ended IS NULL",
         (asked - NUMBERS, podcast, who),
     ).fetchone()
-    same = row and (row["title"] == title or (type(published) in (int, float) and row["published"] == published != 0))
+    same = row and ((row["title"] == title != podcastfeed.UNTITLED) or (type(published) in (int, float) and row["published"] == published != 0))
     return row["id"] if same else None
 
 

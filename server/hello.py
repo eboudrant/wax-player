@@ -32,7 +32,7 @@ CAN: tuple[str, ...] = (
 # play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
 # files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
 # admins: a PIN keeps the settings to the admins, X-Wax-Admin (server/admins.py)
-# outbox: /api/outbox, likes, tags and listens that a client tells later, each once (server/outbox.py)
+# outbox: /api/outbox, likes, tags, listens and (episode_lines) places in episodes that a client tells later, each once (server/outbox.py)
 # queue_auto: the setting Queue may be "auto", and /api/playing says which devices play (server/player.py now_playing)
 # invitations: a device comes in at the port for outside with an invitation and a key of its own, X-Wax-Key (server/invitation.py)
 # proves: at home, such a device can tell that this is its server, /api/outside/prove (server/invitation.py)

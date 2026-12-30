@@ -20,6 +20,9 @@ type. `sometimes` has fields that may be missing. An answer may hold more than i
 client's, each counted once. The lines and the answers are described at the top of `server/outbox.py`; `OutboxAnswer` is the answer's shape. A refused line also
 has `why`, and a line about something that has moved has `now_at`, its new name.
 
+How far somebody got in an episode is told the same way (the line `episode`) to a server with `"episode_lines"` in `can`. It is there with `"podcasts"`, so not while podcasts are
+switched off: the client keeps the line until it is, also when it was refused as `off`. A line refused as `episode` can go.
+
 **Playlists** (`/api/playlists`, described at the top of `server/playlists.py`): each profile's own. A change says what is done, not how the playlist looks afterwards;
 `cases/playlists.json` has what each one makes of it, for a client that shows it before the answer is there. The name in `can` comes when all of it is there.
 Outside a request has 64 KB at most, so many tracks go in parts of 4,000, each `add` with its own `once`. 503 is "too much at once": wait, then send the same again; playing a playlist says it with 409.

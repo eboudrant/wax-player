@@ -115,6 +115,7 @@ class Spot:
     who: str
     position: float
     length: float
+    seen: float  # when the device said so
     kept: bool = False
 
 
@@ -1390,8 +1391,10 @@ class Player:
                 if self.ended:
                     return self._play_on(self._next_pos() or 0)
                 e, at, fresh = self.queue[self.index], self._slept[1], self._fresh and self._is_ready()
-                was = profiles.chosen(e.by)
+                was, elsewhere = profiles.chosen(e.by), self._elsewhere()
                 state = self._play_on(self.index, 0.0 if fresh else None)
+                if elsewhere and not fresh:
+                    return state  # it begins at the later place
                 at = at or (0.0 if fresh else _resume_point(e.track, was))
                 if at and at >= 5:
                     self._seek_once_playing(at)
@@ -1412,6 +1415,11 @@ class Player:
                 return state
             if not self.queue and browser.is_browser(self.device):
                 raise UpnpError("nothing to play")  # another device may have music of its own, a page has only our queue
+            if self.transport == "PAUSED_PLAYBACK" and number == self._commands:
+                with self._theirs(max(self.index, 0)):
+                    if self._elsewhere():
+                        return self._play_at(self.index)
+                self._spot_since = time.time()  # what is heard from here on is later than what was said while it was paused
 
         def tell(action):
             with self.lock:
@@ -2227,12 +2235,19 @@ class Player:
         if playing:
             if not self._seek_hold:  # the device says so itself
                 self._leads_to = 0.0
-            self._spot = Spot(entry.track, who, self.position, self.duration)
+            self._spot = Spot(entry.track, who, self.position, self.duration, self._said_at(now))
             if now - self._spot_kept < history.SAVE_EVERY:
                 return
         elif self._spot and not self._spot_kept and self.transport == "PAUSED_PLAYBACK":  # moved while it is paused
-            self._spot = Spot(entry.track, who, self.position, self.duration)
+            self._spot = Spot(entry.track, who, self.position, self.duration, now)
         self._keep_spot()
+
+    def _said_at(self, now: float) -> float:
+        """(lock held) When the position was the device's word, or a seek's. A page or a client that has gone silent is taken as playing for a
+        while: what is said elsewhere meanwhile is later than its last word."""
+        if not browser.is_browser(self.device):
+            return now
+        return min(now, max(self.device.reported_at, self._seek_hold.sent if self._seek_hold else 0.0) or now)
 
     def _keep_spot(self) -> None:
         """(lock held) Once for each look at the device."""
@@ -2241,13 +2256,20 @@ class Player:
             return
         spot.kept = True
         try:
-            kept = podcasts.keep_place(spot.track, spot.who, spot.position, spot.length, self._spot_since)
+            kept = podcasts.keep_place(spot.track, spot.who, spot.position, spot.length, self._spot_since, spot.seen)
         except sqlite3.Error as e:  # a full disk: the music goes on
             print(f"  the place in an episode could not be kept: {e}")
             kept = False
         self._spot_kept = time.time()
         if kept:
-            self._spot_since = self._spot_kept
+            self._spot_since = max(self._spot_since, spot.seen)
+
+    def _elsewhere(self) -> bool:
+        """(lock held) Whoever the episode here plays for got to another place in it since it was heard here: Play goes on there."""
+        e = self._current()
+        if e is None or self.external or not podcasts.is_one(e.track) or _incognito(who := profiles.chosen(e.by)):
+            return False
+        return podcasts.got_elsewhere(e.track, who, self._spot_since, self._slept[1] if self._slept else self.position)
 
     def _go_on_after_a_start(self, entry: Entry, by: str, now: float) -> None:
         """The server started again while the device played on: the same listen goes on, and makes one play at most."""

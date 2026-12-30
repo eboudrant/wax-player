@@ -252,6 +252,101 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PAUSED_PLAYBACK", 200)
         self.assertEqual(self.place(), (77, 0))
 
+    # ── heard elsewhere meanwhile ──
+
+    def elsewhere(self, position, played=0, ago=0.0):
+        """Somewhere else this person got there, so long ago: told by a client, or in another room."""
+        time.sleep(0.01)  # later than what was kept just now
+        with database.lock():
+            database.conn().execute("INSERT OR REPLACE INTO u.podcast_places (profile, episode, position, played, changed) VALUES ('main', 1, ?, ?, ?)",
+                                    (position, played, time.time() - ago))  # fmt: skip
+            database.conn().commit()
+        time.sleep(0.01)
+
+    def paused_at(self, position):
+        self.pl.play_episode(self.number, from_start=True)
+        self.poll("PLAYING", position)
+        self.poll("PAUSED_PLAYBACK", position)
+        self.assertEqual(self.place(), (position, 0))
+
+    def test_play_after_a_pause_goes_on_where_somebody_got_elsewhere(self):
+        self.paused_at(1200)
+        self.elsewhere(3000)
+        self.later()
+        self.poll("PAUSED_PLAYBACK", 1200)
+        self.assertEqual(self.place(), (3000, 0))
+        self.pl.resume()
+        self.poll("PLAYING", 0)
+        self.until(lambda: self.sought)
+        self.assertEqual(self.sought, ["0:49:55"])
+        self.until(lambda: self.place() == (2995, 0))
+
+    def test_play_after_a_pause_with_nothing_new_is_a_plain_play(self):
+        self.paused_at(1200)
+        starts = self.dev.calls.count("SetAVTransportURI")
+        self.pl.resume()
+        self.poll("PLAYING", 1201)
+        self.assertEqual((self.dev.calls.count("SetAVTransportURI"), self.sought, self.pl._goes_on), (starts, [], None))
+
+    def test_played_elsewhere_and_heard_on_here(self):
+        self.paused_at(1200)
+        self.elsewhere(0, 1)
+        self.pl.resume()
+        self.later()
+        self.poll("PLAYING", 1240)
+        self.assertEqual((self.sought, self.place()), ([], (1240, 0)))
+
+    def test_a_device_that_slept_meanwhile(self):
+        for there, begins in ((3000, 2995), (None, 1200)):
+            self.pl = self.a_player()
+            self.paused_at(1200)
+            with self.pl.lock:
+                self.pl._slept = (self.pl.queue[0].entry, 1200)
+                self.pl.position = 0
+            if there:
+                self.elsewhere(there)
+            with mock.patch.object(self.pl, "_wake_for", lambda number: True):
+                self.pl.resume()
+            self.assertEqual(self.pl._goes_on[1], begins)
+            self.pl._started += 1  # its thread ends
+
+    def test_what_a_silent_device_said_long_ago_is_not_the_last_word(self):
+        for name in ("play", "keep_places", "_gone"):
+            leaves = {"play": lambda: self.pl.play_tracks([1]), "keep_places": player.keep_places}.get(name) or (lambda name=name: getattr(self.pl, name)())
+            self.put(0)
+            self.pl = self.a_player()
+            player._zones[self.dev.udn] = self.pl
+            self.pl.play_episode(self.number, from_start=True)
+            self.poll("PLAYING", 1000)
+            self.elsewhere(3000)
+            leaves()
+            self.assertEqual(self.place(), (3000, 0), name)
+
+    def test_a_page_that_went_silent(self):
+        dev = browser.register("clientclient1", "x")
+        self.addCleanup(renderers._devices.pop, dev.udn, None)
+        self.pl = player.Player(poll=False, udn=dev.udn)
+        self.pl.device = dev
+        dev.sync("tab", {}, claim=True)
+        self.pl.play_episode(self.number, from_start=True)
+        dev.sync("tab", {"cmd": dev.cmd, "uri": dev.uri, "state": "PLAYING", "position": 1000, "duration": LENGTH})
+        self.pl.poll_once()
+        real, start, off = time.time, time.time(), [0]
+        with mock.patch.object(time, "time", lambda: real() + off[0]):
+            for off[0] in range(5, 100, 5):
+                self.pl.poll_once()
+            changed = database.query("SELECT changed FROM u.podcast_places WHERE profile = 'main'")[0]["changed"]
+            self.assertLess(changed, start + 1, "when it said so, not when it was written")
+            self.elsewhere(1050, ago=45)
+            for off[0] in range(100, 300, 5):
+                self.pl.poll_once()
+        self.assertEqual(self.place(), (1050, 0))
+
+    def test_a_clock_that_was_set_back(self):
+        self.elsewhere(3000, ago=-7200)
+        self.assertTrue(podcasts.keep_place(self.number, "main", 50, LENGTH, 0))
+        self.assertEqual(self.place(), (50, 0))
+
     def test_numbers_that_are_none(self):
         for position, duration in ((float("nan"), 10), (5, float("inf"))):
             self.assertFalse(podcasts.keep_place(self.number, "main", position, duration, 0))

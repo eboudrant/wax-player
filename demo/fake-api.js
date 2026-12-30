@@ -1704,12 +1704,12 @@
         if (what === 'episode') {
           if (!s.podcastsOn) return { id, is: 'refused', why: 'off' };
           const e = episodeOf.get(line.episode), theirs = podcastsOf(profile);
-          if (typeof line.position !== 'number' || typeof line.played !== 'boolean') return { id, is: 'refused', why: 'line' };
-          if (!e || e.podcast !== line.podcast || !theirs.follows.includes(e.podcast) || (e.title !== line.title && e.published !== line.published)) return { id, is: 'refused', why: 'episode' };
+          if (![at, line.position].every(x => Number.isFinite(x) && x >= 0) || typeof line.played !== 'boolean') return { id, is: 'refused', why: 'line' };
+          if (!e || e.podcast !== line.podcast || !theirs.follows.includes(e.podcast) || (e.title !== line.title && (!line.published || e.published !== line.published))) return { id, is: 'refused', why: 'episode' };
           told.set(id, true);
           const then = Math.min(at, now), over = line.played || episodeOver(line.position, e.duration);
           if (then <= (theirs.places[e.id]?.changed || 0)) return { id, is: 'older' };
-          theirs.places[e.id] = { position: over ? 0 : line.position, played: over, changed: then };
+          theirs.places[e.id] = { position: over ? 0 : Math.min(Math.round(line.position * 10) / 10, 360000), played: over, changed: then };
           return { id, is: 'taken' };
         }
         told.set(id, true);

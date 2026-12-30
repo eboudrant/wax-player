@@ -9,7 +9,7 @@ too: a line whose time cannot be right is put next to the others of its request)
 lines are for, `now` the client's clock as it sends them (seconds since 1970, as every time here). Refused whole: 400, not this shape; 413, too
 large; 409, for another server. The answer: {"now", "again", "lines": [{"id", "is", "why"?, "now_at"?}]}.
 
-A line is a listen, a like, a tag or a place in an episode, and names tracks and albums by path and album key, never by number:
+A line is a listen, a like, a tag or a place in an episode. It names tracks and albums by path and album key, never by number (an episode has nothing else):
   {"id", "what": "listen", "at", "profile", "track", "album"?, "from"?, "ended", "position", "heard", "outcome", "device"?, "title"?, "artist"?,
    "album_title"?, "duration"?}: `at`, when the sound began, at the second `from`; `ended`, when it stopped, at `position`; `heard`: seconds of sound.
    The texts are for a track that is no longer in the library. Only for music of the client's own queue: what plays through
