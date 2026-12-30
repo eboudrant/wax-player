@@ -716,6 +716,7 @@ body.selecting .album-play { display: none; }
 /* ── player ─────────────────────────────────────────────── */
 /* The bar stays sharp and usable above dialogs (album, queue, device picker): above their blurred backdrop (1040)
    and the dialogs themselves (1050), which leave room for it at the bottom. */
+#setup-wizard:not(.hidden) ~ #now-playing { display: none; }  /* a device that already plays: its bar would cover the buttons of the first start */
 #now-playing { bottom: 0; z-index: 1060; padding-bottom: env(safe-area-inset-bottom); }  /* the iPad's home bar (Home Screen app) */
 @media (max-width: 767px) {
   body { --nav-h: max(76px, 33px + 43px * var(--wx-scale)); }  /* the bottom nav, which grows with the text */

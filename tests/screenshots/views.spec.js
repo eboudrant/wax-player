@@ -1495,6 +1495,16 @@ test.describe('Setup wizard', () => {
     await expect(page).toHaveScreenshot('setup-folder.png');
   });
 
+  test('music that already plays: its bar does not cover the buttons', async ({ page }) => {
+    await mockApi(page, { setup: { folders: [FOLDER] } });
+    await page.goto('/#library');
+    await expect(page.locator('#setup-next')).toBeEnabled();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(300);
+    await page.locator('#setup-next').click({ timeout: 3000 });
+    await expect(page.locator('#now-playing')).toBeHidden();
+  });
+
   test('no folder yet', async ({ page }) => {
     await openSetup(page);
     await expect(page.locator('#setup-next')).toBeDisabled();
