@@ -306,6 +306,47 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PLAYING", 61)
         self.assertEqual(self.place(), (61, 0))
 
+    def test_taken_elsewhere_or_asleep_before_it_got_there(self):
+        for way in ("elsewhere", "asleep"):
+            self.put(1800)
+            self.pl = self.a_player()
+            left = self.refuses(1)
+            self.pl.play_episode(self.number)
+            self.poll("PLAYING", 8)
+            self.until(lambda left=left: not left[0] and not self.pl._goes_on)
+            self.poll("PLAYING", 9)
+            if way == "elsewhere":
+                there = self.a_player()
+                there._take_over(self.pl._hand_over())
+                self.assertEqual(self.pl._leads_to, 0, "over here")
+                self.pl = there
+            else:
+                self.pl._slept = (self.pl.queue[0].entry, self.pl.goes_on_from())
+                self.pl.standby, self.pl.transport = False, "STOPPED"
+                self.pl.resume()
+            self.assertEqual(self.pl._leads_to, 1795, way)
+            self.pl._started += 1  # its thread ends
+
+    def test_a_tap_is_the_last_word_while_the_device_is_told(self):
+        self.put(1800)
+        left = self.refuses(1)
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 0)
+        self.until(lambda: not left[0] and not self.pl._goes_on)
+        self.hears(40)
+        real = self.dev.call
+
+        def call(service_type, action, **args):
+            if action == "Seek":
+                self.poll("PLAYING", 12)
+                self.assertIsNone(self.pl._goes_on)
+            return real(service_type, action, **args)
+
+        self.dev.call = call
+        self.pl.seek(60)
+        self.assertEqual((self.sought, self.pl._leads_to), (["0:01:00"], 0))
+        self.assertEqual(self.place()[0], 60)
+
     def test_paused_before_it_began(self):
         self.put(1800)
         self.pl.play_episode(self.number)

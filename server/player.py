@@ -524,7 +524,7 @@ class Player:
             "queue": list(self.queue),
             "index": self.index,
             "cursor": self.history_cursor,
-            "at": self.position,
+            "at": self.goes_on_from(),
             "mode": mode,
             "repeat": self.repeat,
             "shuffle": self.shuffle,
@@ -533,6 +533,7 @@ class Player:
             "sleep": self.sleep.saved(),
         }
         self._close_listen("stopped")  # Play resumes from it
+        self._leads_to = 0.0
         self.listen_entry = None
         self.lev.cancel()  # a volume change waiting for the end of this album
         self.sleep.cancel()  # it goes with the music
@@ -811,6 +812,12 @@ class Player:
         """Where an episode begins for whoever it plays for. Music: at its start."""
         e = self.queue[pos]
         return podcasts.begins_at(e.track, profiles.chosen(e.by)) if podcasts.is_one(e.track) else 0.0
+
+    def goes_on_from(self) -> float:
+        """(lock held) Where the music goes on after it was taken off: where it is, or, for an episode that has not come to its place yet, there."""
+        e = self._current()
+        waits = e and podcasts.is_one(e.track) and self.position < self._leads_to - LED_NEAR
+        return self._leads_to if waits else self.position
 
     def _stand_ready(self, pos: int, at: float | None = None) -> None:
         """(lock held) Chosen, but Pause was pressed before it could start: the current track, not started. Play starts it, at `at` or
@@ -1573,6 +1580,7 @@ class Player:
             if entry and not (0 <= index < len(self.queue) and self.queue[index] is entry):
                 return
             waits, self._goes_on = self._goes_on, None  # the last word is this one
+            led_at, self._led_at = self._led_at, math.inf  # no look at the device sends it back to its place meanwhile
             track = self.queue[index].track if 0 <= index < len(self.queue) else None
         hinted = track is not None and not podcasts.is_one(track) and not dev.udn.startswith("browser:")
         if hinted:
@@ -1585,10 +1593,12 @@ class Player:
                 seektime.drop_hint(track)  # no seek: the device's next request is its own
             with self.lock:
                 self._goes_on = self._goes_on or waits
+                self._led_at = led_at
             raise
         with self.lock:
             self.lev.cancel()  # the album no longer ends when it was going to: timed again once the position is known
             self._hold_seek(float(position), index, sent)
+            self._led_at = led_at
             if not by_itself:
                 self._leads_to = 0.0  # wanted there: this is its place
 
@@ -1711,7 +1721,7 @@ class Player:
             if ours and has_standby:
                 if not self._slept:
                     stopped = self.transport in ("STOPPED", "NO_MEDIA_PRESENT")  # then the history says where, if part way
-                    self._slept = (self.queue[self.index].entry, 0.0 if stopped else self.position)
+                    self._slept = (self.queue[self.index].entry, 0.0 if stopped else self.goes_on_from())
                 self._close_listen("stopped")  # the history has the place too
         if has_standby:
             streammagic.set_power(dev, False)
@@ -1820,7 +1830,7 @@ class Player:
             self.transport = info.get("CurrentTransportState", "")
             if standby:
                 if not self.standby and not self._slept and not self.external and 0 <= self.index < len(self.queue):
-                    self._slept = (self.queue[self.index].entry, self.position)  # sent to sleep elsewhere: its remote, its app
+                    self._slept = (self.queue[self.index].entry, self.goes_on_from())  # sent to sleep elsewhere: its remote, its app
                 if self.sleep.armed:
                     self.sleep.cancel()
                     self.version += 1
