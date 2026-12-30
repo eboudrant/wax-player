@@ -2558,6 +2558,23 @@ test.describe('Player', () => {
 });
 
 test.describe('Nothing cut, covered or in a colour of the browser', () => {
+  test('the keyboard is seen in the theme\'s own colour, and on a white sheet the round button that closes it is light', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await openLibrary(page, { status: { theme: 'wax' } });
+    await page.goto('/#album/3');
+    const frame = l => l.evaluate(e => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineColor === `rgb(${getComputedStyle(document.documentElement).getPropertyValue('--wx-primary').trim().split(/\s+/).join(', ')})`]; });
+    const back = page.locator('.album-back');
+    await expect(back).toBeVisible();
+    await page.keyboard.press('Tab');
+    await back.focus();
+    expect(await frame(back)).toEqual(['solid', true]);
+    await page.evaluate(() => openQueue());
+    await page.locator('#drawer-tab-queue').focus();
+    expect(await frame(page.locator('#drawer-tab-queue'))).toEqual(['solid', true]);
+    await expect(page.locator('#queue-drawer .detail-overlay-btn')).toHaveCSS('background-color', /rgba\(\d+, \d+, \d+, 0\.08\)/);
+    await expect(page.locator('#detail-body .detail-overlay-btn').first()).toHaveCSS('background-color', /0\.55\)/);  // over a cover it stays
+  });
+
   const box = (page, sel) => page.locator(sel).first().boundingBox();
 
   test('with larger text the player stays above the tabs of a phone', async ({ page }) => {
