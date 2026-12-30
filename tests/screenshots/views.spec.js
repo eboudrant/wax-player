@@ -5526,6 +5526,7 @@ test.describe('Pages', () => {
     await expect(line).toHaveCount(0);
     await page.locator('#outside-switch input').click();  // turned on: looked at once
     await expect(line).toContainText('Looking where music.example.com leads.');
+    await expect.poll(() => !!answer).toBe(true);
     answer();
     await expect(line).toContainText('music.example.com leads to port 8780, the one for home, without a sign-in. Send it to port 8782 now');
     await page.mouse.move(0, 0);
