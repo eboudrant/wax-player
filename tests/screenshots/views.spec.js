@@ -2770,6 +2770,32 @@ test.describe('Player', () => {
     await finger('pointerup', 32);
   });
 
+  test('volume with a finger: a quick flick up or down is one step, and nothing louder is sent on the way', async ({ page }) => {
+    test.skip(!isDesktop(page), 'the volume slider is desktop only');
+    await openLibrary(page);
+    const sent = [];
+    await page.route('**/api/player/volume', r => { sent.push(r.request().postDataJSON().volume); return r.fulfill({ json: {} }); });
+    await page.route('**/api/player', () => {});  // no answer
+    const flick = (dx, dy) => page.evaluate(async ([dx, dy]) => {
+      _levelAt = Date.now();
+      const input = document.getElementById('np-volume'), r = input.getBoundingClientRect();
+      const finger = (type, part) => input.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true,
+        clientX: r.left + r.width / 2 + dx * part, clientY: r.top + r.height / 2 + dy * part }));
+      finger('pointerdown', 0);
+      for (let i = 1; i <= 6; i++) finger('pointermove', i / 6);
+      finger('pointerup', 1);
+    }, [dx, dy]);
+    await flick(0, -200);
+    await expect.poll(() => sent.at(-1)).toBe(37);  // from 32
+    await flick(0, -200);
+    await expect.poll(() => sent.at(-1)).toBe(42);
+    await flick(0, 200);
+    await expect.poll(() => sent.at(-1)).toBe(37);
+    expect(Math.max(...sent)).toBe(42);
+    await flick(200, 0);  // sideways as before
+    await expect.poll(() => sent.at(-1)).toBe(50);
+  });
+
   test('mouse wheel on the volume, level in the middle of the screen', async ({ page }) => {
     test.skip(!isDesktop(page), 'the volume slider is desktop only');
     await openLibrary(page);
