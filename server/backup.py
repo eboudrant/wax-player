@@ -251,7 +251,11 @@ def prune(dest_dir: Path, keep: int, prefix: str = PREFIX, spare: tuple[Path, ..
 
 def _local_files() -> dict[str, Path]:
     """The backups by name: of the chosen folder, and of wax-player's own, where those are from before another one was chosen."""
-    return {p.name: p for d in (config.BACKUP_DIR, local_dir()) if d.is_dir() for p in d.glob("wax-player-*.zip") if NAME.match(p.name) and p.is_file()}
+    out = {}
+    for d in (config.BACKUP_DIR, local_dir()):
+        with contextlib.suppress(OSError):  # a share that is away: the others are wanted all the more
+            out.update({p.name: p for p in sorted(d.iterdir()) if NAME.match(p.name) and p.is_file()} if d.is_dir() else {})
+    return out
 
 
 def list_local() -> list[dict]:

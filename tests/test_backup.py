@@ -124,6 +124,9 @@ class BackupTest(unittest.TestCase):
         for name in ("holiday.zip", "../backups/" + own.name, "", None):
             with self.assertRaises(backup.BackupError):
                 backup.local_file(name)
+        real = Path.is_dir
+        with mock.patch.object(Path, "is_dir", lambda p: mock.Mock(side_effect=OSError("away"))() if p == chosen else real(p)):
+            self.assertEqual([b["name"] for b in backup.list_local()], [own.name], "the chosen folder cannot be asked")
         backup.prune(chosen, 1)
         self.assertTrue(own.is_file(), "only those of the chosen folder are cleared away")
 
