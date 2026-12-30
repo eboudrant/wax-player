@@ -9,8 +9,8 @@ Prompts summary: look at the page in Safari on an iPhone and an iPad, in the the
 ## Design
 Safari on a phone does not read the page's `theme-color`. It takes the colour of its bars from the page when something new appears at the edge, and
 keeps it: black bars around a white page after a change of theme or of the phone's light and dark, even after a reload, and a black bar below after a
-dialog closed. So after such a change a thin strip in the page's own colour is at the top and the bottom for a quarter of a second, only in Safari
-on a phone or tablet. It takes no taps, and is in the colour that is there anyway.
+dialog closed. So after such a change a thin strip is at the top and the bottom for a quarter of a second (after a dialog only below), in the colour of
+what is there, only in Safari on a phone or tablet. It takes no taps.
 
 ## Changes
 - `static/wax-design/theme.js`: `lookAgain`

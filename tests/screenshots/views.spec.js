@@ -3381,7 +3381,7 @@ test.describe('Smooth movements', () => {
   };
   const [BLACK, WHITE] = ['rgb(17, 17, 17)', 'rgb(255, 255, 255)'].map(c => [`top ${c}`, `bottom ${c}`]);
 
-  test('the bars of Safari on a phone follow the theme, the light, and a dialog that closes', async ({ page }) => {
+  test('the bars of Safari on a phone follow the theme, the light, and a dialog that closes', async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: 'light' });
     const edges = await edgesOf(page, false);
     await edges();
@@ -3389,7 +3389,7 @@ test.describe('Smooth movements', () => {
     await expect.poll(edges).toEqual(BLACK);
     await expect(page.locator('.wx-edge')).toHaveCount(0);  // for a moment only
     await page.emulateMedia({ colorScheme: 'light' });
-    await expect.poll(edges).toEqual(WHITE);
+    await expect.poll(edges).toEqual(info.project.name === 'mobile' ? WHITE : [WHITE[0], BLACK[1]]);  // the player's bar stands below on a wide page
     await expect(page.locator('.wx-edge')).toHaveCount(0);
     await page.evaluate(() => WaxDesign.apply('graphite', { save: false }));
     await expect.poll(async () => (await edges()).length).toBe(2);
@@ -3398,7 +3398,14 @@ test.describe('Smooth movements', () => {
     await page.waitForTimeout(400);
     expect(await edges()).toEqual([]);
     await page.evaluate(() => AppModal.hide('details-modal'));
-    await expect.poll(async () => (await edges()).length).toBe(2);
+    await expect.poll(async () => (await edges()).map(e => e.split(' ')[0])).toEqual(['bottom']);  // the top was not under it
+    await expect(page.locator('.wx-edge')).toHaveCount(0);
+    await page.evaluate(() => { WaxDesign.apply('wax', { save: false }); return NowPlaying.openScreen(); });
+    await landed(page);
+    await expect(page.locator('.wx-edge')).toHaveCount(0);
+    await edges();
+    await page.evaluate(() => WaxDesign.lookAgain());
+    expect(await edges()).toEqual(BLACK);  // a black screen over the white page
   });
 
   for (const [where, standalone] of [['in the Home Screen app', true], ['in another browser', null]]) {

@@ -56,21 +56,32 @@
     lookAgain();
   }
 
+  /** What stands at that edge, when nothing shows through it (a black screen over a white page), else the page. */
+  function _colorAt(edge) {
+    let el = document.elementFromPoint(innerWidth / 2, edge === 'top' ? 1 : innerHeight - 1);
+    for (; el; el = el.parentElement) {
+      const css = getComputedStyle(el);
+      if (css.position === 'fixed' && /^rgb\(/.test(css.backgroundColor)) return css.backgroundColor;
+    }
+    return 'rgb(var(--wx-bg))';
+  }
+
   let _strips = null;
+  const _lookLater = () => lookAgain();
   /** Safari on a phone or tablet asks nobody for the colour of its bars: it takes the one at the edge of the page when something new is there, and
    *  keeps it, whatever the page does since (another theme, a dialog that was over the page and closed). So something new is there for a moment:
-   *  a thin strip at each edge, in the page's own colour. */
-  function lookAgain() {
+   *  a thin strip at the edge, in the colour of what is there. */
+  function lookAgain(edges = ['top', 'bottom']) {
     if (navigator.standalone !== false || !document.body || _strips) return;  // only there it is false: elsewhere it is not known, and the Home Screen app has no bars
     if (document.hidden) {
-      document.addEventListener('visibilitychange', lookAgain, { once: true });
+      document.addEventListener('visibilitychange', _lookLater, { once: true });
       return;
     }
-    _strips = ['top:0;height:12px', 'bottom:0;height:4px'].map(edge => {
+    _strips = edges.map(edge => {
       const strip = document.createElement('div');
       strip.className = 'wx-edge';
       strip.setAttribute('aria-hidden', 'true');
-      strip.style.cssText = `position:fixed;left:0;right:0;${edge};z-index:9999;pointer-events:none;background:rgb(var(--wx-bg))`;
+      strip.style.cssText = `position:fixed;left:0;right:0;${edge}:0;height:${edge === 'top' ? 12 : 4}px;z-index:9999;pointer-events:none;background:${_colorAt(edge)}`;
       document.body.append(strip);
       return strip;
     });
