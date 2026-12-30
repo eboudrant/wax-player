@@ -9,7 +9,7 @@ does with them, and when.
 
 ## Changes
 - README, the opening, its first two points and the end of "What it does", and the names of two rows in "How you use it"; "What you need" is shorter on players, and says that the apps will play too. "What it does" has a point of its own on updates at night.
-- The banner names the web player, and the apps for iOS and Android as coming soon.
+- The banner names the web player, and iOS and Android.
 
 ## Verification
 - `ruff`, all the tests.
