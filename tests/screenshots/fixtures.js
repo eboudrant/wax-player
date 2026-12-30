@@ -24,12 +24,13 @@ function libraryFiles() {
 }
 
 /** The albums, tags, queue and sets of a page that changes them (opts.live): the demo's fake API with its state. */
-function liveApi(people) {
+function liveApi(of) {
   const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
   const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/(tags|details)|sets(\/.*)?|tags|search|like|status|playlists(\/.*)?|player(\/queue)?(\/(add|clear))?)$/;
   const theirs = /^\/api\/(profiles(\/.*)?|admin\/\w+|liked\/tracks|history(\/usage)?|stats(\/listening)?|settings\/theme|player\/\w+)$/;  // what is about who listens
+  const heard = /^\/api\/(podcasts(\/.*)?|player\/(?!art)\w+)$/;
   return (route, url) => {
-    if (!mine.test(url.pathname) && !(people && theirs.test(url.pathname))) return null;
+    if (!mine.test(url.pathname) && !(of === 'people' && theirs.test(url.pathname)) && !(of === 'podcasts' && heard.test(url.pathname))) return null;
     const req = route.request();
     const who = req.headers()['x-wax-profile'];
     if (who) url.searchParams.set('profile', who);
@@ -38,7 +39,7 @@ function liveApi(people) {
   };
 }
 
-/** Mock every API wax-player calls. opts.live: albums, sets, tags and queue keep what the page changes. opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
+/** Mock every API wax-player calls. opts.live: albums, sets, tags and queue keep what the page changes ('podcasts': those and what plays too). opts.player / opts.albums / opts.status override the defaults; opts.setup shows the
  *  first-run wizard with that state; opts.slides: the title that plays slides, as in the app. */
 /** Who listens (server/profiles.py): one person, unless a test has more (opts.people; opts.live 'people': the fake API's own, which can change). */
 function peopleAnswer(people = [{ id: 'main', name: 'Me', color: 'sand' }]) {
@@ -73,7 +74,7 @@ async function mockApi(page, opts = {}) {
     return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg(name.split('-')[0]) });
   });
   const files = libraryFiles();
-  const live = opts.live ? liveApi(opts.live === 'people') : null;
+  const live = opts.live ? liveApi(opts.live) : null;
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     const p = url.pathname;

@@ -7411,12 +7411,12 @@ test.describe('new versions (updates.js)', () => {
 
 test.describe('podcasts', () => {
   const openTab = async (page, opts = {}) => {
-    await openLibrary(page, { live: true, ...opts });
+    await openLibrary(page, { live: 'podcasts', ...opts });
     await page.locator('#browse-tabs [data-mode="podcasts"]').click();
     await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
   };
   const openOne = async (page, id = 1) => {
-    await openLibrary(page, { live: true });
+    await openLibrary(page, { live: 'podcasts' });
     await page.goto(`/#podcast/${id}`);
     await expect(page.locator('#podcast-body .pod-line').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
