@@ -7507,10 +7507,17 @@ test.describe('library: late answers and lost ones', () => {
     await page.route('**/api/like', async route => { sent.push(route.request().postDataJSON().liked); await held; return answer(route, { ok: true }); });
     await heart.click();
     await expect.poll(() => sent.length).toBe(1);
+    await expect(heart).toHaveAttribute('aria-pressed', 'true');  // seen at once, not only when the answer is here
     await heart.click();
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
     go();
     await expect.poll(() => sent).toEqual([true, false]);
     await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    await page.waitForFunction(() => !_likesGoing.size);
+    await page.route('**/api/like', route => route.abort());
+    await heart.click();
+    await expect(page.locator('.toast-list')).toContainText('Could not save the like');
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');  // as the server knows it
   });
 
   test('the library is asked about again when an answer never comes', async ({ page }) => {

@@ -295,25 +295,36 @@ function heartButton(kind, id, liked, size = '') {
     <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'} ${size}"></i></button>`;
 }
 
-const _likesGoing = new Map();  // what is on its way to the server: a second tap takes the first back, and is told after it
+const _likesGoing = new Map();  // what is on its way: { wanted, saved: what the server knows, going, tail }
+const LIKE_PATIENCE = 20000;     // ms: a line that went away unseen must not hold up the taps after it
 
+/** The heart shows the tap at once, or a slow line is tapped again to be sure. A second tap takes the first back and is told after it; what
+ *  could not be saved goes back to what the server knows. */
 async function toggleLike(kind, id, btn) {
   const key = `${kind}:${id}`;
-  const before = _likesGoing.get(key);
-  const liked = !(before ? before.liked : btn.classList.contains('liked'));
-  const mine = { liked, told: (before ? before.told.catch(() => {}) : Promise.resolve()).then(() => apiPost('/api/like', { kind, id, liked })) };
-  _likesGoing.set(key, mine);
+  const was = btn.classList.contains('liked');
+  const s = _likesGoing.get(key) || { wanted: was, saved: was, going: 0, tail: Promise.resolve() };
+  const liked = !s.wanted;
+  s.wanted = liked;
+  s.going++;
+  _likesGoing.set(key, s);
   _likedHere.set(key, Date.now());
+  showLike(kind, id, liked);
+  const told = s.tail.then(() => apiPost('/api/like', { kind, id, liked }, LIKE_PATIENCE));
+  s.tail = told.then(() => { s.saved = liked; }, () => {});
+  let failed = false;
   try {
-    await mine.told;
+    await told;
   } catch (e) {
-    toast('Could not save the like', 'error');
-    return;
-  } finally {
-    if (_likesGoing.get(key) === mine) _likesGoing.delete(key);
+    failed = true;
   }
-  const hearts = showLike(kind, id, liked);
-  WaxParticles[liked ? 'hearts' : 'broken'](btn.isConnected ? btn : hearts.find(b => b.offsetParent) || btn);  // drawn again meanwhile: the new one
+  await s.tail;
+  if (--s.going) return;  // tapped again meanwhile: the last one says how it is
+  _likesGoing.delete(key);
+  _likedHere.set(key, Date.now());
+  const hearts = showLike(kind, id, s.saved);
+  if (failed) toast('Could not save the like', 'error');
+  else WaxParticles[liked ? 'hearts' : 'broken'](btn.isConnected ? btn : hearts.find(b => b.offsetParent) || btn);  // drawn again meanwhile: the new one
   if (typeof onLikesChanged === 'function') onLikesChanged();
 }
 
