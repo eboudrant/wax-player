@@ -179,11 +179,17 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
                 " SELECT ?, kind, discogs_id, checked_at FROM u.album_discogs WHERE album_key = ? AND kind != ''",
                 (news[0], old),
             )
+            c.execute(
+                "INSERT OR IGNORE INTO u.album_labels (album_key, mbid, labels, released, checked_at)"
+                " SELECT ?, mbid, labels, released, checked_at FROM u.album_labels WHERE album_key = ? AND labels != '[]'",
+                (news[0], old),
+            )
         c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (old,))
         c.execute("DELETE FROM u.likes /* every profile */ WHERE kind = 'album' AND key = ?", (old,))
         c.execute("DELETE FROM u.album_covers WHERE album_key = ?", (old,))
         c.execute("DELETE FROM u.album_info WHERE album_key = ?", (old,))
         c.execute("DELETE FROM u.album_discogs WHERE album_key = ?", (old,))
+        c.execute("DELETE FROM u.album_labels WHERE album_key = ?", (old,))
         c.execute("DELETE FROM u.album_loudness WHERE album_key = ?", (old,))  # other tracks now: measured again
 
 

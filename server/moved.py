@@ -192,6 +192,7 @@ def _follow_album(c, old: str, new: str, was: list, now: list) -> None:
     userdata.move_tracks(c, moves)
     c.execute("DELETE FROM u.album_info WHERE album_key = ? AND status != 'found'", (new,))
     c.execute("DELETE FROM u.album_discogs WHERE album_key = ? AND kind = ''", (new,))
+    c.execute("DELETE FROM u.album_labels WHERE album_key = ? AND labels = '[]'", (new,))
     c.execute("UPDATE OR IGNORE u.album_loudness SET album_key = ? WHERE album_key = ?", (new, old))  # the same sound: not measured again
     albumedits.follow(c, {old: {new}}, set())
     albumsets.follow(c, {old: {new}}, set())

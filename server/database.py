@@ -251,6 +251,9 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         from server.discogs import DISCOGS_SCHEMA
 
         _conn.executescript(DISCOGS_SCHEMA)
+        from server.labels import LABELS_SCHEMA
+
+        _conn.executescript(LABELS_SCHEMA)
         from server.albumsets import SET_SCHEMA
 
         _conn.executescript(SET_SCHEMA)

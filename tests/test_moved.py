@@ -390,10 +390,12 @@ class MovedTest(unittest.TestCase):
         with database.lock():
             c = database.conn()
             c.execute("INSERT INTO u.album_info (album_key, status, data, fetched_at) VALUES (?, 'found', '{}', 1)", (self.key("Orbits"),))
+            c.execute("INSERT INTO u.album_labels VALUES (?, 'm', '[{}]', '', 1)", (self.key("Orbits"),))
             c.commit()
         (self.music / "Orbits").rename(self.music / "Moved")
         self.scan()
-        self.assertEqual([r["album_key"] for r in database.query("SELECT album_key FROM u.album_info")], [self.key("Moved")])
+        for table in ("album_info", "album_labels"):
+            self.assertEqual([r["album_key"] for r in database.query(f"SELECT album_key FROM u.{table}")], [self.key("Moved")])
         self.assertEqual(moved.listing()["albums"], [], "nothing of the owner's to tell about")
 
     def test_forgotten_after_a_while(self):

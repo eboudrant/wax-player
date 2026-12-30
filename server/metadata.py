@@ -430,8 +430,9 @@ def start_background() -> None:
                 n = run_pass()
                 if n:
                     print(f"  album info: looked up {n} albums, {_state['found']} found")
-                from server import covers, discogs
+                from server import covers, discogs, labels
 
+                labels.request_pass()  # a thread of its own: the label of the albums that MusicBrainz knows
                 discogs.request_pass()  # a thread of its own: the albums MusicBrainz gave no Discogs link for
                 n = covers.run_auto_pass()  # after the info pass: it uses the MusicBrainz matches
                 if n:
