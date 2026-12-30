@@ -1548,6 +1548,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _still_there(self) -> None:
         """Asked while there is nothing to send. ConnectionError: they hung up, or are not signed in any more."""
         self.wfile.write(b"")  # which looks whether they are (server/door.py)
+        if not hasattr(select, "poll"):  # Windows: it shows with the next bytes
+            return
         look = select.poll()
         look.register(self.connection, select.POLLIN)
         if look.poll(0) and not self.connection.recv(1, socket.MSG_PEEK):
