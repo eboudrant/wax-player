@@ -8,7 +8,8 @@
   },
   "types": {
     "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
-    "Status": { "albums": "number", "tracks": "number", "version": "string", "theme": "string", "meters": "string", "cover_colors": "string", "podcasts": "boolean", "scan": "Scan", "regrouped": "number", "library": "string", "profiles": ["Person"], "profile": "string", "admin": "Admin" },
+    "Status": { "albums": "number", "tracks": "number", "version": "string", "theme": "string", "meters": "string", "cover_colors": "string", "podcasts": "boolean", "labels": "LabelsSought", "scan": "Scan", "regrouped": "number", "library": "string", "profiles": ["Person"], "profile": "string", "admin": "Admin" },
+    "LabelsSought": { "running": "boolean", "done": "number", "total": "number" },
     "Person": { "id": "string", "name": "string", "color": "string", "admin": "boolean" },
     "Admin": { "pin": "boolean", "device": "boolean", "may": "boolean" },
     "People": { "profiles": ["PersonKept"], "profile": "string", "colors": ["string"], "most": "number", "admin": "Admin" },
@@ -23,7 +24,7 @@
     "AlbumPage": {
       "id": "number", "title": "string", "artist": "string", "year": "number?", "genre": "string", "format": "string",
       "track_count": "number", "duration": "number", "art_hash": "string", "cover_color": "string?", "tags": ["string"], "liked": "boolean", "tracks": ["AlbumTrack"],
-      "info": "AlbumInfo?", "discogs_url": "string", "discogs_covers": "boolean"
+      "info": "AlbumInfo?", "labels": ["LabelNamed"], "discogs_url": "string", "discogs_covers": "boolean"
     },
     "AlbumDetails": { "id": "number", "set": "boolean", "fields": "DetailFields", "names_missing": "boolean" },
     "DetailFields": { "title": "Detail", "artist": "Detail", "year": "Detail", "genre": "Detail" },
@@ -196,6 +197,8 @@
     "OutboxAnswer": { "now": "number", "again": "boolean", "lines": ["OutboxLine"] },
     "OutboxLine": { "id": "string", "is": "string" },
     "Tag": { "tag": "string", "count": "number" },
+    "Label": { "id": "string", "name": "string", "count": "number", "albums": ["number"] },
+    "LabelNamed": { "id": "string", "name": "string" },
     "Playlists": { "playlists": ["Playlist"], "deleted": "number" },
     "Playlist": {
       "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "created": "number", "changed": "number", "deleted_at": "number?", "rev": "number"
@@ -247,6 +250,7 @@
     "/api/sets/suggestions": { "answer": ["LikelySet"], "example": "likely-sets.json" },
     "/api/catalog": { "answer": "Catalog", "example": "catalog.json" },
     "/api/tags": { "answer": ["Tag"], "example": "tags.json" },
+    "/api/labels": { "answer": ["Label"], "example": "labels.json" },
     "/api/search?q=the": { "answer": "Found", "example": "search.json" },
     "/api/tracks?sort=added&desc=1": { "answer": "TrackList", "example": "tracks.json" },
     "/api/history?limit=50": { "answer": "HistoryPage", "example": "history.json" },

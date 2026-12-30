@@ -317,7 +317,12 @@ const PODCAST_FOUND = { id: 5, title: 'Field Notes from the Attic', author: 'Bea
   about: 'Old tapes from one attic, one box at a time.',
   episodes: [['Box 14: birthday songs', 3, 1920, 'Seven birthdays, one tape.'], ['Box 13: the neighbour\'s piano', 17, 2340, 'Through the wall, as always.'], ['Box 12: rain, labelled rain', 31, 1500, 'It is rain.']] };
 
-const api = { PODCASTS, PODCAST_PLACES, PODCAST_FOUND, PLAYLISTS, historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
+// record labels, all invented: an album -> the names of its own
+const LABEL_NAMES = ['Kettledrum & Moth', 'Ninth Umbrella Records', 'Lopsided Lantern', 'Ferrywhistle', 'Marmalade Signal Works', 'Tin Weathercock', 'Cardboard Observatory',
+  'Snail Post Recordings', 'Upstairs Turnip', 'Gooseberry Telegraph', 'Slow Escalator Editions', 'Seventh Teaspoon'];
+const LABELS = { 1: [LABEL_NAMES[0]], 2: [LABEL_NAMES[1], LABEL_NAMES[2]], 3: [LABEL_NAMES[0]], 5: [LABEL_NAMES[1]], 6: [LABEL_NAMES[0]], 8: [LABEL_NAMES[3]], 9: [LABEL_NAMES[4]], 12: [LABEL_NAMES[2]] };
+
+const api = { LABEL_NAMES, LABELS, PODCASTS, PODCAST_PLACES, PODCAST_FOUND, PLAYLISTS, historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

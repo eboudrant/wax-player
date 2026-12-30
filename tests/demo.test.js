@@ -257,6 +257,16 @@ test('who comes back after the albums changed keeps the theme they chose', async
   assert.equal(await themeAfter({ theme: 'pixel', dataset: 'albums-150-h2' }), 'pixel');
 });
 
+test('the labels, each with its albums', () => {
+  const { get } = visit();
+  const all = get('/api/labels');
+  assert.ok(all.length > 5);
+  assert.ok(all.every(l => l.count === l.albums.length && l.count > 0));
+  const one = all[0];
+  assert.ok(get(`/api/albums/${one.albums[0]}`).labels.some(l => l.id === one.id && l.name === one.name));
+  assert.deepEqual(get('/api/albums/4').labels, [], 'not every album has one');
+});
+
 test('the history says on which device it was', () => {
   const { get, post, advance } = visit();
   const other = get('/api/renderers').renderers.find(r => !r.selected);

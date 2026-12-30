@@ -280,7 +280,7 @@ class RequestsTest(unittest.TestCase):
         for path in (
             "/", "/api/status", "/api/albums/1", "/api/albums/1/details", "/api/albums/1/covers?source=files", "/api/albums/1/covers?source=apple",
             "/api/renderers", "/api/player", "/api/player/queue", "/api/setup", "/api/history", "/api/history?before=3&limit=x", "/api/history/usage",
-            "/api/libraries", "/api/fs", "/api/tags", "/api/liked/tracks", "/api/library/duplicates", "/api/library/trash",
+            "/api/libraries", "/api/fs", "/api/tags", "/api/labels", "/api/liked/tracks", "/api/library/duplicates", "/api/library/trash",
             "/api/library/moved", "/api/sets/suggestions",
             "/api/discogs", "/api/update", "/api/update/notes", "/api/backup", "/api/stats", "/api/stats?days=7", "/api/stats/library",
             "/api/stats/listening?days=30&tz=-120", "/api/search?q=song", "/api/tracks?sort=title&offset=1", "/calibration/clicks.wav",
