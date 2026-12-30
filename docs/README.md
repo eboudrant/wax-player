@@ -1,0 +1,27 @@
+# Wax Player's guides
+
+## For everybody
+
+- [Install Wax Player](install.md), and [on a Synology NAS](install-synology.md)
+- [Set it up with an AI agent](ai-agents.md)
+- [Which players work](players.md)
+- [Using Wax Player](using.md)
+- [Updates and backups](updates-and-backups.md), and [backups to Google Drive](google-drive.md)
+- [Wax Everywhere: listen away from home](listen-from-outside.md)
+
+## For the curious
+
+- [Configuration](configuration.md): every setting that is not in the page, and where the data is
+- [How it is made, and how to work on it](development.md)
+- [Credits and licenses](credits.md)
+
+## Notes of the project
+
+Written while building it. Nobody needs them to use Wax Player.
+
+- [How a device becomes certified](device-certification.md)
+- [How updates work](self-update.md), and [how they install at night](auto-update.md)
+- [Version names](version-names.md) and [release notes](release-notes.md)
+- [The design system](design-system.md)
+- [A package for Synology](synology-package.md)
+- [The plan](PLAN.md), and [older plans](history/)

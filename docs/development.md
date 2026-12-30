@@ -1,0 +1,54 @@
+# How Wax Player is made
+
+The browser only talks to Wax Player, and Wax Player talks to the players, the files and the online services.
+
+```mermaid
+graph LR
+    Browser["Browser<br/><small>static/js: the page only</small>"]
+    Server["Python server<br/><small>server/: library, queue, UPnP control</small>"]
+    Files[("Music folders<br/><small>read only</small>")]
+    Player["UPnP / DLNA player"]
+    Online["MusicBrainz, Wikipedia,<br/>Apple, Deezer, Discogs<br/><small>optional</small>"]
+
+    Browser <-->|HTTP| Server
+    Server -->|ffprobe| Files
+    Server -->|SOAP control, events| Player
+    Player -->|fetches audio and covers| Server
+    Server -.->|album info, covers| Online
+```
+
+- Server: Python's standard library, no packages. `ffmpeg` and `ffprobe` read the music.
+- Page: Tailwind and plain JavaScript, no build step. Its script, icons and fonts are in the app: the page needs no internet. See its [design showcase](https://eboudrant.github.io/wax-player/design/).
+
+Where it keeps things: [Data storage](configuration.md#data-storage).
+
+## Development
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install ruff bandit
+ruff format --check . && ruff check .
+bandit -r server/ -ll --skip B104
+python tools/run_tests.py
+```
+
+The tests need `ffmpeg`.
+
+The page tests run Playwright in Docker against a mocked API with invented data
+([`tests/screenshots/fixtures.js`](../tests/screenshots/fixtures.js)), on a phone (390x844) and a desktop (1280x800):
+
+- `npm run test:screenshots:build`: once, or after dependency changes.
+- `npm run test:screenshots`: compares with `tests/screenshots/{mobile,desktop}`.
+- `npm run test:screenshots:update`: after a change to the page. It makes them again: look at them, commit them.
+
+Every change goes through a pull request with a note in [`CHANGES/`](../CHANGES).
+
+**The demo site** is made from [`demo/`](../demo) by `python3 demo/build.py`, into `_site/`: the real page, with a pretend server in the
+browser, an invented listener, and the albums of [`demo/albums.txt`](../demo/albums.txt).
+
+**Releases**: run the **Release** workflow with the short number (`26.6.0` for app-2026.6, see
+[docs/version-names.md](version-names.md)) and its kind: `normal`, `urgent`, or `manual` for a large change. The release's
+notes come first ([docs/release-notes.md](release-notes.md)), and signing needs a key
+([docs/self-update.md](self-update.md#making-the-key)).
+
+The history of the plan is in [docs/PLAN.md](PLAN.md).
