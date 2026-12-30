@@ -1399,7 +1399,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         desired = dev.sync(tab, report, claim=select)
         if select:
             return self._play_here(client, dev)
-        pl.restore()  # its device from now on, not at the player's next step: a Play may come right after this answer
+        pl.follow()  # its device from now on, not at the player's next step: a Play may come right after this answer
         if self._outside() and streamed.ready():  # an experiment: the page may ask for its lossless tracks compressed
             desired["compressed"] = True
         return desired

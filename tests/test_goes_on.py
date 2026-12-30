@@ -633,6 +633,10 @@ class GoesOnTest(unittest.TestCase):
         self.restart()
         is_there().resume()  # the server started again: its queue is there
         self.assertIn("/media/1.", handler.Handler._browser(h, False, body)["uri"])
+        browser.forget(browser.udn_of(CLIENT))  # its page was closed, and its device forgotten, while its player is still here
+        is_there().resume()
+        d = handler.Handler._browser(h, False, body)
+        self.assertEqual(("/media/1." in d["uri"], d["want"]), (True, "PLAYING"))
 
     # ── the server was there all the time, the client was not ──
 
