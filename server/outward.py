@@ -68,7 +68,7 @@ class Kind:
 _looks = threading.BoundedSemaphore(2)
 PAGE = Kind(2_000_000, 30, True, True, _looks)
 FEED = Kind(10_000_000, 30, True, True, _looks)
-PICTURE = Kind(15_000_000, 30, True, False, _looks)
+PICTURE = Kind(15_000_000, 30, True, False, threading.BoundedSemaphore(2))  # of its own: a slow picture must not hold up a feed
 EPISODE = Kind(1_000_000_000, 30, False, False, threading.BoundedSemaphore(4))
 
 _SAFE = "".join(map(chr, range(0x21, 0x7F)))  # what stays as it is in an address

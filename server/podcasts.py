@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, outward, podcastfeed, profiles
+from server import config, database, outward, podcastfeed, podcastpictures, profiles
 
 log = logging.getLogger("wax-player")
 
@@ -165,7 +165,7 @@ def _online() -> None:
 
 
 def look(link) -> dict:
-    """What is at an address. Nothing is stored, and nothing is said of others who have it."""
+    """What is at an address. Nothing of it is stored but its picture (server/podcastpictures.py), and nothing is said of others who have it."""
     if not isinstance(link, str) or not link.strip():
         raise PodcastError("a link is needed")
     _online()
@@ -182,7 +182,14 @@ def look(link) -> dict:
         for w in [w for w, f in _found.items() if f[0] == me][: -(WORDS - 1)]:  # the oldest go
             del _found[w]
         _found[word] = (me, address, now + WORD_SECONDS)
-    return {"found": word, "title": feed.title, "author": feed.author, "about": feed.about, "episodes": len(feed.episodes)}
+    return {
+        "found": word,
+        "title": feed.title,
+        "author": feed.author,
+        "about": feed.about,
+        "episodes": len(feed.episodes),
+        "art_hash": podcastpictures.soon(feed.picture),
+    }
 
 
 def add(found) -> dict:
@@ -222,6 +229,7 @@ def add(found) -> dict:
             (podcast, now, _newest(c, podcast)),
         )
         c.commit()
+        _wake.set()  # its picture
         return _brief(c, _mine(c, podcast))
 
 
@@ -255,6 +263,7 @@ def _said(answer: outward.Answer, name: str) -> str:
 
 
 def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now: float) -> None:
+    podcastpictures.moved(c, c.execute("SELECT picture FROM u.podcasts WHERE id = ?", (podcast,)).fetchone()["picture"], feed.picture)
     c.execute(
         "UPDATE u.podcasts SET title = ?, author = ?, about = ?, picture = ?, etag = ?, modified = ? WHERE id = ?",
         (feed.title, feed.author, feed.about, feed.picture, _said(answer, "ETag"), _said(answer, "Last-Modified"), podcast),
@@ -340,13 +349,29 @@ def due_step() -> bool:
     return bool(rows)
 
 
+def picture_step() -> bool:
+    """One picture is fetched, if one is due. Of podcasts that somebody follows."""
+    rows = database.query(f"SELECT picture FROM u.podcasts p WHERE picture != '' AND {_FOLLOWED}")  # nosec B608 - constants
+    if address := next((r["picture"] for r in rows if podcastpictures.due(r["picture"])), ""):
+        podcastpictures.fetch(address)
+    return bool(address)
+
+
+_wake = threading.Event()
+
+
 def start_background() -> None:
     def loop():
         tidied = time.monotonic()
         while True:
-            time.sleep(20)
+            _wake.wait(20)
+            _wake.clear()
+            if not config.METADATA_ONLINE:
+                continue  # chosen since
             try:
                 due_step()
+                if picture_step():
+                    _wake.set()  # perhaps there is another one
                 if time.monotonic() - tidied > 6 * HOUR:
                     tidied = time.monotonic()
                     with database.lock():
@@ -382,6 +407,7 @@ def tidy(c) -> None:
     )
     c.execute("DELETE FROM u.podcasts WHERE id NOT IN (SELECT podcast FROM u.podcast_follows /* every profile */)")
     c.execute("DELETE FROM u.podcast_episodes WHERE podcast NOT IN (SELECT id FROM u.podcasts)")
+    podcastpictures.tidy(c)
 
 
 # ── reading ───────────────────────────────────────────────
@@ -411,8 +437,19 @@ def _mine(c, podcast) -> dict:
 
 
 def _brief(c, p: dict) -> dict:
-    n = c.execute(f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new{_FROM} WHERE e.podcast = ?{_SHOWN}", (p["id"],)).fetchone()  # nosec B608 - constants
-    return {"id": p["id"], "title": p["title"], "author": p["author"], "episodes": n["episodes"], "new": n["new"], "trouble": p["failures"] >= 3}
+    n = c.execute(
+        f"SELECT COUNT(*) AS episodes, COALESCE(SUM({_NEW}), 0) AS new, COALESCE(MAX(e.published), 0) AS latest{_FROM} WHERE e.podcast = ?{_SHOWN}", (p["id"],)
+    ).fetchone()  # nosec B608 - constants
+    return {
+        "id": p["id"],
+        "title": p["title"],
+        "author": p["author"],
+        "art_hash": podcastpictures.known(p["picture"]),
+        "episodes": n["episodes"],
+        "new": n["new"],
+        "latest": n["latest"],
+        "trouble": p["failures"] >= 3,
+    }
 
 
 def _episode(row) -> dict:
@@ -489,7 +526,7 @@ def as_track(asked: int) -> dict | None:
     """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
     track's number asks here (database.get_track knows no episode), so no program ever gets one."""
     rows = database.query(
-        "SELECT e.title, e.duration, e.podcast, p.title AS name FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
+        "SELECT e.title, e.duration, e.podcast, p.title AS name, p.picture FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
         (asked - NUMBERS,),
     )
     if not rows:
@@ -505,7 +542,7 @@ def as_track(asked: int) -> dict | None:
         "album_id": 0,
         "disc_no": None,
         "disc_name": "",
-        "art_hash": "",
+        "art_hash": podcastpictures.known(e["picture"]),
         "duration": e["duration"],
     }
 
