@@ -122,6 +122,7 @@ function _renderAlbumBody(album, track = null) {
           ${_chip(`${album.track_count} tracks`)}
           ${_chip(fmtLength(album.duration))}
           ${genreChips(album.genre)}
+          ${Labels.chips(album.labels)}
           ${album.plays ? _chip(`${album.plays} plays`) : ''}
           ${album.listened >= 60 ? _chip(`${fmtLength(album.listened)} listened`) : ''}
           ${discogsChip(album)}
@@ -284,6 +285,7 @@ async function loadDrawerAlbum(force = false) {
       ${_chip(`${album.track_count} tracks`)}
       ${_chip(fmtLength(album.duration))}
       ${genreChips(album.genre)}
+          ${Labels.chips(album.labels)}
       ${discogsChip(album)}
     </div>
     <div data-rows class="bg-surface-low rounded-lg px-2 py-1 tracklist drawer-tracks">${_tracklistHtml(album)}</div>

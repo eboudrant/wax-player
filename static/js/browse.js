@@ -1,13 +1,13 @@
 // ─────────────────────────────────────────────────────────────────
 //  BROWSE: the library by albums, artists, genres, tags, folders, or as one long track list
-//  Routes: #library, #library/playlists[/deleted] (playlists.js), #library/podcasts (podcasts.js), #library/artists[/<artist>], #library/genres[/<genre>], #library/tags[/<tag>],
+//  Routes: #library, #library/playlists[/deleted] (playlists.js), #library/podcasts (podcasts.js), #library/artists[/<artist>], #library/genres[/<genre>], #library/labels[/<id>] (labels.js), #library/tags[/<tag>],
 //          #library/folders[/<path>], #library/tracks
 // ─────────────────────────────────────────────────────────────────
 
-const BROWSE_MODES = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'tags', 'folders', 'tracks'];
+const BROWSE_MODES = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'];
 let browseMode = 'albums';
-let browseValue = '';  // the genre (its key), tag or folder being looked at; '' for the list of them
-const NO_GENRE = '~none';  // the place for albums without a genre tag
+let browseValue = '';  // the genre (its key), label (its id), tag or folder being looked at; '' for the list of them
+const NO_GENRE = '~none';  // the place for albums without a genre tag, or without a label
 
 function browseHash(mode = browseMode, value = browseValue) {
   if (mode === 'albums') return '#library';
@@ -108,6 +108,7 @@ function browseAlbumFilter() {
   if (browseMode === 'genres' && browseValue !== '') {
     return a => browseValue === NO_GENRE ? !albumGenres(a).size : albumGenres(a).has(browseValue);
   }
+  if (browseMode === 'labels' && browseValue) return Labels.filter(browseValue);
   if (browseMode === 'tags' && browseValue) return a => a.tags.includes(browseValue);
   if (browseMode === 'artists' && browseValue) return a => artistKey(a.artist) === browseValue;
   if (browseMode === 'folders') {
@@ -117,9 +118,9 @@ function browseAlbumFilter() {
   return null;
 }
 
-/** True when the page shows a list of genres, tags or tracks rather than an album grid. */
+/** True when the page shows a list of genres, labels, tags or tracks rather than an album grid. */
 function browseIsList() {
-  return ['tracks', 'playlists', 'podcasts'].includes(browseMode) || (['artists', 'genres', 'tags'].includes(browseMode) && browseValue === '');
+  return ['tracks', 'playlists', 'podcasts'].includes(browseMode) || (['artists', 'genres', 'labels', 'tags'].includes(browseMode) && browseValue === '');
 }
 
 // ── the header: tabs, sort options per place ─────────────
@@ -164,11 +165,11 @@ function _renderBrowseChrome() {
   document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
   document.getElementById('filter-input').placeholder = {
     tracks: 'Search tracks…', playlists: 'Search playlists…', podcasts: 'Search podcasts…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
-    artists: browseValue ? undefined : 'Find an artist…',
+    labels: browseValue ? undefined : 'Find a label…', artists: browseValue ? undefined : 'Find an artist…',
   }[browseMode] || 'Search tracks, albums, artists, folders…';
 }
 
-/** Eight tabs are wider than a phone: the chosen one comes into view, and the names fade at an edge with more behind it (styles.css). */
+/** The tabs are wider than a phone: the chosen one comes into view, and the names fade at an edge with more behind it (styles.css). */
 let _tabShown = '';
 function _showTab() {
   const box = document.getElementById('browse-tabs'), on = box.querySelector('.active');
@@ -316,6 +317,11 @@ function renderBrowseBody() {
     box.innerHTML = _browseHeaderHtml([['Artists', browseHash('artists', '')]], g ? g.name : browseValue,
       g ? `${g.albums.length} album${g.albums.length === 1 ? '' : 's'} · ${tracks} tracks` : 'no album');
     return true;
+  }
+  if (browseMode === 'labels') {
+    if (browseValue) return Labels.drawOne(box, browseValue);
+    Labels.draw(box, q, groupSort);
+    return false;
   }
   if (browseMode === 'genres' || browseMode === 'tags') {
     const groups = _groups(browseMode);

@@ -30,6 +30,7 @@ async function loadAlbums() {
     _albumsJson = json;
     albums = list;
     if (before) refreshTrackList();
+    Labels.stale();
     renderLibrary();
     Selection.refresh();
     if (before) _announceNewAlbums(before, list);
