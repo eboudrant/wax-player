@@ -1,8 +1,10 @@
 """The label an album came out on first: which release counts, what is asked of MusicBrainz (a pretend one), how it is kept.
 Every name is invented, and nothing leaves this computer."""
 
+import http.client
 import io
 import json
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -40,12 +42,22 @@ class WhichLabelTest(unittest.TestCase):
         self.assertEqual(self.first(release("1994", 3), release("1994-06", 2), release("1994-06-06", 1)), (["Harbour Tapes"], "1994-06-06"))
         self.assertEqual(self.first(release("1994", 3), release("1995-01-01", 1)), (["Big Company"], "1994"))
 
+    def test_a_date_in_other_digits_is_none(self):
+        self.assertEqual(self.first(release("１９９４", 3)), (["Big Company"], ""))
+
+    def test_a_date_known_in_part(self):
+        self.assertEqual(self.first(release("1994-??-06", 1), release("2011-01-01", 3)), (["Harbour Tapes"], "1994"))
+
     def test_two_labels_together_in_their_order_and_each_once(self):
         self.assertEqual(self.first(release("1994", 2, 3, 2)), (["Paper Moon Records", "Big Company"], "1994"))
 
     def test_several_on_the_first_day(self):
         day = "1994-06-06"
-        self.assertEqual(self.first(release(day, 3), release(day, 1, 2), release(day, 2, 1)), (["Harbour Tapes", "Paper Moon Records"], day))
+        self.assertEqual(
+            self.first(release(day, 3), release(day, 2, 1), release(day, 1, 2), release(day, 2, 1)), (["Paper Moon Records", "Harbour Tapes"], day)
+        )
+        self.assertEqual(self.first(release(day, 1), release(day, 3, 2), release(day, 3, 4))[0][0], "Big Company", "on two of three")
+        self.assertEqual(self.first(release(day, None), release(day, 3)), (["Big Company"], day))
         self.assertEqual(self.first(release(day), release(day, 3)), (["Big Company"], day))
 
     def test_not_known_for_the_first_one(self):
@@ -85,11 +97,12 @@ class LabelsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.asked, self.releases, self.fail = [], {}, lambda n: None
+        self.asked, self.releases, self.trouble = [], {}, lambda n: None
         for target, name, value in (
             (config, "DATA_DIR", Path(self.tmp.name)),
             (config, "METADATA_ONLINE", True),
             (labels, "PAUSE", 0),
+            (labels, "_failed", {}),
             (metadata.urllib.request, "urlopen", self.musicbrainz),
             (metadata.time, "sleep", lambda s: None),
         ):
@@ -100,7 +113,7 @@ class LabelsTest(unittest.TestCase):
 
     def musicbrainz(self, request, timeout=0):
         self.asked.append(request)
-        if error := self.fail(len(self.asked)):
+        if error := self.trouble(len(self.asked)):
             raise error
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(request.full_url).query))
         there = self.releases.get(q["release-group"], [])
@@ -135,12 +148,26 @@ class LabelsTest(unittest.TestCase):
 
     def test_all_the_releases_of_an_album_with_many(self):
         self.releases[number(7)] = [release("2005", 3)] * 130 + [release("1994", 1)]
-        self.assertTrue(labels.look_up("k", number(7)))
-        self.assertEqual((self.names("k"), len(self.asked)), (["Harbour Tapes"], 2))
+        self.assertEqual(len(labels.releases(number(7))), 131)
+        self.assertEqual(len(self.asked), 2)
         self.releases[number(8)] = [release("2005", 3)] * 5000
         self.asked.clear()
-        labels.look_up("k", number(8))
+        labels.releases(number(8))
         self.assertEqual(len(self.asked), labels.MAX_PAGES)
+
+    def test_half_an_answer_is_none(self):
+        key = self.album("Low Tide", 7)
+        first = {"release-count": 101, "releases": [release("2005", 3)] * 100}
+        for second in ({"error": "x"}, {}, {"release-count": 101, "releases": []}, {"releases": [release("1994", 1)]}):
+            with mock.patch.object(metadata, "http_json", side_effect=[first] + [second] * 20):
+                self.assertEqual(labels.run_pass(), (0, 0, False), second)
+            self.assertEqual((self.names(key), self.titles()), ([], ["Low Tide"]))
+
+    def test_two_copies_are_asked_for_once(self):
+        self.releases[number(7)] = [release("1994", 1)]
+        keys = [self.album("Low Tide", 7), self.album("Low Tide (copy)", 7)]
+        self.assertEqual(labels.run_pass(), (2, 2, True))
+        self.assertEqual(([self.names(k) for k in keys], len(self.asked)), ([["Harbour Tapes"]] * 2, 1))
 
     def test_who_is_asked_for(self):
         self.releases[number(7)] = [release("1994", 1)]
@@ -161,8 +188,34 @@ class LabelsTest(unittest.TestCase):
         labels.run_pass()
         metadata.store(key, {"status": "found", "mbid": number(8)})
         self.assertEqual(self.titles(), ["Low Tide"])
+        self.assertEqual(self.names(key), [], "the other album's label is not shown meanwhile")
         labels.run_pass()
         self.assertEqual(self.names(key), ["Paper Moon Records"])
+        metadata.store(key, {"status": "not_found"})
+        self.assertEqual((self.names(key), self.titles()), ([], []))
+
+    def test_who_asks_for_a_pass(self):
+        self.album("Low Tide", 7)
+        album = database.query("SELECT id FROM albums")[0]["id"]
+        with mock.patch.object(labels, "request_pass") as wanted, mock.patch.object(metadata, "fetch_album_info") as answer:
+            for info, times in (({"status": "found", "mbid": number(7)}, 0), ({"status": "not_found"}, 0), ({"status": "found", "mbid": number(8)}, 1)):
+                answer.return_value = info
+                metadata.enrich(album)
+                self.assertEqual(wanted.call_count, times, info)
+        with (
+            mock.patch.object(labels, "request_pass") as wanted,
+            mock.patch.object(metadata, "threading") as threads,
+            mock.patch.object(metadata, "_trigger") as trigger,
+            mock.patch.multiple("server.discogs", request_pass=mock.DEFAULT),
+            mock.patch("server.covers.run_auto_pass", return_value=0),
+            mock.patch("server.boxsets.run_pass", return_value=0),
+            mock.patch.object(metadata, "run_pass", return_value=0),
+        ):
+            trigger.wait.side_effect = [None, SystemExit]
+            metadata.start_background()
+            with self.assertRaises(SystemExit):
+                threads.Thread.call_args.kwargs["target"]()
+        wanted.assert_called_once()
 
     def test_a_number_that_is_none_goes_nowhere(self):
         key = self.album("Odd")
@@ -181,18 +234,46 @@ class LabelsTest(unittest.TestCase):
     def test_too_busy_is_tried_again_and_then_given_up(self):
         busy = urllib.error.HTTPError("https://musicbrainz.org/", 503, "busy", {}, None)
         self.addCleanup(busy.close)
-        self.releases[number(7)] = [release("1994", 1)]
         for n in range(8):
-            self.album(f"Album {n}", 7)
-        self.fail = lambda n: busy if n <= 2 else None
+            self.releases[number(10 + n)] = [release("1994", 1)]
+            self.album(f"Album {n}", 10 + n)
+        self.trouble = lambda n: busy if n <= 2 else None
         self.assertEqual(labels.run_pass(), (8, 8, True), "busy twice, then an answer")
         self.c.execute("DELETE FROM u.album_labels")
         self.asked.clear()
-        self.fail = lambda n: busy
+        self.trouble = lambda n: busy
         with mock.patch("builtins.print"):
             self.assertEqual(labels.run_pass(), (0, 0, False))
         self.assertEqual(len(self.asked), 3 * labels.MAX_FAILURES)
         self.assertEqual(len(self.titles()), 8, "nothing is written down about an album that was not answered")
+
+    def test_those_that_always_fail_do_not_keep_the_others_waiting(self):
+        for n in range(5):
+            self.album(f"Bad {n}", 20 + n, added=9)
+        for n in range(3):
+            self.album(f"Good {n}", 30 + n, added=1)
+        self.trouble = lambda n: OSError() if "=0000001" in self.asked[-1].full_url and self.asked[-1].full_url.partition("=0000001")[2][0] in "45678" else None
+        with mock.patch("builtins.print"):
+            self.assertEqual(labels.run_pass(), (0, 0, False))
+            self.assertEqual(labels.run_pass(), (3, 0, False))
+        self.assertEqual([t[:3] for t in self.titles()], ["Bad"] * 5)
+
+    def test_when_it_goes_on(self):
+        with mock.patch("builtins.print"):
+            for answer, wait in (((3, 1, True), None), ((0, 0, True), None), ((3, 1, False), labels.GO_ON_AFTER), ((0, 0, False), labels.A_DAY)):
+                with mock.patch.object(labels, "run_pass", return_value=answer):
+                    self.assertEqual(labels._turn(), wait, answer)
+            with mock.patch.object(labels, "run_pass", side_effect=sqlite3.OperationalError("full")):
+                self.assertEqual(labels._turn(), labels.A_DAY)
+        with mock.patch.object(labels, "run_pass") as run, mock.patch.object(config, "METADATA_ONLINE", False):
+            self.assertIsNone(labels._turn())
+            run.assert_not_called()
+        with mock.patch.object(labels, "threading") as threads, mock.patch.object(labels, "_trigger") as trigger:
+            trigger.wait.side_effect = [None, SystemExit]
+            with mock.patch.object(labels, "_turn", return_value=labels.GO_ON_AFTER), self.assertRaises(SystemExit):
+                labels.start_background()
+                threads.Thread.call_args.kwargs["target"]()
+        self.assertEqual([c.args for c in trigger.wait.call_args_list], [(None,), (labels.GO_ON_AFTER,)])
 
     def test_an_answer_of_another_shape_ends_nothing(self):
         self.releases = {number(7): [release("1994", 1)], number(8): [release("1994", 2)]}
@@ -203,19 +284,35 @@ class LabelsTest(unittest.TestCase):
             self.assertEqual(labels.run_pass(), (1, 1, False))
         self.assertEqual((self.names(second), self.titles()), (["Paper Moon Records"], ["First"]))
 
+    def test_an_answer_that_breaks_off_is_that_albums_alone(self):
+        self.releases[number(8)] = [release("1994", 2)]
+        self.album("First", 7, added=2)
+        self.album("Second", 8, added=1)
+        for odd in (http.client.IncompleteRead(b"{"), http.client.BadStatusLine("?"), RecursionError()):
+            self.c.execute("DELETE FROM u.album_labels")
+            self.asked.clear()
+            self.trouble = lambda n, odd=odd: odd if number(7) in self.asked[-1].full_url else None
+            self.assertEqual(labels.run_pass(), (1, 1, False), repr(odd))
+            self.assertEqual(self.titles(), ["First"])
+
+    def test_a_full_disk_ends_the_pass(self):
+        self.album("First", 7, added=2)
+        self.album("Second", 8, added=1)
+        with mock.patch.object(labels, "_store", side_effect=sqlite3.OperationalError("database or disk is full")), self.assertRaises(sqlite3.Error):
+            labels.run_pass()
+        self.assertEqual(len(self.asked), 1, "no request after request whose answer cannot be kept")
+
     def test_new_music_goes_first(self):
         self.album("Low Tide", 7)
-        waited = []
-        states = iter([True, True, False])
-        with mock.patch.object(metadata, "state", lambda: {"running": next(states)}), mock.patch.object(labels.time, "sleep", waited.append):
+        states = [True, True, False]
+        with mock.patch.object(metadata, "state", lambda: {"running": self.assertEqual(self.asked, []) or states.pop(0)}):
             labels.run_pass()
-        self.assertGreaterEqual(len(waited), 2)
+        self.assertEqual(states, [])
         self.assertEqual(len(self.asked), 1)
 
     def test_it_follows_a_renamed_album(self):
-        self.releases[number(7)] = [release("1994", 1)]
-        labels.look_up("old", number(7))
-        labels.look_up("empty", number(9))
+        labels._store("old", number(7), [{"id": number(1), "name": NAMES[1]}], "1994")
+        labels._store("empty", number(9), [], "")
         userdata.move_album_keys(self.c, {"old": {"new"}, "empty": {"other"}})
         self.assertEqual([r[0] for r in self.c.execute("SELECT album_key FROM u.album_labels")], ["new"])
 

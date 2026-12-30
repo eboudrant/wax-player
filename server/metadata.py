@@ -336,6 +336,10 @@ def enrich(album_id: int) -> dict | None:
         before = (get_info(a["key"]) or {}).get("mbid", "")
         info = fetch_album_info(a["title"], a["artist"], a["folder"], a["year"])
         store(a["key"], info)
+        if info.get("mbid", "") not in ("", before):
+            from server import labels
+
+            labels.request_pass()  # another match has another label
         if before and info.get("mbid", "") != before:
             from server import covers
 

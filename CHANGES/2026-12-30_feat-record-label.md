@@ -12,10 +12,12 @@ This is the first step: the label is found and stored. Nothing shows it, and no 
 - MusicBrainz keeps the label with each release (an edition), not with the album. For an album that is matched there already, its releases are asked for: one request, more
   only when there are over 100. The album's number at MusicBrainz is all that is sent; no title, no file's name.
 - The first official release counts. When its label is not known, the next one of the same year; never a later year, which is another edition. Of several releases on the first day,
-  the labels that most of them name. A release can have two labels together. "No label" (the artist published it alone) is an answer too: none.
+  the label that most of them name, with the others of its release. A release can have two labels together. "No label" (the artist published it alone) is an answer too: none.
 - `u.album_labels` in user.db, by album key: a rescan keeps it, and it follows a renamed or moved album. An album matched anew is asked for anew, one without a label after 30 days.
 - A thread of its own, slowly (at least 2 seconds between albums), and waiting while new music is looked up. After five failures in a row it stops and goes on an hour later, or a day later
   when nothing was answered. Offline, nothing is asked.
+- Two copies of an album are asked for once. Those that failed come after all others the next time. An answer that is not whole is not kept, and the label of an album whose
+  match was withdrawn is not given any more.
 
 Not in this step: labels in the files' tags, correcting one by hand, the page and the API.
 

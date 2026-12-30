@@ -39,16 +39,20 @@ CREATE TABLE IF NOT EXISTS u.album_labels (
 """
 
 _ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-_DATE = re.compile(r"\d{4}(-\d{2}(-\d{2})?)?")
+_DATE = re.compile(r"[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?")
 _trigger = threading.Event()
+_failed: dict[str, float] = {}  # release groups that were not answered, and when
 
 
 # ── which label ───────────────────────────────────────────
 
 
 def _date(release: dict) -> str:
+    """The date as far as it is known: "1994-??-06" is 1994. "" without a year."""
     date = release.get("date")
-    return date if isinstance(date, str) and _DATE.fullmatch(date) else ""
+    if not isinstance(date, str) or not _DATE.match(date):
+        return ""
+    return date if _DATE.fullmatch(date) else date[:4]
 
 
 def _order(date: str) -> str:
@@ -90,10 +94,13 @@ def first_label(releases: list[dict]) -> tuple[list[dict], str]:
 
 
 def _most(named: list[tuple]) -> tuple:
-    """The labels that most releases have; the same ones in another order are the same."""
-    counted = Counter(frozenset(i for i, _ in n) for n in named)
-    most = max(counted.values())
-    return min(n for n in named if counted[frozenset(i for i, _ in n)] == most)
+    """The label that most of these releases have, with the others of the release it is on most often. "No label" only when
+    no release names one."""
+    named = [n for n in named if n]
+    if not named:
+        return ()
+    first = Counter(i for n in named for i, _ in n).most_common(1)[0][0]  # the first one met when several are named as often
+    return Counter(n for n in named if any(i == first for i, _ in n)).most_common(1)[0][0]
 
 
 def _said(labels: tuple) -> list[dict]:
@@ -104,38 +111,43 @@ def _said(labels: tuple) -> list[dict]:
 
 
 def releases(mbid: str) -> list[dict]:
-    """Every release of a release group, with its labels."""
+    """Every release of a release group, with its labels. An answer that is not whole raises: half of the releases would
+    give a later edition's label, and one that is found is not asked for again."""
     if not _ID.fullmatch(mbid):
         raise ValueError("not a MusicBrainz number")
     out: list[dict] = []
     for _ in range(MAX_PAGES):
         params = {"release-group": mbid, "inc": "labels", "fmt": "json", "limit": PER_PAGE, "offset": len(out)}
         answer = metadata.http_json(f"{metadata.MB}/release?{urllib.parse.urlencode(params)}")
-        page = answer.get("releases") or []
+        page, count = answer.get("releases"), answer.get("release-count")
+        if not isinstance(page, list) or not isinstance(count, int) or (not page and len(out) < count):
+            raise ValueError("not a list of releases")
         out += page
-        if not page or len(out) >= int(answer.get("release-count") or 0):
+        if len(out) >= count:
             break
     return out
 
 
-def look_up(album_key: str, mbid: str) -> bool:
-    """Ask for one album and remember the answer; whether it has a label."""
-    labels, released = first_label(releases(mbid))
+def _store(album_key: str, mbid: str, found: list[dict], released: str) -> None:
     with database.lock():
         c = database.conn()
         c.execute(
             "INSERT INTO u.album_labels (album_key, mbid, labels, released, checked_at) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(album_key) DO UPDATE SET mbid = excluded.mbid, labels = excluded.labels, released = excluded.released,"
             " checked_at = excluded.checked_at",
-            (album_key, mbid, json.dumps(labels, ensure_ascii=False), released, time.time()),
+            (album_key, mbid, json.dumps(found, ensure_ascii=False), released, time.time()),
         )
         c.commit()
-    return bool(labels)
 
 
 def of_album(album_key: str) -> list[dict]:
-    """[{"id", "name"}] of an album, the first one first."""
-    rows = database.query("SELECT labels FROM u.album_labels WHERE album_key = ?", (album_key,))
+    """[{"id", "name"}] of an album, the first one first. None once it is matched with another album, or with none, until
+    that one was asked for."""
+    rows = database.query(
+        "SELECT l.labels FROM u.album_labels l JOIN u.album_info i ON i.album_key = l.album_key"
+        " WHERE l.album_key = ? AND i.status = 'found' AND json_extract(i.data, '$.mbid') = l.mbid",
+        (album_key,),
+    )
     return json.loads(rows[0]["labels"]) if rows else []
 
 
@@ -144,7 +156,7 @@ def of_album(album_key: str) -> list[dict]:
 
 def albums_to_ask() -> list[dict]:
     """Matched at MusicBrainz, and never asked for its label, asked under another match, or long ago without an answer;
-    the newest first."""
+    the newest first, and those that failed last after all others: they must not keep them from their turn."""
     rows = database.query(
         "SELECT a.id, a.key, json_extract(i.data, '$.mbid') AS mbid FROM albums a JOIN u.album_info i ON i.album_key = a.key"
         " LEFT JOIN u.album_labels l ON l.album_key = a.key"
@@ -153,33 +165,54 @@ def albums_to_ask() -> list[dict]:
         " ORDER BY a.added_at DESC, a.id",
         (time.time() - RETRY_NONE_DAYS * A_DAY,),
     )
-    return [r for r in rows if isinstance(r["mbid"], str) and _ID.fullmatch(r["mbid"])]
+    return sorted((r for r in rows if isinstance(r["mbid"], str) and _ID.fullmatch(r["mbid"])), key=lambda r: _failed.get(r["mbid"], 0.0))
 
 
 def run_pass() -> tuple[int, int, bool]:
-    """Ask for every album that needs it: (how many were asked, how many have a label, whether it came to the end).
-    An album that fails is left for the next pass."""
-    asked = found = failures = 0
-    whole = True
+    """Ask for every album that needs it: (how many got an answer, how many have a label, whether all of them were
+    answered). Two copies of an album are asked for once. One that fails is left for the next pass."""
+    done = found = failures = 0
+    answers: dict[str, tuple | None] = {}  # None: failed
     for album in albums_to_ask():
-        while metadata.state()["running"] and config.METADATA_ONLINE:
-            time.sleep(PAUSE)  # new music first: both share the one request a second
-        if not config.METADATA_ONLINE:
-            return asked, found, True
-        try:
-            found += look_up(album["key"], album["mbid"])
-            asked, failures = asked + 1, 0
-        except (OSError, ValueError, TypeError, AttributeError) as e:  # the network, or an answer of another shape
-            whole, failures = False, failures + 1
-            if failures >= MAX_FAILURES:
-                print(f"  labels: MusicBrainz does not answer ({e.__class__.__name__}), going on later")
-                break
-        time.sleep(PAUSE)
-    return asked, found, whole
+        mbid = album["mbid"]
+        if mbid not in answers:
+            while metadata.state()["running"] and config.METADATA_ONLINE:
+                time.sleep(PAUSE)  # new music first: both share the one request a second
+            if not config.METADATA_ONLINE:
+                return done, found, True
+            try:
+                answers[mbid] = first_label(releases(mbid))
+                _failed.pop(mbid, None)
+                failures = 0
+            except Exception as e:  # noqa: BLE001 - the network, an answer that breaks off or has another shape: that album alone
+                answers[mbid], _failed[mbid] = None, time.time()
+                failures += 1
+                if failures >= MAX_FAILURES:
+                    print(f"  labels: MusicBrainz does not answer ({e.__class__.__name__}), going on later")
+                    return done, found, False
+            time.sleep(PAUSE)
+        if answers[mbid] is not None:
+            _store(album["key"], mbid, *answers[mbid])  # a full disk ends the pass: no request after request that cannot be kept
+            done, found = done + 1, found + bool(answers[mbid][0])
+    return done, found, None not in answers.values()
 
 
 def request_pass() -> None:
     _trigger.set()
+
+
+def _turn() -> float | None:
+    """One pass; the seconds until the next one, None when nothing is left to ask."""
+    if not config.METADATA_ONLINE:
+        return None
+    try:
+        done, found, whole = run_pass()
+    except Exception as e:  # noqa: BLE001 - keep the worker alive
+        print(f"  labels pass failed: {e}")
+        return A_DAY
+    if done:
+        print(f"  labels: asked for {done} albums, {found} found")
+    return None if whole else GO_ON_AFTER if done else A_DAY
 
 
 def start_background() -> None:
@@ -190,15 +223,6 @@ def start_background() -> None:
         while True:
             _trigger.wait(wait)
             _trigger.clear()
-            wait = None
-            if not config.METADATA_ONLINE:
-                continue
-            try:
-                asked, found, whole = run_pass()
-                wait = None if whole else GO_ON_AFTER if asked else A_DAY
-                if asked:
-                    print(f"  labels: asked for {asked} albums, {found} found")
-            except Exception as e:  # noqa: BLE001 - keep the worker alive
-                print(f"  labels pass failed: {e}")
+            wait = _turn()
 
     threading.Thread(target=loop, name="labels", daemon=True).start()
