@@ -204,11 +204,10 @@ failed or was left; Update and Go back, LAN only, confirmed, ask the launcher (S
 the player's poll pauses via `Player.calibrating`, the music comes back after).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across
 restarts; Screenshot Tests with fake data only (no real library content in the public repo).
-Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `demo-data.js`: the three free
-recordings of `demo/demo-music/`, twenty times each with a cover drawn in `demo-albums.js`; they play in the visitor's browser ("this browser" in `fake-api.js`, as `server/browser.py`),
-the other devices only move a clock; `demo-levels.js` is made by `tools/build_demo_levels.py`, the README's pictures (`docs/pictures/`) by `tools/readme_pictures.js`; the
+Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `demo-data.js`: the sixty
+invented albums of `demo-albums.js`, their covers drawn there; no real name in it, owner decision; no sound, the pretend devices only move a clock; the README's pictures (`docs/pictures/`) by `tools/readme_pictures.js`; the
 screenshot tests keep the invented `fake-data.js`), and the Synology guide as a page (`/install/`: `demo/guide.py` makes it from
-`docs/install-synology.md`, the one text; its form, `demo/install.js`, writes the project's file from the guide's example), built by `demo/build.py`, published by `pages.yml`; the demo's music, with its list and credits, at `/demo-music/v1/`
+`docs/install-synology.md`, the one text; its form, `demo/install.js`, writes the project's file from the guide's example), built by `demo/build.py`, published by `pages.yml`; some recordings, with their lists and credits, at `/demo-music/v1/` and `v2/`, which the demo itself does not play
 (`demo/demo-music/`: a published file never changes under its address nor goes away, new ones get a folder of their own, `v2` so far, whose list names those of before too with `"in"`, `tests/test_demo_music.py` holds the checksums; in no image); `node --test tests/demo.test.js` tests the fake API.
 A new API endpoint or field used by the UI also needs `demo/fake-api.js` (and the screenshot mock).
 Design system: wax-design, `static/wax-design/` (plan: `docs/design-system.md`): `tokens.css` (palette, roles, radii,

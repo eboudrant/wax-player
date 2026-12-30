@@ -1,27 +1,34 @@
-// The demo site's albums: three real recordings that their artists let others use (demo/demo-music/, CC BY 4.0), each of them many times, so that
-// there is something to scroll. Each time it has a number after its name and a cover of its own, drawn here: the artists' covers are not used.
-// Its page says that it is the same album again, whose music it is and by what licence.
-// Loaded with require() in Node and importScripts() in the service worker (as self.WaxDemoAlbums), after demo-levels.js.
+// The demo site's albums: sixty, all invented, with their artists, tracks and covers. No music belongs to them.
+// Loaded with require() in Node and importScripts() in the service worker (as self.WaxDemoAlbums).
 (function (root) {
-  const PIECES = typeof module !== 'undefined' && module.exports ? require('./demo-levels.js') : root.WaxDemoLevels;
-  const CREDITS = 'https://github.com/eboudrant/wax-player/blob/main/demo/demo-music/v2/CREDITS.md';
-  const LICENCE = { type: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' };
-
-  // tracks: the piece, and which of the album's twenty times stands in the playlist "Demo mix" (no cover there is like the one before)
-  const REAL = [
-    { title: 'Goldberg Variations', artist: 'Kimiko Ishizaka', genre: 'Classical', date: '2012', tags: ['classical'],
-      by: 'By Johann Sebastian Bach, BWV 988. Played by Kimiko Ishizaka, piano.',
-      page: 'https://kimikoishizaka.bandcamp.com/album/j-s-bach-open-goldberg-variations-bwv-988-piano',
-      tracks: [['aria', 13], ['variatio-1', 10], ['variatio-4', 14], ['variatio-5', 16], ['variatio-19', 9], ['variatio-22', 7]] },
-    { title: 'Reappear', artist: 'Chris Zabriskie', genre: 'Ambient', date: '2012', tags: ['ambient'],
-      by: 'By Chris Zabriskie. © 2012 Chris Zabriskie.',
-      page: 'https://chriszabriskie.bandcamp.com/album/reappear',
-      tracks: [['readers-do-you-read', 14], ['is-that-you-or-are-you-you', 12]] },
-    { title: 'The Well-Tempered Clavier', artist: 'Kimiko Ishizaka', genre: 'Classical', date: '2015', tags: ['classical'],
-      by: 'By Johann Sebastian Bach, from Book 1. Played by Kimiko Ishizaka, piano.',
-      page: 'https://kimikoishizaka.bandcamp.com/album/bach-well-tempered-clavier-book-1',
-      tracks: [['prelude-no-2', 8], ['prelude-no-3', 18], ['prelude-no-5', 2], ['prelude-no-11', 9], ['prelude-no-14', 5], ['prelude-no-15', 19], ['prelude-no-23', 15]] },
+  // artist, genre, then the albums: title, year, how many tracks
+  const ARTISTS = [
+    ['Tamsin Orrick', 'Folk', ['The Salt Ledger', 2009, 10], ['Wren in the Chimney', 2013, 11], ['Eleven Gates', 2019, 9]],
+    ['Plovermoss', 'Ambient', ['Fog Signals for Beginners', 2011, 7], ['Peat Ledger Hours', 2014, 6], ['Slow Lichen', 2018, 8], ['A Map of Puddles', 2023, 7]],
+    ['The Brass Umbrellas', 'Jazz', ['Table for Nine and a Goose', 1996, 8], ['Rain on Purpose', 1999, 9], ['Brolly Forecast at Noon', 2004, 8]],
+    ['Ingmar Tolk Quintet', 'Jazz', ['Seven Staircases', 1974, 6], ['The Tram to Nowhere', 1977, 7]],
+    ['Dovetail Semaphore', 'Electronic', ['Soft Machinery Room', 2016, 10], ['Button Mountain', 2018, 11], ['Night Shift at the Lighthouse', 2021, 9], ['Second Elevator', 2024, 10]],
+    ['Odile Varnhem', 'Classical', ['Twelve Small Windows', 2006, 12], ['Études for a Cold Piano', 2012, 10], ['Winter Inventory', 2020, 9]],
+    ['Copperwick', 'Rock', ['Gravel Season', 1987, 10], ['Every Other Bridge', 1991, 11], ['Loud Carpentry', 1994, 10], ['The Long Garage', 2002, 12]],
+    ['Juniper Ashdown', 'Soul', ['Sunday Has a Porch', 1972, 9], ['Kettle Blues', 1975, 9], ['Honey on the Ledger', 1979, 10]],
+    ['Tin Aquarium', 'Pop', ['Paper Submarine Club', 2005, 11], ['Fourteen Goldfish', 2008, 12], ['Glass Bottom Summer', 2015, 10]],
+    ['Mostly Harbours', 'Indie', ['Ferry Timetable', 2010, 10], ['Forty Lost Mittens Office', 2014, 11], ['We Moved the Piano', 2017, 10], ['Small Tides', 2022, 9]],
+    ['Quillon & Bramble', 'Folk', ['Hedge School', 2001, 10], ['The Borrowed Fiddle', 2007, 11]],
+    ['Velda Marrow', 'Electronic', ['Pylon Garden', 2012, 9], ['Low Voltage Choir', 2015, 8], ['Static for Two', 2020, 10]],
+    ['The Unreturned Atlases', 'Indie', ['Hush Trolley', 2003, 11], ['Stamped and Returned', 2006, 10], ['Lamp for the Third Shelf', 2011, 10]],
+    ['Baltasar Finch', 'Classical', ['Suite for an Empty Station', 1998, 7], ['Nocturnes in Brown', 2003, 8]],
+    ['Mangrove Telegraph', 'Dub', ['Wet Copper', 1981, 8], ['Bassline Causeway', 1984, 8], ['Estuary Version', 1988, 9]],
+    ['Hollis Wetherby', 'Country', ['Fence Posts for Marguerite', 1969, 10], ['A Truck Named Patience', 1973, 11], ['Half a Mile of Rain', 1980, 10]],
+    ['Neon Turnip', 'House', ['Vegetable Disco', 2013, 8], ['Compost After Midnight', 2016, 9], ['Turnips in the Stairwell', 2022, 8]],
+    ['Sable Kitewood', 'Hip hop', ['Corner Shop Almanac', 1997, 13], ['Kites Over Block Nine', 2001, 14], ['Receipts for the Moon Bus', 2010, 12]],
+    ['Orchard Static', 'Shoegaze', ['Blurred Pears', 1992, 9], ['The Hum Between Trees', 1995, 8], ['Windfall Arithmetic', 2018, 9]],
+    ['Lumi Harkoven', 'Pop', ['Snow Globe Repair', 2017, 10], ['Mittens in July', 2021, 11]],
   ];
+  // the names of the tracks: one word of each, never the same two twice
+  const FIRST = ['Amber', 'Borrowed', 'Crooked', 'Distant', 'Early', 'Folded', 'Green', 'Hollow', 'Idle', 'Jagged', 'Kindly', 'Lost', 'Mended', 'Narrow', 'Open', 'Painted', 'Quiet',
+    'Rusted', 'Silver', 'Tangled', 'Uneven', 'Velvet', 'Wandering', 'Yellow', 'Backwards', 'Midweek', 'Northbound', 'Sleepless', 'Wooden', 'Tidy'];
+  const SECOND = ['Almanac', 'Barometer', 'Causeway', 'Doorbell', 'Envelope', 'Fountain', 'Gateway', 'Harvest', 'Inkwell', 'Junction', 'Kettle', 'Lantern', 'Meadow', 'Notebook',
+    'Orchard', 'Pavement', 'Quarry', 'Rooftop', 'Staircase', 'Teacup', 'Umbrella', 'Viaduct', 'Windmill', 'Yardstick', 'Compass', 'Marmalade', 'Signpost', 'Thimble', 'Weathervane', 'Zipper', 'Mitten'];
 
   // ── the covers: a pattern in one colour on another ──
   const COLOURS = [['#3b2f6b', '#e0a860'], ['#14423a', '#8fcfbd'], ['#5c1f2b', '#f2b880'], ['#123a5e', '#7fc4e8'], ['#6b4a12', '#f4dc8a'],
@@ -47,24 +54,23 @@
       + `<g fill="${drawn}" color="${drawn}">${PATTERNS[pattern](n)}</g></svg>`;
   }
 
-  const ALBUMS = COVERS.map(([, colours], n) => {
-    const its = REAL[n % REAL.length], time = Math.floor(n / REAL.length) + 1;
-    return {
-      title: time === 1 ? its.title : `${its.title} (${time})`, artist: its.artist, genre: its.genre, date: its.date, tags: its.tags,
-      format: 'AAC', added: 3 * n + 1, cover: coverOf(n), color: COLOURS[colours][1],
-      tracks: its.tracks.map(([piece]) => [PIECES[piece].title, PIECES[piece].seconds, 0, PIECES[piece]]),
-      about: `${its.by}\n${time === 1 ? 'Other albums of this demo are the same one again, with a number after the name.'
-        : `This is the album “${its.title}” again: the demo has three real ones, many times each, so that there is something to scroll.`}`,
-      source: 'The recordings belong to their artists, who have nothing to do with Wax Player. They were made into smaller files; nothing was cut. The cover was drawn for this demo.',
-      links: [{ type: 'The artist’s page', url: its.page }, LICENCE, { type: 'All credits', url: CREDITS }],
-    };
-  });
+  // round by round an album of each artist, so that neighbours on the wall differ
+  const LIST = [];
+  for (let round = 0; LIST.length < COVERS.length; round++) for (const [artist, genre, ...albums] of ARTISTS) if (albums[round]) LIST.push([artist, genre, ...albums[round]]);
 
-  /** "Demo mix": each piece once, the short ones first. As places: [number of the album from 0, of the track from 0]. */
-  const MIX = REAL.flatMap((a, r) => a.tracks.map(([piece, time], t) => ({ at: [r + REAL.length * (time - 1), t], seconds: PIECES[piece].seconds })))
-    .sort((x, y) => x.seconds - y.seconds).map(p => p.at);
+  let n = 0;
+  const ALBUMS = LIST.map(([artist, genre, title, year, count], i) => ({
+    title, artist, genre, date: String(year), tags: [genre.toLowerCase()], added: 3 * i + 1, cover: coverOf(i), color: COLOURS[COVERS[i][1]][1],
+    tracks: Array.from({ length: count }, () => {
+      const k = n++ * 7 % (FIRST.length * SECOND.length);
+      return [`${FIRST[k % FIRST.length]} ${SECOND[k % SECOND.length]}`, 118 + k * 53 % 241, 0];
+    }),
+    about: `An album that does not exist, by ${artist}, who does not either: everything in this demo is invented. On your own Wax Player, a short text about the album stands here.`,
+    source: 'Invented for this demo, the cover too.',
+    links: [],
+  }));
 
-  const api = { ALBUMS, MIX };
+  const api = { ALBUMS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WaxDemoAlbums = api;
 })(typeof self !== 'undefined' ? self : this);

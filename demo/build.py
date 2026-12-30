@@ -51,7 +51,7 @@ def build(out: Path) -> Path:
     (out / "app.html").write_text(app)
     shutil.copy(DEMO / "index.html", out / "index.html")
     shutil.copy(DEMO / "banner.js", out / "demo-banner.js")
-    for name in ("sw.js", "fake-data.js", "fake-api.js", "demo-levels.js", "demo-albums.js", "demo-data.js"):
+    for name in ("sw.js", "fake-data.js", "fake-api.js", "demo-albums.js", "demo-data.js"):
         shutil.copy(DEMO / name, out / name)
     notes = [{**r, "installed": True} for r in releasenotes.with_the_code()[: releasenotes.SHOWN]]
     (out / "release-notes.js").write_text(f"self.WaxReleaseNotes = {json.dumps(notes)};\n")

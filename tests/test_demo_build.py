@@ -43,7 +43,6 @@ class DemoBuildTest(unittest.TestCase):
                 "fake-api.js",
                 "demo-data.js",
                 "demo-albums.js",
-                "demo-levels.js",
                 "demo-banner.js",
                 ".nojekyll",
                 "static/js/player.js",

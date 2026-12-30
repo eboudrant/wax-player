@@ -10,7 +10,7 @@ with the iOS and Android apps.
 - **Your server.** It is self-hosted: it runs in your home, on your own machine.
 - **Your hi-fi.** The music goes straight to your network player, as it is, without being converted.
 
-**[Try the demo](https://eboudrant.github.io/wax-player/)** in your browser: the real pages with free recordings that you can play.
+**[Try the demo](https://eboudrant.github.io/wax-player/)** in your browser: the real pages, with an invented library and no sound.
 
 <p align="center">
   <img src="docs/pictures/album.png" width="820" alt="An album's page on a computer">
@@ -22,7 +22,7 @@ with the iOS and Android apps.
   <img src="docs/pictures/settings.png" width="200" alt="Settings">
 </p>
 
-<sub>The pictures show the demo. Its music is by [Kimiko Ishizaka and Chris Zabriskie](demo/demo-music/v2/CREDITS.md), its covers are drawn for it, and the listener is invented.</sub>
+<sub>The pictures show the demo. Its albums, artists, covers and listener are invented.</sub>
 
 ## How you use it
 
@@ -97,6 +97,7 @@ An answer may take a few days: one person makes Wax Player.
 
 ## License
 
-Wax Player is free and open source, under the [MIT](LICENSE) license.
+Wax Player is free and open source, under the [MIT](LICENSE) license. The fonts and the icons of the page, and some recordings kept in this repository, have
+licenses of their own: [credits](docs/credits.md).
 
 The icon, and the letters of the title, were drawn by [@ahnyeshana](https://www.instagram.com/ahnyeshana/).
