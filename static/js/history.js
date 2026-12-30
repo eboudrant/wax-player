@@ -144,7 +144,7 @@ async function loadHistory(force = false) {
     _hist.next = r.next_before;
     _hist.failed = false;
   } catch (e) {
-    document.getElementById('history-list').innerHTML = '<p class="text-danger text-sm py-4 px-2">Could not load the history.</p>';
+    if (!_hist.items.length) document.getElementById('history-list').innerHTML = moreFailedHtml('loadHistory(true)', 'The history');
     return;
   } finally {
     _hist.loading = false;

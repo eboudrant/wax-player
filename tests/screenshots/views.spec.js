@@ -7468,6 +7468,64 @@ test.describe('playlists', () => {
 // ── what is kept right on the library's pages when answers come late, or not at all ──
 
 test.describe('library: late answers and lost ones', () => {
+  test('Liked, a search, the album and the history in the drawer: no answer is not "nothing", and a tap asks again', async ({ page }) => {
+    await openLibrary(page);
+    let away = true;
+    for (const path of ['liked/tracks', 'search?*', 'history?*', 'albums/1']) await page.route(`**/api/${path}`, route => (away ? route.abort() : route.fallback()));
+    const tracks = page.locator('#library-tracks');
+    await page.evaluate(() => { toggleLikedOnly(); });
+    await expect(tracks).toContainText('The liked tracks did not load');
+    await expect(tracks).not.toContainText('No liked track yet');
+    away = false;
+    await tracks.getByRole('button', { name: 'Try again' }).click();
+    await expect(tracks.locator('.queue-row').first()).toBeVisible();
+    await page.evaluate(() => { toggleLikedOnly(); });
+    await page.locator('#filter-input').fill('paper');
+    await expect(tracks.locator('.queue-row').first()).toBeVisible();
+    away = true;
+    await page.locator('#filter-input').fill('paper boat');
+    await expect(tracks).toContainText('The tracks did not load');
+    await expect(tracks.locator('.queue-row')).toHaveCount(0);
+    for (const [tab, list, words, row] of [['album', '#album-panel', 'The album did not load', '.track-row'], ['history', '#history-list', 'The history did not load', '.queue-row']]) {
+      away = true;
+      await page.evaluate(t => { if (!queueIsOpen()) openQueue(); setDrawerTab(t); }, tab);
+      await expect(page.locator(list)).toContainText(words);
+      away = false;
+      await page.locator(list).getByRole('button', { name: 'Try again' }).click();
+      await expect(page.locator(`${list} ${row}`).first()).toBeVisible();
+    }
+  });
+
+  test('a heart tapped twice before the answer: liked, then not', async ({ page }) => {
+    await openLibrary(page);
+    await page.goto('/#album/2');
+    const heart = page.locator('#detail-body [data-like="album:2"]');
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+    const sent = [];
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/like', async route => { sent.push(route.request().postDataJSON().liked); await held; return answer(route, { ok: true }); });
+    await heart.click();
+    await expect.poll(() => sent.length).toBe(1);
+    await heart.click();
+    go();
+    await expect.poll(() => sent).toEqual([true, false]);
+    await expect(heart).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('the library is asked about again when an answer never comes', async ({ page }) => {
+    await openLibrary(page);
+    const patience = await page.evaluate(async () => {
+      let asked;
+      const real = AbortSignal.timeout;
+      AbortSignal.timeout = ms => { asked = ms; return real.call(AbortSignal, ms); };
+      await pollStatus();
+      AbortSignal.timeout = real;
+      return asked;
+    });
+    expect(patience).toBeGreaterThan(0);
+  });
+
   const answer = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   test('two tags one right after the other: both stay', async ({ page }) => {

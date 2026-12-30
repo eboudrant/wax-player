@@ -255,7 +255,7 @@ async function loadDrawerAlbum(force = false) {
   try {
     album = await playingAlbum(t.album_id, force);
   } catch (e) {
-    el.innerHTML = '<p class="text-danger text-sm py-6 text-center">Could not load the album.</p>';
+    if (_drawerAlbumId === t.album_id) el.innerHTML = moreFailedHtml('loadDrawerAlbum(true)', 'The album');
     return;
   }
   if (_drawerAlbumId !== album.id) return;  // another album meanwhile
@@ -295,14 +295,22 @@ function heartButton(kind, id, liked, size = '') {
     <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'} ${size}"></i></button>`;
 }
 
+const _likesGoing = new Map();  // what is on its way to the server: a second tap takes the first back, and is told after it
+
 async function toggleLike(kind, id, btn) {
-  const liked = !btn.classList.contains('liked');
-  _likedHere.set(`${kind}:${id}`, Date.now());
+  const key = `${kind}:${id}`;
+  const before = _likesGoing.get(key);
+  const liked = !(before ? before.liked : btn.classList.contains('liked'));
+  const mine = { liked, told: (before ? before.told.catch(() => {}) : Promise.resolve()).then(() => apiPost('/api/like', { kind, id, liked })) };
+  _likesGoing.set(key, mine);
+  _likedHere.set(key, Date.now());
   try {
-    await apiPost('/api/like', { kind, id, liked });
+    await mine.told;
   } catch (e) {
     toast('Could not save the like', 'error');
     return;
+  } finally {
+    if (_likesGoing.get(key) === mine) _likesGoing.delete(key);
   }
   const hearts = showLike(kind, id, liked);
   WaxParticles[liked ? 'hearts' : 'broken'](btn.isConnected ? btn : hearts.find(b => b.offsetParent) || btn);  // drawn again meanwhile: the new one
