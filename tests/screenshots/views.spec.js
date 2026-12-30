@@ -7466,12 +7466,12 @@ test.describe('podcasts', () => {
     await expect(page.locator('#podcast-play')).toHaveText('Go on · 1 h 12 left');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('podcast.png');
-    await page.locator('.filter-chip', { hasText: 'New' }).click();
+    await page.locator('.pod-which .filter-chip', { hasText: 'New' }).click();
     await expect(page.locator('.pod-line')).toHaveCount(1);
     await page.locator('.pod-more').click();
     await page.getByRole('menuitem', { name: 'Mark as played' }).click();
     await expect(page.locator('#podcast-lines')).toContainText('Nothing new.');
-    await page.locator('.filter-chip', { hasText: 'All' }).click();
+    await page.locator('.pod-which .filter-chip', { hasText: 'All' }).click();
     await expect(page.locator('.pod-line').first()).toContainText('Played');
     await page.locator('#podcast-more').scrollIntoViewIfNeeded();
     await expect(page.locator('.pod-line')).toHaveCount(65);
