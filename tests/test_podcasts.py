@@ -420,7 +420,7 @@ class Podcasts(unittest.TestCase):
             self.assertTrue(free, "the database is held")
             return real(titles, name)
 
-        with mock.patch.object(podcasttitles, "beginning", slowly):
+        with mock.patch.object(podcasttitles, "beginning", slowly), mock.patch.object(podcasts, "ready", lambda: True):
             for ask in (
                 lambda: podcasts.get(p["id"]),
                 lambda: podcasts.episode(first),
