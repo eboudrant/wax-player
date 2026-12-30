@@ -14,10 +14,13 @@ from pathlib import Path
 
 from server import config
 
+LONGEST = 10_000  # characters: no name. Python takes minutes for a long run of accents, and nothing else runs meanwhile
+LARGEST_CUE = 1_000_000  # bytes; a real one has a few thousand
+
 
 def nfc(s: str) -> str:
     """SMB/APFS can return NFD names while cue sheets and tags are NFC: compare in NFC."""
-    return unicodedata.normalize("NFC", s or "")
+    return unicodedata.normalize("NFC", s) if s and len(s) <= LONGEST else s or ""
 
 
 def _first_int(value) -> int:
@@ -63,7 +66,7 @@ def probe(path: Path) -> dict | None:
 def parse_probe(data: dict) -> dict:
     """Normalize ffprobe JSON into track fields (keys are case-insensitive across formats)."""
     fmt = data.get("format") or {}
-    tags = {k.lower(): str(v).strip() for k, v in (fmt.get("tags") or {}).items()}
+    tags = {k.lower(): nfc(str(v)).strip() for k, v in (fmt.get("tags") or {}).items()}
     audio = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), {})
     has_art = any(s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") for s in data.get("streams") or [])
     bits = _first_int(audio.get("bits_per_raw_sample")) or _first_int(audio.get("bits_per_sample"))
@@ -100,6 +103,9 @@ def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, s
     per_file: dict[str, dict[str, str]] = {}
     for cue in sorted(p for p in folder.glob("*.cue") if is_cue(p.name) and p.is_file()):
         try:
+            if cue.stat().st_size > LARGEST_CUE:
+                print(f"  {cue} is too large for a cue sheet: left out")
+                continue
             raw = cue.read_bytes()
         except OSError:
             if unread is not None:
@@ -112,9 +118,9 @@ def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, s
         about: dict[str, str] = {}  # the album
         songs: list[tuple[str, dict[str, str]]] = []  # the file each one begins in, its names
         file, names, gap = "", {}, False  # gap: only the pause before this song was there so far
-        for line in text.splitlines():
+        for line in map(nfc, text.splitlines()):
             if m := re.match(r'\s*FILE\s+"(.*)"', line):
-                file = nfc(m.group(1))
+                file = m.group(1)
                 if gap:  # the pause stands at the end of the file before, and the names of the song with it: it begins here
                     songs[-1], gap = (file, names), False
                 else:
@@ -150,7 +156,7 @@ def cue_knows_more(path: Path, t: dict, cue: tuple[dict[str, str], dict[str, dic
     """A track read without this cue sheet: one of its names is only what its file and folder are called, and the sheet has another."""
     nothing = {"title": "", "artist": "", "album": "", "album_artist": "", "track_no": 0, "year": 0}
     without, having = fill_fallbacks(path, nothing, ({}, {})), fill_fallbacks(path, nothing, cue)
-    return any(t[f] == without[f] != having[f] for f in ("title", "artist", "album", "album_artist", "year"))
+    return any((nfc(t[f]) if isinstance(t[f], str) else t[f]) == without[f] != having[f] for f in ("title", "artist", "album", "album_artist", "year"))
 
 
 def _placeholder(s: str) -> bool:
