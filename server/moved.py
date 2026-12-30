@@ -117,7 +117,7 @@ def follow_places() -> None:
     name now. It is the one place where its files are, under the same names."""
     with database.lock():
         c = database.conn()
-        gone = c.execute("SELECT path, size, duration FROM gone_tracks").fetchall()
+        gone = c.execute("SELECT path, size, duration, gone_at FROM gone_tracks").fetchall()
         if not gone:
             return
         there: dict[tuple, list[str]] | None = None
@@ -137,6 +137,8 @@ def follow_places() -> None:
 
         def place(folder: str) -> str:
             inside = [t for t in gone if t["path"].startswith(f"{folder}/")]
+            last = max((t["gone_at"] for t in inside), default=0.0)
+            inside = [t for t in inside if t["gone_at"] >= last - TOGETHER]  # others were replaced or deleted before
             found = []
             for t in inside:
                 rest = t["path"][len(folder) :]
