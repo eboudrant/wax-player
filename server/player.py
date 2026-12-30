@@ -1288,6 +1288,8 @@ class Player:
                 if at:
                     self._seek_once_playing(at)
                 return state
+            if not self.queue and browser.is_browser(self.device):
+                raise UpnpError("nothing to play")  # another device may have music of its own, a page has only our queue
 
         def tell(action):
             with self.lock:
