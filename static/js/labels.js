@@ -75,7 +75,8 @@ const Labels = (() => {
       return;
     }
     const line = document.getElementById('labels-sought');
-    if (line) line.textContent = soughtText();
+    if (list && !groups().length) renderLibrary();  // the line stands alone, or the words that there is none yet
+    else if (line) line.textContent = soughtText();
     if (!first) load();
   }
 
