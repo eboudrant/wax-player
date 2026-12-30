@@ -14,8 +14,8 @@ const DeviceKinds = (() => {
   /** `chosen`: filled, as the speaker is. A tablet lies down: upright it looks like the phone when it is this small. */
   const icon = (kind, chosen = false) => (ICONS[kind] || ICONS['']) + (chosen ? '-fill' : '');
 
-  /** Another screen's device, in a few words. */
-  const says = r => ({ phone: 'Plays on that phone', tablet: 'Plays on that tablet' })[of(r)] || 'A web browser on another screen';
+  /** What another screen's device is. */
+  const says = r => ({ phone: 'Phone', tablet: 'Tablet' })[of(r)] || 'Web browser';
 
   /** Whether it was closed or left: known of the device that this page plays on. A player of the house has words of its own (asleep, not answering). */
   const gone = (r, player) => !!r?.browser && player?.renderer?.udn === r.udn && player.connected === false;
