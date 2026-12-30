@@ -421,6 +421,193 @@ class PlayerLogicTest(unittest.TestCase):
         self.assertEqual(s["position"], 151, "the device's own word: no jump back when the hold would have run out")
         self.assertIsNone(self.pl._seek_hold)
 
+    def jumps(self, *by):
+        """Presses of a device that takes each seek but does not say so yet: where each one went."""
+        sent, real_call = [], self.dev.call
+
+        def call(st, action, **a):
+            if action != "Seek":
+                return real_call(st, action, **a)
+            sent.append(a["Target"])
+            return {}
+
+        with mock.patch.object(self.dev, "call", call):
+            for b in by:
+                self.pl.jump_by(b)
+        return sent
+
+    def test_jumps_by_the_shared_rules(self):
+        for c in json.loads((Path(__file__).parents[1] / "shared" / "cases" / "jump.json").read_text())["cases"]:
+            with self.subTest(c["name"]):
+                self.assertEqual(player.jumped(c["at"], c["by"], c["duration"]), c["to"])
+
+    def test_quick_jumps_add_up(self):
+        self.poll("PLAYING", 20)
+        self.assertEqual(self.jumps(30, 30, 30, -30), ["0:00:50", "0:01:20", "0:01:50", "0:01:20"])
+
+    def test_small_quick_jumps_add_up_too(self):
+        for state in ("PLAYING", "PAUSED_PLAYBACK"):
+            for by, there in ((1, "123"), (2, "246"), (3, "369"), (-2, "864"), (5, "505")):
+                self.pl._seek_hold = None
+                self.poll(state, 20)
+                self.assertEqual("".join(x[-1] for x in self.jumps(by, by, by)), there, (state, by))
+
+    def test_a_jump_just_after_the_device_went_on(self):
+        self.poll("PLAYING", 199)
+        self.dev.uri, self.dev.rel = self.pl._item(1)[0], 1  # gapless: Song 2 plays, and nobody has looked yet
+        self.assertEqual(self.jumps(-30), ["0:00:00"], "the start of Song 2, not nearly the end of it")
+        self.assertEqual(self.pl.index, 1)
+
+    def test_a_jump_before_the_device_says_how_long_the_track_is(self):
+        self.poll("PLAYING", 20)
+        self.pl.duration = 0
+        self.assertEqual(self.jumps(600), ["0:03:19"])
+
+    def test_a_jump_does_not_count_from_past_the_end(self):
+        self.poll("PAUSED_PLAYBACK", 199)
+        self.pl.position = 204
+        self.assertEqual(self.jumps(-30), ["0:02:50"])
+
+    def test_a_jump_while_a_track_is_to_go_on_somewhere(self):
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+            goes_on = thread.call_args.kwargs["target"]
+            self.assertEqual(self.jumps(30, 30), [], "nothing yet")
+            self.dev.transport = self.pl.transport = "PLAYING"
+            with mock.patch.object(self.pl, "seek") as seek:
+                goes_on()
+            seek.assert_called_once_with(160)
+            self.pl.seek(10)  # a tap on the bar meanwhile: that is the last word
+            with mock.patch.object(self.pl, "seek") as seek:
+                goes_on()
+            seek.assert_not_called()
+
+    def test_a_track_that_never_got_to_its_place(self):
+        """Slow to load, or paused meanwhile: a jump is a seek again."""
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+            thread.call_args.kwargs["target"]()
+        self.poll("PLAYING", 20)
+        self.assertEqual(self.jumps(30), ["0:00:50"])
+
+    def test_a_refused_tap_leaves_the_place_to_go_on_at(self):
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.threading, "Thread"):
+            self.pl._seek_once_playing(100)
+        with mock.patch.object(self.dev, "call", side_effect=UpnpError("busy")), self.assertRaises(UpnpError):
+            self.pl.seek(50)
+        self.assertEqual(self.pl._goes_on[1], 100)
+
+    def test_a_jump_to_the_end_and_back_when_the_next_track_has_begun(self):
+        self.poll("PLAYING", 190)
+        self.assertEqual(self.jumps(30), ["0:03:19"])
+        self.dev.uri, self.dev.rel = self.pl._item(1)[0], 1
+        self.assertEqual(self.jumps(-30), ["0:00:00"])
+
+    def test_a_short_seek_is_held_no_longer_than_it_takes(self):
+        self.poll("PLAYING", 20)
+        self.slow_seek()
+        self.pl.seek(25)
+        self.pl._seek_hold.seen -= 2.8  # it says that it plays, and loads
+        self.assertEqual(self.poll("PLAYING", 25)["position"], 25)
+        self.assertIsNone(self.pl._seek_hold)
+
+    def test_a_device_that_plays_before_it_answers(self):
+        for by in (-60, -4):
+            self.poll("PLAYING", 100)
+            self.pl._seek_hold = None
+            self.slow_seek()
+            self.pl.seek(100 + by)
+            self.pl._seek_hold.sent -= 2.3  # it took so long to say yes, and played from there meanwhile
+            self.poll("PLAYING", 102 + by)
+            self.assertIsNone(self.pl._seek_hold, by)
+
+    def test_a_tap_refused_after_the_wait_is_over(self):
+        self.poll("TRANSITIONING", 0)
+        real_call = self.dev.call
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+
+            def refuses_late(st, action, **a):
+                if action == "Seek":
+                    self.dev.transport = self.pl.transport = "PLAYING"
+                    thread.call_args.kwargs["target"]()
+                    raise UpnpError("busy")
+                return real_call(st, action, **a)
+
+            with mock.patch.object(self.dev, "call", refuses_late), self.assertRaises(UpnpError):
+                self.pl.seek(50)
+        self.poll("PLAYING", 20)
+        self.assertEqual(self.jumps(30), ["0:00:50"])
+
+    def test_the_next_track_begins_while_it_loads_after_a_seek(self):
+        self.poll("PLAYING", 190)
+        self.jumps(30)
+        self.pl.transport = "TRANSITIONING"
+        self.dev.uri, self.dev.rel = self.pl._item(1)[0], 1
+        self.assertEqual(self.jumps(-30), ["0:00:00"])
+
+    def test_a_press_reported_between_two_others(self):
+        self.poll("PAUSED_PLAYBACK", 20)
+        self.assertEqual(self.jumps(2, 2), ["0:00:22", "0:00:24"])
+        self.poll("PAUSED_PLAYBACK", 22)  # the first one is there
+        self.assertEqual(self.jumps(2), ["0:00:26"])
+
+    def test_a_jump_is_for_the_track_it_was_made_in(self):
+        self.poll("PLAYING", 20)
+        self.dev.calls.clear()
+        self.pl._seek_to(50, self.pl.queue[1])
+        self.assertNotIn("Seek", self.dev.calls)
+
+    def test_two_jumps_at_once_add_up(self):
+        self.poll("PAUSED_PLAYBACK", 20)
+        sent, real_call = [], self.dev.call
+
+        def call(st, action, **a):
+            if action != "Seek":
+                return real_call(st, action, **a)
+            time.sleep(0.1)  # a device takes its time: the other press comes meanwhile
+            sent.append(a["Target"])
+            return {}
+
+        with mock.patch.object(self.dev, "call", call):
+            presses = [threading.Thread(target=self.pl.jump_by, args=(30,)) for _ in range(3)]
+            for t in presses:
+                t.start()
+            for t in presses:
+                t.join()
+        self.assertEqual(sent, ["0:00:50", "0:01:20", "0:01:50"])
+
+    def test_a_jump_counts_from_where_the_device_is_now(self):
+        self.poll("PLAYING", 20)
+        self.pl.clock.lo -= 5
+        self.pl.clock.hi -= 5  # it has played on since the last reading
+        self.assertIn(self.jumps(30)[0], ("0:00:55", "0:00:56"))
+
+    def test_a_jump_past_an_end(self):
+        self.poll("PLAYING", 190)
+        self.assertEqual(self.jumps(30, 30), ["0:03:19"], "a second before the end, and the second press moves nothing")
+        self.assertEqual(self.jumps(-600), ["0:00:00"])
+
+    def test_a_jump_starts_nothing(self):
+        self.poll("STOPPED", 0)
+        with self.assertRaises(UpnpError):
+            self.pl.jump_by(30)
+        self.poll("PAUSED_PLAYBACK", 20)
+        self.pl._slept = (self.pl.queue[0].entry, 20)
+        with self.assertRaises(UpnpError):
+            self.pl.jump_by(30)
+        self.assertNotIn("Seek", self.dev.calls)
+
+    def test_the_seconds_of_a_jump(self):
+        for good in (30, -30, 0.5, 600, -600):
+            self.assertEqual(player.jump_seconds({"seconds": good}), good)
+        for bad in (None, "30", True, float("nan"), float("inf"), 601, -601, [30], 10**400):
+            with self.assertRaises(ValueError, msg=str(bad)[:20]):
+                player.jump_seconds({"seconds": bad})
+
     def test_a_seek_hints_the_media_server_for_a_network_device_only(self):
         from server import seektime
 

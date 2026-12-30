@@ -32,6 +32,9 @@ false, ask with a field and a button. A new PIN of four same digits or a row is 
 **A device that sleeps** is not woken unasked: a client asks first where to play, "Wake up" or here. When it asks, what "here" plays, and that nothing is sent before
 the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/player`, `power` in `/api/renderers`.
 
+**A jump** (`"jump"` in `can`): `POST /api/player/jump` `{"seconds": 30}` or `-30`, 600 at most each way, counted by the server from where the device is at that moment, not from what
+a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.
+
 **The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the
 limit, one at least), a slanted swipe too, and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
 
