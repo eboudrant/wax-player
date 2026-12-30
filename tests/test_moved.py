@@ -178,6 +178,20 @@ class MovedTest(unittest.TestCase):
                 if not take_out:
                     self.assertEqual([r["album_key"] for r in database.query("SELECT album_key FROM u.album_tags")], [self.key("Mix/Dawn")])
 
+    def test_a_box_set_whose_files_were_all_replaced_some_time_before(self):
+        self._box()
+        for n, f in enumerate(sorted((self.music / "Ada/Singles").glob("*/*.flac"))):
+            title, rest = f.read_text().split("|", 1)
+            f.unlink()
+            (f.parent / f"{f.stem} {title}.flac").write_text(f"{title}|{rest}{'y' * (n + 200)}")  # better copies, other names
+        self.scan()
+        with database.lock():
+            database.conn().execute("UPDATE gone_tracks SET gone_at = gone_at - ?", (30 * 86400,))
+            database.conn().commit()
+        (self.music / "Ada/Singles").rename(self.music / "Ada/All singles")
+        self.scan()
+        self.assertEqual([a["title"] for a in self._shown()], ["The Singles"])
+
     def test_a_folder_that_is_no_set_stays_none(self):
         self.album("Other", "Other", "Kite", pad=100)
         self.album("Ada/Orbits 1", "Orbits 1")
