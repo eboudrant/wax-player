@@ -1,7 +1,7 @@
 # Record labels in the API
 
 ## Intent
-The library is to be filtered by record label. The server has known the labels since 26.36.0 and told nobody. Prompts summary: the server's part
+The library is to be filtered by record label. The server has known the labels since 26.38.0 and told nobody. Prompts summary: the server's part
 first, only additions to the API; where the filter stands on the page comes later, with a picture.
 
 ## Design
