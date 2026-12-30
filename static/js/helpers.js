@@ -67,7 +67,7 @@ function toast(msg, type = '') {
 }
 
 /** Draws a list that scrolls again: the row at its top (`data-entry`) stays where it was, also when rows above it came or went; when it went
- *  itself, the next one. A list at its top stays there. */
+ *  itself, the next one. A list at its top stays there. False when none of its rows is left: it is another list. */
 function holdPlace(list, draw) {
   const rows = () => [...list.querySelectorAll('[data-entry]')].filter(r => r.dataset.entry);
   const edge = list.getBoundingClientRect().top;
@@ -79,10 +79,11 @@ function holdPlace(list, draw) {
     }
   }
   draw();
-  if (!seen.length) return;
+  if (!seen.length) return true;
   const now = new Map(rows().map(r => [r.dataset.entry, r]));
   const [entry, was] = seen.find(([e]) => now.has(e)) || [];
   if (entry) list.scrollTop += now.get(entry).getBoundingClientRect().top - was;
+  return !!entry;
 }
 
 /** Movement on the page: none where the device asks for less of it. */

@@ -439,7 +439,8 @@ let _albumTrack = null;  // the track the page is opened for
  *  for: of an album of many discs, its disc. */
 function showAlbum(id, track = null) {
   if (currentView === 'album' && location.hash === `#album/${id}`) return;
-  _albumFromApp = _albumAfresh = true;
+  _albumFromApp = true;
+  if (location.hash !== `#album/${id}`) _albumAfresh = true;  // a second tap while it is on its way opens nothing more
   _albumTrack = track;
   location.hash = `#album/${id}`;  // routeFromHash opens it
 }
@@ -451,7 +452,8 @@ async function openAlbumPage(id) {
   PopMenu.close();  // it may be about the album that goes
   const track = _albumTrack;
   _albumTrack = null;
-  const back = !_albumAfresh && _currentAlbum?.id === id;  // out of Now Playing, or with the browser's Back
+  // out of Now Playing, or with the browser's Back; the page is still there (it is emptied as soon as another album is asked for)
+  const back = !_albumAfresh && _currentAlbum?.id === id && !!document.getElementById('detail-body').firstElementChild;
   _albumAfresh = false;
   _detailList = sortedFiltered();
   _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === id));
@@ -465,8 +467,8 @@ async function openAlbumPage(id) {
     if (seq !== _showSeq || location.hash !== `#album/${id}`) return;  // gone elsewhere meanwhile
   }
   if (!back) document.getElementById('detail-body').innerHTML = '';
-  if (opening) CoverFlight.leave(id);
   const place = back ? (opening ? _viewScroll.album : window.scrollY) || 0 : 0;
+  if (opening && !place) CoverFlight.leave(id);  // it lands at the page's top
   navigateTo('album');
   window.scrollTo(0, place);
   const wanted = () => seq === _showSeq && location.hash === `#album/${id}`;  // paging fast: only the last album asked for; and not after a Back
@@ -492,7 +494,7 @@ async function openAlbumPage(id) {
   _renderAlbumBody(album, track);
   if (back) window.scrollTo(0, y);
   if (track) Discs.showTrack(track);
-  CoverFlight.land(id);
+  if (!place) CoverFlight.land(id);
   Keys.goTo(document.querySelector('#detail-body .album-back'));
 }
 

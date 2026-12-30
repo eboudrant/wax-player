@@ -128,10 +128,11 @@ async function _loadHistoryPage() {
 }
 
 /** First page again (opening the tab, a new track started). The pages already loaded stay, behind it, unless the tab was just `opened`. */
-let _histPending = false;
+let _histPending = false, _histOpened = false;
 async function loadHistory(force = false, opened = false) {
   if (_hist.loading) {
     _histPending = _histPending || force;  // reload once the current request is done
+    _histOpened = _histOpened || opened;
     return;
   }
   _hist.loading = true;
@@ -151,8 +152,9 @@ async function loadHistory(force = false, opened = false) {
   } finally {
     _hist.loading = false;
     if (_histPending) {
-      _histPending = false;
-      setTimeout(() => loadHistory(true), 0);
+      const anew = _histOpened;
+      _histPending = _histOpened = false;
+      setTimeout(() => loadHistory(true, anew), 0);
     }
   }
   _drawHistory();

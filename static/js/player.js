@@ -908,8 +908,8 @@ async function _loadQueue(force = false, opened = false) {
     last = it;
     html += _queueRowHtml(it, total, q.index);  // nothing moves above the current track: that is the past
   });
-  holdPlace(list, () => Keys.keep(list, () => { list.innerHTML = html; }));
-  if (opened) list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+  const held = holdPlace(list, () => Keys.keep(list, () => { list.innerHTML = html; }));
+  if (opened || !held) list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
   return true;
 }
 

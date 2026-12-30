@@ -7666,6 +7666,12 @@ test('place: a track taken out far down in Up next: the list stays there, also w
   await page.evaluate(() => pollPlayer());
   await expect(rows).toHaveCount(78);
   expect(Math.abs(await top(145) - was)).toBeLessThanOrEqual(1);
+  list = rowsOf(60, i => ({ ...one, entry: 500 + i, title: `Other ${i}` }));  // another album is played: what plays is seen
+  index = 0;
+  version += 1;
+  await page.evaluate(() => pollPlayer());
+  await expect(rows).toHaveCount(60);
+  await expect(page.locator('#queue-list [data-entry="500"]')).toBeInViewport();
 });
 
 test('place: the history keeps the pages it has loaded and its place when another track begins', async ({ page }) => {
@@ -7679,7 +7685,8 @@ test('place: the history keeps the pages it has loaded and its place when anothe
   await page.evaluate(() => { setDrawerTab('history'); openQueue(); });
   const rows = page.locator('#history-list .queue-row');
   await expect(rows).toHaveCount(50);
-  await page.waitForLoadState('networkidle');
+  await page.waitForFunction(() => !_hist.loading && !_histPending);
+  await page.waitForTimeout(100);
   await page.evaluate(() => { const l = document.getElementById('history-list'); l.scrollTop = l.scrollHeight; });
   await expect(rows).toHaveCount(100);
   await page.evaluate(() => { document.getElementById('history-list').scrollTop = 2500; });
@@ -7725,4 +7732,14 @@ test('place: an album is where it was left, after Now Playing and with the brows
   await page.evaluate(() => showAlbum(3));  // opened anew: from its top
   await expect(page.locator('#view-album')).toBeVisible();
   await expect.poll(y).toBe(0);
+});
+
+test('place: an album gone back to after another one that did not come is never an empty page', async ({ page }) => {
+  await openLibrary(page);
+  await page.evaluate(() => showAlbum(3));
+  await expect(page.locator('#detail-body .track-row').first()).toBeVisible();
+  await page.route('**/api/albums/*', r => r.abort());
+  await page.evaluate(() => showAlbum(4));
+  await expect(page).toHaveURL(/#library$/);  // back at the one before, which does not come either
+  await expect(page.locator('#library-grid > *').first()).toBeVisible();
 });
