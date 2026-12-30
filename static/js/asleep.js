@@ -50,6 +50,8 @@ const Asleep = (() => {
         return held;
       },
       refused(tap) { if (tap === held) busy = false; },  // another one can be chosen
+      /** Something else was started since that tap, and waits for a device of its own. */
+      replaced: tap => !!held && held !== tap,
       /** It is chosen: the start that goes there now, or null. */
       chosen(tap) {
         if (!tap || tap !== held) return null;
@@ -130,23 +132,37 @@ const Asleep = (() => {
 
   const forList = waitingStart();
 
-  /** Before a command that starts music, when the page has no device. False: not sent, the list of them is open, and `again` runs once one is chosen there. */
+  /** Before a command that starts music, when the page knows no device. False: not sent, the list of them is open, and `again` runs once one is
+   *  chosen there. */
   async function hasDevice({ start, body = {}, again }) {
-    if (!playerState && start !== 'play') return true;  // the page is just opening: the server knows
     const named = ['play', 'history/play'].includes(start);
     if (OUTSIDE) return named ? BrowserPlayer.select() : true;  // this browser is the only device
-    if (!named) {  // it is about the queue of no device, which another one does not have
+    const zone = WaxZone.get();
+    try {  // it may have been found since: after the server started again, or once it has power
+      _applyState(await apiGet('/api/player', LOOK), zone);
+    } catch (e) { /* as it was */ }
+    if (!playerState || playerState.renderer) return true;
+    if (!named) {  // it is about the queue of a device that is not there, or of none: another one gets that queue
+      const { position, repeat, zone: its } = playerState;
       let music = null;
       try {
         const { items, index } = await apiGet('/api/player/queue', POLL_PATIENCE);
-        music = fromQueue({ start, items, index, repeat: playerState.repeat, entry: body.entry, pos: body.pos });
+        music = fromQueue({ start, items, index, position: Math.max(1, position || 0), repeat, entry: body.entry, pos: body.pos });  // 1: it did not end
       } catch (e) { /* no answer: the command says so itself */ }
       if (!music) return true;
-      again = () => playerCommand('play', { track_ids: music.track_ids, index: music.index });
+      const same = again;
+      again = () => (its && WaxZone.get() === its ? same() : _playThere(music));
     }
     openRendererPicker(again);
     toast('Choose a device first');
     return false;
+  }
+
+  /** What `fromQueue` gave, on the device of the page. */
+  async function _playThere({ position, ...music }) {
+    const zone = WaxZone.get();
+    await playerCommand('play', music);
+    if (position >= 5 && WaxZone.get() === zone && playerState.renderer?.udn === zone && playerState.track?.id === music.track_ids[music.index]) _seekCommand(position);
   }
 
   /** The device of the page was chosen in the list for a start that waited: it is woken without a question. */
@@ -193,9 +209,7 @@ const Asleep = (() => {
     if (q.start === 'choose') return AppModal.hide('renderer-modal');
     if (_left(q.zone) || !await BrowserPlayer.select()) return;
     if (!q.queue) return q.again();
-    const { position, ...music } = q.queue;
-    await playerCommand('play', music);
-    if (position >= 5 && WaxZone.get() === BrowserPlayer.udn && playerState.renderer?.udn === BrowserPlayer.udn && playerState.track?.id === music.track_ids[music.index]) _seekCommand(position);
+    await _playThere(q.queue);
   }
 
   /** Each state of the player: the question is over once the device is awake, or the page shows another one. */

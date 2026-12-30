@@ -76,14 +76,19 @@ function _rendererListHtml(s) {
     </div>`).join('') + DeviceTest.askHtml(devices);
 }
 
+let _choices = 0;  // taps in the list: an answer that comes after a later tap is not taken
+let _listOpened = 0;  // times it was opened: an answer closes only the list it was tapped in
+const SELECT_PATIENCE = 15000;  // ms
+
 async function selectThisBrowser() {
-  const was = playerState;
+  const was = playerState, opened = _listOpened;
   const tap = Asleep.forList.tapped();
   if (tap === false) return;
+  _choices += 1;
   if (!await BrowserPlayer.select()) Asleep.forList.refused(tap);
   else {
     const again = Asleep.forList.chosen(tap);
-    AppModal.hide('renderer-modal');
+    if (opened === _listOpened) AppModal.hide('renderer-modal');
     if (again) return again();
     toast(playerState?.playing ? 'Now playing in this browser' : 'This browser selected', 'success');
     _toastLeftBehind(was);
@@ -133,6 +138,7 @@ async function _refreshRendererList() {
 /** `again`: the start of music that opens the list, played on the device chosen there. */
 function openRendererPicker(again = null) {
   if (OUTSIDE) return;  // this browser is the only device
+  _listOpened += 1;
   Asleep.forList.opened(again);
   AppModal.show('renderer-modal');
   document.getElementById('renderer-modal').addEventListener('modal:hide', Asleep.forList.closed, { once: true });
@@ -153,12 +159,15 @@ async function searchRenderers() {
 async function selectRenderer(udn) {
   const tap = Asleep.forList.tapped();
   if (tap === false) return;
-  if (!tap && await Asleep.choosing(udn, () => selectRenderer(udn))) return;
+  if ((!tap || playerState?.renderer) && await Asleep.choosing(udn, () => selectRenderer(udn))) return Asleep.forList.refused(tap);
+  const mine = ++_choices, opened = _listOpened;
   try {
+    const s = await apiPost('/api/renderers/select', { udn }, SELECT_PATIENCE);
+    if (mine !== _choices || Asleep.forList.replaced(tap)) return;
     const was = playerState;
-    _applyState(await apiPost('/api/renderers/select', { udn }));
+    _applyState(s);
     const again = Asleep.forList.chosen(tap);
-    AppModal.hide('renderer-modal');
+    if (opened === _listOpened) AppModal.hide('renderer-modal');
     if (again) {
       Asleep.meant();
       return again();
@@ -166,6 +175,7 @@ async function selectRenderer(udn) {
     toast(playerState.playing ? `Now playing on ${playerState.renderer.name}` : `${playerState.renderer.name} selected`, 'success');
     _toastLeftBehind(was);
   } catch (e) {
+    if (mine !== _choices || Asleep.forList.replaced(tap)) return;
     Asleep.forList.refused(tap);
     toast('Could not select this device', 'error');
   }
@@ -843,7 +853,7 @@ const QUEUE_PATIENCE = 20000;  // ms: a change without an answer by then has fai
 async function _queueCommand(op, body = {}) {
   const sent = WaxZone.get();
   let r, s;
-  if (op === 'jump' && !playerState?.renderer && !await Asleep.hasDevice({ start: 'queue/jump', body })) return null;
+  if (op === 'jump' && !playerState?.renderer && !await Asleep.hasDevice({ start: 'queue/jump', body, again: () => _queueCommand(op, body).then(s => s && _loadQueue(true)) })) return null;
   if (op === 'jump' && Asleep.far()) {
     const name = _queueShown?.items.find(it => (body.entry ? it.entry === body.entry : it.pos === body.pos))?.title;
     if (await Asleep.asks({ start: 'queue/jump', body, name, again: () => _queueCommand(op, body).then(s => s && _loadQueue(true)) })) return null;

@@ -2275,6 +2275,44 @@ test.describe('Player', () => {
     await expect.poll(() => asked.map(a => a[0])).toEqual(['renderers/select', 'player/play']);
   });
 
+  test('no device yet: a late answer neither closes the list that was opened since, nor changes what is chosen there', async ({ page }) => {
+    const { state, asked, list, room } = await noDevice(page);
+    let late;
+    const answer = new Promise(r => { late = r; });
+    await page.route('**/api/renderers/select', async r => {
+      await answer;
+      await r.fulfill({ json: { ...state, zone: 'uuid:fake-1', renderer: { udn: 'uuid:fake-1', name: 'Living Room' } } });
+    }, { times: 1 });
+    await page.evaluate(() => { playAlbum(1); });
+    await room(1).click();
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await page.evaluate(() => { playerCommand('play', { album_id: 1, track_id: 7 }); });
+    await expect(list).toBeVisible();
+    const said = page.waitForResponse('**/api/renderers/select');
+    late();
+    await said;
+    await page.waitForTimeout(350);
+    await expect(list).toBeVisible();
+    await room(2).click();
+    await expect.poll(() => asked).toEqual([['renderers/select', 'uuid:fake-2'], ['player/play', 'uuid', { album_id: 1, track_id: 7 }]]);
+    await expect(page.locator('#renderer-name')).toHaveText('Studio');
+  });
+
+  test('the device was only not found for a while: Play is for it, with the place it had', async ({ page }) => {
+    const { state, asked, list, room } = await noDevice(page);
+    Object.assign(state, { zone: 'uuid:fake-2', position: 83 });
+    await page.evaluate(() => { WaxZone.set('uuid:fake-2'); return pollPlayer(); });
+    await page.evaluate(() => { playerCommand('resume'); });
+    await room(2).click();
+    await expect.poll(() => asked).toEqual([['renderers/select', 'uuid:fake-2'], ['player/resume', 'uuid', {}]]);
+    asked.length = 0;
+    await expect(list).toBeHidden();
+    await page.evaluate(() => { playerState = { ...playerState, renderer: null }; playerCommand('resume'); });  // found since this page last asked
+    await expect.poll(() => asked).toEqual([['player/resume', 'uuid', {}]]);
+    await expect(list).toBeHidden();
+  });
+
   test('no device yet, and this browser is chosen: it plays here', async ({ page }) => {
     const { asked, list } = await noDevice(page);
     await page.evaluate(() => { playAlbum(1); });
