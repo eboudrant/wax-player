@@ -7705,3 +7705,113 @@ test.describe('library: late answers and lost ones', () => {
     await expect(page).toHaveURL(/#library\/folders$/);
   });
 });
+
+// ── lists and pages stay where they were ──
+
+const rowsOf = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+
+test('place: a track taken out far down in Up next: the list stays there, also when the next track begins', async ({ page }) => {
+  await openLibrary(page);
+  const { items: [one], ...queue } = FAKE.queue();
+  let version = 900, index = 0, list = rowsOf(80, i => ({ ...one, entry: 100 + i, title: `Piece ${i}` }));
+  const answer = () => ({ ...queue, version, index, items: list.map((it, pos) => ({ ...it, pos, current: pos === index, played: pos < index })) });
+  await page.route('**/api/player/queue', r => r.fulfill({ json: answer() }));
+  await page.route('**/api/player', r => r.fulfill({ json: { ...FAKE.player(), queue_version: version } }));
+  await page.route('**/api/player/queue/remove', r => {
+    list = list.filter(it => it.entry !== r.request().postDataJSON().entry);
+    version += 1;
+    return r.fulfill({ json: { ...FAKE.player(), queue_version: version } });
+  });
+  await page.evaluate(() => { setDrawerTab('queue'); openQueue(); });
+  const rows = page.locator('#queue-list .queue-row');
+  await expect(rows).toHaveCount(80);
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => { document.getElementById('queue-list').scrollTop = 2300; });
+  const top = entry => page.evaluate(e => Math.round(document.querySelector(`#queue-list [data-entry="${e}"]`).getBoundingClientRect().top), entry);
+  await page.locator('#queue-list [data-entry="146"]').scrollIntoViewIfNeeded();
+  const was = await top(145);
+  await page.locator('#queue-list [data-entry="146"] [title="Remove"]').click();
+  await expect(rows).toHaveCount(79);
+  expect(Math.abs(await top(145) - was)).toBeLessThanOrEqual(1);
+  index = 1;
+  version += 1;
+  await page.evaluate(() => pollPlayer());
+  await expect(rows).toHaveCount(78);
+  expect(Math.abs(await top(145) - was)).toBeLessThanOrEqual(1);
+  list = rowsOf(60, i => ({ ...one, entry: 500 + i, title: `Other ${i}` }));  // another album is played: what plays is seen
+  index = 0;
+  version += 1;
+  await page.evaluate(() => pollPlayer());
+  await expect(rows).toHaveCount(60);
+  await expect(page.locator('#queue-list [data-entry="500"]')).toBeInViewport();
+});
+
+test('place: the history keeps the pages it has loaded and its place when another track begins', async ({ page }) => {
+  await openLibrary(page);
+  const one = FAKE.historyItems()[1];
+  let newest = 1000;
+  await page.route('**/api/history?**', r => {
+    const before = Number(new URL(r.request().url()).searchParams.get('before') || newest + 1);
+    return r.fulfill({ json: { items: rowsOf(50, i => ({ ...one, id: before - 1 - i, title: `Piece ${before - 1 - i}` })), next_before: before - 50 } });
+  });
+  await page.evaluate(() => { setDrawerTab('history'); openQueue(); });
+  const rows = page.locator('#history-list .queue-row');
+  await expect(rows).toHaveCount(50);
+  await page.waitForFunction(() => !_hist.loading && !_histPending);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { const l = document.getElementById('history-list'); l.scrollTop = l.scrollHeight; });
+  await expect(rows).toHaveCount(100);
+  await page.evaluate(() => { document.getElementById('history-list').scrollTop = 2500; });
+  const top = () => page.evaluate(() => Math.round(document.querySelector('#history-list [data-entry="955"]').getBoundingClientRect().top));
+  const was = await top();
+  newest = 1001;
+  await page.evaluate(() => loadHistory());
+  await expect(rows).toHaveCount(101);
+  expect(Math.abs(await top() - was)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => setDrawerTab('history'));  // opened anew: the newest
+  await expect(rows).toHaveCount(50);
+});
+
+test('place: an album is where it was left, after Now Playing and with the browser\'s Back, also without an answer', async ({ page }) => {
+  await openLibrary(page);
+  const album = FAKE.albumDetail(3);
+  await page.route('**/api/albums/3', r => r.fulfill({ json: { ...album, tracks: rowsOf(40, i => ({ ...album.tracks[0], id: 900 + i, track_no: i + 1, title: `Piece ${i}` })) } }));
+  const y = () => page.evaluate(() => Math.round(window.scrollY));
+  await page.evaluate(() => showAlbum(3));
+  await expect(page.locator('#detail-body .track-row')).toHaveCount(40);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await page.evaluate(() => openNowPlaying());
+  await landed(page);
+  await page.evaluate(() => closeNowPlaying());
+  await expect(page.locator('#np-full')).toBeHidden();
+  await page.waitForLoadState('networkidle');
+  expect(await y()).toBe(1500);
+  await page.evaluate(() => { location.hash = '#library/genres'; });
+  await expect(page.locator('#view-album')).toBeHidden();
+  await page.goBack();
+  await expect(page.locator('#view-album')).toBeVisible();
+  await expect.poll(y).toBe(1500);
+  await page.route('**/api/albums/3', r => r.abort());
+  await page.evaluate(() => openNowPlaying());
+  await landed(page);
+  await page.evaluate(() => closeNowPlaying());
+  await expect(page.locator('#np-full')).toBeHidden();
+  await page.waitForLoadState('networkidle');
+  expect([await y(), await page.evaluate(() => location.hash)]).toEqual([1500, '#album/3']);
+  await page.unroute('**/api/albums/3');
+  await page.evaluate(() => { location.hash = '#library'; });
+  await expect(page.locator('#view-album')).toBeHidden();
+  await page.evaluate(() => showAlbum(3));  // opened anew: from its top
+  await expect(page.locator('#view-album')).toBeVisible();
+  await expect.poll(y).toBe(0);
+});
+
+test('place: an album gone back to after another one that did not come is never an empty page', async ({ page }) => {
+  await openLibrary(page);
+  await page.evaluate(() => showAlbum(3));
+  await expect(page.locator('#detail-body .track-row').first()).toBeVisible();
+  await page.route('**/api/albums/*', r => r.abort());
+  await page.evaluate(() => showAlbum(4));
+  await expect(page).toHaveURL(/#library$/);  // back at the one before, which does not come either
+  await expect(page.locator('#library-grid > *').first()).toBeVisible();
+});
