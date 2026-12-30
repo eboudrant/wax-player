@@ -78,7 +78,7 @@ function _rendererListHtml(s) {
 
 let _choices = 0;  // taps in the list: an answer that comes after a later tap is not taken
 let _listOpened = 0;  // times it was opened: an answer closes only the list it was tapped in
-const SELECT_PATIENCE = 15000;  // ms
+const SELECT_PATIENCE = 30000;  // ms: the music may move with it, to a device that takes its time to wake
 
 async function selectThisBrowser() {
   const was = playerState, opened = _listOpened;
