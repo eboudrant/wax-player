@@ -31,18 +31,18 @@ function _rendererLabel() {
     : `${r.name} is not answering. Choose the device to play on`;
 }
 
-/** `udn`: an id the device gives itself. Read from data-udn, never written inside the script: a quote in it would be code.
+/** A device of the list. The chosen one's name is bold and its icon filled; the power button (sleep.js) shows whether it is asleep, a screen reader hears both.
+ *  `udn`: an id the device gives itself. Read from data-udn, never written inside the script: a quote in it would be code. `subHtml`: what the device is.
  *  `gone`: out of reach: faint, it says so, and it cannot be chosen until it answers. */
-function _rendererRowHtml(selected, onclick, icon, title, sub, udn = '', gone = false) {
+function _rendererRowHtml({ selected, onclick = 'selectRenderer(this.dataset.udn)', icon, name, subHtml, udn = '', gone = false, asleep = false }) {
   return `
-    <button class="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
-            data-udn="${esc(udn)}" onclick="${onclick}" ${gone ? 'disabled' : ''}>
+    <button class="flex-1 min-w-0 w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors hover:bg-surface-high/60"
+            data-udn="${esc(udn)}" onclick="${onclick}" ${selected ? 'aria-current="true"' : ''} ${gone ? 'disabled' : ''}>
       <i class="bi ${icon} ${selected && !gone ? 'text-primary' : 'text-outline'} ${gone ? 'opacity-[0.45]' : ''} text-xl"></i>
       <span class="flex-1 min-w-0">
-        <span class="block text-sm text-on-surface truncate ${gone ? 'opacity-70' : ''}">${esc(title)}</span>
-        <span class="block text-xs text-outline truncate">${gone ? 'Out of reach' : esc(sub)}</span>
+        <span class="block text-sm text-on-surface truncate ${selected ? 'font-bold' : ''} ${gone ? 'opacity-70' : ''}">${esc(name)}</span>${asleep ? '<span class="sr-only">Asleep</span>' : ''}
+        <span class="block text-xs text-outline truncate">${gone ? 'Out of reach' : subHtml}</span>
       </span>
-      ${selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
     </button>`;
 }
 
@@ -50,8 +50,8 @@ function _rendererListHtml(s) {
   // this browser first: always there, it needs no network device (server/browser.py)
   const mine = BrowserPlayer.udn;
   const kind = DeviceKinds.named(BrowserPlayer.name);
-  const here = _rendererRowHtml(s.selected === mine, 'selectThisBrowser()', DeviceKinds.icon(kind, s.selected === mine),
-    'This browser', `${BrowserPlayer.name} · plays on this ${kind === 'computer' ? 'computer' : 'phone or tablet'}`);
+  const here = _rendererRowHtml({ selected: s.selected === mine, onclick: 'selectThisBrowser()', icon: DeviceKinds.icon(kind, s.selected === mine), name: 'This browser',
+    subHtml: esc(BrowserPlayer.name) });
   const devices = s.renderers.filter(r => r.udn !== mine);
   if (!devices.length) {
     return `${here}<div class="text-center py-6 text-outline">
@@ -60,20 +60,12 @@ function _rendererListHtml(s) {
       ${s.filter ? `<p class="text-xs mt-2">Showing devices matching “${esc(s.filter)}”.</p>` : ''}
     </div>`;
   }
-  return here + devices.map(r => r.browser
-    ? _rendererRowHtml(r.selected, 'selectRenderer(this.dataset.udn)', DeviceKinds.icon(DeviceKinds.of(r), r.selected), r.name, DeviceKinds.says(r), r.udn, DeviceKinds.gone(r, playerState))
+  return here + devices.map(r => (r.browser
+    ? _rendererRowHtml({ selected: r.selected, icon: DeviceKinds.icon(DeviceKinds.of(r), r.selected), name: r.name, subHtml: esc(DeviceKinds.says(r)), udn: r.udn, gone: DeviceKinds.gone(r, playerState) })
     : `
-    <div class="flex items-center gap-2">
-    <button class="flex-1 min-w-0 flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors ${r.selected ? 'bg-surface-high' : 'hover:bg-surface-high/60'}"
-            data-udn="${esc(r.udn)}" onclick="selectRenderer(this.dataset.udn)">
-      <i class="bi ${r.selected ? 'bi-speaker-fill text-primary' : 'bi-speaker text-outline'} text-xl"></i>
-      <span class="flex-1 min-w-0">
-        <span class="block text-sm text-on-surface truncate">${esc(r.name)}</span>
-        <span class="block text-xs text-outline truncate">${r.power === 'standby' ? 'Asleep · ' : ''}${r.rooms?.length ? esc(r.rooms.join(', ')) : `${esc(r.manufacturer)} ${esc(r.model)}${DeviceTest.markHtml(r)} · ${esc(r.host)}`}</span>
-      </span>
-      ${r.selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
-    </button>${Sleep.button(r)}
-    </div>`).join('') + DeviceTest.askHtml(devices);
+    <div class="flex items-center gap-2">${_rendererRowHtml({ selected: r.selected, icon: DeviceKinds.icon('', r.selected), name: r.name, udn: r.udn, asleep: r.power === 'standby',
+    subHtml: r.rooms?.length ? esc(r.rooms.join(', ')) : `${esc(r.manufacturer)} ${esc(r.model)}${DeviceTest.markHtml(r)}` })}${Sleep.button(r)}
+    </div>`)).join('') + DeviceTest.askHtml(devices);
 }
 
 let _choices = 0;  // taps in the list: an answer that comes after a later tap is not taken

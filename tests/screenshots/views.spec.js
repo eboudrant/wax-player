@@ -1005,7 +1005,7 @@ test.describe('Profiles: who is listening', () => {
       await apiPost('/api/profiles', { name: 'Sam' });
       return (await apiPost('/api/profiles', { name: 'Kim' })).made;
     });
-    await page.evaluate(() => pollStatus());
+    await page.evaluate(() => { pollStatus(); });  // not awaited: the page may load itself anew
     await page.locator('.person-choice', { hasText: 'Kim' }).click();
     await expect(page.locator('#profile-btn')).toHaveText('K');
     await page.evaluate(id => apiPost(`/api/profiles/${id}`, { name: 'Alex' }), kim);
@@ -2021,7 +2021,11 @@ test.describe('Player', () => {
   test('device picker', async ({ page }) => {
     await openLibrary(page);
     await page.locator('#renderer-btn').click();
-    await expect(page.locator('#renderer-list')).toContainText('Living Room');
+    const chosen = page.locator('#renderer-list [aria-current="true"]');
+    await expect(chosen).toHaveCount(1);
+    await expect(chosen).toContainText('Living Room');
+    await expect(chosen.getByText('Living Room')).toHaveCSS('font-weight', '700');
+    await expect(page.locator('#renderer-list').getByText('Studio')).not.toHaveCSS('font-weight', '700');
     await expect(page).toHaveScreenshot('device-picker.png');
   });
 
@@ -2035,7 +2039,7 @@ test.describe('Player', () => {
     await page.route('**/api/renderers', r => r.fulfill({ json: list }));
     await page.locator('#renderer-btn').click();
     await expect(page.locator('[data-udn="uuid:fake-3"]').first()).toContainText('Kitchen, Hall, Office');
-    await expect(page.locator('[data-udn="uuid:fake-4"]').first()).toContainText('Sonos, Inc. Sonos One · 10.0.0.34');
+    await expect(page.locator('[data-udn="uuid:fake-4"]').first()).toHaveText(/Patio\s+Sonos, Inc\. Sonos One\s*$/);  // no address
     await expect(page.locator('#renderer-modal .app-modal-content')).toHaveScreenshot('device-picker-group.png');
   });
 
@@ -2104,7 +2108,11 @@ test.describe('Player', () => {
   test('the power button: asks before it stops music, wakes at once', async ({ page }) => {
     const { sent } = await sleepy(page);
     const list = page.locator('#renderer-list');
-    await expect(list).toContainText('Asleep · Fernhill Audio Mini');
+    const studio = list.locator('button[data-udn="uuid:fake-2"]').first(), power = b => b.evaluate(el => getComputedStyle(el).color);
+    await expect(studio).toHaveAccessibleName(/^Studio Asleep Fernhill Audio Mini$/);  // no word to see, one to hear
+    await expect(studio.locator('.sr-only')).toHaveText('Asleep');
+    expect(await power(page.getByRole('button', { name: 'Wake: Studio' }))).toMatch(/0\.35\)$/);
+    expect(await power(page.getByRole('button', { name: 'Put to sleep: Living Room' }))).toMatch(/^rgb\(/);
     await page.getByRole('button', { name: 'Wake: Studio' }).click();
     await expect(page.getByRole('button', { name: 'Put to sleep: Studio' })).toBeVisible();
     expect(sent).toEqual([{ udn: 'uuid:fake-2', on: true }]);
