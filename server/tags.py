@@ -89,36 +89,68 @@ def parse_probe(data: dict) -> dict:
     }
 
 
-def read_cue(folder: Path) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
-    """Album-level and per-file tags from a .cue sheet (EAC style, one FILE per track)."""
+def is_cue(name: str) -> bool:
+    return name.endswith(".cue") and not name.startswith("._")  # what macOS writes beside a file on a share is no cue sheet
+
+
+def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Album-level and per-file tags from the .cue sheets (EAC style, one FILE per track): each name from the
+    first one that has it (there can be a sheet for each disc). A name left empty is none. `unread` gets the sheets that could not be read."""
     album: dict[str, str] = {}
     per_file: dict[str, dict[str, str]] = {}
-    for cue in sorted(folder.glob("*.cue")):
+    for cue in sorted(p for p in folder.glob("*.cue") if is_cue(p.name) and p.is_file()):
         try:
             raw = cue.read_bytes()
         except OSError:
+            if unread is not None:
+                unread.append(cue.name)
             continue
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
-        current: dict[str, str] | None = None
+        about: dict[str, str] = {}  # the album
+        songs: list[tuple[str, dict[str, str]]] = []  # the file each one begins in, its names
+        file, names, gap = "", {}, False  # gap: only the pause before this song was there so far
         for line in text.splitlines():
-            m = re.match(r'\s*(FILE|TITLE|PERFORMER)\s+"(.*)"', line)
-            if m:
-                key, val = m.groups()
-                if key == "FILE":
-                    current = per_file.setdefault(nfc(val), {})
-                elif current is None:
-                    album["album" if key == "TITLE" else "album_artist"] = val
+            if m := re.match(r'\s*FILE\s+"(.*)"', line):
+                file = nfc(m.group(1))
+                if gap:  # the pause stands at the end of the file before, and the names of the song with it: it begins here
+                    songs[-1], gap = (file, names), False
                 else:
-                    current["title" if key == "TITLE" else "artist"] = val
-                continue
-            m = re.match(r"\s*REM DATE\s+(\d{4})", line)
-            if m and current is None:
-                album["year"] = m.group(1)
-        break
+                    names = {}
+                    songs.append((file, names))
+            elif re.match(r"\s*TRACK\s", line) and file:
+                names, gap = {}, False
+                songs.append((file, names))
+            elif file and (m := re.match(r"\s*INDEX\s+(\d{1,2})\s", line)):
+                gap = int(m.group(1)) == 0
+            elif m := re.match(r'\s*(TITLE|PERFORMER)\s+"(.*)"', line):
+                key, val = m.groups()
+                if _placeholder(val):
+                    continue
+                if not file:
+                    about["album" if key == "TITLE" else "album_artist"] = val
+                else:
+                    names["title" if key == "TITLE" else "artist"] = val
+            elif not file and (m := re.match(r"\s*REM DATE\s+(\d{4})", line)):
+                about["year"] = m.group(1)
+        named: dict[str, dict[str, str]] = {}
+        whole: set[str] = set()  # one file for many songs: it is not called as the last of them
+        for file, names in songs:
+            if "title" in names and "title" in named.get(file, {}):
+                whole.add(file)
+            named.setdefault(file, {}).update(names)
+        album = {**about, **album}
+        per_file.update({f: {**t, **per_file.get(f, {})} for f, t in named.items() if t and f not in whole})
     return album, per_file
+
+
+def cue_knows_more(path: Path, t: dict, cue: tuple[dict[str, str], dict[str, dict[str, str]]]) -> bool:
+    """A track read without this cue sheet: one of its names is only what its file and folder are called, and the sheet has another."""
+    nothing = {"title": "", "artist": "", "album": "", "album_artist": "", "track_no": 0, "year": 0}
+    without, having = fill_fallbacks(path, nothing, ({}, {})), fill_fallbacks(path, nothing, cue)
+    return any(t[f] == without[f] != having[f] for f in ("title", "artist", "album", "album_artist", "year"))
 
 
 def _placeholder(s: str) -> bool:
