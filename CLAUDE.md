@@ -138,6 +138,8 @@ repository: run it in each version's PR; it says what to expect, never what to o
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
 `server/podcasts.py` (podcasts: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
 makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a DTD refused), `tests/test_podcasts.py`, `tests/test_podcastfeed.py`,
+`server/podcastrelay.py` (an episode, `/media/<n>` and `/api/files/<n>` from `podcasts.NUMBERS` up, passed on from its publisher while it plays: nothing kept, no ffmpeg ever, a pause gives the
+place back, two files never in one answer), `tests/test_podcastrelay.py`,
 `static/js/asleep.js` (music is started for a device that sleeps: asked first, nothing is sent before the answer; what starts music goes through `Asleep.asks`; rules of every
 client: `shared/cases/asleep.json`),
 `server/otherserver.py` (music that another wax-player of the house plays on the same device: found by the address the device gives (`follow`), shown by
