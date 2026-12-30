@@ -133,7 +133,7 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
     - The cover the owner picked and album info found online follow only a plain merge or rename (one new album):
       the parts of a split album have other titles and are looked up again; misses and automatic picks are dropped.
     - same_album: the new one is the same album (its other copy, its new folder), not one that this joins: a cover that somebody chose
-      wins there over one that was found by itself."""
+      wins there over one that was found by itself, and "Use my files" stays chosen."""
     track_keys = track_keys or {}
     for old, news in moves.items():
         news = sorted(news)
@@ -166,8 +166,8 @@ def move_album_keys(c, moves: dict[str, set[str]], track_keys: dict[str, str] | 
             c.execute(
                 "INSERT OR IGNORE INTO u.album_covers (album_key, digest, source, url, chosen_at, auto)"
                 " SELECT ?, digest, source, url, chosen_at, auto FROM u.album_covers"
-                " WHERE album_key = ? AND auto = 0 AND digest != ''",
-                (news[0], old),
+                " WHERE album_key = ? AND auto = 0 AND (digest != '' OR ?)",  # '': "Use my files", so none is looked for
+                (news[0], old, same_album),
             )
             c.execute(
                 "INSERT OR IGNORE INTO u.album_info (album_key, status, data, fetched_at, error)"
