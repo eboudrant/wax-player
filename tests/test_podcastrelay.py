@@ -3,6 +3,7 @@
 import re
 import socket
 import subprocess
+import threading
 import time
 from unittest import mock
 
@@ -72,6 +73,19 @@ class Relay(test_outward.Internet, test_door.Doors):
             self.assertEqual((status, headers["Content-Range"], body), (206, f"bytes {first}-{last}/{SIZE}", SOUND[first : last + 1]))
         self.assertEqual(self.get(Range="bytes=3000000-")[0], 416)
         self.assertEqual(self.ranges(), ["bytes=0-4095", "bytes=0-2999999", "bytes=1000-1999", "bytes=2999990-2999999", "bytes=2999995-2999999"])
+
+    def test_the_first_bytes_and_tiny_files(self):
+        """Safari begins with the first two bytes."""
+        heads = b"ID3\x04", b"fLaC\0\0\0\x22", b"\0\0\0\x20ftypM4A ", b"RIFF\0\0\0\0WAVEfmt ", b"\xff\xfb\x90\x64"
+        for head in heads:
+            for size in (12, 13, 4095, 4096, 4097, 300_000):
+                self.sound = (head + SOUND[len(head) :])[:size]
+                podcastrelay._known.clear()
+                for last in (0, 1, 3, 7, 10, size - 1):
+                    status, headers, body = self.get(Range=f"bytes=0-{last}")
+                    self.assertEqual((status, headers["Content-Range"], body), (206, f"bytes 0-{last}/{size}", self.sound[: last + 1]))
+                self.assertEqual(self.get(Range="bytes=-1")[2], self.sound[-1:])
+                self.assertTrue(self.get()[2] == self.sound)
 
     def test_who_only_asks_what_it_is(self):
         for _ in range(3):
@@ -201,6 +215,58 @@ class Relay(test_outward.Internet, test_door.Doors):
         self.assertTrue(self.get(Range="bytes=5-")[2] == SOUND[5:])
         self.assertEqual([p for _, p, _ in self.server.asked], ["/a", "/walk1.mp3", "/b", "/b"])
 
+    def test_two_files_of_one_size_without_a_version(self):
+        """No ETag: the date counts, and without one too, what was there before has to be there still."""
+        for date in ("Mon, 01 Jun 2026 20:00:00 GMT", None):
+            for changes in (False, True):
+                self.sound = SOUND
+                podcastrelay._known.clear()
+
+                def answer(h, date=date, changes=changes):
+                    first, last = h.headers["Range"][6:].split("-")
+                    first, last = int(first), int(last)
+                    again = first > 0
+                    sound = b"ID3\x04" + b"y" * (SIZE - 4) if again and changes else SOUND
+                    said = "Tue, 02 Jun 2026 20:00:00 GMT" if again and changes else date
+                    body = sound[first : last + 1]
+                    h.say(
+                        206,
+                        body[: 700_000 if not again else SIZE],
+                        len(body),
+                        Content_Range=f"bytes {first}-{last}/{SIZE}",
+                        **({"Last_Modified": said} if date else {}),
+                    )
+                    h.close_connection = True
+
+                self.server.answers["/walk1.mp3"] = answer
+                if changes:
+                    with self.assertRaises(test_door.http.client.IncompleteRead) as e:
+                        self.get()
+                    self.assertTrue(e.exception.partial == SOUND[:700_000])
+                else:
+                    self.assertTrue(self.get()[2] == SOUND, date)
+
+    def test_a_publisher_that_sends_less_at_a_time(self):
+        def answer(h):
+            first, last = map(int, h.headers["Range"][6:].split("-"))
+            last = min(last, first + 200_000 - 1)
+            h.say(206, SOUND[first : last + 1], ETag=self.mark, Content_Range=f"bytes {first}-{last}/{SIZE}")
+
+        self.server.answers["/walk1.mp3"] = answer
+        self.assertTrue(self.get()[2] == SOUND)
+        self.assertEqual(len(self.ranges()), 16)
+
+    def test_more_than_it_said(self):
+        def answer(h):
+            first, last = map(int, h.headers["Range"][6:].split("-"))
+            last = min(last, first + 99_999)
+            h.wfile.write(f"HTTP/1.1 206 x\r\nETag: {self.mark}\r\nContent-Range: bytes {first}-{last}/{SIZE}\r\n\r\n".encode())
+            h.wfile.write(SOUND[first : last + 1] + b"!" * 5000)
+            h.close_connection = True
+
+        self.server.answers["/walk1.mp3"] = answer
+        self.assertTrue(self.get(Range="bytes=0-249999")[2] == SOUND[:250_000])
+
     def test_one_that_sends_next_to_nothing(self):
         def drip(h):
             if h.headers["Range"] == "bytes=0-4095":
@@ -268,6 +334,59 @@ class Relay(test_outward.Internet, test_door.Doors):
         with mock.patch.object(podcastrelay, "WAITS", 0.0):
             self.wait_for(lambda: all(r._gives for r in list(podcastrelay._readers)))
             self.assertEqual(self.get(Range="bytes=0-9")[0], 206)
+
+    def let_go(self, *readers):
+        for r in readers:
+            next(r.pieces())
+            r._gives -= 100
+            self.assertTrue(r.let_go(50))
+
+    def test_where_it_led_holds_no_longer_after_a_pause(self):
+        led = ["/a", "/b"]
+        self.server.answers |= {"/walk1.mp3": lambda h: h.say(302, Location=f"https://pod.example{led[0]}"), "/a": self.publisher, "/b": self.publisher}
+        with podcastrelay.Reader(podcastrelay.file(self.number, URL), 0, SIZE - 1) as r:
+            self.let_go(r)
+            at = r.at
+            self.server.answers["/a"] = lambda h: h.say(403)
+            led.pop(0)
+            self.assertTrue(b"".join(r.pieces()) == SOUND[at:])
+
+    def test_who_goes_on_waits_for_a_place(self):
+        f = podcastrelay.file(self.number, URL)
+        with podcastrelay.Reader(f, 0, SIZE - 1) as r, mock.patch.object(podcastrelay, "LOOKS", 0.01):
+            self.let_go(r)
+            others = [podcastrelay.Reader(f, 0, 99) for _ in range(4)]
+            goes = threading.Timer(0.4, others[0].close)
+            goes.start()
+            at = r.at
+            self.assertTrue(b"".join(r.pieces()) == SOUND[at:], "not a fault of the publisher")
+            for o in others:
+                o.close()
+        with podcastrelay.Reader(f, 0, SIZE - 1) as r, mock.patch.multiple(podcastrelay, LOOKS=0.01, PATIENCE=0.1):
+            self.let_go(r)
+            others = [podcastrelay.Reader(f, 0, 99) for _ in range(4)]
+            self.assertEqual(b"".join(r.pieces()), b"", "but not for ever")
+            for o in others:
+                o.close()
+
+    def test_paused_ones_outside_do_not_keep_others_out(self):
+        f = podcastrelay.file(self.number, URL)
+        paused = [podcastrelay.Reader(f, 0, SIZE - 1, True) for _ in range(podcastrelay.AWAY)]
+        with self.assertRaises(podcastrelay.Failed):
+            podcastrelay.Reader(f, 0, 99, True)
+        self.let_go(*paused)
+        others = [podcastrelay.Reader(f, 0, 99, True) for _ in range(podcastrelay.AWAY)]
+        with mock.patch.multiple(podcastrelay, LOOKS=0.01, PATIENCE=0.05):
+            self.assertEqual(next(paused[0].pieces(), None), None, "nor take the place that is left for home")
+        for r in paused + others:
+            r.close()
+
+    def test_a_machine_that_starts_no_more_threads(self):
+        f = podcastrelay.file(self.number, URL)
+        self.wait_for(lambda: not podcastrelay._minds)
+        with mock.patch.object(podcastrelay.threading, "Thread", side_effect=RuntimeError("no more")), self.assertRaises(RuntimeError):
+            podcastrelay.Reader(f, 0, 99)
+        self.assertEqual((podcastrelay._readers, podcastrelay._minds), (set(), False))
 
     def test_who_leaves_ends_it(self):
         self.big()
