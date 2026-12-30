@@ -190,10 +190,10 @@ const Updates = (() => {
         </div>
       </div>
       ${c.on && !c.offline ? `<p class="text-xs text-outline mt-2 px-1"><span id="updates-checked">${c.checked ? `Checked ${ago(c.checked)}` : 'Not checked yet'}</span> ·
-        <button class="update-link" onclick="Updates.checkNow(this)">Check now</button></p>` : ''}
+        <button class="update-link" data-on-click="Updates.checkNow(this)">Check now</button></p>` : ''}
       <label id="updates-check" class="flex items-start gap-3 bg-surface-low rounded-lg px-4 py-3 mt-3 ${checkOff ? 'opacity-60' : 'cursor-pointer'}">
         <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mt-1" ${c.on && !c.offline ? 'checked' : ''} ${checkOff ? 'disabled' : ''}
-          onchange="Updates.setCheck(this.checked)">
+          data-on-change="Updates.setCheck(this.checked)">
         <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">Tell me about new versions</span>
           <span class="block text-xs text-outline">${esc(checkOff || 'Checks GitHub once a day, and when you open Settings.')}</span></span>
       </label>
@@ -207,7 +207,7 @@ const Updates = (() => {
   function _notesLink(text) {
     const s = state;
     const here = s.newer ? ReleaseNotes.waiting() : ReleaseNotes.only(s.latest);
-    return here.length ? `<button type="button" class="update-link" onclick="Updates.latestNotes()">${esc(text)}</button>`
+    return here.length ? `<button type="button" class="update-link" data-on-click="Updates.latestNotes()">${esc(text)}</button>`
       : `<a class="update-link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
   }
 
@@ -284,12 +284,12 @@ docker rm wax-player</pre></details>`;
     return `<div id="updates-auto" class="bg-surface-low rounded-lg px-4 py-3 mt-2 ${off ? 'opacity-60' : ''}">
         <label class="flex items-start gap-3 ${off ? '' : 'cursor-pointer'}">
           <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mt-1" ${a.on && a.available ? 'checked' : ''} ${off ? 'disabled' : ''}
-            onchange="Updates.setAuto({ on: this.checked })">
+            data-on-change="Updates.setAuto(this.checked)">
           <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">Install new versions at night</span>
             <span class="block text-xs text-outline">${esc(why)}</span></span>
         </label>
         ${a.on && a.available ? `<label class="flex items-center gap-2 text-xs text-outline mt-2 pl-7">after
-          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled' : ''} onchange="saveSoon(this, Updates.setAutoTime)"
+          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled' : ''} data-on-change="Updates.timeTyped(this)"
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>` : ''}</div>`;
   }
 
@@ -316,8 +316,8 @@ docker rm wax-player</pre></details>`;
       body = `<div id="updates-update" class="flex flex-wrap items-center gap-4 bg-surface-low rounded-lg px-4 py-3">
         <div class="flex-1 min-w-[12rem]"><p class="text-sm text-on-surface">${esc(name(s.latest))} installs by itself</p>
           <p class="text-xs text-outline">${esc(_night(s.auto.next))} after ${esc(s.auto.time)}, when nothing plays.</p></div>
-        <div class="flex gap-2"><button class="btn-ghost-new" onclick="Updates.notThisOne()">Not this one</button>
-          <button class="btn-primary-new" onclick="Updates.confirmUpdate()"><i class="bi bi-download"></i> Update now</button></div></div>`;
+        <div class="flex gap-2"><button class="btn-ghost-new" data-on-click="Updates.notThisOne()">Not this one</button>
+          <button class="btn-primary-new" data-on-click="Updates.confirmUpdate()"><i class="bi bi-download"></i> Update now</button></div></div>`;
     } else if (s.can_update && s.local) {
       const sub = s.skipped === 'failed' ? `It did not start last time. If it fails again, ${name(s.current)} comes back by itself.`
         : s.skipped === 'left' ? 'You went back from it.'
@@ -326,7 +326,7 @@ docker rm wax-player</pre></details>`;
       body = `<div id="updates-update" class="flex flex-wrap items-center gap-4 bg-surface-low rounded-lg px-4 py-3">
         <div class="flex-1 min-w-[12rem]"><p class="text-sm text-on-surface">Update to ${esc(name(s.latest))}</p>
           <p class="text-xs text-outline">${esc(sub)}</p></div>
-        <button class="btn-primary-new" onclick="Updates.confirmUpdate()"><i class="bi bi-download"></i> ${s.skipped === 'failed' ? 'Try again' : 'Update'}</button></div>`;
+        <button class="btn-primary-new" data-on-click="Updates.confirmUpdate()"><i class="bi bi-download"></i> ${s.skipped === 'failed' ? 'Try again' : 'Update'}</button></div>`;
     } else if (s.can_update) {
       body = `<p id="updates-update" class="text-sm text-outline px-1">An update can only be asked for from the local network.</p>`;
     } else if (s.trial) {
@@ -349,7 +349,7 @@ docker rm wax-player</pre></details>`;
     return `<div id="updates-back" class="flex flex-wrap items-center gap-4 bg-surface-low rounded-lg px-4 py-3 mt-2">
         <div class="flex-1 min-w-[12rem]"><p class="text-sm text-on-surface">Go back to ${esc(name(s.previous))}</p>
           <p class="text-xs text-outline">The version before this one is kept.</p></div>
-        <button class="btn-ghost-new" onclick="Updates.confirmBack()"><i class="bi bi-arrow-counterclockwise"></i> Go back</button></div>`;
+        <button class="btn-ghost-new" data-on-click="Updates.confirmBack()"><i class="bi bi-arrow-counterclockwise"></i> Go back</button></div>`;
   }
 
   /** The last update, only when it did not work: why, and its details. One that did is in the App row. */
@@ -378,9 +378,9 @@ docker rm wax-player</pre></details>`;
     render();
   }
 
-  async function setAuto(change) {
+  async function setAuto(on) {
     try {
-      const s = await _filesPost('/api/update/auto', change);
+      const s = await _filesPost('/api/update/auto', { on: on === true });
       toast(s.auto.on ? `New versions install by themselves, after ${s.auto.time}` : 'New versions wait for your click', 'success');
     } catch (e) {
       toast(String(e.message), 'error');
@@ -550,6 +550,8 @@ docker rm wax-player</pre></details>`;
   }
 
   /** The hour: only what says it is drawn again, somebody may still be typing in it. */
+  const timeTyped = input => saveSoon(input, setAutoTime);
+
   async function setAutoTime(input) {
     try {
       await _filesPost('/api/update/auto', { time: input.value }, { keepalive: true });
@@ -564,5 +566,7 @@ docker rm wax-player</pre></details>`;
     }
   }
 
-  return { init, render, seen, setCheck, setAuto, setAutoTime, notThisOne, checkNow, checkFromMenu, opened, confirmUpdate, confirmBack, latestNotes, notesOf };
+  return { init, render, seen, setCheck, setAuto, timeTyped, notThisOne, checkNow, checkFromMenu, opened, confirmUpdate, confirmBack, latestNotes, notesOf };
 })();
+
+Acts.of('Updates', Updates, 'checkNow confirmBack confirmUpdate latestNotes notThisOne notesOf setAuto setCheck timeTyped');

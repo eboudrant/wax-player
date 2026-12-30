@@ -38,20 +38,27 @@ function _trackResultHtml(t) {
     ? `<img alt="" src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   return `
-    <div class="queue-row track-row-search" data-track-id="${t.id}" onclick="playerCommand('play', {album_id: ${t.album_id}, track_id: ${t.id}})" title="Play the album from this track">
+    <div class="queue-row track-row-search" data-track-id="${t.id}" data-on-click="playFromTrack(${t.album_id}, ${t.id})" title="Play the album from this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([t.title, t.artist].filter(Boolean).join(', '))} data-slide class="text-sm text-on-surface truncate">${esc(t.title)}</p>
-        <p class="text-xs text-on-surface-v truncate">${esc(t.artist)} · <span class="hover:text-primary" data-act="link" role="link" tabindex="0" onclick="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span>${_discTitle(t.disc_name, t.album) ? ` · ${esc(t.disc_name)}` : ''}</p>
+        <p class="text-xs text-on-surface-v truncate">${esc(t.artist)} · <span class="hover:text-primary" data-act="link" role="link" tabindex="0" data-on-click="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span>${_discTitle(t.disc_name, t.album) ? ` · ${esc(t.disc_name)}` : ''}</p>
       </div>
       <div class="flex items-center gap-2">
-        <span class="track-actions-always" onclick="event.stopPropagation()">
+        <span class="track-actions-always" data-on-click="event.stopPropagation()">
           ${heartButton('track', t.id, !!t.liked)}
           ${Playlists.trackButtons(t.id)}
         </span>
         <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>
       </div>
     </div>`;
+}
+
+function tracksAgain() { searchTracks(document.getElementById('filter-input').value); }
+
+function showAllTracksFound() {
+  _searchShowAll = true;
+  _renderTrackResults(document.getElementById('filter-input').value.trim());
 }
 
 function _renderTrackResults(q, lost = false) {
@@ -64,7 +71,7 @@ function _renderTrackResults(q, lost = false) {
   }
   box.classList.remove('hidden');
   if (lost) {
-    box.innerHTML = moreFailedHtml("searchTracks(document.getElementById('filter-input').value)", 'The tracks');
+    box.innerHTML = moreFailedHtml('tracksAgain()', 'The tracks');
     return;
   }
   if (!_searchResults.length) {
@@ -73,7 +80,7 @@ function _renderTrackResults(q, lost = false) {
   }
   const shown = _searchShowAll ? _searchResults : _searchResults.slice(0, 6);
   const more = _searchResults.length > shown.length
-    ? `<button class="mt-2 text-sm text-primary hover:text-primary-dim" onclick="_searchShowAll=true;_renderTrackResults(document.getElementById('filter-input').value.trim())">Show all ${_searchResults.length}${_searchResults.length >= 50 ? '+' : ''} tracks</button>`
+    ? `<button class="mt-2 text-sm text-primary hover:text-primary-dim" data-on-click="showAllTracksFound()">Show all ${_searchResults.length}${_searchResults.length >= 50 ? '+' : ''} tracks</button>`
     : '';
   box.innerHTML = `
     <div class="flex items-baseline gap-3 mb-3">
@@ -84,3 +91,5 @@ function _renderTrackResults(q, lost = false) {
     ${more}
     <h3 class="albums-below font-headline font-bold text-2xl text-on-surface mt-10">Albums</h3>`;
 }
+
+Acts.add({ showAllTracksFound, tracksAgain });

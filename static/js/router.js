@@ -84,3 +84,5 @@ function _titleTap() {
   }
   window.scrollTo(0, 0);
 }
+
+Acts.add({ _titleTap });

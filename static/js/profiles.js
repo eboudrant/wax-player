@@ -88,7 +88,7 @@ const Profiles = (() => {
   function ask() {
     // a tablet on a stand only shows what plays; the first launch comes first
     if (NowPlaying.isStand() || !$('setup-wizard').classList.contains('hidden') || (AppModal.top() && AppModal.top() !== 'profile-ask')) return;
-    const html = list.map(p => `<button type="button" class="person-choice" data-profile="${esc(p.id)}" onclick="Profiles.choose(this.dataset.profile)">${mark(p, 'large')}<span>${esc(p.name)}</span></button>`).join('');
+    const html = list.map(p => `<button type="button" class="person-choice" data-profile="${esc(p.id)}" data-on-click="Profiles.choose(this.dataset.profile)">${mark(p, 'large')}<span>${esc(p.name)}</span></button>`).join('');
     if (html !== asked) $('profile-ask-list').innerHTML = asked = html;  // only when it changed: each poll comes here, and the focus stays
     AppModal.show('profile-ask', { staticBackdrop: true, answer: true });
   }
@@ -200,8 +200,8 @@ const Profiles = (() => {
           <span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
           <span class="block text-xs text-outline empty:hidden">${[several() && p.id === here && 'Listening here', (several() || Admins.pin()) && p.admin && 'Admin'].filter(Boolean).join(' · ')}</span>
         </span>
-        ${several() && p.id !== here ? `<button class="btn-ghost-new" onclick="Profiles.choose(this.closest('[data-profile]').dataset.profile)">Listen as</button>` : ''}
-        <button class="track-action" onclick="Profiles.edit(this.closest('[data-profile]').dataset.profile)" title="Edit" aria-label="Edit ${esc(p.name)}"><i class="bi bi-pencil"></i></button>
+        ${several() && p.id !== here ? `<button class="btn-ghost-new" data-profile="${esc(p.id)}" data-on-click="Profiles.choose(this.dataset.profile)">Listen as</button>` : ''}
+        <button class="track-action" data-profile="${esc(p.id)}" data-on-click="Profiles.edit(this.dataset.profile)" title="Edit" aria-label="Edit ${esc(p.name)}"><i class="bi bi-pencil"></i></button>
       </div>`).join('');
     $('profile-hint').classList.toggle('hidden', !(several() && list[0].name === 'Me'));
     $('profile-add').disabled = list.length >= r.most;
@@ -316,3 +316,5 @@ const Profiles = (() => {
 
   return { seen, heard, choose, askAgain, menu, mark, byMark, historyHead, renderSettings: renderSettingsPage, edit, save, remove, signedIn, several, me, list: () => list };
 })();
+
+Acts.of('Profiles', Profiles, 'choose edit menu remove save');

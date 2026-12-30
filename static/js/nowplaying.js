@@ -1028,3 +1028,6 @@ const NowPlaying = (() => {
 
 function openNowPlaying() { NowPlaying.openScreen(); }
 function closeNowPlaying() { NowPlaying.close(); }
+
+Acts.add({ closeNowPlaying, openNowPlaying });
+Acts.of('NowPlaying', NowPlaying, 'openDrawer showDetails toggleDetails toggleQueue toggleStage');

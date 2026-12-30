@@ -191,19 +191,19 @@ const Admins = (() => {
   function renderNote(people, me) {
     const admins = people.filter(p => p.admin);
     $('settings-admin').innerHTML = `<p class="text-sm text-on-surface-v">The other settings are for an admin.</p>
-      ${me?.admin ? '<button type="button" class="btn-ghost-new mt-3" onclick="Admins.enter()"><i class="bi bi-lock"></i> Enter the PIN</button>'
-        : admins.map(p => `<button type="button" class="btn-ghost-new mt-3 mr-2" data-profile="${esc(p.id)}" onclick="Profiles.choose(this.dataset.profile)">Listen as ${esc(p.name)}</button>`).join('')}`;
+      ${me?.admin ? '<button type="button" class="btn-ghost-new mt-3" data-on-click="Admins.enter()"><i class="bi bi-lock"></i> Enter the PIN</button>'
+        : admins.map(p => `<button type="button" class="btn-ghost-new mt-3 mr-2" data-profile="${esc(p.id)}" data-on-click="Profiles.choose(this.dataset.profile)">Listen as ${esc(p.name)}</button>`).join('')}`;
   }
 
   /** Settings > Profiles: the PIN itself. */
   function renderPin(me) {
-    const button = (what, name) => `<button type="button" class="btn-ghost-new" onclick="Admins.${what}()">${name}</button>`;
+    const button = (does, name) => `<button type="button" class="btn-ghost-new" data-on-click="${does}">${name}</button>`;
     $('settings-pin').innerHTML = `
       <p class="text-sm text-on-surface"><i class="bi ${state.pin ? 'bi-lock' : 'bi-unlock'} text-primary mr-2"></i>Admin PIN <span class="text-xs text-outline">· ${state.pin ? 'on' : 'off'}</span></p>
       <p class="text-xs text-outline mt-1 mb-3">${state.pin
         ? 'Only an admin can change the settings, once the PIN was typed on their device. Everybody keeps the music, their theme, the text size, the sleep timer and the corrections of albums.'
         : 'Everybody can change every setting. With a PIN, only an admin can: folders, devices, backups, updates, profiles.'}</p>
-      <div class="flex flex-wrap gap-2">${state.pin ? button('change', 'Change it') + button('forget', 'Ask again on this browser') + button('remove', 'Remove it') : me?.admin ? button('set', 'Set a PIN') : `<p class="text-xs text-outline">An admin can set one: ${Profiles.list().filter(p => p.admin).map(p => esc(p.name)).join(', ')}.</p>`}</div>
+      <div class="flex flex-wrap gap-2">${state.pin ? button('Admins.change()', 'Change it') + button('Admins.forget()', 'Ask again on this browser') + button('Admins.remove()', 'Remove it') : me?.admin ? button('Admins.set()', 'Set a PIN') : `<p class="text-xs text-outline">An admin can set one: ${Profiles.list().filter(p => p.admin).map(p => esc(p.name)).join(', ')}.</p>`}</div>
       ${state.pin ? '<p class="text-xs text-outline mt-3">Forgotten? Delete admin.json in Wax Player\'s data folder, on the machine it runs on.</p>' : ''}`;
   }
 
@@ -214,3 +214,5 @@ const Admins = (() => {
 
   return { ok, asks, take, enter, set, change, remove, forget, next, renderNote, renderPin, ready: () => first, pin: () => state.pin };
 })();
+
+Acts.of('Admins', Admins, 'change enter forget next remove set');

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const Acts = require('../static/js/acts.js');
 const { made, fakeApi, SHARED } = require('../tools/shared_files.js');
 const { withDeviceTest } = require('../tools/fake_devicetest.js');
 const { withCare } = require('../tools/fake_care.js');
@@ -222,7 +223,7 @@ test('Wax is black, and all its letters are easy to read', () => {
 
 test('the figures of Stats: the cases, on the page\'s own code', () => {
   const c = json('cases/stats.json');
-  const page = vm.createContext({ localStorage: { getItem: () => null, setItem() {} } });
+  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} } });
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/stats.js'), 'utf8'), page);
   const same = (a, b, what) => assert.equal(JSON.stringify(a), JSON.stringify(b), what);  // made in the page's own world: other Arrays
   for (const [n, text] of c.times) assert.equal(page._hours(n), text);
@@ -262,7 +263,7 @@ test('a step of a pretend server takes as long as it says, also when the clock i
 test('the album wall: the cases, on the page\'s own code', () => {
   const { albums, cases } = json('cases/wall.json');
   const input = { value: '' };
-  const page = vm.createContext({
+  const page = vm.createContext({ Acts,
     localStorage: { getItem: () => null, setItem() {} },
     document: { getElementById: id => (id === 'filter-input' ? input : null) },
     browseIsList: () => false,
@@ -279,7 +280,7 @@ test('the album wall: the cases, on the page\'s own code', () => {
 
 test('artists, genres, tags and folders: the cases, on the page\'s own code', () => {
   const { albums, cases, folders, qualities } = json('cases/browse.json');
-  const page = vm.createContext({ localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null } });
+  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null } });
   for (const f of ['library.js', 'browse.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
   page.given = albums;
   vm.runInContext('albums = given', page);
@@ -295,7 +296,7 @@ test('artists, genres, tags and folders: the cases, on the page\'s own code', ()
 
 test('an album\'s page: the cases, on the page\'s own code', () => {
   const { discs, first, lengths } = json('cases/album.json');
-  const page = vm.createContext({ window: { addEventListener() {} }, document: { addEventListener() {}, querySelectorAll: () => [] }, localStorage: { getItem: () => null }, addEventListener() {} });
+  const page = vm.createContext({ Acts, window: { addEventListener() {} }, document: { addEventListener() {}, querySelectorAll: () => [] }, localStorage: { getItem: () => null }, addEventListener() {} });
   for (const f of ['helpers.js', 'album.js', 'discs.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
   for (const c of discs) assert.equal(page._discTitle(c.disc_title, c.album), c.name, `${c.disc_title} in ${c.album}`);
   const Discs = vm.runInContext('Discs', page);
@@ -309,7 +310,7 @@ test('an album\'s page: the cases, on the page\'s own code', () => {
 
 test('the discs of a set as one disc: the cases, on the page\'s own code', () => {
   const { orders, numbered } = json('cases/one-disc.json');
-  const page = vm.createContext({});
+  const page = vm.createContext({ Acts });
   const OneDisc = vm.runInContext(`${fs.readFileSync(path.join(SHARED, '../static/js/onedisc.js'), 'utf8')};OneDisc`, page);
   const names = list => Array.from(list, t => t.ref);
   for (const c of orders) {
@@ -321,7 +322,7 @@ test('the discs of a set as one disc: the cases, on the page\'s own code', () =>
 });
 
 test('music for a device that sleeps: the cases, on the page\'s own code', () => {
-  const Asleep = vm.runInContext(`${fs.readFileSync(path.join(SHARED, '../static/js/asleep.js'), 'utf8')};Asleep`, vm.createContext({}));
+  const Asleep = vm.runInContext(`${fs.readFileSync(path.join(SHARED, '../static/js/asleep.js'), 'utf8')};Asleep`, vm.createContext({ Acts }));
   const { asks, here, list } = json('cases/asleep.json');
   for (const { name, steps, out } of list) {
     const waits = Asleep.waitingStart();
@@ -354,7 +355,7 @@ test('a jump of some seconds, as on the server', () => {
 test('where the track is: the cases, on the page\'s own code', () => {
   for (const c of json('cases/position.json').cases) {
     const clock = { now: 0 };
-    const page = vm.createContext({
+    const page = vm.createContext({ Acts,
       Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, BrowserPlayer: { udn: 'browser:x', position: () => null },
     });
     vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/player.js'), 'utf8'), page);
@@ -371,7 +372,7 @@ test('where the track is: the cases, on the page\'s own code', () => {
 
 test('a song that plays in this page starts again: the bar goes back with it', () => {
   const clock = { now: 0, own: 31 };
-  const page = vm.createContext({
+  const page = vm.createContext({ Acts,
     Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, BrowserPlayer: { udn: 'browser:x', position: () => clock.own },
   });
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/player.js'), 'utf8'), page);
@@ -399,7 +400,7 @@ test('Now Playing\'s sizes: the cases, on the page\'s own code', () => {
 
 test('new albums: the cases, on the page\'s own code', () => {
   const said = [];
-  const page = vm.createContext({ localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null }, artUrl: () => '', actionToast: t => said.push(t.key) });
+  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null }, artUrl: () => '', actionToast: t => said.push(t.key) });
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/library.js'), 'utf8'), page);
   for (const c of json('cases/new-albums.json').cases) {
     said.length = 0;
@@ -409,7 +410,7 @@ test('new albums: the cases, on the page\'s own code', () => {
 });
 
 test('the spellings of an artist: the cases, on the page\'s own code', () => {
-  const page = vm.createContext({});
+  const page = vm.createContext({ Acts });
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/albumedit.js'), 'utf8'), page);
   const loose = vm.runInContext('AlbumEdit.loose', page);
   const c = json('cases/album-edit.json');

@@ -2,12 +2,13 @@
 const { test, expect } = require('@playwright/test');
 const { mockApi, updateState } = require('./fixtures');
 const FAKE = require('../../demo/fake-data.js');
-const { watch, missed } = require('./page-style');
+const { watch, missed, dead } = require('./page-style');
 
 // every place that a test opens: is each of its style names in static/page-style.css?
 test.beforeEach(({ page }) => watch(page));
 test.afterEach(async ({ page, browser }) => {
   expect(await missed(page, browser), 'names that Tailwind knows and static/page-style.css lacks: write them whole, then npm run style').toEqual([]);
+  expect(await dead(page), 'what a button says and static/js/acts.js cannot do: Acts.add in the file it comes from').toEqual([]);
 });
 
 const isDesktop = page => page.viewportSize().width >= 768;
@@ -959,7 +960,7 @@ test.describe('Profiles: who is listening', () => {
     await expect(page).toHaveScreenshot('settings-profiles.png');
 
     await page.goto('/#album/2');
-    const like = page.locator('#view-album [onclick^="toggleLike(\'album\'"]').first();
+    const like = page.locator('#view-album [data-on-click^="toggleLike(\'album\'"]').first();
     const before = await like.evaluate(b => b.classList.contains('liked'));
     if (!before) await like.click();
     await expect(like).toHaveClass(/liked/);
@@ -2960,6 +2961,26 @@ test.describe('Player', () => {
   });
 });
 
+test('a script that got into the page as text is not run, and a button of ours still does what it says', async ({ page }) => {
+  await openLibrary(page);
+  await page.evaluate(() => {
+    window.ran = [];
+    document.getElementById('library-grid').insertAdjacentHTML('beforebegin', `<div id="smuggled"><img src="/nothing.jpg" onerror="ran.push('error')"><b onclick="ran.push('click')">x</b>
+      <i data-on-click="ran.push(1)">y</i><i data-on-click="fetch('/api/status')">z</i></div>`);
+    const s = document.createElement('script');
+    s.textContent = "ran.push('script')";
+    document.body.append(s);
+  });
+  const said = [];
+  page.on('pageerror', e => said.push(e.message));
+  for (const tag of ['b', 'i >> nth=0', 'i >> nth=1']) await page.locator(`#smuggled ${tag}`).click();
+  await expect.poll(() => said).toEqual(['ran.push is not one of the page\'s acts', "fetch is not one of the page's acts"]);
+  expect(await page.evaluate(() => ran)).toEqual([]);
+  await page.evaluate(() => { document.getElementById('smuggled').remove(); window.__actsMet.clear(); });  // what the end of each test would find
+  await page.locator('[data-on-click="openRendererPicker()"]:visible').first().click();
+  await expect(page.locator('#renderer-modal')).toBeVisible();
+});
+
 test.describe('Nothing cut, covered or in a colour of the browser', () => {
   test('the keyboard is seen in the theme\'s own colour', async ({ page }) => {
     await openLibrary(page, { status: { theme: 'wax' } });
@@ -4867,7 +4888,7 @@ test.describe('Pages', () => {
       const el = document.activeElement;
       return { in: el.closest('.app-modal')?.id || '', id: el.id };
     });
-    const edit = page.locator('button[onclick^="AlbumEdit.open"]').first();
+    const edit = page.locator('button[data-on-click^="AlbumEdit.open"]').first();
     await edit.focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Edit album' });
@@ -8304,7 +8325,7 @@ test.describe('library: late answers and lost ones', () => {
     await expect(rows).toHaveCount(450);
     await expect(page.locator('#tl-more')).toHaveCount(0);
     expect(await page.evaluate(() => document.querySelector('.tl-track').kept)).toBe(true);
-    expect(await rows.evaluateAll(l => l.every((r, i) => r.dataset.trackId === String(i + 1) && r.getAttribute('onclick') === `playTrackList(${i})`))).toBe(true);
+    expect(await rows.evaluateAll(l => l.every((r, i) => r.dataset.trackId === String(i + 1) && r.getAttribute('data-on-click') === `playTrackList(${i})`))).toBe(true);
     for (const size of ['', await page.evaluate(() => WaxDesign.textSizes.at(-1).id)]) {  // drawn again, far down: the same rows are seen
       if (size) await page.evaluate(s => WaxDesign.setTextSize(s), size);
       const moved = await page.evaluate(async () => {

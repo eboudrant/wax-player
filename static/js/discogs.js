@@ -49,8 +49,8 @@ async function renderDiscogsSettings(again = false) {
           <p class="text-sm text-on-surface">${d.configured ? (d.username ? `Connected as ${esc(d.username)}` : 'Connected') : 'No token yet'}</p>
           ${looking && d.configured ? `<p id="discogs-search" class="text-xs text-outline">${looking}</p>` : ''}
         </div>
-        ${d.configured ? `${field ? '' : `<button class="btn-ghost-new" ${off} onclick="changeDiscogsToken()">Change token</button>`}
-          <button id="discogs-forget" class="btn-ghost-new" ${off} onclick="forgetDiscogsToken()">Remove</button>` : ''}
+        ${d.configured ? `${field ? '' : `<button class="btn-ghost-new" ${off} data-on-click="changeDiscogsToken()">Change token</button>`}
+          <button id="discogs-forget" class="btn-ghost-new" ${off} data-on-click="forgetDiscogsToken()">Remove</button>` : ''}
       </div>
       ${d.error ? `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(d.error)}</p>` : ''}
       ${d.configured && !d.online ? '<p class="text-xs text-amber">Online lookups are off for this server: Discogs is not asked anything.</p>' : ''}
@@ -58,7 +58,7 @@ async function renderDiscogsSettings(again = false) {
       <p class="text-xs text-outline">Make a personal access token on
         <a class="text-primary underline" href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener">discogs.com/settings/developers</a>
         (free, with a Discogs account) and paste it here. It stays on this server, and is never shown again or put in a backup.</p>
-      <form class="flex flex-wrap items-center gap-2" onsubmit="event.preventDefault(); saveDiscogsToken()">
+      <form class="flex flex-wrap items-center gap-2" data-on-submit="event.preventDefault(); saveDiscogsToken()">
         <input id="discogs-token" type="password" placeholder="Personal access token" aria-label="Discogs personal access token" ${off} autocomplete="off" spellcheck="false"
                class="flex-1 min-w-[14rem] bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1.5 px-3 font-mono">
         <button id="discogs-save" class="btn-ghost-new" type="submit" ${off}>Save</button>
@@ -115,3 +115,5 @@ function discogsChip(album) {
 function updateDiscogsChips(album) {
   document.querySelectorAll(`[data-discogs="${album.id}"]`).forEach(el => { el.outerHTML = discogsChip(album); });
 }
+
+Acts.add({ changeDiscogsToken, forgetDiscogsToken, saveDiscogsToken });

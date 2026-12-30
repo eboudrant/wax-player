@@ -89,7 +89,7 @@ const Playlists = (() => {
 
   function _cardHtml(p) {
     return `
-      <button class="browse-card group" data-playlist="${esc(p.id)}" onclick="Playlists.open(this.dataset.playlist)">
+      <button class="browse-card group" data-playlist="${esc(p.id)}" data-on-click="Playlists.open(this.dataset.playlist)">
         ${_mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON)}
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3 w-full">${esc(p.name)}</h3>
         <p class="font-body text-xs text-on-surface-v mt-1">${p.tracks ? plural(p.tracks, 'track') : 'No tracks yet'}</p>
@@ -117,10 +117,10 @@ const Playlists = (() => {
       box.innerHTML = `<div class="text-center py-16"><i class="bi ${ICON} text-5xl text-outline block mb-5"></i>
         <h4 class="text-on-surface font-medium text-lg">No playlists yet</h4>
         <p class="text-sm text-on-surface-v mt-2 mb-6">Make one here, or add tracks and albums from their menus.</p>
-        <button class="btn-primary-new" onclick="Playlists.make()">New playlist</button></div>${gone}`;
+        <button class="btn-primary-new" data-on-click="Playlists.make()">New playlist</button></div>${gone}`;
       return;
     }
-    const make = `<button class="browse-card group" onclick="Playlists.make()"><span class="pl-new"><i class="bi bi-plus-lg"></i></span>
+    const make = `<button class="browse-card group" data-on-click="Playlists.make()"><span class="pl-new"><i class="bi bi-plus-lg"></i></span>
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">New playlist</h3></button>`;
     box.innerHTML = !list.length ? '<p class="text-sm text-outline">Nothing matches.</p>'
       : `<div class="${_CARD_GRID}">${q ? '' : make}${list.map(_cardHtml).join('')}</div>${gone}`;
@@ -162,8 +162,8 @@ const Playlists = (() => {
         <span class="min-w-0 flex-1"><span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
           <span class="block text-xs text-on-surface-v">${p.tracks ? plural(p.tracks, 'track') : 'No tracks'} · ${plural(p.days_left, 'day')} left</span></span>
         <span class="flex flex-wrap justify-end gap-2">
-          <button class="btn-ghost-new" onclick="Playlists.bringBack('${esc(p.id)}')">Bring back</button>
-          <button class="btn-ghost-new" onclick="Playlists.purge('${esc(p.id)}')">Delete for good</button></span>
+          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.bringBack(this.dataset.id)">Bring back</button>
+          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.purge(this.dataset.id)">Delete for good</button></span>
       </div>`;
     box.innerHTML = `${_browseHeaderHtml([['Playlists', browseHash('playlists', '')]], 'Deleted playlists', '')}
       <p class="text-sm text-on-surface-v -mt-4 mb-5">They stay here for 30 days, then they are gone. Their tracks stay in your library.</p>
@@ -263,7 +263,7 @@ const Playlists = (() => {
     const line = at?.closest('.pl-line')?.dataset.entry, label = at && (at.getAttribute('aria-label') || at.title), seen = at?.matches(':focus-visible');
     const p = page, y = window.scrollY, here = p.items.some(i => i.id !== null);
     $('playlist-body').innerHTML = `
-      <div class="mb-6"><button class="album-back" onclick="Playlists.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button></div>
+      <div class="mb-6"><button class="album-back" data-on-click="Playlists.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button></div>
       <div class="album-top">
         <div class="album-top-cover"><div class="album-cover pl-cover">${_mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON)}</div></div>
         <div class="min-w-0 space-y-5">
@@ -273,11 +273,11 @@ const Playlists = (() => {
           </div>
           <div id="playlist-facts" class="flex flex-wrap gap-1.5"></div>
           <div class="flex flex-wrap items-center gap-2">
-            ${here ? `<button class="btn-primary-new btn-compact" onclick="Playlists.play()" aria-label="Play"><i class="bi bi-play-fill text-lg"></i><span>Play</span></button>
-            <button class="btn-ghost-new btn-compact" onclick="Playlists.play({ shuffle: true })" title="Play it in a random order" aria-label="Shuffle"><i class="bi bi-shuffle"></i><span>Shuffle</span></button>
-            <button class="btn-ghost-new btn-compact" onclick="Playlists.queue()" title="Add to the end of the queue" aria-label="Add to queue"><i class="bi bi-plus-lg"></i><span>Add to queue</span></button>` : ''}
-            <button class="btn-ghost-new btn-compact" onclick="Playlists.rename()" title="Rename" aria-label="Rename"><i class="bi bi-pencil"></i><span>Rename</span></button>
-            <button class="btn-ghost-new btn-compact" onclick="Playlists.remove()" title="Delete" aria-label="Delete"><i class="bi bi-trash3"></i><span>Delete</span></button>
+            ${here ? `<button class="btn-primary-new btn-compact" data-on-click="Playlists.play()" aria-label="Play"><i class="bi bi-play-fill text-lg"></i><span>Play</span></button>
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.play({ shuffle: true })" title="Play it in a random order" aria-label="Shuffle"><i class="bi bi-shuffle"></i><span>Shuffle</span></button>
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.queue()" title="Add to the end of the queue" aria-label="Add to queue"><i class="bi bi-plus-lg"></i><span>Add to queue</span></button>` : ''}
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.rename()" title="Rename" aria-label="Rename"><i class="bi bi-pencil"></i><span>Rename</span></button>
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.remove()" title="Delete" aria-label="Delete"><i class="bi bi-trash3"></i><span>Delete</span></button>
           </div>
         </div>
       </div>
@@ -308,7 +308,7 @@ const Playlists = (() => {
           <p ${gone ? 'data-act="row" tabindex="0"' : rowKey([i.title, i.artist].filter(Boolean).join(', '))} data-slide class="pl-title text-sm text-on-surface truncate">${esc(i.title)}</p>
           <p class="text-xs text-on-surface-v truncate">${sub}</p>
         </div>
-        ${gone ? '<span></span><span></span>' : `<span onclick="event.stopPropagation()">${heartButton('track', i.id, i.liked)}</span>
+        ${gone ? '<span></span><span></span>' : `<span data-on-click="event.stopPropagation()">${heartButton('track', i.id, i.liked)}</span>
         <span class="font-label text-sm text-on-surface-v tabular-nums">${fmtDuration(i.duration)}</span>`}
         <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(i.title)}"><i class="bi bi-x-lg"></i></button>
       </div>`;
@@ -329,7 +329,7 @@ const Playlists = (() => {
     Keys.keep(box, () => {
       box.innerHTML = `${gone ? `<div class="pl-gone" role="note"><i class="bi bi-exclamation-circle"></i>
           <span class="flex-1">${gone === 1 ? '1 track is no longer in the library. It is skipped.' : `${gone.toLocaleString()} tracks are no longer in the library. They are skipped.`}</span>
-          <button onclick="Playlists.removeGone()">${gone === 1 ? 'Remove it' : 'Remove them'}</button></div>` : ''}
+          <button data-on-click="Playlists.removeGone()">${gone === 1 ? 'Remove it' : 'Remove them'}</button></div>` : ''}
         <div data-rows class="pl-lines bg-surface-low rounded-lg px-3 py-1">${page.items.slice(0, shown).map(_lineHtml).join('')}</div>
         ${shown < page.items.length ? '<div id="playlist-more" class="h-12"></div>' : ''}`;
     });
@@ -643,8 +643,8 @@ const Playlists = (() => {
     }
     if (adding !== mine) return;
     $('playlist-add-list').innerHTML = `
-      <button class="pl-pick" onclick="Playlists.addToNew()"><span class="pl-covers"><span class="pl-new"><i class="bi bi-plus-lg"></i></span></span><b class="text-sm">New playlist</b></button>
-      ${all.playlists.map(p => `<button class="pl-pick" data-playlist="${esc(p.id)}" onclick="Playlists.addTo(this)">${_mosaic(p)}
+      <button class="pl-pick" data-on-click="Playlists.addToNew()"><span class="pl-covers"><span class="pl-new"><i class="bi bi-plus-lg"></i></span></span><b class="text-sm">New playlist</b></button>
+      ${all.playlists.map(p => `<button class="pl-pick" data-playlist="${esc(p.id)}" data-on-click="Playlists.addTo(this)">${_mosaic(p)}
         <span class="min-w-0 flex-1"><span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
           <span class="block text-xs text-on-surface-v">${p.tracks ? plural(p.tracks, 'track') : 'No tracks yet'}</span></span>
         ${p.has ? '<i class="bi bi-check-lg text-lg text-primary" role="img" aria-label="Is in it" title="Is in it"></i>' : ''}</button>`).join('')}`;
@@ -693,10 +693,10 @@ const Playlists = (() => {
 
   /** Play next, Add to queue, Add to a playlist; on a phone and in the drawer one button with these three. */
   function trackButtons(id) {
-    return `<button class="track-action track-wide" onclick="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
-      <button class="track-action track-wide" onclick="queueTracks([${id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
-      <button class="track-action track-wide" onclick="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
-      <button class="track-action track-menu" onclick="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>`;
+    return `<button class="track-action track-wide" data-on-click="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
+      <button class="track-action track-wide" data-on-click="queueTracks([${id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
+      <button class="track-action track-wide" data-on-click="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
+      <button class="track-action track-menu" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>`;
   }
 
   const forAdding = run => [{ name: 'Add to a playlist', icon: ICON, run }];
@@ -740,3 +740,5 @@ const Playlists = (() => {
     trackButtons, trackMenu, forAdding, mark, liked, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();
+
+Acts.of('Playlists', Playlists, 'addTo addToNew addTrack bringBack close make named open play purge queue remove removeGone rename trackMenu typed yes');

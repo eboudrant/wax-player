@@ -350,15 +350,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = pagefiles.page().encode()
         except OSError:
             return self._404()
-        return self._send_bytes("", data, pagefiles.content(data), "text/html", "no-cache")
+        return self._send_bytes("", data, pagefiles.content(data), "text/html", "no-cache", pagefiles.may())
 
-    def _send_bytes(self, name: str, data: bytes, now: str, mime: str, cache: str):
+    def _send_bytes(self, name: str, data: bytes, now: str, mime: str, cache: str, more: dict[str, str] | None = None):
         """`now`: what is in `data` (pagefiles.content). `name`: under which it is kept compressed."""
         etag = f'W/"{now}"'
         if etag in self.headers.get("If-None-Match", ""):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
+            for header in (more or {}).items():
+                self.send_header(*header)
             self.end_headers()
             return None
         packed = len(data) >= GZIP_FROM and mime.startswith(_TEXT) and self._takes_gzip()
@@ -375,6 +377,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", cache)
+        for header in (more or {}).items():
+            self.send_header(*header)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -504,6 +508,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if rel.endswith("/") or rel == "lab":  # a folder (the component lab): its index page
                 rel = rel.rstrip("/") + "/index.html"
             f = self._inside(config.STATIC_DIR, rel)
+            if f and f.suffix.lower() == ".html" and (config.STATIC_DIR / "lab").resolve() not in f.resolve().parents:
+                return self._404()  # a page goes out as a page, with the header that says what may run in it; the lab is for home only
             return self._send_static(f) if f else self._404()
         if p.startswith("/art/"):
             f = art.art_path(p[len("/art/") :])

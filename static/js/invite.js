@@ -77,7 +77,7 @@ const Invite = (() => {
     if (list.length === 1) who = list[0];
     else {
       _show('Who is it for?', `<ul class="border-t border-outline-v/40">${list.map(p => `
-        <li class="border-b border-outline-v/40"><button class="invite-who" data-id="${esc(p.id)}" onclick="Invite.choose(this.dataset.id)">
+        <li class="border-b border-outline-v/40"><button class="invite-who" data-id="${esc(p.id)}" data-on-click="Invite.choose(this.dataset.id)">
           ${Profiles.mark(p)}<span class="flex-1 min-w-0 truncate">${esc(p.name)}</span><i class="bi bi-chevron-right text-sm text-outline"></i></button></li>`).join('')}</ul>`);
     }
     if (list.length === 1) make();
@@ -112,7 +112,7 @@ const Invite = (() => {
     } catch (e) {
       if (mine !== opened) return;
       const said = ownWords(e);
-      _show(`An invitation for ${who.name}`, _empty('<button class="btn-primary-new" onclick="Invite.make()">Try again</button>'), `${said[0].toUpperCase()}${said.slice(1)}.`);
+      _show(`An invitation for ${who.name}`, _empty('<button class="btn-primary-new" data-on-click="Invite.make()">Try again</button>'), `${said[0].toUpperCase()}${said.slice(1)}.`);
     }
   }
 
@@ -120,7 +120,7 @@ const Invite = (() => {
   function _codeOver() {
     if ($('invite-code')) $('invite-typed').innerHTML = `<p class="font-semibold text-on-surface">Too many wrong codes.</p>
       <p class="text-sm text-on-surface-v mt-1">Make a new invitation. The square code is still good.</p>
-      <button class="btn-ghost-new mt-3" onclick="Invite.make()">New code</button>`;
+      <button class="btn-ghost-new mt-3" data-on-click="Invite.make()">New code</button>`;
   }
 
   function _minutes() {
@@ -137,7 +137,7 @@ const Invite = (() => {
     const now = s?.invitation?.id === given.id ? s.invitation : null;
     if (now?.device) return _taken(s.devices.find(d => d.id === now.device) || { id: now.device });
     if (s && !(s.on && s.open)) return _over('It is closed to the outside now.', 'Open it again, then make a new invitation.', '<i class="bi bi-door-closed" aria-hidden="true"></i>');
-    const again = '<i class="bi bi-clock-history" aria-hidden="true"></i><button class="btn-primary-new" onclick="Invite.make()">New code</button>';
+    const again = '<i class="bi bi-clock-history" aria-hidden="true"></i><button class="btn-primary-new" data-on-click="Invite.make()">New code</button>';
     if (Date.now() >= given.until) return _over(`The ${given.minutes} minutes are over.`, 'Nobody gets in with the old code any more.', again);
     if (s && !now) return _over('This code is not good any more.', 'Another one was made since, or something was changed.', again);
     if (now?.code_over) _codeOver();
@@ -157,7 +157,7 @@ const Invite = (() => {
     _show(`${device.name} ${d.waits ? 'has it' : 'is in'}`, `<div class="invite-in">${Profiles.mark(who)}<i class="bi bi-check-lg" aria-hidden="true"></i></div>`,
       d.waits ? `Open it away from home once, before ${Outside.day(d.waits)}. From then on it works there.` : `It listens as ${who.name}, away from home too.`,
       'Is it the wrong one? Remove it.',
-      '<button class="btn-primary-new" data-dismiss="modal">Done</button><button class="btn-ghost-new btn-danger" onclick="Invite.remove()">Remove</button>');
+      '<button class="btn-primary-new" data-dismiss="modal">Done</button><button class="btn-ghost-new btn-danger" data-on-click="Invite.remove()">Remove</button>');
   }
 
   async function remove() {
@@ -166,3 +166,5 @@ const Invite = (() => {
 
   return { open, choose, make, remove };
 })();
+
+Acts.of('Invite', Invite, 'choose make open remove');

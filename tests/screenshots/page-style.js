@@ -5,13 +5,18 @@ const inFile = new Set(words());
 const notTailwinds = new Set();  // looked at already: names of our own CSS that a script puts together
 let empty = null;
 
-/** Before the page opens: every style name that comes, also in a menu that closes again, is noted. */
+/** Before the page opens: every style name that comes, also in a menu that closes again, is noted, and what every button does. */
 const watch = page => page.addInitScript(() => {
-  const met = window.__classesMet = new Set(), note = el => el.classList?.forEach(c => met.add(c));
+  const met = window.__classesMet = new Set(), acts = window.__actsMet = new Set();
+  const note = el => {
+    el.classList?.forEach(c => met.add(c));
+    for (const { name, value } of el.attributes) if (name.startsWith('data-on-')) acts.add(value);
+  };
+  addEventListener('securitypolicyviolation', e => acts.add(`refused: ${e.violatedDirective} ${e.blockedURI} ${e.sample}`), true);
   new MutationObserver(rs => {
     for (const r of rs) {
       if (r.type === 'attributes') note(r.target);
-      for (const n of r.addedNodes) if (n.nodeType === 1) { note(n); n.querySelectorAll('[class]').forEach(note); }
+      for (const n of r.addedNodes) if (n.nodeType === 1) { note(n); n.querySelectorAll('*').forEach(note); }
     }
   }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 });
@@ -34,4 +39,13 @@ async function missed(page, browser) {
   return found;
 }
 
-module.exports = { watch, missed };
+/** What a button of the page should do and cannot (static/js/acts.js), and every script that the browser refused (server/pagefiles.py may). */
+async function dead(page) {
+  if (page.isClosed() || page.url() === 'about:blank') return [];
+  return page.evaluate(() => [...(window.__actsMet || [])].flatMap(text => {
+    const wrong = typeof Acts === 'undefined' ? 'the page has no acts.js' : Acts.wrong(text);
+    return wrong ? [`${text}: ${wrong}`] : [];
+  }));
+}
+
+module.exports = { watch, missed, dead };

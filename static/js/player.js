@@ -37,7 +37,7 @@ function _rendererLabel() {
 function _rendererRowHtml({ selected, onclick = 'selectRenderer(this.dataset.udn)', icon, name, subHtml, udn = '', gone = false, asleep = false }) {
   return `
     <button class="flex-1 min-w-0 w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors hover:bg-surface-high/60"
-            data-udn="${esc(udn)}" onclick="${onclick}" ${selected ? 'aria-current="true"' : ''} ${gone ? 'disabled' : ''}>
+            data-udn="${esc(udn)}" data-on-click="${onclick}" ${selected ? 'aria-current="true"' : ''} ${gone ? 'disabled' : ''}>
       <i class="bi ${icon} ${selected && !gone ? 'text-primary' : 'text-outline'} ${gone ? 'opacity-[0.45]' : ''} text-xl"></i>
       <span class="flex-1 min-w-0">
         <span class="play-on-name block text-sm truncate ${gone ? 'opacity-70' : ''}">${esc(name)}</span>${asleep ? '<span class="sr-only">Asleep</span>' : ''}
@@ -208,6 +208,12 @@ function _musicName({ album_id, track_id, index, playlist, track_ids, episode })
 }
 
 /** `patience`: ms after which no answer is a failure, for a command that others wait for. */
+function playPrevious() { playerCommand('previous'); }
+function playNext() { playerCommand('next'); }
+function playTracks(ids) { playerCommand('play', { track_ids: ids }); }
+/** The album, from this track on. */
+function playFromTrack(album, track) { playerCommand('play', { album_id: album, track_id: track }); }
+
 async function playerCommand(cmd, body = {}, patience = 0) {
   if (PLAYS.has(cmd) && !playerState?.renderer && !await Asleep.hasDevice({ start: cmd, body, again: () => playerCommand(cmd, body, patience) })) return;
   if (cmd === 'pause' || cmd === 'stop') Asleep.halted();
@@ -888,11 +894,11 @@ function _queueRowHtml(it, total, current = -1) {
   const art = it.art_hash ? `<img alt="" src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const cls = it.current ? 'current' : (it.played ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
-      <button class="track-action" onclick="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
+      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
+      <button class="track-action" data-on-click="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   return `
-    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" onclick="queueJump(${key})" title="Play this track">
+    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" data-on-click="queueJump(${key})" title="Play this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([shownTitle(it), it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(shownTitle(it))}</p>
@@ -923,7 +929,7 @@ async function _loadQueue(force = false, opened = false) {
   const upcoming = items.filter(it => it.pos > q.index).length;
   const total = q.items.length;
   _queueTracks = items.filter(it => !isEpisode(it)).map(it => it.id);
-  const more = '<button id="queue-more" class="queue-more" onclick="_queueMenu(this)" title="More" aria-label="Save or clear what comes next" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>';
+  const more = '<button id="queue-more" class="queue-more" data-on-click="_queueMenu(this)" title="More" aria-label="Save or clear what comes next" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>';
   let html = '';
   let last = null;
   items.forEach(it => {
@@ -1032,3 +1038,9 @@ async function clearUpcoming() {
     _loadQueue(true);
   }
 }
+
+Acts.add({
+  _queueMenu, closeQueue, cycleRepeat, openRendererPicker, playAlbum, playFromTrack, playNext, playPrevious, playTracks, queueAlbum, queueJump,
+  queueMove, queueRemove, queueTracks, searchRenderers, selectRenderer, selectThisBrowser, setVolume, toggleIncognito, togglePlay, toggleQueue,
+  toggleShuffle, volumeStep,
+});

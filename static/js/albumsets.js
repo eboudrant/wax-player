@@ -496,13 +496,14 @@ const AlbumSets = (() => {
         <i class="bi bi-collection text-primary text-lg"></i>
         <div class="set-hint-text"><p class="text-sm font-bold text-on-surface">${text[0]}</p><p class="text-xs text-outline">${text[1]}</p></div>
         <div class="flex gap-2">
-          <button class="btn-primary-new" onclick="AlbumSets.open([${h.album ? `${h.album}, ` : ''}${album.id}])">${h.album ? 'Add it' : 'Group discs'}</button>
-          <button class="btn-ghost-new" data-place="${esc(h.place)}" onclick="AlbumSets.refuse(this.dataset.place, this.closest('.set-hint'))">Not a set</button>
+          <button class="btn-primary-new" data-on-click="AlbumSets.open([${h.album ? `${h.album}, ` : ''}${album.id}])">${h.album ? 'Add it' : 'Group discs'}</button>
+          <button class="btn-ghost-new" data-place="${esc(h.place)}" data-on-click="AlbumSets.refuse(this.dataset.place, this)">Not a set</button>
         </div>
       </div>`;
   }
 
-  async function refuse(place, el) {
+  async function refuse(place, button) {
+    const el = button.closest('.set-hint, article');
     try {
       await post('/api/sets/refuse', { place });
     } catch (e) {
@@ -546,8 +547,8 @@ const AlbumSets = (() => {
         <p class="text-xs text-on-surface-v mt-3 line-clamp-2">${s.discs.map(d => esc(d.name)).join(' · ')}</p>
         <p class="font-mono text-2xs text-outline break-all mt-1">${esc(s.folder)}</p>
         <div class="flex gap-2 mt-3">
-          <button class="btn-primary-new" onclick="AlbumSets.openSuggestion(${i})">${s.album ? 'Add' : 'Group'}</button>
-          <button class="btn-ghost-new" onclick="AlbumSets.refuseSuggestion(${i}, this.closest('article'))">Not a set</button>
+          <button class="btn-primary-new" data-on-click="AlbumSets.openSuggestion(${i})">${s.album ? 'Add' : 'Group'}</button>
+          <button class="btn-ghost-new" data-on-click="AlbumSets.refuseSuggestion(${i}, this)">Not a set</button>
         </div>
       </article>`).join('') : '<p class="text-sm text-outline">Nothing left to group.</p>';
   }
@@ -622,10 +623,10 @@ const AlbumSets = (() => {
   /** On the page of an album that has several discs by itself. */
   const oneHtml = album => {
     const discs = new Set(album.tracks.map(t => t.disc_no || 0)).size;
-    return discs < 2 || album.set || album.arriving ? '' : `<div data-home class="one-disc-line"><span>${plural(discs, 'disc')}</span><button type="button" onclick="AlbumSets.open([${album.id}], null, true)">Make one disc</button></div>`;
+    return discs < 2 || album.set || album.arriving ? '' : `<div data-home class="one-disc-line"><span>${plural(discs, 'disc')}</span><button type="button" data-on-click="AlbumSets.open([${album.id}], null, true)">Make one disc</button></div>`;
   };
 
-  return { open, pickOrder, oneHtml, init, reload, search, save, ungroup, toggleCovers, hintHtml, refuse, renderSummary, openSuggestion, refuseSuggestion: (i, el) => refuse(suggestions[i].place, el) };
+  return { open, pickOrder, oneHtml, init, reload, search, save, ungroup, toggleCovers, hintHtml, refuse, renderSummary, openSuggestion, refuseSuggestion: (i, button) => refuse(suggestions[i].place, button) };
 })();
 
 // ── selecting covers on the wall, to group them: Select albums in the shortcuts menu, or a long press on a cover ──
@@ -730,3 +731,6 @@ const Selection = (() => {
 
   return { active, start, stop, tap, mark, refresh, init, toggleMode: () => (active() ? stop() : start()), group: () => AlbumSets.open(ids) };
 })();
+
+Acts.of('Selection', Selection, 'group stop tap');
+Acts.of('AlbumSets', AlbumSets, 'open openSuggestion pickOrder refuse refuseSuggestion save search toggleCovers ungroup');
