@@ -155,6 +155,14 @@ class OtherServerTest(unittest.TestCase):
         for (_, _, body), there in zip(self.server.told, (30, 60, 50), strict=True):
             self.assertAlmostEqual(body["position"], at + there, delta=1.5)
 
+    def test_a_jump_in_their_next_track(self):
+        self.plays(track(894, "Song 2"))
+        self.pl.tell_other("seek", {"position": 190})
+        self.plays(track(895, "Song 3"))
+        self.server.told.clear()
+        self.pl.tell_other("jump", {"seconds": 30})
+        self.assertLess(self.server.told[0][2]["position"], 60 + self.dev.rel, "not from the place in the one before")
+
     def test_its_listens_are_not_counted_here(self):
         self.plays(track(894, "Song 2"))
         self.pl._last_poll -= 3

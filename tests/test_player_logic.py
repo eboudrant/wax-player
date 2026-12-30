@@ -483,6 +483,43 @@ class PlayerLogicTest(unittest.TestCase):
                 goes_on()
             seek.assert_not_called()
 
+    def test_a_track_that_never_got_to_its_place(self):
+        """Slow to load, or paused meanwhile: a jump is a seek again."""
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+            thread.call_args.kwargs["target"]()
+        self.poll("PLAYING", 20)
+        self.assertEqual(self.jumps(30), ["0:00:50"])
+
+    def test_a_refused_tap_leaves_the_place_to_go_on_at(self):
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.threading, "Thread"):
+            self.pl._seek_once_playing(100)
+        with mock.patch.object(self.dev, "call", side_effect=UpnpError("busy")), self.assertRaises(UpnpError):
+            self.pl.seek(50)
+        self.assertEqual(self.pl._goes_on[1], 100)
+
+    def test_a_jump_to_the_end_and_back_when_the_next_track_has_begun(self):
+        self.poll("PLAYING", 190)
+        self.assertEqual(self.jumps(30), ["0:03:19"])
+        self.dev.uri, self.dev.rel = self.pl._item(1)[0], 1
+        self.assertEqual(self.jumps(-30), ["0:00:00"])
+
+    def test_a_short_seek_is_held_no_longer_than_it_takes(self):
+        self.poll("PLAYING", 20)
+        self.slow_seek()
+        self.pl.seek(25)
+        self.pl._seek_hold.seen -= 2.8  # it says that it plays, and loads
+        self.assertEqual(self.poll("PLAYING", 25)["position"], 25)
+        self.assertIsNone(self.pl._seek_hold)
+
+    def test_a_press_reported_between_two_others(self):
+        self.poll("PAUSED_PLAYBACK", 20)
+        self.assertEqual(self.jumps(2, 2), ["0:00:22", "0:00:24"])
+        self.poll("PAUSED_PLAYBACK", 22)  # the first one is there
+        self.assertEqual(self.jumps(2), ["0:00:26"])
+
     def test_a_jump_is_for_the_track_it_was_made_in(self):
         self.poll("PLAYING", 20)
         self.dev.calls.clear()
