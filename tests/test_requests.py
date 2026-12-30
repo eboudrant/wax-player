@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import browser, config, database, player, renderers, scanner, userdata
+from server import browser, config, database, handler, pagefiles, player, renderers, scanner, userdata
 from server.handler import MAX_BODY_BYTES, Handler
 
 
@@ -189,6 +189,34 @@ class RequestsTest(unittest.TestCase):
         self.assertNotEqual(one, three)
         self.assertIn(b'"/static/gone.js"', three)
         self.assertEqual((old[1]["Cache-Control"], old[2]), ("no-cache", b"// three\n"), "the page of before gets what there is, and does not keep it")
+
+    def test_a_file_that_changes_while_it_is_sent_is_not_kept(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):
+            f = Path(d).resolve() / "a.js"
+            f.write_text("// one\n")
+            v, real = pagefiles.version(f), Path.read_bytes
+
+            def written_again(path):
+                if path == f:
+                    f.write_text("// three\n")
+                return real(path)
+
+            with mock.patch.object(Path, "read_bytes", written_again):
+                _, h, body = self.ask("GET", f"/static/a.js?v={v}")
+        self.assertEqual((h["Cache-Control"], body), ("no-cache", b"// three\n"))
+
+    def test_two_pages_at_once_each_with_its_own_name(self):
+        """An older page that is compressed at the same time does not go out under the newer one's name."""
+        old = ('W/"old"', gzip.compress(b"<html>" + b"old " * 1000))
+
+        class Kept(dict):
+            def __setitem__(self, name, value):
+                super().__setitem__(name, value)
+                super().__setitem__(name, old)
+
+        with mock.patch.object(handler, "_packed", Kept()):
+            _, h, body = self.ask("GET", "/", Accept_Encoding="gzip")
+        self.assertEqual(h["ETag"], f'W/"{pagefiles.content(gzip.decompress(body))}"')
 
     def test_a_file_that_changed_is_sent_again(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "STATIC_DIR", Path(d)):

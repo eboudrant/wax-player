@@ -14,14 +14,19 @@ _ADDRESS = re.compile(r'((?:src|href)="/static/)(?!vendor/)([\w./-]+\.(?:js|css)
 _known: dict[Path, tuple[tuple[int, int], str]] = {}  # a file -> its date and size, and what is in it
 
 
+def content(data: bytes) -> str:
+    """What is in a file, in 12 letters."""
+    return hashlib.sha256(data).hexdigest()[:12]
+
+
 def version(path: Path) -> str:
-    """What is in this file, in 12 letters. "": it cannot be read."""
+    """`content` of this file as it is now. "": it cannot be read."""
     try:
         st = path.stat()
         looks = (st.st_mtime_ns, st.st_size)
         known = _known.get(path)
         if not known or known[0] != looks:
-            known = _known[path] = (looks, hashlib.sha256(path.read_bytes()).hexdigest()[:12])
+            known = _known[path] = (looks, content(path.read_bytes()))
         return known[1]
     except OSError:
         return ""

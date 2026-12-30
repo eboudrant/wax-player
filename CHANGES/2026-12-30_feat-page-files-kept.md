@@ -12,6 +12,7 @@ Prompts summary: look at the speed of the server and the page, the heaviest firs
   asking. The page itself is still asked for at every visit: a file that changed has another address in it, so a new version is seen at once.
 - By its content and not by the version's number: a checkout has no number, and what is the same in the next version is not fetched again.
 - A file asked for without that, or with an older one, is asked about each time, as before: after an update an open page never keeps a wrong file.
+- Each file is read once for an answer: its name, whether it is kept and what is sent are of the same bytes, also when it changes in that moment.
 - From outside such a file is kept by that person's browser only, as the others.
 
 ## Changes
@@ -21,7 +22,7 @@ Prompts summary: look at the speed of the server and the page, the heaviest firs
 ## Verification
 - Old and new in turns, five times each, 100 invented albums, a pretended line of 20 Mbit and 100 ms. Until the albums are there, in the middle:
   first visit 1.70 s and 1.71 s, the next visits 1.44 s and 0.30 s
-- `tests/test_requests.py`: a changed file has another address, an older address is not kept; `tests/test_outside.py`
+- `tests/test_requests.py`: a changed file has another address, an older address is not kept, nor a file that changes while it is sent; `tests/test_outside.py`
 
 ## Files modified
 - `server/pagefiles.py`, `server/handler.py`, `server/door.py`, `tests/test_requests.py`, `tests/test_outside.py`
