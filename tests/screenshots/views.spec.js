@@ -1604,6 +1604,20 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid > *')).toHaveCount(9);
   });
 
+  test('folders: the word that found a folder still finds the folders in it', async ({ page }) => {
+    const albums = FAKE.ALBUMS.slice(0, 3).map((a, i) => ({ ...a, artist: 'Neon Harbor', folder: ['Neon Harbor Live/LP1/First', 'Neon Harbor Live/LP2/Second', 'Else/Other'][i] }));
+    await mockApi(page, { albums });
+    await page.goto('/#library/folders');
+    await page.locator('#filter-input').fill('neon');
+    await page.locator('#browse-body .browse-card', { hasText: 'Neon Harbor Live' }).click();
+    await expect(page.locator('#browse-body .browse-card')).toHaveText([/LP1/, /LP2/]);
+    await expect(page.locator('#browse-body')).toContainText('2 albums');
+    await expect(page.locator('#library-grid')).not.toContainText('No album matches');
+    await page.locator('#filter-input').fill('nowhere');
+    await expect(page.locator('#browse-body .browse-card')).toHaveCount(0);
+    await expect(page.locator('#library-grid')).toContainText('No album matches');
+  });
+
   test('track list, sorted by length', async ({ page }) => {
     await openLibrary(page);
     await page.goto('/#library/tracks');

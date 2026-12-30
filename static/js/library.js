@@ -194,6 +194,12 @@ function namesArtist(text, artist) {
   return name === q || name.replace(/\s[([]?(feat\.?|ft\.?|featuring)\s.*$/, '') === q ? 2 : 1;
 }
 
+/** Each of the words is somewhere in the album: its names, genre, year, format, folder or tags. */
+function albumHas(a, words) {
+  const hay = foldText(`${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')} ${(a.disc_names || []).map(d => d[1]).join(' ')}`);
+  return words.every(w => hay.includes(w));
+}
+
 /** The albums of the page, sorted; `chips` false: without the Liked and tag buttons. */
 function sortedFiltered(chips = true) {
   const q = (document.getElementById('filter-input')?.value || '').trim();
@@ -207,10 +213,7 @@ function sortedFiltered(chips = true) {
   }
   if (q && !browseIsList()) {
     const words = searchWords(q);
-    items = items.filter(a => {
-      const hay = foldText(`${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')} ${(a.disc_names || []).map(d => d[1]).join(' ')}`);
-      return words.every(w => hay.includes(w));
-    });
+    items = items.filter(a => albumHas(a, words));
   }
   const sorters = {
     artist: (a, b) => _cmp(a.artist, b.artist) || (a.year - b.year) || _cmp(a.title, b.title),

@@ -224,6 +224,16 @@ def album_key(album_id: int) -> str:
     return rows[0]["key"]
 
 
+def _as_written(c, key: str, tag: str) -> str:
+    """The tag as other albums have it: "Late Night" is their "late night", not a second tag. (What a client tells
+    later stays as it was told: `tag_at`.)"""
+    r = c.execute(
+        "SELECT tag FROM u.album_tags WHERE album_key != ? AND one_case(tag) = ? GROUP BY tag ORDER BY COUNT(*) DESC, tag LIMIT 1",
+        (key, database.one_case(tag)),
+    ).fetchone()
+    return r["tag"] if r else tag
+
+
 def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
     """The album's tags become `tags`: the ones already there keep who added them, new ones are the request's profile's."""
     key = album_key(album_id)
@@ -237,6 +247,7 @@ def set_album_tags(album_id: int, tags: list[str]) -> list[str]:
     with database.lock():
         c = database.conn()
         have = {r[0]: r for r in c.execute("SELECT tag, created, added_by FROM u.album_tags WHERE album_key = ?", (key,))}
+        clean = [t if t in have else _as_written(c, key, t) for t in clean]
         c.execute("DELETE FROM u.album_tags WHERE album_key = ?", (key,))
         rows = [(key, t, have[t][1], have[t][2]) if t in have else (key, t, now, profiles.current()) for t in clean]
         c.executemany("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, ?)", rows)
@@ -405,7 +416,7 @@ def stats(days: int | None = None, limit: int = 20) -> dict:
     artist = f"CASE WHEN t.id IS NULL THEN p.artist ELSE {database.ARTIST} END"
     one = database.query(
         "SELECT COUNT(*) AS plays, COALESCE(SUM(p.duration), 0) AS seconds, COUNT(DISTINCT p.track_path) AS tracks,"
-        f" COUNT(DISTINCT COALESCE(d.album_key, p.album_key)) AS albums, COUNT(DISTINCT {artist}) AS artists, MIN(played_at) AS first"  # nosec B608 - a constant
+        f" COUNT(DISTINCT COALESCE(d.album_key, p.album_key)) AS albums, COUNT(DISTINCT one_case({artist})) AS artists, MIN(played_at) AS first"  # nosec B608 - a constant
         " FROM u.plays p LEFT JOIN set_discs d ON d.disc_key = p.album_key LEFT JOIN tracks t ON t.path = p.track_path"
         " WHERE p.profile = wax_profile() AND played_at >= ?",
         (since,),
@@ -425,9 +436,11 @@ def stats(days: int | None = None, limit: int = 20) -> dict:
         (since, limit),
     )
     top_artists = database.query(
+        # one artist also when two albums write the name with other capital letters: called as it was played most (SQLite takes MAX's row)
+        "SELECT artist, plays, tracks FROM (SELECT artist, SUM(plays) AS plays, SUM(tracks) AS tracks, MAX(plays) FROM ("
         f"SELECT artist, COUNT(*) AS plays, COUNT(DISTINCT track_path) AS tracks FROM (SELECT {artist} AS artist, p.track_path"  # nosec B608 - a constant
         " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path WHERE p.profile = wax_profile() AND p.played_at >= ?)"
-        " WHERE artist != '' GROUP BY artist ORDER BY plays DESC LIMIT ?",
+        " WHERE artist != '' GROUP BY artist) GROUP BY one_case(artist)) ORDER BY plays DESC LIMIT ?",
         (since, limit),
     )
     recent = database.query(

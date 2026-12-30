@@ -334,7 +334,8 @@ function renderBrowseBody() {
   const parts = browseValue ? browseValue.split('/') : [];
   const crumbs = [['Folders', browseHash('folders', '')]];
   parts.slice(0, -1).forEach((p, i) => crumbs.push([p, browseHash('folders', parts.slice(0, i + 1).join('/'))]));
-  const shown = folders.filter(f => !q || foldText(f.name).includes(foldText(q)));
+  // by its name, or by an album in it: what found this folder still finds the folders inside
+  const shown = folders.filter(f => !q || foldText(f.name).includes(foldText(q)) || f.albums.some(a => albumHas(a, searchWords(q))));
   const total = here.length + folders.reduce((n, f) => n + f.albums.length, 0);
   box.innerHTML = (browseValue ? _browseHeaderHtml(crumbs.length > 1 ? crumbs : [crumbs[0]], parts[parts.length - 1], `${total} albums`) : '') +
     (shown.length ? `<div class="${_CARD_GRID} ${here.length ? 'mb-12' : ''}">${shown.map(f =>

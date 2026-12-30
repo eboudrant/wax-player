@@ -116,7 +116,7 @@ def library_stats() -> dict:
         "decades": sorted(_pairs(decades), key=lambda d: (d["label"] == "Unknown", d["label"])),
         "added": sorted(_pairs(added), key=lambda d: d["label"]),
         "genres": [{"label": genre_names[k], "count": v} for k, v in genres.most_common(TOP)],
-        "artists": _pairs(album_artists, TOP),
+        "artists": _pairs(Counter(database.one_spelling(album_artists)), TOP),
         "folders": [{"display": f["display"], "tracks": f["tracks"], "size": sizes.get(f["name"], 0), "available": f["available"]} for f in folders],
         "yours": {
             "liked_albums": sum(a["liked"] for a in albums),

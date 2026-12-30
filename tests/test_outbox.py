@@ -438,6 +438,9 @@ class NamesTest(Outbox):
             if other:
                 userdata.set_like("album", 2, True)
                 userdata.set_album_tags(2, ["rain"])
+                with database.lock():  # as an older version wrote it, which did not look at the other albums
+                    database.conn().execute("UPDATE u.album_tags SET tag = 'rain' WHERE album_key = ?", (key(2),))
+                    database.conn().commit()
             self.now += 5
             lines = self.like(on=False), self.tag("RAIN", on=False)
             set_id, set_key = self.box()

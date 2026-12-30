@@ -102,7 +102,7 @@ def compute(rows: list[dict], library: dict, now: float, zone: datetime.tzinfo =
             tracks_heard.add(r["track_id"])
         if r["album_id"]:
             albums_heard.add(r["album_id"])
-        artists.add(r["album_artist"] or r["artist"])
+        artists.add(database.one_case(r["album_artist"] or r["artist"]))
         s = sessions[-1] if sessions else None
         if s and r["started_at"] - s["end"] <= SESSION_GAP:
             s["end"] = max(s["end"], r["ended_at"])
@@ -180,7 +180,7 @@ def compute(rows: list[dict], library: dict, now: float, zone: datetime.tzinfo =
         "longest_session": {k: round(v) for k, v in longest_session.items()} if longest_session else None,
         "sessions": len(sessions),
         "heatmap": [[round(v) for v in row] for row in heat],  # [weekday, Monday first][hour]
-        "genres": _ranked(genres),
+        "genres": _ranked(Counter(database.one_spelling(genres))),
         "decades": sorted(_ranked(decades, None), key=lambda d: (d["label"] == "Unknown", d["label"])),
         "formats": _ranked(formats, None),
         "quality": _ranked(quality, None),
