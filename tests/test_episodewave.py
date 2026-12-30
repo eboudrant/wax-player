@@ -15,9 +15,10 @@ from unittest import mock
 
 import test_podcastrelay
 
-from server import config, database, episodewave, player, podcastrelay, podcasts, profiles, renderers
+from server import config, database, episodewave, outward, player, podcastrelay, podcasts, profiles, renderers
 
 PLAYLIST = b"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttps://files.example/part.ts\n#EXT-X-ENDLIST\n"
+PACE = episodewave.PACE
 CONCAT = b"ffconcat version 1.0\nfile '/etc/hosts'\n"
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///etc/hosts"/></svg>'
 
@@ -40,7 +41,7 @@ class Outlines(test_podcastrelay.Publisher):
     def setUp(self):
         super().setUp()
         self.sound = mp3()
-        for name, value in (("_job", None), ("_done", {}), ("_fetched", [])):
+        for name, value in (("_job", None), ("_done", {}), ("_fetched", []), ("PACE", 1e9)):
             p = mock.patch.object(episodewave, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -264,6 +265,13 @@ class Outlines(test_podcastrelay.Publisher):
                 episodewave.want(self.number, "main")
         self.assertIsNone(episodewave._job)
         self.assertEqual(self.fetched(), 1)
+
+    def test_it_leaves_room_on_the_line(self):
+        self.assertLess(outward.SOUND.most / PACE, outward.SOUND.seconds)
+        with mock.patch.object(episodewave, "PACE", len(self.sound) * 2):
+            began = time.monotonic()
+            self.assertIsNotNone(self.wants())
+        self.assertGreater(time.monotonic() - began, 0.45)
 
     def test_a_day_has_an_end(self):
         with mock.patch.object(episodewave, "DAY", len(self.sound) + 10):

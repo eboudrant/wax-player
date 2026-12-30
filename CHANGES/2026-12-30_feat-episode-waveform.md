@@ -11,6 +11,7 @@ Prompts summary: a waveform for episodes would be nice, made on the server when 
   outline is kept: 1000 numbers in `library.db`.
 - Only the player asks for one, after 30 seconds of an episode that somebody plays at home who follows the podcast. Not in private listening: the others would see
   the waveform. Looking at a page, or asking for the waveform, starts nothing.
+- It is fetched at 4 Mbit/s at most, so that what plays keeps its part of the line: some minutes for an episode of an hour.
 - One at a time, of 600 MB at most, 3 GB in a day, with room on the disk for three times the file. One that fails is tried again a day later.
 - It must be the file that plays, from the same place and of the same size: a publisher may put other advertising in each time, and the outline would then
   stand in the wrong places.

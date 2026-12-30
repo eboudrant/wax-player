@@ -36,6 +36,7 @@ WAITS = 30.0  # seconds an episode has played: who looks for one through twenty 
 AGAIN = 86_400.0  # seconds before one that failed is tried again
 SOON = 600.0  # when it was us who had no room
 DAY = 3_000_000_000  # bytes in 24 hours
+PACE = 500_000  # bytes a second at most: what plays comes over the same line. The largest then takes 20 minutes
 SPARE = 3  # the disk has room for so many of them
 LOOKS = 16_000_000  # bytes between two looks at the disk
 SLICE = 0.5  # seconds of sound that ffmpeg measures at once
@@ -209,6 +210,7 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
                 raise _No("it is another file than the one that plays")
             if size > _left_today():
                 raise _No("enough was fetched today", SOON)
+            began = time.monotonic()
             while piece := answer.read():
                 if job.stopped:
                     raise _No("stopped", 0.0)
@@ -225,6 +227,7 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
                     if shutil.disk_usage(folder()).free + got < SPARE * size:
                         raise _No("the disk is too full", SOON)
                 out.write(piece)
+                time.sleep(max(0.0, min(1.0, got / PACE - (time.monotonic() - began))))
     except outward.Refused as e:
         raise _Refused(e.why, SOON if e.why == "busy" else AGAIN) from None
     finally:
