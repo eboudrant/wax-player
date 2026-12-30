@@ -281,7 +281,9 @@ class LabelsTest(unittest.TestCase):
         second = self.album("Second", 8, added=1)
         real = self.musicbrainz
         with mock.patch.object(metadata.urllib.request, "urlopen", lambda r, timeout=0: io.BytesIO(b"[1]") if number(7) in r.full_url else real(r)):
-            self.assertEqual(labels.run_pass(), (1, 1, False))
+            with mock.patch("builtins.print") as said:
+                self.assertEqual(labels.run_pass(), (1, 1, False))
+        self.assertRegex(said.call_args.args[0], r"^  labels: no answer for album \d+ \(\w+\), asked again later$")  # its number, not its name
         self.assertEqual((self.names(second), self.titles()), (["Paper Moon Records"], ["First"]))
 
     def test_an_answer_that_breaks_off_is_that_albums_alone(self):
@@ -292,7 +294,8 @@ class LabelsTest(unittest.TestCase):
             self.c.execute("DELETE FROM u.album_labels")
             self.asked.clear()
             self.trouble = lambda n, odd=odd: odd if number(7) in self.asked[-1].full_url else None
-            self.assertEqual(labels.run_pass(), (1, 1, False), repr(odd))
+            with mock.patch("builtins.print"):
+                self.assertEqual(labels.run_pass(), (1, 1, False), repr(odd))
             self.assertEqual(self.titles(), ["First"])
 
     def test_a_full_disk_ends_the_pass(self):

@@ -239,6 +239,7 @@ def run_pass() -> tuple[int, int, bool]:
             except Exception as e:  # noqa: BLE001 - the network, an answer that breaks off or has another shape: that album alone
                 answers[mbid], _failed[mbid] = None, time.time()
                 failures += 1
+                print(f"  labels: no answer for album {album['id']} ({e.__class__.__name__}), asked again later")
                 if failures >= MAX_FAILURES:
                     print(f"  labels: MusicBrainz does not answer ({e.__class__.__name__}), going on later")
                     return done, found, False
