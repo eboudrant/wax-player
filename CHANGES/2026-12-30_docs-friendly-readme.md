@@ -7,6 +7,7 @@ Android are coming soon.
 
 ## Design
 - The README says what it is, what you need, how to install it and where to read more. No tables of variables, no commands.
+- Whoever runs a server already can ask for early access to the apps, by a form of the owner's.
 - Every technical part has moved to a guide in `docs/`, nearly word for word. `docs/README.md` lists them: for everybody, for the curious, and the project's own notes.
 - The README keeps the headings "Away from home" and "Help", and the words "Backups to Google Drive": other pages and older versions lead there.
 - A third skill, for a server that is installed already. It leads to the guides, and leaves secrets and the switch for outside to the user.

@@ -28,8 +28,8 @@ whole collection is then a wall of covers on your phone, tablet or computer, and
 | | |
 |---|---|
 | **In a browser** | Included. The server has its own web page, for phones, tablets and computers: nothing else to install |
-| **iPhone and iPad app** | Coming soon |
-| **Android app** | Coming soon |
+| **iPhone and iPad app** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
+| **Android app** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
 
 Until the apps are here, add the web page to your phone's Home Screen: it then opens like an app.
 
