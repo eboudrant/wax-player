@@ -20,7 +20,8 @@ Android are coming soon.
 ## Verification
 - `ruff`, all the tests, the demo site built, the plugin's files validated.
 - Every link between the files leads to a file and a heading that exist.
-- Not tried: the new skill with an agent on a real server.
+- The new skill was tried once by another agent on a pretend server, from the source, and corrected after it.
+- Not tried: the new skill with Docker, on a Synology or with a real player.
 
 ## Files modified
 - the files above, `docs/install-synology.md`, `skills/install-wax-player/SKILL.md`, `.claude-plugin/`, `CLAUDE.md`, `tests/test_install_docs.py`

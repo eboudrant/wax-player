@@ -2,6 +2,9 @@
 
 The wizard and Settings cover the usual choices. For the rest, set environment variables, or write them in `data/.env`.
 
+What the start command says wins over `data/.env`: `--port`, `--music`, `--data`, `--offline`, and variables. In Docker, change the container's variables:
+`HTTP_PORT`, `MUSIC_DIR` and `TZ` are always set there, so `data/.env` cannot change them.
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `PUID` / `PGID` | the owner of `/data` | Docker: the user and group the server runs as (`999` when root owns the folder) |

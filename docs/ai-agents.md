@@ -36,4 +36,6 @@ The skills tell the agent to:
 - never ask for your passwords, PIN or secrets: you type those yourself;
 - never open Wax Player's port 8780 to the internet.
 
-They are instructions, not a lock. Read what your agent wants to do before you say yes.
+What the agent reads, such as folder names, album titles and your server's address, goes to the company that makes the agent.
+
+The skills are instructions, not a lock. Read what your agent wants to do before you say yes.
