@@ -110,27 +110,37 @@ def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, s
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
         about: dict[str, str] = {}  # the album
-        named: dict[str, dict[str, str]] = {}
-        whole: set[str] = set()  # one file for many songs: it is not called as the last of them
-        file, current = "", None
+        songs: list[tuple[str, dict[str, str]]] = []  # the file each one begins in, its names
+        file, names, gap = "", {}, False  # gap: only the pause before this song was there so far
         for line in text.splitlines():
-            m = re.match(r'\s*(FILE|TITLE|PERFORMER)\s+"(.*)"', line)
-            if m:
+            if m := re.match(r'\s*FILE\s+"(.*)"', line):
+                file = nfc(m.group(1))
+                if gap:  # the pause stands at the end of the file before, and the names of the song with it: it begins here
+                    songs[-1], gap = (file, names), False
+                else:
+                    names = {}
+                    songs.append((file, names))
+            elif re.match(r"\s*TRACK\s", line) and file:
+                names, gap = {}, False
+                songs.append((file, names))
+            elif file and (m := re.match(r"\s*INDEX\s+(\d+)\s", line)):
+                gap = int(m.group(1)) == 0
+            elif m := re.match(r'\s*(TITLE|PERFORMER)\s+"(.*)"', line):
                 key, val = m.groups()
-                if key != "FILE" and _placeholder(val):
+                if _placeholder(val):
                     continue
-                if key == "FILE":
-                    current = named.setdefault(file := nfc(val), {})
-                elif current is None:
+                if not file:
                     about["album" if key == "TITLE" else "album_artist"] = val
                 else:
-                    if key == "TITLE" and "title" in current:
-                        whole.add(file)
-                    current["title" if key == "TITLE" else "artist"] = val
-                continue
-            m = re.match(r"\s*REM DATE\s+(\d{4})", line)
-            if m and current is None:
+                    names["title" if key == "TITLE" else "artist"] = val
+            elif not file and (m := re.match(r"\s*REM DATE\s+(\d{4})", line)):
                 about["year"] = m.group(1)
+        named: dict[str, dict[str, str]] = {}
+        whole: set[str] = set()  # one file for many songs: it is not called as the last of them
+        for file, names in songs:
+            if "title" in names and "title" in named.get(file, {}):
+                whole.add(file)
+            named.setdefault(file, {}).update(names)
         album = {**about, **album}
         per_file.update({f: {**t, **per_file.get(f, {})} for f, t in named.items() if t and f not in whole})
     return album, per_file
