@@ -398,7 +398,7 @@ def start_background() -> None:
             if not ready():
                 continue
             try:
-                if due_step() | picture_step():
+                if due_step() | (ready() and picture_step()):
                     _wake.set()  # perhaps there is another one
                 if time.monotonic() - tidied > 6 * HOUR:
                     tidied = time.monotonic()

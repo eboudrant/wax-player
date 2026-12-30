@@ -11,7 +11,7 @@ from unittest import mock
 import test_podcastrelay
 from test_player_logic import ScriptedRenderer
 
-from server import browser, config, database, player, podcastrelay, podcasts, profiles, renderers, streammagic
+from server import browser, calibrate, config, database, player, podcastrelay, podcasts, profiles, renderers, streammagic
 from server.upnp.device import UpnpError
 
 CASES = json.loads((Path(__file__).parents[1] / "shared/cases/podcasts.json").read_text())
@@ -603,6 +603,37 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.switch(False)
         self.assertEqual(([e.track for e in self.pl.queue], self.pl.index), ([1, 2], 1))
         self.assertNotIn("SetAVTransportURI", str(self.dev.calls), "nothing begins by itself")
+
+    def test_turned_off_while_the_device_wakes_up_or_the_queue_moves(self):
+        real = self.pl._wake_for
+
+        def wake(number):
+            real(number)
+            with self.pl._numbers:
+                self.pl._held = self.pl._commands  # Pause was pressed: it would only stand ready
+            renderers.save_settings(podcasts=False)
+
+        with mock.patch.object(self.pl, "_wake_for", wake), self.assertRaises(UpnpError):
+            self.pl.play_episode(self.number)
+        self.assertEqual(self.pl.queue, [])
+        self.dev.calls.clear()
+        self.pl._take_over({"queue": player._entries([1, self.number, 2]), "index": 1, "cursor": None, "at": 700.0, "mode": "play"})
+        self.assertEqual(([e.track for e in self.pl.queue], self.pl.index), ([1, 2], 1))
+        self.assertNotIn("Play", self.dev.calls)
+
+    def test_turned_off_during_a_calibration(self):
+        """What played before it comes back, or nothing: never another track."""
+        for at, back in ((0, None), (1, 1)):
+            renderers.save_settings(podcasts=True)
+            self.pl.queue, self.pl.index = player._entries([self.number, 1, 2]), at
+            self.pl.transport, self.pl.external = "PLAYING", False
+            saved = calibrate._saved_state(self.pl)
+            self.switch(False)
+            self.dev.calls.clear()
+            calibrate._restore(calibrate.Restore(self.pl, saved))
+            self.assertEqual("Play" in self.dev.calls, back is not None)
+            if back:
+                self.assertEqual(self.pl.queue[self.pl.index].track, back)
 
     def test_a_saved_queue_while_they_are_off(self):
         saved = self.root / "queue.json"

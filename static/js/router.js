@@ -54,6 +54,7 @@ function routeFromHash(hash = location.hash) {
     return;
   }
   const [view, mode, ...rest] = (OUTSIDE && hash.startsWith('#settings') ? '#library' : hash).replace('#', '').split('/');
+  if (view === 'library' && mode === 'podcasts' && Podcasts.off()) history.replaceState(null, '', '#library');
   if (view === 'library') setBrowse(mode || 'albums', rest.length ? decodeURIComponent(rest.join('/')) : '');
   navigateTo(['playlist', 'podcast'].includes(view) ? 'library' : view || 'library');  // one without a number
   if (view === 'settings') {

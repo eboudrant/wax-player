@@ -718,7 +718,7 @@
       const before = s.queue.slice(0, Math.max(0, s.index)).filter(q => !isEpisode(q.track)).length;
       if (here) {
         closeListen('stopped');
-        Object.assign(s, { playing: false, stopped: true, posBase: 0 });
+        Object.assign(s, { playing: false, stopped: true, posBase: 0, sleep: null });
       }
       s.queue = s.queue.filter(q => !isEpisode(q.track));
       s.index = s.queue.length ? Math.min(before, s.queue.length - 1) : -1;

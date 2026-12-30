@@ -7506,8 +7506,16 @@ test.describe('podcasts', () => {
     await expect(page.locator('#library-grid > *').first()).toBeVisible();
     await expect(tab).toBeHidden();
     await expect(page).toHaveURL(/#library$/);
+    const asked = [];
+    page.on('request', r => { if (r.url().includes('/api/podcasts')) asked.push(r.url()); });
+    await page.goto('about:blank');
     await page.goto('/#podcast/1');
     await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(page).toHaveURL(/#library$/);
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => { location.hash = '#library/podcasts'; });
+    await expect(page).toHaveURL(/#library$/);
+    expect(asked).toEqual([]);
     await page.goto('/#settings/experimental');
     await page.getByRole('switch', { name: 'Podcasts' }).click();
     await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 turned on');

@@ -156,7 +156,7 @@ def _saved_state(pl) -> dict:
         at = pos
     # the listen goes on afterwards: what was heard still counts towards one play, not a second one
     listen = {"entry": pl.listen_entry, "listened": pl.listened, "counted": pl.counted}
-    return {"mode": mode, "index": pl.index, "at": at, "listen": listen}
+    return {"mode": mode, "entry": pl.queue[pl.index].entry if ours else None, "at": at, "listen": listen}
 
 
 def start(pl) -> dict:
@@ -275,21 +275,23 @@ def _restore(run: Run | Restore):
         except UpnpError:
             pass
         saved = run.saved
+        # the queue may be a shorter one meanwhile: by its entry, and nothing when that is gone
+        index = next((i for i, e in enumerate(pl.queue) if e.entry == saved["entry"]), -1)
         pl._started += 1
         pl.clock.reset()
         try:
-            if saved["mode"] == "play" and 0 <= saved["index"] < len(pl.queue):
-                pl._play_at(saved["index"])
+            if saved["mode"] == "play" and index >= 0:
+                pl._play_at(index)
                 listen = saved["listen"]
-                if listen["entry"] == pl.queue[saved["index"]].entry:  # the same listen goes on: no second play
+                if listen["entry"] == pl.queue[index].entry:  # the same listen goes on: no second play
                     pl.listen_entry, pl.listened, pl.counted = listen["entry"], listen["listened"], listen["counted"]
                 if saved["at"] >= 1:
                     pl._seek_once_playing(saved["at"])
-            elif saved["mode"] == "pause" and 0 <= saved["index"] < len(pl.queue):
-                url, meta = pl._item(saved["index"])
+            elif saved["mode"] == "pause" and index >= 0:
+                url, meta = pl._item(index)
                 dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
                 pl.transport, pl.user_stopped, pl.position = "STOPPED", True, saved["at"]
-                pl.index = saved["index"]
+                pl.index = index
             else:
                 pl.transport, pl.user_stopped = "STOPPED", True
         except UpnpError as e:

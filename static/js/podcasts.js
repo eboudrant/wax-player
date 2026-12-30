@@ -24,6 +24,7 @@ const Podcasts = (() => {
   const JUMP = 30;           // seconds
 
   let on = null;        // whether there are podcasts here (Settings > Experimental); null: the server has not said yet
+  let changes = 0;      // how often it was changed in this page: a status asked before that is out of date
   let mine = null;      // GET /api/podcasts; null: not asked yet, false: it could not be had
   let askedAt = 0;
   let checkedAt = 0;
@@ -585,22 +586,28 @@ const Podcasts = (() => {
     if (currentView === 'podcast') {
       page = null;
       fromApp = false;
-      location.replace('#library/podcasts');
+      if (on || location.hash !== '#now') location.replace('#library/podcasts');
     } else page = null;
     if ($('podcast-body')) $('podcast-body').innerHTML = '';
     if (_onTab()) draw();
   }
 
   /** Whether podcasts are turned on here (GET /api/status): their tab, and what shows them. */
-  function here(now) {
-    if (!!now === on) return;
+  function here(now, asked = changes) {
+    if (!!now === on || asked !== changes) return;
     const before = on;
     on = !!now;
     document.querySelector('.browse-tab[data-mode="podcasts"]').classList.toggle('hidden', !on);
     const leave = !on && (currentView === 'podcast' || _onTab());
     if (!on && browseMode === 'podcasts') setBrowse('albums');
     if (before !== null) again();  // before the address is set: it goes to the list from a podcast's page
-    if (leave) location.replace('#library');
+    if (leave && location.hash !== '#now') location.replace('#library');  // else the way back from that screen leads there (router.js)
+  }
+
+  /** The switch in Settings was used here. */
+  function chosen(now) {
+    changes++;
+    here(now);
   }
 
   function _listen() {
@@ -618,7 +625,7 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    here, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day,
+    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day,
     lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => [...(page?.items || []), mine?.go_on].find(e => e?.id === id)?.title || '',
   };

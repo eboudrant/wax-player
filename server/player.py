@@ -142,6 +142,17 @@ def _entries(track_ids: list[int]) -> list[Entry]:
     return [Entry(_new_entry_id(), int(t), profiles.current()) for t in track_ids]
 
 
+def _without_episodes(moved: dict) -> dict:
+    """What `_hand_over` gave, with the music only. What played goes on when it is music."""
+    queue, index = moved["queue"], moved["index"]
+    music = [e for e in queue if not podcasts.is_one(e.track)]
+    if len(music) == len(queue):
+        return moved
+    here = 0 <= index < len(queue) and podcasts.is_one(queue[index].track)
+    before = sum(not podcasts.is_one(e.track) for e in queue[: max(0, index)])
+    return {**moved, "queue": music, "index": min(before, len(music) - 1) if index >= 0 else -1, **({"mode": "", "at": 0.0} if here else {})}
+
+
 def _reserve_entry_ids(used: list[int]) -> None:
     """New entries get ids above the restored ones, so no two entries ever share an id. Each device's queue is restored on
     its own, some long after the start (a browser's, when its page comes back): the ids only ever go up."""
@@ -551,6 +562,8 @@ class Player:
         """(lock held) Take a queue handed over by _hand_over: it plays on from about the same point, or waits paused."""
         self._close_listen("stopped")
         self.listen_entry = None
+        if not podcasts.ready():  # turned off while the queue was on its way
+            moved = _without_episodes(moved)
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
         self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
         self.ended = moved.get("ended", False)
@@ -757,6 +770,8 @@ class Player:
             held = self._holds(number)
             if number < self._chosen:
                 return self.state()  # other music was chosen while the device woke up
+            if any(map(podcasts.is_one, track_ids)) and not podcasts.ready():
+                raise UpnpError("podcasts are turned off")  # while the device woke up
             self.queue = _entries(track_ids)
             self.version += 1
             self.history_cursor = None

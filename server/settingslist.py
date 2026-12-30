@@ -7,6 +7,7 @@ here is only what changes: the values, and why one cannot be changed now. The we
 kind: switch (true, false), choice (one of `choices`), range (a slider: min, max, step), number (typed), time ("HH:MM").
 says: how a number is said: for that very number, else "+" or "-" by its sign, "{}" being the number without it.
 large: of use in a large window only (the meters). off: why it cannot be changed now, "" when it can.
+Not listed: the switch for podcasts (/api/settings/podcasts), which would do nothing in a client that has none. One that has them asks for it itself.
 A change is a POST to `path` with `with` and {field: the value}; then the list is asked again. A choice with `ask` is confirmed first."""
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from server import autoupdate, backup, history, podcasts, scanner, streamed, updates
+from server import autoupdate, backup, history, scanner, streamed, updates
 
 PAGES = json.loads((Path(__file__).parent / "settingslist.json").read_text(encoding="utf-8"))
 EMPTY = {"help": "", "words": "", "choices": [], "min": 0, "max": 0, "step": 0, "says": {}, "large": False, "off": "", "with": {}}
@@ -58,9 +59,9 @@ def _own(queue_mode: str) -> tuple[dict, dict, dict]:
         "backup_library": b["include_library"],
         "update_check": u["check"]["on"] and not u["check"]["offline"],
     }
-    small, shows = streamed.public(), podcasts.public()
-    values |= {"podcasts": shows["on"], "small_stream": small["on"]}
-    off = {"podcasts": "" if shows["on"] else shows["off"], "small_stream": small["off"]}
+    small = streamed.public()
+    values["small_stream"] = small["on"]
+    off = {"small_stream": small["off"]}
     if u["check"]["locked"]:
         off["update_check"] = "Turned off for this server (UPDATE_CHECK=0)."
     elif u["check"]["offline"]:

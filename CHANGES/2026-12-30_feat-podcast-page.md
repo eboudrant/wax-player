@@ -10,6 +10,8 @@ approved before; 30 seconds back and forward are part of it.
 ## Design
 - Podcasts are an experiment: off until an admin turns them on in Settings > Experimental, at home. While they are off the server answers nothing about them,
   fetches nothing and plays no episode. Turned off while one plays, that ends, its place is kept, and the queue goes on without it. Turned on again, all is there.
+- The switch is not in `/api/settings`: a client that has no podcasts would show it for nothing.
+- A timing calibration or a device test gives back what played by its line in the queue, not by its place there: the queue can be shorter afterwards.
 - `METADATA_ONLINE=0` wins over the switch. A restored backup brings the switch back as it was in the backup, like every other setting.
 - The tab stands after "Playlists". On top "Go on", with the episode begun last; then the podcasts, with how many episodes are new.
 - "Add a podcast" takes the link of its page or of its feed, and shows what was found before anything is added. It is there at home only.
@@ -35,4 +37,4 @@ approved before; 30 seconds back and forward are part of it.
 
 ## Files modified
 `static/js/podcasts.js`, `static/index.html`, `static/styles.css`, `static/js/{album,asleep,browse,browser-player,library,nowplaying,player,profiles,router,shortcuts,sleep,waveform}.js`,
-`static/lab/components.html`, `server/{handler,hello,player,podcastrelay,podcasts,settingslist}.py`, `server/settingslist.json`, `static/js/{init,settings}.js`, `tools/shared_files.js`, `demo/`, `shared/`, `tests/`, `docs/using.md`, `docs/configuration.md`, `skills/set-up-wax-player/SKILL.md`, `CLAUDE.md`
+`static/lab/components.html`, `server/{calibrate,handler,hello,player,podcastrelay,podcasts,settingslist}.py`, `server/settingslist.json`, `static/js/{init,settings}.js`, `tools/shared_files.js`, `demo/`, `shared/`, `tests/`, `docs/using.md`, `docs/configuration.md`, `skills/set-up-wax-player/SKILL.md`, `CLAUDE.md`
