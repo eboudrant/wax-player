@@ -58,7 +58,8 @@ Then open the address of your server in a browser. A short wizard asks where you
 - **Album stories and missing covers**, found online if you want. Then album titles and artists are sent to the services that have them.
 - **Looks after itself**: new music shows up by itself, your likes and playlists are backed up every day, and in Docker new versions install from the page.
 
-Wax Player leaves your music files as they are. Only a duplicate copy that you choose to remove is moved, to a trash folder.
+Wax Player never changes your music files. If you have an album twice, it can remove the copy you don't want, but only when you ask, and it goes to a
+trash folder first.
 
 **Good to know before you start:** it does not read AAC, Apple Lossless, OGG or DSD files, and it does not play the same music in several rooms in step.
 [Everything it does](docs/using.md#everything-it-does), and [what it does not do](docs/using.md#what-it-does-not-do)
