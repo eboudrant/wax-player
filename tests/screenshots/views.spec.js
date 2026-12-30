@@ -7479,7 +7479,7 @@ test.describe('podcasts', () => {
 
   test('nothing new, and back to all; one marked by hand is drawn at once', async ({ page }) => {
     await openOne(page, 2);
-    const rows = await page.locator('.pod-line').count(), chip = name => page.locator('.filter-chip', { hasText: name });
+    const rows = await page.locator('.pod-line').count(), chip = name => page.locator('.pod-which .filter-chip', { hasText: name });
     await chip('New').click();
     await expect(page.locator('#podcast-lines')).toHaveText('Nothing new.');
     await chip('All').click();
