@@ -35,6 +35,11 @@ the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/play
 **A jump** (`"jump"` in `can`): `POST /api/player/jump` `{"seconds": 30}` or `-30`, 600 at most each way, counted by the server from where the device is at that moment, not from what
 a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.
 
+**An episode of a podcast** plays with `POST /api/player/play` `{"episode": <its number>}`, from where this profile stopped, or `{"from_start": true}` with it. It is alone in the
+queue, the music stops after it, and repeat does not apply. In `/api/player` and the queue it has the shape of a track, with `"kind": "episode"`, `"podcast"` and `album_id` 0: no heart, no
+playlist, no waveform, no levels. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
+`cases/podcasts.json`. 404: not one of this profile's.
+
 **One disc** (`"one_disc"` in `can`): a set, or one album of several discs, can be one disc. `GET /api/sets/draft?albums=<ids>` then has `merged`, `order_from` ("files",
 "tags", "albums" or "hand") and `tracks` in their order; `&alone=1` leaves likely sets out, for one album. `POST /api/sets` and `/api/sets/<id>` take `"merged": true` and `tracks`,
 a list of `{"id"}` or `{"ref"}` in the order wanted: they get the numbers 1 to n. Without `merged` a set stays as it is. A set made one disc has `"merged": true` on its page, one

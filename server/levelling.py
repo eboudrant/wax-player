@@ -148,6 +148,14 @@ class Leveller:
                 gain = 0.0  # not measured yet: the listener's volume as it is
             self._apply(gain, album_key)
 
+    def nothing_to_level(self) -> None:
+        """What starts has no loudness of its own (an episode): the listener's volume as it is."""
+        with self.lock:
+            self.cancel()
+            if self.on() and self.album_key is not None and abs(self.gain) >= 0.5:
+                self._apply(0.0, None)
+            self.album_key, self.carried = None, False
+
     def _apply(self, gain: float, album_key: str | None) -> None:
         dev = self.pl.device
         udn = self._udn()

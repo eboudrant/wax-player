@@ -1,0 +1,306 @@
+"""An episode is played and its place is kept (server/player.py, server/podcasts.py): a scripted device, an invented podcast, a pretend internet."""
+
+import json
+import subprocess
+import time
+from pathlib import Path
+from unittest import mock
+
+import test_podcastrelay
+from test_player_logic import ScriptedRenderer
+
+from server import config, database, player, podcasts, profiles, renderers, streammagic
+from server.upnp.device import UpnpError
+
+CASES = json.loads((Path(__file__).parents[1] / "shared/cases/podcasts.json").read_text())
+LENGTH = 3600
+
+
+class EpisodeTest(test_podcastrelay.Publisher):
+    def setUp(self):
+        super().setUp()
+        self.dev = ScriptedRenderer()
+        self.sought: list[str] = []
+        real = self.dev.call
+
+        def call(service_type, action, **args):
+            if action == "Seek":
+                self.sought.append(args["Target"])
+                h, m, s = args["Target"].split(":")
+                self.dev.rel = int(h) * 3600 + int(m) * 60 + int(float(s))
+            if action == "SetAVTransportURI":
+                self.meta = args["CurrentURIMetaData"]
+            out = real(service_type, action, **args)
+            if action == "GetPositionInfo":
+                out |= {"RelTime": player.hms(self.dev.rel), "TrackDuration": player.hms(self.dev.dur)}
+            return out
+
+        self.dev.call = call
+        streammagic._known[self.dev.udn] = False
+        for obj, name, value in (
+            (config, "PUBLIC_HOST", "127.0.0.1"),
+            (renderers, "SETTINGS_FILE", self.root / "settings.json"),
+            (player, "POLL_SECONDS", 3600),
+            (player, "_zones", {}),
+        ):
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        with renderers._lock:
+            renderers._devices[self.dev.udn] = self.dev
+        self.addCleanup(renderers._devices.pop, self.dev.udn, None)
+        player._action_cache[self.dev.udn] = {"SetAVTransportURI", "Play", "SetNextAVTransportURI"}
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'A\x1fa', 'Album', 'Artist', 'A')")
+        for n in (1, 2):
+            c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, track_no, duration, album_id)"
+                      " VALUES (?, ?, 'A', 0, 0, ?, 'Artist', 'Album', ?, 200, 1)", (n, f"A/0{n}.flac", f"Song {n}", n))  # fmt: skip
+        c.commit()
+        self.pl = self.a_player()
+
+    def a_player(self, **kw):
+        pl = player.Player(poll=False, udn=self.dev.udn, **kw)
+        pl.device = self.dev
+        return pl
+
+    def poll(self, transport, rel, dur=LENGTH):
+        self.dev.transport, self.dev.rel, self.dev.dur = transport, rel, dur
+        self.pl._poll()
+        return self.pl.state()
+
+    def later(self, seconds=31):
+        """The last time a place was kept is so long ago."""
+        self.pl._spot_kept -= seconds
+
+    def place(self, who="main"):
+        rows = database.query("SELECT position, played FROM u.podcast_places WHERE profile = ? AND episode = 1", (who,))
+        return (rows[0]["position"], rows[0]["played"]) if rows else None
+
+    def put(self, position, played=0, who="main"):
+        with database.lock():
+            database.conn().execute("INSERT OR REPLACE INTO u.podcast_places (profile, episode, position, played, changed) VALUES (?, 1, ?, ?, ?)",
+                                    (who, position, played, time.time() - 100))  # fmt: skip
+            database.conn().commit()
+
+    def until(self, what):
+        end = time.monotonic() + 5
+        while not what() and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertTrue(what())
+
+    # ── the rules ──
+
+    def test_the_shared_rules(self):
+        for c in CASES["over"]:
+            self.assertEqual(podcasts.over(c["position"], c["duration"]), c["over"], c["name"])
+        for c in CASES["goes_on_at"]:
+            self.assertEqual(podcasts.goes_on_at(c["position"], c["played"]), c["at"], c["name"])
+
+    # ── what the device and the page are told ──
+
+    def test_it_plays_like_a_track(self):
+        self.pl.play_tracks([1, 2])
+        s = self.pl.play_episode(self.number)
+        self.assertEqual(
+            (s["queue_length"], s["has_next"], s["track"]["kind"], s["track"]["id"], s["track"]["liked"]), (1, False, "episode", self.number, False)
+        )
+        self.assertTrue(self.dev.uri.startswith(f"http://127.0.0.1:{config.HTTP_PORT}/media/{self.number}.mp3?e="))
+        self.assertIn("audio/mpeg:DLNA.ORG_OP=01", self.meta)
+        self.assertNotIn("files.example", self.meta + json.dumps(s) + json.dumps(self.pl.queue_view()))
+        shown = self.pl.queue_view()["items"][0]
+        self.assertEqual((shown["kind"], shown["album_id"], shown["by"]), ("episode", 0, "main"))
+
+    def test_its_kind_is_by_its_bytes(self):
+        self.sound = b"\0\0\0\x20ftypM4A " + self.sound[12:]
+        self.pl.play_episode(self.number)
+        self.assertIn(".m4a?e=", self.dev.uri)
+        self.assertIn("audio/mp4", self.meta)
+
+    def test_one_that_cannot_be_had_leaves_the_music(self):
+        self.pl.play_tracks([1, 2])
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(500)
+        with self.assertRaises(UpnpError):
+            self.pl.play_episode(self.number)
+        self.assertEqual((self.pl.state()["track"]["id"], self.pl.state()["queue_length"]), (1, 2))
+
+    def test_no_program_gets_it_and_nothing_of_music_is_written(self):
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a program was started")):
+            self.pl.play_episode(self.number)
+            for at in range(0, 400, 40):
+                self.poll("PLAYING", at)
+                self.pl._last_poll -= 40
+        self.assertIsNone(database.get_track(self.number))
+        for table in ("plays", "listens"):
+            self.assertEqual(database.query(f"SELECT 1 FROM u.{table}  /* every profile */"), [])  # noqa: S608
+
+    # ── the place ──
+
+    def test_its_place_is_kept_now_and_then(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 20)
+        self.assertIsNone(self.place())
+        self.later()
+        self.poll("PLAYING", 31)
+        self.assertEqual(self.place(), (31, 0))
+        self.poll("PLAYING", 40)
+        self.assertEqual(self.place(), (31, 0))
+        self.poll("PAUSED_PLAYBACK", 41)
+        self.assertEqual(self.place(), (40, 0))
+        self.assertEqual(podcasts.listing()["go_on"]["position"], 40)
+
+    def test_it_is_kept_when_something_else_plays_or_the_server_stops(self):
+        for name in ("play", "end", "keep_places", "_hand_over", "_gone"):
+            leaves = {"play": lambda: self.pl.play_tracks([1]), "keep_places": player.keep_places}.get(name) or (lambda name=name: getattr(self.pl, name)())
+            self.put(0)
+            self.pl = self.a_player()
+            player._zones[self.dev.udn] = self.pl
+            self.pl.play_episode(self.number, from_start=True)
+            self.poll("PLAYING", 500)
+            leaves()
+            self.assertEqual(self.place(), (500, 0), name)
+
+    def test_play_goes_on_at_the_place(self):
+        self.put(1800)
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 0)
+        self.poll("PAUSED_PLAYBACK", 0)
+        self.assertEqual(self.place(), (1800, 0), "not there yet: the place stays")
+        self.poll("PLAYING", 1)
+        self.until(lambda: self.sought)
+        self.assertEqual(self.sought, ["0:29:55"])
+        self.until(lambda: self.pl._goes_on is None)
+        self.later()
+        self.poll("PLAYING", 1797)
+        self.assertEqual(self.place(), (1797, 0))
+
+    def test_from_the_start(self):
+        for place in ((1800, 0), (0, 1)):
+            self.put(*place)
+            self.pl.play_episode(self.number, from_start=not place[1])
+            self.assertIsNone(self.pl._goes_on)
+
+    def test_a_queue_that_comes_to_an_episode_begins_it_at_its_place(self):
+        self.put(1800)
+        self.pl.play_tracks([1])
+        self.pl.queue += player._entries([self.number])
+        self.poll("PLAYING", 197, 200)
+        self.assertNotIn("SetNextAVTransportURI", self.dev.calls)
+        self.poll("STOPPED", 0, 200)
+        self.assertEqual((self.pl.index, self.pl._goes_on[1]), (1, 1795))
+
+    def test_the_last_minute_is_the_end(self):
+        self.pl.play_episode(self.number)
+        self.later()
+        self.poll("PLAYING", 3541)
+        self.assertEqual(self.place(), (0, 1))
+        self.pl.seek(600)
+        self.poll("PLAYING", 600)
+        self.assertEqual(self.place(), (600, 0), "gone back: not over after all")
+
+    def test_music_stops_after_it_also_when_it_repeats(self):
+        for mode in ("all", "one"):
+            self.pl.repeat = mode
+            self.pl.play_episode(self.number, from_start=True)
+            self.assertFalse(self.pl.state()["has_next"])
+            self.poll("PLAYING", LENGTH - 2)
+            starts = self.dev.calls.count("Play")
+            self.poll("STOPPED", 0)
+            self.assertEqual((self.dev.calls.count("Play"), self.pl.ended, self.place()), (starts, True, (0, 1)))
+
+    def test_what_is_said_by_hand_while_it_plays_holds(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 100)
+        podcasts.mark(self.number, True)
+        self.later()
+        self.poll("PLAYING", 140)
+        self.assertEqual(self.place(), (0, 1))
+        self.pl.play_episode(self.number)
+        self.later()
+        self.poll("PLAYING", 40)
+        self.assertEqual(self.place(), (40, 0), "played once more")
+
+    def test_a_jump_is_kept_soon_also_while_it_is_paused(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 100)
+        self.pl.jump_by(300)
+        self.poll("PLAYING", 401)
+        self.assertGreaterEqual(self.place()[0], 400)
+        self.poll("PAUSED_PLAYBACK", 401)
+        self.pl.seek(1000)
+        self.poll("PAUSED_PLAYBACK", 1000)
+        self.assertEqual(self.place(), (1000, 0))
+
+    def test_nothing_is_kept_in_private(self):
+        profiles.keep("incognito", True, "main")
+        self.pl.play_episode(self.number)
+        for at in (10, 50, 90):
+            self.later()
+            self.poll("PLAYING", at)
+        self.poll("PAUSED_PLAYBACK", 90)
+        self.assertIsNone(self.place())
+
+    def test_it_was_heard_until_private_began(self):
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 77)
+        self.pl.set_incognito(True)
+        self.later()
+        self.poll("PLAYING", 200)
+        self.poll("PAUSED_PLAYBACK", 200)
+        self.assertEqual(self.place(), (77, 0))
+
+    def test_numbers_that_are_none(self):
+        for position, duration in ((float("nan"), 10), (5, float("inf"))):
+            self.assertFalse(podcasts.keep_place(self.number, "main", position, duration, 0))
+        self.assertIsNone(self.place())
+
+    def test_a_length_the_feed_did_not_say(self):
+        said = podcasts.episode(self.number)["duration"]
+        podcasts.keep_place(self.number, "main", 5, 1234.6, 0)
+        self.assertEqual(podcasts.episode(self.number)["duration"], said or 1234)
+        database.conn().execute("UPDATE u.podcast_episodes SET duration = 0")
+        podcasts.keep_place(self.number, "main", 6, 1234.6, 0)
+        self.assertEqual(podcasts.episode(self.number)["duration"], 1234)
+
+    # ── whose it is ──
+
+    def test_only_who_follows_it_plays_it_and_has_a_place(self):
+        other = profiles.add("Bo", None)
+        with profiles.use(other), self.assertRaises(podcasts.NotHere):
+            self.pl.play_episode(self.number)
+        self.assertFalse(podcasts.keep_place(self.number, other, 50, 100, 0))
+        self.assertIsNone(self.place(other))
+        podcasts.remove(1)
+        self.assertFalse(podcasts.keep_place(self.number, "main", 50, 100, 0))
+
+    def test_the_request(self):
+        with mock.patch.object(player, "zone_for", lambda *a, **k: self.pl):
+
+            def said(**body):
+                return self.ask(self.home, "POST", "/api/player/play", json.dumps(body), X_Wax_Client="c1", Content_Type="application/json")[0]
+
+            self.assertEqual(said(episode=self.number), 200)
+            for wrong in (self.number + 1, 1, True, "1", None, 1.5):
+                self.assertEqual(said(episode=wrong), 404, wrong)
+            self.assertEqual(said(track_ids=[1, self.number]), 400)
+
+    # ── a restart ──
+
+    def test_a_saved_queue(self):
+        kept = self.root / "queue.json"
+        self.pl = self.a_player(queue_file=kept)
+        self.pl.play_tracks([1])
+        self.pl.queue += player._entries([self.number])
+        self.pl.version += 1
+        self.pl._save_queue()
+        self.assertEqual([e.track for e in self.a_player(queue_file=kept).queue], [1, self.number])
+        with mock.patch.object(podcasts, "is_one", lambda n: False):  # as an older server reads it
+            paths = json.loads(kept.read_text())["paths"]
+            self.assertEqual(list(database.track_ids_by_path(paths, since=1.0).values()), [1])
+        database.conn().execute("DELETE FROM u.podcast_episodes")
+        self.assertEqual([e.track for e in self.a_player(queue_file=kept).queue], [1])
+
+    def test_the_volume_is_the_listeners_own(self):
+        with mock.patch.object(self.pl.lev, "on", lambda: True), mock.patch.object(self.pl.lev, "_apply") as apply:
+            self.pl.lev.album_key, self.pl.lev.gain = "A", -6.0
+            self.pl.play_episode(self.number)
+        apply.assert_called_once_with(0.0, None)

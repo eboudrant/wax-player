@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import random
 import re
 import secrets
@@ -464,6 +465,77 @@ def episode(asked) -> dict:
             raise NotHere
         links = [{"url": u, "host": podcastfeed.host(u)} for u in row["links"].split("\n") if u]
         return {**_episode(row), "notes": row["notes"], "links": links}
+
+
+# ── playing (server/player.py) ────────────────────────────
+
+LONG = 300.0  # seconds: an episode of that length or more is over a while before its end
+CLOSING = 60.0  # which is that long: thanks, music, advertising
+END_MARGIN = 5.0  # a short one: only its end
+LONGEST = 360_000.0  # seconds, whatever a device says
+EARLIER = 5.0  # Play goes on a little before the place
+
+
+def over(position: float, duration: float) -> bool:
+    """Whether an episode that got this far is played. A rule of every client, as `goes_on_at`: shared/cases/podcasts.json."""
+    return duration > 0 and duration - position <= (CLOSING if duration >= LONG else END_MARGIN)
+
+
+def goes_on_at(position: float, played: bool) -> float:
+    return 0.0 if played else max(0.0, position - EARLIER)
+
+
+def as_track(asked: int) -> dict | None:
+    """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
+    track's number asks here (database.get_track knows no episode), so no program ever gets one."""
+    rows = database.query(
+        "SELECT e.title, e.duration, e.podcast, p.title AS name FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
+        (asked - NUMBERS,),
+    )
+    if not rows:
+        return None
+    e = rows[0]
+    return {
+        "id": asked,
+        "kind": "episode",
+        "podcast": e["podcast"],
+        "title": e["title"],
+        "artist": e["name"],
+        "album": e["name"],
+        "album_id": 0,
+        "disc_no": None,
+        "disc_name": "",
+        "art_hash": "",
+        "duration": e["duration"],
+    }
+
+
+def begins_at(asked: int, who: str) -> float:
+    """Where Play begins an episode for this profile."""
+    rows = database.query("SELECT position, played FROM u.podcast_places WHERE profile = ? AND episode = ?", (who, asked - NUMBERS))
+    return goes_on_at(rows[0]["position"], bool(rows[0]["played"])) if rows else 0.0
+
+
+def keep_place(asked: int, who: str, position: float, duration: float, since: float) -> bool:
+    """How far this profile got while it played. Only in what it follows, and not over what it said by hand after `since`, or got to
+    elsewhere: that it is played. The last word wins otherwise. True when it was kept."""
+    if not (math.isfinite(position) and math.isfinite(duration)):
+        return False
+    position, ended = max(0.0, min(position, LONGEST)), over(position, duration)
+    with database.lock():
+        c = database.conn()
+        kept = c.execute(
+            "INSERT INTO u.podcast_places (profile, episode, position, played, changed)"
+            " SELECT f.profile, e.id, ?, ?, ? FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast"
+            " WHERE e.id = ? AND f.profile = ? AND f.ended IS NULL"
+            " ON CONFLICT(profile, episode) DO UPDATE SET position = excluded.position, played = excluded.played, changed = excluded.changed"
+            " WHERE NOT (played AND changed > ?)",
+            (0.0 if ended else round(position, 1), ended, time.time(), asked - NUMBERS, who, since),
+        ).rowcount
+        if 1 <= duration < LONGEST:  # the feed did not say it
+            c.execute("UPDATE u.podcast_episodes SET duration = ? WHERE id = ? AND duration = 0", (int(duration), asked - NUMBERS))
+        c.commit()
+    return kept > 0
 
 
 # ── changes ───────────────────────────────────────────────

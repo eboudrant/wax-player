@@ -1,0 +1,18 @@
+{
+  "about": "Episodes of podcasts. over: whether one that got to `position` of `duration` seconds is played (duration 0: not known). goes_on_at: where Play begins it.",
+  "over": [
+    {"name": "in the middle", "position": 1800, "duration": 3600, "over": false},
+    {"name": "a minute before the end", "position": 3540, "duration": 3600, "over": true},
+    {"name": "just before that", "position": 3539, "duration": 3600, "over": false},
+    {"name": "five minutes long: the last minute too", "position": 240, "duration": 300, "over": true},
+    {"name": "shorter: only its end", "position": 280, "duration": 299, "over": false},
+    {"name": "the end of a short one", "position": 294, "duration": 299, "over": true},
+    {"name": "no length known", "position": 5000, "duration": 0, "over": false}
+  ],
+  "goes_on_at": [
+    {"name": "a little earlier", "position": 1800, "played": false, "at": 1795},
+    {"name": "never before the start", "position": 3, "played": false, "at": 0},
+    {"name": "not begun", "position": 0, "played": false, "at": 0},
+    {"name": "played: from its start", "position": 1800, "played": true, "at": 0}
+  ]
+}
