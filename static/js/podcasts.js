@@ -118,7 +118,7 @@ const Podcasts = (() => {
   function jump(by) {
     if (!isEpisode(playerState?.track)) return;
     _optimistic({ pos: Math.max(0, Math.min(playerState.track.duration || Infinity, _expected() + by)) });
-    playerCommand('jump', { by });
+    playerCommand('jump', { seconds: by });
   }
 
   // ── the tab ──────────────────────────────────────────────

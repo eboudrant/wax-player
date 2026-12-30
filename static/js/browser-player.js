@@ -451,7 +451,7 @@ const BrowserPlayer = (() => {
   function _keysFor(episode) {
     if (keysOfEpisode === episode) return;
     keysOfEpisode = episode;
-    const jump = by => () => ownCommand('jump', { by });
+    const jump = by => () => ownCommand('jump', { seconds: by });
     _onKey('previoustrack', episode ? null : () => ownCommand('previous'));
     _onKey('nexttrack', episode ? null : () => ownCommand('next'));
     _onKey('seekbackward', episode ? jump(-Podcasts.JUMP) : null);

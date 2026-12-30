@@ -274,7 +274,49 @@ const PLAYLISTS = [
   { id: 'fake-playlist-0004', name: 'Old favourites', changed: NOW - 40 * 86400, deleted_at: NOW - 5 * 86400, tracks: [801, 902] },
 ];
 
-const api = { PLAYLISTS, historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
+// podcasts (server/podcasts.py): all of them invented, and so is what is said in them. Each episode: [title, days ago, seconds, notes]; [podcast,
+// how many of its episodes ago, position or true for played] is how far the first person got
+const HOUR = 3600;
+const PODCASTS = [
+  { id: 1, title: 'Night Drive', author: 'Otto Brandt', host: 'nightdrive.example', art_hash: 'fakepodcast00003', cover_color: '#3f5f9e',
+    about: 'Two hours of slow electronic music for an empty road, every second Saturday.\nMixed in one take.',
+    episodes: [
+      ['Night Drive 212: Ring road, no traffic', 2, 2 * HOUR + 2400, 'The last one of the year. It begins almost without a beat and takes its time.\n\nWith a long middle part by Mara Quist, recorded in her kitchen.'],
+      ['Night Drive 211: Rain on the tunnel roof', 16, 2 * HOUR + 1860, 'Wet streets, long reverbs and one song with words.'],
+      ['Night Drive 210: The coast road', 30, 2 * HOUR + 2220, 'Windows down, although it is far too cold for that.'],
+      ['Night Drive 209: Petrol station at four', 44, 2 * HOUR + 1500, 'The quiet hour, when even the lights hum.'],
+      ['Night Drive 208: Fog lights', 58, 2 * HOUR + 2040, 'Slower than usual.'],
+      ...Array.from({ length: 60 }, (_, i) => [`Night Drive ${207 - i}`, 72 + 14 * i, 2 * HOUR + ((i * 420) % 2400), 'Two hours, one take.']),
+    ] },
+  { id: 2, title: 'Small Rooms', author: 'Ida Lund', host: 'smallrooms.example', art_hash: 'fakepodcast00006', cover_color: '#4a7a55',
+    about: 'Concerts for thirty people, and a talk afterwards.',
+    episodes: [
+      ['A piano in the stairwell', 5, 3180, 'Every door open, on six floors.'],
+      ['The bakery, before it opens', 33, 2820, 'You can hear the oven.'],
+      ['Three cellos and a radiator', 61, 3540, 'We could not turn it off, so they tuned to it.'],
+    ] },
+  { id: 3, title: 'The Harbour Hour', author: 'Radio Sandvik', host: 'sandvik.example', art_hash: 'fakepodcast00009', cover_color: '#b08a3c',
+    about: 'Stories from people who work by the water.',
+    episodes: [
+      ['The last pilot boat', 1, 2280, 'Forty years of climbing up the side of other people\'s ships.'],
+      ['Who paints the buoys?', 8, 2100, 'Two people, one small crane, and a lot of red.'],
+      ['Fog, explained by a fog horn', 15, 1980, ''],
+      ['Ice in the locks', 22, 2460, 'The winter of the long queue.'],
+    ] },
+  { id: 4, title: 'Two Turntables, One Kitchen', author: 'Jo and Fen', host: 'twoturntables.example', art_hash: 'fakepodcast00012', cover_color: '#8a4a78', trouble: true,
+    about: 'Friends play each other records that the other one will not like.',
+    episodes: [
+      ['Songs our neighbours complained about', 41, 4260, 'Sorry again.'],
+      ['Only B-sides', 69, 3960, 'Rules are rules.'],
+    ] },
+];
+const PODCAST_PLACES = [[1, 1, 2 * HOUR + 1860 - 4320], [1, 2, true], [1, 3, true], [2, 0, 1260], [2, 1, true], [2, 2, true], [3, 1, true], [4, 0, true]];
+// what "Add a podcast" finds, whatever the link
+const PODCAST_FOUND = { id: 5, title: 'Field Notes from the Attic', author: 'Bea Ostrander', host: 'attic.example', art_hash: 'fakepodcast00005', cover_color: '#94434a',
+  about: 'Old tapes from one attic, one box at a time.',
+  episodes: [['Box 14: birthday songs', 3, 1920, 'Seven birthdays, one tape.'], ['Box 13: the neighbour\'s piano', 17, 2340, 'Through the wall, as always.'], ['Box 12: rain, labelled rain', 31, 1500, 'It is rain.']] };
+
+const api = { PODCASTS, PODCAST_PLACES, PODCAST_FOUND, PLAYLISTS, historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -380,7 +380,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove))$/;
+    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove))$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });
@@ -654,9 +654,117 @@
       return ok({ album: id });
     }
 
+    // ── podcasts (server/podcasts.py): invented ones, and no other site is asked ──
+    const EPISODES = 100000000000, PODCAST_PAGE = 50, PODCASTS = [...(D.PODCASTS || []), ...(D.PODCAST_FOUND ? [D.PODCAST_FOUND] : [])];
+    const episodeOf = new Map(PODCASTS.flatMap(p => p.episodes.map(([title, days, duration, notes], i) => {
+      const id = EPISODES + p.id * 1000 + p.episodes.length - i;  // a newer one has a higher number
+      return [id, { id, kind: 'episode', podcast: p.id, title, duration, notes, published: D.NOW - days * 86400, of: p }];
+    })));
+    const isEpisode = id => episodeOf.has(id);
+    /** What a line of the queue is: a track of the library, or an episode. */
+    const playable = id => trackById.get(id) || episodeOf.get(id);
+
+    /** What this person follows, and how far they got: { follows, places: { number: { position, played, changed } }, since }. */
+    function podcastsOf(id = who) {
+      const theirs = mine(id);
+      if (!theirs.podcasts) {
+        const first = id === MAIN, places = {};
+        if (first) {
+          for (const [podcast, n, got] of D.PODCAST_PLACES || []) {
+            const e = [...episodeOf.values()].filter(x => x.podcast === podcast)[n];
+            places[e.id] = { position: got === true ? 0 : got, played: got === true, changed: D.NOW - podcast * 86400 };
+          }
+        }
+        theirs.podcasts = { follows: first ? (D.PODCASTS || []).map(p => p.id) : [], places, since: first ? { 1: D.NOW - 20 * 86400, 2: D.NOW - 40 * 86400, 3: D.NOW - 10 * 86400, 4: D.NOW - 90 * 86400 } : {} };
+      }
+      return theirs.podcasts;
+    }
+
+    // as server/podcasts.py over and goes_on_at: shared/cases/podcasts.json
+    const episodeOver = (position, duration) => duration > 0 && duration - position <= (duration >= 300 ? 60 : 5);
+    const goesOnAt = (position, played) => (played ? 0 : Math.max(0, position - 5));
+    const beginsAt = (id, by) => {
+      const at = isEpisode(id) && podcastsOf(by).places[id];
+      return at ? goesOnAt(at.position, at.played) : 0;
+    };
+
+    /** How far the episode that plays got, for whoever it plays for. */
+    function keepPlace(at = position()) {
+      const l = s.listen, e = l && episodeOf.get(l.track);
+      if (!e || l.quiet || !podcastsOf(l.by).follows.includes(e.podcast)) return;
+      const ended = episodeOver(at, e.duration);
+      podcastsOf(l.by).places[e.id] = { position: ended ? 0 : Math.round(at * 10) / 10, played: ended, changed: now() };
+    }
+
+    function episodeJson(e) {
+      const { places, since } = podcastsOf(), at = places[e.id];
+      return { id: e.id, podcast: e.podcast, title: e.title, published: e.published, duration: e.duration, position: at?.position || 0, played: !!at?.played,
+        new: !at && e.published > (since[e.podcast] ?? 0), gone: false };
+    }
+
+    const episodesOf = p => [...episodeOf.values()].filter(e => e.podcast === p.id);
+    function podcastBrief(p) {
+      const list = episodesOf(p).map(episodeJson);
+      return { id: p.id, title: p.title, author: p.author, art_hash: p.art_hash, episodes: list.length, new: list.filter(e => e.new).length, latest: Math.max(...list.map(e => e.published)), trouble: !!p.trouble };
+    }
+
+    function podcastsGet(path, params) {
+      tick();
+      if (s.playing) keepPlace();
+      const { follows, places } = podcastsOf(), m = path.match(/^\/api\/podcasts(?:\/(episodes\/)?(\d{1,15}))?$/);
+      const no = { status: 404, body: { error: 'not found' } };
+      if (!m) return no;
+      if (!m[2]) {
+        const on = Object.keys(places).map(Number).filter(id => places[id].position > 0 && !places[id].played && follows.includes(episodeOf.get(id)?.podcast)).sort((a, b) => places[b].changed - places[a].changed)[0];
+        return ok({ podcasts: PODCASTS.filter(p => follows.includes(p.id)).map(podcastBrief).sort((a, b) => a.title.localeCompare(b.title)), go_on: on ? episodeJson(episodeOf.get(on)) : null });
+      }
+      if (m[1]) {
+        const e = episodeOf.get(Number(m[2]));
+        return e && follows.includes(e.podcast) ? ok({ ...episodeJson(e), notes: e.notes, links: [{ url: `https://${e.of.host}/`, host: e.of.host }] }) : no;
+      }
+      const p = PODCASTS.find(x => x.id === Number(m[2]) && follows.includes(x.id));
+      if (!p) return no;
+      const start = Number(params.get('start')) || 0, list = episodesOf(p).map(episodeJson).filter(e => params.get('new') !== '1' || e.new);
+      return ok({ ...podcastBrief(p), about: p.about, host: p.host, feed: `https://${p.host}/feed`, items: list.slice(start, start + PODCAST_PAGE), more: list.length > start + PODCAST_PAGE });
+    }
+
+    function podcastsPost(path, body) {
+      const mineNow = podcastsOf(), follow = id => { if (!mineNow.follows.includes(id)) mineNow.follows.push(id); changed(); };
+      const m = path.match(/^\/api\/podcasts\/(?:(look|add|check)|(\d{1,15})\/(remove|restore)|episodes\/(\d{1,15}))$/);
+      const no = { status: 404, body: { error: 'not found' } }, bad = error => ({ status: 400, body: { error } });
+      if (!m) return no;
+      if (m[1] === 'check') return ok({ ok: true });
+      if (m[1]) {
+        const p = D.PODCAST_FOUND;
+        if (m[1] === 'look') {
+          if (!/\S\.\S/.test(body.link || '') || /nothing/.test(body.link)) return bad('no podcast was found at this address');
+          const { title, author, art_hash, episodes } = podcastBrief(p);
+          return ok({ found: 'demo', title, author, art_hash, episodes, about: p.about });
+        }
+        if (body.found !== 'demo') return bad('look at the address again');
+        mineNow.since[p.id] ??= Math.max(...episodesOf(p).map(e => e.published)) - 1;  // its newest one is new
+        follow(p.id);
+        return ok(podcastBrief(p));
+      }
+      if (m[2]) {
+        const p = PODCASTS.find(x => x.id === Number(m[2]));
+        if (!p || (m[3] === 'remove' && !mineNow.follows.includes(p.id))) return no;
+        if (m[3] === 'restore') { follow(p.id); return ok(podcastBrief(p)); }
+        mineNow.follows = mineNow.follows.filter(id => id !== p.id);
+        changed();
+        return ok({ ok: true });
+      }
+      const e = episodeOf.get(Number(m[4]));
+      if (!e || !mineNow.follows.includes(e.podcast)) return no;
+      if (typeof body.played !== 'boolean') return bad('played is true or false');
+      mineNow.places[e.id] = { position: 0, played: body.played, changed: now() };
+      changed();
+      return podcastsGet(path, new URLSearchParams());
+    }
+
     // ── the simulated device ──────────────────────────────
     const now = () => clock() / 1000;
-    const current = () => (s.index >= 0 && s.index < s.queue.length ? trackById.get(s.queue[s.index].track) : null);
+    const current = () => (s.index >= 0 && s.index < s.queue.length ? playable(s.queue[s.index].track) : null);
     const position = () => (s.playing ? s.posBase + (now() - s.posAt) : s.posBase);
 
     /** What this profile listened to: the dataset's history is the first one's. */
@@ -668,6 +776,7 @@
     /** Close the open listen: finished at the end of the track, else `outcome` (skipped, stopped). */
     function closeListen(outcome, at = position()) {
       const l = s.listen;
+      keepPlace(at);
       s.listen = null;
       if (!l || l.quiet) return;
       const by = chosen(l.by);
@@ -698,9 +807,11 @@
       }
     }
 
-    function startAt(index, pos = 0) {
+    /** `pos`: null for the start of a track, or an episode's place. */
+    function startAt(index, pos = null) {
       if (s.listen) closeListen('skipped');
       s.index = index;
+      pos ??= beginsAt(s.queue[index]?.track, chosen(s.queue[index]?.by));
       s.posBase = pos;
       s.posAt = now();
       s.playing = true;
@@ -725,8 +836,8 @@
     function sleepsHere() {
       if (!s.sleep?.after) return false;
       if (s.sleep.after === 'track' || s.repeat === 'one') return true;
-      const a = trackById.get(s.queue[s.index].track), b = s.queue[s.index + 1] && trackById.get(s.queue[s.index + 1].track);
-      return !b || albumNow(a.album_id).id !== albumNow(b.album_id).id;
+      const a = playable(s.queue[s.index].track), b = s.queue[s.index + 1] && playable(s.queue[s.index + 1].track);
+      return !b || isEpisode(a.id) || isEpisode(b.id) || albumNow(a.album_id).id !== albumNow(b.album_id).id;
     }
 
     /** The music pauses, its place kept, and the device sleeps. */
@@ -748,7 +859,7 @@
         const nxt = nextIndex();
         if (nxt !== null) {
           s.index = nxt;
-          s.posBase = over;
+          s.posBase = isEpisode(s.queue[nxt].track) ? beginsAt(s.queue[nxt].track, chosen(s.queue[nxt].by)) : over;
           s.posAt = now();
           const by = chosen(s.queue[nxt].by);
           s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0, by, quiet: mine(by).incognito };
@@ -806,7 +917,7 @@
       tick();
       const dev = renderers().renderers.find(r => r.selected) || null;
       const t = s.stopped ? null : current();
-      const a = t && albumNow(t.album_id);
+      const a = !t ? null : isEpisode(t.id) ? { id: 0, title: t.of.title, art_hash: t.of.art_hash, cover_color: t.of.cover_color } : albumNow(t.album_id);
       return {
         zone: s.selected,
         renderer: dev,
@@ -817,7 +928,8 @@
         profile: who, likes: [],
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
-        track: t && { id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: mine().likedTracks.includes(t.id) },
+        track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: mine().likedTracks.includes(t.id),
+          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
@@ -851,7 +963,8 @@
       return {
         index: s.index, version: s.version,
         items: s.queue.map((e, pos) => {
-          const t = trackById.get(e.track);
+          const t = playable(e.track);
+          if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', by: chosen(e.by), current: pos === s.index };
           const a = albumNow(t.album_id);
           return { pos, entry: e.entry, id: t.id, title: t.title, artist: t.artist, duration: t.duration, album_id: a.id, album: a.title, art_hash: a.art_hash, ...discOf(t), by: chosen(e.by), current: pos === s.index };
         }),
@@ -883,6 +996,14 @@
       if (['play', 'resume', 'next', 'previous', 'queue/jump'].includes(cmd) && s.asleep?.[s.selected]) s.asleep = { ...s.asleep, [s.selected]: false };  // it wakes up
       switch (cmd) {
         case 'play': {
+          if (body.episode !== undefined) {
+            const e = episodeOf.get(Number(body.episode));
+            if (!e || !podcastsOf().follows.includes(e.podcast)) throw new Error('not found');
+            if (s.listen) closeListen('stopped');  // its place, when it is this one
+            Object.assign(s, { queue: [{ entry: s.nextEntry++, track: e.id, by: who }], cursor: null, version: s.version + 1 });
+            startAt(0, body.from_start ? 0 : null);
+            return playerState();
+          }
           const list = body.playlist !== undefined ? playlistToPlay(body.playlist, body.item) : null;
           const ids = list ? list.ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
           s.queue = entries(ids);
@@ -903,6 +1024,7 @@
           return playerState();
         }
         case 'pause':
+          keepPlace();
           s.posBase = position();
           s.playing = false;
           changed();
@@ -1462,6 +1584,7 @@
         if (path === '/api/profiles') return ok(profilesAnswer());
         if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
         if (path === '/api/player') return ok(playerState());
+        if (path === '/api/podcasts' || path.startsWith('/api/podcasts/')) return podcastsGet(path, params);
         if (path === '/api/player/queue') return ok(queueView());
         if (path === '/api/history') {
           const before = Number(params.get('before')) || null;
@@ -1547,6 +1670,7 @@
       if (path === '/api/sets' || path.startsWith('/api/sets/')) return setsPost(path, body);
       if (path === '/api/profiles' || path.startsWith('/api/profiles/')) return profilesPost(path, body);
       if (path === '/api/outbox') return outbox(body);
+      if (path.startsWith('/api/podcasts/')) return podcastsPost(path, body);
       if (path === '/api/playlists' || path.startsWith('/api/playlists/')) return playlistsPost(path, body);
       if (path === '/api/like') {
         const id = Number(body.id), list = body.kind === 'album' ? mine().likedAlbums : body.kind === 'track' ? mine().likedTracks : null;
