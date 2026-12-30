@@ -39,7 +39,7 @@ Until the apps are here, add the web page to your phone's Home Screen: it then o
 1. **Your music as files**, in a folder: FLAC, MP3, WAV or AIFF.
 2. **A machine that stays on** while music plays: a NAS, a home server, a Raspberry Pi, a Mac mini.
 3. **Something to play on**: a network player that says **UPnP** or **DLNA** in its specifications, on the same home network. Most streamers, AV
-   receivers and many amplifiers do. No such player? The browser plays too. [Which players work](docs/players.md)
+   receivers and many amplifiers do. No such player? The browser plays too, and soon the iOS and Android apps. [Which players work](docs/players.md)
 
 ## Install it
 
