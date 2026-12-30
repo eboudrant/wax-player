@@ -62,6 +62,11 @@ class FallbackTest(unittest.TestCase):
             (t["title"], t["artist"], t["album"], t["album_artist"], t["track_no"], t["year"]), ("Kala", "Ken Ishii", "Mix-Up, Volume 3", "Ken Ishii", 1, 1996)
         )
 
+    def test_one_file_for_many_songs(self):
+        cue = self._cue('TITLE "Orbits"\nPERFORMER "Ada"\nFILE "album.wav" WAVE\n  TRACK 01 AUDIO\n    TITLE "Dawn"\n  TRACK 02 AUDIO\n    TITLE "Glass"\n')
+        t = tags.fill_fallbacks(self.folder / "album.wav", EMPTY, cue)
+        self.assertEqual((t["title"], t["album"], t["artist"]), ("album", "Orbits", "Ada"), "not the name of its last song")
+
     def test_cue_placeholder_loses_to_file_name(self):
         """EAC writes '....' for names it cannot encode; the file name has the real one."""
         cue = self._cue(

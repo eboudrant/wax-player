@@ -93,40 +93,46 @@ def is_cue(name: str) -> bool:
     return name.endswith(".cue") and not name.startswith("._")  # what macOS writes beside a file on a share is no cue sheet
 
 
-def read_cue(folder: Path) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
-    """Album-level and per-file tags from the .cue sheets (EAC style, one FILE per track): the album from the first one, a file from the
-    first that names it (one sheet for each disc). Nothing at all when one cannot be read now: half of the names would be taken for all."""
+def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Album-level and per-file tags from the .cue sheets (EAC style, one FILE per track): each name from the
+    first one that has it (there can be a sheet for each disc). A name left empty is none. `unread` gets the sheets that could not be read."""
     album: dict[str, str] = {}
     per_file: dict[str, dict[str, str]] = {}
-    for i, cue in enumerate(sorted(p for p in folder.glob("*.cue") if is_cue(p.name) and p.is_file())):
+    for cue in sorted(p for p in folder.glob("*.cue") if is_cue(p.name) and p.is_file()):
         try:
             raw = cue.read_bytes()
         except OSError:
-            return {}, {}
+            if unread is not None:
+                unread.append(cue.name)
+            continue
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
         about: dict[str, str] = {}  # the album
         named: dict[str, dict[str, str]] = {}
-        current: dict[str, str] | None = None
+        whole: set[str] = set()  # one file for many songs: it is not called as the last of them
+        file, current = "", None
         for line in text.splitlines():
             m = re.match(r'\s*(FILE|TITLE|PERFORMER)\s+"(.*)"', line)
             if m:
                 key, val = m.groups()
+                if key != "FILE" and _placeholder(val):
+                    continue
                 if key == "FILE":
-                    current = named.setdefault(nfc(val), {})
+                    current = named.setdefault(file := nfc(val), {})
                 elif current is None:
                     about["album" if key == "TITLE" else "album_artist"] = val
                 else:
+                    if key == "TITLE" and "title" in current:
+                        whole.add(file)
                     current["title" if key == "TITLE" else "artist"] = val
                 continue
             m = re.match(r"\s*REM DATE\s+(\d{4})", line)
             if m and current is None:
                 about["year"] = m.group(1)
-        if not i:
-            album = about
-        per_file = {**named, **per_file}
+        album = {**about, **album}
+        per_file.update({f: {**t, **per_file.get(f, {})} for f, t in named.items() if t and f not in whole})
     return album, per_file
 
 

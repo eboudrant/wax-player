@@ -11,7 +11,7 @@ import wave
 from pathlib import Path
 from unittest import mock
 
-from server import config, covers, database, duplicates, libraries, loudness, metadata, renderers, scanner, trash
+from server import config, covers, database, duplicates, libraries, loudness, metadata, renderers, scanner, tags, trash
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -337,6 +337,39 @@ class NewMusicTest(unittest.TestCase):
         self.assertEqual(self.titles()["01.wav"][0], "Dawn")
         scanner.scan(settle=True)  # it can be read again, with the same date
         self.assertEqual(self.titles()["01.wav"][0], "Dawn, corrected")
+
+    def test_a_cue_sheet_without_names_takes_none_away(self):
+        self.rip("Trio/01.wav")
+        self.cue("Trio/b.cue", {"01.wav": "Dawn"})
+        scanner.scan(settle=True)
+        self.cue("Trio/a.cue", {"01.wav": "...."}, "")  # the first by name
+        scanner.scan(settle=True)
+        self.assertEqual(self.titles()["01.wav"], ("Dawn", "Orbits"))
+        (self.music / "Trio/a.cue").unlink()
+        self.cue("Trio/b.cue", {"01.wav": ""}, "....")
+        (self.music / "Trio/b.cue").write_text('FILE "01.wav" WAVE')
+        scanner.scan(settle=True)
+        self.assertEqual(self.titles()["01.wav"], ("Dawn", "Orbits"))
+
+    def test_one_cue_sheet_that_cannot_be_read_does_not_hide_the_other(self):
+        self.rip("Trio/01.wav")
+        self.cue("Trio/a.cue", {"01.wav": "Dawn"})
+        self.cue("Trio/b.cue", {"02.wav": "Glass"})
+        real, refused = Path.read_bytes, mock.Mock(side_effect=PermissionError)
+        with mock.patch.object(Path, "read_bytes", lambda p: refused(p) if p.name == "b.cue" else real(p)):
+            scanner.scan(settle=True)
+        self.assertEqual(self.titles()["01.wav"], ("Dawn", "Orbits"))
+
+    def test_a_damaged_track_is_not_read_at_every_scan_for_a_new_cue_sheet(self):
+        self.rip("Trio/01.wav")
+        self.cue("Trio/a.cue", {"01.wav": "Dawn"})
+        scanner.scan(settle=True)
+        self.cue("Trio/a.cue", {"01.wav": "Dawn, corrected"})
+        with mock.patch.object(tags, "probe", return_value=None) as read:
+            for _ in range(8):
+                scanner.scan(settle=True)
+        self.assertEqual(read.call_count, scanner.CUE_TRIES)
+        self.assertEqual(self.titles()["01.wav"][0], "Dawn")
 
     def test_a_track_that_was_not_read_again_does_not_hold_up_the_others(self):
         for f in ("01.wav", "02.wav"):

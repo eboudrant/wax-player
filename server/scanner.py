@@ -134,10 +134,17 @@ def _probe_one(libs: list, vpath: str, cue_cache: dict, cue_lock: threading.Lock
     with cue_lock:
         cue = cue_cache.get(path.parent)
     if cue is None:
-        cue = tags.read_cue(path.parent)
+        cue = _read_cue(path.parent)
         with cue_lock:
             cue = cue_cache.setdefault(path.parent, cue)  # one answer for all tracks of a folder
-    return tags.fill_fallbacks(path, t, cue)
+    return tags.fill_fallbacks(path, t, cue[0])
+
+
+def _read_cue(folder: Path) -> tuple[tuple[dict, dict], bool]:
+    """What the folder's cue sheets say, and whether that is all: every sheet could be read, and there are names in them."""
+    unread: list[str] = []
+    cue = tags.read_cue(folder, unread)
+    return cue, any(cue) and not unread
 
 
 TRACK_FIELDS = (
@@ -324,7 +331,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                         replaced.add(key)
                     folder = Path(rel).parent.as_posix()
                     real = libraries.real(rel, libs)
-                    cue = cues.get(folder, "") if real and any(cue_cache.get(real.parent, ())) else ""  # not to be read now: another time
+                    cue = cues.get(folder, "") if real and cue_cache.get(real.parent, ((), False))[1] else ""  # not to be read now: another time
                     pending.append((rel, folder, mtime, size, cue, *[int(t[f]) if f == "has_art" else t[f] for f in TRACK_FIELDS]))
                 if len(pending) >= 200:
                     flush()
@@ -1029,6 +1036,10 @@ def _sure_gone(removed: list[str], quiet: bool) -> tuple[list[str], int]:
     return [], len(removed)
 
 
+CUE_TRIES = 3  # a track that seems damaged is not read at every scan for a cue sheet that came
+_cue_tries: Counter = Counter()  # (track, the sheets it was read again for): how often, since the start
+
+
 def _note_cue(cues: dict[str, str] | None, folder: str, name: str, path: Path) -> None:
     """The folder's cue sheets, as each of its tracks remembers them: names, dates and sizes."""
     if cues is None or not libraries.readable(name):
@@ -1052,12 +1063,13 @@ def _other_cue(libs: list, rows: list, cues: dict[str, str], cue_cache: dict) ->
         if path is None:
             continue
         if path.parent not in cue_cache:
-            cue_cache[path.parent] = tags.read_cue(path.parent)
-        cue = cue_cache[path.parent]
-        if not any(cue):
+            cue_cache[path.parent] = _read_cue(path.parent)
+        cue, whole = cue_cache[path.parent]
+        if not whole or _cue_tries[r["path"], cues[r["folder"]]] >= CUE_TRIES:
             continue
         if r["cue"] or (r["path"] in names and tags.cue_knows_more(path, names[r["path"]], cue)):
             again.append(r["path"])
+            _cue_tries[r["path"], cues[r["folder"]]] += 1
         else:
             known.append((cues[r["folder"]], r["path"]))
     if known:
