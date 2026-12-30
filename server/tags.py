@@ -19,8 +19,8 @@ LARGEST_CUE = 1_000_000  # bytes; a real one has a few thousand
 
 
 def nfc(s: str) -> str:
-    """SMB/APFS can return NFD names while cue sheets and tags are NFC: compare in NFC."""
-    return unicodedata.normalize("NFC", s) if s and len(s) <= LONGEST else s or ""
+    """SMB/APFS can return NFD names while cue sheets and tags are NFC: compare in NFC. Never more than LONGEST of it."""
+    return unicodedata.normalize("NFC", (s or "")[:LONGEST])[:LONGEST]
 
 
 def _first_int(value) -> int:

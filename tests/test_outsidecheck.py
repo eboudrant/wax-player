@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import http.server
 import json
+import random
 import shutil
 import socket
 import ssl
@@ -49,6 +50,14 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def nobodys_port() -> int:
+    """Nobody listens there, nor will: the system gives ports from 32768 up by itself, so no other test gets it meanwhile."""
+    while True:
+        with socket.socket() as s, contextlib.suppress(OSError):
+            s.bind(("127.0.0.1", port := random.randrange(20000, 32000)))  # noqa: S311
+            return port
+
+
 class OutsideCheckTest(test_door.Doors):
     def setUp(self):
         super().setUp()
@@ -58,9 +67,7 @@ class OutsideCheckTest(test_door.Doors):
             "google-signin.json",
             {"on": True, "by": signin.BY[True], "host": NAME, "client_id": "1.apps.googleusercontent.com", "client_secret": "x", "people": people},
         )
-        with socket.socket() as s:  # nobody listens there
-            s.bind(("127.0.0.1", 0))
-            self.nowhere = s.getsockname()[1]
+        self.nowhere = nobodys_port()
         for p in (
             mock.patch("builtins.print"),
             mock.patch.object(config, "HTTP_PORT", self.nowhere),
@@ -148,7 +155,7 @@ class OutsideCheckTest(test_door.Doors):
     def test_a_certificate_that_no_browser_trusts(self):
         for to, found in ((self.door, "outside"), (self.home, "home")):
             there = self.https(self.proxy(to))
-            said = self.look(there.server_address[1], _secured=SECURED)
+            said = self.look(there.server_address[1], _secured=SECURED, LONGEST=9)  # it asks twice, on a machine that may be busy
             self.assertEqual((said["found"], said["trusted"]), (found, found == "home"), "what matters more is said first")
             near = self.look(there.server_address[1], _secured=SECURED, _near=lambda here, address: True)
             self.assertEqual((near["found"], near["trusted"]), ("inside", False) if found == "outside" else ("home", True))

@@ -8,7 +8,7 @@ import unicodedata
 import unittest
 from pathlib import Path
 
-from server import tags
+from server import database, tags
 from server.scanner import album_folder, album_group, strip_disc
 
 
@@ -93,6 +93,10 @@ class FallbackTest(unittest.TestCase):
         since = time.monotonic()
         t = tags.parse_probe(_probe_json({"TITLE": "Dawn", "LYRICS": run, "COMMENT": run}))
         self.assertEqual(t["title"], "Dawn")
+        t = tags.parse_probe(_probe_json({k: run for k in ("TITLE", "ARTIST", "ALBUM", "ALBUM_ARTIST", "GENRE")}))
+        for k in ("title", "artist", "album", "album_artist", "genre"):
+            self.assertLessEqual(len(t[k]), tags.LONGEST, k)
+            database.name_order(t[k])
         about, per_file = self._cue(f'TITLE "Orbits"\nREM COMMENT "{run[:400_000]}"\nFILE "a.wav" WAVE\n  TITLE "Dawn"\n')
         self.assertEqual((about["album"], per_file["a.wav"]["title"]), ("Orbits", "Dawn"))
         with contextlib.redirect_stdout(io.StringIO()) as said:
