@@ -672,14 +672,30 @@ def _around(c, only: set[str]) -> list[dict] | None:
     return [dict(r) for r in c.execute(f"SELECT * FROM tracks WHERE folder IN (SELECT folder FROM only_folders) {order}")]  # nosec B608 - constants
 
 
-def _one_spelling(c) -> None:
-    """The tags read before tags.parse_probe spelled accents one way (NFC): an album whose files spell them in two ways was two albums."""
+def _one_spelling(c) -> dict[str, str]:
+    """The tags read before tags.parse_probe spelled accents one way (NFC): an album whose files spell them in two ways was two albums.
+    The same for what is remembered of files that went (server/moved.py). Returns the album keys these had -> the ones they have now."""
     names = ("title", "artist", "album", "album_artist", "genre")
-    # SQL is safe here: the column names are the constants above
+    # SQL is safe here: the names are the constants above and below
     for r in c.execute(f"SELECT id, {', '.join(names)} FROM tracks").fetchall():  # nosec B608
         now = [tags.nfc(r[n]) for n in names]
         if now != [r[n] for n in names]:
             c.execute(f"UPDATE tracks SET {', '.join(f'{n}=?' for n in names)} WHERE id=?", (*now, r["id"]))  # nosec B608
+    keys = {}
+    for table in ("gone_tracks", "read_tracks"):
+        for r in c.execute(f"SELECT path, home_key, title FROM {table}").fetchall():  # nosec B608
+            folder, sep, names = r["home_key"].partition("\x1f")
+            key, title = f"{folder}{sep}{tags.nfc(names).casefold()}", tags.nfc(r["title"])
+            if (key, title) != (r["home_key"], r["title"]):
+                c.execute(f"UPDATE {table} SET home_key = ?, title = ? WHERE path = ?", (key, title, r["path"]))  # nosec B608
+            if key != r["home_key"]:
+                keys[r["home_key"]] = key
+    return keys
+
+
+def _same_album(old: str, new: str) -> bool:
+    """The album under its new key is the one it was, in its folder: its title is read in another way, or was two for its files."""
+    return old.partition("\x1f")[0] == new.partition("\x1f")[0] and not new.endswith("\x1fbox")
 
 
 def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
@@ -696,10 +712,11 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     with database.lock():
         c = database.conn()
         only = albumsets.whole_sets(c, only) if only is not None else None
+        respelled: dict[str, str] = {}
         rows = _around(c, only) if only is not None else None
         if rows is None:
             if _grouping_version() != GROUPING_VERSION:
-                _one_spelling(c)
+                respelled = _one_spelling(c)
             only, rows = None, [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
         stored = {t["id"]: tuple(t[f] for f in written) for t in rows}  # only what changes is written: every request waits meanwhile
         albums = {r["key"]: dict(r) for r in c.execute("SELECT * FROM albums")}
@@ -751,6 +768,8 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
                 if old and old != key:
                     moves.setdefault(old, set()).add(key)
                     track_keys[t["path"]] = key
+        for old, key in respelled.items():
+            moves.setdefault(old, {key})  # of an album that is gone, and may be found in another folder after this
         alive = set(groups)
         if only is None:
             albumedits.follow(c, moves, alive)
@@ -797,7 +816,12 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
             )
         if only is None:
             c.executemany("DELETE FROM albums WHERE key=?", [(k,) for k in existing if k not in groups])
-            userdata.move_album_keys(c, moves, track_keys, alive=alive)
+            same = {old for old, news in moves.items() if len(news) == 1 and _same_album(old, *news)}
+            for old in same - alive:
+                if tags.nfc(old) == tags.nfc(new := next(iter(moves[old]))):  # the same tracks, or measured again as their number is another
+                    c.execute("UPDATE OR IGNORE u.album_loudness SET album_key = ? WHERE album_key = ?", (new, old))
+            userdata.move_album_keys(c, {old: news for old, news in moves.items() if old in same}, track_keys, alive=alive, same_album=True)
+            userdata.move_album_keys(c, {old: news for old, news in moves.items() if old not in same}, track_keys, alive=alive)
             c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
         else:  # the albums that these tracks were in, and are no more
             had = {stored[t["id"]][0] for tracks in groups.values() for t in tracks}
