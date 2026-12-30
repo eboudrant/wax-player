@@ -18,6 +18,7 @@ What the publisher sends: server/outward.py fetches it, server/podcastfeed.py ma
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import math
 import random
@@ -438,6 +439,14 @@ def tidy(c) -> None:
     c.execute("DELETE FROM u.podcasts WHERE id NOT IN (SELECT podcast FROM u.podcast_follows /* every profile */)")
     c.execute("DELETE FROM u.podcast_episodes WHERE podcast NOT IN (SELECT id FROM u.podcasts)")
     podcastpictures.tidy(c)
+    named = {outline_key(r["feed"], r["key"]) for r in c.execute("SELECT p.feed, e.key FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast")}
+    gone = [(r["key"],) for r in c.execute("SELECT key FROM podcast_outlines").fetchall() if r["key"] not in named]
+    c.executemany("DELETE FROM podcast_outlines WHERE key = ?", gone)
+
+
+def outline_key(feed: str, key: str) -> str:
+    """Under which an episode's outline is kept (server/episodewave.py): what it is in its feed, not its number, which can be given anew."""
+    return hashlib.sha256(f"{feed}\n{key}".encode()).hexdigest()
 
 
 # ── reading ───────────────────────────────────────────────
@@ -604,6 +613,15 @@ def heard_at(asked: int, who: str) -> float:
     """When this profile's place in it was last kept: while it plays, half a minute ago at most."""
     rows = database.query("SELECT changed FROM u.podcast_places WHERE profile = ? AND episode = ?", (who, asked - NUMBERS))
     return rows[0]["changed"] if rows else 0.0
+
+
+def follows(asked: int, who: str) -> bool:
+    return bool(
+        database.query(
+            "SELECT 1 FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast WHERE e.id = ? AND f.profile = ? AND f.ended IS NULL",
+            (asked - NUMBERS, who),
+        )
+    )
 
 
 def got_elsewhere(asked: int, who: str, since: float, position: float) -> bool:

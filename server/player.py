@@ -31,6 +31,7 @@ from server import (
     covercolors,
     database,
     devicetest,
+    episodewave,
     history,
     levelling,
     libraries,
@@ -164,7 +165,10 @@ def _reserve_entry_ids(used: list[int]) -> None:
 
 def _track(number: int) -> dict | None:
     """What an entry of a queue is: a track of the library, or an episode (server/podcasts.py)."""
-    return podcasts.as_track(number) if podcasts.is_one(number) else database.get_track(number)
+    if not podcasts.is_one(number):
+        return database.get_track(number)
+    episode = podcasts.as_track(number)
+    return episode and episode | {"waveform": episodewave.there(number)}  # it can come while the episode plays
 
 
 def _resume_point(number: int, who: str) -> float:
@@ -322,6 +326,7 @@ class Player:
         self._spot: Spot | None = None  # of the episode that plays
         self._spot_kept = 0.0  # when it was last kept, or the episode began; 0: it was moved since
         self._spot_since = 0.0  # what was said by hand after this is the later word (podcasts.keep_place)
+        self._outline_from: tuple[int, float] | None = None  # the entry of the episode that plays, and since when without a pause (server/episodewave.py)
         self._leads_to = 0.0  # where the track just started is to go on: until it is there, how far it got is no news
         self._led, self._led_at = 0, 0.0  # how often it was sent there, and when
         self._jumps = threading.RLock()  # one jump after the other: each counts from where the one before leads
@@ -2233,6 +2238,14 @@ class Player:
                 self._led += 1
                 self._seek_once_playing(self._leads_to)
             return
+        if not playing:
+            self._outline_from = None
+        elif not self.outside:
+            if not self._outline_from or self._outline_from[0] != entry.entry:
+                self._outline_from = entry.entry, time.monotonic()
+            elif time.monotonic() - self._outline_from[1] >= episodewave.WAITS:
+                with contextlib.suppress(sqlite3.Error):  # the music goes on
+                    episodewave.want(entry.track, who)
         if playing:
             if not self._seek_hold:  # the device says so itself
                 self._leads_to = 0.0
@@ -2722,6 +2735,7 @@ def switch_podcasts(on: bool) -> dict:
         for pl in players:
             pl.no_episodes()
         podcastrelay.end_all()
+        episodewave.stop()
     return podcasts.public()
 
 

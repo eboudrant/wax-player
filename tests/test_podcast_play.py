@@ -252,6 +252,32 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PAUSED_PLAYBACK", 200)
         self.assertEqual(self.place(), (77, 0))
 
+    # ── its outline (server/episodewave.py) ──
+
+    def long_ago(self):
+        if self.pl._outline_from:
+            self.pl._outline_from = self.pl._outline_from[0], time.monotonic() - 31
+
+    def test_an_outline_is_asked_for_after_a_while(self):
+        for outside, private, wanted in ((False, False, True), (True, False, False), (False, True, False)):
+            profiles.keep("incognito", private, "main")
+            self.pl = self.a_player()
+            self.pl.outside = outside
+            with mock.patch.object(player.episodewave, "want") as want:
+                self.pl.play_episode(self.number)
+                self.poll("PLAYING", 1)
+                self.poll("PLAYING", 2)
+                want.assert_not_called()
+                self.long_ago()
+                self.poll("PAUSED_PLAYBACK", 2)
+                self.poll("PLAYING", 3)
+                want.assert_not_called()  # a pause does not count
+                self.long_ago()
+                want.side_effect = sqlite3.OperationalError("disk")  # and the music goes on
+                self.poll("PLAYING", 32)
+                self.assertEqual(want.call_args_list, [mock.call(self.number, "main")] if wanted else [])
+        self.assertIs(self.pl.state()["track"]["waveform"], False)
+
     # ── heard elsewhere meanwhile ──
 
     def elsewhere(self, position, played=0, ago=0.0):
@@ -324,6 +350,18 @@ class EpisodeTest(test_podcastrelay.Publisher):
                 self.pl.resume()
             self.assertEqual(self.pl._goes_on[1], 2995)
             self.pl._started += 1
+
+    def test_a_refused_play_changes_nothing(self):
+        robin = profiles.add("Robin")
+        self.paused_at(1200)
+        self.elsewhere(3000)
+        self.pl._paused_at = time.time() - player.PAUSE_ENDS_LISTEN - 1
+        with mock.patch.object(self.dev, "call", side_effect=UpnpError("no answer")), mock.patch.object(profiles, "current", lambda: robin):
+            self.assertRaises(UpnpError, self.pl.resume)
+        self.assertEqual(([e.by for e in self.pl.queue], self.place(), self.place(robin)), (["main"], (3000, 0), None))
+        self.pl.resume()
+        self.assertEqual(self.pl._goes_on[1], 2995, "asked once more, it goes on there")
+        self.pl._started += 1
 
     def test_moved_while_it_was_paused_after_the_server_started(self):
         self.paused_at(1200)

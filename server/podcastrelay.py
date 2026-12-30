@@ -171,10 +171,14 @@ def file(number: int, address: str, anew: bool = False) -> File:
     return f
 
 
-def known_kind(number: int) -> str:
-    """The type of an episode that was looked at, "" when it was not, or long ago. Never asks."""
+def known(number: int) -> File | None:
+    """The file of an episode that was looked at, None when it was not, or long ago. Never asks."""
     with _lock:
-        f, _ = _known.get(number, (None, 0.0))
+        return _known.get(number, (None, 0.0))[0]
+
+
+def known_kind(number: int) -> str:
+    f = known(number)
     return f.kind if f else ""
 
 

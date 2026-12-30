@@ -37,7 +37,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from server import config, database, gdrive, renderers, streamed, versions
+from server import config, database, episodewave, gdrive, renderers, streamed, versions
 
 PREFIX = "wax-player-backup-"
 SAFETY_PREFIX = "wax-player-before-restore-"
@@ -415,6 +415,7 @@ def _restart() -> None:
     print("  Wax Player starts again", flush=True)
     config.forget_env_file()
     streamed.stop()  # this process stays, and would have its ffmpeg as a child for good
+    episodewave.stop()
     os.execv(sys.executable, sys.orig_argv)  # nosec B606: wax-player's own command line, unchanged
 
 

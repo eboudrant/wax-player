@@ -13,6 +13,8 @@ const Waveform = (() => {
   const SPLIT = 0.68;  // the bars above the base line; the reflection below takes the rest
   let wave = null;      // { trackId, points }: one shape, drawn in every seek bar
   let loadingId = null;
+  let room = false;     // an episode plays: its waveform can come while it does, so its place is kept free
+  let waits = false;    // a waveform is there, and a finger on the seek bar
   let none = null;  // the track that has no waveform: the state comes each second, and the server would look at the file each time
 
   // the colours of the played part, the hovered part ahead, the hovered part behind, the rest: the canvas's own
@@ -55,21 +57,31 @@ const Waveform = (() => {
   }
 
   function _mode() {
-    for (const t of Object.values(TARGETS)) el(t.seek)?.classList.toggle('wave', !!wave);
-    document.body.classList.toggle('np-has-wave', !!wave);  // the bar is taller: dialogs keep clear of it
+    const seeks = Object.values(TARGETS).map(t => el(t.seek)).filter(Boolean);
+    waits = !!wave && seeks.some(e => e.classList.contains('dragging'));  // not under a finger: when it lets go
+    if (waits) return;
+    const tall = !!wave || room;
+    for (const e of seeks) {
+      e.classList.toggle('tall', tall);
+      e.classList.toggle('wave', !!wave);
+    }
+    document.body.classList.toggle('np-tall-seek', tall);  // the bar is taller: dialogs keep clear of it
     draw();
   }
 
   function update(s) {
     const t = s?.track;
-    if (!t || s.external || isEpisode(t)) {
+    const had = room;
+    room = !!t && !s.external && isEpisode(t);
+    if (!t || s.external || (isEpisode(t) && !t.waveform)) {  // an episode has one a while after it was played first
       wave = null;
       loadingId = null;
       _mode();
       return;
     }
+    if (waits) _mode();
     if (wave?.trackId !== t.id) {
-      if (wave) { wave = null; _mode(); }  // never show the previous track's shape
+      if (wave || room !== had) { wave = null; _mode(); }  // never show the previous track's shape
       _load(t.id);
     }
   }
