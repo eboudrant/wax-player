@@ -262,10 +262,14 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
             " place = excluded.place, gone = NULL",
             [(podcast, e.key, e.url, e.title, e.notes, "\n".join(e.links), e.published, e.duration, now, i) for i, e in enumerate(feed.episodes)],
         )
+        # Those that left stay for a while, without their notes: a feed that is short for a day brings them back as they were. Not without end:
+        # some publishers give every episode another name each time
+        left = "podcast = ? AND gone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)"
+        c.execute(f"UPDATE u.podcast_episodes SET notes = '', links = '' WHERE {left} AND notes || links != ''", (podcast,))  # nosec B608 - constants
         c.execute(
-            "DELETE FROM u.podcast_episodes WHERE podcast = ? AND gone < ?"  # not at once: a feed that is short for a day brings them back as they were
-            " AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)",
-            (podcast, now - KEEP_DAYS * 86400),
+            f"DELETE FROM u.podcast_episodes WHERE {left} AND (gone < ? OR id NOT IN"  # nosec B608 - constants
+            " (SELECT id FROM u.podcast_episodes WHERE podcast = ? AND gone IS NOT NULL ORDER BY gone DESC, place LIMIT ?))",
+            (podcast, now - KEEP_DAYS * 86400, podcast, podcastfeed.MOST),
         )
     c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + _soon(1, 1.5), podcast))  # noqa: S311  # nosec B311
 

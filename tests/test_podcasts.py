@@ -235,6 +235,32 @@ class Podcasts(unittest.TestCase):
         self.assertEqual(now["1"], ids["1"])
         self.assertNotIn(now["2"], ids.values())  # a number is never used again
 
+    def test_a_feed_that_names_its_episodes_anew_each_time(self):
+        words = "<description>Along the harbour</description>"
+        self.follow(item(1, words) + item(2, words) + item(3, words))
+        kept = podcasts.get(1)["items"][0]["id"]
+        podcasts.mark(kept, True)
+        with mock.patch.object(podcasts.podcastfeed, "MOST", 4):
+            for n in range(6):
+                self.web[FEED] = feed("".join(item(k, words).replace(f"walk-{k}<", f"walk-{k}-{n}<") for k in (1, 2, 3)))
+                podcasts.refresh(1)
+        rows = database.query("SELECT id, gone, notes FROM u.podcast_episodes ORDER BY id")
+        self.assertEqual([r["notes"] for r in rows if r["gone"] is None], ["Along the harbour"] * 3)
+        left = [r for r in rows if r["gone"] is not None]
+        self.assertEqual((len(left), [r["id"] for r in left if r["notes"]]), (5, [podcasts._row(kept)]))  # four, and the one with a place
+        self.web[FEED] = feed(item(1, words).replace("walk-1<", "walk-1-4<"))
+        podcasts.refresh(1)
+        self.assertEqual(podcasts.episode(podcasts.get(1)["items"][0]["id"])["notes"], "Along the harbour")  # back, with its notes
+
+    def test_an_error_while_storing_leaves_nothing_half_done(self):
+        self.follow(item(1) + item(2))
+        self.web[FEED] = feed(item(3))
+        with mock.patch.object(podcasts, "_said", return_value=object()), self.assertLogs("wax-player", "INFO"):  # nothing that a database takes
+            podcasts.refresh(1)
+        self.assertFalse(database.conn().in_transaction)
+        self.assertEqual(self.titles(1), ["2", "1"])
+        self.assertGreater(database.query("SELECT due FROM u.podcasts")[0]["due"], time.time() + 3600)
+
     def test_a_podcast_that_nobody_followed_is_read_again(self):
         self.follow(item(1))
         podcasts.remove(1)
