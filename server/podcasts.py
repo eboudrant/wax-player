@@ -294,6 +294,7 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
         (feed.title, feed.author, feed.about, feed.picture, _said(answer, "ETag"), _said(answer, "Last-Modified"), podcast),
     )
     _begins.pop(podcast, None)
+    _working.pop(podcast, None)
     if feed.episodes:  # an empty one takes nothing away
         c.execute("UPDATE u.podcast_episodes SET gone = COALESCE(gone, ?) WHERE podcast = ?", (now, podcast))
         c.executemany(
@@ -492,17 +493,28 @@ def _brief(c, p: dict) -> dict:
 
 
 _begins: dict[int, tuple[str, str]] = {}  # a podcast -> its name, and what nearly all of its titles begin with; until its feed is written anew
+_working: dict[int, object] = {}  # a podcast -> whoever read its titles last: taken away when they are written anew meanwhile
 
 
 def _short(podcast: int, title: str) -> str:
-    """The title as it is shown: without what the others say too (server/podcasttitles.py)."""
+    """The title as it is shown: without what the others say too (server/podcasttitles.py). Not to be called with the database's lock held:
+    a long feed takes a moment, and everybody else would wait."""
     with database.lock():
-        if podcast not in _begins:
+        known = _begins.get(podcast)
+        if not known:
             c = database.conn()
-            name = c.execute("SELECT title FROM u.podcasts WHERE id = ?", (podcast,)).fetchone()["title"]
+            row = c.execute("SELECT title FROM u.podcasts WHERE id = ?", (podcast,)).fetchone()
+            if not row:
+                return title  # gone since its episode was read
             titles = c.execute("SELECT title FROM u.podcast_episodes WHERE podcast = ? AND gone IS NULL", (podcast,)).fetchall()
-            _begins[podcast] = name, podcasttitles.beginning([t["title"] for t in titles], name)
-        name, begins = _begins[podcast]
+            mine = _working[podcast] = object()
+    if not known:
+        known = row["title"], podcasttitles.beginning([t["title"] for t in titles], row["title"])
+        with database.lock():
+            if _working.get(podcast) is mine:
+                _begins[podcast] = known
+                del _working[podcast]
+    name, begins = known
     return podcasttitles.short(title, begins, name)
 
 
@@ -530,7 +542,8 @@ def listing() -> dict:
             " ORDER BY name_order(p.title), p.id"
         ).fetchall()
         on = c.execute(_EPISODE + " WHERE s.position > 0 AND NOT s.played ORDER BY s.changed DESC LIMIT 1").fetchone()
-        return {"podcasts": [_brief(c, dict(r)) for r in rows], "go_on": _episode(on) if on else None}
+        mine = [_brief(c, dict(r)) for r in rows]
+    return {"podcasts": mine, "go_on": _episode(on) if on else None}
 
 
 def get(podcast: int, start: int = 0, only_new: bool = False, outside: bool = False) -> dict:
@@ -545,8 +558,9 @@ def get(podcast: int, start: int = 0, only_new: bool = False, outside: bool = Fa
             + " ORDER BY e.gone IS NOT NULL, e.place, e.id DESC LIMIT ? OFFSET ?",
             (podcast, PAGE + 1, max(0, min(start, 1_000_000))),
         ).fetchall()
-        where = {"host": podcastfeed.host(p["feed"])} | ({} if outside else {"feed": p["feed"]})
-        return {**_brief(c, p), "about": p["about"], **where, "items": [_episode(r) for r in rows[:PAGE]], "more": len(rows) > PAGE}
+        brief = _brief(c, p)
+    where = {"host": podcastfeed.host(p["feed"])} | ({} if outside else {"feed": p["feed"]})
+    return {**brief, "about": p["about"], **where, "items": [_episode(r) for r in rows[:PAGE]], "more": len(rows) > PAGE}
 
 
 def episode(asked) -> dict:
@@ -555,8 +569,8 @@ def episode(asked) -> dict:
         row = database.conn().execute(_EPISODE + f" WHERE e.id = ?{_SHOWN}", (_row(asked),)).fetchone()
         if not row:
             raise NotHere
-        links = [{"url": u, "host": podcastfeed.host(u)} for u in row["links"].split("\n") if u]
-        return {**_episode(row), "notes": row["notes"], "links": links}
+    links = [{"url": u, "host": podcastfeed.host(u)} for u in row["links"].split("\n") if u]
+    return {**_episode(row), "notes": row["notes"], "links": links}
 
 
 # ── playing (server/player.py) ────────────────────────────

@@ -4,12 +4,13 @@ import http.client
 import json
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, outward, podcasts, profiles, renderers
+from server import config, database, outward, podcasts, podcasttitles, profiles, renderers
 from tests.test_podcastfeed import feed, item
 
 FEED = "https://files.example/feed.xml?key=secret"
@@ -406,6 +407,51 @@ class Podcasts(unittest.TestCase):
         self.web[FEED] = feed(items(short=(3, 4, 5)))  # the publisher gave that up
         podcasts.refresh(p["id"])
         self.assertEqual({e["short_title"] for e in podcasts.get(p["id"])["items"]}, {"Tidewater - Rain", "Tidewater - Fog", "Road", "Hum", "Sea"})
+
+    def test_nobody_waits_while_the_titles_are_looked_at(self):
+        p = self.follow("".join(item(n) for n in range(1, 7)))
+        first = podcasts.get(p["id"])["items"][0]["id"]
+        free, real = [], podcasttitles.beginning
+
+        def slowly(titles, name):
+            other = threading.Thread(target=lambda: free.append(database.query("SELECT 1 AS one")), daemon=True)
+            other.start()
+            other.join(5)
+            self.assertTrue(free, "the database is held")
+            return real(titles, name)
+
+        with mock.patch.object(podcasttitles, "beginning", slowly):
+            for ask in podcasts.listing, lambda: podcasts.get(p["id"]), lambda: podcasts.episode(first), lambda: podcasts.as_track(first):
+                podcasts._begins.clear()
+                free.clear()
+                ask()
+        podcasts.keep_place(first, "main", 60, 900, time.time())
+        with mock.patch.object(podcasttitles, "beginning", slowly):
+            podcasts._begins.clear()
+            free.clear()
+            self.assertTrue(podcasts.listing()["go_on"])
+            self.assertTrue(free)
+
+    def test_titles_written_anew_while_they_are_looked_at(self):
+        names = ["Rain", "Fog", "Road", "Hum", "Sea"]
+
+        def items(first):
+            return "".join(item(n).replace(f"Night walk {n}<", f"{first}{name}<") for n, name in enumerate(names, 1))
+
+        p = self.follow(items("Tidewater - "))
+        real = podcasttitles.beginning
+
+        def meanwhile(titles, name):
+            found = real(titles, name)
+            if not self.web[FEED] == feed(items("Harbour - ")):
+                self.web[FEED] = feed(items("Harbour - "))
+                podcasts.refresh(p["id"])
+            return found
+
+        podcasts._begins.clear()
+        with mock.patch.object(podcasttitles, "beginning", meanwhile):
+            podcasts.get(p["id"])
+        self.assertEqual({e["short_title"] for e in podcasts.get(p["id"])["items"]}, set(names))
 
 
 if __name__ == "__main__":
