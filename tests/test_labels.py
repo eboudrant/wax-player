@@ -169,6 +169,21 @@ class LabelsTest(unittest.TestCase):
         self.assertEqual(labels.run_pass(), (2, 2, True))
         self.assertEqual(([self.names(k) for k in keys], len(self.asked)), ([["Harbour Tapes"]] * 2, 1))
 
+    def test_how_far_the_asking_is(self):
+        self.releases[number(7)] = [release("1994", 1)]
+        seen = []
+        self.trouble = lambda n: seen.append(labels.state())  # a look at each request
+        self.album("Not found", 0, status="not_found")
+        for n in (7, 8):
+            self.album(f"Album {n}", n)
+        labels.run_pass()
+        self.assertEqual(seen, [{"running": True, "done": 1, "total": 3}, {"running": True, "done": 2, "total": 3}])
+        self.assertEqual(labels.state(), {"running": False, "done": 3, "total": 3})
+        with mock.patch.object(labels, "_store", side_effect=OSError("disk full")):
+            self.album("Album 9", 9)
+            self.assertRaises(OSError, labels.run_pass)
+        self.assertFalse(labels.state()["running"], "nothing is looked for any more")
+
     def test_who_is_asked_for(self):
         self.releases[number(7)] = [release("1994", 1)]
         self.album("Known", 7, added=1)

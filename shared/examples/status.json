@@ -27,6 +27,11 @@
  "covers": {
   "running": false
  },
+ "labels": {
+  "running": false,
+  "done": 0,
+  "total": 0
+ },
  "box_sets": {
   "running": false
  },

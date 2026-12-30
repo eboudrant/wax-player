@@ -725,6 +725,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
             "album_info": metadata.state(),
             "covers": covers.auto_state(),
+            "labels": labels.state(),  # how many albums are done, while the labels are looked for
             "box_sets": boxsets.state(),
             "music_dir": str(config.MUSIC_DIR),
             "version": config.VERSION,

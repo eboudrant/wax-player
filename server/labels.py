@@ -220,12 +220,32 @@ def albums_to_ask() -> list[dict]:
     return sorted((r for r in rows if isinstance(r["mbid"], str) and _ID.fullmatch(r["mbid"])), key=lambda r: _failed.get(r["mbid"], 0.0))
 
 
+_state = {"running": False, "done": 0, "total": 0}
+
+
+def state() -> dict:
+    """How far the asking is: of all the albums, those there is nothing more to ask about. Two numbers, no album's name."""
+    return dict(_state)
+
+
 def run_pass() -> tuple[int, int, bool]:
     """Ask for every album that needs it: (how many got an answer, how many have a label, whether all of them were
     answered). Two copies of an album are asked for once. One that fails is left for the next pass."""
-    done = found = failures = 0
     answers: dict[str, tuple | None] = {}  # None: failed
-    for album in albums_to_ask():
+    todo = albums_to_ask()
+    if not todo:
+        return 0, 0, True
+    total = database.query("SELECT COUNT(*) AS n FROM albums")[0]["n"]
+    _state.update(running=True, done=total - len(todo), total=total)
+    try:
+        return _ask_for(todo, answers)
+    finally:
+        _state["running"] = False
+
+
+def _ask_for(todo: list[dict], answers: dict[str, tuple | None]) -> tuple[int, int, bool]:
+    done = found = failures = 0
+    for album in todo:
         mbid = album["mbid"]
         if mbid not in answers:
             while metadata.state()["running"] and config.METADATA_ONLINE:
@@ -247,6 +267,7 @@ def run_pass() -> tuple[int, int, bool]:
         if answers[mbid] is not None:
             _store(album["key"], mbid, *answers[mbid])  # a full disk ends the pass: no request after request that cannot be kept
             done, found = done + 1, found + bool(answers[mbid][0])
+            _state["done"] += 1
     return done, found, None not in answers.values()
 
 
