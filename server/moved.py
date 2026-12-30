@@ -75,6 +75,7 @@ _OWN = (
 # The queues, the open pages and the address that a device plays from name a track by its id. So a track that is found again keeps the one it had.
 # Nothing that knows an id outlives the server, but for a saved queue, which has the paths (database.track_ids_by_path).
 _ids: dict[str, int] = {}  # path -> the id it had, of the tracks that left since the start
+going: dict[int, str] = {}  # id -> path, of those that left in this scan and may be found again at its end: a queue saved now keeps them
 _newest = 0  # the last id given before this scan
 renumbered = False  # the last `follow` gave a track its id back: what goes by the ids (the search index) is made again
 
@@ -82,6 +83,7 @@ renumbered = False  # the last `follow` gave a track its id back: what goes by t
 def begin() -> None:
     """A scan starts. A track that is there already has an id that somebody may use: only those that come now can take the one of a track that went."""
     global _newest
+    going.clear()
     _newest = database.query("SELECT COALESCE(MAX(id), 0) AS n FROM tracks")[0]["n"]
 
 
@@ -89,6 +91,8 @@ def _keep_ids(c, moves: dict[str, str]) -> None:
     global renumbered
     for old, new in moves.items():
         there = c.execute("SELECT id FROM tracks WHERE path = ?", (new,)).fetchone()
+        if c.execute("SELECT 1 FROM tracks WHERE path = ?", (old,)).fetchone():
+            continue  # another file has its name now, and with it the id; what is in _ids is of one that went before
         had = _ids.get(old)
         if had and there and there["id"] > _newest and had != there["id"] and not c.execute("SELECT 1 FROM tracks WHERE id = ?", (had,)).fetchone():
             c.execute("UPDATE tracks SET id = ? WHERE id = ?", (had, there["id"]))
@@ -101,6 +105,7 @@ def remember(c, paths: list[str]) -> None:
     for p in paths:
         if r := c.execute("SELECT id FROM tracks WHERE path = ?", (p,)).fetchone():
             _ids[p] = r["id"]
+            going[r["id"]] = p
     c.executemany(
         f"INSERT OR REPLACE INTO gone_tracks ({_FIELDS}, gone_at) SELECT {_FIELDS}, ? FROM tracks WHERE path = ? AND home_key != ''",  # nosec B608
         [(now, p) for p in paths],
@@ -186,6 +191,7 @@ def follow(waiting: set[str] | frozenset = frozenset()) -> set[str]:
         folders = _follow(c, waiting)
         numbers = albumsets.renumbered(c)
         c.commit()  # after an error the lock takes all of it back: what was noted is still there for the next scan
+        going.clear()
     if folders:
         print(f"  moved folders: what you added follows, in {len(folders)} folder{'s' if len(folders) > 1 else ''}")
     return folders | numbers

@@ -143,6 +143,66 @@ class MovedTest(unittest.TestCase):
         self.assertEqual([t["id"] for t in database.search_tracks("glass")], [before["Glass"]])
         self.assertEqual(len(player.Player(file, poll=False).queue), 3)
 
+    def test_an_id_never_goes_to_another_song(self):
+        """A name was used again since: the id of the song that had it first is nobody's."""
+        self.album("Ada - Orbits")
+        self.scan()
+        folder, was = self.music / "Ada - Orbits", self.ids("Ada - Orbits")["Glass"]
+        (folder / "02.flac").unlink()
+        self.scan()
+        (folder / "02.flac").write_text(f"Kite|Orbits|Ada|2|{'k' * 70}")
+        self.scan()
+        kite = self.ids("Ada - Orbits")["Kite"]
+        (folder / "02.flac").rename(folder / "04.flac")
+        (folder / "02.flac").write_text(f"Lamp|Orbits|Ada|2|{'l' * 90}")
+        self.scan()
+        self.assertNotIn(was, self.ids("Ada - Orbits").values())
+        self.assertIn(kite, self.ids("Ada - Orbits").values())
+
+    def test_a_saved_queue_whose_names_were_used_again(self):
+        """After a restart each name leads to the song that had it when the queue was saved."""
+        self.album("Ada - Orbits")
+        self.scan()
+        folder = self.music / "Ada - Orbits"
+        _, file = self.queue("Ada - Orbits")
+        os.utime(file, (time.time() - 60, time.time() - 60))
+        (folder / "02.flac").rename(folder / "05.flac")
+        self.scan()
+
+        def songs():
+            return [database.get_track(e.track)["title"] for e in player.Player(file, poll=False).queue]
+
+        (folder / "02.flac").write_text(f"Kite|Orbits|Ada|2|{'k' * 70}")
+        self.scan()
+        self.assertEqual(songs(), ["Dawn", "Glass", "Moon"], "another song has its name")
+        (folder / "02.flac").rename(folder / "06.flac")
+        self.scan()
+        self.assertEqual(songs(), ["Dawn", "Glass", "Moon"], "and is renamed too")
+        (folder / "05.flac").unlink()
+        self.scan()
+        self.assertEqual(songs(), ["Dawn", "Moon"], "gone: nothing takes its place")
+
+    def test_a_queue_and_a_page_in_the_middle_of_a_scan(self):
+        """The old names have left, the new ones are not known as the same yet."""
+        self.album("Ada - Orbits")
+        self.scan()
+        before = self.ids("Ada - Orbits")
+        p, file = self.queue("Ada - Orbits")
+        (self.music / "Ada - Orbits").rename(self.music / "2001 Orbits")
+        real, told = moved.follow, scanner.grouping_count()
+
+        def follow(waiting):
+            p.version += 1  # the next song began
+            p._save_queue()
+            self.assertEqual(scanner.grouping_count(), told, "no page reads the list yet: the tracks have other ids for a moment")
+            return real(waiting)
+
+        with mock.patch.object(moved, "follow", follow):
+            self.scan()
+        self.assertEqual(self.ids("2001 Orbits"), before)
+        self.assertGreater(scanner.grouping_count(), told)
+        self.assertEqual([e.track for e in player.Player(file, poll=False).queue], list(before.values()))
+
     def test_a_copy_that_was_there_already_keeps_its_ids(self):
         """Somebody may have it in a queue."""
         self.album("Ada - Orbits")

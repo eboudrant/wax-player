@@ -591,7 +591,9 @@ def track_paths(track_ids: list[int]) -> dict[int, str]:
     return {r["id"]: r["path"] for r in rows}
 
 
-def track_ids_by_path(paths: list[str]) -> dict[str, int]:
+def track_ids_by_path(paths: list[str], since: float | None = None) -> dict[str, int]:
+    """`since`: when the paths were written down. One that was renamed later (server/moved.py) leads to where the first rename after that
+    took it, also when another file has its name now."""
     out: dict[str, int] = {}
     for i in range(0, len(paths), 500):  # stay under SQLite's variable limit
         chunk = paths[i : i + 500]
@@ -602,10 +604,17 @@ def track_ids_by_path(paths: list[str]) -> dict[str, int]:
 
         have = {r["path"]: r["id"] for r in query("SELECT id, path FROM tracks")}
         out.update({old: have[new] for old, new in spelling.respelled(set(paths), set(have)).items()})
-        # a file renamed or moved since (server/moved.py)
-        now = query("SELECT old, new FROM u.old_names WHERE kind = 'track' ORDER BY at") if any(p not in out for p in paths) else []
-        lost = set(paths) - set(out)
-        out.update({r["old"]: have[r["new"]] for r in now if r["old"] in lost and r["new"] in have})
+    if since is not None and paths:
+        wanted, moves = set(paths), {}
+        first: dict[str, float] = {}
+        for r in query("SELECT old, new, at FROM u.old_names WHERE kind = 'track' AND at > ? ORDER BY at, new", (since,)):
+            if r["old"] in wanted and first.setdefault(r["old"], r["at"]) == r["at"]:
+                moves.setdefault(r["old"], []).append(r["new"])
+        now = track_ids_by_path([new for news in moves.values() for new in news])
+        for old, news in moves.items():
+            out.pop(old, None)  # what is there now is another song
+            if there := [now[new] for new in news if new in now]:
+                out[old] = there[0]
     return out
 
 

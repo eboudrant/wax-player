@@ -362,19 +362,24 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         _set(phase="grouping albums")
         boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
         ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
-        if changed or removed or ready or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
-            albums = rebuild_albums()
-            database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
-        else:
-            albums = database.counts()["albums"]
-        if spelling.follow_albums():
-            albums = rebuild_albums()
-            database.rebuild_search_index()
-        if changed or removed or ready:
-            if came := moved.follow(waiting):
-                albums = rebuild_albums()
-            if came or moved.renumbered:
+        grouped = False
+        try:
+            if changed or removed or ready or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+                grouped, albums = True, rebuild_albums(announce=False)
+                database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
+            else:
+                albums = database.counts()["albums"]
+            if spelling.follow_albums():
+                grouped, albums = True, rebuild_albums(announce=False)
                 database.rebuild_search_index()
+            if changed or removed or ready:
+                if came := moved.follow(waiting):
+                    albums = rebuild_albums(announce=False)
+                if came or moved.renumbered:
+                    database.rebuild_search_index()
+        finally:
+            if grouped:
+                albums_changed()  # now, as `follow` gives tracks their ids back: a page that reads before would keep others
         playlists.follow()
         _set(phase="cover art")
         arts = refresh_art(libs)
