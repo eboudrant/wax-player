@@ -62,6 +62,37 @@ class FallbackTest(unittest.TestCase):
             (t["title"], t["artist"], t["album"], t["album_artist"], t["track_no"], t["year"]), ("Kala", "Ken Ishii", "Mix-Up, Volume 3", "Ken Ishii", 1, 1996)
         )
 
+    def test_one_file_for_many_songs(self):
+        cue = self._cue('TITLE "Orbits"\nPERFORMER "Ada"\nFILE "album.wav" WAVE\n  TRACK 01 AUDIO\n    TITLE "Dawn"\n  TRACK 02 AUDIO\n    TITLE "Glass"\n')
+        t = tags.fill_fallbacks(self.folder / "album.wav", EMPTY, cue)
+        self.assertEqual((t["title"], t["album"], t["artist"]), ("album", "Orbits", "Ada"), "not the name of its last song")
+
+    def test_a_song_whose_gap_is_in_the_file_before(self):
+        """Its names stand above the FILE line of its own: they were given to the file before."""
+        album = 'PERFORMER "Ada"\nTITLE "Orbits"\n'
+        gaps = (
+            'FILE "01 a.wav" WAVE\n  TRACK 01 AUDIO\n    TITLE "Dawn"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE "Glass"\n    INDEX 00 03:00:00\n'
+            'FILE "02 b.wav" WAVE\n    INDEX 01 00:00:00\n  TRACK 03 AUDIO\n    TITLE "Moon"\n    INDEX 00 03:00:00\n'
+            'FILE "03 c.wav" WAVE\n    INDEX 01 00:00:00\n'
+        )
+        plain = "".join(
+            f'FILE "{f}" WAVE\n  TRACK 0{n} AUDIO\n    TITLE "{t}"\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n'
+            for n, (f, t) in enumerate((("01 a.wav", "Dawn"), ("02 b.wav", "Glass"), ("03 c.wav", "Moon")), 1)
+        )
+        for text in (gaps, plain, plain.replace("    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n", "")):
+            about, per_file = self._cue(album + text)
+            self.assertEqual(about, {"album_artist": "Ada", "album": "Orbits"})
+            self.assertEqual({f: t["title"] for f, t in per_file.items()}, {"01 a.wav": "Dawn", "02 b.wav": "Glass", "03 c.wav": "Moon"})
+
+    def test_a_cue_sheet_knows_more_however_the_accents_were_kept(self):
+        """The library of an earlier version has the names of files as the disk spells them."""
+        folder = self.folder / unicodedata.normalize("NFD", "Été")
+        kept = {**EMPTY, "title": unicodedata.normalize("NFD", "Forêt"), "album": folder.name}
+        path = folder / unicodedata.normalize("NFD", "01 - Forêt.wav")
+        self.assertTrue(tags.cue_knows_more(path, kept, ({"album": "Orbits"}, {})))
+        self.assertTrue(tags.cue_knows_more(path, kept, ({}, {unicodedata.normalize("NFC", path.name): {"title": "Forêt, live"}})))
+        self.assertFalse(tags.cue_knows_more(path, kept, ({"album": "Été"}, {})), "the same names: nothing to read again")
+
     def test_cue_placeholder_loses_to_file_name(self):
         """EAC writes '....' for names it cannot encode; the file name has the real one."""
         cue = self._cue(

@@ -1,6 +1,7 @@
 """Fixing duplicate copies: from the LAN, confirmed, never the copy kept, one or several at once; into a trash folder."""
 
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -208,6 +209,80 @@ class TrashTest(unittest.TestCase):
         self.assertEqual(sorted(r["key"] for r in database.query("SELECT key FROM u.likes WHERE kind = 'track'")), paths[keep])
         for table in ("plays", "listens"):
             self.assertEqual(database.query(f"SELECT track_path, album_key FROM u.{table}"), [{"track_path": paths[keep][0], "album_key": keep_key}])
+
+    def _given(self, key, paths):
+        """An album with a tag, a like, a correction and a chosen cover, and a like and a play for each track."""
+        self.c.executescript(covers.COVERS_SCHEMA)
+        self.c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'night', 0)", (key,))
+        self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 0)", (key,))
+        self.c.execute("INSERT INTO u.album_edits (album_key, field, value, edited_at) VALUES (?, 'year', '1971', 0)", (key,))
+        self.c.execute("INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, 'mine', 'x', '', 1, 0)", (key,))
+        for path in paths:
+            self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('track', ?, 0)", (path,))
+            row = (key, path)
+            self.c.execute("INSERT INTO u.plays (album_key, track_path, title, artist, album, duration, played_at) VALUES (?, ?, 'T', 'A', 'B', 9, 1)", row)
+            self.c.execute("INSERT INTO u.listens (album_key, track_path, title, artist, album, started_at, ended_at) VALUES (?, ?, 'T', 'A', 'B', 1, 2)", row)
+        self.c.commit()
+
+    def _of_album(self):
+        found = {("like", r["key"]) for r in database.query("SELECT key FROM u.likes WHERE kind = 'album'")}
+        for table in ("album_tags", "album_edits", "album_covers"):
+            found |= {(table, r["album_key"]) for r in database.query(f"SELECT album_key FROM u.{table}")}
+        return found
+
+    def _of_tracks(self):
+        self.assertEqual(sorted(r["key"] for r in database.query("SELECT key FROM u.likes WHERE kind = 'track'")), self._plays("plays")[0])
+        self.assertEqual(self._plays("plays"), self._plays("listens"))
+        return self._plays("plays")[1]
+
+    def _plays(self, table):
+        rows = database.query(f"SELECT track_path, album_key FROM u.{table}")
+        return sorted(r["track_path"] for r in rows), {r["track_path"]: r["album_key"] for r in rows}
+
+    def test_a_move_that_stops_leaves_the_album_what_is_its_own(self):
+        """Its tags, like, corrections and cover went to the other copy with the first file, while the album was still there."""
+        keep, keep_key = self.album("Blue", "Hi/Blue", tracks=3, bits=24)
+        dup, dup_key = self.album("Blue", "Old/Blue", tracks=3)
+        (self.music / "Old/Blue/notes.pages").write_text("the owner's own")  # so the files go one by one
+        kept, mine = ([r["path"] for r in database.query("SELECT path FROM tracks WHERE album_id = ? ORDER BY track_no", (a,))] for a in (keep, dup))
+        self._given(dup_key, mine)
+        before, real, left = self._of_album(), trash.shutil.move, [1]
+
+        def failing(src, dst):
+            if not left:
+                raise OSError("disk full")
+            left.pop()
+            return real(src, dst)
+
+        with mock.patch.object(trash.shutil, "move", failing), self.assertRaises(trash.RemoveError) as e:
+            trash.remove(dup, keep, "Blue", self.lan)
+        self.assertIn("stopped after 1 file", str(e.exception))
+        self.assertEqual(self._of_album(), before, "the album is still there, with all that is its own")
+        self.assertEqual(self._of_tracks(), {kept[0]: keep_key, mine[1]: dup_key, mine[2]: dup_key})
+        self.c.execute("DELETE FROM tracks WHERE path = ?", (mine[0],))  # the scan that follows
+        self.c.commit()
+        with mock.patch.object(trash, "_group_of"):  # the rest by hand, or once it is found again
+            trash.remove(dup, keep, "Blue", self.lan)
+        self.assertEqual(self._of_album(), {(what, keep_key) for what, _ in before})
+        self.assertEqual(self._of_tracks(), dict.fromkeys(kept, keep_key))
+
+    def test_a_folder_that_was_moved_in_part(self):
+        """Another disk is mounted inside the music folder: its files are copied, then deleted one by one."""
+        keep, keep_key = self.album("Blue", "Hi/Blue", tracks=3, bits=24)
+        dup, dup_key = self.album("Blue", "Old/Blue", tracks=3)
+        kept, mine = ([r["path"] for r in database.query("SELECT path FROM tracks WHERE album_id = ? ORDER BY track_no", (a,))] for a in (keep, dup))
+        self._given(dup_key, mine)
+        before = self._of_album()
+
+        def copied(src, dst):
+            shutil.copytree(src, dst)
+            (self.music / mine[0]).unlink()
+            raise OSError("not permitted")
+
+        with mock.patch.object(trash.shutil, "move", copied), self.assertRaises(trash.RemoveError):
+            trash.remove(dup, keep, "Blue", self.lan)
+        self.assertEqual(self._of_album(), before)
+        self.assertEqual(self._of_tracks(), {kept[0]: keep_key, mine[1]: dup_key, mine[2]: dup_key})
 
     def test_corrections_go_to_the_copy_kept_whose_own_come_first(self):
         keep, keep_key, dup, dup_key = self.pair()

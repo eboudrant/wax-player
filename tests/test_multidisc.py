@@ -136,6 +136,9 @@ class DiscFolderSetTest(unittest.TestCase):
             "Cool Ruler": [("CD 1", "Cool Ruler (1)"), ("CD 2", "Cool Ruler (2)")],
             "Monkeytown": [("CD1", "Monkeytown"), ("CD2", "Unknown Title")],  # an untagged disc joins its set
             "Mode Box": [("CD1 Speak & Spell", "MODE: Speak & Spell"), ("CD2 A Broken Frame", "MODE: A Broken Frame")],
+            "Bo - Tides (Live)": [("CD1", ""), ("CD2", "")],  # no tags at all: named after the folder, as without disc subfolders
+            "Dunes": [("CD1", "Disc 1")],
+            "Kites": [("CD1", "Kites, Kites"), ("CD2", "")],
             "Parallel": [("CD 1 - Parallel", "CD 1 - Parallel"), ("CD 2 - 871", "CD 2 - 871")],
         }
         for folder, discs in sets.items():
@@ -159,6 +162,11 @@ class DiscFolderSetTest(unittest.TestCase):
         self.assertEqual(self.titles("Drukqs"), [("Drukqs", 4)])
         self.assertEqual(self.titles("Cool Ruler"), [("Cool Ruler", 4)])
         self.assertEqual(self.titles("Monkeytown"), [("Monkeytown", 4)])
+
+    def test_discs_without_a_title_are_the_album_of_their_folder(self):
+        self.assertEqual(self.titles("Bo - Tides (Live)"), [("Tides (Live)", 4)])
+        self.assertEqual(self.titles("Dunes"), [("Dunes", 2)])
+        self.assertEqual(self.titles("Kites"), [("Kites, Kites", 4)], "it joins the disc that has one")
 
     def test_discs_with_titles_of_their_own_stay_apart(self):
         self.assertEqual(self.titles("Mode Box"), [("MODE: A Broken Frame", 2), ("MODE: Speak & Spell", 2)])
