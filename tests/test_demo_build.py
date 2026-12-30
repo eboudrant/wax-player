@@ -26,7 +26,6 @@ class DemoBuildTest(unittest.TestCase):
             ids = set(re.findall(r' id="([^"]+)"', page))
             self.assertLessEqual(set(re.findall(r'href="#([^"]+)"', page)), ids, "links inside the page")
             self.assertEqual(page.count('<pre data-lang="yaml">'), 1, "the example the form is made from")
-            self.assertGreaterEqual(page.count("<figure>"), 3)
             text = re.sub(r"<pre.*?</pre>|<code>.*?</code>|<script.*?</script>", "", page, flags=re.S)
             for left in ("**", "](", "```", "<!-- ", "{{", "\x00", "&lt;--"):
                 self.assertNotIn(left, text)

@@ -61,7 +61,6 @@ def build(out: Path) -> Path:
     (out / "install" / "index.html").write_text(guide.page())
     for name in ("install.css", "install.js"):
         shutil.copy(DEMO / name, out / "install" / name)
-    shutil.copytree(ROOT / "docs" / "synology", out / "install" / "synology")
     shutil.copytree(DEMO / "demo-music", out / "demo-music")
     (out / ".nojekyll").write_text("")
     return out
