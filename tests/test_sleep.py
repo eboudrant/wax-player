@@ -23,11 +23,12 @@ from server.upnp.device import AVT, UpnpError
 
 class Sleeper(logic.QueueingRenderer):
     on = True
+    asleep_it_says = "PAUSED_PLAYBACK"
 
     def call(self, service_type, action, **args):
         if not self.on and action == "GetTransportInfo":
             self.calls.append(action)
-            return {"CurrentTransportState": "PAUSED_PLAYBACK"}
+            return {"CurrentTransportState": self.asleep_it_says}
         if not self.on and action == "Play":
             self.calls.append(action)  # nothing is heard
             return {}
@@ -179,6 +180,20 @@ class SleepTest(unittest.TestCase):
         self.assertEqual([r["power"] for r in s["renderers"] if r["udn"] == self.dev.udn], ["on"])
         self.assertNotIn("Play", self.dev.calls)
         self.assertEqual(self.pl.state()["position"], 50)
+
+    def test_put_to_sleep_at_the_end_of_a_track(self):
+        self.dev.asleep_it_says = "STOPPED"  # as it says at the end of a track that has no next one
+        self.poll("PLAYING", 198)
+        self.dev.power(False)
+        self.dev.calls.clear()
+        self.pl._step()
+        self.pl._step()
+        s = self.pl.state()
+        self.assertEqual([c for c in self.dev.calls if not c.startswith("Get")], [], "nobody asked for the next track")
+        self.assertEqual((s["standby"], s["playing"], s["index"], s["position"]), (True, False, 0, 198))
+        with self.seeks():
+            self.pl.resume()
+        self.assertEqual(self.pl.state()["index"], 0, "Play goes on where it was")
 
     def test_put_to_sleep_with_its_own_remote(self):
         self.poll("PLAYING", 120)

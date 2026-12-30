@@ -1730,9 +1730,9 @@ class Player:
                 self._untold, self._unplayable = None, []
                 self._queue_next()
             # fallback: the renderer stopped at the end of a track without chaining. Only at the end: a Stop from
-            # the device itself (its remote, the StreamMagic app) mid-track must not start the next track.
+            # the device itself (its remote, the StreamMagic app) mid-track must not start the next track. Nor does one put to sleep near its end.
             near_end = self.duration <= 0 or self.last_playing_position >= self.duration - END_MARGIN
-            if self.transport == "STOPPED" and self.was_playing and near_end and not self.user_stopped and not self.external:
+            if self.transport == "STOPPED" and self.was_playing and near_end and not self.user_stopped and not self.external and not standby:
                 nxt = self._next_pos()
                 if nxt is not None:
                     try:
