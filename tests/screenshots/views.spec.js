@@ -2178,10 +2178,146 @@ test.describe('Player', () => {
     await expect(box).toBeHidden();
   });
 
-  test('Play on a device asleep says that it wakes up', async ({ page }) => {
-    await openLibrary(page, { player: { standby: true, connected: false, playing: false, transport: 'PAUSED_PLAYBACK' } });
+  /** The living room sleeps. `asked`: every command that is sent, with the device it is for; `state`: what the server says. */
+  async function asleepRoom(page, over = {}) {
+    await openLibrary(page, { player: { standby: true, connected: false, playing: false, transport: 'PAUSED_PLAYBACK', position: 83, ...over } });
+    const state = await page.evaluate(() => apiGet('/api/player'));
+    const asked = [];
+    await page.route('**/api/player', r => r.fulfill({ json: state }));
+    await page.route('**/api/browser/select', async r => {
+      const { client } = r.request().postDataJSON();
+      Object.assign(state, { zone: `browser:${client}`, renderer: { udn: `browser:${client}`, name: 'This browser' }, standby: false, connected: true });
+      await r.fulfill({ json: state });
+    });
+    await page.route(/api\/(player\/(play|resume|next|previous|seek|pause|queue\/jump)|history\/\d+\/play|renderers\/select)$/, async r => {
+      asked.push([r.request().url().split('/api/')[1], r.request().headers()['x-wax-zone'].split(':')[0], r.request().postDataJSON()]);
+      await r.fulfill({ json: state });
+    });
+    return { state, asked, ask: page.locator('#asleep-ask') };
+  }
+
+  test('Play for a device asleep asks first, and wakes it only then', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page);
     await page.locator('#np-play').click();
+    await expect(ask).toContainText('Living Room is asleep');
+    await expect(ask).toContainText('Where do you want to play?');
+    expect(asked).toEqual([]);
+    await ask.getByRole('button', { name: 'Close' }).click();  // plays nothing
+    await expect(ask).toBeHidden();
+    await page.locator('#np-play').click();
+    await expect(ask.getByRole('button', { name: 'Wake up Living Room' })).toBeVisible();
+    await page.evaluate(() => { Asleep.wake(); Asleep.wake(); Asleep.here(); });  // tapped twice, while the dialog goes
+    await expect.poll(() => asked.map(a => a[0])).toEqual(['player/resume']);
     await expect(page.locator('#toast-container')).toContainText('Waking Living Room…');
+    await page.locator('#np-next').click();  // it wakes up already: not asked again
+    await expect.poll(() => asked.length).toBe(2);
+    await expect(ask).toBeHidden();
+  });
+
+  test('an album for a device asleep: named in the question, and played in this browser as it was tapped', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page);
+    await page.evaluate(() => { playAlbum(1); });
+    await expect(ask).toContainText(`Where do you want to play ${await page.evaluate(() => albums.find(a => a.id === 1).title)}?`);
+    await expect(ask.locator('.app-modal-content')).toHaveScreenshot('asleep-ask.png');
+    await ask.getByRole('button', { name: 'Play in this browser' }).click();
+    await expect.poll(() => asked).toEqual([['player/play', 'browser', { album_id: 1, index: 0 }]]);
+  });
+
+  test('Play for a device asleep, in this browser: its queue goes on here, from the same place', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page);
+    const queue = await page.evaluate(() => apiGet('/api/player/queue'));
+    await page.locator('#np-play').click();
+    await ask.getByRole('button', { name: 'Play in this browser' }).click();
+    await expect.poll(() => asked).toEqual([
+      ['player/play', 'browser', { track_ids: queue.items.map(t => t.id), index: queue.items.findIndex(t => t.pos === queue.index) }],
+      ['player/seek', 'browser', { position: 83 }],
+    ]);
+  });
+
+  test('another device is chosen while the question stands: neither answer sends it anything', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page);
+    await page.evaluate(() => { clearTimeout(_playerPoll); _schedulePoll = () => {}; });
+    for (const answer of ['wake', 'here']) {
+      await page.evaluate(() => { playAlbum(1); });
+      await expect(ask).toBeVisible();
+      await page.evaluate(a => { const was = WaxZone.get(); WaxZone.set('uuid:kitchen'); Asleep[a](); WaxZone.set(was); }, answer);  // by another tab
+      await expect(ask).toBeHidden();
+    }
+    await page.waitForTimeout(200);
+    expect(asked).toEqual([]);
+  });
+
+  test('another device is chosen while the queue starts here: no jump in its music', async ({ page }) => {
+    const { state, asked, ask } = await asleepRoom(page);
+    await page.route('**/api/player/play', async r => {
+      asked.push(['player/play']);
+      await page.evaluate(() => WaxZone.set('uuid:kitchen'));
+      await r.fulfill({ json: state });
+    });
+    await page.locator('#np-play').click();
+    await ask.getByRole('button', { name: 'Play in this browser' }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    await page.waitForTimeout(300);
+    expect(asked).toEqual([['player/play']]);
+  });
+
+  test('a state of long ago said that music plays: the device is looked at again', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page);
+    await page.evaluate(() => {
+      clearTimeout(_playerPoll);
+      _schedulePoll = () => {};
+      playerState = { ...playerState, playing: true, standby: false, connected: true };
+      _levelAt = Date.now() - 3600 * 1000;
+      playAlbum(1);
+    });
+    await expect(ask).toBeVisible();
+    expect(asked).toEqual([]);
+  });
+
+  test('a state of long ago and no answer: nothing is sent', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page, { standby: false, connected: true });
+    await page.evaluate(() => { clearTimeout(_playerPoll); _schedulePoll = () => {}; _levelAt = 0; });
+    await page.route('**/api/player', r => r.abort());
+    await page.locator('#np-play').click();
+    await expect(page.locator('#toast-container')).toContainText(await page.evaluate(() => UNREACHABLE));
+    await expect(ask).toBeHidden();
+    expect(asked).toEqual([]);
+  });
+
+  test('the queue of a device asleep cannot be read: only waking it is offered', async ({ page }) => {
+    const { ask } = await asleepRoom(page);
+    await page.route('**/api/player/queue', r => r.fulfill({ status: 500, json: { error: 'no' } }));
+    await page.locator('#np-play').click();
+    await expect(ask.getByRole('button', { name: 'Wake up Living Room' })).toBeVisible();
+    await expect(ask.getByRole('button', { name: 'Play in this browser' })).toBeHidden();
+  });
+
+  test('a device went to sleep a moment ago: looked at again before it is told to play; and the question goes when it wakes', async ({ page }) => {
+    const { state, asked, ask } = await asleepRoom(page, { standby: false, connected: true });
+    await page.evaluate(() => { clearTimeout(_playerPoll); _schedulePoll = () => {}; _levelAt = 0; });
+    state.standby = true;
+    await page.evaluate(() => { playFromHistory(3, false); });
+    await expect(ask).toBeVisible();
+    expect(asked).toEqual([]);
+    state.standby = false;
+    await page.evaluate(() => pollPlayer());
+    await expect(ask).toBeHidden();
+    expect(asked).toEqual([]);
+  });
+
+  test('a device asleep is chosen while music plays: the music stays until it is said', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page, { standby: false, connected: true, playing: true });
+    await page.evaluate(() => openRendererPicker());
+    const studio = page.locator('#renderer-list button[data-udn="uuid:fake-2"]').first();
+    await studio.click();
+    await expect(ask).toContainText('Studio is asleep');
+    await ask.getByRole('button', { name: 'Keep playing on Living Room' }).click();
+    await expect(page.locator('.app-modal-visible')).toHaveCount(0);
+    expect(asked).toEqual([]);
+    await page.evaluate(() => openRendererPicker());
+    await studio.click();
+    await ask.getByRole('button', { name: 'Wake up Studio' }).click();
+    await expect.poll(() => asked.map(a => a[0])).toEqual(['renderers/select']);
   });
 
   for (const [where, button] of [['/#library', '#np-play'], ['/?now', '#npf-play']]) {
@@ -2714,6 +2850,17 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
 });
 
 test.describe('Now Playing screen', () => {
+  test('the theme Wax: a plain player, in both faces', async ({ page }) => {
+    await openLibrary(page, { status: { theme: 'wax' } });
+    await page.evaluate(() => NowPlaying.openScreen());
+    await landed(page);
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      expect(await page.evaluate(() => ['#np-full', '#now-playing'].flatMap(s => ['', '::before'].map(p => getComputedStyle(document.querySelector(s), p).backgroundImage))))
+        .toEqual(['none', 'none', 'none', 'none']);
+    }
+  });
+
   /** Lit pixels of a canvas: the meter is drawn. */
   const lit = canvas => canvas.evaluate(c => {
     if (!c.width || !c.height) return 0;  // not laid out yet
@@ -2854,17 +3001,6 @@ test.describe('Now Playing screen', () => {
     await page.locator('#npf-stage-btn').click();
     await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
     await expect(page).toHaveScreenshot('now-playing-meters.png');
-  });
-
-  test('the grooves of the theme Wax go around the cover, and around the big meters in its place', async ({ page }) => {
-    await openScreen(page);
-    const off = around => page.evaluate(el => {
-      const full = document.getElementById('np-full'), at = full.getBoundingClientRect(), r = document.getElementById(el).getBoundingClientRect(), css = getComputedStyle(full);
-      return Math.max(Math.abs(at.left + parseFloat(css.getPropertyValue('--wp-cover-x')) - r.left - r.width / 2), Math.abs(at.top + parseFloat(css.getPropertyValue('--wp-cover-y')) - r.top - r.height / 2));
-    }, around);
-    await expect.poll(() => off('npf-art')).toBeLessThan(2);
-    await page.locator('#npf-stage-btn').click();
-    await expect.poll(() => off('npf-meters')).toBeLessThan(2);
   });
 
   test('the info button in the top bar: the details or the cover, from the big meters too', async ({ page }) => {

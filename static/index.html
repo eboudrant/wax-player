@@ -798,6 +798,23 @@
   </div>
 </div>
 
+<!-- music is started for a device that sleeps (asleep.js): two answers, none of them "Cancel" -->
+<div class="app-modal app-modal-small" id="asleep-ask">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden p-6">
+      <div class="flex items-start justify-between gap-3">
+        <h3 id="asleep-ask-title" class="font-headline font-bold text-2xl text-on-surface break-words min-w-0">Asleep</h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <p id="asleep-ask-text" class="text-sm text-on-surface-v mt-2 break-words"></p>
+      <div class="two-answers mt-6">
+        <button type="button" class="btn-primary-new" onclick="Asleep.wake()"><i class="bi bi-power"></i> <span id="asleep-ask-wake">Wake up</span></button>
+        <button id="asleep-ask-here" type="button" class="btn-ghost-new" onclick="Asleep.here()">Play in this browser</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ── FIRST-RUN SETUP WIZARD (setup.js): shown over everything while the library is empty and setup was never finished -->
 <div id="setup-wizard" class="hidden fixed inset-0 z-[70] bg-bg overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="setup-title">
   <div class="min-h-full flex flex-col max-w-2xl mx-auto px-6 py-10 md:py-16">
@@ -977,6 +994,7 @@
 <script src="/static/js/admins.js"></script>
 <script src="/static/js/profiles.js"></script>
 <script src="/static/js/sleep.js"></script>
+<script src="/static/js/asleep.js"></script>
 <script src="/static/js/pcm-player.js"></script>
 <script src="/static/js/rooms.js"></script>
 <script src="/static/js/browser-player.js"></script>

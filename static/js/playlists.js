@@ -736,6 +736,7 @@ const Playlists = (() => {
   if ($('playlist-body')) _listen();  // the lab has the buttons of a track, not the page
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addTo, addToNew, save,
+    nameOf: id => (page?.id === id ? page : lists?.find(p => p.id === id))?.name || '',
     trackButtons, trackMenu, forAdding, mark, liked, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();
