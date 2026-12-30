@@ -1939,6 +1939,70 @@ test.describe('Album', () => {
 });
 
 test.describe('Player', () => {
+  /** This browser is the device, but another tab of it is the one that plays: what is asked of the server, one after the other. */
+  const otherTab = async (page, playing) => {
+    const asked = [];
+    await mockApi(page, { playing: { devices: [] } });
+    await page.addInitScript(() => {
+      localStorage.setItem('wp.browserId', 'client-0123456789');
+      localStorage.setItem('wp.zone', 'browser:client-0123456789');
+    });
+    const state = { ...FAKE.player(), zone: 'browser:client-0123456789', playing, transport: playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
+      renderer: { ...FAKE.player().renderer, udn: 'browser:client-0123456789', name: 'This browser' } };
+    await page.route('**/api/player', r => r.fulfill({ json: state }));
+    await page.route('**/api/browser/sync', r => r.fulfill({ json: { active: false } }));
+    await page.route(/\/api\/(browser\/select|player\/(resume|next|play|queue\/jump)|history\/\d+\/play)$/, r => {
+      asked.push(new URL(r.request().url()).pathname.replace(/^\/api\/|\d+\//g, ''));
+      return r.fulfill({ json: state });
+    });
+    await page.goto('/#library');
+    await expect(page.locator('#np-play')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    return asked;
+  };
+
+  test('another tab of this browser is the player: what starts music here makes this page the player first', async ({ page }) => {
+    const asked = await otherTab(page, false);
+    const starts = async (what, then) => {
+      asked.length = 0;
+      await what();
+      await expect.poll(() => asked.join(' ')).toBe(`browser/select ${then}`);
+      await Promise.all([page.waitForResponse('**/api/browser/sync'), page.evaluate(() => BrowserPlayer.syncSoon(0))]);
+      await page.waitForTimeout(400);  // it has heard that it is not the player, as before
+    };
+    await starts(() => page.locator('#np-play').click(), 'player/resume');
+    await starts(() => page.locator('#np-next').click(), 'player/next');
+    await starts(() => page.evaluate(() => playerCommand('play', { album_id: 1 })), 'player/play');
+    await starts(() => page.evaluate(() => _queueCommand('jump', { entry: 1 })), 'player/queue/jump');
+    await starts(() => page.evaluate(() => playFromHistory(1, true)), 'history/play');
+  });
+
+  test('another tab of this browser is the player: another device chosen there meanwhile is not given up', async ({ page }) => {
+    const asked = await otherTab(page, false);
+    await page.evaluate(() => localStorage.setItem('wp.zone', 'uuid:kitchen'));  // the other tab, a moment ago
+    await page.locator('#np-play').click();
+    await expect.poll(() => asked.join(' ')).toBe('player/resume');
+  });
+
+  test('another device is chosen before the server has answered: the music does not start', async ({ page }) => {
+    const asked = await otherTab(page, false);
+    let answer;
+    await page.route('**/api/browser/select', async r => { await new Promise(done => { answer = done; }); await r.fulfill({ json: await page.evaluate(() => playerState) }); });
+    await page.locator('#np-play').click();
+    await expect.poll(() => !!answer).toBe(true);
+    await page.evaluate(() => _zoneChanged('uuid:kitchen'));
+    answer();
+    await page.waitForTimeout(300);
+    expect(asked).toEqual([]);
+    expect(await page.evaluate(() => WaxZone.get())).toBe('uuid:kitchen');
+  });
+
+  test('music that plays in another tab stays there', async ({ page }) => {
+    const asked = await otherTab(page, true);
+    await page.locator('#np-next').click();
+    await expect.poll(() => asked.join(' ')).toBe('player/next');
+  });
+
   test('a track the device could not play is said once, a device that does not answer is not', async ({ page }) => {
     await openLibrary(page);
     await expect(page.locator('#now-playing')).toBeVisible();
