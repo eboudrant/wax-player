@@ -6,8 +6,8 @@
 your whole collection becomes a wall of covers on your phone, tablet or computer. One tap plays it on your hi-fi, in the browser or, soon, on your phone
 with the iOS and Android apps.
 
-- **Your music.** It plays the files you own: FLAC, MP3, WAV and AIFF. It comes with no music, and it is not a streaming service.
-- **Your server.** It runs in your home. There is no account to make, no subscription, and your music files are not uploaded to anybody.
+- **Your music.** It plays the files you own: FLAC, MP3, WAV and AIFF.
+- **Your server.** It is self-hosted: it runs in your home, on your own machine.
 - **Your hi-fi.** The music goes straight to your network player, as it is, without being converted.
 
 **[Try the demo](https://eboudrant.github.io/wax-player/)** in your browser: the real pages with about 400 well-known albums, without sound.

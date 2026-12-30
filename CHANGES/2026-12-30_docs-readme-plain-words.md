@@ -1,14 +1,14 @@
 # README: plain words
 
 ## Intent
-**Prompts summary:** the owner did not understand the sentence on duplicate copies, found "You have albums as files" odd, and wants the apps named in the opening.
+**Prompts summary:** the owner did not understand the sentence on duplicate copies, found "You have albums as files" odd, and wants the apps named in the opening. The first two points are to be shorter, with the word self-hosted.
 
 ## Design
 The opening asks whether you own your music as files, and says "soon" for the apps. The sentence on duplicates says first what they are, then what Wax Player
 does with them, and when.
 
 ## Changes
-- README, the opening and the end of "What it does".
+- README, the opening, its first two points and the end of "What it does".
 
 ## Verification
 - `ruff`, all the tests.
