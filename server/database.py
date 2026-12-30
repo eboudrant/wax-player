@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS albums (
     file_values   TEXT NOT NULL DEFAULT ''  -- JSON: title, artist, year and genre from the tags, when the owner corrected one
 );
 
+-- the cue sheet that a folder's tracks were read with: another one, or one that came after them, and they are read again
+CREATE TABLE IF NOT EXISTS cues (
+    folder TEXT PRIMARY KEY,
+    file   TEXT NOT NULL  -- its name, date and size
+);
+
 -- one colour for each cover (server/covercolors.py), '' for a cover without one; no row: not looked for yet
 CREATE TABLE IF NOT EXISTS cover_colors (
     art_hash TEXT PRIMARY KEY,

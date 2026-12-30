@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 import math
 import os
 import re
@@ -55,12 +56,18 @@ def _is_gone(e: OSError) -> bool:
 
 
 def walk(
-    root: Path, dirs: dict[str, float] | None = None, unread: set[str] | None = None, odd: list[str] | None = None, other: Counter | None = None
+    root: Path,
+    dirs: dict[str, float] | None = None,
+    unread: set[str] | None = None,
+    odd: list[str] | None = None,
+    other: Counter | None = None,
+    cues: dict[str, tuple] | None = None,
 ) -> dict[str, tuple[float, int]]:
     """Relative path -> (mtime, size) for every audio file under root; `dirs` gets every folder's date (relative, "." for
     root), looked at before the folder is listed: what comes meanwhile gives it another one. `unread` gets the folders and
     files that could not be read, though nothing says they are gone, `odd` the folders and files left out for their name
-    (libraries.readable), `other` how many music files there are of each kind that is not read."""
+    (libraries.readable), `other` how many music files there are of each kind that is not read,
+    `cues` each folder's cue sheet (_note_cue)."""
     found: dict[str, tuple[float, int]] = {}
 
     def failed(e: OSError) -> None:
@@ -88,6 +95,8 @@ def walk(
             kind = Path(name).suffix.lower()
             if other is not None and kind in config.OTHER_AUDIO and not name.startswith("."):
                 other[kind[1:].upper()] += 1
+            if cues is not None and tags.is_cue(name):
+                _note_cue(cues, Path(dirpath).relative_to(root).as_posix(), name, Path(dirpath) / name)
             if name.startswith(".") or kind not in config.AUDIO_EXTENSIONS:
                 continue
             if not libraries.readable(name):
@@ -206,11 +215,12 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         unread: set[str] = set()
         odd: list[str] = []
         other: Counter = Counter()
+        cues: dict[str, tuple] = {}
         missing = [r for r in libs if not r.path.is_dir()]
         if len(missing) == len(libs):
             raise FileNotFoundError(f"music folder not found: {', '.join(str(r.path) for r in missing)}")
         if quiet:
-            found = _list_folders(libs, missing, folders, unread)
+            found = _list_folders(libs, missing, folders, unread, cues)
             marks = ",".join("?" * len(folders))
             # SQL is safe: placeholders only
             known_rows = database.query(f"SELECT path, mtime, size FROM tracks WHERE folder IN ({marks})", tuple(folders)) if folders else []  # nosec B608
@@ -220,7 +230,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 if r not in missing:
                     rel_dirs: dict[str, float] = {}
                     rel_unread: set[str] = set()
-                    found.update({r.virtual(rel): sig for rel, sig in walk(r.path, rel_dirs, rel_unread, odd, other).items()})
+                    rel_cues: dict[str, tuple] = {}
+                    found.update({r.virtual(rel): sig for rel, sig in walk(r.path, rel_dirs, rel_unread, odd, other, rel_cues).items()})
+                    cues.update({_virtual_dir(r, d): c for d, c in rel_cues.items()})
                     unread |= {_virtual_dir(r, u) for u in rel_unread}
                     dirs.update({_virtual_dir(r, d): m for d, m in rel_dirs.items()})
             with _watch_lock:
@@ -260,6 +272,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         removed += dropped
         if settle:
             changed = _settle(changed, found, removed, folders)
+        new_cues = _new_cues(cues)
+        again_for_cue = {f for f, told in new_cues.items() if told}
+        changed += sorted({p for p in found if p in known and p not in _damaged and Path(p).parent.as_posix() in again_for_cue} - set(changed))
         waiting = _unread_folders() if settle else set()
         # nor the others of such a folder that the library knows: half of an album numbered anew would show songs under names that are not theirs yet
         changed = [p for p in changed if p not in known or Path(p).parent.as_posix() not in waiting]
@@ -315,6 +330,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 if not quiet:
                     _set(done=i)
         flush()
+        half = waiting | {Path(p).parent.as_posix() for p in lost}
+        _cues_read({f: cues[f] for f in new_cues if f not in half})
 
         def over(p: str) -> bool:
             """A file that could not be read before: it was now, or is again what the library knows, or is gone."""
@@ -1009,7 +1026,38 @@ def _sure_gone(removed: list[str], quiet: bool) -> tuple[list[str], int]:
     return [], len(removed)
 
 
-def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]) -> dict[str, tuple[float, int]]:
+def _note_cue(cues: dict[str, tuple] | None, folder: str, name: str, path: Path) -> None:
+    """The folder's cue sheet, the one that tags.read_cue takes: the first by name."""
+    if cues is None or (folder in cues and cues[folder][0] < name) or not libraries.readable(name):
+        return
+    with contextlib.suppress(OSError):  # gone, or not to be read now: as if there were none
+        st = path.stat()
+        cues[folder] = (name, st.st_mtime, st.st_size)
+
+
+def _new_cues(cues: dict[str, tuple]) -> dict[str, bool]:
+    """The folders whose cue sheet is not the one that their tracks were read with, and whether those have to be read again:
+    always for another sheet; for a first one only when a track lacks a name or an artist, which it may give."""
+    if not cues:
+        return {}
+    read = {r["folder"]: r["file"] for r in database.query("SELECT folder, file FROM cues")}
+    out = {}
+    for folder, cue in cues.items():
+        if read.get(folder) != json.dumps(cue):
+            tracks = database.query("SELECT path, title, artist FROM tracks WHERE folder = ?", (folder,))
+            out[folder] = folder in read or any(not t["artist"] or t["title"] == tags.nfc(Path(t["path"]).stem) for t in tracks)
+    return out
+
+
+def _cues_read(cues: dict[str, tuple]) -> None:
+    if cues:
+        with database.lock():
+            c = database.conn()
+            c.executemany("INSERT OR REPLACE INTO cues (folder, file) VALUES (?, ?)", [(f, json.dumps(cue)) for f, cue in cues.items()])
+            c.commit()
+
+
+def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str], cues: dict[str, tuple] | None = None) -> dict[str, tuple[float, int]]:
     """The audio files directly in each folder (a folder gone: none). A folder of an unmounted music folder is skipped;
     one that cannot be read, though nothing says it is gone, goes to `unread`."""
     found: dict[str, tuple[float, int]] = {}
@@ -1021,6 +1069,8 @@ def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]
         try:
             with os.scandir(real) as it:
                 for e in it:
+                    if tags.is_cue(e.name):
+                        _note_cue(cues, vf, e.name, Path(e.path))
                     if e.name.startswith(".") or Path(e.name).suffix.lower() not in config.AUDIO_EXTENSIONS or not e.is_file():
                         continue
                     if not libraries.readable(e.name):

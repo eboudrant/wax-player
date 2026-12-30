@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -285,6 +286,63 @@ class NewMusicTest(unittest.TestCase):
     def test_no_folder_check_before_a_first_look(self):
         self.assertEqual(scanner._changed_folders(libraries.roots()), set(), "nothing to compare with yet")
 
+    def rip(self, name, seconds=1.0):
+        """A track without tags, as a finished copy with its old date."""
+        path = self.music / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(path), "wb") as w:
+            w.setparams((1, 2, 8000, 0, "NONE", ""))
+            w.writeframes(bytes(int(16000 * seconds)))
+        _age(path, 3600)
+
+    def cue(self, name, titles, album="Orbits"):
+        lines = [f'PERFORMER "Ada"\nTITLE "{album}"', *(f'FILE "{f}" WAVE\n  TITLE "{t}"\n  PERFORMER "Ada"' for f, t in titles.items())]
+        (self.music / name).write_text("\n".join(lines))
+        _age(self.music / name, 3600)
+
+    def titles(self):
+        return {r["path"].rpartition("/")[2]: (r["title"], r["album"]) for r in database.query("SELECT path, title, album FROM tracks")}
+
+    def test_a_cue_sheet_that_comes_after_its_tracks(self):
+        """The tracks read before it kept "01" and the folder's name, for good: one album became two."""
+        self.rip("Seed/01.wav")
+        scanner.scan(settle=True)
+        self.rip("2001 - Trio/01.wav", 1.1)
+        self.look(check=True)
+        self.assertEqual(self.titles()["01.wav"][0], "01")
+        self.cue("2001 - Trio/a.cue", {"01.wav": "Dawn", "02.wav": "Glass"})
+        (self.music / "2001 - Trio/._a.cue").write_bytes(b"\0\5\x16\7")  # beside it, from macOS: the first by name
+        self.rip("2001 - Trio/02.wav", 1.2)
+        (self.music / "Seed/01.wav").unlink()
+        self.look(check=True)
+        self.assertEqual(self.titles(), {"01.wav": ("Dawn", "Orbits"), "02.wav": ("Glass", "Orbits")})
+        self.assertEqual(len(database.query("SELECT id FROM albums")), 1)
+        self.assertEqual(scanner.scan(settle=True)["probed"], 0, "read again once only")
+
+    def test_another_cue_sheet_reads_the_tracks_again(self):
+        self.rip("Trio/01.wav")
+        self.cue("Trio/a.cue", {"01.wav": "Dwan"})
+        scanner.scan(settle=True)
+        self.cue("Trio/a.cue", {"01.wav": "Dawn, corrected"})
+        self.assertEqual(scanner.scan(settle=True)["probed"], 1)
+        self.assertEqual(self.titles()["01.wav"][0], "Dawn, corrected")
+
+    def test_an_update_reads_only_what_a_cue_sheet_can_name(self):
+        """The first scan that looks at cue sheets: a library full of them is not read anew."""
+        _tone(self.music / "Tagged/01.flac", "One", "Album", 1)
+        _age(self.music / "Tagged/01.flac", 3600)
+        self.cue("Tagged/a.cue", {"01.flac": "Another"})
+        self.rip("Split/01.wav")
+        self.cue("Split/a.cue", {"01.wav": "Dawn"})
+        scanner.scan(settle=True)
+        with database.lock():
+            database.conn().execute("UPDATE tracks SET title = '01', artist = '', album = 'Split' WHERE path = 'Split/01.wav'")
+            database.conn().execute("DELETE FROM cues")
+            database.conn().commit()
+        self.assertEqual(scanner.scan(settle=True)["probed"], 1)
+        self.assertEqual({t for t, _ in self.titles().values()}, {"One", "Dawn"})
+        self.assertEqual(scanner.scan(settle=True)["probed"], 0)
+
     def test_a_name_that_is_not_text_is_left_out_and_said(self):
         """A name in Latin-1 (an old system's, kept by Linux) reached the database, which refuses it: the scan stopped there,
         and no music was found at all."""
@@ -529,7 +587,7 @@ class NewMusicTest(unittest.TestCase):
         _tone(new, "One", "New", 1)
         _age(new, 600)
 
-        def times_out(libs, missing, folders, unread):
+        def times_out(libs, missing, folders, unread, *rest):
             unread.update(folders)
             return {}
 

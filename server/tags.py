@@ -89,11 +89,15 @@ def parse_probe(data: dict) -> dict:
     }
 
 
+def is_cue(name: str) -> bool:
+    return name.endswith(".cue") and not name.startswith("._")  # what macOS writes beside a file on a share is no cue sheet
+
+
 def read_cue(folder: Path) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
     """Album-level and per-file tags from a .cue sheet (EAC style, one FILE per track)."""
     album: dict[str, str] = {}
     per_file: dict[str, dict[str, str]] = {}
-    for cue in sorted(folder.glob("*.cue")):
+    for cue in sorted(p for p in folder.glob("*.cue") if is_cue(p.name)):
         try:
             raw = cue.read_bytes()
         except OSError:
