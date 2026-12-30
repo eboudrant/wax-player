@@ -220,7 +220,7 @@
     const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: s.profile?.admin !== false }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))];
     const isAdmin = () => profiles().find(p => p.id === who).admin;
     const admin = () => ({ pin: !!s.pin, device: !!s.pin && !!s.pinKnown, may: !s.pin || (!!s.pinKnown && isAdmin()), four_digits: s.pin?.length === 4 });
-    const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id) || playlistsOf(o).length);
+    const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id) || playlistsOf(o).length || o.podcasts?.follows.length || Object.keys(o.podcasts?.places || {}).length);
 
     // ── playlists (server/playlists.py): each person's own ──
     const PLAYLIST_DAYS = 30, PLAYLIST_LINES_BACK = 3600, PLAYLISTS_MOST = 500, PLAYLIST_LINES = 50000, PLAYLIST_NAME = 200;
@@ -692,7 +692,8 @@
     function keepPlace(at = position()) {
       const l = s.listen, e = l && episodeOf.get(l.track);
       if (!e || l.quiet || !podcastsOf(l.by).follows.includes(e.podcast)) return;
-      const ended = episodeOver(at, e.duration);
+      const ended = episodeOver(at, e.duration), before = podcastsOf(l.by).places[e.id];
+      if (before?.played && before.changed > l.since) return;  // said by hand since
       podcastsOf(l.by).places[e.id] = { position: ended ? 0 : Math.round(at * 10) / 10, played: ended, changed: now() };
     }
 
@@ -737,11 +738,11 @@
       if (m[1]) {
         const p = D.PODCAST_FOUND;
         if (m[1] === 'look') {
-          if (!/\S\.\S/.test(body.link || '') || /nothing/.test(body.link)) return bad('no podcast was found at this address');
+          if (!/\S\.\S/.test(body.link || '') || /nothing/.test(body.link)) return { status: 404, body: { error: 'no podcast was found at this address' } };
           const { title, author, art_hash, episodes } = podcastBrief(p);
           return ok({ found: 'demo', title, author, art_hash, episodes, about: p.about });
         }
-        if (body.found !== 'demo') return bad('look at the address again');
+        if (body.found !== 'demo') return { status: 410, body: { error: 'look at the link again first' } };
         mineNow.since[p.id] ??= Math.max(...episodesOf(p).map(e => e.published)) - 1;  // its newest one is new
         follow(p.id);
         return ok(podcastBrief(p));
@@ -818,7 +819,7 @@
       s.stopped = s.ended = false;
       const t = current();
       const by = chosen(s.queue[index]?.by);  // it counts for who put it in the queue
-      s.listen = t ? { track: t.id, started_at: Math.floor(now()), from: pos, by, quiet: mine(by).incognito } : null;
+      s.listen = t ? { track: t.id, started_at: Math.floor(now()), since: now(), from: pos, by, quiet: mine(by).incognito } : null;
       changed();
     }
 
@@ -827,9 +828,10 @@
     function nextIndex(sleep = true) {
       if (s.index < 0 || s.index >= s.queue.length) return null;
       if (sleep && sleepsHere()) return null;
-      if (s.repeat === 'one') return s.index;
+      if (s.repeat === 'one' && !isEpisode(s.queue[s.index].track)) return s.index;
       if (s.index + 1 < s.queue.length) return s.index + 1;
-      return s.repeat === 'all' ? 0 : null;
+      // as server/player.py _over_again: episodes do not begin again
+      return (s.repeat || 'off') === 'off' || isEpisode(s.queue.at(-1).track) ? null : s.queue.findIndex(e => !isEpisode(e.track));
     }
 
     /** The sleep timer stops the music after this track (server/sleeptimer.py ends_here). */
@@ -862,7 +864,7 @@
           s.posBase = isEpisode(s.queue[nxt].track) ? beginsAt(s.queue[nxt].track, chosen(s.queue[nxt].by)) : over;
           s.posAt = now();
           const by = chosen(s.queue[nxt].by);
-          s.listen = { track: current().id, started_at: Math.floor(now() - over), from: 0, by, quiet: mine(by).incognito };
+          s.listen = { track: current().id, started_at: Math.floor(now() - over), since: now(), from: 0, by, quiet: mine(by).incognito };
         } else {
           const slept = sleepsHere(), then = nextIndex(false);
           s.playing = false;

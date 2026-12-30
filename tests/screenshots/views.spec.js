@@ -7450,6 +7450,8 @@ test.describe('podcasts', () => {
     await expect(yes).toBeDisabled();
     await link.fill('https://nothing.example/');
     await expect(page.locator('#podcast-found')).toHaveText('No podcast found at this link.');
+    await expect(yes).toHaveText('Try again');
+    await expect(yes).toBeEnabled();
     await link.fill('https://attic.example/feed');
     await expect(page.locator('#podcast-found')).toContainText('3 episodes');
     await expect(page.locator('#podcast-add .app-modal-content')).toHaveScreenshot('podcast-add.png');
@@ -7473,6 +7475,35 @@ test.describe('podcasts', () => {
     await expect(page.locator('.pod-line').first()).toContainText('Played');
     await page.locator('#podcast-more').scrollIntoViewIfNeeded();
     await expect(page.locator('.pod-line')).toHaveCount(65);
+  });
+
+  test('nothing new, and back to all; one marked by hand is drawn at once', async ({ page }) => {
+    await openOne(page, 2);
+    const rows = await page.locator('.pod-line').count(), chip = name => page.locator('.filter-chip', { hasText: name });
+    await chip('New').click();
+    await expect(page.locator('#podcast-lines')).toHaveText('Nothing new.');
+    await chip('All').click();
+    await expect(page.locator('.pod-line')).toHaveCount(rows);
+    await expect(page.locator('.pod-line').first()).toContainText('left');
+    await page.locator('.pod-more').first().click();
+    await page.getByRole('menuitem', { name: 'Mark as played' }).click();
+    await expect(page.locator('.pod-line').first()).toContainText('Played');
+    await expect(page.locator('#podcast-play')).not.toContainText('Go on');
+    await page.route('**/api/podcasts/2?*new=1', route => route.abort());
+    await chip('New').click();
+    await expect(chip('All')).toHaveClass(/active/);
+    await expect(page.locator('.pod-line')).toHaveCount(rows);
+  });
+
+  test('the episodes with the keyboard: arrows, and the focus stays when the list is drawn again', async ({ page }) => {
+    await openOne(page);
+    const title = n => page.locator('.pod-line').nth(n).locator('[data-act="row"]');
+    await title(0).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(title(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.pod-line.current')).toHaveCount(1);
+    await expect(title(1)).toBeFocused();
   });
 
   test('an episode plays: 30 seconds back and forward, no shuffle, no heart, its notes', async ({ page }) => {

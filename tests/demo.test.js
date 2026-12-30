@@ -748,7 +748,8 @@ test('a podcast: its episodes by the page, played by hand, added, and no longer 
   assert.deepEqual([get('/api/podcasts/1', 'start=50').items.length, get('/api/podcasts/1', 'new=1').items.length], [15, 1]);
   assert.equal(post(`/api/podcasts/episodes/${p.items[0].id}`, { played: true }).body.new, false);
   assert.equal(get('/api/podcasts/1').new, 0);
-  assert.equal(post('/api/podcasts/look', { link: 'nothing.example' }).status, 400);
+  assert.equal(post('/api/podcasts/look', { link: 'nothing.example' }).status, 404);
+  assert.equal(post('/api/podcasts/add', { found: 'old' }).status, 410);
   const found = post('/api/podcasts/look', { link: 'attic.example' }).body;
   assert.equal(get('/api/podcasts').podcasts.length, 4);
   assert.equal(post('/api/podcasts/add', { found: found.found }).body.new, 1);
@@ -756,4 +757,29 @@ test('a podcast: its episodes by the page, played by hand, added, and no longer 
   post('/api/podcasts/1/remove');
   assert.equal(get('/api/podcasts').podcasts.length, 4);
   assert.equal(post('/api/podcasts/1/restore').body.title, 'Night Drive');
+});
+
+test('an episode, as on the server: the word said by hand stays, it does not begin again, and who follows a podcast has something', () => {
+  const { api, clock, get, post } = setup();
+  const on = get('/api/podcasts').go_on, played = () => get(`/api/podcasts/episodes/${on.id}`).played;
+  post('/api/player/play', { episode: on.id });
+  clock.advance(60);
+  post(`/api/podcasts/episodes/${on.id}`, { played: true });
+  clock.advance(60);
+  assert.equal(played(), true);
+  post('/api/player/play', { episode: on.id, from_start: true });
+  clock.advance(60);
+  assert.equal(played(), false, 'heard once more');
+  for (const mode of ['one', 'all']) {
+    post('/api/player/play', { track_ids: [101] });
+    post('/api/player/repeat', { mode });
+    post('/api/player/play', { episode: on.id, from_start: true });
+    clock.advance(on.duration + 5);
+    assert.equal(get('/api/player').playing, false, mode);
+  }
+  const sam = post('/api/profiles', { name: 'Sam' }).body.made, empty = () => get('/api/profiles').profiles.find(p => p.id === sam).empty;
+  assert.equal(empty(), true);
+  const asSam = (path, body) => api.handle('POST', path, new URLSearchParams({ profile: sam }), body);
+  asSam('/api/podcasts/add', { found: asSam('/api/podcasts/look', { link: 'attic.example' }).body.found });
+  assert.equal(empty(), false);
 });

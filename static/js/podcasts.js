@@ -36,8 +36,12 @@ const Podcasts = (() => {
   let finding = null;   // the dialog: { link, found }, what is looked at or was found
   let looks = 0;
   let typing = null;
+  let drawn = '';       // the answer that its page shows, with what played then; '': the page has moved on since
+  let asking = 0;       // the `seq` of a load that is on its way
   let person = 0;       // one more with each change of who listens
   let was = '';         // what played, and whether, at the last state
+  let begunAt = 0;      // when that changed
+  let replayAsked = 0;
   let later = null;
   const notes = new Map();  // an episode's number -> its notes, asked once
 
@@ -111,6 +115,7 @@ const Podcasts = (() => {
     const now = await _post(`episodes/${e.id}`, { played });
     if (!now) return;
     Object.assign(e, { played: now.played, position: now.position, new: now.new });
+    _redraw();
     _readAgain();
   }
 
@@ -151,7 +156,9 @@ const Podcasts = (() => {
   }
 
   /** The tab, in the Library's body (browse.js). */
-  function draw() {
+  const draw = () => _keep($('browse-body'), _wholeTab);
+
+  function _wholeTab() {
     const box = $('browse-body');
     $('podcast-add-wide').classList.toggle('md:inline-flex', !!mine?.podcasts.length);  // beside the search, where there is room for it
     if (Date.now() - askedAt > AGAIN_AFTER) load();
@@ -176,13 +183,17 @@ const Podcasts = (() => {
 
   async function load() {
     askedAt = Date.now();
-    const my = ++seq;
+    const my = asking = ++seq;
     const now = await apiGet('/api/podcasts').catch(() => null);
     if (my !== seq) return;
+    asking = 0;
     const before = JSON.stringify(mine);
     mine = now || mine || false;
     askedAt = Date.now();
-    if (_onTab() && JSON.stringify(mine) !== before) draw();
+    if (JSON.stringify(mine) !== before) {
+      if (_onTab()) draw();
+      else if (currentView === 'podcast' && page) _drawPlay();  // what one goes on with
+    }
     if (_onTab()) _check();
   }
 
@@ -199,8 +210,8 @@ const Podcasts = (() => {
   /** What is shown may be old: read again, quietly. */
   function _readAgain() {
     askedAt = 0;
-    if (_onTab()) load();
-    else if (currentView === 'podcast' && page) _read(page.id, true);
+    if (_onTab() || (currentView === 'podcast' && page)) load();
+    if (currentView === 'podcast' && page) _read(page.id, true);
   }
 
   // ── its page ─────────────────────────────────────────────
@@ -233,9 +244,10 @@ const Podcasts = (() => {
 
   const _url = (id, start) => `/api/podcasts/${id}?start=${start}${onlyNew ? '&new=1' : ''}`;
 
-  /** The podcast from the server, as many of its episodes as are shown. `quiet`: a page that is there stays when it cannot be had. */
-  async function _read(id, quiet = false) {
-    const my = ++opened, wanted = quiet && page ? page.items.length : 0;
+  /** The podcast from the server, as many of its episodes as are shown, or its first ones (`first`). `quiet`: a page that is there stays when
+   *  it cannot be had. True when the page shows it; null when something else was asked for meanwhile. */
+  async function _read(id, quiet = false, first = false) {
+    const my = ++opened, wanted = quiet && !first && page ? page.items.length : 0;
     let p;
     try {
       p = await apiGet(_url(id, 0));
@@ -244,25 +256,27 @@ const Podcasts = (() => {
         p = { ...next, items: [...p.items, ...next.items] };
       }
     } catch (e) {
-      if (my !== opened || currentView !== 'podcast') return false;
+      if (my !== opened || currentView !== 'podcast') return null;
       if (quiet && e.status !== 404) return false;
       toast(failureText(e, 'This podcast is not there any more'), 'error');
       page = null;
       location.hash = '#library/podcasts';
-      return false;
+      return null;
     }
-    if (my !== opened || currentView !== 'podcast') return false;
-    if (quiet && page && JSON.stringify(p) === JSON.stringify(page)) return true;
+    if (my !== opened || currentView !== 'podcast') return null;
+    const answer = JSON.stringify([onlyNew, was, p]);
+    if (quiet && page && answer === drawn) return true;
     page = p;
     _drawPage();
+    drawn = answer;
     return true;
   }
 
   /** What its large button plays: the episode begun last, else the newest one that is not played. */
   function _next() {
     const on = page.items.find(e => isOn(e.id));
-    return on || (mine?.go_on?.podcast === page.id ? page.items.find(e => e.id === mine.go_on.id) || mine.go_on : null)
-      || page.items.find(begun) || page.items.find(e => !e.played) || page.items[0];
+    const last = mine?.go_on?.podcast === page.id ? page.items.find(e => e.id === mine.go_on.id) || mine.go_on : null;  // it may be played by now
+    return on || (last && begun(last) ? last : null) || page.items.find(begun) || page.items.find(e => !e.played) || page.items[0];
   }
 
   function _playHtml() {
@@ -272,9 +286,21 @@ const Podcasts = (() => {
     return `<button class="btn-primary-new pod-go" onclick="Podcasts.play(${e.id})" title="${esc(e.title)}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-lg"></i> <span class="truncate">${esc(words)}</span></button>`;
   }
 
-  function _drawPage() {
+  /** Draws a part of the page again: the button that had the focus has it again. (A list alone: Keys.keep.) */
+  function _keep(box, again) {
+    const at = box.contains(document.activeElement) ? document.activeElement : null, seen = at?.matches(':focus-visible');
+    const line = el => el.closest('.pod-line')?.dataset.episode;
+    again();
+    if (!at || at.isConnected) return;
+    const like = [...box.querySelectorAll('button, [tabindex="0"]')].filter(el => el.className === at.className && line(el) === line(at));
+    (like.find(el => el.getAttribute('onclick') === at.getAttribute('onclick')) || like[0])?.focus({ preventScroll: true, focusVisible: seen });
+  }
+
+  const _drawPlay = () => _keep($('podcast-play'), () => { $('podcast-play').innerHTML = _playHtml(); });
+  const _drawPage = () => _keep($('podcast-body'), _wholePage);
+
+  function _wholePage() {
     const p = page, body = $('podcast-body');
-    const at = body.contains(document.activeElement) ? document.activeElement : null, line = at?.closest('[data-episode]')?.dataset.episode, menu = at?.matches('.pod-more');
     const y = window.scrollY;
     body.innerHTML = `
       <div class="mb-6 flex items-center justify-between"><button class="album-back" onclick="Podcasts.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button>
@@ -301,7 +327,6 @@ const Podcasts = (() => {
         </div>
       </div>`;
     window.scrollTo(0, y);
-    if (line) $('podcast-lines').querySelector(`[data-episode="${line}"] ${menu ? '.pod-more' : '[data-act="row"]'}`)?.focus({ preventScroll: true });
     _watchEnd();
   }
 
@@ -326,17 +351,23 @@ const Podcasts = (() => {
     if (!next) { $('podcast-more').innerHTML = moreFailedHtml('Podcasts.rest()'); return; }
     $('podcast-more').innerHTML = '';
     const here = new Set(p.items.map(e => e.id)), new_ = next.items.filter(e => !here.has(e.id));  // one that came out meanwhile moves the others on
+    drawn = '';
     p.items.push(...new_);
     p.more = next.more;
     $('podcast-lines').insertAdjacentHTML('beforeend', new_.map(_lineHtml).join(''));
     _watchEnd();
   }
 
-  function filter(on) {
+  async function filter(on) {
     if (on === onlyNew || !page) return;
     onlyNew = on;
-    page.items = [];
-    _read(page.id, true).then(() => $('podcast-body').querySelector('.filter-chip.active')?.focus({ preventScroll: true }));
+    const shown = await _read(page.id, true, true);
+    if (shown === null) return;
+    if (!shown) {
+      onlyNew = !on;  // what is there stays
+      toast('This did not work. Try again.', 'error');
+    }
+    $('podcast-body').querySelector('.filter-chip.active')?.focus({ preventScroll: true });
   }
 
   /** The ... of its page. */
@@ -392,7 +423,8 @@ const Podcasts = (() => {
       : f ? `<span class="pod-cover pod-found-cover">${cover(f)}</span>
         <span class="min-w-0"><span class="block text-on-surface font-medium line-clamp-2">${esc(f.title)}</span>
           <span class="block text-sm text-on-surface-v truncate">${esc([f.author, plural(f.episodes, 'episode')].filter(Boolean).join(' · '))}</span></span>` : '';
-    $('podcast-add-yes').disabled = !f;
+    $('podcast-add-yes').disabled = !f && !why;  // the same link can be tried once more
+    $('podcast-add-yes').textContent = why ? 'Try again' : 'Add';
   }
 
   function typed() {
@@ -462,9 +494,11 @@ const Podcasts = (() => {
     if ($('episode-title').textContent === e.title) $('episode-body').innerHTML = html;
   }
 
+  const follows = id => !!mine && mine.podcasts.some(p => p.id === id);
+
   /** The name of an episode's podcast: a link for whoever follows it. */
   function link(t) {
-    return mine && mine.podcasts.some(p => p.id === t.podcast) ? `<a class="wx-link" href="${place(t.podcast)}">${esc(t.album)}</a>` : esc(t.album);
+    return follows(t.podcast) ? `<a class="wx-link" href="${place(t.podcast)}">${esc(t.album)}</a>` : esc(t.album);
   }
 
   /** The drawer's Album tab while an episode plays. */
@@ -487,27 +521,37 @@ const Podcasts = (() => {
   function onState(s) {
     const t = s.track, on = isEpisode(t);
     document.body.classList.toggle('plays-episode', on);
-    if (on && mine === null) load();  // whether its name leads to a page
+    if (on && mine === null && !asking) load();  // whether its name leads to a page
     const now = on ? `${t.id}:${!!s.playing}` : '';
     if (now !== was) {
       const both = was || now;
       was = now;
+      begunAt = Date.now();
       _redraw();
       if (both) {
         clearTimeout(later);
         later = setTimeout(_readAgain, 1500);
       }
     }
-    if (on && s.playing) _moveOn(t, s.position);
+    if (on && s.playing && s.by === s.profile && !s.incognito) _moveOn(t, s.position);  // somebody else's place is not this person's
   }
 
   /** The place on the page that shows it, without asking the server each second. */
   function _moveOn(t, position) {
     const e = currentView === 'podcast' ? page?.items.find(x => x.id === t.id) : _onTab() && mine?.go_on?.id === t.id ? mine.go_on : null;
-    if (!e || !position || e.played) return;
+    if (!e || !position) return;
+    const since = Date.now() - begunAt;
+    if (e.played) {  // heard once more, or said to be played: the server knows, half a minute after it began
+      if (since > 35000 && Date.now() - replayAsked > 60000) {
+        replayAsked = Date.now();
+        _readAgain();
+      }
+      return;
+    }
+    if (position + 30 < e.position && since < 20000) return;  // it has not reached its place yet
     const before = leftText(e);
+    drawn = '';
     e.duration ||= t.duration;
-    if (position + 30 < e.position) return;  // it has not reached its place yet
     e.position = position;
     e.new = false;
     if (leftText(e) !== before) _redraw();
@@ -516,9 +560,10 @@ const Podcasts = (() => {
   function _redraw() {
     if (_onTab() && mine) return draw();
     if (currentView !== 'podcast' || !page) return;
+    drawn = '';
     const list = $('podcast-lines');
     Keys.keep(list, () => { list.innerHTML = page.items.map(_lineHtml).join('') || list.innerHTML; });
-    $('podcast-play').innerHTML = _playHtml();
+    _drawPlay();
   }
 
   /** Another person listens here now (profiles.js): their own ones. */
@@ -529,7 +574,7 @@ const Podcasts = (() => {
     looks++;
     mine = null;
     finding = null;
-    askedAt = checkedAt = 0;
+    askedAt = checkedAt = asking = 0;
     notes.clear();
     clearTimeout(later);
     Toasts.close('podcast');  // its Undo is about somebody else's
@@ -558,7 +603,7 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, onState, again, day,
+    draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day,
     lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => [...(page?.items || []), mine?.go_on].find(e => e?.id === id)?.title || '',
   };

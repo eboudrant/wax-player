@@ -522,6 +522,7 @@ const NowPlaying = (() => {
       stage = episode ? 'cover' : wanted;
       _placeMeters();
     }
+    if (episode) levels = null;
     if (t && !episode && levels?.trackId !== t.id) {
       levels = null;
       _loadLevels(t.id);
@@ -638,7 +639,7 @@ const NowPlaying = (() => {
   /** An episode: when it came out, under its podcast's name, and its notes on the details side. */
   let episodeDay = '';
   async function _showEpisode(t) {
-    const key = `episode:${t.id}`;
+    const key = `episode:${t.id}:${playerState?.profile || ''}`;  // its notes are for whoever follows it
     if (factsKey === key) return;
     factsKey = key;
     factsFor = detailsAlbum = null;
@@ -650,7 +651,10 @@ const NowPlaying = (() => {
     const say = day => { $('npf-album').textContent = $('npf-d-album').textContent = episodeDay = day; };
     say('');
     let e;
-    try { e = await Podcasts.withNotes(t.id); } catch (err) { return; }  // somebody else's podcast: its name is enough
+    try { e = await Podcasts.withNotes(t.id); } catch (err) {
+      if (err.status !== 404 && factsKey === key) factsKey = undefined;  // again at the next update
+      return;  // 404: somebody else's podcast, its name is enough
+    }
     if (factsKey !== key) return;
     say(Podcasts.day(e.published));
     $('npf-d-about').innerHTML = Podcasts.notesHtml(e);
@@ -701,7 +705,7 @@ const NowPlaying = (() => {
     const btn = $('npf-details-btn');
     btn.disabled = none;
     btn.setAttribute('aria-pressed', String(shown));
-    btn.title = shown ? 'Show the cover' : "The album's details";
+    btn.title = shown ? 'Show the cover' : isEpisode(playerState?.track) ? 'About this episode' : "The album's details";
     btn.setAttribute('aria-label', btn.title);
     const icon = `bi ${shown ? 'bi-info-circle-fill' : 'bi-info-circle'}`;
     if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
