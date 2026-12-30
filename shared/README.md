@@ -33,7 +33,7 @@ false, ask with a field and a button. A new PIN of four same digits or a row is 
 the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/player`, `power` in `/api/renderers`.
 
 **The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the
-limit, one at least), and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
+limit, one at least), a slanted swipe too, and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
 
 **One disc** (`"one_disc"` in `can`): a set, or one album of several discs, can be one disc. `GET /api/sets/draft?albums=<ids>` then has `merged`, `order_from` ("files",
 "tags", "albums" or "hand") and `tracks` in their order; `&alone=1` leaves likely sets out, for one album. `POST /api/sets` and `/api/sets/<id>` take `"merged": true` and `tracks`,

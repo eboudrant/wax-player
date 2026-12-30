@@ -104,6 +104,13 @@ test('a beginning that is not clearly sideways is held too', () => {
   }
 });
 
+test('a quick slanted swipe is one step, also when its first places say otherwise', () => {
+  for (const wide of [96, 128, 300]) for (const moves of [straight(100, -60, 100), straight(-60, 100, 80), [[16, 20, -5], [32, 28, -50], [48, 30, -110], [64, 30, -160]]]) {
+    const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width: wide });
+    for (const [at, x, y] of moves) if (V.moves(s, x, y, at)) assert.ok(Math.abs(V.to(s, x, y, at) - 30) <= 5, `${wide}: ${moves}`);
+  }
+});
+
 test('lifted after anything but a flick: nothing more is said', () => {
   for (const moves of [straight(200, 0, 100), straight(0, -20, 200), straight(0, -200, 900)]) {
     const s = V.start(0, 0, 0, 30, { min: 0, max: 100, width });
@@ -113,7 +120,7 @@ test('lifted after anything but a flick: nothing more is said', () => {
 });
 
 test('sideways is as it was', () => {
-  for (const far of [-200, -30, 30, 200]) for (const ms of [16, 100, 249, 900]) for (const aside of [0, 10, -10]) {
+  for (const far of [-200, -30, -12, 12, 30, 59, 61, 200]) for (const ms of [16, 100, 249, 900]) for (const aside of [0, far / 5, -far / 5]) {
     const moves = straight(far, aside, ms);
     assert.equal(swipe(50, 100, moves).is, before(50, 100, moves), `${far} in ${ms} ms, ${aside} aside`);
   }
