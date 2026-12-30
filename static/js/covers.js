@@ -71,7 +71,7 @@ function _renderCoverSource(source, list, error) {
     const current = c.digest && c.digest === _coverAlbum.art_hash;
     return `
       <button class="cover-choice ${current ? 'current' : ''}" onclick="chooseCover('${source}', ${i}, this)" title="Use this cover">
-        <span class="cover-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.closest('.cover-choice').remove()"></span>
+        <span class="cover-thumb"><img alt="" src="${esc(thumb)}" loading="lazy" onerror="this.closest('.cover-choice').remove()"></span>
         <span class="block text-xs text-on-surface truncate mt-1">${esc(c.label || '')}</span>
         <span class="block text-3xs text-outline truncate">${esc(c.detail || '')}</span>
       </button>`;

@@ -251,8 +251,8 @@ function _mosaicHtml(list, icon) {
   const seen = new Set();  // the discs of one release often share a cover
   const covers = list.filter(a => a.art_hash && !seen.has(a.art_hash) && seen.add(a.art_hash)).slice(0, 4);
   if (!covers.length) return `<div class="browse-mosaic flex items-center justify-center"><i class="bi ${icon} text-4xl text-outline-v"></i></div>`;
-  if (covers.length < 4) return `<div class="browse-mosaic"><img src="${esc(artUrl(covers[0]))}" loading="lazy" class="w-full h-full object-cover"></div>`;
-  return `<div class="browse-mosaic grid grid-cols-2">${covers.map(a => `<img src="${esc(artUrl(a))}" loading="lazy" class="w-full h-full object-cover">`).join('')}</div>`;
+  if (covers.length < 4) return `<div class="browse-mosaic"><img alt="" src="${esc(artUrl(covers[0]))}" loading="lazy" class="w-full h-full object-cover"></div>`;
+  return `<div class="browse-mosaic grid grid-cols-2">${covers.map(a => `<img alt="" src="${esc(artUrl(a))}" loading="lazy" class="w-full h-full object-cover">`).join('')}</div>`;
 }
 
 function _groupCardHtml(g, icon, onclick, round = false) {
@@ -454,7 +454,7 @@ function _tlHeaderHtml() {
 
 function _tlRowHtml(t, i) {
   const art = t.art_hash
-    ? `<img src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
+    ? `<img alt="" src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const date = trackSort === 'played' ? t.last_played : t.added;
   return `
