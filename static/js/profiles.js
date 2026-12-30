@@ -124,7 +124,7 @@ const Profiles = (() => {
     _playingAlbums.clear();
     _albumsJson = '';  // a like changed the albums in place: the same answer as before must be drawn too
     _drawerAlbumId = null;
-    if (currentView !== 'album') $('detail-body').innerHTML = '';  // gone back to, it would show the hearts of the one before
+    if (currentView !== 'album') { $('detail-body').innerHTML = ''; _currentAlbum = null; }  // gone back to, it would show the hearts of the one before
     _queueVersion = -1;
     _hist.items = [];
     _hist.next = null;

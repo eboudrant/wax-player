@@ -476,7 +476,7 @@ async function openAlbumPage(id) {
   try {
     album = await asked;
   } catch (e) {
-    if (back && e.status !== 404) return;  // no answer just now: the page is still there
+    if (back && e.status !== 404 && document.getElementById('detail-body').firstElementChild) return;  // no answer just now: the page is still there
     if (wanted()) {
       toast(failureText(e, 'Album not found'), 'error');
       closeAlbum();
