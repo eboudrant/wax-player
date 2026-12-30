@@ -415,9 +415,10 @@
     WaxParticles[liked ? 'hearts' : 'broken'](btn);
   };
   const nothing = () => {};
+  window.showAlbum = window.playAlbum = window.queueAlbum = window.queueTracks = window.playerCommand = AlbumSets.open = AlbumSets.refuse = nothing;  // for the page's own code
   Acts.add({ toggleLike: toggleHeart, ...Object.fromEntries(Acts.names().filter(n => /^(show|play|queue|open|add)[A-Z]\w*$/.test(n)).map(n => [n, nothing])) });
   Acts.add({ playAlbum: nothing, playTracks: nothing, queueAlbum: nothing, queueTracks: nothing });  // the player's file is not here
-  Acts.of('AlbumSets', { open: nothing, refuse: nothing }, 'open refuse');
+  Acts.of('AlbumSets', AlbumSets, 'open refuse');
 </script>
 </body>
 </html>

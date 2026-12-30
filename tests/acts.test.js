@@ -89,7 +89,7 @@ function until(text, at, end) {
 function wordsOf(f) {
   const text = source(f), out = [];
   for (const m of text.matchAll(/data-on-[a-z]+="/g)) out.push(until(text, m.index + m[0].length, '"'));
-  if (f.endsWith('.js')) for (const m of text.matchAll(/(?<=[(,:?=[]\s*)(['"`])(?=[A-Za-z_][\w.]*\()/g)) {
+  if (f.endsWith('.js')) for (const m of text.matchAll(/(?<=(?:[(,:?=[>|&+]|return)\s*)(['"`])(?=[A-Za-z_][\w.]*\()/g)) {
     try {
       const [words, put] = until(text, m.index + 1, m[1]);
       if (/^[\w.]+\(.*\)$/.test(words) && !words.includes('\n') && !/^(url|blur|perspective|steps|rgba?|var|calc|min|max|translate[XY3d]*|scale|rotate|matchMedia|repeat|linear-gradient)\(/.test(words)) out.push([words, put]);
@@ -104,6 +104,7 @@ test('no page and no script of ours has a script in an attribute', () => {
   for (const f of FILES) {
     const text = source(f);
     assert.doesNotMatch(text, /[\s"'`}]on[a-z]+=\\?["']/, `${f}: data-on-click="...", as static/js/acts.js says`);
+    assert.doesNotMatch(text, /data-on-[a-z]+='|setAttribute\(['"`]data-on-/, `${f}: in double quotes, on the element: the next test reads it so`);
     assert.doesNotMatch(text, /javascript:|<script(?![^>]*\ssrc=)/, f);
     for (const [, event] of text.matchAll(/data-on-([a-z]+)=/g)) assert.ok(EVENTS.includes(event), `${f}: ${event} is not listened to`);
   }
