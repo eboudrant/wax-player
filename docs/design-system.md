@@ -157,7 +157,9 @@ What the design system gained for them:
   `[data-theme="x"], [data-theme="x"] [data-wx-part]`. The lab's theme panels inline each part's tokens (`Lab.isolateParts`),
   as a page theme's part rules would otherwise reach into a panel of another theme.
 - **Light**: `--wx-color-scheme: light`, softer brown shadows (`--wx-elevation-*`), deeper status and chart colours,
-  `--wx-browser-bar` for the browser's own bar, `--wx-status-band` for a band under a phone's status bar (its text is white).
+  `--wx-browser-bar` for the browser's own bar, `--wx-status-band` for a band under a phone's status bar (its text is white). Safari on a phone does not read the first:
+  it takes the page's colour from what appears at its edges, so `WaxDesign.lookAgain()` puts a thin strip there for a moment, after another theme and when
+  a dialog closed.
 - **A theme may set** its radii and elevation, `--wx-theme-scale`, `--wx-font-synthesis` (none: a one-weight display font is
   never smeared into bold or italic) and `--wx-font-headline-adjust` (`font-size-adjust` for a wide headline face).
 - **Component tokens** for the player's look: `--wx-knob-*` (the play button), `--wx-key-shadow` and `--wx-key-lift`, `--wx-part-image`,

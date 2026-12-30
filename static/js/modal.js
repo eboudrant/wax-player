@@ -143,6 +143,7 @@ const AppModal = (() => {
         document.body.style.top = '';
         document.body.style.width = '';
         window.scrollTo(0, _scrollY);
+        WaxDesign.lookAgain(['bottom']);  // the top was not under it
       }
 
       // Remove listeners

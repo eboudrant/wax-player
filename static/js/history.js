@@ -162,6 +162,7 @@ async function loadHistory(force = false, opened = false) {
 
 async function playFromHistory(id, resume) {
   try {
+    if (!await BrowserPlayer.comeHere()) return;
     const sent = WaxZone.get();
     const r = await fetch(`/api/history/${id}/play`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ resume }) });
     const s = await r.json();
