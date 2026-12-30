@@ -1352,6 +1352,7 @@ button.power-btn:hover { color: rgb(var(--wx-primary)); background: rgb(var(--wx
 .app-title { position: relative; display: inline-block; padding-left: var(--wx-title-room); white-space: nowrap; }
 .title-letters { display: var(--wx-title-letters); position: absolute; left: 0; top: 50%; height: 1.7em; width: auto; max-width: none; transform: translateY(-54%); }
 .title-word { display: var(--wx-title-word); }
+.app-title:focus-visible { outline-offset: 5px; }  /* around the drawing too, which is higher than the text */
 /* a phone's top bar: the app's name stays on one line, the device's is cut. With several profiles there is one more button, so less room between them */
 @media (max-width: 40rem) {
   header:has(> div > div > #renderer-btn) h1 { flex-shrink: 0; white-space: nowrap; font-size: min(var(--wx-text-xl), calc(1.25rem * var(--wx-theme-scale))); }  /* a name, no text to read: larger text is for the device beside it */

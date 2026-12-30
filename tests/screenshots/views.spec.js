@@ -303,11 +303,15 @@ test.describe('Library', () => {
       await expect(title).toBeVisible();
       await expect(theme === 'pixel' ? word : letters, theme).toBeVisible();
       await expect(theme === 'pixel' ? letters : word, theme).toBeHidden();
-      const high = () => page.evaluate(() => document.querySelector('header').offsetHeight);
-      const now = await high();
-      await letters.evaluate(e => { e.style.display = 'none'; });
-      expect(await high(), theme).toBe(now);
-      await letters.evaluate(e => { e.style.display = ''; });
+      const [now, plain] = await page.evaluate(() => {  // the same bar with nothing but the words
+        const bar = document.querySelector('header'), b = document.getElementById('app-name'), was = [b.className, b.innerHTML], high = bar.offsetHeight;
+        b.className = '';
+        b.textContent = 'Wax Player';
+        const words = bar.offsetHeight;
+        [b.className, b.innerHTML] = was;
+        return [high, words];
+      });
+      expect(now, theme).toBe(plain);
     }
   });
 
