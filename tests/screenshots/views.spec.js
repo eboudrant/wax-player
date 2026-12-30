@@ -7468,6 +7468,30 @@ test.describe('playlists', () => {
 // ── what is kept right on the library's pages when answers come late, or not at all ──
 
 test.describe('library: late answers and lost ones', () => {
+  test('Tracks: the next page goes behind the rows that are there; another order is drawn anew', async ({ page }) => {
+    await openLibrary(page);
+    const one = FAKE.albumDetail(1).tracks[0];
+    await page.route('**/api/tracks?*', route => {
+      const q = new URL(route.request().url()).searchParams, offset = Number(q.get('offset')), base = q.get('sort') === 'year' ? 5000 : 0;
+      return answer(route, { total: 450, offset, tracks: Array.from({ length: Math.min(200, 450 - offset) }, (_, i) => ({ ...one, id: base + offset + i + 1, title: `Track ${offset + i}` })) });
+    });
+    await page.goto('/#library/tracks');
+    const rows = page.locator('.tl-track');
+    await expect(rows).toHaveCount(200);
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => { document.querySelector('.tl-track').kept = true; });
+    await page.evaluate(() => window.scrollTo(0, 1e6));
+    await expect(rows).toHaveCount(400);
+    await page.evaluate(() => window.scrollTo(0, 1e6));
+    await expect(rows).toHaveCount(450);
+    await expect(page.locator('#tl-more')).toHaveCount(0);
+    expect(await page.evaluate(() => document.querySelector('.tl-track').kept)).toBe(true);
+    expect(await rows.evaluateAll(l => l.every((r, i) => r.dataset.trackId === String(i + 1) && r.getAttribute('onclick') === `playTrackList(${i})`))).toBe(true);
+    await page.evaluate(() => setTrackSort('year', false));
+    await expect(rows.first()).toHaveAttribute('data-track-id', '5001');
+    expect(await page.evaluate(() => document.querySelector('.tl-track').kept)).toBeUndefined();
+  });
+
   const answer = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   test('two tags one right after the other: both stay', async ({ page }) => {
