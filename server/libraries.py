@@ -50,6 +50,12 @@ def roots() -> list[Root]:
     return out
 
 
+def hidden(name: str) -> bool:
+    """A file or folder that a system or a program keeps out of sight (.DS_Store, ._track.flac, .wax-trash). A name is not
+    hidden for its first dot alone: "...And More", ".38 Something"."""
+    return name.startswith(".") and not re.match(r"\.[.\d]", name)
+
+
 def readable(name: str) -> bool:
     """A file name that is text. On Linux it can be any bytes (Latin-1, from an old system): Python gives those back as
     halves of characters, which neither the database nor JSON takes."""
@@ -204,7 +210,9 @@ def browse(path_text: str) -> dict:
     if not path.is_dir():
         raise FolderError(f"not a folder: {path_text}")
     try:
-        subs = sorted((p.name for p in path.iterdir() if p.is_dir() and not p.name.startswith((".", "@", "#")) and readable(p.name)), key=str.casefold)
+        subs = sorted(
+            (p.name for p in path.iterdir() if p.is_dir() and not hidden(p.name) and not p.name.startswith(("@", "#")) and readable(p.name)), key=str.casefold
+        )
     except OSError as e:
         raise FolderError(str(e)) from None
     return {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "folders": subs[:500]}
