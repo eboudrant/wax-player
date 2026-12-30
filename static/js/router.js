@@ -56,7 +56,11 @@ function routeFromHash(hash = location.hash) {
   }
 }
 
-window.addEventListener('hashchange', () => routeFromHash());
+window.addEventListener('hashchange', () => {
+  AppModal.leave();  // Back on a phone, with a dialog open or the drawer over the whole page: not another page unseen behind it
+  if (location.hash !== '#now' && queueIsOpen() && !window.matchMedia('(min-width: 1024px)').matches) closeQueue();
+  routeFromHash();
+});
 
 /** A tap on the name: back to the top; there already, all the albums: no search, no Liked or tag button, nothing selected. The order stays. */
 function _titleTap() {
