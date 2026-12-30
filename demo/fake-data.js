@@ -302,6 +302,7 @@ const PODCASTS = [
       ['The Harbour Hour - Who paints the buoys?', 8, 2100, 'Two people, one small crane, and a lot of red.', 'Who paints the buoys?'],
       ['The Harbour Hour - Fog, explained by a fog horn', 15, 1980, '', 'Fog, explained by a fog horn'],
       ['The Harbour Hour - Ice in the locks', 22, 2460, 'The winter of the long queue.', 'Ice in the locks'],
+      ['The Harbour Hour - Rope, and when to trust it', 29, 2220, 'A knot is a promise.', 'Rope, and when to trust it'],
     ] },
   { id: 4, title: 'Two Turntables, One Kitchen', author: 'Jo and Fen', host: 'twoturntables.example', art_hash: 'fakepodcast00012', cover_color: '#8a4a78', trouble: true,
     about: 'Friends play each other records that the other one will not like.',

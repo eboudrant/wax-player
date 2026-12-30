@@ -9,7 +9,7 @@ Prompts summary: a podcast whose titles all look the same on a phone; yes to sho
 ## Design
 - The server says both (`short_title` beside `title`), so every client shows the same. The publisher's title is kept as it came, nothing new is stored.
 - "A : A - b" becomes "A - b". Then a beginning that 8 of 10 titles share is left out, in a podcast of 5 episodes or more.
-- It is cut only at a sign (`:`, `-`, `|`) or after the podcast's name. Not after a word like "The" or "How to" that many titles share by chance.
+- It is cut only at a sign (`:`, `-`, `|`) or between the podcast's name and a number. Not after a word like "The" or "How to" that many titles share by chance.
 - After such a sign the first words of the podcast's name go too, when nearly all titles have them: "Otto Brandt : Night Drive May" in "Night Drive with Otto
   Brandt" becomes "May".
 - Never nothing or only a number: "Night Drive 207" stays as it is.

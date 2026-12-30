@@ -10,13 +10,18 @@ LETTERS = 4  # of the podcast's name: "The" alone says nothing
 
 _SIGN = re.compile(r"\s*[:|\u00b7\u2022]\s+|\s+[-\u2013\u2014/]\s+")  # what stands between two parts of a title: "A: b", "A - b", not "A-b"
 _WORD = re.compile(r"\S+")
+_NUMBER = re.compile(r"\s+[#(\[]?\d")
+
+
+def _begins(title: str, first: str) -> bool:
+    return bool(first) and title[: len(first)].casefold() == first.casefold()  # of the same length: what follows is cut there
 
 
 def once(title: str) -> str:
-    """ "A : A - b" says A twice: "A - b"."""
+    """ "A : A - b" says A twice: "A - b". Not a number: "7: 7 rules"."""
     for sign in reversed([*_SIGN.finditer(title)][:12]):
         first, rest = title[: sign.start()], title[sign.end() :]
-        if first and rest.casefold().startswith(first.casefold()) and not rest[len(first) :][:1].isalnum():
+        if any(x.isalpha() for x in first) and _begins(rest, first) and not rest[len(first) :][:1].isalnum():
             return rest
     return title
 
@@ -36,7 +41,7 @@ def _parts(title: str, name: str) -> dict[str, str]:
             said = f"{said} {own}".strip()
             if sum(x.isalpha() for x in said) >= LETTERS:
                 found.setdefault(f"{first}\0{said}", _after(rest[word.end() :]))
-    if name and title.casefold().startswith(name.casefold()) and title[len(name) :][:1].isspace():
+    if _begins(title, name) and _NUMBER.match(title, len(name)):  # without a sign it may be a part of what is said: "Night Drive with Rain"
         found.setdefault(name.casefold(), title[len(name) :].lstrip())
     return {first: rest for first, rest in found.items() if first and any(x.isalpha() for x in rest)}
 
