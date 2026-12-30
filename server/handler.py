@@ -348,15 +348,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = pagefiles.page().encode()
         except OSError:
             return self._404()
-        return self._send_bytes("", data, pagefiles.content(data), "text/html", "no-cache")
+        return self._send_bytes("", data, pagefiles.content(data), "text/html", "no-cache", pagefiles.may())
 
-    def _send_bytes(self, name: str, data: bytes, now: str, mime: str, cache: str):
+    def _send_bytes(self, name: str, data: bytes, now: str, mime: str, cache: str, more: dict[str, str] | None = None):
         """`now`: what is in `data` (pagefiles.content). `name`: under which it is kept compressed."""
         etag = f'W/"{now}"'
         if etag in self.headers.get("If-None-Match", ""):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
+            for header in (more or {}).items():
+                self.send_header(*header)
             self.end_headers()
             return None
         packed = len(data) >= GZIP_FROM and mime.startswith(_TEXT) and self._takes_gzip()
@@ -373,6 +375,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", cache)
+        for header in (more or {}).items():
+            self.send_header(*header)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)

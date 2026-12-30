@@ -1028,3 +1028,5 @@ const NowPlaying = (() => {
 
 function openNowPlaying() { NowPlaying.openScreen(); }
 function closeNowPlaying() { NowPlaying.close(); }
+
+Acts.add({ closeNowPlaying, NowPlaying, openNowPlaying });

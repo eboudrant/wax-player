@@ -9,6 +9,7 @@ let likedOnly = false;
 let tagFilter = '';
 let allTags = [];
 let likedTracks = [];
+function playLikedTracks() { playerCommand('play', { track_ids: likedTracks.map(t => t.id) }); }
 let _likedLost = false;  // they were asked for, and there was no answer
 
 let _albumsJson = '';
@@ -87,7 +88,7 @@ async function loadTags() {
 
 function renderChips() {
   const chip = (label, active, onclick, icon = '') =>
-    `<button class="filter-chip ${active ? 'active' : ''}" onclick="${onclick}">${icon}${label}</button>`;
+    `<button class="filter-chip ${active ? 'active' : ''}" data-on-click="${onclick}">${icon}${label}</button>`;
   const html = [
     chip('Liked', likedOnly, 'toggleLikedOnly()', `<i class="bi ${likedOnly ? 'bi-heart-fill' : 'bi-heart'}"></i>`),
     ...allTags.map(t => chip(`${esc(t.tag)} <span class="opacity-60">${t.count}</span>`, tagFilter === t.tag, `setTagFilter(this.dataset.tag)`)
@@ -134,7 +135,7 @@ function _renderLikedTracks() {
     ? `<div class="flex items-baseline gap-3 mb-3">
         <h3 class="font-headline font-bold text-2xl text-on-surface">Liked tracks</h3>
         <span class="font-label text-xs text-outline uppercase tracking-widest">${likedTracks.length}</span>
-        <button class="ml-auto btn-ghost-new" onclick="playerCommand('play', {track_ids: likedTracks.map(t => t.id)})"><i class="bi bi-play-fill"></i> Play all</button>
+        <button class="ml-auto btn-ghost-new" data-on-click="playLikedTracks()"><i class="bi bi-play-fill"></i> Play all</button>
       </div>
       <div class="space-y-0.5" data-rows>${likedTracks.map(_trackResultHtml).join('')}</div>
       <h3 class="font-headline font-bold text-2xl text-on-surface mt-10">Liked albums</h3>`
@@ -233,10 +234,12 @@ function sortedFiltered(chips = true) {
   return items;
 }
 
+function coverMissing(img) { img.parentElement.innerHTML = '<i class="bi bi-vinyl text-3xl text-outline-v"></i>'; }
+
 function _coverHtml(a, cls) {
   const src = artUrl(a, 300);
   return src
-    ? `<img alt="" src="${esc(src)}" loading="lazy" class="${cls}" onerror="this.parentElement.innerHTML='<i class=\\'bi bi-vinyl text-3xl text-outline-v\\'></i>'">`
+    ? `<img alt="" src="${esc(src)}" loading="lazy" class="${cls}" data-on-error="coverMissing(this)">`
     : `<i class="bi bi-vinyl text-3xl text-outline-v"></i>`;
 }
 
@@ -261,7 +264,7 @@ function _foundDisc(a) {
 function albumPlayButton(a) {
   const label = esc(`Play or queue ${a.title}`);
   return `<button type="button" class="album-play" aria-haspopup="menu" aria-expanded="false" aria-label="${label}" title="Play or queue"
-          onclick="event.stopPropagation();AlbumMenu.toggle(this, ${a.id})"><i class="bi bi-play-fill"></i></button>`;
+          data-on-click="event.stopPropagation();AlbumMenu.toggle(this, ${a.id})"><i class="bi bi-play-fill"></i></button>`;
 }
 
 /** Play now, Play next, Add to queue: the menu of the play button on a cover. */
@@ -280,7 +283,7 @@ const _said = a => [a.title, a.artist].filter(Boolean).join(', ');
 function albumCardHtml(a) {
   const disc = _foundDisc(a);
   return `
-    <div class="flex flex-col gap-3 group cursor-pointer" data-album-id="${a.id}" onclick="Selection.tap(${a.id})" title="${esc(a.folder)}">
+    <div class="flex flex-col gap-3 group cursor-pointer" data-album-id="${a.id}" data-on-click="Selection.tap(${a.id})" title="${esc(a.folder)}">
       <div class="select-on aspect-square bg-surface-low rounded-lg overflow-hidden relative shadow-2xl cover-grows flex items-center justify-center">
         ${_coverHtml(a, 'w-full h-full object-cover')}
         ${arrivingBadge(a)}
@@ -301,7 +304,7 @@ function albumCardHtml(a) {
 
 function wallCardHtml(a) {
   return `
-    <div class="wall-card aspect-square" data-album-id="${a.id}" onclick="Selection.tap(${a.id})" title="${esc(a.folder)}">
+    <div class="wall-card aspect-square" data-album-id="${a.id}" data-on-click="Selection.tap(${a.id})" title="${esc(a.folder)}">
       <div class="wall-card-inner">
         <div class="wall-card-front select-on flex items-center justify-center bg-surface-low relative">
           ${_coverHtml(a, 'w-full h-full object-cover')}
@@ -355,7 +358,7 @@ function _noAlbumHtml() {
   if (!on) return '<p class="text-sm text-outline">No album matches.</p>';
   const elsewhere = sortedFiltered(false).length;
   return `<p id="library-narrowed" class="text-sm text-on-surface-v">No album matches in ${on}${elsewhere ? `, ${elsewhere} in the whole library` : ''}.
-    <button class="ml-2 text-primary hover:text-primary-dim" onclick="clearChips()">Search the whole library</button></p>`;
+    <button class="ml-2 text-primary hover:text-primary-dim" data-on-click="clearChips()">Search the whole library</button></p>`;
 }
 
 /** The text is searched within the Liked and tag buttons: the tracks too. */
@@ -444,3 +447,7 @@ function _watchWall(grid) {
   }, { rootMargin: '100% 0px' });
   for (const card of grid.children) _wallWatch.observe(card);
 }
+
+Acts.add({
+  AlbumMenu, clearChips, coverMissing, likedAgain, playLikedTracks, setTagFilter, showAllAlbumsFound, shuffleAlbums, toggleLikedOnly, toggleViewMode,
+});

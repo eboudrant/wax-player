@@ -2,12 +2,13 @@
 const { test, expect } = require('@playwright/test');
 const { mockApi, updateState } = require('./fixtures');
 const FAKE = require('../../demo/fake-data.js');
-const { watch, missed } = require('./page-style');
+const { watch, missed, dead } = require('./page-style');
 
 // every place that a test opens: is each of its style names in static/page-style.css?
 test.beforeEach(({ page }) => watch(page));
 test.afterEach(async ({ page, browser }) => {
   expect(await missed(page, browser), 'names that Tailwind knows and static/page-style.css lacks: write them whole, then npm run style').toEqual([]);
+  expect(await dead(page), 'what a button says and static/js/acts.js cannot do: Acts.add in the file it comes from').toEqual([]);
 });
 
 const isDesktop = page => page.viewportSize().width >= 768;
@@ -959,7 +960,7 @@ test.describe('Profiles: who is listening', () => {
     await expect(page).toHaveScreenshot('settings-profiles.png');
 
     await page.goto('/#album/2');
-    const like = page.locator('#view-album [onclick^="toggleLike(\'album\'"]').first();
+    const like = page.locator('#view-album [data-on-click^="toggleLike(\'album\'"]').first();
     const before = await like.evaluate(b => b.classList.contains('liked'));
     if (!before) await like.click();
     await expect(like).toHaveClass(/liked/);
@@ -4880,7 +4881,7 @@ test.describe('Pages', () => {
       const el = document.activeElement;
       return { in: el.closest('.app-modal')?.id || '', id: el.id };
     });
-    const edit = page.locator('button[onclick^="AlbumEdit.open"]').first();
+    const edit = page.locator('button[data-on-click^="AlbumEdit.open"]').first();
     await edit.focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Edit album' });
@@ -8316,7 +8317,7 @@ test.describe('library: late answers and lost ones', () => {
     await expect(rows).toHaveCount(450);
     await expect(page.locator('#tl-more')).toHaveCount(0);
     expect(await page.evaluate(() => document.querySelector('.tl-track').kept)).toBe(true);
-    expect(await rows.evaluateAll(l => l.every((r, i) => r.dataset.trackId === String(i + 1) && r.getAttribute('onclick') === `playTrackList(${i})`))).toBe(true);
+    expect(await rows.evaluateAll(l => l.every((r, i) => r.dataset.trackId === String(i + 1) && r.getAttribute('data-on-click') === `playTrackList(${i})`))).toBe(true);
     for (const size of ['', await page.evaluate(() => WaxDesign.textSizes.at(-1).id)]) {  // drawn again, far down: the same rows are seen
       if (size) await page.evaluate(s => WaxDesign.setTextSize(s), size);
       const moved = await page.evaluate(async () => {

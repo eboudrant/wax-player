@@ -106,8 +106,8 @@ const DeviceTest = (() => {
       ${error ? `<p class="text-sm text-danger mt-3">${esc(error)}</p>` : ''}
       <div class="flex justify-end gap-2 mt-6">
         <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
-        ${asleep ? '<button id="devicetest-wake" class="btn-primary-new" onclick="DeviceTest.wake()"><i class="bi bi-power"></i> Wake it up</button>'
-          : '<button class="btn-primary-new" onclick="DeviceTest.start()"><i class="bi bi-play-fill"></i> Start</button>'}
+        ${asleep ? '<button id="devicetest-wake" class="btn-primary-new" data-on-click="DeviceTest.wake()"><i class="bi bi-power"></i> Wake it up</button>'
+          : '<button class="btn-primary-new" data-on-click="DeviceTest.start()"><i class="bi bi-play-fill"></i> Start</button>'}
       </div>`);
   }
 
@@ -147,7 +147,7 @@ const DeviceTest = (() => {
       const [icon, note] = RESULTS[results[s]] || [s === current ? 'bi-volume-up-fill text-primary' : 'bi-circle text-outline-v', ''];
       return `<li class="flex items-baseline gap-2" data-step="${s}" data-result="${esc(results[s] || '')}"><i class="bi ${icon}" aria-hidden="true"></i>
         <span class="${results[s] || s === current ? 'text-on-surface' : 'text-outline'}">${STEPS[s]}${note ? ` <span class="text-outline">· ${note}</span>` : ''}</span>${redo ? `<button class="devicetest-redo" data-check="${s}" title="Check again: ${STEPS[s]}" aria-label="Check again: ${STEPS[s]}"
-          onclick="DeviceTest.start(this.dataset.check)"><i class="bi bi-arrow-repeat"></i></button>` : ''}</li>`;
+          data-on-click="DeviceTest.start(this.dataset.check)"><i class="bi bi-arrow-repeat"></i></button>` : ''}</li>`;
     }).join('')}</ul>`;
   }
 
@@ -159,7 +159,7 @@ const DeviceTest = (() => {
         <p class="devicetest-here"></p>
       </div>
       <div id="devicetest-steps" class="border-t border-outline-v/20 pt-4"></div>
-      <div class="flex justify-end mt-5"><button class="btn-ghost-new" onclick="DeviceTest.stop()">Stop the test</button></div>`);
+      <div class="flex justify-end mt-5"><button class="btn-ghost-new" data-on-click="DeviceTest.stop()">Stop the test</button></div>`);
     shown = '';
     bar = null;
     _show();
@@ -216,7 +216,7 @@ const DeviceTest = (() => {
       ${q.more ? `<p class="text-sm text-outline text-center mt-2">${esc(q.more)}</p>` : ''}
       ${q.picture ? `<div class="devicetest-screen" role="img" aria-label="What to look for"><img src="/static/icons/icon-512.png" alt=""><span>Device test</span></div>` : ''}
       <div class="flex flex-wrap justify-center gap-2 mt-4">${q.a.map(([value, label]) =>
-        `<button class="filter-chip" data-value="${value}" onclick="DeviceTest.answer(this.dataset.value)">${esc(label)}</button>`).join('')}</div>`
+        `<button class="filter-chip" data-value="${value}" data-on-click="DeviceTest.answer(this.dataset.value)">${esc(label)}</button>`).join('')}</div>`
       : `<p class="text-base text-on-surface text-center"><i class="bi bi-ear text-primary mr-2" aria-hidden="true"></i>${esc(STEPS[step])}…</p>
          <p class="text-sm text-on-surface text-center mt-2">${PAUSE[phase] || LISTEN[step] || 'Listen: a question follows.'}</p>`;
   }
@@ -237,9 +237,9 @@ const DeviceTest = (() => {
         : `<i class="bi bi-arrow-repeat mr-1.5" aria-hidden="true"></i>does one check again, on its own.${(device.capabilities || {}).volume ? ' Turn your amplifier down first.' : ''}`}</p>
       ${error ? `<p class="text-sm text-danger mt-3">${esc(error)}</p>` : ''}
       <div class="flex flex-wrap justify-end gap-2 mt-6">
-        ${asleep ? '<button id="devicetest-wake" class="btn-ghost-new" onclick="DeviceTest.wake()"><i class="bi bi-power"></i> Wake it up</button>'
-          : '<button class="btn-ghost-new" onclick="DeviceTest.all()">Test everything again</button>'}
-        <button class="btn-primary-new" onclick="DeviceTest.report()"><i class="bi bi-send"></i> Send the report…</button>
+        ${asleep ? '<button id="devicetest-wake" class="btn-ghost-new" data-on-click="DeviceTest.wake()"><i class="bi bi-power"></i> Wake it up</button>'
+          : '<button class="btn-ghost-new" data-on-click="DeviceTest.all()">Test everything again</button>'}
+        <button class="btn-primary-new" data-on-click="DeviceTest.report()"><i class="bi bi-send"></i> Send the report…</button>
       </div>`);
   }
 
@@ -268,12 +268,12 @@ const DeviceTest = (() => {
       ${r.name_in_model ? `<p class="text-xs text-danger mt-2">The model carries the name you see for this device. If that name is personal, do not send the report.</p>` : ''}
       ${r.ask_firmware ? `
       <label class="flex flex-wrap items-center gap-3 mt-3 text-xs text-outline"><span>Firmware, if you know it (the maker's app says it)</span>
-        <input id="devicetest-firmware" maxlength="60" value="${esc(r.firmware)}" onchange="DeviceTest.report()"
+        <input id="devicetest-firmware" maxlength="60" value="${esc(r.firmware)}" data-on-change="DeviceTest.report()"
           class="w-40 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-1 px-2"></label>` : ''}
       <p class="text-xs text-outline mt-3">GitHub opens with the report filled in, and you press Create there. You need a GitHub account. The report is public, with your GitHub name.</p>
       <div class="flex flex-wrap justify-end gap-2 mt-6">
-        <button class="btn-ghost-new" onclick="DeviceTest.copy()"><i class="bi bi-clipboard"></i> Copy</button>
-        <a class="btn-primary-new" id="devicetest-send" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="DeviceTest.reported()"><i class="bi bi-github"></i> Open GitHub</a>
+        <button class="btn-ghost-new" data-on-click="DeviceTest.copy()"><i class="bi bi-clipboard"></i> Copy</button>
+        <a class="btn-primary-new" id="devicetest-send" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" data-on-click="DeviceTest.reported()"><i class="bi bi-github"></i> Open GitHub</a>
       </div>`);
     AppModal.show(MODAL, { staticBackdrop: true });
   }
@@ -408,8 +408,8 @@ const DeviceTest = (() => {
     return `
       <div data-ask-test class="flex items-center gap-3 mt-3 px-3 py-2 rounded-lg bg-surface-low text-xs text-outline">
         <span class="flex-1">${esc(d.model || d.name)} is not certified yet. Test it? About 4 minutes, soft beeps.</span>
-        <button class="text-primary hover:underline shrink-0" data-udn="${esc(d.udn)}" onclick="AppModal.hide('renderer-modal'); DeviceTest.open(this.dataset.udn)">Test it</button>
-        <button class="shrink-0 hover:text-on-surface" data-udn="${esc(d.udn)}" onclick="DeviceTest.later(this)" aria-label="Do not ask again for this device"><i class="bi bi-x-lg"></i></button>
+        <button class="text-primary hover:underline shrink-0" data-udn="${esc(d.udn)}" data-on-click="AppModal.hide('renderer-modal'); DeviceTest.open(this.dataset.udn)">Test it</button>
+        <button class="shrink-0 hover:text-on-surface" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.later(this)" aria-label="Do not ask again for this device"><i class="bi bi-x-lg"></i></button>
       </div>`;
   }
 
@@ -446,10 +446,12 @@ const DeviceTest = (() => {
         <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Device test</span> · ${t
           ? `<i class="bi ${VERDICTS[t.verdict].icon}" aria-hidden="true"></i> tested on ${esc(day)}: ${VERDICTS[t.verdict].title.toLowerCase()}`
           : `${d.certified ? '' : 'not certified yet. '}What works with Wax Player: about 4 minutes, soft beeps`}</span>
-        ${t ? `<button class="text-primary hover:underline" data-udn="${esc(d.udn)}" onclick="DeviceTest.report(this.dataset.udn)">${t.reported ? 'Report opened on GitHub: again' : 'Send the report'}</button>` : ''}
-        <button class="text-primary hover:underline" data-udn="${esc(d.udn)}" onclick="DeviceTest.open(this.dataset.udn)">${t ? 'Test again' : 'Test this device'}</button>
+        ${t ? `<button class="text-primary hover:underline" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.report(this.dataset.udn)">${t.reported ? 'Report opened on GitHub: again' : 'Send the report'}</button>` : ''}
+        <button class="text-primary hover:underline" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.open(this.dataset.udn)">${t ? 'Test again' : 'Test this device'}</button>
       </div>`;
   }
 
   return { open, all: () => _intro(), start, wake, answer, stop, report, reported, copy, settingsHtml, verdictHtml, markHtml, askHtml, later };
 })();
+
+Acts.add({ DeviceTest });

@@ -43,7 +43,7 @@ const Calibration = (() => {
         you need to.</p>
       <div class="flex justify-end gap-2 mt-6">
         <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
-        <button class="btn-primary-new" onclick="Calibration.start()"><i class="bi bi-play-fill"></i> Start</button>
+        <button class="btn-primary-new" data-on-click="Calibration.start()"><i class="bi bi-play-fill"></i> Start</button>
       </div>`);
   }
 
@@ -53,7 +53,7 @@ const Calibration = (() => {
       <button id="cal-tap" class="cal-tap" aria-label="Tap along with the clicks">Tap</button>
       <div id="cal-dots" class="flex justify-center gap-1.5 mt-4" aria-hidden="true"></div>
       <p id="cal-estimate" class="text-center text-xs text-outline mt-3 h-4"></p>
-      <div class="flex justify-end mt-5"><button class="btn-ghost-new" onclick="Calibration.stop()">Stop</button></div>`);
+      <div class="flex justify-end mt-5"><button class="btn-ghost-new" data-on-click="Calibration.stop()">Stop</button></div>`);
     $('cal-tap').addEventListener('pointerdown', e => { e.preventDefault(); _tap(e.timeStamp); });
   }
 
@@ -69,8 +69,8 @@ const Calibration = (() => {
     _body(`
       <p class="text-sm text-on-surface">${verdict}</p>${advice}
       <div class="flex justify-end gap-2 mt-6">
-        <button class="btn-ghost-new" onclick="Calibration.start()"><i class="bi bi-arrow-repeat"></i> Try again</button>
-        ${good ? '<button class="btn-primary-new" onclick="Calibration.save()"><i class="bi bi-check2"></i> Save as timing</button>' : ''}
+        <button class="btn-ghost-new" data-on-click="Calibration.start()"><i class="bi bi-arrow-repeat"></i> Try again</button>
+        ${good ? '<button class="btn-primary-new" data-on-click="Calibration.save()"><i class="bi bi-check2"></i> Save as timing</button>' : ''}
       </div>`);
   }
 
@@ -211,3 +211,5 @@ const Calibration = (() => {
 
   return { open, start, stop, save, init };
 })();
+
+Acts.add({ Calibration });

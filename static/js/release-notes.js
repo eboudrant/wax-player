@@ -67,7 +67,7 @@ const ReleaseNotes = (() => {
   function list(github) {
     const past = releases.filter(r => r.installed);
     if (!past.length) return '';
-    const row = r => `<button type="button" class="settings-cat" onclick="Updates.notesOf('${esc(r.version)}')">
+    const row = r => `<button type="button" class="settings-cat" data-on-click="Updates.notesOf('${esc(r.version)}')">
         <span class="settings-cat-text"><span class="settings-cat-name">${esc(r.name)} <span class="text-xs text-outline font-normal">${esc(day(r.date))}</span></span>
           <span class="settings-cat-sum">${esc(r.items.map(i => i.title).join(' · ') || r.also[0]?.text || '')}</span></span>
         <i class="bi bi-chevron-right settings-chev"></i></button>`;

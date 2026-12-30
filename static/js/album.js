@@ -28,9 +28,9 @@ function _discHeadingHtml(album, t) {
       ${art ? `<img src="/art/${esc(art)}-300.jpg" alt="" loading="lazy" class="w-9 h-9 rounded object-cover shrink-0">` : ''}
       <p class="min-w-0 flex-1 truncate font-label text-3xs uppercase tracking-[0.15em] text-primary">Disc ${t.disc_no || '?'}${own ? ` <span class="text-on-surface-v normal-case tracking-normal text-xs font-body ml-1">${esc(own)}</span>` : ''}</p>
       <span class="flex items-center shrink-0">
-        <button class="track-action" onclick="playerCommand('play', {track_ids: [${ids}]})" title="Play this disc" aria-label="Play disc ${t.disc_no}"><i class="bi bi-play-fill"></i></button>
-        <button class="track-action" onclick="queueTracks([${ids}], 'next')" title="Play this disc next" aria-label="Play disc ${t.disc_no} next"><i class="bi bi-arrow-return-right"></i></button>
-        <button class="track-action" onclick="queueTracks([${ids}], 'end')" title="Add this disc to the queue" aria-label="Add disc ${t.disc_no} to the queue"><i class="bi bi-plus-lg"></i></button>
+        <button class="track-action" data-on-click="playerCommand('play', {track_ids: [${ids}]})" title="Play this disc" aria-label="Play disc ${t.disc_no}"><i class="bi bi-play-fill"></i></button>
+        <button class="track-action" data-on-click="queueTracks([${ids}], 'next')" title="Play this disc next" aria-label="Play disc ${t.disc_no} next"><i class="bi bi-arrow-return-right"></i></button>
+        <button class="track-action" data-on-click="queueTracks([${ids}], 'end')" title="Add this disc to the queue" aria-label="Add disc ${t.disc_no} to the queue"><i class="bi bi-plus-lg"></i></button>
       </span>
     </div>`;
 }
@@ -41,7 +41,7 @@ function _pathsHtml(album) {
         <div class="flex items-start gap-2 bg-surface-low rounded-lg px-3 py-2">
           <i class="bi bi-folder2-open text-primary mt-0.5 shrink-0"></i>
           <span class="album-path flex-1 min-w-0 font-mono text-xs text-on-surface-v break-all select-all">${esc(p)}</span>
-          <button class="shrink-0 text-outline hover:text-primary transition-colors" onclick="copyAlbumPath(this)" title="Copy the folder path">
+          <button class="shrink-0 text-outline hover:text-primary transition-colors" data-on-click="copyAlbumPath(this)" title="Copy the folder path">
             <i class="bi bi-clipboard text-sm"></i>
           </button>
         </div>`).join('');
@@ -61,19 +61,19 @@ function _tracklistHtml(album, only = null) {
       header = _discHeadingHtml(album, t);
     }
     return `${header}
-      <div class="track-row track-playable${TrackTitles.isOpen(t.id) ? ' whole' : ''}" data-track-id="${t.id}" onclick="playAlbum(${album.id}, ${i})" title="Play from here">
+      <div class="track-row track-playable${TrackTitles.isOpen(t.id) ? ' whole' : ''}" data-track-id="${t.id}" data-on-click="playAlbum(${album.id}, ${i})" title="Play from here">
         <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">${t.track_no || ''}</span><i class="bi bi-volume-up-fill track-now" role="img" aria-label="Playing"></i><i class="bi bi-play-fill track-play"></i></span>
         <div class="min-w-0">
           ${TrackTitles.html(t)}
           ${various && t.artist ? `<p class="text-xs text-on-surface-v truncate">${esc(t.artist)}</p>` : ''}
         </div>
         <span class="flex items-center gap-2">
-          <span class="track-actions" onclick="event.stopPropagation()">
+          <span class="track-actions" data-on-click="event.stopPropagation()">
             ${Playlists.trackButtons(t.id)}
           </span>
           ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">
             ${t.plays}<span class="hidden md:inline"> play${t.plays === 1 ? '' : 's'}</span><span class="md:hidden">×</span></span>` : ''}
-          <span onclick="event.stopPropagation()">${heartButton('track', t.id, t.liked)}</span>
+          <span data-on-click="event.stopPropagation()">${heartButton('track', t.id, t.liked)}</span>
           <span class="track-length font-label text-sm text-on-surface-v tabular-nums">${fmtDuration(t.duration)}</span>
         </span>
       </div>`;
@@ -88,20 +88,20 @@ function _playsTitle(t) {
 function _renderAlbumBody(album, track = null) {
   const cover = artUrl(album, 800);
   const coverHtml = cover
-    ? `<div class="album-cover relative group"><img src="${esc(cover)}" alt="" onerror="this.style.display='none'">
-        <button data-home class="cover-edit-btn" onclick="openCoverPicker()" title="Choose another cover" aria-label="Change cover"><i class="bi bi-image"></i> Change cover</button></div>`
+    ? `<div class="album-cover relative group"><img src="${esc(cover)}" alt="" data-on-error="hidePicture(this)">
+        <button data-home class="cover-edit-btn" data-on-click="openCoverPicker()" title="Choose another cover" aria-label="Change cover"><i class="bi bi-image"></i> Change cover</button></div>`
     : `<div class="album-cover flex flex-col gap-3 items-center justify-center text-outline-v"><i class="bi bi-vinyl text-6xl"></i>
-        <button data-home class="btn-ghost-new" onclick="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;
+        <button data-home class="btn-ghost-new" data-on-click="openCoverPicker()"><i class="bi bi-image"></i> Find a cover</button></div>`;
   const prev = _detailIndex > 0;
   const next = _detailIndex < _detailList.length - 1;
   const discs = _discCount(album);
 
   document.getElementById('detail-body').innerHTML = `
     <div class="flex items-center justify-between gap-3 mb-6">
-      <button class="album-back" onclick="closeAlbum()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button>
+      <button class="album-back" data-on-click="closeAlbum()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button>
       <div class="flex items-center gap-1.5">
-        <button class="detail-overlay-btn" onclick="_navigateAlbum(-1)" ${prev ? '' : 'disabled'} title="Previous album (←)"><i class="bi bi-chevron-left text-sm"></i></button>
-        <button class="detail-overlay-btn" onclick="_navigateAlbum(1)" ${next ? '' : 'disabled'} title="Next album (→)"><i class="bi bi-chevron-right text-sm"></i></button>
+        <button class="detail-overlay-btn" data-on-click="_navigateAlbum(-1)" ${prev ? '' : 'disabled'} title="Previous album (←)"><i class="bi bi-chevron-left text-sm"></i></button>
+        <button class="detail-overlay-btn" data-on-click="_navigateAlbum(1)" ${next ? '' : 'disabled'} title="Next album (→)"><i class="bi bi-chevron-right text-sm"></i></button>
       </div>
     </div>
     <div class="album-top${Discs.many(album) ? ' many-discs' : ''}">
@@ -127,11 +127,11 @@ function _renderAlbumBody(album, track = null) {
           ${discogsChip(album)}
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button class="btn-primary-new btn-compact" onclick="playAlbum(${album.id}, 0)" aria-label="Play"><i class="bi bi-play-fill text-lg"></i><span>Play</span></button>
-          <button class="btn-ghost-new btn-compact" onclick="queueAlbum(${album.id}, 'next')" title="Play after the current track" aria-label="Play next"><i class="bi bi-arrow-return-right"></i><span>Play next</span></button>
-          <button class="btn-ghost-new btn-compact" onclick="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue" aria-label="Add to queue"><i class="bi bi-plus-lg"></i><span>Add to queue</span></button>
-          ${album.set ? `<button data-home class="btn-ghost-new btn-compact" onclick="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup" aria-label="Edit set"><i class="bi bi-collection"></i><span>Edit set</span></button>`
-            : '<button data-home class="btn-ghost-new btn-compact" onclick="AlbumEdit.open()" title="Title, artist, year, genres and cover" aria-label="Edit"><i class="bi bi-pencil"></i><span>Edit</span></button>'}
+          <button class="btn-primary-new btn-compact" data-on-click="playAlbum(${album.id}, 0)" aria-label="Play"><i class="bi bi-play-fill text-lg"></i><span>Play</span></button>
+          <button class="btn-ghost-new btn-compact" data-on-click="queueAlbum(${album.id}, 'next')" title="Play after the current track" aria-label="Play next"><i class="bi bi-arrow-return-right"></i><span>Play next</span></button>
+          <button class="btn-ghost-new btn-compact" data-on-click="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue" aria-label="Add to queue"><i class="bi bi-plus-lg"></i><span>Add to queue</span></button>
+          ${album.set ? `<button data-home class="btn-ghost-new btn-compact" data-on-click="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup" aria-label="Edit set"><i class="bi bi-collection"></i><span>Edit set</span></button>`
+            : '<button data-home class="btn-ghost-new btn-compact" data-on-click="AlbumEdit.open()" title="Title, artist, year, genres and cover" aria-label="Edit"><i class="bi bi-pencil"></i><span>Edit</span></button>'}
           ${heartButton('album', album.id, album.liked, 'text-xl')}
         </div>
         ${_tagEditorHtml(album)}
@@ -147,7 +147,7 @@ function _renderAlbumBody(album, track = null) {
       <div class="space-y-4 min-w-0">
         <div id="album-info">${_albumInfoHtml(album)}</div>
 ${_pathsHtml(album)}
-        ${album.set || album.arriving || album.set_hint ? '' : `<button data-home class="set-link" onclick="AlbumSets.open([${album.id}])"><i class="bi bi-collection"></i> Group with other discs</button>`}
+        ${album.set || album.arriving || album.set_hint ? '' : `<button data-home class="set-link" data-on-click="AlbumSets.open([${album.id}])"><i class="bi bi-collection"></i> Group with other discs</button>`}
       </div>
     </div>`;
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
@@ -163,7 +163,7 @@ function _paragraphs(text) {
 /** `discogs`: the Discogs link with the others; not where the chips above already have it. */
 function _albumInfoHtml(album, discogs = false) {
   const info = album.info;
-  const refresh = `<button data-home class="text-xs text-outline hover:text-primary transition-colors" onclick="refreshAlbumInfo(${album.id}, this)" title="Look this album up again online">
+  const refresh = `<button data-home class="text-xs text-outline hover:text-primary transition-colors" data-on-click="refreshAlbumInfo(${album.id}, this)" title="Look this album up again online">
     <i class="bi bi-arrow-repeat"></i> Refresh info</button>`;
   if (!info) {
     return `<div class="flex items-center justify-between text-xs text-outline"><span><i class="bi bi-hourglass-split mr-1"></i>Album info not fetched yet.</span>${refresh}</div>`;
@@ -272,7 +272,7 @@ async function loadDrawerAlbum(force = false) {
       <div class="min-w-0 flex-1">
         <h4 class="font-headline font-bold text-xl text-on-surface leading-tight line-clamp-2">${esc(album.title)}</h4>
         <p class="font-headline italic text-on-surface-v truncate">${esc(album.artist)}</p>
-        <button class="mt-1 font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim hover:text-primary" onclick="showAlbum(${album.id})">
+        <button class="mt-1 font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim hover:text-primary" data-on-click="showAlbum(${album.id})">
           Album page <i class="bi bi-arrow-right"></i></button>
       </div>
       ${heartButton('album', album.id, album.liked, 'text-xl')}
@@ -297,7 +297,7 @@ async function loadDrawerAlbum(force = false) {
 
 function heartButton(kind, id, liked, size = '') {
   liked = _likeGoing(`${kind}:${id}`)?.wanted ?? liked;  // the list may be from before the tap
-  return `<button class="heart-btn ${liked ? 'liked' : ''}" data-like="${kind}:${id}" onclick="toggleLike('${kind}', ${id}, this)" aria-label="Like" aria-pressed="${!!liked}" title="${liked ? 'Unlike' : 'Like'}">
+  return `<button class="heart-btn ${liked ? 'liked' : ''}" data-like="${kind}:${id}" data-on-click="toggleLike('${kind}', ${id}, this)" aria-label="Like" aria-pressed="${!!liked}" title="${liked ? 'Unlike' : 'Like'}">
     <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'} ${size}"></i></button>`;
 }
 
@@ -380,15 +380,15 @@ function likesSaid(state) {
 
 function _tagEditorHtml(album) {
   const chips = album.tags.map(t => `
-    <span class="tag-chip">${tagLink(t)}<button data-tag="${esc(t)}" onclick="removeAlbumTag(${album.id}, this.dataset.tag)" title="Remove tag"><i class="bi bi-x"></i></button></span>`).join('');
+    <span class="tag-chip">${tagLink(t)}<button data-tag="${esc(t)}" data-on-click="removeAlbumTag(${album.id}, this.dataset.tag)" title="Remove tag"><i class="bi bi-x"></i></button></span>`).join('');
   return `
     <div class="flex flex-wrap items-center gap-1.5" id="album-tags" data-album-id="${album.id}">
       <i class="bi bi-tags text-outline mr-1"></i>
       ${chips}
       <input class="tag-input" list="tag-suggestions" aria-label="Add a tag" placeholder="${album.tags.length ? 'Add a tag' : 'Add a tag (e.g. late night)'}"
              autocapitalize="off" autocorrect="off" spellcheck="false"
-             onkeydown="if(event.key==='Enter'&&this.value.trim()){addAlbumTag(${album.id}, this.value);this.value=''}"
-             oninput="if(_tagChosen(event)){addAlbumTag(${album.id}, this.value);this.value=''}">
+             data-on-keydown="typedTag(${album.id}, this, event)"
+             data-on-input="typedTag(${album.id}, this, event)">
     </div>`;
 }
 
@@ -397,6 +397,13 @@ function _tagEditorHtml(album) {
 function _tagChosen(e) {
   if (e.inputType && e.inputType !== 'insertReplacementText') return false;
   return [...document.getElementById('tag-suggestions').options].some(o => o.value === e.target.value);
+}
+
+/** The field for a new tag: Enter, or one that is picked. */
+function typedTag(album, input, e) {
+  if (e.type === 'keydown' ? e.key !== 'Enter' || !input.value.trim() : !_tagChosen(e)) return;
+  addAlbumTag(album, input.value);
+  input.value = '';
 }
 
 let _currentAlbum = null;
@@ -585,3 +592,5 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') _navigateAlbum(1);
   if (e.key === 'Escape' && !(typeof queueIsOpen === 'function' && queueIsOpen())) closeAlbum();  // the drawer closes first
 });
+
+Acts.add({ _navigateAlbum, closeAlbum, copyAlbumPath, loadDrawerAlbum, refreshAlbumInfo, removeAlbumTag, showAlbum, toggleLike, typedTag });

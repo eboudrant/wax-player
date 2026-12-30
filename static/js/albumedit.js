@@ -131,7 +131,7 @@ const AlbumEdit = (() => {
     if (!twin) return;
     const canGroup = !twin.set && !twin.arriving && !album.arriving;
     box.innerHTML = `<p>You have another album by this name, in <span class="font-mono text-xs break-all">${esc(twin.folder)}</span>. They stay two albums.</p>
-      ${canGroup ? `<button type="button" class="edit-link" onclick="AlbumEdit.group(${twin.id})">Two discs of one album? Group them</button>` : ''}`;
+      ${canGroup ? `<button type="button" class="edit-link" data-on-click="AlbumEdit.group(${twin.id})">Two discs of one album? Group them</button>` : ''}`;
   }
 
   /** What to send: the fields that say something else than before, null for the files' own value. */
@@ -229,3 +229,5 @@ const AlbumEdit = (() => {
 
   return { open, save, init, group, coverChanged, fieldHtml, FIELDS, loose: _loose };
 })();
+
+Acts.add({ AlbumEdit });

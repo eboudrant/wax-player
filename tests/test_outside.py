@@ -20,6 +20,7 @@ from server import (
     hello,
     history,
     levelling,
+    pagefiles,
     player,
     playlists,
     podcasts,
@@ -935,6 +936,11 @@ class OutsideTest(test_door.Doors):
         self.assertNotIn(b"<html data-outside", self.ask(self.home, "GET", "/")[2])
         headers = self.ask(self.door, "GET", "/", Cookie=f"{door.SESSION}=kim")[1]
         self.assertEqual(headers["Cache-Control"], "no-store, no-transform")
+        home = self.ask(self.home, "GET", "/")[1]
+        again = self.ask(self.home, "GET", "/", If_None_Match=home["ETag"])
+        self.assertEqual(again[0], 304)
+        for sent in headers, home, again[1]:
+            self.assertEqual(sent["Content-Security-Policy"], pagefiles.may()["Content-Security-Policy"], "only our own scripts run")
         self.assertNotIn("public", self.ask(self.door, "GET", "/static/vendor/tailwind-3.4.17.js", Cookie=f"{door.SESSION}=kim")[1]["Cache-Control"])
         script = re.search(rb'src="(/static/js/player\.js\?v=[0-9a-f]{12})"', page)[1].decode()
         kept = self.ask(self.door, "GET", script, Cookie=f"{door.SESSION}=kim")

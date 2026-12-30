@@ -155,6 +155,11 @@ const FullScreen = (() => {
 
 function toggleFullscreen() { FullScreen.toggle(); }
 
+/** A button of ours for a file field, which looks different in each browser and stays hidden. */
+function pressFor(id) { document.getElementById(id).click(); }
+
+function hidePicture(img) { img.style.display = 'none'; }
+
 /** An hour that is typed changes with each digit, a slider with each arrow key: saved once it stays as it is, is left, or the page goes.
  *  An hour half typed is empty: not saved. The page may draw the field anew meanwhile: `save` looks whether it `isConnected` still. */
 function saveSoon(input, save) {
@@ -181,3 +186,5 @@ function _saveNow(input) {
 const _saveAllNow = () => { for (const input of [..._savedSoon.keys()]) _saveNow(input); };
 window.addEventListener('pagehide', _saveAllNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) _saveAllNow(); });  // a phone may never say more than this
+
+Acts.add({ hidePicture, pressFor, saveSoon, toggleFullscreen });

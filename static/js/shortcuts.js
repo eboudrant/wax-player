@@ -62,3 +62,5 @@ const Shortcuts = (() => {
     player: el => PopMenu.toggle(el, 'player', player),
   };
 })();
+
+Acts.add({ Shortcuts });

@@ -55,7 +55,7 @@ const Outside = (() => {
         <p class="text-sm text-on-surface">First, an admin PIN<span class="block text-xs text-outline mt-0.5">Whoever has it decides who comes in. Without one, that would be anybody at home, so this stays closed.</span></p>
         ${_why()}
         ${Profiles.me()?.admin === false ? '<p class="text-xs text-outline mt-3">Only an admin can set it: Settings > Profiles says who is one.</p>'
-    : '<button class="btn-ghost-new mt-3" onclick="Admins.set()">Set an admin PIN</button>'}
+    : '<button class="btn-ghost-new mt-3" data-on-click="Admins.set()">Set an admin PIN</button>'}
       </div>`;
 
   function _switch(ready) {
@@ -67,7 +67,7 @@ const Outside = (() => {
       <div id="outside-switch" class="${BOX}">
         <label class="flex items-center gap-4">
           <span class="flex-1 text-sm text-on-surface">Open to the outside<span class="block text-xs text-outline mt-0.5">${says}</span></span>
-          <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.on || (ready && !s.forbidden) ? '' : 'disabled'} onchange="Outside.turn(this)">
+          <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.on || (ready && !s.forbidden) ? '' : 'disabled'} data-on-change="Outside.turn(this)">
         </label>
         ${s.on && !s.open && !s.forbidden ? `<p class="text-xs text-danger mt-2"><i class="bi bi-exclamation-triangle"></i> Port ${s.port} could not be opened: another program may have it.</p>` : ''}
         ${s.on && s.open ? _leads() : ''}
@@ -100,11 +100,11 @@ const Outside = (() => {
   const _leads = () => `
       <div id="outside-check" class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3">
         <p id="outside-seen" class="flex-1 min-w-[12rem] text-xs text-outline" role="status">${_seen()}</p>
-        <button class="btn-ghost-new" onclick="Outside.check()">Check the address</button>
+        <button class="btn-ghost-new" data-on-click="Outside.check()">Check the address</button>
       </div>`;
 
   const _addressForm = () => `
-    <form class="flex flex-wrap items-end gap-2 mt-3" onsubmit="event.preventDefault(); Outside.saveAddress(this)">
+    <form class="flex flex-wrap items-end gap-2 mt-3" data-on-submit="event.preventDefault(); Outside.saveAddress(this)">
       <label class="flex-1 min-w-[12rem] text-xs text-outline">Address
         <input id="outside-host" value="${state.host ? `https://${esc(state.host)}` : ''}" placeholder="https://music.example.com" inputmode="url" autocomplete="off"
                autocapitalize="off" spellcheck="false" class="${FIELD} block w-full mt-1"></label>
@@ -124,37 +124,37 @@ const Outside = (() => {
   }
 
   const _clientForm = () => `
-    <form class="space-y-3 mt-3" onsubmit="event.preventDefault(); Outside.saveClient(this)">
+    <form class="space-y-3 mt-3" data-on-submit="event.preventDefault(); Outside.saveClient(this)">
       <p class="text-xs text-outline">On <a class="text-primary underline" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google's page for sign-ins</a>,
         choose Create client, then Web application. The first time, Google asks for a project and a few details.</p>
       <div class="text-xs text-outline">Give Google this line, as an Authorized redirect URI
         ${state.way_back ? `<div class="flex items-center gap-2 mt-1"><span id="outside-way-back" class="flex-1 text-sm text-on-surface break-all select-all">${esc(state.way_back)}</span>
-          <button type="button" class="btn-ghost-new" aria-label="Copy the line for Google" onclick="Outside.copy()"><i class="bi bi-clipboard"></i></button></div>`
+          <button type="button" class="btn-ghost-new" aria-label="Copy the line for Google" data-on-click="Outside.copy()"><i class="bi bi-clipboard"></i></button></div>`
     : '<span class="block mt-1">It is shown here once the address is saved.</span>'}</div>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <button type="button" class="btn-ghost-new" onclick="document.getElementById('outside-file').click()"><i class="bi bi-filetype-json"></i> Choose Google's JSON file</button>
+        <button type="button" class="btn-ghost-new" data-on-click="pressFor('outside-file')"><i class="bi bi-filetype-json"></i> Choose Google's JSON file</button>
         <span class="flex-1 min-w-[12rem] text-xs text-outline">Or paste its text into either field below.</span>
-        <input id="outside-file" type="file" class="hidden" accept=".json,application/json" aria-label="Google's JSON file" onchange="Outside.choose(this)">
+        <input id="outside-file" type="file" class="hidden" accept=".json,application/json" aria-label="Google's JSON file" data-on-change="Outside.choose(this)">
       </div>
       <p id="outside-file-says" class="text-xs" role="status">${_fileSays()}</p>
       <label class="block text-xs text-outline">Client ID, from Google
         <input id="outside-client" value="${esc(state.client_id)}" placeholder="Paste it here" autocomplete="off" autocapitalize="off" spellcheck="false" class="${FIELD} block w-full mt-1"
-               onpaste="Outside.paste(event)" oninput="Outside.typed()"></label>
+               data-on-paste="Outside.paste(event)" data-on-input="Outside.typed()"></label>
       <label class="block text-xs text-outline">Client secret, from Google
         <input id="outside-secret" type="password" placeholder="${state.has_secret ? 'Saved. Paste another one to replace it.' : 'Paste it here. It is not shown again.'}" autocomplete="off"
-               class="${FIELD} block w-full mt-1" onpaste="Outside.paste(event)" oninput="Outside.typed()"></label>
+               class="${FIELD} block w-full mt-1" data-on-paste="Outside.paste(event)" data-on-input="Outside.typed()"></label>
       <button class="btn-ghost-new" type="submit">Save</button>
     </form>`;
 
   const SHARED = '<p class="basis-full text-xs text-outline mt-1">People with the same profile share its likes, history and playlists.</p>';
 
   const _addForm = first => (adding ? `
-    <form id="outside-add" class="flex flex-wrap items-center gap-2 mt-3" onsubmit="event.preventDefault(); Outside.add(this)">
+    <form id="outside-add" class="flex flex-wrap items-center gap-2 mt-3" data-on-submit="event.preventDefault(); Outside.add(this)">
       <input id="outside-address" type="email" required placeholder="E-mail address at Google" aria-label="E-mail address at Google" autocomplete="off" spellcheck="false"
              class="${FIELD} flex-1 min-w-[12rem]">
       <select id="outside-profile" aria-label="Listens as" class="${FIELD} pr-8">${_profiles(first ? Profiles.me()?.id : '')}</select>
       <button class="btn-ghost-new" type="submit">Add</button>${SHARED}
-    </form>` : `<button id="outside-add" class="btn-ghost-new mt-3" onclick="Outside.more()"><i class="bi bi-plus-lg"></i> ${first ? 'Add yourself' : 'Add a person'}</button>`);
+    </form>` : `<button id="outside-add" class="btn-ghost-new mt-3" data-on-click="Outside.more()"><i class="bi bi-plus-lg"></i> ${first ? 'Add yourself' : 'Add a person'}</button>`);
 
   function _people() {
     return `<ul class="divide-y divide-outline-v/20">${state.people.map(p => {
@@ -165,9 +165,9 @@ const Outside = (() => {
       return `
       <li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
         <span class="basis-full sm:flex-1 sm:basis-0 min-w-0 text-sm text-on-surface break-all">${esc(p.address)}<span class="block text-xs text-outline mt-0.5">${says}</span></span>
-        <select class="${FIELD} pr-8" aria-label="Profile of ${esc(p.address)}" data-address="${esc(p.address)}" onchange="Outside.put(this.dataset.address, this.value)">
+        <select class="${FIELD} pr-8" aria-label="Profile of ${esc(p.address)}" data-address="${esc(p.address)}" data-on-change="Outside.put(this.dataset.address, this.value)">
           ${gone ? '<option value="" selected>No profile</option>' : ''}${_profiles(p.profile)}</select>
-        <button class="btn-ghost-new btn-danger" aria-label="Remove ${esc(p.address)}" data-address="${esc(p.address)}" onclick="Outside.away(this.dataset.address)">Remove</button>
+        <button class="btn-ghost-new btn-danger" aria-label="Remove ${esc(p.address)}" data-address="${esc(p.address)}" data-on-click="Outside.away(this.dataset.address)">Remove</button>
       </li>`;
     }).join('')}</ul>${!adding && new Set(state.people.map(p => p.profile)).size < state.people.length ? SHARED : ''}`;
   }
@@ -201,8 +201,8 @@ const Outside = (() => {
         <span class="flex-1 ${x.new ? 'min-w-[12rem]' : 'min-w-0'} text-sm text-on-surface break-words">${esc(x.name)}
           <span class="block text-xs text-outline mt-0.5">${x.says}</span></span>
         <span class="flex gap-3 ml-auto">
-          ${x.new ? `<button class="btn-ghost-new" aria-label="Seen: ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.seen(this.dataset.id)">Seen</button>` : ''}
-          <button class="btn-ghost-new btn-danger" aria-label="${x.label} ${esc(x.name)}" data-id="${esc(x.id)}" onclick="Outside.${x.out}(this.dataset.id)">Remove</button>
+          ${x.new ? `<button class="btn-ghost-new" aria-label="Seen: ${esc(x.name)}" data-id="${esc(x.id)}" data-on-click="Outside.seen(this.dataset.id)">Seen</button>` : ''}
+          <button class="btn-ghost-new btn-danger" aria-label="${x.label} ${esc(x.name)}" data-id="${esc(x.id)}" data-on-click="Outside.${x.out}(this.dataset.id)">Remove</button>
         </span>
       </li>`).join('')}</ul>`;
   }
@@ -217,7 +217,7 @@ const Outside = (() => {
     return `<div id="outside-idle" class="${BOX} flex items-center gap-3 mb-2">
         <i class="bi bi-clock-history text-xl text-primary"></i>
         <p class="flex-1 min-w-0 text-sm text-on-surface break-words">${one ? esc(idle[0].name) : `${idle.length} of these`} ${one ? 'was' : 'were'} not used away from home for 30 days or more.</p>
-        <button class="btn-ghost-new" onclick="Outside.cleanUp()">${one ? 'Remove it' : 'Remove them'}…</button>
+        <button class="btn-ghost-new" data-on-click="Outside.cleanUp()">${one ? 'Remove it' : 'Remove them'}…</button>
       </div>`;
   }
 
@@ -226,7 +226,7 @@ const Outside = (() => {
   function _invite() {
     if (!state.client && !_devices().length) return '<span id="outside-invite" class="hidden"></span>';
     const open = state.on && state.open;
-    return `<button id="outside-invite" class="btn-ghost-new mt-3" ${open ? '' : 'disabled'} aria-describedby="outside-invite-says" onclick="Invite.open()"><i class="bi bi-qr-code"></i> Invite a device</button>
+    return `<button id="outside-invite" class="btn-ghost-new mt-3" ${open ? '' : 'disabled'} aria-describedby="outside-invite-says" data-on-click="Invite.open()"><i class="bi bi-qr-code"></i> Invite a device</button>
       <p id="outside-invite-says" class="basis-full text-xs text-outline mt-1">${open ? 'A person signs in with Google, in a browser. An invited device needs no account.'
     : 'Turn on “Open to the outside” first: an invitation needs it.'}</p>`;
   }
@@ -254,7 +254,7 @@ const Outside = (() => {
     <div id="outside-browsers">
       <div class="${BOX}">${_listed() ? _list() : '<p class="text-sm text-outline">Nobody.</p>'}</div>
       ${_listed() ? `<p class="text-xs text-outline mt-2">Something here that nobody knows? Remove it${state.browsers.length ? ', then look at your Google account too' : ''}.</p>` : ''}
-      ${state.devices && _listed() > 1 ? '<button id="outside-all" class="btn-ghost-new btn-danger mt-3" onclick="Outside.allOut()">Remove all</button>' : ''}
+      ${state.devices && _listed() > 1 ? '<button id="outside-all" class="btn-ghost-new btn-danger mt-3" data-on-click="Outside.allOut()">Remove all</button>' : ''}
     </div>`;
 
   /** Its line in the list: what it is for, as the name does not say so, and how it is. Beside a badge there is room for how it is alone. */
@@ -285,7 +285,7 @@ const Outside = (() => {
       <div id="outside-setup" class="${BOX}">
         <div class="flex items-center gap-3">
           <p class="flex-1 min-w-0 text-sm text-on-surface">Address and Google<span class="block text-xs text-outline mt-0.5 break-words">${esc(s.host)}. The client secret is saved and never shown.</span></p>
-          <button class="btn-ghost-new" aria-expanded="${changing}" onclick="Outside.change()">${changing ? 'Close' : 'Change'}</button>
+          <button class="btn-ghost-new" aria-expanded="${changing}" data-on-click="Outside.change()">${changing ? 'Close' : 'Change'}</button>
         </div>
         ${changing ? _addressForm() + _clientForm() : ''}
       </div>`);
@@ -464,3 +464,5 @@ const Outside = (() => {
 
   return { render, turn, check, saveAddress, saveClient, add, put, more, change, copy, choose, paste, drop, typed, away, out, takeOut, cleanUp, seen, allOut, removeDevice, deviceName, day };
 })();
+
+Acts.add({ Outside });

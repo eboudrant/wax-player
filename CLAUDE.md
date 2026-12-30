@@ -111,6 +111,9 @@ how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/p
 `static/js/podcasts.js` (the Podcasts tab, `#podcast/<id>`, adding from a link (home only), and what an episode is while it plays: `isEpisode(t)`, `body.plays-episode`, where
 `.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album, heart or levels, and its waveform comes later: look at `isEpisode` before using a track's number;
 invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
+`static/js/acts.js` (what a button does: `data-on-click="queueJump(3)"`, never `onclick="..."`: the page comes with a header, `pagefiles.may`, that lets the browser run our files and no
+other script. The words are read without eval: calls with plain values, `this.value`, `this.dataset.x`, `event`; more than that is a function of its own. What may be called is named with
+`Acts.add({...})` at the end of its file; `tests/acts.test.js`, and every page test looks at each button it meets),
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/volume-swipe.js` (how far a finger moves the volume: up or down 5 at most in any 250 ms, a flick exactly that, and nothing louder is given on the way;
 `shared/cases/volume-swipe.json`, `tests/volume-swipe.test.js`; to try with a finger: `static/lab/volume.html`),

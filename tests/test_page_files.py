@@ -51,9 +51,13 @@ class TestStyle(unittest.TestCase):
         self.assertNotIn("tailwind-", re.sub(r"<!--.*?-->", "", page, flags=re.DOTALL))
         self.assertLess(page.index("/static/styles.css"), page.index("/static/page-style.css"), "where the script puts its own: after the app's")
 
+    def test_the_browser_runs_our_files_only(self):
+        self.assertEqual(pagefiles.may(), {"Content-Security-Policy": "script-src 'self'; object-src 'none'; base-uri 'none'"})
+
     def test_the_script_when_it_is_asked_for(self):
         with mock.patch.object(config, "STYLE_SCRIPT", True):
             page = pagefiles._make()
+            self.assertEqual(pagefiles.may(), {}, "it makes scripts of its own")
         self.assertNotIn("page-style.css", page)
         self.assertRegex(page, r'src="/static/vendor/tailwind-[\d.]+\.js"')
         self.assertRegex(page, r'src="/static/wax-design/tailwind-preset\.js\?v=')

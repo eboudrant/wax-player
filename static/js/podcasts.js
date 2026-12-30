@@ -134,12 +134,12 @@ const Podcasts = (() => {
   // ── the tab ──────────────────────────────────────────────
 
   const _onTab = () => browseMode === 'podcasts' && currentView === 'library';
-  const adding = (cls, words = 'Add a podcast') => (OUTSIDE ? '' : `<button data-home class="${cls}" onclick="Podcasts.add()"><i class="bi bi-plus-lg"></i> ${words}</button>`);
+  const adding = (cls, words = 'Add a podcast') => (OUTSIDE ? '' : `<button data-home class="${cls}" data-on-click="Podcasts.add()"><i class="bi bi-plus-lg"></i> ${words}</button>`);
 
   function _cardHtml(p) {
     const news = p.new ? `<span class="pod-dot" aria-hidden="true"></span>${p.new.toLocaleString()} new` : p.trouble ? 'Not answering' : esc(day(p.latest));
     return `
-      <button class="browse-card group" data-podcast="${p.id}" onclick="Podcasts.open(${p.id})">
+      <button class="browse-card group" data-podcast="${p.id}" data-on-click="Podcasts.open(${p.id})">
         <span class="browse-mosaic pod-cover">${cover(p)}</span>
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3 w-full">${esc(p.title)}</h3>
         <p class="font-body text-xs text-on-surface-v truncate mt-1 w-full">${esc(p.author)}</p>
@@ -150,13 +150,13 @@ const Podcasts = (() => {
   function _goOnHtml(e, p = mine.podcasts.find(x => x.id === e.podcast) || {}) {
     return `
         <div class="pod-go-on" data-episode="${e.id}">
-          <button class="pod-cover pod-go-on-cover" onclick="Podcasts.open(${e.podcast})" aria-label="${esc(p.title || 'The podcast')}">${cover(p)}</button>
+          <button class="pod-cover pod-go-on-cover" data-on-click="Podcasts.open(${e.podcast})" aria-label="${esc(p.title || 'The podcast')}">${cover(p)}</button>
           <div class="min-w-0 flex-1">
             <p class="text-on-surface font-medium truncate" data-slide>${esc(shownTitle(e))}</p>
             <p class="pod-says">${esc([p.title, leftText(e)].filter(Boolean).join(' · '))}</p>
             ${bar(e)}
           </div>
-          <button class="np-btn np-btn-main pod-play" onclick="Podcasts.play(${e.id})" aria-label="${plays(e.id) ? 'Pause' : 'Go on with'} ${esc(shownTitle(e))}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i></button>
+          <button class="np-btn np-btn-main pod-play" data-on-click="Podcasts.play(${e.id})" aria-label="${plays(e.id) ? 'Pause' : 'Go on with'} ${esc(shownTitle(e))}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i></button>
         </div>`;
   }
 
@@ -292,7 +292,7 @@ const Podcasts = (() => {
     const e = _next();
     if (!e) return '';
     const words = plays(e.id) ? 'Pause' : begun(e) || isOn(e.id) ? `Go on · ${leftText(e)}` : e.played ? 'Play the newest again' : e === page.items[0] ? 'Play the newest' : `Play ${shownTitle(e)}`;
-    return `<button class="btn-primary-new pod-go" onclick="Podcasts.play(${e.id})" title="${esc(e.title)}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-lg"></i> <span class="truncate">${esc(words)}</span></button>`;
+    return `<button class="btn-primary-new pod-go" data-on-click="Podcasts.play(${e.id})" title="${esc(e.title)}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-lg"></i> <span class="truncate">${esc(words)}</span></button>`;
   }
 
   /** Draws a part of the page again: the button that had the focus has it again. (A list alone: Keys.keep.) */
@@ -302,7 +302,7 @@ const Podcasts = (() => {
     again();
     if (!at || at.isConnected) return;
     const like = [...box.querySelectorAll('button, [tabindex="0"]')].filter(el => el.className === at.className && line(el) === line(at));
-    (like.find(el => el.getAttribute('onclick') === at.getAttribute('onclick')) || like[0] || (line(at) && box.querySelector('[data-act="row"]')))?.focus({ preventScroll: true, focusVisible: seen });
+    (like.find(el => el.getAttribute('data-on-click') === at.getAttribute('data-on-click')) || like[0] || (line(at) && box.querySelector('[data-act="row"]')))?.focus({ preventScroll: true, focusVisible: seen });
   }
 
   const _drawPlay = () => _keep($('podcast-play'), () => { $('podcast-play').innerHTML = _playHtml(); });
@@ -312,8 +312,8 @@ const Podcasts = (() => {
     const p = page, body = $('podcast-body');
     const y = window.scrollY;
     body.innerHTML = `
-      <div class="mb-6 flex items-center justify-between"><button class="album-back" onclick="Podcasts.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button>
-        <button class="detail-overlay-btn" onclick="Podcasts.menu(this)" title="More" aria-label="More about ${esc(p.title)}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></div>
+      <div class="mb-6 flex items-center justify-between"><button class="album-back" data-on-click="Podcasts.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button>
+        <button class="detail-overlay-btn" data-on-click="Podcasts.menu(this)" title="More" aria-label="More about ${esc(p.title)}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></div>
       <div class="pod-page">
         <div class="pod-head">
           <div class="album-cover pod-cover">${cover(p, 'w-full h-full object-cover', 800)}</div>
@@ -328,8 +328,8 @@ const Podcasts = (() => {
         </div>
         <div class="min-w-0">
           <div class="pod-which" role="group" aria-label="Which episodes">
-            <button class="filter-chip ${onlyNew ? '' : 'active'}" aria-pressed="${!onlyNew}" onclick="Podcasts.filter(false)">All</button>
-            <button class="filter-chip ${onlyNew ? 'active' : ''}" aria-pressed="${onlyNew}" onclick="Podcasts.filter(true)">New${p.new ? ` ${p.new.toLocaleString()}` : ''}</button>
+            <button class="filter-chip ${onlyNew ? '' : 'active'}" aria-pressed="${!onlyNew}" data-on-click="Podcasts.filter(false)">All</button>
+            <button class="filter-chip ${onlyNew ? 'active' : ''}" aria-pressed="${onlyNew}" data-on-click="Podcasts.filter(true)">New${p.new ? ` ${p.new.toLocaleString()}` : ''}</button>
           </div>
           <div id="podcast-lines" data-rows>${p.items.map(_lineHtml).join('') || `<p class="text-sm text-outline py-6">${onlyNew ? 'Nothing new.' : 'No episodes.'}</p>`}</div>
           <div id="podcast-more" class="min-h-12"></div>
@@ -632,3 +632,5 @@ const Podcasts = (() => {
     nameOf: id => shownTitle([...(page?.items || []), mine?.go_on].find(e => e?.id === id)),
   };
 })();
+
+Acts.add({ Podcasts });

@@ -43,7 +43,7 @@ async function _renderFolders() {
         <p class="font-mono text-sm text-on-surface break-all">${esc(f.display)}</p>
         <p class="text-xs text-outline">${f.tracks.toLocaleString()} tracks${f.primary ? ' · primary folder' : ` · @${esc(f.name)}`}${f.available ? '' : ' · <span class="text-amber">not available right now, its tracks are kept</span>'}</p>
       </div>
-      <button class="btn-ghost-new" ${only ? 'disabled title="The library needs at least one folder"' : ''} data-name="${esc(f.name)}" onclick="removeFolder(this.dataset.name, this)">
+      <button class="btn-ghost-new" ${only ? 'disabled title="The library needs at least one folder"' : ''} data-name="${esc(f.name)}" data-on-click="removeFolder(this.dataset.name, this)">
         <i class="bi bi-x-lg"></i> Remove</button>
     </div>`).join('');
   const tracks = s.folders.reduce((n, f) => n + (f.tracks || 0), 0);
@@ -134,7 +134,7 @@ function _maxVolumeHtml(d) {
     return `
         <div data-part="max" class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-outline-v/20 text-xs text-outline">
           <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Volume</span> · ${esc(off.text)}</span>
-          ${_can(d).volume === 'refused' ? '<button class="text-primary hover:underline" data-udn="' + esc(d.udn) + '" onclick="tryVolumeAgain(this.dataset.udn)">Try again</button>' : ''}
+          ${_can(d).volume === 'refused' ? '<button class="text-primary hover:underline" data-udn="' + esc(d.udn) + '" data-on-click="tryVolumeAgain(this.dataset.udn)">Try again</button>' : ''}
         </div>`;
   }
   return `
@@ -142,7 +142,7 @@ function _maxVolumeHtml(d) {
           <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Max volume</span> · the device's own knob and app can still go higher</span>
           <label class="flex items-center gap-3">
             <input type="range" min="5" max="100" step="5" value="${d.max_volume}" class="np-volume w-32" style="--fill:${d.max_volume}%"
-              data-udn="${esc(d.udn)}" oninput="_showMaxVolume(this)" onchange="saveMaxVolume(this)" aria-label="Max volume for ${esc(d.name)}">
+              data-udn="${esc(d.udn)}" data-on-input="_showMaxVolume(this)" data-on-change="saveMaxVolume(this)" aria-label="Max volume for ${esc(d.name)}">
             <span class="w-14 text-on-surface tabular-nums" data-max-label>${d.max_volume >= 100 ? 'No limit' : d.max_volume}</span>
           </label>
         </div>`;
@@ -176,7 +176,7 @@ async function renderDeviceSettings() {
   }
   const open = _openDevices();
   box.innerHTML = r.renderers.map(d => `
-    <details class="settings-device bg-surface-low rounded-lg" data-udn="${esc(d.udn)}" ${open.has(d.udn) ? 'open' : ''} ontoggle="deviceToggled(this)">
+    <details class="settings-device bg-surface-low rounded-lg" data-udn="${esc(d.udn)}" ${open.has(d.udn) ? 'open' : ''} data-on-toggle="deviceToggled(this)">
       <summary class="flex items-center gap-4 px-4 py-3">
         <i class="bi ${DeviceKinds.icon(DeviceKinds.of(d))} text-xl text-primary"></i>
         <span class="flex-1 min-w-0">
@@ -204,7 +204,7 @@ function _idleSleepHtml(d) {
     <div data-part="idle" class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
       <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Sleep when idle</span> · after this long with nothing playing, paused included</span>
       <select class="settings-select" data-udn="${esc(d.udn)}"
-        onchange="saveIdleSleep(this.dataset.udn, Number(this.value))" aria-label="Sleep when idle: ${esc(d.name)}">
+        data-on-change="saveIdleSleep(this.dataset.udn, Number(this.value))" aria-label="Sleep when idle: ${esc(d.name)}">
         ${IDLE_SLEEP.map(m => `<option value="${m}" ${m === d.idle_sleep ? 'selected' : ''}>${m ? `${m} min` : 'Never'}</option>`).join('')}
       </select>
     </div>`;
@@ -238,7 +238,7 @@ function _levellingHtml(d) {
         <span class="font-label uppercase tracking-[0.12em] font-bold text-primary-dim">Levelling</span>
         <label class="flex items-center gap-2" title="Each album plays at about the same loudness: the device's volume is turned up or down between albums (the files are not changed)">
           <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${d.levelling ? 'checked' : ''}
-            data-udn="${udn}" onchange="saveLevelling(this.dataset.udn, this.checked)">
+            data-udn="${udn}" data-on-change="saveLevelling(this.dataset.udn, this.checked)">
           <span>Volume levelling between albums</span>
         </label>
         <span>Album gain, from ReplayGain tags or measured (EBU R128); never above the max volume.</span>
@@ -272,21 +272,21 @@ function _meterSettingsHtml(d) {
         <label class="flex items-center gap-3" title="Move the needles later or earlier to match what you hear (the device keeps some sound before playing it)">
           <span>Timing</span>
           <input type="range" min="-1000" max="1000" step="10" value="${m.delay_ms}" class="np-volume w-32" style="--fill:${(m.delay_ms + 1000) / 20}%"
-            data-udn="${udn}" oninput="_showMeterDelay(this)" onchange="saveSoon(this, i => saveMeterSettings(i.dataset.udn, { delay_ms: Number(i.value) }, i))" aria-label="Meter timing for ${esc(d.name)}">
+            data-udn="${udn}" data-on-input="_showMeterDelay(this)" data-on-change="saveSoon(this, saveMeterDelay)" aria-label="Meter timing for ${esc(d.name)}">
           <span class="w-24 text-on-surface tabular-nums" data-delay-label>${_delayLabel(m.delay_ms)}</span>
         </label>
-        <button class="text-primary hover:underline" data-udn="${udn}" data-name="${esc(d.name)}" onclick="Calibration.open(this.dataset.udn, this.dataset.name)"
+        <button class="text-primary hover:underline" data-udn="${udn}" data-name="${esc(d.name)}" data-on-click="Calibration.open(this.dataset.udn, this.dataset.name)"
           title="Play a click on this device and tap along: the timing is measured"><i class="bi bi-hand-index"></i> Calibrate…</button>
         <label class="flex items-center gap-3" title="How far the needles go: lower it when they sit higher than the device's own meters, raise it when they sit lower">
           <span>Sensitivity</span>
           <input type="range" min="50" max="130" step="5" value="${m.sensitivity ?? 100}" class="np-volume w-32" style="--fill:${_sensitivityFill(m.sensitivity ?? 100)}"
-            data-udn="${udn}" oninput="_showMeterSensitivity(this)" onchange="saveSoon(this, i => saveMeterSettings(i.dataset.udn, { sensitivity: Number(i.value) }, i))" aria-label="Meter sensitivity for ${esc(d.name)}">
+            data-udn="${udn}" data-on-input="_showMeterSensitivity(this)" data-on-change="saveSoon(this, saveMeterSensitivity)" aria-label="Meter sensitivity for ${esc(d.name)}">
           <span class="w-10 text-on-surface tabular-nums" data-sensitivity-label>${m.sensitivity ?? 100}%</span>
         </label>
         <label class="flex items-center gap-2 ${['blue', 'amber', 'silver'].includes(WaxDesign.token(null, 'meter-face')) ? '' : 'hidden'}" title="The amplifier's rated power per channel: the watts scale of the meters that have one (this power at 0 dB)">
           <span>Rated power</span>
           <input type="number" min="1" max="5000" step="1" value="${m.power_w || 150}" class="w-20 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-0.5 px-2"
-            data-udn="${udn}" onchange="this.value = Math.max(1, Math.min(5000, Math.round(Number(this.value) || 150))); saveMeterSettings(this.dataset.udn, { power_w: Number(this.value) })" aria-label="Rated power for ${esc(d.name)}">
+            data-udn="${udn}" data-on-change="saveMeterPower(this)" aria-label="Rated power for ${esc(d.name)}">
           <span>W</span>
         </label>
         <span class="w-full" title="0 dB on the dial is digital full scale: mastered music swings around the middle, short of the red">The needles show the music's own level: the volume plays no part.</span>
@@ -304,6 +304,13 @@ const _sensitivityFill = v => `${((v - 50) / 80) * 100}%`;
 function _showMeterSensitivity(input) {
   input.style.setProperty('--fill', _sensitivityFill(Number(input.value)));
   input.closest('label').querySelector('[data-sensitivity-label]').textContent = `${input.value}%`;
+}
+
+const saveMeterDelay = i => saveMeterSettings(i.dataset.udn, { delay_ms: Number(i.value) }, i);
+const saveMeterSensitivity = i => saveMeterSettings(i.dataset.udn, { sensitivity: Number(i.value) }, i);
+function saveMeterPower(input) {
+  input.value = Math.max(1, Math.min(5000, Math.round(Number(input.value) || 150)));
+  saveMeterSettings(input.dataset.udn, { power_w: Number(input.value) });
 }
 
 async function saveMeterSettings(udn, changes, input = null) {
@@ -476,7 +483,7 @@ function _showExperiment(x, s) {
   document.getElementById(x.box).innerHTML = `
     <label class="flex items-center gap-4">
       <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off) : x.says}</span></span>
-      <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} onchange="setExperiment(this, '${x.path}')">
+      <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} data-on-change="setExperiment(this, '${x.path}')">
     </label>`;
   _experimentsOn[x.path] = s.on;
   const n = Object.values(_experimentsOn).filter(Boolean).length;
@@ -613,6 +620,8 @@ async function _folderCommand(op, body) {
   return true;
 }
 
+function addFolderKey(e) { if (e.key === 'Enter') addFolder(); }
+
 async function addFolder() {
   const input = document.getElementById('folder-input');
   const path = input.value.trim();
@@ -645,12 +654,12 @@ async function browseFolders(path) {
   }
   _browsePath = r.path;
   document.getElementById('folder-input').value = r.path;
-  const row = (icon, label, path) => `<button class="queue-row w-full text-left" data-path="${esc(path)}" onclick="browseFolders(this.dataset.path)">
+  const row = (icon, label, path) => `<button class="queue-row w-full text-left" data-path="${esc(path)}" data-on-click="browseFolders(this.dataset.path)">
       <i class="bi ${icon} text-outline text-lg"></i><span class="text-sm text-on-surface truncate">${esc(label)}</span><span></span></button>`;
   box.innerHTML = `
     <div class="flex items-center justify-between gap-2 px-2 pb-2">
       <span class="font-mono text-xs text-outline break-all">${esc(r.path)}</span>
-      <button class="btn-primary-new shrink-0" onclick="addFolder()"><i class="bi bi-check2"></i> Use this folder</button>
+      <button class="btn-primary-new shrink-0" data-on-click="addFolder()"><i class="bi bi-check2"></i> Use this folder</button>
     </div>
     <div class="max-h-72 overflow-y-auto">
       ${r.parent ? row('bi-arrow-90deg-up', '..', r.parent) : ''}
@@ -762,18 +771,18 @@ function _duplicateGroupHtml(g) {
     const other = error ? (g.albums.find(b => b.id !== a.id) || {}).id : keepId;
     const actions = keep
       ? '<span class="shrink-0 text-xs font-semibold text-primary"><i class="bi bi-check2-circle"></i> Keep</span>'
-      : `${error ? '' : `<button class="shrink-0 text-xs text-outline hover:text-primary" data-g="${gi}" data-id="${a.id}" onclick="keepInstead(this)">Keep this one</button>`}
+      : `${error ? '' : `<button class="shrink-0 text-xs text-outline hover:text-primary" data-g="${gi}" data-id="${a.id}" data-on-click="keepInstead(this)">Keep this one</button>`}
          ${_canRemove() && fixable
-           ? `<button class="shrink-0 btn-ghost-new btn-danger text-xs" data-id="${a.id}" data-keep="${other}" onclick="startRemove(this)"><i class="bi bi-trash3"></i> Fix…</button>`
-           : `<button class="shrink-0 detail-overlay-btn" data-path="${esc(a.folder)}" onclick="copyDuplicatePath(this.dataset.path)"
+           ? `<button class="shrink-0 btn-ghost-new btn-danger text-xs" data-id="${a.id}" data-keep="${other}" data-on-click="startRemove(this)"><i class="bi bi-trash3"></i> Fix…</button>`
+           : `<button class="shrink-0 detail-overlay-btn" data-path="${esc(a.folder)}" data-on-click="copyDuplicatePath(this.dataset.path)"
                 title="Copy the folder path" aria-label="Copy the folder path"><i class="bi bi-clipboard text-sm"></i></button>`}`;
     return `
     <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-lg px-3 py-2 ${keep ? 'bg-surface-high' : ''}">
-      <button class="shrink-0 w-12 h-12 rounded overflow-hidden bg-surface-high" data-id="${a.id}" onclick="openDuplicateAlbum(this.dataset.id)" aria-label="Open the album">
+      <button class="shrink-0 w-12 h-12 rounded overflow-hidden bg-surface-high" data-id="${a.id}" data-on-click="openDuplicateAlbum(this.dataset.id)" aria-label="Open the album">
         ${a.art_hash ? `<img src="${artUrl(a, 300)}" alt="" class="w-full h-full object-cover" loading="lazy">` : '<i class="bi bi-disc text-outline"></i>'}
       </button>
       <div class="flex-1 min-w-0">
-        <p class="text-sm text-on-surface truncate"><button class="hover:text-primary text-left" data-id="${a.id}" onclick="openDuplicateAlbum(this.dataset.id)">${esc(a.title)}</button>
+        <p class="text-sm text-on-surface truncate"><button class="hover:text-primary text-left" data-id="${a.id}" data-on-click="openDuplicateAlbum(this.dataset.id)">${esc(a.title)}</button>
           <span class="text-outline">· ${esc(a.artist)}</span></p>
         <p class="text-xs text-outline">${esc(a.format || '?')} · ${a.track_count} track${a.track_count === 1 ? '' : 's'} · ${fmtDuration(a.duration)}${error || keep ? '' : ' · <span class="text-amber">can remove</span>'}</p>
         <p class="font-mono text-xs text-outline break-all select-all">${esc(a.folder)}</p>
@@ -783,7 +792,7 @@ function _duplicateGroupHtml(g) {
   }).join('');
   const pick = !error && _canRemove()
     ? `<input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mr-2 align-[-2px]" data-g="${gi}"
-         ${_selected.has(gi) ? 'checked' : ''} onchange="selectDuplicate(this)" aria-label="Select to fix">`
+         ${_selected.has(gi) ? 'checked' : ''} data-on-change="selectDuplicate(this)" aria-label="Select to fix">`
     : '';
   return `
     <div class="bg-surface-low rounded-lg p-3 ${_selected.has(gi) ? 'ring-1 ring-primary/50' : ''}">
@@ -882,11 +891,11 @@ function _renderDuplicateBar() {
   const n = _selectedItems().length;
   bar.innerHTML = `
     <div class="flex flex-wrap items-center gap-2">
-      <button class="btn-ghost-new text-xs" onclick="selectDuplicates('warnings')">Select all</button>
-      <button class="btn-ghost-new text-xs" onclick="selectDuplicates('same')" title="Copies made of the same files: the safest to fix">Select the same files</button>
-      ${_selected.size ? '<button class="btn-ghost-new text-xs" onclick="selectDuplicates(\'none\')">Clear</button>' : ''}
+      <button class="btn-ghost-new text-xs" data-on-click="selectDuplicates('warnings')">Select all</button>
+      <button class="btn-ghost-new text-xs" data-on-click="selectDuplicates('same')" title="Copies made of the same files: the safest to fix">Select the same files</button>
+      ${_selected.size ? '<button class="btn-ghost-new text-xs" data-on-click="selectDuplicates(\'none\')">Clear</button>' : ''}
       <span class="flex-1"></span>
-      <button id="fix-selected" class="btn-ghost-new btn-danger text-xs" ${n ? '' : 'disabled'} onclick="startFixSelected()">
+      <button id="fix-selected" class="btn-ghost-new btn-danger text-xs" ${n ? '' : 'disabled'} data-on-click="startFixSelected()">
         <i class="bi bi-trash3"></i> Fix selected${n ? ` (${n})` : ''}…</button>
     </div>`;
 }
@@ -1246,7 +1255,7 @@ const SettingsNav = (() => {
     box.classList.toggle('hidden', !searching);
     $('settings-nav').classList.toggle('hidden', searching);
     box.innerHTML = !searching ? '' : hits.length ? hits.map((h, i) => `
-      <button type="button" class="settings-hit ${i === 0 ? 'active' : ''}" role="option" data-hit="${i}" onclick="SettingsNav.open(${i})">
+      <button type="button" class="settings-hit ${i === 0 ? 'active' : ''}" role="option" data-hit="${i}" data-on-click="SettingsNav.open(${i})">
         <i class="bi ${h.page ? ICONS[h.page] : 'bi-info-circle'}"></i>
         <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">${_marked(h.name, query)}</span>
           <span class="block text-xs text-outline">${h.page ? PAGES[h.page] : 'Settings'}</span></span>
@@ -1344,3 +1353,10 @@ const SettingsNav = (() => {
 
   return { show, again, has, summary, tidy, find, findKey, clear, open, reveal };
 })();
+
+Acts.add({
+  _showMaxVolume, _showMeterDelay, _showMeterSensitivity, addFolder, addFolderKey, browseFolders, copyDuplicatePath, deviceToggled, keepInstead,
+  openDuplicateAlbum, openDuplicates, openEmptyTrash, removeFolder, saveIdleSleep, saveLevelling, saveMaxVolume, saveMeterDelay, saveMeterPower,
+  saveMeterSensitivity, selectDuplicate, selectDuplicates, setCoverColors, setExperiment, setHistoryLimit, setMeterLook, setQueueMode, setScanCheck,
+  setTextSizeSetting, setTheme, SettingsNav, startFixSelected, startRemove, tryVolumeAgain,
+});

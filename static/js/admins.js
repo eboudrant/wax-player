@@ -191,13 +191,13 @@ const Admins = (() => {
   function renderNote(people, me) {
     const admins = people.filter(p => p.admin);
     $('settings-admin').innerHTML = `<p class="text-sm text-on-surface-v">The other settings are for an admin.</p>
-      ${me?.admin ? '<button type="button" class="btn-ghost-new mt-3" onclick="Admins.enter()"><i class="bi bi-lock"></i> Enter the PIN</button>'
-        : admins.map(p => `<button type="button" class="btn-ghost-new mt-3 mr-2" data-profile="${esc(p.id)}" onclick="Profiles.choose(this.dataset.profile)">Listen as ${esc(p.name)}</button>`).join('')}`;
+      ${me?.admin ? '<button type="button" class="btn-ghost-new mt-3" data-on-click="Admins.enter()"><i class="bi bi-lock"></i> Enter the PIN</button>'
+        : admins.map(p => `<button type="button" class="btn-ghost-new mt-3 mr-2" data-profile="${esc(p.id)}" data-on-click="Profiles.choose(this.dataset.profile)">Listen as ${esc(p.name)}</button>`).join('')}`;
   }
 
   /** Settings > Profiles: the PIN itself. */
   function renderPin(me) {
-    const button = (what, name) => `<button type="button" class="btn-ghost-new" onclick="Admins.${what}()">${name}</button>`;
+    const button = (what, name) => `<button type="button" class="btn-ghost-new" data-on-click="Admins.${what}()">${name}</button>`;
     $('settings-pin').innerHTML = `
       <p class="text-sm text-on-surface"><i class="bi ${state.pin ? 'bi-lock' : 'bi-unlock'} text-primary mr-2"></i>Admin PIN <span class="text-xs text-outline">· ${state.pin ? 'on' : 'off'}</span></p>
       <p class="text-xs text-outline mt-1 mb-3">${state.pin
@@ -214,3 +214,5 @@ const Admins = (() => {
 
   return { ok, asks, take, enter, set, change, remove, forget, next, renderNote, renderPin, ready: () => first, pin: () => state.pin };
 })();
+
+Acts.add({ Admins });

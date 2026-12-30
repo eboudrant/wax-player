@@ -15,10 +15,10 @@ const Sleep = (() => {
     if (!r.power) return '';
     const on = r.power === 'on';
     if (busy.has(r.udn)) return '<span class="power-btn" role="status" aria-label="One moment"><span class="inline-block w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span></span>';
-    if (on && asked === r.udn) return `<button class="filter-chip active shrink-0" data-udn="${esc(r.udn)}" onclick="Sleep.power(this.dataset.udn, false)">Stop and sleep</button>`;
+    if (on && asked === r.udn) return `<button class="filter-chip active shrink-0" data-udn="${esc(r.udn)}" data-on-click="Sleep.power(this.dataset.udn, false)">Stop and sleep</button>`;
     const label = `${on ? 'Put to sleep' : 'Wake'}: ${r.name}`;
     return `<button class="power-btn ${on ? 'on' : ''}" data-udn="${esc(r.udn)}" title="${esc(label)}" aria-label="${esc(label)}"
-      onclick="Sleep.${on && r.playing ? 'ask' : 'power'}(this.dataset.udn, ${!on})"><i class="bi bi-power"></i></button>`;
+      data-on-click="Sleep.${on && r.playing ? 'ask' : 'power'}(this.dataset.udn, ${!on})"><i class="bi bi-power"></i></button>`;
   }
 
   /** Something plays there: it is said before it stops. */
@@ -71,10 +71,10 @@ const Sleep = (() => {
     const box = document.getElementById('sleep-timer');
     const r = s?.renderer, t = s?.sleep;
     const ours = !!(s && !s.external && s.queue_length);  // the end of a track or an album is known for our own music only
-    const chip = (label, body, on) => `<button class="filter-chip ${on ? 'active' : ''}" aria-pressed="${on}" onclick="Sleep.set(${esc(JSON.stringify(body))})">${label}</button>`;
+    const chip = (label, body, on) => `<button class="filter-chip ${on ? 'active' : ''}" aria-pressed="${on}" data-on-click="Sleep.set(${esc(JSON.stringify(body))})">${label}</button>`;
     const does = r && (r.udn === BrowserPlayer.udn ? 'The music pauses' : s.can_sleep ? `${r.name} goes to sleep` : `The music on ${r.name} pauses`);
     const html = !r || s.standby ? '' : `
-      <button class="w-full flex items-center gap-2 min-h-11 text-left" aria-expanded="${open}" onclick="Sleep.fold()">
+      <button class="w-full flex items-center gap-2 min-h-11 text-left" aria-expanded="${open}" data-on-click="Sleep.fold()">
         <i class="bi bi-moon-stars ${t ? 'text-primary' : 'text-outline'}"></i>
         <span class="flex-1 text-sm text-on-surface">Sleep timer</span>
         <span class="text-xs ${t ? 'text-primary' : 'text-outline'}">${t ? when(t) : 'Off'}</span>
@@ -84,7 +84,7 @@ const Sleep = (() => {
       <div class="flex flex-wrap gap-2">
         ${MINUTES.map(m => chip(`${m} min`, { minutes: m }, false)).join('')}
         ${ours ? chip(`This ${track()}`, { after: 'track' }, t?.after === 'track') + (track() === 'track' ? chip('This album', { after: 'album' }, t?.after === 'album') : '') : ''}
-        ${t ? '<button class="update-link text-xs" onclick="Sleep.set({})">Turn off</button>' : ''}
+        ${t ? '<button class="update-link text-xs" data-on-click="Sleep.set({})">Turn off</button>' : ''}
       </div>` : ''}`;
     if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
     box.classList.toggle('hidden', !html);
@@ -128,3 +128,5 @@ const Sleep = (() => {
 
   return { choices, says, button, ask, power, set, fold, picker, timer, update };
 })();
+
+Acts.add({ Sleep });

@@ -37,7 +37,7 @@ function _hours(seconds) {
 }
 
 function _statRow(rank, cover, title, sub, count, onclick) {
-  return `<div class="queue-row" ${onclick ? `onclick="${onclick}"` : ''}>
+  return `<div class="queue-row" ${onclick ? `data-on-click="${onclick}"` : ''}>
     ${cover}
     <div class="min-w-0"><p ${onclick ? rowKey(title) : ''} class="text-sm text-on-surface truncate">${rank ? `<span class="text-outline tabular-nums mr-2">${rank}</span>` : ''}${esc(title)}</p>
       <p class="text-xs text-on-surface-v truncate">${sub}</p></div>
@@ -133,7 +133,7 @@ function _bars(items, right = it => it.count.toLocaleString(), name = esc) {
 
 function _albumRef(a, detail) {
   if (!a) return '';
-  return `<div class="queue-row" onclick="showAlbum(${a.id})">${_cover(a.art_hash)}
+  return `<div class="queue-row" data-on-click="showAlbum(${a.id})">${_cover(a.art_hash)}
     <div class="min-w-0"><p ${rowKey()} class="text-sm text-on-surface truncate">${esc(a.title)}</p><p class="text-xs text-on-surface-v truncate">${esc(a.artist)}</p></div>
     <span class="font-label text-xs text-outline tabular-nums whitespace-nowrap">${detail}</span></div>`;
 }
@@ -271,7 +271,7 @@ function _overTimeHtml(s) {
   }).join('');
   const xlabels = series.map((b, i) => (i % labelEvery === 0 ? `<span style="left:${((i + 0.5) / series.length) * 100}%">${esc(_bucketLabel(b.date, grain))}</span>` : '')).join('');
   const grains = [['auto', 'Auto'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']]
-    .map(([g, label]) => `<button class="filter-chip ${statsGrain === g ? 'active' : ''}" onclick="setStatsGrain('${g}')">${label}</button>`).join('');
+    .map(([g, label]) => `<button class="filter-chip ${statsGrain === g ? 'active' : ''}" data-on-click="setStatsGrain('${g}')">${label}</button>`).join('');
   const grid = ticks.map(v => `<div class="tl-grid" style="bottom:${(v / top) * 100}%"><span>${_axisLabel(v)}</span></div>`).join('');
   return `
     <div class="flex flex-wrap items-baseline justify-between gap-3 mb-4">
@@ -402,3 +402,5 @@ function _chartTip() {
   document.addEventListener('scroll', () => tip.classList.add('hidden'), true);
   return tip;
 }
+
+Acts.add({ setStatsGrain, setStatsPeriod, setStatsTab });

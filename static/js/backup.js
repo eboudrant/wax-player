@@ -45,7 +45,7 @@ async function renderBackupSettings(saved = [], opened = false) {
           ${_backupWhen(x.created)}${x.safety ? ` <span class="text-xs text-outline">· before ${x.name.includes('-before-update-') ? 'a new version' : 'a restore'}</span>` : ''}</span>
         <span class="text-xs text-outline">${fmtSize(x.size)}</span>
         ${x.where === 'drive' ? '' : `<a class="btn-ghost-new ${lan ? '' : 'pointer-events-none opacity-40'}" href="/api/backup/download/${encodeURIComponent(x.name)}?profile=${encodeURIComponent(WaxProfile.get())}" download><i class="bi bi-download"></i> Download</a>`}
-        <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" onclick="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
+        <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" data-on-click="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
       </li>`).join('')
     : `<li class="py-2 text-sm text-outline">${lan ? 'None yet.' : 'Listed on your local network only.'}</li>`;
   const typed = opened ? [] : [...box.querySelectorAll('input[type=text], input[type=password]')].filter(i => i.value !== i.defaultValue && !saved.includes(i.id)).map(i => [i.id, i.value]);
@@ -53,7 +53,7 @@ async function renderBackupSettings(saved = [], opened = false) {
     <div id="backup-now-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
       <i class="bi bi-cloud-arrow-up text-xl text-primary"></i>
       <span class="flex-1 min-w-[12rem] text-sm text-on-surface">${last}<span class="block text-xs text-outline">${where ? `to ${where}` : 'turn a destination on first'}</span></span>
-      <button id="backup-now" class="btn-primary-new" ${off || (st.running || (!s.local_on && !s.drive_on) ? 'disabled' : '')} onclick="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
+      <button id="backup-now" class="btn-primary-new" ${off || (st.running || (!s.local_on && !s.drive_on) ? 'disabled' : '')} data-on-click="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
     </div>
     ${error}
     ${lan ? '' : '<p class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}
@@ -65,25 +65,25 @@ async function renderBackupSettings(saved = [], opened = false) {
           <p id="backup-folder" class="font-mono text-xs text-outline break-all">${esc(b.folder)}</p>
         </div>
         <label class="flex items-center gap-2 text-xs text-outline">
-          <input id="backup-on" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.local_on ? 'checked' : ''} ${off} onchange="saveBackupSettings({ local_on: this.checked })"> Every day</label>
+          <input id="backup-on" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.local_on ? 'checked' : ''} ${off} data-on-change="saveBackupSettings({ local_on: this.checked })"> Every day</label>
       </div>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
         <label class="flex items-center gap-2">at
-          <input id="backup-time" type="time" value="${esc(s.time)}" ${off} onchange="saveSoon(this, saveBackupTime)"
+          <input id="backup-time" type="time" value="${esc(s.time)}" ${off} data-on-change="saveSoon(this, saveBackupTime)"
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>
         <label class="flex items-center gap-2">keep the last
-          <select id="backup-keep" ${off} onchange="saveBackupSettings({ keep: Number(this.value) })"
+          <select id="backup-keep" ${off} data-on-change="saveBackupSettings({ keep: Number(this.value) })"
                   class="settings-select">
             ${b.keep_choices.map(n => `<option value="${n}" ${n === s.keep ? 'selected' : ''}>${n}</option>`).join('')}
           </select></label>
         <label class="flex items-center gap-2">
-          <input id="backup-library" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.include_library ? 'checked' : ''} ${off} onchange="saveBackupSettings({ include_library: this.checked })">
+          <input id="backup-library" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.include_library ? 'checked' : ''} ${off} data-on-change="saveBackupSettings({ include_library: this.checked })">
           also the library cache (bigger; a scan makes it again)</label>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <input id="backup-dir" type="text" aria-label="Backup folder" placeholder="Another folder (a full path), empty for the default" value="${esc(s.dir)}" ${off}
                spellcheck="false" class="flex-1 min-w-[14rem] bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1.5 px-3 font-mono">
-        <button class="btn-ghost-new" ${off} onclick="saveBackupSettings({ dir: document.getElementById('backup-dir').value })">Use this folder</button>
+        <button class="btn-ghost-new" ${off} data-on-click="saveBackupDir()">Use this folder</button>
       </div>
     </div>
     ${_driveCard(drive, s, st, off)}`;
@@ -121,7 +121,7 @@ function _driveCard(d, s, st, off) {
       <div class="flex flex-wrap items-center gap-2">
         <input id="drive-client-id" type="text" aria-label="Client ID" placeholder="Client ID (…apps.googleusercontent.com)" ${off} spellcheck="false" autocomplete="off" class="flex-1 min-w-[14rem] ${field}">
         <input id="drive-client-secret" type="password" aria-label="Client secret" placeholder="Client secret" ${off} autocomplete="off" class="flex-1 min-w-[10rem] ${field}">
-        <button class="btn-ghost-new" ${off} onclick="saveDriveClient()">Save</button>
+        <button class="btn-ghost-new" ${off} data-on-click="saveDriveClient()">Save</button>
       </div>`;
   } else if (!d.connected) {
     const p = d.pending;
@@ -135,22 +135,22 @@ function _driveCard(d, s, st, off) {
         </div>`
       : '';
     const err = p && p.error ? `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(p.error)}</p>` : '';
-    body = head('Not connected', `<button id="drive-connect" class="btn-ghost-new" ${off} onclick="connectDrive(this)"><i class="bi bi-link-45deg"></i> ${code ? 'New code' : 'Connect'}</button>`)
-      + code + err + `<button class="text-xs text-outline underline" ${off} onclick="forgetDriveClient()">Use another API client</button>`;
+    body = head('Not connected', `<button id="drive-connect" class="btn-ghost-new" ${off} data-on-click="connectDrive(this)"><i class="bi bi-link-45deg"></i> ${code ? 'New code' : 'Connect'}</button>`)
+      + code + err + `<button class="text-xs text-outline underline" ${off} data-on-click="forgetDriveClient()">Use another API client</button>`;
   } else {
     const last = st.drive_last_ok ? `Last upload ${_backupWhen(st.drive_last_ok)} · ${fmtSize(st.drive_last_size || 0)}` : 'Nothing uploaded yet';
     const errs = [st.drive_error, d.error].filter(Boolean)
       .map(e => `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(e)}</p>`).join('');
     body = head(`${esc(d.account || 'Connected')} · folder "wax-player backups"`, `
         <label class="flex items-center gap-2 text-xs text-outline">
-          <input id="drive-on" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.drive_on ? 'checked' : ''} ${off} onchange="saveBackupSettings({ drive_on: this.checked })"> Every day</label>`) + `
+          <input id="drive-on" type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0" ${s.drive_on ? 'checked' : ''} ${off} data-on-change="saveBackupSettings({ drive_on: this.checked })"> Every day</label>`) + `
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-outline">
         <label class="flex items-center gap-2">keep the last
-          <select id="drive-keep" ${off} onchange="saveBackupSettings({ drive_keep: Number(this.value) })"
+          <select id="drive-keep" ${off} data-on-change="saveBackupSettings({ drive_keep: Number(this.value) })"
                   class="settings-select">
             ${(_backup.keep_choices || []).map(n => `<option value="${n}" ${n === s.drive_keep ? 'selected' : ''}>${n}</option>`).join('')}
           </select></label>
-        <button class="underline" ${off} onclick="disconnectDrive()">Disconnect</button>
+        <button class="underline" ${off} data-on-click="disconnectDrive()">Disconnect</button>
       </div>
       <p class="text-xs text-outline">${last}</p>${errs}`;
   }
@@ -210,6 +210,8 @@ async function disconnectDrive() {
   }
   renderBackupSettings();
 }
+
+function saveBackupDir() { saveBackupSettings({ dir: document.getElementById('backup-dir').value }); }
 
 async function saveBackupSettings(changes) {
   let saved = [];
@@ -299,3 +301,8 @@ function _reloadWhenBack() {
   };
   wait();
 }
+
+Acts.add({
+  backupNow, connectDrive, disconnectDrive, forgetDriveClient, saveBackupDir, saveBackupSettings, saveBackupTime, saveDriveClient, showAllBackups,
+  startRestore,
+});

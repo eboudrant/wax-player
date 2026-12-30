@@ -62,8 +62,8 @@ const Discs = (() => {
     const mine = tracksOf(album, shown.disc), name = `disc ${shown.disc || '?'}`;
     return `<div class="disc-line">
         <span class="flex-1 min-w-0">${_count(mine)} · ${fmtLength(mine.reduce((s, t) => s + (t.duration || 0), 0))}</span>
-        <button class="track-action" onclick="Discs.play()" title="Play this disc" aria-label="Play ${name}"><i class="bi bi-play-fill"></i></button>
-        <button class="track-action" onclick="Discs.more(this)" title="More" aria-label="More for ${name}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots-vertical"></i></button>
+        <button class="track-action" data-on-click="Discs.play()" title="Play this disc" aria-label="Play ${name}"><i class="bi bi-play-fill"></i></button>
+        <button class="track-action" data-on-click="Discs.more(this)" title="More" aria-label="More for ${name}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots-vertical"></i></button>
       </div>${list}`;
   }
 
@@ -80,9 +80,9 @@ const Discs = (() => {
     const n = shown.disc;
     return `<div id="disc-list">
         <div id="disc-bar" class="disc-bar bg-bg/80 backdrop-blur-xl">
-          <div class="disc-pick-room"><button id="disc-pick" type="button" class="disc-pick" onclick="Discs.pick(this)" aria-haspopup="menu" aria-expanded="false"
+          <div class="disc-pick-room"><button id="disc-pick" type="button" class="disc-pick" data-on-click="Discs.pick(this)" aria-haspopup="menu" aria-expanded="false"
             aria-label="${esc(_pickLabel(album, n))}"><span>${esc(_title(album, n))}</span><i aria-hidden="true" class="bi bi-chevron-down"></i></button></div>
-          <button id="disc-all" type="button" class="disc-all" onclick="Discs.toggleAll()" aria-pressed="${shown.all}" aria-label="All discs" title="All discs in one list"><span>All</span></button>
+          <button id="disc-all" type="button" class="disc-all" data-on-click="Discs.toggleAll()" aria-pressed="${shown.all}" aria-label="All discs" title="All discs in one list"><span>All</span></button>
         </div>
         <p id="disc-say" class="sr-only" aria-live="polite"></p>
         <div id="disc-tracks" class="bg-surface-low rounded-lg">${_tracksHtml(album)}</div>
@@ -207,3 +207,5 @@ const Discs = (() => {
 
   return { FROM, many, first, html, choose, toggleAll, pick, play, more, showTrack, leave };
 })();
+
+Acts.add({ Discs });
