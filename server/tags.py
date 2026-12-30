@@ -124,7 +124,7 @@ def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, s
             elif re.match(r"\s*TRACK\s", line) and file:
                 names, gap = {}, False
                 songs.append((file, names))
-            elif file and (m := re.match(r"\s*INDEX\s+(\d+)\s", line)):
+            elif file and (m := re.match(r"\s*INDEX\s+(\d{1,2})\s", line)):
                 gap = int(m.group(1)) == 0
             elif m := re.match(r'\s*(TITLE|PERFORMER)\s+"(.*)"', line):
                 key, val = m.groups()
