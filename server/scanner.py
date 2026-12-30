@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 import math
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 from collections import Counter
@@ -55,12 +57,18 @@ def _is_gone(e: OSError) -> bool:
 
 
 def walk(
-    root: Path, dirs: dict[str, float] | None = None, unread: set[str] | None = None, odd: list[str] | None = None, other: Counter | None = None
+    root: Path,
+    dirs: dict[str, float] | None = None,
+    unread: set[str] | None = None,
+    odd: list[str] | None = None,
+    other: Counter | None = None,
+    cues: dict[str, str] | None = None,
 ) -> dict[str, tuple[float, int]]:
     """Relative path -> (mtime, size) for every audio file under root; `dirs` gets every folder's date (relative, "." for
     root), looked at before the folder is listed: what comes meanwhile gives it another one. `unread` gets the folders and
     files that could not be read, though nothing says they are gone, `odd` the folders and files left out for their name
-    (libraries.readable), `other` how many music files there are of each kind that is not read."""
+    (libraries.readable), `other` how many music files there are of each kind that is not read,
+    `cues` each folder's cue sheets (_note_cue)."""
     found: dict[str, tuple[float, int]] = {}
 
     def failed(e: OSError) -> None:
@@ -88,6 +96,8 @@ def walk(
             kind = Path(name).suffix.lower()
             if other is not None and kind in config.OTHER_AUDIO and not libraries.hidden(name):
                 other[kind[1:].upper()] += 1
+            if cues is not None and tags.is_cue(name):
+                _note_cue(cues, Path(dirpath).relative_to(root).as_posix(), name, Path(dirpath) / name)
             if libraries.hidden(name) or kind not in config.AUDIO_EXTENSIONS:
                 continue
             if not libraries.readable(name):
@@ -124,10 +134,21 @@ def _probe_one(libs: list, vpath: str, cue_cache: dict, cue_lock: threading.Lock
     with cue_lock:
         cue = cue_cache.get(path.parent)
     if cue is None:
-        cue = tags.read_cue(path.parent)
+        cue = _read_cue(path.parent)
         with cue_lock:
-            cue_cache[path.parent] = cue
-    return tags.fill_fallbacks(path, t, cue)
+            cue = cue_cache.setdefault(path.parent, cue)  # one answer for all tracks of a folder
+    return tags.fill_fallbacks(path, t, cue[0])
+
+
+def _read_cue(folder: Path) -> tuple[tuple[dict, dict], bool]:
+    """What the folder's cue sheets say, and whether that is all: every sheet could be read, and there are names in them."""
+    unread: list[str] = []
+    try:
+        cue = tags.read_cue(folder, unread)
+    except Exception as e:  # noqa: BLE001 - whatever is in a sheet: it never stops a scan
+        print(f"  the cue sheets in {folder} make no sense: {e!r}")
+        return ({}, {}), False
+    return cue, any(cue) and not unread
 
 
 TRACK_FIELDS = (
@@ -206,27 +227,31 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         unread: set[str] = set()
         odd: list[str] = []
         other: Counter = Counter()
+        cues: dict[str, str] = {}
+        cue_cache: dict = {}
         missing = [r for r in libs if not r.path.is_dir()]
         if len(missing) == len(libs):
             raise FileNotFoundError(f"music folder not found: {', '.join(str(r.path) for r in missing)}")
         if quiet:
-            found = _list_folders(libs, missing, folders, unread)
+            found = _list_folders(libs, missing, folders, unread, cues)
             marks = ",".join("?" * len(folders))
             # SQL is safe: placeholders only
-            known_rows = database.query(f"SELECT path, mtime, size FROM tracks WHERE folder IN ({marks})", tuple(folders)) if folders else []  # nosec B608
+            known_rows = database.query(f"SELECT path, folder, mtime, size, cue FROM tracks WHERE folder IN ({marks})", tuple(folders)) if folders else []  # nosec B608
         else:
             dirs: dict[str, float] = {}
             for r in libs:
                 if r not in missing:
                     rel_dirs: dict[str, float] = {}
                     rel_unread: set[str] = set()
-                    found.update({r.virtual(rel): sig for rel, sig in walk(r.path, rel_dirs, rel_unread, odd, other).items()})
+                    rel_cues: dict[str, str] = {}
+                    found.update({r.virtual(rel): sig for rel, sig in walk(r.path, rel_dirs, rel_unread, odd, other, rel_cues).items()})
+                    cues.update({_virtual_dir(r, d): c for d, c in rel_cues.items()})
                     unread |= {_virtual_dir(r, u) for u in rel_unread}
                     dirs.update({_virtual_dir(r, d): m for d, m in rel_dirs.items()})
             with _watch_lock:
                 _dirs.clear()
                 _dirs.update(dirs)  # the folder check starts from here
-            known_rows = database.query("SELECT path, mtime, size FROM tracks")
+            known_rows = database.query("SELECT path, folder, mtime, size, cue FROM tracks")
         known = {r["path"]: (r["mtime"], r["size"]) for r in known_rows}
         again = _tried_again()
         changed = [rel for rel, sig in found.items() if known.get(rel) != sig and (_damaged.get(rel) != sig or rel in again)]
@@ -263,23 +288,28 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         waiting = _unread_folders() if settle else set()
         # nor the others of such a folder that the library knows: half of an album numbered anew would show songs under names that are not theirs yet
         changed = [p for p in changed if p not in known or Path(p).parent.as_posix() not in waiting]
+        mine = {*changed, *_damaged}  # read anyway, or not to be read
+        old = [
+            r for r in known_rows if cues.get(r["folder"], r["cue"]) != r["cue"] and r["folder"] not in waiting and r["path"] in found and r["path"] not in mine
+        ]
+        changed += _other_cue(libs, old, cues, cue_cache)
         if not quiet:
             _set(phase="reading tags", total=len(changed), done=0)
 
-        cue_cache: dict = {}
         cue_lock = threading.Lock()
         replaced: set[str] = set()  # albums with a track whose sound is another one now
         pending: list[tuple] = []
         lost: set[str] = set()  # new or changed files that could not be read, though the fault is not in them
         moved.note(changed)
+        moved.begin()
 
         def flush():
             with database.lock():
                 c = database.conn()
                 c.executemany(
                     # SQL is safe here: column names come from the TRACK_FIELDS constant, values are bound parameters
-                    f"INSERT INTO tracks (path, folder, mtime, size, {', '.join(TRACK_FIELDS)}) VALUES ({', '.join('?' * (4 + len(TRACK_FIELDS)))})"  # nosec B608
-                    f" ON CONFLICT(path) DO UPDATE SET folder=excluded.folder, mtime=excluded.mtime, size=excluded.size, "
+                    f"INSERT INTO tracks (path, folder, mtime, size, cue, {', '.join(TRACK_FIELDS)}) VALUES ({', '.join('?' * (5 + len(TRACK_FIELDS)))})"  # nosec B608
+                    f" ON CONFLICT(path) DO UPDATE SET folder=excluded.folder, mtime=excluded.mtime, size=excluded.size, cue=excluded.cue, "
                     + ", ".join(f"{f}=excluded.{f}" for f in TRACK_FIELDS),
                     pending,
                 )
@@ -305,7 +335,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                     if rel in known and (key := _other_sound(rel, t)):
                         replaced.add(key)
                     folder = Path(rel).parent.as_posix()
-                    pending.append((rel, folder, mtime, size, *[int(t[f]) if f == "has_art" else t[f] for f in TRACK_FIELDS]))
+                    real = libraries.real(rel, libs)
+                    cue = cues.get(folder, "") if real and cue_cache.get(real.parent, ((), False))[1] else ""  # not to be read now: another time
+                    pending.append((rel, folder, mtime, size, cue, *[int(t[f]) if f == "has_art" else t[f] for f in TRACK_FIELDS]))
                 if len(pending) >= 200:
                     flush()
                 if i % 1000 == 0:  # show albums and covers while a long first scan is still running
@@ -361,17 +393,24 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         _set(phase="grouping albums")
         boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
         ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
-        if changed or removed or ready or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
-            albums = rebuild_albums()
-            database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
-        else:
-            albums = database.counts()["albums"]
-        if spelling.follow_albums():
-            albums = rebuild_albums()
-            database.rebuild_search_index()
-        if (changed or removed or ready) and moved.follow(waiting):
-            albums = rebuild_albums()
-            database.rebuild_search_index()
+        grouped = False
+        try:
+            if changed or removed or ready or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+                grouped, albums = True, rebuild_albums(announce=False)
+                database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
+            else:
+                albums = database.counts()["albums"]
+            if spelling.follow_albums():
+                grouped, albums = True, rebuild_albums(announce=False)
+                database.rebuild_search_index()
+            if changed or removed or ready:
+                if came := moved.follow(waiting):
+                    albums = rebuild_albums(announce=False)
+                if came or moved.renumbered:
+                    database.rebuild_search_index()
+        finally:
+            if grouped:
+                albums_changed()  # now, as `follow` gives tracks their ids back: a page that reads before would keep others
         playlists.follow()
         _set(phase="cover art")
         arts = refresh_art(libs)
@@ -465,7 +504,7 @@ def _most_common(values: list[str]) -> str:
     return Counter(values).most_common(1)[0][0] if values else ""
 
 
-GROUPING_VERSION = 6  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
+GROUPING_VERSION = 8  # bump when the way tracks are grouped into albums changes: the next scan regroups everything
 
 
 def _grouping_version() -> int:
@@ -507,6 +546,12 @@ def _loose(title: str) -> str:
     return re.sub(r"[\W_]+", "", title.casefold().replace("&", " and "))
 
 
+def _untitled(title: str) -> bool:
+    """No title of its own: none, a program's word for none, or only the number of the disc (a rip without tags is named after "CD1")."""
+    m = DISC_FOLDER.fullmatch(title.strip())
+    return _loose(title) in _UNTITLED or bool(m and not _loose(m.group(3) or ""))
+
+
 def disc_set_title(title: str) -> str:
     """The album title of one disc without its disc marking: "Disc 1 - Drukqs", "Drukqs - CD1", "Drukqs (1)" -> "Drukqs"."""
     t = DISC_PREFIX.sub("", strip_disc(title)[0]).strip()
@@ -517,7 +562,8 @@ def disc_set_title(title: str) -> str:
 def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
     """Folders whose disc subfolders (CD1/, CD 2/, Disc 3/, Disk4/, "CD5 Name/") are one album: every disc's title,
     without its disc marking, punctuation and case, is the same (an untitled disc joins them). Folder -> the album's
-    title (the one of the first disc). Discs with titles of their own (a box of albums, "Parallel" and "871") stay apart."""
+    title (the one of the first disc). Discs with titles of their own (a box of albums, "Parallel" and "871") stay apart.
+    Where no disc has a title (a rip without tags), the folder's name is the album's, as for an album without disc subfolders."""
     discs: dict[str, dict[int, list[str]]] = {}
     for t in rows:
         unit, disc = album_folder(t["folder"])
@@ -525,12 +571,13 @@ def _disc_folder_titles(rows: list[dict]) -> dict[str, str]:
             discs.setdefault(unit, {}).setdefault(disc, []).append(disc_set_title(t["album"]))
     out: dict[str, str] = {}
     for unit, by_disc in discs.items():
-        if len(by_disc) < 2:
-            continue
-        titled = {d: [v for v in vs if _loose(v) not in _UNTITLED] for d, vs in by_disc.items()}
+        titled = {d: [v for v in vs if not _untitled(v)] for d, vs in by_disc.items()}
         keys = {_loose(v) for vs in titled.values() for v in vs}
-        if len(keys) != 1:
-            continue  # titles of their own (or no title at all): leave the discs as they are
+        if not keys and not (unit.startswith("@") and "/" not in unit):  # "@name" is a music folder of the settings, not an album
+            name = strip_disc(tags.nfc(unit.rpartition("/")[2]))[0]
+            out[unit] = name.split(" - ", 1)[-1]
+        if len(keys) != 1 or len(by_disc) < 2:
+            continue  # titles of their own: leave the discs as they are
         first = next(vs for _, vs in sorted(titled.items()) if vs)
         out[unit] = _most_common(first)
     return out
@@ -672,6 +719,32 @@ def _around(c, only: set[str]) -> list[dict] | None:
     return [dict(r) for r in c.execute(f"SELECT * FROM tracks WHERE folder IN (SELECT folder FROM only_folders) {order}")]  # nosec B608 - constants
 
 
+def _one_spelling(c) -> dict[str, str]:
+    """The tags read before tags.parse_probe spelled accents one way (NFC): an album whose files spell them in two ways was two albums.
+    The same for what is remembered of files that went (server/moved.py). Returns the album keys these had -> the ones they have now."""
+    names = ("title", "artist", "album", "album_artist", "genre")
+    # SQL is safe here: the names are the constants above and below
+    for r in c.execute(f"SELECT id, {', '.join(names)} FROM tracks").fetchall():  # nosec B608
+        now = [tags.nfc(r[n]) for n in names]
+        if now != [r[n] for n in names]:
+            c.execute(f"UPDATE tracks SET {', '.join(f'{n}=?' for n in names)} WHERE id=?", (*now, r["id"]))  # nosec B608
+    keys = {}
+    for table in ("gone_tracks", "read_tracks"):
+        for r in c.execute(f"SELECT path, home_key, title FROM {table}").fetchall():  # nosec B608
+            folder, sep, names = r["home_key"].partition("\x1f")
+            key, title = f"{folder}{sep}{tags.nfc(names).casefold()}", tags.nfc(r["title"])
+            if (key, title) != (r["home_key"], r["title"]):
+                c.execute(f"UPDATE {table} SET home_key = ?, title = ? WHERE path = ?", (key, title, r["path"]))  # nosec B608
+            if key != r["home_key"]:
+                keys[r["home_key"]] = key
+    return keys
+
+
+def _same_album(old: str, new: str) -> bool:
+    """The album under its new key is the one it was, in its folder: its title is read in another way, or was two for its files."""
+    return old.partition("\x1f")[0] == new.partition("\x1f")[0] and not new.endswith("\x1fbox")
+
+
 def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     """Group tracks into albums, keeping album ids stable: by folder and album title, discs of one release together
     (disc folders, also when their titles differ only by a disc marking or punctuation, disc titles, same-title discs
@@ -686,8 +759,11 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     with database.lock():
         c = database.conn()
         only = albumsets.whole_sets(c, only) if only is not None else None
+        respelled: dict[str, str] = {}
         rows = _around(c, only) if only is not None else None
         if rows is None:
+            if _grouping_version() != GROUPING_VERSION:
+                respelled = _one_spelling(c)
             only, rows = None, [dict(r) for r in c.execute("SELECT * FROM tracks ORDER BY folder, disc_no, track_no, path")]
         stored = {t["id"]: tuple(t[f] for f in written) for t in rows}  # only what changes is written: every request waits meanwhile
         albums = {r["key"]: dict(r) for r in c.execute("SELECT * FROM albums")}
@@ -739,6 +815,8 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
                 if old and old != key:
                     moves.setdefault(old, set()).add(key)
                     track_keys[t["path"]] = key
+        for old, key in respelled.items():
+            moves.setdefault(old, {key})  # of an album that is gone, and may be found in another folder after this
         alive = set(groups)
         if only is None:
             albumedits.follow(c, moves, alive)
@@ -785,7 +863,12 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
             )
         if only is None:
             c.executemany("DELETE FROM albums WHERE key=?", [(k,) for k in existing if k not in groups])
-            userdata.move_album_keys(c, moves, track_keys, alive=alive)
+            same = {old for old, news in moves.items() if len(news) == 1 and _same_album(old, *news)}
+            for old in same - alive:
+                if tags.nfc(old) == tags.nfc(new := next(iter(moves[old]))):  # the same tracks, or measured again as their number is another
+                    c.execute("UPDATE OR IGNORE u.album_loudness SET album_key = ? WHERE album_key = ?", (new, old))
+            userdata.move_album_keys(c, {old: news for old, news in moves.items() if old in same}, track_keys, alive=alive, same_album=True)
+            userdata.move_album_keys(c, {old: news for old, news in moves.items() if old not in same}, track_keys, alive=alive)
             c.execute(f"PRAGMA main.user_version = {GROUPING_VERSION}")  # a constant, not input
         else:  # the albums that these tracks were in, and are no more
             had = {stored[t["id"]][0] for tracks in groups.values() for t in tracks}
@@ -1009,7 +1092,53 @@ def _sure_gone(removed: list[str], quiet: bool) -> tuple[list[str], int]:
     return [], len(removed)
 
 
-def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]) -> dict[str, tuple[float, int]]:
+CUE_TRIES = 3  # a track that seems damaged is not read at every scan for a cue sheet that came
+_cue_tries: Counter = Counter()  # (track, the sheets it was read again for): how often, since the start
+
+
+def _note_cue(cues: dict[str, str] | None, folder: str, name: str, path: Path) -> None:
+    """The folder's cue sheets, as each of its tracks remembers them: names, dates and sizes."""
+    if cues is None or not libraries.readable(name):
+        return
+    with contextlib.suppress(OSError):  # gone, or not to be read now: as if there were none
+        st = path.stat()
+        if stat.S_ISREG(st.st_mode):
+            cues[folder] = json.dumps(sorted([*json.loads(cues.get(folder, "[]")), [name, st.st_mtime, st.st_size]]))
+
+
+def _other_cue(libs: list, rows: list, cues: dict[str, str], cue_cache: dict) -> list[str]:
+    """Of these tracks, read with other cue sheets than those in their folder now, or with none, the ones to be read again. With none before,
+    only those the sheets know more about: a library full of them is not read anew. A sheet that cannot be read, or has no names, changes nothing."""
+    if not rows:
+        return []
+    marks = ", ".join(("title", "artist", "album", "album_artist", "year"))
+    names = {r["path"]: r for r in database.query(f"SELECT path, {marks} FROM tracks WHERE cue = ''")} if any(not r["cue"] for r in rows) else {}  # nosec B608 - constants
+    again, known = [], []
+    for r in rows:
+        path = libraries.real(r["path"], libs)
+        if path is None:
+            continue
+        if path.parent not in cue_cache:
+            cue_cache[path.parent] = _read_cue(path.parent)
+        cue, whole = cue_cache[path.parent]
+        if not whole or _cue_tries[r["path"], cues[r["folder"]]] >= CUE_TRIES:
+            continue
+        if r["cue"] or (r["path"] in names and tags.cue_knows_more(path, names[r["path"]], cue)):
+            if not os.access(path, os.R_OK):
+                continue  # no try: later, when it can be opened
+            again.append(r["path"])
+            _cue_tries[r["path"], cues[r["folder"]]] += 1
+        else:
+            known.append((cues[r["folder"]], r["path"]))
+    if known:
+        with database.lock():
+            c = database.conn()
+            c.executemany("UPDATE tracks SET cue = ? WHERE path = ?", known)
+            c.commit()
+    return again
+
+
+def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str], cues: dict[str, str] | None = None) -> dict[str, tuple[float, int]]:
     """The audio files directly in each folder (a folder gone: none). A folder of an unmounted music folder is skipped;
     one that cannot be read, though nothing says it is gone, goes to `unread`."""
     found: dict[str, tuple[float, int]] = {}
@@ -1021,6 +1150,8 @@ def _list_folders(libs: list, missing: list, folders: set[str], unread: set[str]
         try:
             with os.scandir(real) as it:
                 for e in it:
+                    if tags.is_cue(e.name):
+                        _note_cue(cues, vf, e.name, Path(e.path))
                     if libraries.hidden(e.name) or Path(e.name).suffix.lower() not in config.AUDIO_EXTENSIONS or not e.is_file():
                         continue
                     if not libraries.readable(e.name):
