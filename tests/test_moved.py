@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import albumedits, albumsets, config, database, libraries, moved, playlists, renderers, scanner
+from server import albumedits, albumsets, config, covers, database, libraries, moved, playlists, renderers, scanner
 
 NOW = time.time()
 
@@ -112,6 +112,15 @@ class MovedTest(unittest.TestCase):
         (told,) = moved.listing()["albums"]
         self.assertEqual((told["title"], told["from_folder"], told["to_folder"]), ("Orbits", "Ada - Orbits", "2001 Orbits"))
         self.assertEqual(told["album_id"], database.query("SELECT id FROM albums WHERE key = ?", (self.key("2001 Orbits"),))[0]["id"])
+
+    def test_an_album_that_uses_its_own_files_for_the_cover_goes_on_doing_so(self):
+        self.album("Ada - Orbits")
+        self.scan()
+        covers.reset(database.query("SELECT id FROM albums")[0]["id"])
+        self.assertEqual(covers.albums_without_cover(retry=True), [])
+        (self.music / "Ada - Orbits").rename(self.music / "2001 Orbits")
+        self.scan()
+        self.assertEqual(covers.albums_without_cover(retry=True), [], "no other cover is looked for")
 
     def test_a_track_in_a_playlist_is_the_owners_too(self):
         self.album("Ada - Orbits")
