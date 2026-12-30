@@ -92,6 +92,11 @@ def ready() -> bool:
     return is_on() and bool(encoder())
 
 
+def public() -> dict:
+    """For Settings. `off`: why it cannot be turned on, "" when it can."""
+    return {"on": is_on(), "off": "" if encoder() else "The ffmpeg of this server cannot make MP3."}
+
+
 class Copy:
     """What a track's copy will be, before anything is made."""
 

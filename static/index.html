@@ -231,6 +231,9 @@
         <a href="#settings/outside" class="settings-cat hidden" data-settings-cat="outside"><i class="bi bi-door-open"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Wax Everywhere</span><span class="settings-cat-sum" data-settings-sum="outside"></span></span>
           <span data-settings-badge="outside"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/experimental" class="settings-cat" data-settings-cat="experimental"><i class="bi bi-eyedropper"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name">Experimental</span><span class="settings-cat-sum" data-settings-sum="experimental"></span></span>
+          <span data-settings-badge="experimental"></span><i class="bi bi-chevron-right settings-chev"></i></a>
         <!-- the version that runs, the latest release, the update from the page (updates.js, docs/self-update.md) -->
         <a href="#settings/updates" class="settings-cat" data-settings-cat="updates"><i class="bi bi-arrow-repeat"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Updates</span><span class="settings-cat-sum" data-settings-sum="updates"></span></span>
@@ -441,6 +444,14 @@
         <p class="text-sm text-outline mb-5">Listen when you are away. People sign in with Google, and only those on your list get in. At home nothing changes.
           <a id="outside-guide" class="block w-fit text-primary underline mt-2" href="https://github.com/eboudrant/wax-player/blob/main/docs/listen-from-outside.md" target="_blank" rel="noopener noreferrer">Read the guide first</a></p>
         <div id="outside-settings"></div>
+      </section>
+
+      <!-- what is tried out, off until it is turned on (settings.js renderExperiments) -->
+      <section class="settings-page" data-settings-page="experimental">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title">Experimental</h2>
+        <p class="text-sm text-outline mb-5">New things to try. They may change, or go away again.</p>
+        <div id="settings-small-stream" class="bg-surface-low rounded-lg px-4 py-3"></div>
       </section>
 
       <section class="settings-page" data-settings-page="updates">

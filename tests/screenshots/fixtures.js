@@ -111,6 +111,7 @@ async function mockApi(page, opts = {}) {
       if ('cover_colors' in b) coverColors = b.cover_colors;
       return json(route, { theme, meters, cover_colors: coverColors });
     }
+    if (p === '/api/settings/small_stream') return json(route, { on: !!route.request().postDataJSON()?.on, off: '' });
     if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
     if (p === '/api/history') return json(route, { items: historyItems(), next_before: null });
     if (p === '/api/backup' || p === '/api/backup/settings') {  // a setting saved: the state again

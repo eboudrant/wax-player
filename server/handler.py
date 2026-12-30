@@ -41,7 +41,7 @@ GET  /api/files/<id>.<ext>  the same file for a client that plays or keeps it: i
 GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
-POST /api/settings/small_stream  {"on": true|false}: an experiment, music made smaller while it plays away from home (server/streamed.py)
+GET, POST /api/settings/small_stream  {"on": true|false}: an experiment, music made smaller while it plays away from home (server/streamed.py)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
 GET  /api/playing           which devices play now, from what is known already: no device is asked (server/player.py now_playing)
 POST /api/settings/queue_mode  {"mode": "auto"|"device"|"shared"}: a queue per device or one for all (like Spotify); auto: a queue per
@@ -659,6 +659,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({**profiles.answer(), "admin": admins.public(self.headers, self._outside())})
         if p == "/api/catalog":
             return self.send_json(database.catalog(), tagged=True)
+        if p == "/api/settings/small_stream":
+            return self.send_json(streamed.public())
         if p == "/api/hello":
             hello.met(self.headers, self.path)
             return self.send_json(hello.answer())
@@ -828,7 +830,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not isinstance(body.get("on"), bool):
                 return self.send_json({"error": "on: true or false"}, 400)
             streamed.turn_on(body["on"])
-            return self.send_json({"small_stream": streamed.is_on()})
+            return self.send_json(streamed.public())
         if p == "/api/settings/theme":
             try:
                 return self.send_json(appearance.choose(body))
