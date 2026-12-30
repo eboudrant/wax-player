@@ -716,6 +716,7 @@ body.selecting .album-play { display: none; }
 /* ── player ─────────────────────────────────────────────── */
 /* The bar stays sharp and usable above dialogs (album, queue, device picker): above their blurred backdrop (1040)
    and the dialogs themselves (1050), which leave room for it at the bottom. */
+#setup-wizard:not(.hidden) ~ #now-playing { display: none; }  /* a device that already plays: its bar would cover the buttons of the first start */
 #now-playing { bottom: 0; z-index: 1060; padding-bottom: env(safe-area-inset-bottom); }  /* the iPad's home bar (Home Screen app) */
 @media (max-width: 767px) {
   body { --nav-h: max(76px, 33px + 43px * var(--wx-scale)); }  /* the bottom nav, which grows with the text */
@@ -1132,7 +1133,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
   padding: 0.35rem 0.5rem;
   border-radius: var(--wx-radius-lg);
 }
-.tl-track { cursor: pointer; }
+.tl-track { cursor: pointer; content-visibility: auto; contain-intrinsic-height: auto max(40px, calc(var(--wx-leading-sm) + var(--wx-leading-xs))); }  /* thousands of rows: those far from the screen are not laid out; as high as they will be (the cover, or two lines), or a list drawn again is at another place */
 .tl-track:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .tl-head { padding-top: 0; padding-bottom: 0.5rem; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.35); margin-bottom: 0.25rem; border-radius: 0; }
 .tl-sort {

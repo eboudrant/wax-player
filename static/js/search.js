@@ -35,7 +35,7 @@ function searchTracks(text) {
 
 function _trackResultHtml(t) {
   const art = t.art_hash
-    ? `<img src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
+    ? `<img alt="" src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   return `
     <div class="queue-row track-row-search" data-track-id="${t.id}" onclick="playerCommand('play', {album_id: ${t.album_id}, track_id: ${t.id}})" title="Play the album from this track">

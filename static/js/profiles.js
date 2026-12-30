@@ -125,6 +125,7 @@ const Profiles = (() => {
     _albumsJson = '';  // a like changed the albums in place: the same answer as before must be drawn too
     _drawerAlbumId = null;
     for (const heart of ['np-heart', 'npf-heart']) delete $(heart).dataset.key;  // drawn anew also when the next one has not liked it either
+    if (currentView !== 'album') { $('detail-body').innerHTML = ''; _currentAlbum = null; }  // gone back to, it would show the hearts of the one before
     _queueVersion = -1;
     _hist.items = [];
     _hist.next = null;

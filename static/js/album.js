@@ -458,6 +458,8 @@ async function copyAlbumPath(btn) {
 let _showSeq = 0;
 let _albumFromApp = false;  // the page was opened from inside the app: Back goes back in history
 
+let _albumAfresh = false;  // opened from somewhere in the app: from its top. Else it is gone back to, where it was left
+
 let _albumTrack = null;  // the track the page is opened for
 
 /** Open an album page from anywhere in the app (a new history entry, so the browser's Back works too). `track`: the one it is opened
@@ -465,6 +467,7 @@ let _albumTrack = null;  // the track the page is opened for
 function showAlbum(id, track = null) {
   if (currentView === 'album' && location.hash === `#album/${id}`) return;
   _albumFromApp = true;
+  if (location.hash !== `#album/${id}`) _albumAfresh = true;  // a second tap while it is on its way opens nothing more
   _albumTrack = track;
   location.hash = `#album/${id}`;  // routeFromHash opens it
 }
@@ -476,6 +479,9 @@ async function openAlbumPage(id) {
   PopMenu.close();  // it may be about the album that goes
   const track = _albumTrack;
   _albumTrack = null;
+  // out of Now Playing, or with the browser's Back; the page is still there (it is emptied as soon as another album is asked for)
+  const back = !_albumAfresh && _currentAlbum?.id === id && !!document.getElementById('detail-body').firstElementChild;
+  _albumAfresh = false;
   _detailList = sortedFiltered();
   _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === id));
   if (location.hash !== `#album/${id}`) history.replaceState(null, '', `#album/${id}`);  // startup may have set #library
@@ -487,15 +493,17 @@ async function openAlbumPage(id) {
     await Promise.race([asked.catch(() => {}), new Promise(done => setTimeout(done, PAGE_WAIT))]);
     if (seq !== _showSeq || location.hash !== `#album/${id}`) return;  // gone elsewhere meanwhile
   }
-  if (opening || _currentAlbum?.id !== id) document.getElementById('detail-body').innerHTML = '';
-  if (opening) CoverFlight.leave(id);
+  if (!back) document.getElementById('detail-body').innerHTML = '';
+  const place = back ? (opening ? _viewScroll.album : window.scrollY) || 0 : 0;
+  if (opening && !place) CoverFlight.leave(id);  // it lands at the page's top
   navigateTo('album');
-  window.scrollTo(0, 0);
+  window.scrollTo(0, place);
   const wanted = () => seq === _showSeq && location.hash === `#album/${id}`;  // paging fast: only the last album asked for; and not after a Back
   let album;
   try {
     album = await asked;
   } catch (e) {
+    if (back && e.status !== 404 && document.getElementById('detail-body').firstElementChild) return;  // no answer just now: the page is still there
     if (wanted()) {
       toast(failureText(e, 'Album not found'), 'error');
       closeAlbum();
@@ -507,11 +515,13 @@ async function openAlbumPage(id) {
     history.replaceState(null, '', `#album/${album.id}`);
     _detailIndex = Math.max(0, _detailList.findIndex(a => a.id === album.id));
   }
-  if (opening || track || _currentAlbum?.id !== album.id) Discs.leave();  // back from Now Playing it is the same page: its disc stays
+  if (!back || track) Discs.leave();  // gone back to, it is the same page: its disc stays
+  const y = window.scrollY;
   _currentAlbum = album;
   _renderAlbumBody(album, track);
+  if (back) window.scrollTo(0, y);
   if (track) Discs.showTrack(track);
-  CoverFlight.land(id);
+  if (!place) CoverFlight.land(id);
   Keys.goTo(document.querySelector('#detail-body .album-back'));
 }
 

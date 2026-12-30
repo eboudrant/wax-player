@@ -66,6 +66,26 @@ function toast(msg, type = '') {
   return Toasts.show({ text: String(msg), kind: type === 'error' ? 'error' : type === 'success' ? 'success' : 'info' });
 }
 
+/** Draws a list that scrolls again: the row at its top (`data-entry`) stays where it was, also when rows above it came or went; when it went
+ *  itself, the next one. A list at its top stays there. False when none of its rows is left: it is another list. */
+function holdPlace(list, draw) {
+  const rows = () => [...list.querySelectorAll('[data-entry]')].filter(r => r.dataset.entry);
+  const edge = list.getBoundingClientRect().top;
+  const seen = [];
+  if (list.scrollTop > 8) {
+    for (const r of rows()) {
+      const b = r.getBoundingClientRect();
+      if (b.bottom > edge) seen.push([r.dataset.entry, b.top]);
+    }
+  }
+  draw();
+  if (!seen.length) return true;
+  const now = new Map(rows().map(r => [r.dataset.entry, r]));
+  const [entry, was] = seen.find(([e]) => now.has(e)) || [];
+  if (entry) list.scrollTop += now.get(entry).getBoundingClientRect().top - was;
+  return !!entry;
+}
+
 /** Movement on the page: none where the device asks for less of it. */
 function motionOk() { return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; }
 
