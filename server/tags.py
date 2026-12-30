@@ -14,10 +14,13 @@ from pathlib import Path
 
 from server import config
 
+LONGEST = 10_000  # characters: no name. Python takes minutes for a long run of accents, and nothing else runs meanwhile
+LARGEST_CUE = 1_000_000  # bytes; a real one has a few thousand
+
 
 def nfc(s: str) -> str:
     """SMB/APFS can return NFD names while cue sheets and tags are NFC: compare in NFC."""
-    return unicodedata.normalize("NFC", s or "")
+    return unicodedata.normalize("NFC", s) if s and len(s) <= LONGEST else s or ""
 
 
 def _first_int(value) -> int:
@@ -100,6 +103,9 @@ def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, s
     per_file: dict[str, dict[str, str]] = {}
     for cue in sorted(p for p in folder.glob("*.cue") if is_cue(p.name) and p.is_file()):
         try:
+            if cue.stat().st_size > LARGEST_CUE:
+                print(f"  {cue} is too large for a cue sheet: left out")
+                continue
             raw = cue.read_bytes()
         except OSError:
             if unread is not None:
@@ -109,11 +115,10 @@ def read_cue(folder: Path, unread: list[str] | None = None) -> tuple[dict[str, s
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
-        text = nfc(text)
         about: dict[str, str] = {}  # the album
         songs: list[tuple[str, dict[str, str]]] = []  # the file each one begins in, its names
         file, names, gap = "", {}, False  # gap: only the pause before this song was there so far
-        for line in text.splitlines():
+        for line in map(nfc, text.splitlines()):
             if m := re.match(r'\s*FILE\s+"(.*)"', line):
                 file = m.group(1)
                 if gap:  # the pause stands at the end of the file before, and the names of the song with it: it begins here

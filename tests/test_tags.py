@@ -1,6 +1,9 @@
 """Tag parsing and fallbacks for untagged rips (no ffmpeg needed)."""
 
+import contextlib
+import io
 import tempfile
+import time
 import unicodedata
 import unittest
 from pathlib import Path
@@ -83,6 +86,19 @@ class FallbackTest(unittest.TestCase):
             about, per_file = self._cue(album + text)
             self.assertEqual(about, {"album_artist": "Ada", "album": "Orbits"})
             self.assertEqual({f: t["title"] for f, t in per_file.items()}, {"01 a.wav": "Dawn", "02 b.wav": "Glass", "03 c.wav": "Moon"})
+
+    def test_a_long_run_of_accents_holds_nothing_up(self):
+        """Made for it, in a tag or a sheet of a downloaded album: the whole server stood still for minutes."""
+        run = "a" + "\u0301\u0316" * 300_000
+        since = time.monotonic()
+        t = tags.parse_probe(_probe_json({"TITLE": "Dawn", "LYRICS": run, "COMMENT": run}))
+        self.assertEqual(t["title"], "Dawn")
+        about, per_file = self._cue(f'TITLE "Orbits"\nREM COMMENT "{run[:400_000]}"\nFILE "a.wav" WAVE\n  TITLE "Dawn"\n')
+        self.assertEqual((about["album"], per_file["a.wav"]["title"]), ("Orbits", "Dawn"))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(self._cue('TITLE "Orbits"\n' + "x\n" * tags.LARGEST_CUE), ({}, {}))
+        self.assertIn("too large", said.getvalue())
+        self.assertLess(time.monotonic() - since, 5)
 
     def test_a_cue_sheet_knows_more_however_the_accents_were_kept(self):
         """The library of an earlier version has the names of files as the disk spells them."""
