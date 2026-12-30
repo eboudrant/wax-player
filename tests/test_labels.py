@@ -369,9 +369,16 @@ class LabelsTest(unittest.TestCase):
         metadata.store("Folder\x1fLow Tide", {"status": "found", "mbid": number(2)})
         self.assertEqual((labels.listing(), labels.named(low)), ([], []))
 
+    def test_only_what_is_the_same_name_is_one(self):
+        for a, b in (("Édition Été", "edition ete"), ("Polydor Records", "POLYDOR"), ("Bjørk  Tapes", "bjørk tapes")):
+            self.assertEqual(labels.one(a), labels.one(b))
+        for a, b in (("ばら", "はら"), ("ガ", "カ"), ("Мой", "Мои"), ("क्ल", "कल"), ("Virgin France", "Virgin")):
+            self.assertNotEqual(labels.one(a), labels.one(b))
+        self.assertEqual(labels.one("ビクター"), "ビクター")
+
     def test_a_set_has_the_labels_of_its_discs_or_its_own(self):
         box = self.with_labels("Box", 1)
-        for n, name in ((2, "Harbour Tapes"), (3, "Paper Moon")):
+        for n, name in ((3, "Paper Moon"), (2, "Harbour Tapes")):  # the second disc was matched first
             disc = self.with_labels(f"Disc {n}", n, name)
             self.c.execute(
                 "INSERT INTO set_discs"
@@ -383,6 +390,8 @@ class LabelsTest(unittest.TestCase):
         self.c.commit()
         self.assertEqual([(x["name"], x["albums"]) for x in labels.listing()], [("Harbour Tapes", [box]), ("Paper Moon", [box])])
         self.assertEqual([x["name"] for x in labels.named(box)], ["Harbour Tapes", "Paper Moon"])
+        self.c.execute("DELETE FROM u.album_labels WHERE album_key = 'Folder\x1fDisc 3'")
+        self.assertIn("Disc 3", self.titles(), "a disc is asked for as an album is")
         labels._store("Folder\x1fBox", number(1), [{"id": number(9), "name": "Lantern Editions"}], "2001")
         self.assertEqual([(x["name"], x["albums"]) for x in labels.listing()], [("Lantern Editions", [box])])
 
