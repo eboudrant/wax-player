@@ -2961,8 +2961,7 @@ test.describe('Player', () => {
 });
 
 test.describe('Nothing cut, covered or in a colour of the browser', () => {
-  test('the keyboard is seen in the theme\'s own colour, and on a white sheet the round button that closes it is light', async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
+  test('the keyboard is seen in the theme\'s own colour', async ({ page }) => {
     await openLibrary(page, { status: { theme: 'wax' } });
     await page.goto('/#album/3');
     const frame = l => l.evaluate(e => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineColor === `rgb(${getComputedStyle(document.documentElement).getPropertyValue('--wx-primary').trim().split(/\s+/).join(', ')})`]; });
@@ -2974,8 +2973,6 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await page.evaluate(() => openQueue());
     await page.locator('#drawer-tab-queue').focus();
     expect(await frame(page.locator('#drawer-tab-queue'))).toEqual(['solid', true]);
-    await expect(page.locator('#queue-drawer .detail-overlay-btn')).toHaveCSS('background-color', /rgba\(\d+, \d+, \d+, 0\.08\)/);
-    await expect(page.locator('#detail-body .detail-overlay-btn').first()).toHaveCSS('background-color', /0\.55\)/);  // over a cover it stays
   });
 
   const box = (page, sel) => page.locator(sel).first().boundingBox();
@@ -3053,15 +3050,12 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
 });
 
 test.describe('Now Playing screen', () => {
-  test('the theme Wax: a plain player, in both faces', async ({ page }) => {
+  test('the theme Wax: a plain player', async ({ page }) => {
     await openLibrary(page, { status: { theme: 'wax' } });
     await page.evaluate(() => NowPlaying.openScreen());
     await landed(page);
-    for (const colorScheme of ['light', 'dark']) {
-      await page.emulateMedia({ colorScheme });
-      expect(await page.evaluate(() => ['#np-full', '#now-playing'].flatMap(s => ['', '::before'].map(p => getComputedStyle(document.querySelector(s), p).backgroundImage))))
-        .toEqual(['none', 'none', 'none', 'none']);
-    }
+    expect(await page.evaluate(() => ['#np-full', '#now-playing'].flatMap(s => ['', '::before'].map(p => getComputedStyle(document.querySelector(s), p).backgroundImage))))
+      .toEqual(['none', 'none', 'none', 'none']);
   });
 
   /** Lit pixels of a canvas: the meter is drawn. */
@@ -3782,17 +3776,16 @@ test.describe('Smooth movements', () => {
     await expect(page.locator('.wx-edge')).toHaveCount(0);
     return () => page.evaluate(() => window.__edges.splice(0));
   };
-  const [BLACK, WHITE] = ['rgb(17, 17, 17)', 'rgb(255, 255, 255)'].map(c => [`top ${c}`, `bottom ${c}`]);
+  const BLACK = ['top rgb(17, 17, 17)', 'bottom rgb(17, 17, 17)'];
 
-  test('the bars of Safari on a phone follow the theme, the light, and a dialog that closes', async ({ page }, info) => {
-    await page.emulateMedia({ colorScheme: 'light' });
+  test('the bars of Safari on a phone follow the theme, and a dialog that closes', async ({ page }) => {
     const edges = await edgesOf(page, false);
     await edges();
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await expect.poll(edges).toEqual(BLACK);
+    await page.evaluate(() => WaxDesign.apply('silver-hifi', { save: false }));
+    await expect.poll(async () => (await edges()).length).toBe(2);
     await expect(page.locator('.wx-edge')).toHaveCount(0);  // for a moment only
-    await page.emulateMedia({ colorScheme: 'light' });
-    await expect.poll(edges).toEqual(info.project.name === 'mobile' ? WHITE : [WHITE[0], BLACK[1]]);  // the player's bar stands below on a wide page
+    await page.evaluate(() => WaxDesign.apply('wax', { save: false }));
+    await expect.poll(edges).toEqual(BLACK);
     await expect(page.locator('.wx-edge')).toHaveCount(0);
     await page.evaluate(() => WaxDesign.apply('graphite', { save: false }));
     await expect.poll(async () => (await edges()).length).toBe(2);
@@ -3808,7 +3801,7 @@ test.describe('Smooth movements', () => {
     await expect(page.locator('.wx-edge')).toHaveCount(0);
     await edges();
     await page.evaluate(() => WaxDesign.lookAgain());
-    expect(await edges()).toEqual(BLACK);  // a black screen over the white page
+    expect(await edges()).toEqual(BLACK);
   });
 
   for (const [where, standalone] of [['in the Home Screen app', true], ['in another browser', null]]) {
@@ -4628,7 +4621,7 @@ test.describe('Pages', () => {
 
   // the newer themes: a light one and two-tone ones (data-wx-part), their meters (meter-faces.js)
   const NEWER = [
-    ['wax', 'Michroma', 'dark', 'the white face of the black and white theme, the player black'],
+    ['wax', 'Michroma', 'dark', 'black and white, plain, on a device set to light too'],
     ['silver-hifi', 'Michroma', 'silver', 'a light aluminium front, the player and its meters in silver too'],
     ['black-hifi', 'Michroma', 'amber', 'the same receiver in black, the play button in gold'],
     ['graphite', 'Montserrat', 'dark', 'a black screen in a grey case, the dark meters first'],
@@ -4636,7 +4629,7 @@ test.describe('Pages', () => {
   ];
   for (const [theme, font, face, what] of NEWER) {
     test(`${theme}: ${what}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: 'light' });  // only Wax has two faces: the tests' device is set to dark
+      await page.emulateMedia({ colorScheme: 'light' });  // no theme goes by it: the tests' device is set to dark
       await openLibrary(page, { status: { theme } });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect.poll(() => page.evaluate(f => document.fonts.check(`16px "${f}"`), font)).toBe(true);
@@ -4659,20 +4652,14 @@ test.describe('Pages', () => {
     });
   }
 
-  test("Wax in the device's dark setting: the page is black too, and it follows the device at once", async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'dark' });
+  test("Wax is black, whatever the device's own setting is", async ({ page }) => {
     await openLibrary(page, { status: { theme: 'wax' } });
-    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    const bar = () => page.evaluate(() => [getComputedStyle(document.getElementById('now-playing')).backgroundColor, document.querySelector('meta[name="theme-color"]').content.replace(/, 1\)$/, ')').replace('rgba', 'rgb')]);
-    expect([await bg(), ...await bar()]).toEqual(['rgb(17, 17, 17)', 'rgb(17, 17, 17)', 'rgb(17, 17, 17)']);
-    await page.evaluate(() => document.fonts.ready);
-    await expect(page).toHaveScreenshot('wax-black-library.png');
-    await page.goto('/#album/1');
-    await expect(page.locator('#detail-body h3').first()).toBeVisible();
-    await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('wax-black-album.png');
-    await page.emulateMedia({ colorScheme: 'light' });
-    await expect.poll(async () => [await bg(), ...await bar()]).toEqual(['rgb(255, 255, 255)', 'rgb(17, 17, 17)', 'rgb(255, 255, 255)']);  // the player stays the record
+    const seen = () => page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.getElementById('now-playing')).backgroundColor,
+      document.querySelector('meta[name="theme-color"]').content.replace(/, 1\)$/, ')').replace('rgba', 'rgb'), getComputedStyle(document.getElementById('sort-select')).colorScheme]);
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      expect(await seen(), colorScheme).toEqual(['rgb(17, 17, 17)', 'rgb(17, 17, 17)', 'rgb(17, 17, 17)', 'dark']);
+    }
   });
 
   test('every meter face fills the same frame: the same box for the meters in every theme', async ({ page }) => {

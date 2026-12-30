@@ -143,8 +143,7 @@ fonts, radii and shadows. That script runs the full Tailwind 3 compiler in the p
 ### 4.1 The newer themes (2026-12-20): a light one, two-tone ones, faces of their own
 
 Six themes now (Warm and Ember were removed in 2026.7; a new installation begins with Wax, one from before it keeps Black hifi): Wax, Blue glow, and four the owner chose from a plan with mock-ups:
-- **Wax** (2026-12-29): the icon's black and white, greys without a tint. The one theme with two faces, white or black after the device's
-  own setting (`prefers-color-scheme`); the player is black in both.
+- **Wax** (2026-12-29): the icon's black and white, greys without a tint. Black, whatever the device's own setting is; Silver hifi is the light theme.
 - **Silver hifi** (light) and **Black hifi**: one 1970s receiver in two finishes, aluminium or black, walnut, wide square
   lettering (Michroma). Silver is light all over, its meters too (`silver`); Black plays on smoked glass lit yellow, with the amber
   meters and a play button in gold.
