@@ -21,7 +21,7 @@ def _right_python() -> None:
     if sys.version_info >= NEEDS:
         return
     need, have = (".".join(map(str, v)) for v in (NEEDS, sys.version_info[:3]))
-    print("\n  wax-player needs Python %s or later, and this is Python %s (%s)." % (need, have, sys.executable), file=sys.stderr)
+    print("\n  Wax Player needs Python %s or later, and this is Python %s (%s)." % (need, have, sys.executable), file=sys.stderr)
     print("    macOS:  brew install python", file=sys.stderr)
     print("    others: https://www.python.org/downloads/\n", file=sys.stderr)
     sys.exit(1)
@@ -107,7 +107,7 @@ def main(argv=None):
         return
     missing = [name for name, path in (("ffprobe", config.FFPROBE), ("ffmpeg", config.FFMPEG)) if not shutil.which(path)]
     if missing:
-        print(f"\n  wax-player needs {' and '.join(missing)} (part of FFmpeg) to read your music files.")
+        print(f"\n  Wax Player needs {' and '.join(missing)} (part of FFmpeg) to read your music files.")
         print("    macOS:          brew install ffmpeg")
         print("    Debian, Ubuntu: sudo apt install ffmpeg")
         print("    Windows:        winget install ffmpeg\n")
@@ -137,7 +137,7 @@ def main(argv=None):
         print(f"\n  cannot listen on port {config.HTTP_PORT}: {e.strerror}. Try another one with --port.\n")
         sys.exit(1)
     ip = lan_ip()
-    print(f"\n  wax-player {config.VERSION} is running")
+    print(f"\n  Wax Player {config.VERSION} is running")
     folders = ", ".join(r.display for r in libraries.roots())
     print(f"    library: {folders if not setup.needed() else 'not set up yet, open the web UI'}")
     print(f"    data:    {config.DATA_DIR}")

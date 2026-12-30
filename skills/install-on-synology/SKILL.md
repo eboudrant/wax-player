@@ -121,7 +121,7 @@ Configurations**, paste the text again, with the two spaces, save, read it back,
 ## 3. Check
 
 1. The project is running (a green mark), and the container's log says `wax-player: runs as user <n>:<n>`, then
-   `wax-player <version> is running`. The number is not 0 nor 999. `cannot read the music folder`: the permission of step 1.4.
+   `Wax Player <version> is running`. The number is not 0 nor 999. `cannot read the music folder`: the permission of step 1.4.
    Once it is ticked, nothing has to start again.
 2. `http://<nas-ip>:8780` opens. If it does not while the log is fine, the DSM firewall may be on: it must allow TCP 8780 and
    UDP 1900 from the local network. The user changes it.

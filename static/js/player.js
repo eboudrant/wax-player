@@ -647,7 +647,7 @@ function _zoneChanged(zone) {
   WaxZone.set(zone);
   _anchor = null;
   _queueVersion = -1;
-  if (queueIsOpen() && drawerTab === 'queue') setTimeout(() => _loadQueue(true), 0);
+  if (queueIsOpen() && drawerTab === 'queue') setTimeout(() => _loadQueue(true, true), 0);
 }
 
 /** `sent`: the device the request was about. An answer about a device this page has left since is dropped. */
@@ -695,7 +695,7 @@ function _applyState(s, sent) {
   const src = t && t.art_hash ? `/art/${t.art_hash}-300.jpg` : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}&zone=${encodeURIComponent(s.zone || '')}` : '';
   if (art.dataset.src !== src) {
     art.dataset.src = src;
-    art.innerHTML = src ? `<img src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
+    art.innerHTML = src ? `<img alt="" src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
   }
   const idleQueue = !t && !s.external;
   const title = document.getElementById('np-title');
@@ -857,7 +857,7 @@ function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where
 
 function _queueRowHtml(it, total, current = -1) {
   const key = _queueKey(it);
-  const art = it.art_hash ? `<img src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
+  const art = it.art_hash ? `<img alt="" src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const cls = it.current ? 'current' : (it.played ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
       <button class="track-action" onclick="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
@@ -874,7 +874,8 @@ function _queueRowHtml(it, total, current = -1) {
     </div>`;
 }
 
-async function _loadQueue(force = false) {
+/** `opened`: the list is looked at anew, from what plays. Else it stays where it was scrolled to. */
+async function _loadQueue(force = false, opened = false) {
   let q;
   try {
     q = await apiGet('/api/player/queue', POLL_PATIENCE);
@@ -907,8 +908,8 @@ async function _loadQueue(force = false) {
     last = it;
     html += _queueRowHtml(it, total, q.index);  // nothing moves above the current track: that is the past
   });
-  Keys.keep(list, () => { list.innerHTML = html; });
-  list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
+  const held = holdPlace(list, () => Keys.keep(list, () => { list.innerHTML = html; }));
+  if (opened || !held) list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
   return true;
 }
 

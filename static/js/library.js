@@ -9,6 +9,7 @@ let likedOnly = false;
 let tagFilter = '';
 let allTags = [];
 let likedTracks = [];
+let _likedLost = false;  // they were asked for, and there was no answer
 
 let _albumsJson = '';
 let _albumsLoaded = false;  // the first list of the page: nothing to announce
@@ -17,7 +18,7 @@ let _albumsAsked = 0, _albumsShown = 0;  // the lists asked for, and the one sho
 
 async function loadAlbums() {
   const mine = ++_albumsAsked;
-  const list = await apiGet('/api/albums');
+  const list = await apiGet('/api/albums', 60000);  // ms: a line that went away unseen must not end the asking (pollStatus waits for this)
   if (mine < _albumsShown) return;  // asked for before the one that is shown: it knows less
   _albumsShown = mine;
   const json = JSON.stringify(list);
@@ -110,10 +111,14 @@ async function toggleLikedOnly() {
 async function loadLikedTracks() {
   try {
     likedTracks = await apiGet('/api/liked/tracks');
+    _likedLost = false;
   } catch (e) {
     likedTracks = [];
+    _likedLost = true;
   }
 }
+
+const likedAgain = () => loadLikedTracks().then(renderLibrary);
 
 function onLikesChanged() {
   if (likedOnly) loadLikedTracks().then(renderLibrary);
@@ -133,7 +138,7 @@ function _renderLikedTracks() {
       </div>
       <div class="space-y-0.5" data-rows>${likedTracks.map(_trackResultHtml).join('')}</div>
       <h3 class="font-headline font-bold text-2xl text-on-surface mt-10">Liked albums</h3>`
-    : '<p class="text-sm text-outline mb-6">No liked track yet: use the heart on a track.</p><h3 class="font-headline font-bold text-2xl text-on-surface">Liked albums</h3>';
+    : `${_likedLost ? moreFailedHtml('likedAgain()', 'The liked tracks') : '<p class="text-sm text-outline mb-6">No liked track yet: use the heart on a track.</p>'}<h3 class="font-headline font-bold text-2xl text-on-surface">Liked albums</h3>`;
 }
 
 /** The order of the Random sort: a new one at each shuffle, kept between redraws (a rescan, a like) until the next. */
@@ -225,7 +230,7 @@ function sortedFiltered(chips = true) {
 function _coverHtml(a, cls) {
   const src = artUrl(a, 300);
   return src
-    ? `<img src="${esc(src)}" loading="lazy" class="${cls}" onerror="this.parentElement.innerHTML='<i class=\\'bi bi-vinyl text-3xl text-outline-v\\'></i>'">`
+    ? `<img alt="" src="${esc(src)}" loading="lazy" class="${cls}" onerror="this.parentElement.innerHTML='<i class=\\'bi bi-vinyl text-3xl text-outline-v\\'></i>'">`
     : `<i class="bi bi-vinyl text-3xl text-outline-v"></i>`;
 }
 

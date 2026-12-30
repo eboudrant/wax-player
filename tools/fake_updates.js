@@ -53,7 +53,7 @@ function withUpdates(api, now = steady) {
   return {
     ...api,
     handle: (method, path, params, body) => {
-      if (step()?.state === 'starting') return no(503, 'wax-player starts again');
+      if (step()?.state === 'starting') return no(503, 'Wax Player starts again');
       if (path === '/api/update' && method === 'GET') return ok(state());
       if (path === '/api/update/notes') return ok({ releases: NOTES.map(r => ({ ...r, installed: r.version !== '26.10.0' || current === '26.10.0' })) });
       if (path === '/api/update/check') {

@@ -45,7 +45,7 @@ function withCare(api, now = steady) {
   return {
     ...api,
     handle: (method, path, params, body) => {
-      if (now() < away) return no(503, 'wax-player starts again');
+      if (now() < away) return no(503, 'Wax Player starts again');
       if (path === '/api/backup' && method === 'GET') return ok(backups());
       if (path === '/api/backup/restore' || path.startsWith('/api/backup/drive/')) return post(path, body);
       if (path === '/api/backup/now' || path === '/api/backup/settings') {

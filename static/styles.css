@@ -377,6 +377,9 @@ body { overscroll-behavior: none; }
 [data-act], .pl-handle { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
 .queue-drawer [data-act] { scroll-margin: 3rem 0; }
 [data-act="row"]:focus { outline: none; }
+/* the keyboard's place, in the theme's colour instead of the browser's blue; :where: any rule of its own for something wins */
+:where(button, a[href], summary, [role="button"], [role="tab"], [tabindex="0"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
+:is(.browse-tab, .pl-pick, .set-cover):focus-visible { outline-offset: -2px; }  /* in lists that cut what is around them */
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
 :is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
 #library-grid > :not(.wall-card):has([data-act="row"]:focus-visible) { outline-offset: 6px; }
@@ -441,6 +444,10 @@ a.info-chip:hover { background: rgb(var(--wx-primary) / 0.12); }
 }
 .detail-overlay-btn:hover { background: rgb(var(--wx-scrim) / 0.75); }
 .detail-overlay-btn:disabled { opacity: 0.25; pointer-events: none; }
+@media (prefers-color-scheme: light) {  /* on a white sheet the veil made for covers would be the heaviest thing */
+  [data-theme="wax"] :is(.app-modal, .queue-drawer) .detail-overlay-btn { background: rgb(var(--wx-on-surface) / 0.08); color: rgb(var(--wx-on-surface)); }
+  [data-theme="wax"] :is(.app-modal, .queue-drawer) .detail-overlay-btn:hover { background: rgb(var(--wx-on-surface) / 0.16); }
+}
 
 /* ── BUTTONS ────────────────────────────────────────────── */
 .btn-primary-new {
@@ -716,6 +723,7 @@ body.selecting .album-play { display: none; }
 /* ── player ─────────────────────────────────────────────── */
 /* The bar stays sharp and usable above dialogs (album, queue, device picker): above their blurred backdrop (1040)
    and the dialogs themselves (1050), which leave room for it at the bottom. */
+#setup-wizard:not(.hidden) ~ #now-playing { display: none; }  /* a device that already plays: its bar would cover the buttons of the first start */
 #now-playing { bottom: 0; z-index: 1060; padding-bottom: env(safe-area-inset-bottom); }  /* the iPad's home bar (Home Screen app) */
 @media (max-width: 767px) {
   body { --nav-h: max(76px, 33px + 43px * var(--wx-scale)); }  /* the bottom nav, which grows with the text */
@@ -1132,7 +1140,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
   padding: 0.35rem 0.5rem;
   border-radius: var(--wx-radius-lg);
 }
-.tl-track { cursor: pointer; }
+.tl-track { cursor: pointer; content-visibility: auto; contain-intrinsic-height: auto max(40px, calc(var(--wx-leading-sm) + var(--wx-leading-xs))); }  /* thousands of rows: those far from the screen are not laid out; as high as they will be (the cover, or two lines), or a list drawn again is at another place */
 .tl-track:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .tl-head { padding-top: 0; padding-bottom: 0.5rem; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.35); margin-bottom: 0.25rem; border-radius: 0; }
 .tl-sort {

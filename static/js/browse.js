@@ -251,8 +251,8 @@ function _mosaicHtml(list, icon) {
   const seen = new Set();  // the discs of one release often share a cover
   const covers = list.filter(a => a.art_hash && !seen.has(a.art_hash) && seen.add(a.art_hash)).slice(0, 4);
   if (!covers.length) return `<div class="browse-mosaic flex items-center justify-center"><i class="bi ${icon} text-4xl text-outline-v"></i></div>`;
-  if (covers.length < 4) return `<div class="browse-mosaic"><img src="${esc(artUrl(covers[0]))}" loading="lazy" class="w-full h-full object-cover"></div>`;
-  return `<div class="browse-mosaic grid grid-cols-2">${covers.map(a => `<img src="${esc(artUrl(a))}" loading="lazy" class="w-full h-full object-cover">`).join('')}</div>`;
+  if (covers.length < 4) return `<div class="browse-mosaic"><img alt="" src="${esc(artUrl(covers[0]))}" loading="lazy" class="w-full h-full object-cover"></div>`;
+  return `<div class="browse-mosaic grid grid-cols-2">${covers.map(a => `<img alt="" src="${esc(artUrl(a))}" loading="lazy" class="w-full h-full object-cover">`).join('')}</div>`;
 }
 
 function _groupCardHtml(g, icon, onclick, round = false) {
@@ -359,11 +359,13 @@ async function _loadTrackPage() {
   _tl.loading = true;
   _tl.failed = false;
   const seq = ++_tl.seq;
+  let had = 0;
   try {
     const params = new URLSearchParams({ sort: trackSort, offset: _tl.tracks.length, limit: TRACK_PAGE, q: _filterText() });
     if (trackDesc) params.set('desc', '1');
     const r = await apiGet(`/api/tracks?${params}`);
     if (seq !== _tl.seq || key !== _tlKey()) return;
+    had = r.total === _tl.total ? _tl.tracks.length : 0;  // another count: its line above the list too
     _tl.tracks.push(...r.tracks);
     _tl.total = r.total;
     _tl.loaded = true;
@@ -372,7 +374,7 @@ async function _loadTrackPage() {
   } finally {
     if (seq === _tl.seq) _tl.loading = false;
   }
-  if (browseMode === 'tracks') _drawTrackList();
+  if (browseMode === 'tracks' && !(had && _addTrackRows(had))) _drawTrackList();
 }
 
 /** The library changed: as many tracks as there were are asked for again, and the list stays as it is until they are here. */
@@ -454,7 +456,7 @@ function _tlHeaderHtml() {
 
 function _tlRowHtml(t, i) {
   const art = t.art_hash
-    ? `<img src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
+    ? `<img alt="" src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const date = trackSort === 'played' ? t.last_played : t.added;
   return `
@@ -483,16 +485,32 @@ function _drawTrackList() {
   const box = document.getElementById('browse-body');
   const count = _tl.loaded ? `${_tl.total.toLocaleString()} track${_tl.total === 1 ? '' : 's'}` : '';
   const empty = _tl.loaded && !_tl.total ? `<p class="text-sm text-outline py-6">No track matches “${esc(_filterText())}”.</p>` : '';
-  const spinner = _tl.failed ? moreFailedHtml('_loadTrackPage()') : !_tl.loaded || _tl.tracks.length < _tl.total
-    ? '<div id="tl-more" class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>' : '';
   Keys.keep(box, () => { box.innerHTML = `
     <div class="flex items-baseline gap-3 mb-4">
       <h2 class="font-headline font-bold text-3xl text-on-surface">Tracks</h2>
       <span class="font-label text-xs text-outline uppercase tracking-widest">${count}</span>
       ${_tl.tracks.length ? '<button class="ml-auto btn-ghost-new" onclick="playTrackList(0)"><i class="bi bi-play-fill"></i> Play</button>' : ''}
     </div>
-    <div class="tl" data-rows>${_tl.tracks.length ? _tlHeaderHtml() : ''}${_tl.tracks.map(_tlRowHtml).join('')}</div>
-    ${empty}${spinner}`; });
+    <div class="tl" data-rows data-key="${esc(_tl.key)}">${_tl.tracks.length ? _tlHeaderHtml() : ''}${_tl.tracks.map(_tlRowHtml).join('')}</div>
+    ${empty}<div id="tl-end">${_tlEndHtml()}</div>`; });
+  _watchTrackEnd();
+}
+
+const _tlEndHtml = () => (_tl.failed ? moreFailedHtml('_loadTrackPage()') : !_tl.loaded || _tl.tracks.length < _tl.total
+  ? '<div id="tl-more" class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>' : '');
+
+/** The page that came goes behind the rows that are there: thousands drawn again with each one is what a phone waited for. False when the list on
+ *  the page is another one. */
+function _addTrackRows(had) {
+  const list = document.querySelector('#browse-body .tl');
+  if (!list || list.dataset.key !== _tl.key || list.querySelectorAll('.tl-track').length !== had) return false;
+  list.insertAdjacentHTML('beforeend', _tl.tracks.slice(had).map((t, i) => _tlRowHtml(t, had + i)).join(''));
+  document.getElementById('tl-end').innerHTML = _tlEndHtml();
+  _watchTrackEnd();
+  return true;
+}
+
+function _watchTrackEnd() {
   _tlObserver?.disconnect();
   const more = document.getElementById('tl-more');
   if (more && _tl.loaded) {

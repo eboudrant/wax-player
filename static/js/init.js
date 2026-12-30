@@ -43,10 +43,12 @@ function _seenCoverColors(level) {
   renderThemeSetting();
 }
 
+const STATUS_PATIENCE = 20000;  // ms: a line that went away unseen must not end the asking
+
 async function pollStatus() {
   try {
     const choices = appearanceChoices;
-    const s = await apiGet('/api/status');
+    const s = await apiGet('/api/status', STATUS_PATIENCE);
     const current = choices === appearanceChoices;  // not from before a choice made here meanwhile
     if (s.theme && current) WaxDesign.apply(s.theme);  // the theme of who listens here, chosen on any page (Settings > Appearance)
     if (s.meters && current) MeterFaces.setLook(s.meters);  // and the look of its meters, when it has two

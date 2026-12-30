@@ -47,7 +47,7 @@ function _statRow(rank, cover, title, sub, count, onclick) {
 
 function _cover(hash) {
   return hash
-    ? `<img src="/art/${esc(hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
+    ? `<img alt="" src="/art/${esc(hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
 }
 

@@ -25,13 +25,17 @@ function searchTracks(text) {
       _searchResults = r.tracks;
       _searchShowAll = false;
       _renderTrackResults(q);
-    } catch (e) { /* keep the album filter working without track results */ }
+    } catch (e) {  // the albums are found without the server; the tracks on the page are of another search
+      if (seq !== _searchSeq) return;
+      _searchResults = [];
+      _renderTrackResults(q, true);
+    }
   }, 200);
 }
 
 function _trackResultHtml(t) {
   const art = t.art_hash
-    ? `<img src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
+    ? `<img alt="" src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   return `
     <div class="queue-row track-row-search" data-track-id="${t.id}" onclick="playerCommand('play', {album_id: ${t.album_id}, track_id: ${t.id}})" title="Play the album from this track">
@@ -50,7 +54,7 @@ function _trackResultHtml(t) {
     </div>`;
 }
 
-function _renderTrackResults(q) {
+function _renderTrackResults(q, lost = false) {
   const box = document.getElementById('library-tracks');
   if (!q || q.length < 2) {
     box.classList.add('hidden');
@@ -59,6 +63,10 @@ function _renderTrackResults(q) {
     return;
   }
   box.classList.remove('hidden');
+  if (lost) {
+    box.innerHTML = moreFailedHtml("searchTracks(document.getElementById('filter-input').value)", 'The tracks');
+    return;
+  }
   if (!_searchResults.length) {
     box.innerHTML = `<p class="text-sm text-outline">No track matches “${esc(q)}”${chipsOn() ? ` in ${chipsOn()}` : ''}.</p>`;
     return;
