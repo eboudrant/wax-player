@@ -35,6 +35,11 @@ the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/play
 **A jump** (`"jump"` in `can`): `POST /api/player/jump` `{"seconds": 30}` or `-30`, 600 at most each way, counted by the server from where the device is at that moment, not from what
 a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.
 
+**An episode of a podcast** plays with `POST /api/player/play` `{"episode": <its number>}`, from where this profile stopped, or `{"from_start": true}` with it. It is alone in the
+queue, the music stops after it, and repeat does not apply. In `/api/player` and the queue it has the shape of a track, with `"kind": "episode"`, `"podcast"` and `album_id` 0: no heart, no
+playlist, no waveform, no levels. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
+`cases/podcasts.json`. 404: not one of this profile's.
+
 **The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the
 limit, one at least), a slanted swipe too, and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
 

@@ -154,6 +154,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         with contextlib.suppress(KeyboardInterrupt):  # asked to stop twice: at once, then
             last_answers(1.0)
+            player.keep_places()
         door.stop()
         bonjour.stop()
         print("\n  stopped")

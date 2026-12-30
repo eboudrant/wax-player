@@ -2,7 +2,9 @@
   "sometimes": {
     "Admin": { "four_digits": "boolean" },
     "AlbumPage": { "merged": "boolean" },
-    "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] }
+    "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] },
+    "PlayingTrack": { "kind": "string", "podcast": "number" },
+    "QueueItem": { "kind": "string", "podcast": "number" }
   },
   "types": {
     "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
