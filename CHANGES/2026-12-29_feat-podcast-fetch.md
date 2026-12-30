@@ -16,7 +16,7 @@ the whole time and silence have limits, and only a few run at once. Errors have 
 - `tests/test_outward.py`: new, against a pretend internet on this machine
 
 ## Verification
-- 23 tests: addresses at home in every way to write one, a name that answers otherwise the second time, redirects, a small packed answer that becomes 200 MB, a byte now and then
+- 30 tests: addresses at home in every way to write one, a name that answers otherwise the second time, redirects, a small packed answer that becomes 200 MB, a byte now and then
 
 ## Files modified
 - `server/outward.py`, `tests/test_outward.py`, `CLAUDE.md`
