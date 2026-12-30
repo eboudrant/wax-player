@@ -1,0 +1,18 @@
+{
+ "id": 100000001065,
+ "podcast": 1,
+ "title": "Night Drive 212: Ring road, no traffic",
+ "published": 1795953600,
+ "duration": 9600,
+ "position": 0,
+ "played": false,
+ "new": true,
+ "gone": false,
+ "notes": "The last one of the year. It begins almost without a beat and takes its time.\n\nWith a long middle part by Mara Quist, recorded in her kitchen.",
+ "links": [
+  {
+   "url": "https://nightdrive.example/",
+   "host": "nightdrive.example"
+  }
+ ]
+}

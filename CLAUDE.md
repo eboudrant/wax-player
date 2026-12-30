@@ -104,6 +104,9 @@ place, no device, nobody else), and a share each of answers, music and copies (`
 button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from Settings > Wax Everywhere and the README; `server/outsidecheck.py` asks that address with a number of its own and looks at which port it arrives, home or outside, never "all is well" when it could not see,
 `server/playlists.py` + `static/js/playlists.js` (playlists, each profile's own: `u.playlists`, `u.playlist_tracks`; a change says what is done to which line, by its number `item`, never
 how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/playlists.json` runs on the server and on `demo/fake-api.js`; a track's buttons in every list are `Playlists.trackButtons`), `tests/test_playlists.py`,
+`static/js/podcasts.js` (the Podcasts tab, `#podcast/<id>`, adding from a link (home only), and what an episode is while it plays: `isEpisode(t)`, `body.plays-episode`, where
+`.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album, heart, waveform or levels: look at `isEpisode` before using a track's number;
+invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/player.js` (picker, bar, queue), `search.js`, `stats.js` (charts: columns, heatmap, outcome bar, one tooltip),
 `static/js/settings.js` `SettingsNav` (Settings is a list of categories (`PAGES`) and a page each, `#settings/<page>`: on a phone the list then a page,

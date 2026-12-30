@@ -1113,8 +1113,8 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
   .pod-head { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
 }
 .pod-go { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; min-height: 48px; }
-.pod-about { font-size: var(--wx-text-sm); line-height: 1.6; color: rgb(var(--wx-on-surface-v)); white-space: pre-line; overflow-wrap: anywhere; }
-.pod-leave { justify-self: start; }
+.pod-about { display: none; font-size: var(--wx-text-sm); line-height: 1.6; color: rgb(var(--wx-on-surface-v)); white-space: pre-line; overflow-wrap: anywhere; }
+@container (min-width: 48rem) { .pod-about { display: block; } }  /* else in its menu: the episodes come first */
 .pod-trouble { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
 .pod-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 64px; padding: 0.7rem 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3); cursor: pointer; }
 .pod-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }

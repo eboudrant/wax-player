@@ -137,11 +137,8 @@ const Podcasts = (() => {
       </button>`;
   }
 
-  function _goOnHtml(e) {
-    const p = mine.podcasts.find(x => x.id === e.podcast) || {};
+  function _goOnHtml(e, p = mine.podcasts.find(x => x.id === e.podcast) || {}) {
     return `
-      <section class="mb-10 max-w-2xl" aria-label="Go on">
-        <h3 class="pod-heading">Go on</h3>
         <div class="pod-go-on" data-episode="${e.id}">
           <button class="pod-cover pod-go-on-cover" onclick="Podcasts.open(${e.podcast})" aria-label="${esc(p.title || 'The podcast')}">${cover(p)}</button>
           <div class="min-w-0 flex-1">
@@ -150,13 +147,13 @@ const Podcasts = (() => {
             ${bar(e)}
           </div>
           <button class="np-btn np-btn-main pod-play" onclick="Podcasts.play(${e.id})" aria-label="${plays(e.id) ? 'Pause' : 'Go on with'} ${esc(e.title)}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i></button>
-        </div>
-      </section>`;
+        </div>`;
   }
 
   /** The tab, in the Library's body (browse.js). */
   function draw() {
     const box = $('browse-body');
+    $('podcast-add-wide').classList.toggle('md:inline-flex', !!mine?.podcasts.length);  // beside the search, where there is room for it
     if (Date.now() - askedAt > AGAIN_AFTER) load();
     if (!mine) {
       box.innerHTML = mine === null ? '<div class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>'
@@ -172,8 +169,8 @@ const Podcasts = (() => {
     }
     const q = foldText(_filterText());
     const list = mine.podcasts.filter(p => !q || foldText(`${p.title} ${p.author}`).includes(q));
-    box.innerHTML = `${mine.go_on && !q ? _goOnHtml(mine.go_on) : ''}
-      <div class="flex items-center justify-between gap-3 mb-5"><h3 class="pod-heading !mb-0">Your podcasts</h3>${adding('btn-ghost-new', 'Add')}</div>
+    box.innerHTML = `${mine.go_on && !q ? `<section class="mb-10 max-w-2xl" aria-label="Go on"><h3 class="pod-heading">Go on</h3>${_goOnHtml(mine.go_on)}</section>` : ''}
+      <div class="flex items-center justify-between gap-3 mb-5"><h3 class="pod-heading !mb-0">Your podcasts</h3>${adding('btn-ghost-new md:!hidden', 'Add')}</div>
       ${list.length ? `<div class="${_CARD_GRID}">${list.map(_cardHtml).join('')}</div>` : '<p class="text-sm text-outline">Nothing matches.</p>'}`;
   }
 
@@ -280,7 +277,8 @@ const Podcasts = (() => {
     const at = body.contains(document.activeElement) ? document.activeElement : null, line = at?.closest('[data-episode]')?.dataset.episode, menu = at?.matches('.pod-more');
     const y = window.scrollY;
     body.innerHTML = `
-      <div class="mb-6"><button class="album-back" onclick="Podcasts.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button></div>
+      <div class="mb-6 flex items-center justify-between"><button class="album-back" onclick="Podcasts.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button>
+        <button class="detail-overlay-btn" onclick="Podcasts.menu(this)" title="More" aria-label="More about ${esc(p.title)}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></div>
       <div class="pod-page">
         <div class="pod-head">
           <div class="album-cover pod-cover">${cover(p, 'w-full h-full object-cover', 800)}</div>
@@ -292,7 +290,6 @@ const Podcasts = (() => {
           <div class="pod-do" id="podcast-play">${_playHtml()}</div>
           ${p.trouble ? '<p class="pod-trouble" role="note"><i class="bi bi-exclamation-circle"></i> Its publisher does not answer at the moment. New episodes come once it does.</p>' : ''}
           ${p.about ? `<p class="pod-about">${esc(p.about)}</p>` : ''}
-          <button class="btn-ghost-new pod-leave" onclick="Podcasts.leave()">Stop following</button>
         </div>
         <div class="min-w-0">
           <div class="flex gap-2 mb-3" role="group" aria-label="Which episodes">
@@ -340,6 +337,23 @@ const Podcasts = (() => {
     onlyNew = on;
     page.items = [];
     _read(page.id, true).then(() => $('podcast-body').querySelector('.filter-chip.active')?.focus({ preventScroll: true }));
+  }
+
+  /** The ... of its page. */
+  function menu(el) {
+    const p = page;
+    PopMenu.toggle(el, `podcast:${p.id}`, () => [
+      { name: 'About this podcast', icon: 'bi-info-circle', run: () => aboutIt(p) },
+      { line: true },
+      { name: 'Stop following', icon: 'bi-x-circle', run: leave },
+    ]);
+  }
+
+  function aboutIt(p) {
+    $('episode-title').textContent = p.title;
+    $('episode-sub').textContent = [p.author, p.host].filter(Boolean).join(' · ');
+    $('episode-body').innerHTML = `<div class="about-text"><p class="pod-notes">${esc(p.about || 'Its publisher says nothing about it.')}</p></div>`;
+    AppModal.show('episode-about');
   }
 
   async function leave() {
@@ -544,8 +558,8 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    draw, load, open, close, show, rest, filter, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, onState, again, day,
-    lineHtml: _lineHtml,
+    draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, onState, again, day,
+    lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => [...(page?.items || []), mine?.go_on].find(e => e?.id === id)?.title || '',
   };
 })();

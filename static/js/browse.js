@@ -151,6 +151,7 @@ function _renderBrowseChrome() {
   const html = sorts.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
   if (select.innerHTML !== html) select.innerHTML = html;
   select.value = value;
+  if (browseMode !== 'podcasts') document.getElementById('podcast-add-wide').classList.remove('md:inline-flex');
   document.getElementById('sort-box').classList.toggle('hidden', browseMode === 'podcasts');  // they are in the order of their names
   const dir = document.getElementById('sort-dir');
   dir.classList.toggle('hidden', browseMode !== 'tracks');
@@ -160,7 +161,7 @@ function _renderBrowseChrome() {
   shuffle.classList.toggle('hidden', browseIsList());
   shuffle.classList.toggle('text-primary', !browseIsList() && sortMode === 'random');
   shuffle.setAttribute('aria-pressed', String(!browseIsList() && sortMode === 'random'));
-  document.getElementById('view-toggle').style.visibility = browseIsList() ? 'hidden' : '';
+  Object.assign(document.getElementById('view-toggle').style, { visibility: browseIsList() ? 'hidden' : '', display: browseMode === 'podcasts' ? 'none' : '' });
   document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
   document.getElementById('filter-input').placeholder = {
     tracks: 'Search tracks…', playlists: 'Search playlists…', podcasts: 'Search podcasts…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',

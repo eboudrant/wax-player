@@ -1,0 +1,55 @@
+{
+ "podcasts": [
+  {
+   "id": 1,
+   "title": "Night Drive",
+   "author": "Otto Brandt",
+   "art_hash": "fakepodcast00003",
+   "episodes": 65,
+   "new": 1,
+   "latest": 1795953600,
+   "trouble": false
+  },
+  {
+   "id": 2,
+   "title": "Small Rooms",
+   "author": "Ida Lund",
+   "art_hash": "fakepodcast00006",
+   "episodes": 3,
+   "new": 0,
+   "latest": 1795694400,
+   "trouble": false
+  },
+  {
+   "id": 3,
+   "title": "The Harbour Hour",
+   "author": "Radio Sandvik",
+   "art_hash": "fakepodcast00009",
+   "episodes": 4,
+   "new": 1,
+   "latest": 1796040000,
+   "trouble": false
+  },
+  {
+   "id": 4,
+   "title": "Two Turntables, One Kitchen",
+   "author": "Jo and Fen",
+   "art_hash": "fakepodcast00012",
+   "episodes": 2,
+   "new": 1,
+   "latest": 1792584000,
+   "trouble": true
+  }
+ ],
+ "go_on": {
+  "id": 100000001064,
+  "podcast": 1,
+  "title": "Night Drive 211: Rain on the tunnel roof",
+  "published": 1794744000,
+  "duration": 9060,
+  "position": 4740,
+  "played": false,
+  "new": false,
+  "gone": false
+ }
+}

@@ -74,6 +74,12 @@ class Podcasts(unittest.TestCase):
 
     # ── adding ──
 
+    def test_a_look_that_is_asked_for_begins_at_once(self):
+        self.follow(item(1))
+        podcasts._wake.clear()
+        podcasts.check()
+        self.assertTrue(podcasts._wake.is_set())
+
     def test_a_page_leads_to_its_feed(self):
         self.web = {"https://radio.example/show": PAGE.format("/feed").encode(), "https://radio.example/feed": feed(item(1) + item(2))}
         seen = podcasts.look(" radio.example/show ")

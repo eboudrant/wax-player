@@ -7409,6 +7409,104 @@ test.describe('new versions (updates.js)', () => {
   });
 });
 
+test.describe('podcasts', () => {
+  const openTab = async (page, opts = {}) => {
+    await openLibrary(page, { live: true, ...opts });
+    await page.locator('#browse-tabs [data-mode="podcasts"]').click();
+    await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
+  };
+  const openOne = async (page, id = 1) => {
+    await openLibrary(page, { live: true });
+    await page.goto(`/#podcast/${id}`);
+    await expect(page.locator('#podcast-body .pod-line').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  };
+  const says = page => page.locator('.pod-line').evaluateAll(rows => rows.slice(0, 3).map(r => r.querySelector('.pod-says').textContent.trim()));
+
+  test('the tab: going on, the podcasts, the search', async ({ page }) => {
+    await openTab(page);
+    await expect(page.locator('.pod-go-on')).toContainText('1 h 12 left');
+    await expect(page.locator('[data-podcast] h3')).toHaveText(['Night Drive', 'Small Rooms', 'The Harbour Hour', 'Two Turntables, One Kitchen']);
+    await expect(page.locator('.pod-news').first()).toHaveText('1 new');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('podcasts.png');
+    await page.locator('#filter-input').fill('ROOMS');
+    await expect(page.locator('[data-podcast] h3')).toHaveText(['Small Rooms']);
+    await expect(page.locator('.pod-go-on')).toHaveCount(0);
+    await page.locator('[data-podcast]').click();
+    await expect(page).toHaveURL(/#podcast\/2$/);
+    await page.locator('#podcast-body .album-back').click();
+    await expect(page).toHaveURL(/#library\/podcasts$/);
+    await page.locator('#browse-tabs [data-mode="albums"]').click();
+    await expect(page.locator('#podcast-add-wide')).toBeHidden();
+    await expect(page.locator('#sort-box')).toBeVisible();
+  });
+
+  test('one is added from a link', async ({ page }) => {
+    await openTab(page);
+    await page.locator(isDesktop(page) ? '#podcast-add-wide' : '#browse-body .btn-ghost-new').click();
+    const link = page.locator('#podcast-link'), yes = page.locator('#podcast-add-yes');
+    await expect(link).toBeFocused();
+    await expect(yes).toBeDisabled();
+    await link.fill('https://nothing.example/');
+    await expect(page.locator('#podcast-found')).toHaveText('No podcast found at this link.');
+    await link.fill('https://attic.example/feed');
+    await expect(page.locator('#podcast-found')).toContainText('3 episodes');
+    await expect(page.locator('#podcast-add .app-modal-content')).toHaveScreenshot('podcast-add.png');
+    await yes.click();
+    await expect(page.locator('#podcast-add')).toBeHidden();
+    await expect(page.locator('[data-podcast] h3')).toContainText(['Field Notes from the Attic']);
+  });
+
+  test('its page: new, begun and played, by hand and by the page', async ({ page }) => {
+    await openOne(page);
+    expect(await says(page)).toEqual([expect.stringMatching(/2 h 40$/), '1 h 12 left', 'Played · 2 h 37']);
+    await expect(page.locator('#podcast-play')).toHaveText('Go on · 1 h 12 left');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('podcast.png');
+    await page.locator('.filter-chip', { hasText: 'New' }).click();
+    await expect(page.locator('.pod-line')).toHaveCount(1);
+    await page.locator('.pod-more').click();
+    await page.getByRole('menuitem', { name: 'Mark as played' }).click();
+    await expect(page.locator('#podcast-lines')).toContainText('Nothing new.');
+    await page.locator('.filter-chip', { hasText: 'All' }).click();
+    await expect(page.locator('.pod-line').first()).toContainText('Played');
+    await page.locator('#podcast-more').scrollIntoViewIfNeeded();
+    await expect(page.locator('.pod-line')).toHaveCount(65);
+  });
+
+  test('an episode plays: 30 seconds back and forward, no shuffle, no heart, its notes', async ({ page }) => {
+    await openOne(page);
+    const sent = [];
+    page.on('request', r => { if (r.url().includes('/api/player/')) sent.push([new URL(r.url()).pathname.slice(12), r.postDataJSON()]); });
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.locator('#now-playing .for-episode').last().click();
+    await expect.poll(() => sent.filter(([c]) => c !== 'queue').map(([c, b]) => [c, b.episode ? 'episode' : b.seconds])).toEqual([['play', 'episode'], ['jump', 30]]);
+    for (const id of ['#np-next', '#np-prev', '#now-playing [data-shuffle]']) await expect(page.locator(id)).toBeHidden();
+    await expect(page.locator('#now-playing .heart-btn')).toHaveCount(0);
+    await expect(page.locator('.pod-line.current')).toHaveCount(1);
+    await page.evaluate(() => openNowPlaying());
+    await expect(page.locator('#npf-dur')).toHaveText(/^\u22121:1\d:\d\d$/);
+    await expect(page.locator('#npf-artist')).toHaveText('Night Drive');
+    await expect(page.locator('#npf-d-about')).toContainText('Wet streets');
+    await expect(page.locator('#np-full')).toHaveScreenshot('now-episode.png');
+    await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
+    await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
+    await expect(page.locator('#npf-next')).toBeVisible();
+  });
+
+  test('no longer followed, and back', async ({ page }) => {
+    await openOne(page, 3);
+    await page.locator('#podcast-body [aria-haspopup]').first().click();
+    await page.getByRole('menuitem', { name: 'Stop following' }).click();
+    await expect(page).toHaveURL(/#library\/podcasts$/);
+    await expect(page.locator('[data-podcast]')).toHaveCount(3);
+    await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('[data-podcast]')).toHaveCount(4);
+  });
+});
+
 test.describe('playlists', () => {
   const titles = page => page.locator('#playlist-lines .pl-title').allInnerTexts();
   const openTab = async (page, opts = {}) => {

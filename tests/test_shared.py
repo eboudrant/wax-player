@@ -102,6 +102,13 @@ class SharedTest(unittest.TestCase):
         self.ask("POST", "/api/playlists/fake-playlist-0002/delete", {"sure": True})
         c = database.conn()
         c.execute("UPDATE u.playlist_tracks SET track_path = 'gone.flac' WHERE item = 2")
+        c.execute("INSERT INTO u.podcasts (id, feed, title) VALUES (1, 'https://radio.example/feed', 'Night Drive')")
+        c.execute("INSERT INTO u.podcast_follows (profile, podcast, since) VALUES ('main', 1, 0)")
+        c.execute(
+            "INSERT INTO u.podcast_episodes (id, podcast, key, url, title, notes, links, published, duration, seen, place)"
+            " VALUES (1065, 1, 'a', 'https://radio.example/a.mp3', 'Rain', '', 'https://radio.example/', 1, 1800, 1, 0)"
+        )
+        c.execute("INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES ('main', 1065, 60, 0, 1)")
         c.commit()
         outline = {"duration": 3.0, "points": [0, 180, 255]}
         levels = {"rate": 20, "duration": 3.0, "frames": 1, "levels": "yMjc3A=="}
