@@ -337,7 +337,9 @@ const Outside = (() => {
     if (!await _tell('people', { address, profile }, 'Added', form)) adding = true;
   }
 
+  /** Another profile for somebody who is on the list; a new one comes from the form (add). */
   async function put(address, profile) {
+    if (!state?.people?.some(p => p.address === address)) return;
     if (!await _tell('people', { address, profile })) _draw();  // the choice before
   }
 

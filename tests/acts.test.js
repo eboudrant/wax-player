@@ -8,7 +8,7 @@ function pressed(words, el = {}, type = 'click') {
   Acts.add({ go: f('go'), other: f('other') });
   Acts.of('Box', { open: f('Box.open'), shut: f('Box.shut') }, 'open shut');
   const event = { type, stopPropagation: () => log.push(['stopped']), preventDefault: () => log.push(['prevented']) };
-  const one = { attributes: [{ name: `data-on-${type}` }], getAttribute: name => (name === `data-on-${type}` ? words : null), matches: () => true, nodeType: 1,
+  const one = { hasAttribute: name => name === `data-on-${type}`, getAttribute: name => (name === `data-on-${type}` ? words : null), matches: () => true, nodeType: 1,
     addEventListener: (_, run) => { one.run = run; }, dataset: { id: '7' }, value: 'typed', checked: true, ...el };
   globalThis.MutationObserver = class { observe() {} };
   Acts.start(one);
@@ -34,6 +34,20 @@ test('the element, the event, and what another call gives', () => {
   assert.deepEqual(pressed('Box.shut()').log, [['Box.shut']]);
 });
 
+test('an element listens to what a person does, and to nothing else that is written on it', () => {
+  const Acts = fresh(), heard = {}, done = [];
+  Acts.add({ go: x => done.push(x) });
+  const words = Object.fromEntries(['click', 'error', 'toggle', 'load', 'focus', 'animationstart'].map(e => [`data-on-${e}`, `go('${e}')`]));
+  const el = { nodeType: 1, matches: () => true, hasAttribute: n => n in words, getAttribute: n => words[n] ?? null,
+    addEventListener: (type, f) => { heard[type] = f; } };
+  globalThis.MutationObserver = class { observe() {} };
+  Acts.start(el);
+  assert.deepEqual(Object.keys(heard), ['click']);
+  heard.click({ type: 'error', currentTarget: el });
+  heard.click({ type: 'click', currentTarget: el });
+  assert.deepEqual(done, ['click']);
+});
+
 test('nothing else can be said', () => {
   const Acts = fresh();
   Acts.add({ go() {} });
@@ -49,7 +63,7 @@ test('nothing else can be said', () => {
   assert.equal(Acts.wrong("go(); Box.open('x')"), '');
   for (const words of ['go(); alert(1)', 'go(); go(', 'event.preventDefault(); go(alert())']) {
     let done = 0;
-    const one = { attributes: [{ name: 'data-on-click' }], getAttribute: () => words, matches: () => true, nodeType: 1, addEventListener: (_, run) => { one.run = run; } };
+    const one = { hasAttribute: name => name === 'data-on-click', getAttribute: () => words, matches: () => true, nodeType: 1, addEventListener: (_, run) => { one.run = run; } };
     Acts.add({ go: () => done++ });
     Acts.start(one);
     assert.throws(() => one.run({ type: 'click', currentTarget: one, preventDefault: () => done++ }), Error, words);

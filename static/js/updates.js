@@ -284,7 +284,7 @@ docker rm wax-player</pre></details>`;
     return `<div id="updates-auto" class="bg-surface-low rounded-lg px-4 py-3 mt-2 ${off ? 'opacity-60' : ''}">
         <label class="flex items-start gap-3 ${off ? '' : 'cursor-pointer'}">
           <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mt-1" ${a.on && a.available ? 'checked' : ''} ${off ? 'disabled' : ''}
-            data-on-change="Updates.setAuto({ on: this.checked })">
+            data-on-change="Updates.setAuto(this.checked)">
           <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">Install new versions at night</span>
             <span class="block text-xs text-outline">${esc(why)}</span></span>
         </label>
@@ -378,9 +378,9 @@ docker rm wax-player</pre></details>`;
     render();
   }
 
-  async function setAuto(change) {
+  async function setAuto(on) {
     try {
-      const s = await _filesPost('/api/update/auto', change);
+      const s = await _filesPost('/api/update/auto', { on: on === true });
       toast(s.auto.on ? `New versions install by themselves, after ${s.auto.time}` : 'New versions wait for your click', 'success');
     } catch (e) {
       toast(String(e.message), 'error');
