@@ -5,6 +5,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from server import appearance, config, profiles, renderers
 
@@ -16,9 +17,12 @@ class AppearanceTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = renderers.SETTINGS_FILE
         renderers.SETTINGS_FILE = Path(self.tmp.name) / "settings.json"
+        self.data = config.DATA_DIR
+        config.DATA_DIR = Path(self.tmp.name)
 
     def tearDown(self):
         renderers.SETTINGS_FILE = self.saved
+        config.DATA_DIR = self.data
         self.tmp.cleanup()
 
     def test_default_choice_and_bad_names(self):
@@ -64,6 +68,66 @@ class AppearanceTest(unittest.TestCase):
             appearance.choose({"cover_colors": "off"})
             self.assertEqual(appearance.cover_colors(), "off")
         self.assertEqual(appearance.cover_colors(), "more")
+
+    def saved_theme(self):
+        return json.loads(renderers.SETTINGS_FILE.read_text())["theme"]
+
+    def test_a_new_installation_begins_with_wax(self):
+        appearance.at_start()
+        self.assertEqual((appearance.theme(), self.saved_theme()), ("wax", "wax"))
+        (config.DATA_DIR / "user.db").touch()  # its next start
+        appearance.at_start()
+        self.assertEqual(appearance.theme(), "wax")
+
+    def test_an_update_keeps_the_theme_that_was_never_chosen(self):
+        for file, text in (("user.db", ""), ("library.db", ""), ("settings.json", '{"setup_done": true}')):
+            with self.subTest(file), tempfile.TemporaryDirectory() as tmp:
+                config.DATA_DIR = Path(tmp)
+                renderers.SETTINGS_FILE = Path(tmp) / "settings.json"
+                (Path(tmp) / file).write_text(text)
+                self.assertEqual(appearance.theme(), "black-hifi", "before it is written down too")
+                appearance.at_start()
+                self.assertEqual((appearance.theme(), self.saved_theme()), ("black-hifi", "black-hifi"))
+                self.assertEqual(renderers.load_settings().get("setup_done"), True if "setup" in text else None, "the rest of the settings stays")
+
+    def test_settings_that_are_lost_leave_their_copy_alone(self):
+        copy = config.DATA_DIR / "settings.json.bak"
+        copy.write_text('{"theme": "graphite", "setup_done": true}')
+        appearance.at_start()
+        self.assertEqual((copy.read_text(), renderers.SETTINGS_FILE.exists()), ('{"theme": "graphite", "setup_done": true}', False))
+        self.assertEqual(appearance.theme(), "black-hifi")
+
+    def test_the_server_asks_before_it_makes_the_databases(self):
+        """After them, every folder looks like one with data in it."""
+        main = Path(__file__).parent.parent / "server.py"
+        said = main.read_text()
+        self.assertLess(said.index("backup.at_start()"), said.index("appearance.at_start()"), "after a restore")
+        self.assertLess(said.index("appearance.at_start()"), said.index("database.connect()"))
+
+    def test_an_update_leaves_a_choice_alone(self):
+        renderers.save_settings(theme="graphite", theme_profiles={"someone": "pixel"})
+        before = renderers.SETTINGS_FILE.read_text()
+        appearance.at_start()
+        self.assertEqual(renderers.SETTINGS_FILE.read_text(), before)
+        with profiles.use("someone"):
+            self.assertEqual(appearance.theme(), "pixel")
+
+    def test_an_update_from_blue_meters_keeps_blue_glow(self):
+        renderers.save_settings(meters={"uuid:evo": {"theme": "blue"}})
+        appearance.at_start()
+        self.assertEqual(self.saved_theme(), "blue-glow")
+
+    def test_a_disk_that_takes_nothing_stops_no_start(self):
+        with mock.patch.object(renderers, "save_settings", side_effect=OSError("read-only")), mock.patch("builtins.print"):
+            appearance.at_start()
+        self.assertEqual(appearance.theme(), "black-hifi")
+
+    def test_wax_starts_without_the_covers_colour(self):
+        self.assertEqual(appearance.choose({"theme": "wax"})["cover_colors"], "off")
+        with profiles.use("someone"):
+            self.assertEqual(appearance.choose({"theme": "graphite"})["cover_colors"], "slight", "the other themes as before")
+        self.assertEqual(appearance.choose({"cover_colors": "more"})["cover_colors"], "more", "a level that was chosen stays")
+        self.assertEqual(appearance.choose({"theme": "wax"})["cover_colors"], "more")
 
     def test_warm_meters_leave_the_default(self):
         renderers.save_settings(meters={"uuid:evo": {"theme": "warm"}})

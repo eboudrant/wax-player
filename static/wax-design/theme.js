@@ -15,6 +15,7 @@
   const KEY = 'wax-design-theme';
   const SIZE_KEY = 'wax-design-text-size';
   const THEMES = [
+    { id: 'wax', name: 'Wax' },
     { id: 'blue-glow', name: 'Blue glow' },
     { id: 'silver-hifi', name: 'Silver hifi' },
     { id: 'black-hifi', name: 'Black hifi' },
@@ -29,7 +30,7 @@
     { id: 'larger', name: 'Larger', scale: 1.3 },
   ];
   const root = document.documentElement;
-  const DEFAULT = 'black-hifi';
+  const DEFAULT = 'black-hifi';  // what a browser shows before it hears of a choice, or for a name it does not know
   const RENAMED = { warm: DEFAULT, ember: DEFAULT, 'silver-face': 'silver-hifi', 'black-face': 'black-hifi' };  // themes that are gone, or named anew
   const known = id => THEMES.some(t => t.id === id);
   const current = id => RENAMED[id] || id;
@@ -89,6 +90,11 @@
   root.dataset.theme = known(current(saved)) ? current(saved) : DEFAULT;
   _showTextSize(textSize());
   document.addEventListener('DOMContentLoaded', _barColor);
+  // a theme may have two faces, black and white, after the device's own setting (themes/wax.css): the CSS changes by itself
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    _barColor();
+    document.dispatchEvent(new CustomEvent('wx-themechange', { detail: { theme: theme() } }));
+  });
 
   window.WaxDesign = { themes: THEMES, theme, apply, textSizes: TEXT_SIZES, textSize, setTextSize, token, color };
 })();
