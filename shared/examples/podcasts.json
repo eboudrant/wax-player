@@ -25,7 +25,7 @@
    "title": "The Harbour Hour",
    "author": "Radio Sandvik",
    "art_hash": "fakepodcast00009",
-   "episodes": 4,
+   "episodes": 5,
    "new": 1,
    "latest": 1796040000,
    "trouble": false
@@ -45,6 +45,7 @@
   "id": 100000001064,
   "podcast": 1,
   "title": "Night Drive 211: Rain on the tunnel roof",
+  "short_title": "Night Drive 211: Rain on the tunnel roof",
   "published": 1794744000,
   "duration": 9060,
   "position": 4740,

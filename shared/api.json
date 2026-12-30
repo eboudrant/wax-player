@@ -3,8 +3,8 @@
     "Admin": { "four_digits": "boolean" },
     "AlbumPage": { "merged": "boolean" },
     "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] },
-    "PlayingTrack": { "kind": "string", "podcast": "number" },
-    "QueueItem": { "kind": "string", "podcast": "number" }
+    "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string" },
+    "QueueItem": { "kind": "string", "podcast": "number", "short_title": "string" }
   },
   "types": {
     "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
@@ -218,10 +218,10 @@
       "about": "string", "host": "string", "feed": "string?", "items": ["Episode"], "more": "boolean"
     },
     "Episode": {
-      "id": "number", "podcast": "number", "title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean"
+      "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean"
     },
     "EpisodePage": {
-      "id": "number", "podcast": "number", "title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
+      "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
       "notes": "string", "links": ["EpisodeLink"]
     },
     "EpisodeLink": { "url": "string", "host": "string" },

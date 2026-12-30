@@ -148,6 +148,7 @@ else may fetch one, and no check can be turned off; `tests/test_outward.py`),
 `server/podcasts.py` (podcasts, off until an admin turns them on in Settings > Experimental: `ready()` is the one question, asked before anything is answered, fetched or played,
 `player.switch_podcasts` ends what plays: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
 makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a DTD refused), `tests/test_podcasts.py`, `tests/test_podcastfeed.py`,
+`server/podcasttitles.py` (`short_title`: an episode's title without what nearly all of its podcast's begin with; the page shows it through `shownTitle(t)`, the publisher's own `title` stays), `tests/test_podcasttitles.py`,
 `server/podcastrelay.py` (an episode, `/media/<n>` and `/api/files/<n>` from `podcasts.NUMBERS` up, passed on from its publisher while it plays: nothing kept, no ffmpeg ever, a pause gives the
 place back, two files never in one answer), `tests/test_podcastrelay.py`; an episode in the player: `Player.play_episode`, `player._track` (the one place that knows both kinds: `database.get_track` knows no
 episode, so nothing that reads files gets one), the place in `_follow_episode` and `_keep_spot`, rules in `shared/cases/podcasts.json`, `tests/test_podcast_play.py`,
