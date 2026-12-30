@@ -1,0 +1,46 @@
+[
+ {
+  "id": "kettledrum & moth",
+  "name": "Kettledrum & Moth",
+  "count": 3,
+  "albums": [
+   1,
+   3,
+   6
+  ]
+ },
+ {
+  "id": "lopsided lantern",
+  "name": "Lopsided Lantern",
+  "count": 2,
+  "albums": [
+   2,
+   12
+  ]
+ },
+ {
+  "id": "ninth umbrella",
+  "name": "Ninth Umbrella Records",
+  "count": 2,
+  "albums": [
+   2,
+   5
+  ]
+ },
+ {
+  "id": "ferrywhistle",
+  "name": "Ferrywhistle",
+  "count": 1,
+  "albums": [
+   8
+  ]
+ },
+ {
+  "id": "marmalade signal works",
+  "name": "Marmalade Signal Works",
+  "count": 1,
+  "albums": [
+   9
+  ]
+ }
+]

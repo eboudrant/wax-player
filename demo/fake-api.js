@@ -1284,7 +1284,7 @@
       const tracks = discs.flatMap(d => tracksOf.get(d.album.id).map(t => ({ ...trackJson(t), ...discOf(t), disc_title: st.order ? st.title : d.name, listened: heard.get(t.id) || 0 })));
       if (st.order) tracks.sort((a, b) => a.track_no - b.track_no);
       const folders = discs.map(d => `/volume1/music/${d.album.folder}`);
-      return { ...albumJson(setAlbum(st)), path: folders[0], paths: folders, set_id: st.sid, missing_discs: [], set_hint: null, info: null, discogs_url: '', discogs_covers: false,
+      return { ...albumJson(setAlbum(st)), path: folders[0], paths: folders, set_id: st.sid, missing_discs: [], set_hint: null, info: null, labels: labelsOf(st.id), discogs_url: '', discogs_covers: false,
         merged: !!st.order, disc_art: st.order ? {} : Object.fromEntries(discs.map(d => [d.from, d.album.art_hash])), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0) };
     }
 
@@ -1296,7 +1296,7 @@
       const d = D.albumDetail(id);
       const heard = listenedByTrack();
       const tracks = d.tracks.map(t => ({ ...trackJson({ ...t, artist: trackById.get(t.id).artist }), listened: heard.get(t.id) || 0 }));
-      return { ...d, ...albumJson(a), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), set_hint: setHint(id) };
+      return { ...d, ...albumJson(a), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), labels: labelsOf(id), set_hint: setHint(id) };
     }
 
     /** Invented per album: the levelling of a device brings it to -14 LUFS. */
@@ -1373,6 +1373,19 @@
       const counts = {};
       for (const a of listed()) for (const t of s.tags[a.id] || []) counts[t] = (counts[t] || 0) + 1;
       return Object.entries(counts).map(([tag, count]) => ({ tag, count })).sort((x, y) => y.count - x.count || x.tag.localeCompare(y.tag));
+    }
+
+    /** The labels of an album; of a set, those of its discs. As server/labels.py, whose names that differ a little are one: here none do. */
+    const labelId = name => name.toLowerCase().replace(/ (records|recordings)$/, '');
+    function labelsOf(id) {
+      const st = inUse().find(x => x.id === id);
+      const names = (st ? setDiscs(st).map(d => d.album.id) : [id]).flatMap(n => (D.LABELS || {})[n] || []);
+      return [...new Set(names)].map(name => ({ id: labelId(name), name }));
+    }
+    function labels() {
+      const found = {};
+      for (const a of listed()) for (const l of labelsOf(a.id)) (found[l.id] ||= { ...l, count: 0, albums: [] }).albums.push(a.id);
+      return Object.values(found).map(l => ({ ...l, count: l.albums.length, albums: l.albums.sort((x, y) => x - y) })).sort((x, y) => y.count - x.count || (x.id < y.id ? -1 : 1));
     }
 
     function stats(days) {
@@ -1552,7 +1565,7 @@
       tick();
       return {
         albums: listed().length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: s.regrouped,
-        album_info: { running: false }, covers: { running: false }, box_sets: { running: false }, version: 'demo', library: 'demo',
+        album_info: { running: false }, covers: { running: false }, labels: { running: false, done: 0, total: 0 }, box_sets: { running: false }, version: 'demo', library: 'demo',
         profiles: profiles(), profile: who, admin: admin(), podcasts: !!s.podcastsOn, ...look(),
       };
     }
@@ -1655,6 +1668,7 @@
           return ok({ queue_auto: s.queueMode === 'auto', known: true, devices });
         }
         if (path === '/api/tags') return ok(tags());
+        if (path === '/api/labels') return ok(labels());
         if (path === '/api/catalog') return ok(catalog());
         if (path === '/api/playlists') return ok(playlistsAnswer(params.get('deleted') === '1', /^\d{1,12}$/.test(params.get('track') || '') ? Number(params.get('track')) : null));
         if ((m = path.match(/^\/api\/playlists\/([\w-]+)$/))) return playlistHere(m[1]) ? ok(playlistPage(playlistHere(m[1]))) : err(404, 'not found');

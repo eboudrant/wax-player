@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import calibrate, config, database, devicetest, hello, history, libraries, meters, podcasts, renderers, versions, waveform
+from server import calibrate, config, database, devicetest, hello, history, labels, libraries, metadata, meters, podcasts, renderers, versions, waveform
 from server.handler import Handler
 
 SHARED = Path(__file__).parent.parent / "shared"
@@ -98,6 +98,8 @@ class SharedTest(unittest.TestCase):
     def test_the_server_answers_in_the_shapes_of_api_json(self):
         self.ask("POST", "/api/albums/1/tags", {"tags": ["car"]})
         self.ask("POST", "/api/like", {"kind": "track", "id": 1, "liked": True})
+        metadata.store("C\x1fa", {"status": "found", "mbid": "00000001-0000-4000-8000-000000000000"})
+        labels._store("C\x1fa", "00000001-0000-4000-8000-000000000000", [{"id": "", "name": "Lopsided Lantern"}], "1999")
         history.open_listen(1, 0, "Living Room")
         ours = {"name": "Sunday", "track_ids": [1, 1, 10], "id": "fake-playlist-0001"}
         self.assertEqual(wrong(self.ask("POST", "/api/playlists", ours), "PlaylistAdded", "a new playlist"), [])

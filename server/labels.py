@@ -3,7 +3,8 @@ wax-player: the record label an album came out on first ("the original label"), 
 MusicBrainz keeps the label with each release (an edition: a country, a year, a reissue), not with the album, so the
 editions of an album that server/metadata.py has matched already are asked for, one or two requests for each album.
 All that is sent is the album's number at MusicBrainz, never a title, a file's name or anything of the owner.
-Stored in user.db (u.album_labels, by album key), so that a rescan keeps it. Nothing shows it yet.
+Stored in user.db (u.album_labels, by album key), so that a rescan keeps it. Read as a list of labels, each with its albums (`listing`), and
+with an album (`named`); names that differ only in capitals, accents or "Records" are one label there.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 import urllib.parse
 from collections import Counter
 
@@ -151,14 +153,77 @@ def of_album(album_key: str) -> list[dict]:
     return json.loads(rows[0]["labels"]) if rows else []
 
 
+# ── which albums a label has ──────────────────────────────
+
+_RECORDS = re.compile(r"(?<=[^\W_])\W+(?:records|recordings)$")
+
+
+def one(name: str) -> str:
+    """What a label is known by here: "Polydor", "polydor" and "Polydor Records" are one. MusicBrainz keeps some twice, one for each
+    company that had the name. "Virgin France" is another one than "Virgin"."""
+    kept: list[str] = []
+    latin = False
+    for c in unicodedata.normalize("NFKD", name):
+        if not unicodedata.combining(c):
+            latin = c < "\u0250"
+        elif latin:
+            continue  # an accent; in other scripts such a mark makes another letter
+        kept.append(c)
+    plain = " ".join(unicodedata.normalize("NFC", "".join(kept)).casefold().split())
+    return _RECORDS.sub("", plain) or plain
+
+
+_OF = (  # the albums (a) with the labels under their own key, and a set's with those of its discs
+    "SELECT a.id, l.labels, {own} AS own, {place} AS place FROM albums a {discs} JOIN u.album_labels l ON l.album_key = {key}"
+    " JOIN u.album_info i ON i.album_key = l.album_key"
+    " WHERE i.status = 'found' AND json_extract(i.data, '$.mbid') = l.mbid AND l.labels != '[]' AND {which}"
+)
+_DISCS = "JOIN set_discs d ON d.album_key = a.key"
+
+
+def _asked(which: str) -> str:
+    alone = _OF.format(own=1, place=0, discs="", key="a.key", which=which)
+    return f"{alone} UNION ALL {_OF.format(own=0, place='d.position', discs=_DISCS, key='d.disc_key', which=which)} ORDER BY 1, 4"
+
+
+def _by_album(album: int | None = None) -> dict[int, dict[str, str]]:
+    """An album -> its labels as {what it is known by: its name there}, the first one first. A set that has labels of its own says those."""
+    found: dict[int, dict[str, str]] = {}
+    theirs: dict[int, dict[str, str]] = {}
+    rows = database.query(_asked("1")) if album is None else database.query(_asked("a.id = ?"), (album, album))
+    for r in rows:
+        mine = (found if r["own"] else theirs).setdefault(r["id"], {})
+        for label in json.loads(r["labels"]):
+            mine.setdefault(one(label["name"]), label["name"])
+    return {**theirs, **found}
+
+
+def named(album: int) -> list[dict]:
+    """[{"id", "name"}] of one album, for its page. The id is the one it has in `listing`."""
+    return [{"id": i, "name": name} for i, name in _by_album(album).get(album, {}).items()]
+
+
+def listing() -> list[dict]:
+    """Every label with the numbers of its albums, those with the most first. Its name is the one that most of them have."""
+    albums: dict[str, list[int]] = {}
+    names: dict[str, Counter] = {}
+    for album, mine in sorted(_by_album().items()):
+        for i, name in mine.items():
+            albums.setdefault(i, []).append(album)
+            names.setdefault(i, Counter())[name] += 1
+    out = [{"id": i, "name": min(names[i], key=lambda n: (-names[i][n], len(n), n)), "count": len(a), "albums": a} for i, a in albums.items()]
+    return sorted(out, key=lambda x: (-x["count"], x["id"]))
+
+
 # ── in the background ─────────────────────────────────────
 
 
 def albums_to_ask() -> list[dict]:
     """Matched at MusicBrainz, and never asked for its label, asked under another match, or long ago without an answer;
-    the newest first, and those that failed last after all others: they must not keep them from their turn."""
+    the discs of a set too; the newest first, and those that failed last after all others: they must not keep them from their turn."""
     rows = database.query(
-        "SELECT a.id, a.key, json_extract(i.data, '$.mbid') AS mbid FROM albums a JOIN u.album_info i ON i.album_key = a.key"
+        "SELECT a.id, a.key, json_extract(i.data, '$.mbid') AS mbid FROM"
+        " (SELECT id, key, added_at FROM albums UNION ALL SELECT album_id, disc_key, added_at FROM set_discs) a JOIN u.album_info i ON i.album_key = a.key"
         " LEFT JOIN u.album_labels l ON l.album_key = a.key"
         " WHERE i.status = 'found' AND json_extract(i.data, '$.mbid') IS NOT NULL"
         " AND (l.album_key IS NULL OR l.mbid != json_extract(i.data, '$.mbid') OR (l.labels = '[]' AND l.checked_at < ?))"
@@ -168,12 +233,32 @@ def albums_to_ask() -> list[dict]:
     return sorted((r for r in rows if isinstance(r["mbid"], str) and _ID.fullmatch(r["mbid"])), key=lambda r: _failed.get(r["mbid"], 0.0))
 
 
+_state = {"running": False, "done": 0, "total": 0}
+
+
+def state() -> dict:
+    """How far the asking is: of all the albums, those there is nothing more to ask about. Two numbers, no album's name."""
+    return dict(_state)
+
+
 def run_pass() -> tuple[int, int, bool]:
     """Ask for every album that needs it: (how many got an answer, how many have a label, whether all of them were
     answered). Two copies of an album are asked for once. One that fails is left for the next pass."""
-    done = found = failures = 0
     answers: dict[str, tuple | None] = {}  # None: failed
-    for album in albums_to_ask():
+    todo = albums_to_ask()
+    if not todo:
+        return 0, 0, True
+    total = database.query("SELECT (SELECT COUNT(*) FROM albums) + (SELECT COUNT(*) FROM set_discs) AS n")[0]["n"]
+    _state.update(running=True, done=total - len(todo), total=total)
+    try:
+        return _ask_for(todo, answers)
+    finally:
+        _state["running"] = False
+
+
+def _ask_for(todo: list[dict], answers: dict[str, tuple | None]) -> tuple[int, int, bool]:
+    done = found = failures = 0
+    for album in todo:
         mbid = album["mbid"]
         if mbid not in answers:
             while metadata.state()["running"] and config.METADATA_ONLINE:
@@ -195,6 +280,7 @@ def run_pass() -> tuple[int, int, bool]:
         if answers[mbid] is not None:
             _store(album["key"], mbid, *answers[mbid])  # a full disk ends the pass: no request after request that cannot be kept
             done, found = done + 1, found + bool(answers[mbid][0])
+            _state["done"] += 1
     return done, found, None not in answers.values()
 
 

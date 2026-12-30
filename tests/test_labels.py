@@ -169,6 +169,21 @@ class LabelsTest(unittest.TestCase):
         self.assertEqual(labels.run_pass(), (2, 2, True))
         self.assertEqual(([self.names(k) for k in keys], len(self.asked)), ([["Harbour Tapes"]] * 2, 1))
 
+    def test_how_far_the_asking_is(self):
+        self.releases[number(7)] = [release("1994", 1)]
+        seen = []
+        self.trouble = lambda n: seen.append(labels.state())  # a look at each request
+        self.album("Not found", 0, status="not_found")
+        for n in (7, 8):
+            self.album(f"Album {n}", n)
+        labels.run_pass()
+        self.assertEqual(seen, [{"running": True, "done": 1, "total": 3}, {"running": True, "done": 2, "total": 3}])
+        self.assertEqual(labels.state(), {"running": False, "done": 3, "total": 3})
+        with mock.patch.object(labels, "_store", side_effect=OSError("disk full")):
+            self.album("Album 9", 9)
+            self.assertRaises(OSError, labels.run_pass)
+        self.assertFalse(labels.state()["running"], "nothing is looked for any more")
+
     def test_who_is_asked_for(self):
         self.releases[number(7)] = [release("1994", 1)]
         self.album("Known", 7, added=1)
@@ -319,13 +334,66 @@ class LabelsTest(unittest.TestCase):
         userdata.move_album_keys(self.c, {"old": {"new"}, "empty": {"other"}})
         self.assertEqual([r[0] for r in self.c.execute("SELECT album_key FROM u.album_labels")], ["new"])
 
-    def test_nothing_is_said_about_it_yet(self):
-        self.releases[number(7)] = [release("1994", 1)]
-        self.album("Low Tide", 7)
-        labels.run_pass()
+    def with_labels(self, title, n, *names):
+        key = self.album(title, n)
+        labels._store(key, number(n), [{"id": number(100 + i), "name": name} for i, name in enumerate(names)], "1994")
+        return self.c.execute("SELECT id FROM albums WHERE key = ?", (key,)).fetchone()["id"]
+
+    def test_the_list_with_its_albums(self):
+        low = self.with_labels("Low Tide", 1, "Harbour Tapes")
+        high = self.with_labels("High Tide", 2, "Paper Moon Records", "Harbour Tapes")
+        self.with_labels("Without", 3)
+        self.album("Not asked yet", 4)
+        self.assertEqual(
+            labels.listing(),
+            [
+                {"id": "harbour tapes", "name": "Harbour Tapes", "count": 2, "albums": [low, high]},
+                {"id": "paper moon", "name": "Paper Moon Records", "count": 1, "albums": [high]},
+            ],
+        )
+        self.assertEqual(labels.named(high), [{"id": "paper moon", "name": "Paper Moon Records"}, {"id": "harbour tapes", "name": "Harbour Tapes"}])
         with mock.patch.object(scanner, "arriving_album_ids", lambda: set()):
-            album = database.get_album(database.query("SELECT id FROM albums")[0]["id"])
-        self.assertNotIn("Harbour Tapes", json.dumps(album, default=str))
+            self.assertEqual(database.get_album(low)["labels"], [{"id": "harbour tapes", "name": "Harbour Tapes"}])
+
+    def test_the_same_name_written_in_other_ways_is_one(self):
+        for n, name in enumerate(("Fjäril", "FJARIL", "Fjäril", "Fjäril Records", "fjäril  recordings", "Fjäril France", "Fjäril Music"), 1):
+            self.with_labels(f"Album {n}", n, name)
+        self.assertEqual([(x["name"], x["count"]) for x in labels.listing()], [("Fjäril", 5), ("Fjäril France", 1), ("Fjäril Music", 1)])
+        self.with_labels("Both", 9, "Fjäril", "Fjäril Records")
+        self.assertEqual(labels.listing()[0]["count"], 6, "an album counts once")
+        self.assertEqual([labels.one(n) for n in ("Records", "[Records]", "***", "Ada.records", "Ada-Recordings", "Lost Records Club")],
+                         ["records", "[records]", "***", "ada", "ada", "lost records club"])  # fmt: skip
+
+    def test_an_album_matched_with_another_one_has_no_label_until_that_is_asked(self):
+        low = self.with_labels("Low Tide", 1, "Harbour Tapes")
+        metadata.store("Folder\x1fLow Tide", {"status": "found", "mbid": number(2)})
+        self.assertEqual((labels.listing(), labels.named(low)), ([], []))
+
+    def test_only_what_is_the_same_name_is_one(self):
+        for a, b in (("Édition Été", "edition ete"), ("Polydor Records", "POLYDOR"), ("Bjørk  Tapes", "bjørk tapes")):
+            self.assertEqual(labels.one(a), labels.one(b))
+        for a, b in (("ばら", "はら"), ("ガ", "カ"), ("Мой", "Мои"), ("क्ल", "कल"), ("Virgin France", "Virgin")):
+            self.assertNotEqual(labels.one(a), labels.one(b))
+        self.assertEqual(labels.one("ビクター"), "ビクター")
+
+    def test_a_set_has_the_labels_of_its_discs_or_its_own(self):
+        box = self.with_labels("Box", 1)
+        for n, name in ((3, "Paper Moon"), (2, "Harbour Tapes")):  # the second disc was matched first
+            disc = self.with_labels(f"Disc {n}", n, name)
+            self.c.execute(
+                "INSERT INTO set_discs"
+                " (disc_key, album_key, album_id, position, name, title, artist, year, genre, folder, track_count, duration, format, added_at)"
+                " SELECT key, 'Folder\x1fBox', id, ?, '', title, artist, 0, '', folder, 1, 1, '', 1 FROM albums WHERE id = ?",
+                (n, disc),
+            )
+            self.c.execute("DELETE FROM albums WHERE id = ?", (disc,))
+        self.c.commit()
+        self.assertEqual([(x["name"], x["albums"]) for x in labels.listing()], [("Harbour Tapes", [box]), ("Paper Moon", [box])])
+        self.assertEqual([x["name"] for x in labels.named(box)], ["Harbour Tapes", "Paper Moon"])
+        self.c.execute("DELETE FROM u.album_labels WHERE album_key = 'Folder\x1fDisc 3'")
+        self.assertIn("Disc 3", self.titles(), "a disc is asked for as an album is")
+        labels._store("Folder\x1fBox", number(1), [{"id": number(9), "name": "Lantern Editions"}], "2001")
+        self.assertEqual([(x["name"], x["albums"]) for x in labels.listing()], [("Lantern Editions", [box])])
 
 
 if __name__ == "__main__":

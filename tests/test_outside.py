@@ -87,7 +87,7 @@ class OutsideTest(test_door.Doors):
         status, headers, said = self.ask(self.door, method, path, json.dumps(body) if body is not None else None, **h)
         return status, json.loads(said) if headers.get("Content-Type", "").startswith("application/json") else said
 
-    GETS = """/ /api/hello /api/status /api/setup /api/profiles /api/albums /api/albums/1 /api/tracks /api/catalog /api/search?q=song /api/tags
+    GETS = """/ /api/hello /api/status /api/setup /api/profiles /api/albums /api/albums/1 /api/tracks /api/catalog /api/search?q=song /api/tags /api/labels
         /api/liked/tracks
         /api/history /api/stats /api/stats/library /api/stats/listening /api/playing /api/renderers /api/player /api/player/queue
         /api/playlists /api/podcasts /auth/me""".split()
