@@ -313,7 +313,7 @@ async function toggleLike(kind, id, btn) {
   _likesGoing.set(mine, s);
   _likedHere.set(key, Date.now());
   showLike(kind, id, liked);
-  const told = s.tail.then(() => apiPost('/api/like', { kind, id, liked }, LIKE_PATIENCE, who ? { 'X-Wax-Profile': who } : {}));
+  const told = s.tail.then(() => apiPost('/api/like', { kind, id, liked }, LIKE_PATIENCE, { 'X-Wax-Profile': who }));
   s.tail = told.then(() => { s.saved = liked; }, () => {});
   let failed = false;
   try {
@@ -365,6 +365,7 @@ function likesSaid(state) {
   const said = state.likes || [];
   const last = said.length ? said[said.length - 1].n : 0;
   if (!_likesSeen || _likesSeen.of !== state.profile) { _likesSeen = { of: state.profile, n: last }; return; }
+  for (const l of said) if (l.n > _likesSeen.n && _likeGoing(`${l.kind}:${l.id}`)) _likeGoing(`${l.kind}:${l.id}`).saved = l.liked;  // its own answer may be lost
   const news = said.filter(l => l.n > _likesSeen.n && !_likeGoing(`${l.kind}:${l.id}`) && !(Date.now() - _likedHere.get(`${l.kind}:${l.id}`) < LIKED_HERE_MS));
   _likesSeen.n = Math.max(_likesSeen.n, last);
   if (!news.length) return;
