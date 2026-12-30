@@ -22,10 +22,12 @@ log = logging.getLogger("wax-player")
 
 AGAIN = 86_400.0  # seconds before one that could not be had is asked for again
 RENEW = 30 * 86_400.0  # and before one that is here is looked at again: another picture can come to the same address
+PIXELS = 25_000_000  # publishers send 3000 by 3000 at most
 BUSY = 300.0  # and when it was us who had no time
 WAITS = 3.0  # seconds a link that is looked at waits for its picture
 
 _asked: dict[str, threading.Event] = {}  # what is being fetched: set once it is over
+_unwritten: dict[str, float] = {}  # when one is due whose answer could not be written down: a full disk must not ask the publisher all the time
 _lock = threading.Lock()
 
 
@@ -55,7 +57,7 @@ def known(address: str) -> str:
 
 
 def due(address: str) -> bool:
-    return bool(address) and _row(address)[1] <= time.time()
+    return bool(address) and max(_row(address)[1], _unwritten.get(_key(address), 0.0)) <= time.time()
 
 
 def fetch(address: str) -> str:
@@ -69,12 +71,14 @@ def fetch(address: str) -> str:
         asked.wait(outward.PICTURE.seconds)
         return known(address)
     try:
+        _unwritten[key] = time.time() + AGAIN
         digest, again = _ask(address)
         with database.lock():
             c = database.conn()
             digest = digest or known(address)
             c.execute("INSERT OR REPLACE INTO podcast_pictures (address, art_hash, due) VALUES (?, ?, ?)", (key, digest, time.time() + again))
             c.commit()
+        del _unwritten[key]
     finally:
         with _lock:
             del _asked[key]
@@ -86,7 +90,7 @@ def _ask(address: str) -> tuple[str, float]:
     try:
         status, _, data = outward.fetch(address, outward.PICTURE)
         kind, fmt = covers.picture_type(data)
-        if status == 200 and kind in covers.UPLOADS and (digest := covers.thumbnails_of(data, fmt)) and _whole(digest):
+        if status == 200 and kind in covers.UPLOADS and (digest := covers.thumbnails_of(data, fmt, PIXELS)) and _whole(digest):
             return digest, RENEW
     except outward.Refused as e:
         log.info("the picture of a podcast could not be had: %s", e.why)  # never its address

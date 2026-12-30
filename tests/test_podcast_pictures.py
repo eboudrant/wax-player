@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
@@ -25,6 +26,7 @@ def picture(color="red", codec="mjpeg", form="mjpeg", size="64x64"):
 class Pictures(test_podcastrelay.Publisher):
     def setUp(self):
         super().setUp()
+        podcastpictures._unwritten.clear()
         (self.root / "art").mkdir(exist_ok=True)
         p = mock.patch.object(config, "ART_DIR", self.root / "art")
         p.start()
@@ -115,8 +117,11 @@ class Pictures(test_podcastrelay.Publisher):
         self.assertTrue(self.shown())
 
     def test_a_very_thin_picture_is_none_and_not_asked_for_again_and_again(self):
-        self.sends(picture(size="1500x1"))
-        self.assertTrue(podcasts.picture_step())
+        """Some versions of ffmpeg make no small one of it."""
+        self.sends(picture())
+        real = art._ffmpeg_jpeg
+        with mock.patch.object(art, "_ffmpeg_jpeg", lambda src, size, *a: None if size == 300 else real(src, size, *a)):
+            self.assertTrue(podcasts.picture_step())
         self.assertEqual(self.shown(), "")
         self.assertFalse(podcasts.picture_step())
         self.assertEqual(len(self.server.asked), 1)
@@ -133,6 +138,17 @@ class Pictures(test_podcastrelay.Publisher):
                         c.execute("INSERT INTO podcast_pictures VALUES (?, ?, ?)", (podcastpictures._key(address), digest, time.time() + 1000))
                 podcastpictures.moved(c, PICTURE, new)
                 self.assertEqual((podcastpictures.known(new), podcastpictures.due(new)), want)
+
+    def test_a_full_disk_does_not_ask_again_and_again(self):
+        with mock.patch.object(podcastpictures, "known", side_effect=sqlite3.OperationalError("database or disk is full")):
+            self.sends(b"", 404)
+            with self.assertRaises(sqlite3.OperationalError):
+                podcasts.picture_step()
+        self.assertFalse(podcasts.picture_step())
+        self.assertEqual(len(self.server.asked), 1)
+        podcastpictures._unwritten[podcastpictures._key(PICTURE)] = 0.0  # a day later
+        self.assertTrue(podcasts.picture_step())
+        self.assertEqual(podcastpictures._unwritten, {})
 
     def test_when_we_are_busy_it_is_asked_for_soon(self):
         with mock.patch.object(podcastpictures.outward, "fetch", side_effect=podcastpictures.outward.Refused("busy")):

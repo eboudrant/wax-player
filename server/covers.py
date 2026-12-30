@@ -241,13 +241,13 @@ def forget_auto(album_key: str) -> None:
         c.commit()
 
 
-def thumbnails_of(data: bytes, fmt: str) -> str:
+def thumbnails_of(data: bytes, fmt: str, most: int = MAX_PIXELS) -> str:
     """Make the thumbnails of an image held in memory; returns its hash, '' when it cannot be read."""
     fd, tmp = tempfile.mkstemp(suffix=".img", dir=config.ART_DIR)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        return art.make_thumbnails(Path(tmp), fmt, MAX_PIXELS) if fmt else ""
+        return art.make_thumbnails(Path(tmp), fmt, most) if fmt else ""
     finally:
         os.unlink(tmp)
 
