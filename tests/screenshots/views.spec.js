@@ -2800,6 +2800,17 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
 });
 
 test.describe('Now Playing screen', () => {
+  test('the theme Wax: a plain player, in both faces', async ({ page }) => {
+    await openLibrary(page, { status: { theme: 'wax' } });
+    await page.evaluate(() => NowPlaying.openScreen());
+    await landed(page);
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      expect(await page.evaluate(() => ['#np-full', '#now-playing'].flatMap(s => ['', '::before'].map(p => getComputedStyle(document.querySelector(s), p).backgroundImage))))
+        .toEqual(['none', 'none', 'none', 'none']);
+    }
+  });
+
   /** Lit pixels of a canvas: the meter is drawn. */
   const lit = canvas => canvas.evaluate(c => {
     if (!c.width || !c.height) return 0;  // not laid out yet
@@ -2940,17 +2951,6 @@ test.describe('Now Playing screen', () => {
     await page.locator('#npf-stage-btn').click();
     await expect.poll(() => lit(page.locator('#npf-stage .npf-meter').last())).toBeGreaterThan(1000);
     await expect(page).toHaveScreenshot('now-playing-meters.png');
-  });
-
-  test('the grooves of the theme Wax go around the cover, and around the big meters in its place', async ({ page }) => {
-    await openScreen(page);
-    const off = around => page.evaluate(el => {
-      const full = document.getElementById('np-full'), at = full.getBoundingClientRect(), r = document.getElementById(el).getBoundingClientRect(), css = getComputedStyle(full);
-      return Math.max(Math.abs(at.left + parseFloat(css.getPropertyValue('--wp-cover-x')) - r.left - r.width / 2), Math.abs(at.top + parseFloat(css.getPropertyValue('--wp-cover-y')) - r.top - r.height / 2));
-    }, around);
-    await expect.poll(() => off('npf-art')).toBeLessThan(2);
-    await page.locator('#npf-stage-btn').click();
-    await expect.poll(() => off('npf-meters')).toBeLessThan(2);
   });
 
   test('the info button in the top bar: the details or the cover, from the big meters too', async ({ page }) => {

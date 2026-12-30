@@ -194,7 +194,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-round: 3px;
   --wx-badge-ink: var(--wx-danger-soft);
 }
-/* Wax: no colour of its own, and the grooves of a record around the cover in the player (nowplaying.js says where the cover is) */
+/* Wax: no colour of its own */
 [data-theme="wax"], [data-theme="wax"] [data-wx-part] {
   --wx-device-ink: var(--wx-on-surface);
   --wx-chart-hover: var(--wx-grey-500);
@@ -220,20 +220,8 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   }
 }
 [data-theme="wax"] [data-wx-part="bar"] {
-  --wp-cover-y: calc(100% - 33px);  /* the middle of the small cover: the last row of the bar */
-  --wx-part-image: repeating-radial-gradient(circle at 40px var(--wp-cover-y), transparent 0 21px, rgb(var(--wx-white) / 0.075) 21.5px 22.5px, transparent 23px 24px);
   background-color: rgb(var(--wx-bg));  /* nothing of a white page shows through */
   -webkit-backdrop-filter: none; backdrop-filter: none;
-}
-@media (min-width: 768px) {
-  [data-theme="wax"] [data-wx-part="bar"] { --wp-cover-y: calc(100% - 33px - env(safe-area-inset-bottom)); }
-}
-[data-theme="wax"] [data-wx-part="now"] {
-  --wx-part-image: repeating-radial-gradient(circle at var(--wp-cover-x, 50%) var(--wp-cover-y, 38%), transparent 0 46px, rgb(var(--wx-white) / 0.1) 46.5px 48px, transparent 48.5px 49px);
-  background-image: var(--wx-part-image);  /* .np-full sets its background after the parts */
-}
-@media (max-width: 767px) {
-  [data-theme="wax"] [data-wx-part="now"] { --wx-part-image: repeating-radial-gradient(circle at var(--wp-cover-x, 50%) var(--wp-cover-y, 28%), transparent 0 30px, rgb(var(--wx-white) / 0.1) 30.5px 32px, transparent 32.5px 33px); }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -1480,7 +1468,6 @@ body.np-full-open #now-playing { visibility: hidden; }
 }
 [data-wx-part][data-cover-color]::before { opacity: 1; }
 :is([data-theme="silver-hifi"], [data-theme="graphite"]) [data-wx-part="bar"][data-cover-color]::before { opacity: 0.6; }
-[data-theme="wax"] [data-wx-part="bar"]::before { background-image: var(--wx-part-image); }  /* the grooves, over the cover's colour too */
 .np-full.cover-tint .npf-bg { opacity: 0; }
 .npf-bg { transition: opacity 0.9s ease; }
 .npf-d-title, .npf-d-artist, .npf-facts, .npf-d-track, .npf-d-about { transition: color 0.9s ease; }
