@@ -154,6 +154,30 @@ class MovedTest(unittest.TestCase):
         self.assertEqual([a["title"] for a in self._shown()], ["The Singles"])
         self.assertEqual(boxsets.to_look_up(boxsets.candidates()), [])
 
+    def test_a_disc_outside_the_box_is_none_of_it(self):
+        """A copy of it that is an album of its own, or one that the owner took out."""
+        for take_out in (False, True):
+            with self.subTest(take_out=take_out):
+                self.doCleanups()
+                self.setUp()
+                self._box()
+                disc, there = self.music / "Ada/Singles/Dawn", self.music / "Mix/Dawn"
+                there.parent.mkdir()
+                if take_out:
+                    disc.rename(there)
+                else:
+                    shutil.copytree(disc, there)
+                    self.scan()
+                    with database.lock():
+                        database.conn().execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, 'night', 1)", (self.key("Mix/Dawn"),))
+                        database.conn().commit()
+                    shutil.rmtree(disc)
+                self.scan()
+                self.assertIn({"title": "Dawn", "folder": "Mix/Dawn"}, self._shown())
+                self.assertNotIn("Mix", str(database.query("SELECT * FROM u.box_sets")))
+                if not take_out:
+                    self.assertEqual([r["album_key"] for r in database.query("SELECT album_key FROM u.album_tags")], [self.key("Mix/Dawn")])
+
     def test_a_folder_that_is_no_set_stays_none(self):
         self.album("Other", "Other", "Kite", pad=100)
         self.album("Ada/Orbits 1", "Orbits 1")

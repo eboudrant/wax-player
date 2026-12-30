@@ -83,6 +83,8 @@ def follow_boxes(c, now_called: Callable[[set[str]], dict[str, str]]) -> int:
     for parent, signature, discs in c.execute("SELECT parent, signature, discs FROM u.box_sets").fetchall():
         sig, positions = json.loads(signature), json.loads(discs)
         names = now_called({parent} | {s[0] for s in sig} | {k.rpartition("\x1f")[0] for k in positions})
+        box = names.get(parent, parent)
+        names = {old: new for old, new in names.items() if old == parent or new.startswith(f"{box}/")}  # a disc elsewhere: a copy, or taken out
         if not names:
             continue
         sig = sorted([names.get(s[0], s[0]), *s[1:]] for s in sig)  # in the order of boxsets.candidates
