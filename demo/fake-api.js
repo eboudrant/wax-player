@@ -1687,10 +1687,10 @@
     const ok = body => ({ status: 200, body });
     const err = (status, error, extra = {}) => ({ status, body: { ...extra, error } });
 
-    /** What a client tells later (server/outbox.py): each line once. The pretend history takes no listens, and `older` knows only of other lines. */
+    /** What a client tells later (server/outbox.py): each line once. The pretend history takes no listens, and `older` knows only of other lines, but for an episode's place. */
     const told = new Map();  // the line's id -> true; and when each like and tag was last changed
     function outbox(body) {
-      const { lines, server, before } = body, now = Date.now() / 1000;
+      const { lines, server, before } = body, now = clock() / 1000;
       if (!Array.isArray(lines) || typeof server !== 'string' || typeof body.now !== 'number') return { status: 400, body: { error: 'send server, now, before and lines' } };
       if (lines.length > 100) return { status: 413, body: { error: '100 lines at most' } };
       if (server !== 'demo') return { status: 409, body: { error: 'these lines are for another server' } };
@@ -1699,8 +1699,19 @@
         const { id, what, at, profile, on } = line || {};
         if (typeof id !== 'string' || !/^[\w-]{16,64}$/.test(id)) return { id: String(id || ''), is: 'refused', why: 'line' };
         if (told.has(id)) return { id, is: 'known' };
-        if (!['listen', 'like', 'tag'].includes(what)) return { id, is: 'refused', why: typeof what === 'string' ? 'unknown' : 'line' };
+        if (!['listen', 'like', 'tag', 'episode'].includes(what)) return { id, is: 'refused', why: typeof what === 'string' ? 'unknown' : 'line' };
         if (!profiles().some(p => p.id === profile)) return { id, is: 'refused', why: 'profile' };
+        if (what === 'episode') {
+          if (!s.podcastsOn) return { id, is: 'refused', why: 'off' };
+          const e = episodeOf.get(line.episode), theirs = podcastsOf(profile);
+          if (typeof line.position !== 'number' || typeof line.played !== 'boolean') return { id, is: 'refused', why: 'line' };
+          if (!e || e.podcast !== line.podcast || !theirs.follows.includes(e.podcast) || (e.title !== line.title && e.published !== line.published)) return { id, is: 'refused', why: 'episode' };
+          told.set(id, true);
+          const then = Math.min(at, now), over = line.played || episodeOver(line.position, e.duration);
+          if (then <= (theirs.places[e.id]?.changed || 0)) return { id, is: 'older' };
+          theirs.places[e.id] = { position: over ? 0 : line.position, played: over, changed: then };
+          return { id, is: 'taken' };
+        }
         told.set(id, true);
         if (what === 'listen') return { id, is: 'taken' };
         const name = JSON.stringify([what, what === 'like' ? profile : String(line.tag).toLowerCase(), line.key || line.album]);

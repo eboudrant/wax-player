@@ -614,6 +614,38 @@ def keep_place(asked: int, who: str, position: float, duration: float, since: fl
     return kept > 0
 
 
+# ── told later (server/outbox.py, inside its lock and its commit) ──
+
+
+def said_later(c, who: str, podcast, asked, title, published) -> int | None:
+    """The row of the episode that a client means, when it is the one it was: `title` or `published` still as said, as a publisher may
+    correct one of them. None: not there, or this profile does not follow it; never which."""
+    if type(asked) is not int or not is_one(asked) or type(podcast) is not int or not 0 < podcast < 2**62:
+        return None
+    row = c.execute(
+        "SELECT e.id, e.title, e.published FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast"
+        " WHERE e.id = ? AND e.podcast = ? AND f.profile = ? AND f.ended IS NULL",
+        (asked - NUMBERS, podcast, who),
+    ).fetchone()
+    same = row and (row["title"] == title or (type(published) in (int, float) and row["published"] == published != 0))
+    return row["id"] if same else None
+
+
+def place_at(c, who: str, row: int, position: float, played: bool, at: float) -> bool:
+    """How far this profile was at that time. The last word wins, by time: True when this was it."""
+    length = c.execute("SELECT duration FROM u.podcast_episodes WHERE id = ?", (row,)).fetchone()["duration"]
+    ended = played or over(position, length)
+    return (
+        c.execute(
+            "INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(profile, episode) DO UPDATE SET position = excluded.position, played = excluded.played, changed = excluded.changed"
+            " WHERE excluded.changed > changed",
+            (who, row, 0.0 if ended else round(position, 1), ended, at),
+        ).rowcount
+        > 0
+    )
+
+
 # ── changes ───────────────────────────────────────────────
 
 

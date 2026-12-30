@@ -43,6 +43,7 @@ CAN: tuple[str, ...] = (
 # one_disc: a set of albums, or one album of several discs, can be one disc: "merged" and "tracks" in /api/sets/draft and /api/sets (server/albumsets.py)
 # jump: /api/player/jump, so many seconds from where the device is now (server/player.py)
 # podcasts: only while turned on (Settings > Experimental): /api/podcasts, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
+# episode_lines: with podcasts, /api/outbox takes how far one got in an episode without the server (server/outbox.py)
 # small_stream: only while it is turned on (Settings > Experimental): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
@@ -52,7 +53,7 @@ def answer() -> dict:
         "app": "wax-player",
         "api": API,
         "version": config.VERSION,
-        "can": [*CAN, *(["podcasts"] if podcasts.ready() else []), *(["small_stream"] if streamed.ready() else [])],
+        "can": [*CAN, *(["podcasts", "episode_lines"] if podcasts.ready() else []), *(["small_stream"] if streamed.ready() else [])],
         "library": database.library_id(),
         "server": database.server_id(),
     }
