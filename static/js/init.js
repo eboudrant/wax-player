@@ -139,3 +139,7 @@ document.addEventListener('visibilitychange', () => {
   pollStatus();
   if (!OUTSIDE) Updates.init();  // a new version: its card; an update that just happened: how it went
 })();
+
+// An iPhone enlarges the page when a field with small letters is tapped, and leaves it so: what is on the right is gone. Not with a largest scale said,
+// and two fingers enlarge it there all the same. Only there: elsewhere it would take that away
+if ('standalone' in navigator) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1';
