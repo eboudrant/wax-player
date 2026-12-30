@@ -11,13 +11,16 @@ Prompts summary: podcasts, one step after the other, each a small change. With a
   WebP), whatever the publisher calls it, with a limit of pixels. Only the sizes made from it are kept.
 - Nothing is fetched because somebody looks at a page. The thread that looks for new episodes does it, for podcasts that somebody follows, and the
   look at a link waits three seconds for its picture.
-- One that cannot be had is asked for again a day later, one that is here after 30 days. A picture that is here stays when the new one cannot be had.
-- A table in `library.db` says which picture belongs to which address, as a hash of it: an address can hold somebody's key. All of it can be fetched again,
-  so it is in no backup of the owner's data.
+- One that cannot be had is asked for again a day later, one that is here after 30 days. A picture that is here stays when the new one
+  cannot be had, also when the feed names another address for it.
+- A table in `library.db` says which picture belongs to which address, as a hash of it: an address can hold somebody's key. All of it can be fetched again.
+  Addresses that no podcast names any more are forgotten.
 
 ## Changes
 - `art_hash` in what a look finds, in the list of podcasts and in a podcast; `latest` in both, when its newest episode came out.
 - An episode that plays has the picture, also on the device, and the cover's colour.
+- Pictures have places of their own among what the server fetches: a slow one holds up no feed.
+- Chosen offline while the server runs, it looks for no episodes and no pictures any more.
 - After a seek, the wait before a slow device is sent to its place again always begins anew.
 - A test of the kept place looked at the player a moment too early now and then.
 
@@ -26,5 +29,5 @@ Prompts summary: podcasts, one step after the other, each a small change. With a
 - Not tried with a real podcast, nor with a real device.
 
 ## Files modified
-- `server/podcastpictures.py` (new), `server/podcasts.py`, `server/player.py`, `server/covercolors.py`, `server/covers.py`, `server/database.py`, `CLAUDE.md`
+- `server/podcastpictures.py` (new), `server/podcasts.py`, `server/player.py`, `server/covercolors.py`, `server/covers.py`, `server/outward.py`, `server/database.py`, `CLAUDE.md`
 - `tests/test_podcast_pictures.py` (new), `tests/test_podcast_play.py`

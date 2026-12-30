@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS cover_colors (
 CREATE TABLE IF NOT EXISTS podcast_pictures (
     address  TEXT PRIMARY KEY,
     art_hash TEXT NOT NULL,             -- '' for one that could not be had
-    tried    REAL NOT NULL
+    due      REAL NOT NULL              -- when it is asked for again
 );
 
 -- the albums the owner grouped into sets (server/albumsets.py), as they would be in `albums`

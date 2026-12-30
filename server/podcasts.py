@@ -165,7 +165,7 @@ def _online() -> None:
 
 
 def look(link) -> dict:
-    """What is at an address. Nothing is stored, and nothing is said of others who have it."""
+    """What is at an address. Nothing of it is stored but its picture (server/podcastpictures.py), and nothing is said of others who have it."""
     if not isinstance(link, str) or not link.strip():
         raise PodcastError("a link is needed")
     _online()
@@ -263,6 +263,7 @@ def _said(answer: outward.Answer, name: str) -> str:
 
 
 def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now: float) -> None:
+    podcastpictures.moved(c, c.execute("SELECT picture FROM u.podcasts WHERE id = ?", (podcast,)).fetchone()["picture"], feed.picture)
     c.execute(
         "UPDATE u.podcasts SET title = ?, author = ?, about = ?, picture = ?, etag = ?, modified = ? WHERE id = ?",
         (feed.title, feed.author, feed.about, feed.picture, _said(answer, "ETag"), _said(answer, "Last-Modified"), podcast),
@@ -365,6 +366,8 @@ def start_background() -> None:
         while True:
             _wake.wait(20)
             _wake.clear()
+            if not config.METADATA_ONLINE:
+                continue  # chosen since
             try:
                 if due_step() | picture_step():
                     _wake.set()  # perhaps there is another one
@@ -404,6 +407,7 @@ def tidy(c) -> None:
     )
     c.execute("DELETE FROM u.podcasts WHERE id NOT IN (SELECT podcast FROM u.podcast_follows /* every profile */)")
     c.execute("DELETE FROM u.podcast_episodes WHERE podcast NOT IN (SELECT id FROM u.podcasts)")
+    podcastpictures.tidy(c)
 
 
 # ── reading ───────────────────────────────────────────────
