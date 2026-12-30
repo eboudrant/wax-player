@@ -3515,6 +3515,57 @@ test.describe('Now Playing screen', () => {
 });
 
 test.describe('Smooth movements', () => {
+  /** Safari on a phone takes the colour of its bars from what appears at the page's edges: how often something did (theme.js lookAgain). */
+  const edgesOf = async (page, standalone) => {
+    await page.addInitScript(was => {
+      if (was !== null) Object.defineProperty(navigator, 'standalone', { get: () => was });
+      window.__edges = [];
+      new MutationObserver(all => all.forEach(m => m.addedNodes.forEach(n => {
+        if (n.className === 'wx-edge') window.__edges.push([n.getBoundingClientRect().top <= 0 ? 'top' : 'bottom', getComputedStyle(n).backgroundColor].join(' '));
+      }))).observe(document, { childList: true, subtree: true });
+    }, standalone);
+    await openLibrary(page, { status: { theme: 'wax' } });
+    await expect(page.locator('.wx-edge')).toHaveCount(0);
+    return () => page.evaluate(() => window.__edges.splice(0));
+  };
+  const [BLACK, WHITE] = ['rgb(17, 17, 17)', 'rgb(255, 255, 255)'].map(c => [`top ${c}`, `bottom ${c}`]);
+
+  test('the bars of Safari on a phone follow the theme, the light, and a dialog that closes', async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    const edges = await edgesOf(page, false);
+    await edges();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(edges).toEqual(BLACK);
+    await expect(page.locator('.wx-edge')).toHaveCount(0);  // for a moment only
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect.poll(edges).toEqual(info.project.name === 'mobile' ? WHITE : [WHITE[0], BLACK[1]]);  // the player's bar stands below on a wide page
+    await expect(page.locator('.wx-edge')).toHaveCount(0);
+    await page.evaluate(() => WaxDesign.apply('graphite', { save: false }));
+    await expect.poll(async () => (await edges()).length).toBe(2);
+    await expect(page.locator('.wx-edge')).toHaveCount(0);
+    await page.evaluate(() => AppModal.show('details-modal'));
+    await page.waitForTimeout(400);
+    expect(await edges()).toEqual([]);
+    await page.evaluate(() => AppModal.hide('details-modal'));
+    await expect.poll(async () => (await edges()).map(e => e.split(' ')[0])).toEqual(['bottom']);  // the top was not under it
+    await expect(page.locator('.wx-edge')).toHaveCount(0);
+    await page.evaluate(() => { WaxDesign.apply('wax', { save: false }); return NowPlaying.openScreen(); });
+    await landed(page);
+    await expect(page.locator('.wx-edge')).toHaveCount(0);
+    await edges();
+    await page.evaluate(() => WaxDesign.lookAgain());
+    expect(await edges()).toEqual(BLACK);  // a black screen over the white page
+  });
+
+  for (const [where, standalone] of [['in the Home Screen app', true], ['in another browser', null]]) {
+    test(`nothing is put at the edges of the page ${where}`, async ({ page }) => {
+      const edges = await edgesOf(page, standalone);
+      await page.evaluate(() => WaxDesign.apply('graphite', { save: false }));
+      await page.waitForTimeout(400);
+      expect(await edges()).toEqual([]);
+    });
+  }
+
   test('the player, its cover and an album open without Tailwind reading the page again', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#library');
