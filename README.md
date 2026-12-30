@@ -29,8 +29,8 @@ with the iOS and Android apps.
 | | |
 |---|---|
 | **In a browser** | The server has its own web page, for phones, tablets and computers: nothing else to install |
-| **iPhone and iPad app** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
-| **Android app** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
+| **iPhone and iPad** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
+| **Android** | Coming soon. Already running a server? [Get early access](https://forms.gle/TEHNQKTDuxRNKZ3B8) |
 
 Until the apps are here, add the web page to your phone's Home Screen: it then opens like an app.
 
