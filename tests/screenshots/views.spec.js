@@ -2261,6 +2261,19 @@ test.describe('Player', () => {
     expect(asked).toEqual([['player/play']]);
   });
 
+  test('a state of long ago said that music plays: the device is looked at again', async ({ page }) => {
+    const { asked, ask } = await asleepRoom(page);
+    await page.evaluate(() => {
+      clearTimeout(_playerPoll);
+      _schedulePoll = () => {};
+      playerState = { ...playerState, playing: true, standby: false, connected: true };
+      _levelAt = Date.now() - 3600 * 1000;
+      playAlbum(1);
+    });
+    await expect(ask).toBeVisible();
+    expect(asked).toEqual([]);
+  });
+
   test('a state of long ago and no answer: nothing is sent', async ({ page }) => {
     const { asked, ask } = await asleepRoom(page, { standby: false, connected: true });
     await page.evaluate(() => { clearTimeout(_playerPoll); _schedulePoll = () => {}; _levelAt = 0; });

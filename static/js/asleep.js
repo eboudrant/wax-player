@@ -63,8 +63,8 @@ const Asleep = (() => {
   /** Before a command that starts music on the page's device, when that is not this browser. True: it is not sent now. */
   async function asks({ start, body = {}, name = '', again }) {
     const zone = WaxZone.get(), stopped = halts;
-    if (!playerState?.playing && Date.now() - _levelAt > FRESH) {  // it may have gone to sleep, or woken up, since
-      const old = Date.now() - _levelAt > OLD;
+    const age = Date.now() - _levelAt, old = age > OLD;
+    if (old || (!playerState?.playing && age > FRESH)) {  // it may have gone to sleep, or woken up, since: also one that played long ago
       try {
         _applyState(await apiGet('/api/player', old ? LONG_LOOK : LOOK), zone);
       } catch (e) {  // else the state as it was
