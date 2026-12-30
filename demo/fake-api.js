@@ -1003,7 +1003,7 @@
         }
         case 'jump': {  // from where it is now: as server/player.py jumped, shared/cases/jump.json
           const t = current(), by = body.seconds, at = position();
-          if (!t) throw new Conflict('nothing is playing that can be moved');
+          if (!t || s.stopped || s.asleep?.[s.selected]) throw new Conflict('nothing is playing that can be moved');
           if (typeof by !== 'number' || !(Math.abs(by) <= 600)) throw new Error('seconds');
           s.posBase = by < 0 ? Math.max(0, at + by) : Math.max(at, Math.min(at + by, t.duration - 1));
           s.posAt = now();

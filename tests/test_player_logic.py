@@ -445,6 +445,50 @@ class PlayerLogicTest(unittest.TestCase):
         self.poll("PLAYING", 20)
         self.assertEqual(self.jumps(30, 30, 30, -30), ["0:00:50", "0:01:20", "0:01:50", "0:01:20"])
 
+    def test_small_quick_jumps_add_up_too(self):
+        for state in ("PLAYING", "PAUSED_PLAYBACK"):
+            for by, there in ((1, "123"), (2, "246"), (3, "369"), (-2, "864"), (5, "505")):
+                self.pl._seek_hold = None
+                self.poll(state, 20)
+                self.assertEqual("".join(x[-1] for x in self.jumps(by, by, by)), there, (state, by))
+
+    def test_a_jump_just_after_the_device_went_on(self):
+        self.poll("PLAYING", 199)
+        self.dev.uri, self.dev.rel = self.pl._item(1)[0], 1  # gapless: Song 2 plays, and nobody has looked yet
+        self.assertEqual(self.jumps(-30), ["0:00:00"], "the start of Song 2, not nearly the end of it")
+        self.assertEqual(self.pl.index, 1)
+
+    def test_a_jump_before_the_device_says_how_long_the_track_is(self):
+        self.poll("PLAYING", 20)
+        self.pl.duration = 0
+        self.assertEqual(self.jumps(600), ["0:03:19"])
+
+    def test_a_jump_does_not_count_from_past_the_end(self):
+        self.poll("PAUSED_PLAYBACK", 199)
+        self.pl.position = 204
+        self.assertEqual(self.jumps(-30), ["0:02:50"])
+
+    def test_a_jump_while_a_track_is_to_go_on_somewhere(self):
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+            goes_on = thread.call_args.kwargs["target"]
+            self.assertEqual(self.jumps(30, 30), [], "nothing yet")
+            self.dev.transport = self.pl.transport = "PLAYING"
+            with mock.patch.object(self.pl, "seek") as seek:
+                goes_on()
+            seek.assert_called_once_with(160)
+            self.pl.seek(10)  # a tap on the bar meanwhile: that is the last word
+            with mock.patch.object(self.pl, "seek") as seek:
+                goes_on()
+            seek.assert_not_called()
+
+    def test_a_jump_is_for_the_track_it_was_made_in(self):
+        self.poll("PLAYING", 20)
+        self.dev.calls.clear()
+        self.pl._seek_to(50, self.pl.queue[1])
+        self.assertNotIn("Seek", self.dev.calls)
+
     def test_two_jumps_at_once_add_up(self):
         self.poll("PAUSED_PLAYBACK", 20)
         sent, real_call = [], self.dev.call

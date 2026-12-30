@@ -88,6 +88,7 @@ class SeekHold:
     at: float
     index: int
     seen: float
+    was: float  # where it was before: as long as it is nearer to that, it has not made the seek
     played: float = 0.0
 
 
@@ -96,6 +97,18 @@ class Entry:
     entry: int  # stable id, carried in the media URL
     track: int  # library track id
     by: str = profiles.MAIN  # the profile that put it in the queue: its listen and play are theirs (server/profiles.py)
+
+
+@dataclass
+class Place:
+    """Where the music is (Player._where)."""
+
+    at: float
+    length: float  # of the track; 0: not known
+    moves: bool  # by the clock, not by a seek on its way
+    entry: Entry | None  # of our queue
+    elsewhere: otherserver.Music | None  # another server's music
+    goes_on: list | None  # Player._goes_on
 
 
 def _new_entry_id() -> int:
@@ -259,7 +272,8 @@ class Player:
         self._told = 0  # bumped after each command to the device (pause, play, stop): the same
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
-        self._jumps = threading.Lock()  # one jump after the other: each counts from where the one before leads
+        self._goes_on: list | None = None  # [when it was started, where it is to go on] for a track that does not play yet
+        self._jumps = threading.RLock()  # one jump after the other: each counts from where the one before leads
         self.outside = False  # of a browser that is not at home (server/access.py)
         self.listens = ""  # their profile, while it is whose
         self.whose = ""  # of somebody who signed in there: nobody else is given it (server/door.py)
@@ -975,9 +989,7 @@ class Player:
             if not elsewhere or command in ("play", "volume"):  # play: our own music takes the device
                 return None
         if command == "jump":
-            with self._jumps:  # a server from before has no jump, but it can seek
-                at, to = self._jump(jump_seconds(body))
-                return self._refresh() if to == at else self._tell_server(elsewhere, "seek", {"position": to})
+            return self.jump_by(jump_seconds(body))
         return self._tell_server(elsewhere, command, body)
 
     def _tell_server(self, elsewhere: otherserver.Music, command: str, body: dict) -> dict:
@@ -990,11 +1002,10 @@ class Player:
             if command in ("pause", "resume"):
                 self._switched_at = time.time()
                 self._said = "pause" if command == "pause" else "play", self._switched_at
-            self._seek_hold = None
-            if command == "seek":
-                self.clock.reset()
-                self.position, now = max(0.0, float(body.get("position", 0))), time.time()
-                self._seek_hold = SeekHold(self.position, now, OTHERS, now)
+            if command != "seek":
+                self._seek_hold = None
+            else:
+                self._hold_seek(max(0.0, float(body.get("position", 0))), OTHERS)
         return self._refresh()
 
     def _device_control(self, action: str, number: int = 0) -> dict | None:
@@ -1401,18 +1412,18 @@ class Player:
 
     def _seek_once_playing(self, position: float):
         """Seek as soon as the renderer plays the track just started (a Seek right after Play is refused by some)."""
-        started = self._started
+        mine = self._goes_on = [self._started, position]
 
         def run():
             for _ in range(40):
                 time.sleep(0.25)
-                if self._started != started:
+                if self._started != mine[0]:
                     return  # another track started meanwhile
                 if self.transport == "PLAYING":
-                    try:
-                        self.seek(position)
-                    except UpnpError:
-                        pass
+                    with self._jumps:  # a jump until then has moved it
+                        if self._goes_on is mine:
+                            with contextlib.suppress(UpnpError):
+                                self.seek(mine[1])
                     return
 
         threading.Thread(target=run, name="resume-seek", daemon=True).start()
@@ -1426,30 +1437,52 @@ class Player:
     def jump_by(self, by: float) -> dict:
         """So many seconds forward, or back, from where the device is now: several quick presses add up. It starts nothing."""
         with self._jumps:
-            at, to = self._jump(by)
-            if to != at:
-                self._seek_to(to)
+            place = self._where()
+            if place.length and place.at > place.length - 3 and place.moves:  # the next track may have begun since the last look
+                self._refresh()
+                place = self._where()
+            to = jumped(place.at, by, place.length)
+            if to == place.at:
+                pass
+            elif place.goes_on:
+                place.goes_on[1] = to  # it is to begin somewhere, once it plays: there then
+            elif place.elsewhere:
+                return self._tell_server(place.elsewhere, "seek", {"position": to})  # a server from before has no jump
+            else:
+                self._seek_to(to, place.entry)
         return self._refresh()
 
-    def _jump(self, by: float) -> tuple[float, float]:
-        """Where the music is at this moment, and where a jump leads."""
+    def _where(self) -> Place:
+        """Where the music is at this moment."""
         with self.lock:
             elsewhere = self.other if self.external else None
             ours = not self.external and 0 <= self.index < len(self.queue) and self._slept is None and not self.standby
             if self.transport not in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK") or not (elsewhere or ours):
                 raise UpnpError("nothing is playing that can be moved")
-            now, playing, hold, at = time.time(), self.transport == "PLAYING", self._seek_hold, self.position
-            if hold and hold.index == (OTHERS if elsewhere else self.index):  # on its way to the place of the last seek
+            now, playing, hold, at, moves = time.time(), self.transport == "PLAYING", self._seek_hold, self.position, False
+            goes_on = self._goes_on if ours and self._goes_on and self._goes_on[0] == self._started else None
+            if goes_on:
+                at = goes_on[1]
+            elif hold and hold.index == (OTHERS if elsewhere else self.index):  # on its way to the place of the last seek
                 at = hold.target + hold.played + (now - hold.seen if playing else 0.0)
-            elif playing and (precise := self.clock.position(now)) is not None:
-                at = precise
-            at = max(0.0, at)
-            return at, jumped(at, by, elsewhere.track["duration"] if elsewhere else self.duration)
+            elif playing:
+                moves, precise = True, self.clock.position(now)
+                at = at if precise is None else precise
+            entry = None if elsewhere else self.queue[self.index]
+            length = elsewhere.track["duration"] if elsewhere else self.duration
+            if entry and length <= 0:  # the device has not said it yet
+                track = database.get_track(entry.track)
+                length = (track and track["duration"]) or 0
+            return Place(max(0.0, min(at, length) if length else at), length or 0, moves, entry, elsewhere, goes_on)
 
-    def _seek_to(self, position: float) -> None:
+    def _seek_to(self, position: float, entry: Entry | None = None) -> None:
+        """`entry`: only while that one is on."""
         dev = self._dev()
         with self.lock:
             index = self.index
+            if entry and not (0 <= index < len(self.queue) and self.queue[index] is entry):
+                return
+            self._goes_on = None  # the last word is this one
             track = self.queue[index].track if 0 <= index < len(self.queue) else None
         hinted = track is not None and not dev.udn.startswith("browser:")
         if hinted:
@@ -1461,11 +1494,16 @@ class Player:
                 seektime.drop_hint(track)  # no seek: the device's next request is its own
             raise
         with self.lock:
-            self.clock.reset()
             self.lev.cancel()  # the album no longer ends when it was going to: timed again once the position is known
-            self.position = float(position)
-            now = time.time()
-            self._seek_hold = SeekHold(float(position), now, index, now)  # devices take a moment to report the new place
+            self._hold_seek(float(position), index)
+
+    def _hold_seek(self, target: float, index: int) -> None:
+        """(lock held) Devices take a moment to report the new place."""
+        now, hold = time.time(), self._seek_hold
+        was = hold.was + hold.played if hold and hold.index == index else self.position
+        self.clock.reset()
+        self.position = target
+        self._seek_hold = SeekHold(target, now, index, now, was)
 
     def _held_position(self, reported: float, playing: bool, qpos: int | None) -> float | None:
         """(lock held) The seek target, moved on by the time the device has played since, while the device still reports
@@ -1481,7 +1519,7 @@ class Player:
             hold.played += now - hold.seen  # buffering after the seek (TRANSITIONING) does not move it on
         hold.seen = now
         expected = hold.target + hold.played
-        if abs(reported - expected) <= 3.0:
+        if abs(reported - expected) <= 3.0 and abs(reported - expected) <= abs(reported - hold.was - hold.played):
             self._seek_hold = None  # the device is there
             return None
         return expected
