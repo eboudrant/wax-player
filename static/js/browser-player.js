@@ -427,6 +427,7 @@ const BrowserPlayer = (() => {
 
   // ── lock screen and media keys ──
 
+  const _onKey = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch (e) { /* not supported */ } };
   let metaKey = '';
   function onState(s) {
     if (s.zone !== udn) return;  // the state of another device: the lock screen keeps showing what plays here
@@ -442,10 +443,23 @@ const BrowserPlayer = (() => {
       }) : null;
     }
     navigator.mediaSession.playbackState = s.playing ? 'playing' : t ? 'paused' : 'none';
+    _keysFor(isEpisode(t));
+  }
+
+  /** The lock screen of an episode has 30 seconds back and forward where a track has previous and next. */
+  let keysOfEpisode = false;
+  function _keysFor(episode) {
+    if (keysOfEpisode === episode) return;
+    keysOfEpisode = episode;
+    const jump = by => () => ownCommand('jump', { seconds: by });
+    _onKey('previoustrack', episode ? null : () => ownCommand('previous'));
+    _onKey('nexttrack', episode ? null : () => ownCommand('next'));
+    _onKey('seekbackward', episode ? jump(-Podcasts.JUMP) : null);
+    _onKey('seekforward', episode ? jump(Podcasts.JUMP) : null);
   }
 
   if ('mediaSession' in navigator) {
-    const on = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch (e) { /* not supported */ } };
+    const on = _onKey;
     on('play', () => ownCommand('resume'));
     on('pause', () => ownCommand('pause'));
     on('previoustrack', () => ownCommand('previous'));

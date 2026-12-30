@@ -184,6 +184,7 @@ class Reader:
     def __init__(self, f: File, start: int, end: int, outside: bool = False):
         self.file, self.at, self.end, self.outside = f, start, end, outside
         self.holds = False  # a place at the publisher, or is about to
+        self.ended = False  # by end_all
         self._address = f.at
         self._answer: outward.Answer | None = None
         self._until = start  # the end of the part that is open
@@ -270,7 +271,7 @@ class Reader:
         with self._turn:
             self._gives = None
             patience = time.monotonic() + PATIENCE
-            while True:
+            while not self.ended:
                 piece, self._ready = self._ready, b""
                 began = time.monotonic()
                 try:
@@ -300,6 +301,7 @@ class Reader:
                 self._hang_up()
                 if not whole_part and not self._failed():  # a publisher may send less at a time than it was asked for
                     return b""
+            return b""
 
     def pieces(self):
         """Until the end, or until there is no more to be had: `at` then says how far it came."""
@@ -324,6 +326,15 @@ class Reader:
 
     def __exit__(self, *_) -> None:
         self.close()
+
+
+def end_all() -> None:
+    """Podcasts were turned off: nobody gets more of an episode. One that waits for its publisher now ends when that answers."""
+    with _lock:
+        readers = list(_readers)
+    for r in readers:
+        r.ended = True
+        r.let_go(0)
 
 
 def _make_room(outside: bool) -> bool:

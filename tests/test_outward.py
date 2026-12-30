@@ -450,7 +450,7 @@ class OnlyWay(unittest.TestCase):
         self.assertIsNone(re.search(r"environ|getenv|config\.|settings|check_hostname|CERT_NONE|_create_unverified", text))
 
     def test_no_second_way_for_podcasts(self):
-        way = re.compile(r"urlopen|http\.client|urllib\.request|socket|http_json|subprocess|ffmpeg|ffprobe|fetch_image")
+        way = re.compile(r"urlopen|http\.client|urllib\.request|socket|http_json|subprocess|ffmpeg|ffprobe|fetch_image|covers\.choose")
         self.assertRegex((SERVER / "metadata.py").read_text(), way)  # it would be seen
         for f in SERVER.glob("podcast*.py"):
             self.assertNotRegex(f.read_text(), way, f.name)

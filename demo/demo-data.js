@@ -218,7 +218,7 @@
       { id: 'demo-playlist-0004', name: 'Old favourites', changed: NOW - 40 * 86400, deleted_at: NOW - 5 * 86400, tracks: nth(top.slice(2, 7), 0) },
     ];
     return {
-      PLAYLISTS, NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverNear, coverSvg: FAKE.coverSvg,
+      PODCASTS: FAKE.PODCASTS, PODCAST_PLACES: FAKE.PODCAST_PLACES, PODCAST_FOUND: FAKE.PODCAST_FOUND, PLAYLISTS, NOW, ALBUMS, SETS, tracksFor, albumDetail, coverCandidates, waveformJson, metersJson: FAKE.metersJson, coverUrl, coverNear, coverSvg: FAKE.coverSvg,
       HISTORY, START_ALBUMS: [top[0].id, top[1].id],
       RENDERERS: FAKE.RENDERERS,
       LIBRARIES: {

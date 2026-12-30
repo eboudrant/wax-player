@@ -7,7 +7,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 const Keys = (() => {
-  const ROW = '[data-album-id], .queue-row, .track-row, .tl-track, .pl-line';
+  const ROW = '[data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .pod-line';
   const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]';
   const last = new WeakMap();  // a list -> the row it was left on
   let used = false;            // the last thing touched was the keyboard, not a mouse or a finger
@@ -102,7 +102,7 @@ const Keys = (() => {
   /** Draws a list again: what had the focus in it has it again, on the same album or track where it still is, else in the same place. */
   function keep(box, draw) {
     const place = box.contains(document.activeElement) ? _place(document.activeElement) : null;
-    const name = r => r.dataset.albumId || r.dataset.entry || r.dataset.trackId;
+    const name = r => r.dataset.albumId || r.dataset.entry || r.dataset.trackId || r.dataset.episode;
     const at = place && [...box.querySelectorAll(ROW)].indexOf(place.row);
     // by its name, not by its place: "Move down" is off on the last row, and what follows it is "Remove"
     const control = place && (document.activeElement.title || '');

@@ -7480,6 +7480,175 @@ test.describe('new versions (updates.js)', () => {
   });
 });
 
+test.describe('podcasts', () => {
+  const openTab = async (page, opts = {}) => {
+    await openLibrary(page, { live: 'podcasts', ...opts });
+    await page.locator('#browse-tabs [data-mode="podcasts"]').click();
+    await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
+  };
+  const openOne = async (page, id = 1) => {
+    await openLibrary(page, { live: 'podcasts' });
+    await page.goto(`/#podcast/${id}`);
+    await expect(page.locator('#podcast-body .pod-line').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  };
+  const says = page => page.locator('.pod-line').evaluateAll(rows => rows.slice(0, 3).map(r => r.querySelector('.pod-says').textContent.trim()));
+
+  test('off until they are turned on in Settings > Experimental', async ({ page }) => {
+    await mockApi(page);
+    let on = false;
+    await page.route('**/api/settings/podcasts', r => {
+      if (r.request().method() === 'POST') on = r.request().postDataJSON().on;
+      return r.fulfill({ json: { on, off: '' } });
+    });
+    const tab = page.locator('#browse-tabs [data-mode="podcasts"]');
+    await page.goto('/#library/podcasts');  // an address kept from before
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(tab).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+    const asked = [];
+    page.on('request', r => { if (r.url().includes('/api/podcasts')) asked.push(r.url()); });
+    await page.goto('about:blank');
+    await page.goto('/#podcast/1');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(page).toHaveURL(/#library$/);
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => { location.hash = '#library/podcasts'; });
+    await expect(page).toHaveURL(/#library$/);
+    expect(asked).toEqual([]);
+    await page.goto('/#settings/experimental');
+    await page.getByRole('switch', { name: 'Podcasts' }).click();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 turned on');
+    await expect(tab).not.toHaveClass(/hidden/);
+    await page.getByRole('switch', { name: 'Podcasts' }).click();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing turned on');
+    await expect(tab).toHaveClass(/hidden/);
+  });
+
+  test('the page of a podcast is left when they are turned off elsewhere', async ({ page }) => {
+    await openOne(page);
+    await page.evaluate(() => Podcasts.here(false));
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(page.locator('#browse-tabs [data-mode="podcasts"]')).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
+  test('the tab: going on, the podcasts, the search', async ({ page }) => {
+    await openTab(page);
+    await expect(page.locator('.pod-go-on')).toContainText('1 h 12 left');
+    await expect(page.locator('[data-podcast] h3')).toHaveText(['Night Drive', 'Small Rooms', 'The Harbour Hour', 'Two Turntables, One Kitchen']);
+    await expect(page.locator('.pod-news').first()).toHaveText('1 new');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('podcasts.png');
+    await page.locator('#filter-input').fill('ROOMS');
+    await expect(page.locator('[data-podcast] h3')).toHaveText(['Small Rooms']);
+    await expect(page.locator('.pod-go-on')).toHaveCount(0);
+    await page.locator('[data-podcast]').click();
+    await expect(page).toHaveURL(/#podcast\/2$/);
+    await page.locator('#podcast-body .album-back').click();
+    await expect(page).toHaveURL(/#library\/podcasts$/);
+    await page.locator('#browse-tabs [data-mode="albums"]').click();
+    await expect(page.locator('#podcast-add-wide')).toBeHidden();
+    await expect(page.locator('#sort-box')).toBeVisible();
+  });
+
+  test('one is added from a link', async ({ page }) => {
+    await openTab(page);
+    await page.locator(isDesktop(page) ? '#podcast-add-wide' : '#browse-body .btn-ghost-new').click();
+    const link = page.locator('#podcast-link'), yes = page.locator('#podcast-add-yes');
+    await expect(link).toBeFocused();
+    await expect(yes).toBeDisabled();
+    await link.fill('https://nothing.example/');
+    await expect(page.locator('#podcast-found')).toHaveText('No podcast found at this link.');
+    await expect(yes).toHaveText('Try again');
+    await expect(yes).toBeEnabled();
+    await link.fill('https://attic.example/feed');
+    await expect(page.locator('#podcast-found')).toContainText('3 episodes');
+    await expect(page.locator('#podcast-add .app-modal-content')).toHaveScreenshot('podcast-add.png');
+    await yes.click();
+    await expect(page.locator('#podcast-add')).toBeHidden();
+    await expect(page.locator('[data-podcast] h3')).toContainText(['Field Notes from the Attic']);
+  });
+
+  test('its page: new, begun and played, by hand and by the page', async ({ page }) => {
+    await openOne(page);
+    expect(await says(page)).toEqual([expect.stringMatching(/2 h 40$/), '1 h 12 left', 'Played · 2 h 37']);
+    await expect(page.locator('#podcast-play')).toHaveText('Go on · 1 h 12 left');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('podcast.png');
+    await page.locator('.pod-which .filter-chip', { hasText: 'New' }).click();
+    await expect(page.locator('.pod-line')).toHaveCount(1);
+    await page.locator('.pod-more').click();
+    await page.getByRole('menuitem', { name: 'Mark as played' }).click();
+    await expect(page.locator('#podcast-lines')).toContainText('Nothing new.');
+    await page.locator('.pod-which .filter-chip', { hasText: 'All' }).click();
+    await expect(page.locator('.pod-line').first()).toContainText('Played');
+    await page.locator('#podcast-more').scrollIntoViewIfNeeded();
+    await expect(page.locator('.pod-line')).toHaveCount(65);
+  });
+
+  test('nothing new, and back to all; one marked by hand is drawn at once', async ({ page }) => {
+    await openOne(page, 2);
+    const rows = await page.locator('.pod-line').count(), chip = name => page.locator('.pod-which .filter-chip', { hasText: name });
+    await chip('New').click();
+    await expect(page.locator('#podcast-lines')).toHaveText('Nothing new.');
+    await chip('All').click();
+    await expect(page.locator('.pod-line')).toHaveCount(rows);
+    await expect(page.locator('.pod-line').first()).toContainText('left');
+    await page.locator('.pod-more').first().click();
+    await page.getByRole('menuitem', { name: 'Mark as played' }).click();
+    await expect(page.locator('.pod-line').first()).toContainText('Played');
+    await expect(page.locator('#podcast-play')).not.toContainText('Go on');
+    await page.route('**/api/podcasts/2?*new=1', route => route.abort());
+    await chip('New').click();
+    await expect(chip('All')).toHaveClass(/active/);
+    await expect(page.locator('.pod-line')).toHaveCount(rows);
+  });
+
+  test('the episodes with the keyboard: arrows, and the focus stays when the list is drawn again', async ({ page }) => {
+    await openOne(page);
+    const title = n => page.locator('.pod-line').nth(n).locator('[data-act="row"]');
+    await title(0).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(title(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.pod-line.current')).toHaveCount(1);
+    await expect(title(1)).toBeFocused();
+  });
+
+  test('an episode plays: 30 seconds back and forward, no shuffle, no heart, its notes', async ({ page }) => {
+    await openOne(page);
+    const sent = [];
+    page.on('request', r => { if (r.url().includes('/api/player/')) sent.push([new URL(r.url()).pathname.slice(12), r.postDataJSON()]); });
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.locator('#now-playing .for-episode').last().click();
+    await expect.poll(() => sent.filter(([c]) => c !== 'queue').map(([c, b]) => [c, b.episode ? 'episode' : b.seconds])).toEqual([['play', 'episode'], ['jump', 30]]);
+    for (const id of ['#np-next', '#np-prev', '#now-playing [data-shuffle]']) await expect(page.locator(id)).toBeHidden();
+    await expect(page.locator('#now-playing .heart-btn')).toHaveCount(0);
+    await expect(page.locator('.pod-line.current')).toHaveCount(1);
+    await page.evaluate(() => openNowPlaying());
+    await expect(page.locator('#npf-dur')).toHaveText(/^\u22121:1\d:\d\d$/);
+    await expect(page.locator('#npf-artist')).toHaveText('Night Drive');
+    for (const id of ['#npf-stage-btn', '#npf-meters', '#npf-heart button']) await expect(page.locator(id)).toBeHidden();
+    await expect(page.locator('#npf-d-about')).toContainText('Wet streets');
+    await expect(page.locator('#np-full')).toHaveScreenshot('now-episode.png');
+    await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
+    await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
+    await expect(page.locator('#npf-next')).toBeVisible();
+  });
+
+  test('no longer followed, and back', async ({ page }) => {
+    await openOne(page, 3);
+    await page.locator('#podcast-body [aria-haspopup]').first().click();
+    await page.getByRole('menuitem', { name: 'Stop following' }).click();
+    await expect(page).toHaveURL(/#library\/podcasts$/);
+    await expect(page.locator('[data-podcast]')).toHaveCount(3);
+    await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('[data-podcast]')).toHaveCount(4);
+  });
+});
+
 test.describe('playlists', () => {
   const titles = page => page.locator('#playlist-lines .pl-title').allInnerTexts();
   const openTab = async (page, opts = {}) => {

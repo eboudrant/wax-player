@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import calibrate, config, database, devicetest, hello, history, libraries, meters, renderers, versions, waveform
+from server import calibrate, config, database, devicetest, hello, history, libraries, meters, podcasts, renderers, versions, waveform
 from server.handler import Handler
 
 SHARED = Path(__file__).parent.parent / "shared"
@@ -49,6 +49,9 @@ class SharedTest(unittest.TestCase):
         (root / "music").mkdir()
         cls.saved = (config.DATA_DIR, config.MUSIC_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE)
         config.DATA_DIR, config.MUSIC_DIR, config.METADATA_ONLINE, renderers.SETTINGS_FILE = root, root / "music", False, root / "settings.json"
+        shows = mock.patch.object(podcasts, "ready", lambda: True)  # an experiment, off at first
+        shows.start()
+        cls.addClassCleanup(shows.stop)
         database.connect(root / "library.db", root / "user.db")
         c = database.conn()
         # an album with all its tags, and one with as few as the scanner leaves
@@ -102,6 +105,13 @@ class SharedTest(unittest.TestCase):
         self.ask("POST", "/api/playlists/fake-playlist-0002/delete", {"sure": True})
         c = database.conn()
         c.execute("UPDATE u.playlist_tracks SET track_path = 'gone.flac' WHERE item = 2")
+        c.execute("INSERT INTO u.podcasts (id, feed, title) VALUES (1, 'https://radio.example/feed', 'Night Drive')")
+        c.execute("INSERT INTO u.podcast_follows (profile, podcast, since) VALUES ('main', 1, 0)")
+        c.execute(
+            "INSERT INTO u.podcast_episodes (id, podcast, key, url, title, notes, links, published, duration, seen, place)"
+            " VALUES (1065, 1, 'a', 'https://radio.example/a.mp3', 'Rain', '', 'https://radio.example/', 1, 1800, 1, 0)"
+        )
+        c.execute("INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES ('main', 1065, 60, 0, 1)")
         c.commit()
         outline = {"duration": 3.0, "points": [0, 180, 255]}
         levels = {"rate": 20, "duration": 3.0, "frames": 1, "levels": "yMjc3A=="}
@@ -140,7 +150,7 @@ class SharedTest(unittest.TestCase):
                 "app": "wax-player",
                 "api": hello.API,
                 "version": config.VERSION,
-                "can": list(hello.CAN),
+                "can": [*hello.CAN, "podcasts"],
                 "library": database.library_id(),
                 "server": database.server_id(),
             },

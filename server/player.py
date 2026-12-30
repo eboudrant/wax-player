@@ -142,6 +142,17 @@ def _entries(track_ids: list[int]) -> list[Entry]:
     return [Entry(_new_entry_id(), int(t), profiles.current()) for t in track_ids]
 
 
+def _without_episodes(moved: dict) -> dict:
+    """What `_hand_over` gave, with the music only. What played goes on when it is music."""
+    queue, index = moved["queue"], moved["index"]
+    music = [e for e in queue if not podcasts.is_one(e.track)]
+    if len(music) == len(queue):
+        return moved
+    here = 0 <= index < len(queue) and podcasts.is_one(queue[index].track)
+    before = sum(not podcasts.is_one(e.track) for e in queue[: max(0, index)])
+    return {**moved, "queue": music, "index": min(before, len(music) - 1) if index >= 0 else -1, **({"mode": "", "at": 0.0} if here else {})}
+
+
 def _reserve_entry_ids(used: list[int]) -> None:
     """New entries get ids above the restored ones, so no two entries ever share an id. Each device's queue is restored on
     its own, some long after the start (a browser's, when its page comes back): the ids only ever go up."""
@@ -359,7 +370,7 @@ class Player:
             saved_by = [profiles.MAIN] * len(paths)  # queue files from before profiles: the first profile's
         ids = database.track_ids_by_path([p for p in paths if not p.startswith(EPISODE)], since=self._kept_at)
         episodes = {p: int(p[len(EPISODE) :].split(".")[0]) for p in paths if re.fullmatch(re.escape(EPISODE) + r"[0-9]{12}\.\w{2,5}", p)}
-        ids.update({p: n for p, n in episodes.items() if podcasts.is_one(n) and podcasts.as_track(n)})
+        ids.update({p: n for p, n in episodes.items() if podcasts.ready() and podcasts.is_one(n) and podcasts.as_track(n)})
         try:
             index = int(saved.get("index", -1))
         except (TypeError, ValueError):
@@ -551,6 +562,8 @@ class Player:
         """(lock held) Take a queue handed over by _hand_over: it plays on from about the same point, or waits paused."""
         self._close_listen("stopped")
         self.listen_entry = None
+        if not podcasts.ready():  # turned off while the queue was on its way
+            moved = _without_episodes(moved)
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
         self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
         self.ended = moved.get("ended", False)
@@ -670,6 +683,8 @@ class Player:
         if not t:
             raise UpnpError("track no longer in the library")
         if podcasts.is_one(e.track):
+            if not podcasts.ready():
+                raise UpnpError("podcasts are turned off")
             kind = e.kind = podcastrelay.known_kind(e.track) or e.kind or UNKNOWN
             url = f"{self._base_url()}/media/{e.track}{EXTENSIONS[kind]}?e={e.entry}"
             art = f"{self._base_url()}/art/{t['art_hash']}-800.jpg" if t["art_hash"] else ""
@@ -755,6 +770,8 @@ class Player:
             held = self._holds(number)
             if number < self._chosen:
                 return self.state()  # other music was chosen while the device woke up
+            if any(map(podcasts.is_one, track_ids)) and not podcasts.ready():
+                raise UpnpError("podcasts are turned off")  # while the device woke up
             self.queue = _entries(track_ids)
             self.version += 1
             self.history_cursor = None
@@ -1062,6 +1079,22 @@ class Player:
         if held:
             return self._quiet(number)
         return self.state()  # a later command is the last word: another track was tapped, or a pause
+
+    def no_episodes(self) -> None:
+        """Podcasts were turned off: what plays of one ends, and none waits in the queue any more. How far it got stays kept."""
+        with self.lock:
+            music = [e for e in self.queue if not podcasts.is_one(e.track)]
+            if len(music) == len(self.queue):
+                return
+            e, before = self._current(), sum(not podcasts.is_one(e.track) for e in self.queue[: max(0, self.index)])
+            if e is None or not podcasts.is_one(e.track):
+                self.queue, self.index = music, before if e else -1
+                self._edited()
+                return
+            left = self._hand_over(stop=not self._slept)  # a device that sleeps is left alone
+            if music:  # it waits where the episode was
+                self.queue, self.repeat, self.shuffle, self._original = music, left["repeat"], left["shuffle"], left["original"]
+                self._stand_ready(min(before, len(music) - 1), 0.0)
 
     def clear_upcoming(self) -> dict:
         with self.lock:
@@ -2653,6 +2686,18 @@ def names_changed() -> None:
     for pl in players:
         with pl.lock:
             pl.version += 1
+
+
+def switch_podcasts(on: bool) -> dict:
+    """Settings > Experimental. Off: at once, for everybody."""
+    podcasts.turn_on(on)
+    if not on:
+        with _zones_lock:
+            players = {*_zones.values(), *([player] if player else [])}
+        for pl in players:
+            pl.no_episodes()
+        podcastrelay.end_all()
+    return podcasts.public()
 
 
 def anything_plays() -> bool:

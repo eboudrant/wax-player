@@ -85,7 +85,7 @@ in Settings > Backup wins over `BACKUP_DIR`, so look there too. Then ask the use
 **Another port.** First look that it is free. `HTTP_PORT`, or `--port` when the start command has it. Everybody at home needs a new bookmark, and a firewall
 the new number. Never lead an old rule of a proxy, a tunnel or the router to the new port.
 
-**Fewer things sent online.** `METADATA_ONLINE=0`, or `--offline`, ends the look-ups, the check for new versions and the **Update** button. Say so before. Backups to Google Drive and
+**Fewer things sent online.** `METADATA_ONLINE=0`, or `--offline`, ends the look-ups, podcasts, the check for new versions and the **Update** button. Say so before. Backups to Google Drive and
 Wax Everywhere are not part of it: they have switches of their own. To see how it is now: `curl -s http://<host-ip>:8780/api/setup`, `metadata_online`.
 
 ## 3. Away from home

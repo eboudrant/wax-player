@@ -314,6 +314,22 @@
     </div>
     <div class="lab-meta"><b>Classes</b> <code>np-volume</code> (its fill: <code>--fill</code>) <code>sync-bar</code> · <b>Tokens</b> primary, outline-v</div>
   </div>
+
+  <h2>Podcasts</h2>
+  <div class="lab-component">
+    <div class="lab-stage" style="align-items:flex-start">
+      <div class="lab-state" style="width:320px"><small>episodes: new, begun, played</small><div id="pod-lines" style="width:100%"></div></div>
+      <div class="lab-state" style="width:320px"><small>go on</small><div id="pod-go-on" style="width:100%"></div></div>
+      <div class="lab-state"><small>30 seconds, in the bar</small><span class="flex">
+        <button class="np-btn" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
+        <button class="np-btn" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button></span></div>
+      <div class="lab-state"><small>on the large player</small><span class="flex gap-4">
+        <button class="npf-btn" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
+        <button class="npf-btn" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button></span></div>
+    </div>
+    <div class="lab-meta"><b>From</b> <code>Podcasts.lineHtml()</code> <code>Podcasts.goOnHtml()</code> (podcasts.js) · <b>Classes</b> <code>pod-line</code> <code>.played</code>
+      <code>.current</code> <code>pod-dot</code> (never alone: a word says it too) <code>pod-bar</code> <code>pod-go-on</code> <code>jump-30</code> · <b>Tokens</b> danger, primary, outline, on-surface-v</div>
+  </div>
 </main>
 <div id="toast-container"></div>
 <script src="../js/helpers.js"></script>
@@ -325,6 +341,7 @@
 <script src="../js/links.js"></script>
 <script src="../js/longtitles.js"></script>
 <script src="../js/playlists.js"></script>
+<script src="../js/podcasts.js"></script>
 <script src="../js/album.js"></script>
 <script src="../js/discs.js"></script>
 <script src="../js/onedisc.js"></script>
@@ -362,6 +379,11 @@
   const pinLab = NumberBoxes.make(document.getElementById('pin-lab'), { name: 'A PIN, 4 digits', full: () => { pinLab.clear(); pinLab.wrong(true); }, changed: () => pinLab.wrong(false) });
   document.getElementById('edit-fields').innerHTML = AlbumEdit.fieldHtml(title, { value: 'Low Tide', files: 'Low Tide [WEB]', online: 'Low Tide' })
     + AlbumEdit.fieldHtml(year, { value: 2020, files: 2020, online: 2020 });
+  window.playerState = null;  // nothing plays here
+  const episode = { podcast: 1, duration: 9060, position: 0, played: false, new: false, published: Date.UTC(2026, 11, 5) / 1000 };
+  document.getElementById('pod-lines').innerHTML = [{ id: 1, title: 'Night Drive 32: Coast road', new: true }, { id: 2, title: 'Night Drive 31: After rain', position: 4740 },
+    { id: 3, title: 'Night Drive 29: Empty city', played: true }].map(e => Podcasts.lineHtml({ ...episode, ...e })).join('');
+  document.getElementById('pod-go-on').innerHTML = Podcasts.goOnHtml({ ...episode, id: 2, title: 'Night Drive 31: After rain', position: 4740 }, { title: 'Night Drive', art_hash: '' });
   document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl');
   document.getElementById('heart-on').innerHTML = heartButton('album', 2, true, 'text-xl');
   document.getElementById('heart-row').innerHTML = heartButton('track', 3, true);

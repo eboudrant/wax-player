@@ -26,7 +26,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, outward, podcastfeed, podcastpictures, profiles
+from server import config, database, outward, podcastfeed, podcastpictures, profiles, renderers
 
 log = logging.getLogger("wax-player")
 
@@ -92,6 +92,30 @@ class PodcastError(ValueError):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
+
+
+SETTING = "podcasts"  # in settings.json: an experiment, off until an admin turns it on in Settings > Experimental
+
+
+def is_on() -> bool:
+    return renderers.load_settings().get(SETTING) is True
+
+
+def ready() -> bool:
+    """Whether there are podcasts here. Not: nothing of them is answered, fetched or played, and what is kept stays for when they are on again."""
+    return config.METADATA_ONLINE and is_on()
+
+
+def public() -> dict:
+    """For Settings. `off`: why it cannot be turned on, "" when it can."""
+    return {"on": is_on(), "off": "" if config.METADATA_ONLINE else "This server does not go online."}
+
+
+def turn_on(on: bool) -> None:
+    """For player.switch_podcasts only, which ends what plays."""
+    renderers.save_settings(**{SETTING: on})
+    if on:
+        _wake.set()
 
 
 class NotHere(KeyError):
@@ -297,6 +321,9 @@ def _soon(least: float, most: float) -> float:
 # ── looking for new episodes ──────────────────────────────
 
 
+_unwritten: dict[int, float] = {}  # when one is due whose answer could not be written down: a full disk must not ask the publisher all the time
+
+
 def refresh(podcast: int) -> None:
     """Reads its feed again. A feed that fails is asked less and less often, a day apart at most."""
     rows = database.query("SELECT * FROM u.podcasts WHERE id = ?", (podcast,))
@@ -305,6 +332,7 @@ def refresh(podcast: int) -> None:
     p = rows[0]
     feed = answer = None
     why = ""
+    _unwritten[podcast] = time.time() + _soon(1, 1.5)
     try:
         answer, data = _read(p["feed"], {"If-None-Match": p["etag"] or None, "If-Modified-Since": p["modified"] or None})
         if answer.status == 200:
@@ -327,6 +355,7 @@ def refresh(podcast: int) -> None:
                 else:  # nothing new
                     c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", (now, now + _soon(1, 1.5), podcast))
                 c.commit()
+            _unwritten.pop(podcast, None)
         except Exception as e:  # noqa: BLE001
             why = e.__class__.__name__
     if why:
@@ -335,18 +364,18 @@ def refresh(podcast: int) -> None:
             later = now + _soon(1, 1.1) * min(24, 2 ** min(p["failures"] + 1, 5))
             c.execute("UPDATE u.podcasts SET failures = failures + 1, due = ? WHERE id = ?", (later, podcast))
             c.commit()
+        _unwritten.pop(podcast, None)
         log.info("podcast %d could not be read: %s", podcast, why)  # never its address
 
 
 def due_step() -> bool:
     """The feed that waits longest is read, if one is due. Only of podcasts that somebody follows."""
-    rows = database.query(
-        f"SELECT id FROM u.podcasts p WHERE due <= ? AND {_FOLLOWED} ORDER BY due LIMIT 1",  # nosec B608 - constants
-        (time.time(),),
-    )
-    if rows:
-        refresh(rows[0]["id"])
-    return bool(rows)
+    now = time.time()
+    rows = database.query(f"SELECT id FROM u.podcasts p WHERE due <= ? AND {_FOLLOWED} ORDER BY due", (now,))  # nosec B608 - constants
+    podcast = next((r["id"] for r in rows if _unwritten.get(r["id"], 0.0) <= now), None)
+    if podcast is not None:
+        refresh(podcast)
+    return podcast is not None
 
 
 def picture_step() -> bool:
@@ -366,11 +395,10 @@ def start_background() -> None:
         while True:
             _wake.wait(20)
             _wake.clear()
-            if not config.METADATA_ONLINE:
-                continue  # chosen since
+            if not ready():
+                continue
             try:
-                due_step()
-                if picture_step():
+                if due_step() | (ready() and picture_step()):
                     _wake.set()  # perhaps there is another one
                 if time.monotonic() - tidied > 6 * HOUR:
                     tidied = time.monotonic()
@@ -395,6 +423,7 @@ def check() -> dict:
             (now, now, now - CHECK_SECONDS),
         )
         c.commit()
+    _wake.set()
     return {"ok": True}
 
 
@@ -591,6 +620,8 @@ def keep_place(asked: int, who: str, position: float, duration: float, since: fl
 def address(asked, mine: bool) -> str:
     """Where an episode's file is. `mine`: only for who follows it; a player at home says nothing of who listens. It may hold somebody's key."""
     row = _row(asked)
+    if not ready():
+        raise NotHere
     with database.lock():
         if mine:
             episode(asked)

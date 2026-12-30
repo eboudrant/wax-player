@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -26,6 +27,7 @@ class Podcasts(unittest.TestCase):
             (renderers, "SETTINGS_FILE", self.root / "settings.json"),
             (podcasts, "_read", self._read),
             (podcasts, "_found", {}),
+            (podcasts, "_unwritten", {}),
         ):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -73,6 +75,12 @@ class Podcasts(unittest.TestCase):
         self.assertNotIn("secret", str(e.exception))
 
     # ── adding ──
+
+    def test_a_look_that_is_asked_for_begins_at_once(self):
+        self.follow(item(1))
+        podcasts._wake.clear()
+        podcasts.check()
+        self.assertTrue(podcasts._wake.is_set())
 
     def test_a_page_leads_to_its_feed(self):
         self.web = {"https://radio.example/show": PAGE.format("/feed").encode(), "https://radio.example/feed": feed(item(1) + item(2))}
@@ -279,6 +287,27 @@ class Podcasts(unittest.TestCase):
                 podcasts.due_step()
             self.assertFalse(podcasts.due_step(), where)
             self.assertNotIn("secret", "".join(said.output))
+
+    def test_a_full_disk_does_not_ask_again_and_again(self):
+        """And the one that waits does not hold up the others behind it."""
+        self.follow(item(1))
+        self.follow(item(1), "https://b.example/")
+        database.conn().execute("UPDATE u.podcasts SET due = id")
+        database.conn().commit()
+        self.asked.clear()
+        database.conn().execute("PRAGMA query_only = ON")
+        for _ in range(2):
+            with self.assertRaises(sqlite3.OperationalError):
+                podcasts.due_step()
+        self.assertFalse(podcasts.due_step())
+        self.assertEqual(len(self.asked), 2)
+        database.conn().execute("PRAGMA query_only = OFF")
+        self.assertFalse(podcasts.due_step(), "not at once")
+        for podcast in podcasts._unwritten:
+            podcasts._unwritten[podcast] = 0.0  # later
+        self.assertTrue(podcasts.due_step())
+        self.assertTrue(podcasts.due_step())
+        self.assertEqual((podcasts._unwritten, podcasts.due_step()), ({}, False))
 
     def test_a_server_without_the_internet(self):
         self.web[FEED] = feed(item(1))

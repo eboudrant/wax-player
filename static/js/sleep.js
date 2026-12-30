@@ -54,8 +54,10 @@ const Sleep = (() => {
 
   const inTime = left => (left < 90 ? 'in a minute' : `in ${Math.round(left / 60)} min`);
 
+  const track = () => (isEpisode(playerState?.track) ? 'episode' : 'track');  // what one line of the queue is called
+
   /** When the music stops: "in 28 min", "after this album". */
-  const when = t => (t.after ? `after this ${t.after}` : inTime(t.left));
+  const when = t => (t.after ? `after this ${t.after === 'track' ? track() : t.after}` : inTime(t.left));
 
   let open = false;  // its choices are shown: a tap on its line
 
@@ -81,7 +83,7 @@ const Sleep = (() => {
       <p class="text-xs ${t ? 'text-primary' : 'text-outline'} mb-2">${esc(t ? `${does} ${when(t)}` : does)}${t ? '' : ' after:'}</p>
       <div class="flex flex-wrap gap-2">
         ${MINUTES.map(m => chip(`${m} min`, { minutes: m }, false)).join('')}
-        ${ours ? chip('This track', { after: 'track' }, t?.after === 'track') + chip('This album', { after: 'album' }, t?.after === 'album') : ''}
+        ${ours ? chip(`This ${track()}`, { after: 'track' }, t?.after === 'track') + (track() === 'track' ? chip('This album', { after: 'album' }, t?.after === 'album') : '') : ''}
         ${t ? '<button class="update-link text-xs" onclick="Sleep.set({})">Turn off</button>' : ''}
       </div>` : ''}`;
     if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
@@ -110,10 +112,10 @@ const Sleep = (() => {
   function choices() {
     const s = playerState, t = s?.sleep;
     if (!s?.renderer || s.standby) return [];
-    const after = what => ({ name: `After this ${what}`, on: t?.after === what, run: () => set({ after: what }) });
+    const after = what => ({ name: `After this ${what === 'track' ? track() : what}`, on: t?.after === what, run: () => set({ after: what }) });
     return [
       ...MINUTES.map(m => ({ name: `In ${m} minutes`, icon: 'bi-clock', run: () => set({ minutes: m }) })),
-      ...(!s.external && s.queue_length ? [after('track'), after('album')] : []),
+      ...(!s.external && s.queue_length ? [after('track'), ...(track() === 'track' ? [after('album')] : [])] : []),
       ...(t ? [{ name: 'Turn off', icon: 'bi-x-lg', run: () => set({}) }] : []),
     ];
   }

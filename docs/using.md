@@ -19,6 +19,21 @@ https or on localhost (a browser rule).
 - **Meters**: **Timing** matches the needles to what you hear, and **Calibrate…** measures it while you tap along.
   **Sensitivity** is how far they move. The volume does not change them.
 
+## Podcasts
+
+Podcasts are new, and off at first: an admin turns them on for everybody in Settings > Experimental, at home. Turned off again, nothing is lost.
+
+In **Library > Podcasts**, press **Add a podcast** and paste the link of its page or of its feed. You see what was found before anything is added. This works
+at home only.
+
+- Tap an episode to play it. It goes on where you stopped, on every player and browser. **Go on** at the top is the one you began last.
+- While an episode plays, 30 seconds back and forward stand where previous and next are.
+- Each person follows their own podcasts. What you play while incognito keeps no place.
+- Wax Player fetches the episodes from the publisher while they play, and keeps none of them. The publisher sees your home's internet address, as with any
+  podcast app.
+
+It does not search for podcasts, download episodes or tell you about new ones: a number beside the podcast does.
+
 ## Discogs
 
 With a [personal access token](https://www.discogs.com/settings/developers) of your Discogs account, pasted in Settings >
@@ -51,6 +66,7 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 - **Queues**: one per player, or one that follows you from player to player.
 - **Now Playing**: a big cover and analog VU meters that move with the music.
 - **Playlists**: each person makes their own, from tracks and albums, at home and away.
+- **Podcasts**: from a link, and each person goes on where they stopped. Off until you turn them on in Settings > Experimental.
 - **History**: every listen, and Play resumes a track where it stopped. Likes, tags and statistics too. Incognito records nothing.
 - **Profiles**: several people, one library. Each has their own likes, history, statistics and theme.
 - **Album pages**: story, label, release date and missing covers, found online. Box sets are grouped as one album.

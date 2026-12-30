@@ -40,7 +40,7 @@ const NpLayout = (() => {
     // small meters only in the room the cover cannot use (a tall screen): never at the cover's expense
     const spare = roomH - fixed - art - g - m.note;
     let meters = spare >= MIN_METERS ? Math.floor(Math.min(spare, (panel - m.mg) / PAIR)) : 0;
-    if (meters < MIN_METERS) meters = 0;
+    if (meters < MIN_METERS || m.none) meters = 0;
     return { wide: false, gap: g, art, panel, meters, size: art, ok: fixed + art <= roomH + 1 && art >= MIN_COVER * Math.min(W, H - m.top) };
   }
 
@@ -65,7 +65,7 @@ const NpLayout = (() => {
     let F = rest(art);
     let meters = Math.floor(Math.min(art + m.scrub - F - m.note, (roomW - g - art - m.mg) / PAIR));
     let split = false;
-    if (meters < MIN_METERS) {
+    if (meters < MIN_METERS || m.none) {
       // no meters: the right column is shorter than the cover and its waveform. By a gap or less, a smaller cover keeps
       // every gap equal; by more, the cover stays as large as it can be and the rest goes between the text and the buttons.
       meters = 0;
@@ -142,7 +142,7 @@ const NpLayout = (() => {
    * The layout for a screen W x H (the Now Playing screen's box, top bar included) showing the cover or the big meters.
    * measure(wide, across): sets that layout on the page and gives its measures: top (the top bar's height), scrub (the
    * waveform and its times), wave (the waveform), transport, actions (the volume row), mg (between the two meters),
-   * note (under the meters, 0 when none), infoAt(width) (the title block at that width).
+   * note (under the meters, 0 when none), none (true: no small meters, whatever the room), infoAt(width) (the title block at that width).
    * Gives: wide (two columns), halves (a phone on its side: the cover alone in one of them), across (big meters above the rest), gap, art, panel (the text column's width), meters
    * (the small meters' height, 0: none), big (the big meters' width), and on two columns beside the cover: aligned
    * (panelH, pad: the right column's height, the room under the volume row), split (room between the text and the buttons).

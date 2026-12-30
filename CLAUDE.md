@@ -106,6 +106,9 @@ place, no device, nobody else), and a share each of answers, music and copies (`
 button that changes the library, a device or a setting gets it; the owner's guide is `docs/listen-from-outside.md`, linked from Settings > Wax Everywhere and the README; `server/outsidecheck.py` asks that address with a number of its own and looks at which port it arrives, home or outside, never "all is well" when it could not see,
 `server/playlists.py` + `static/js/playlists.js` (playlists, each profile's own: `u.playlists`, `u.playlist_tracks`; a change says what is done to which line, by its number `item`, never
 how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/playlists.json` runs on the server and on `demo/fake-api.js`; a track's buttons in every list are `Playlists.trackButtons`), `tests/test_playlists.py`,
+`static/js/podcasts.js` (the Podcasts tab, `#podcast/<id>`, adding from a link (home only), and what an episode is while it plays: `isEpisode(t)`, `body.plays-episode`, where
+`.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album, heart, waveform or levels: look at `isEpisode` before using a track's number;
+invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/volume-swipe.js` (how far a finger moves the volume: up or down 5 at most in any 250 ms, a flick exactly that, and nothing louder is given on the way;
 `shared/cases/volume-swipe.json`, `tests/volume-swipe.test.js`; to try with a finger: `static/lab/volume.html`),
@@ -140,7 +143,8 @@ repository: run it in each version's PR; it says what to expect, never what to o
 `tests/test_sleep.py`,
 `server/outward.py` (the one way out to an address that a person typed or a feed named, for podcasts: https to a public address only, each redirect looked at anew, limits; nothing
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
-`server/podcasts.py` (podcasts: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
+`server/podcasts.py` (podcasts, off until an admin turns them on in Settings > Experimental: `ready()` is the one question, asked before anything is answered, fetched or played,
+`player.switch_podcasts` ends what plays: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
 makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a DTD refused), `tests/test_podcasts.py`, `tests/test_podcastfeed.py`,
 `server/podcastrelay.py` (an episode, `/media/<n>` and `/api/files/<n>` from `podcasts.NUMBERS` up, passed on from its publisher while it plays: nothing kept, no ffmpeg ever, a pause gives the
 place back, two files never in one answer), `tests/test_podcastrelay.py`; an episode in the player: `Player.play_episode`, `player._track` (the one place that knows both kinds: `database.get_track` knows no

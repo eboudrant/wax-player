@@ -197,7 +197,8 @@ async function toggleIncognito() {
 const PLAYS = new Set(['play', 'resume', 'next', 'previous', 'queue/jump']);  // what starts music
 
 /** What a "play" is about, as the page knows it; '' when it is several albums, or not known. */
-function _musicName({ album_id, track_id, index, playlist, track_ids }) {
+function _musicName({ album_id, track_id, index, playlist, track_ids, episode }) {
+  if (episode !== undefined) return Podcasts.nameOf(episode);
   if (playlist !== undefined) return Playlists.nameOf(playlist);
   const seen = [...(_currentAlbum?.tracks || []), ..._searchResults];
   if (track_id !== undefined) return seen.find(t => t.id === track_id)?.title || '';
@@ -708,6 +709,7 @@ function _applyState(s, sent) {
   document.body.classList.toggle('has-now-playing', visible);
   if (typeof Waveform !== 'undefined') Waveform.update(visible ? s : null);
   CoverColors.update(t);
+  Podcasts.onState(s);
   if (typeof NowPlaying !== 'undefined') NowPlaying.update(s);
   if (!visible) return;
 
@@ -725,15 +727,15 @@ function _applyState(s, sent) {
     : (idleQueue ? `${s.queue_length} tracks queued` : 'Playing from another source'));
   if (!(typeof NowPlaying !== 'undefined' && NowPlaying.isOpen())) Marquee.playing(title);
   // the artist's name leads to the artist page (links.js); a tap on the rest opens the Now Playing screen
-  drawLinks(document.getElementById('np-artist'), t ? `${artistLink(t.artist)} · ${esc(t.album)}`
+  drawLinks(document.getElementById('np-artist'), isEpisode(t) ? Podcasts.link(t) : t ? `${artistLink(t.artist)} · ${esc(t.album)}`
     : now ? [artistLink(now.artist), esc(now.source || s.renderer.name)].filter(Boolean).join(' · ')
     : esc(idleQueue ? 'Press play to start' : s.renderer.name));
   document.getElementById('np-art').onclick = t || s.external ? openNowPlaying : null;  // the cover opens the full player
   const heart = document.getElementById('np-heart');
-  const heartKey = t ? `${t.id}:${t.liked}` : '';
+  const heartKey = t && !isEpisode(t) ? `${t.id}:${t.liked}` : '';
   if (heart.dataset.key !== heartKey) {  // redraw only on change, so a click is never swallowed
     heart.dataset.key = heartKey;
-    heart.innerHTML = t ? heartButton('track', t.id, t.liked, 'text-lg') : '';
+    heart.innerHTML = heartKey ? heartButton('track', t.id, t.liked, 'text-lg') : '';
   }
 
   const dur = t?.duration || now?.duration || 0;  // another source: progress shown, seeking stays with our tracks
@@ -894,7 +896,7 @@ function _queueRowHtml(it, total, current = -1) {
       ${art}
       <div class="min-w-0">
         <p ${rowKey([it.title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(it.title)}</p>
-        <p class="text-xs text-on-surface-v truncate">${esc(it.artist)} · ${esc(it.album)}</p>
+        <p class="text-xs text-on-surface-v truncate">${isEpisode(it) ? esc(it.album) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
       </div>
       <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${fmtDuration(it.duration)}</span>${buttons}</div>
     </div>`;
@@ -920,7 +922,7 @@ async function _loadQueue(force = false, opened = false) {
   const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
   const upcoming = items.filter(it => it.pos > q.index).length;
   const total = q.items.length;
-  _queueTracks = items.map(it => it.id);
+  _queueTracks = items.filter(it => !isEpisode(it)).map(it => it.id);
   const more = '<button id="queue-more" class="queue-more" onclick="_queueMenu(this)" title="More" aria-label="Save or clear what comes next" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>';
   let html = '';
   let last = null;
@@ -944,7 +946,7 @@ let _queueTracks = [];  // what plays and what comes next, as the list shows it
 /** Beside what it is about: everything after the current track, for Clear. */
 function _queueMenu(el) {
   PopMenu.toggle(el, 'queue', () => [
-    { name: 'Save as a playlist', icon: 'bi-music-note-list', run: () => Playlists.save(_queueTracks) },
+    ...(_queueTracks.length ? [{ name: 'Save as a playlist', icon: 'bi-music-note-list', run: () => Playlists.save(_queueTracks) }] : []),
     { name: 'Clear what comes next', icon: 'bi-trash3', run: () => clearUpcoming() },
   ]);
 }

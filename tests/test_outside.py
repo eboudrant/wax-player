@@ -120,6 +120,7 @@ class OutsideTest(test_door.Doors):
         self.assertLess(len(packed), len(page))
 
     def test_nothing_of_the_house_in_any_answer(self):
+        self.podcasts_on()
         with profiles.use(self.sam):
             userdata.set_like("album", 1, True)
         history.open_listen(1, 0, self.dev.name)  # at home
@@ -463,9 +464,17 @@ class OutsideTest(test_door.Doors):
     def test_all_changes_are_tried(self):
         self.assertEqual(tuple(w for w, _ in self.CHANGES), playlists.CHANGES)
 
+    def podcasts_on(self):
+        p = mock.patch.object(podcasts, "ready", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_podcasts_of_ones_own(self):
         """What makes the server fetch something is for home; a feed's address may hold a key and is not told."""
         there = mock.Mock(at="", status=200, headers={}), test_podcastfeed.feed(test_podcastfeed.item(1))
+        self.assertEqual(self.out("kim", "GET", "/api/podcasts")[0], 404, "off at first")
+        self.assertEqual(self.out("kim", "POST", "/api/settings/podcasts", {"on": True})[0], 403, "turned on at home only")
+        self.podcasts_on()
         with mock.patch.object(podcasts, "_read", return_value=there), mock.patch.object(config, "METADATA_ONLINE", True):
             podcasts.add(podcasts.look("https://files.example/feed?key=secret")["found"])
             for what in ("look", "add", "check"):

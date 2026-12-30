@@ -455,31 +455,40 @@ async function saveMaxVolume(input) {
   }
 }
 
-/** Settings > Experimental: what is tried out, off until it is turned on here (server/streamed.py). */
+/** Settings > Experimental: what is tried out, each off until it is turned on here. `path`: GET and POST /api/settings/<path>. */
+const EXPERIMENTS = [
+  { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. Follow a podcast by its link and pick up where you stopped.', done: s => Podcasts.chosen(s.on && !s.off) },
+  { path: 'small_stream', box: 'settings-small-stream', name: 'Compressed music away from home', says: 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.' },
+];
+const _experimentsOn = {};
+
 async function renderExperiments() {
-  let s;
-  try {
-    s = await apiGet('/api/settings/small_stream');
-  } catch (e) {
-    document.getElementById('settings-small-stream').innerHTML = '<p class="text-danger">Could not load this setting.</p>';
-    return;
-  }
-  _showExperiments(s);
+  await Promise.all(EXPERIMENTS.map(async x => {
+    try {
+      _showExperiment(x, await apiGet(`/api/settings/${x.path}`));
+    } catch (e) {
+      document.getElementById(x.box).innerHTML = '<p class="text-danger">Could not load this setting.</p>';
+    }
+  }));
 }
 
-function _showExperiments(s) {
-  document.getElementById('settings-small-stream').innerHTML = `
+function _showExperiment(x, s) {
+  document.getElementById(x.box).innerHTML = `
     <label class="flex items-center gap-4">
-      <span class="flex-1 text-sm text-on-surface">Compressed music away from home<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off)
-    : 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.'}</span></span>
-      <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} onchange="setSmallStream(this)">
+      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off) : x.says}</span></span>
+      <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} onchange="setExperiment(this, '${x.path}')">
     </label>`;
-  SettingsNav.summary('experimental', s.on ? '1 turned on' : 'Nothing turned on');
+  _experimentsOn[x.path] = s.on;
+  const n = Object.values(_experimentsOn).filter(Boolean).length;
+  SettingsNav.summary('experimental', n ? `${n} turned on` : 'Nothing turned on');
 }
 
-async function setSmallStream(input) {
+async function setExperiment(input, path) {
+  const x = EXPERIMENTS.find(x => x.path === path);
   try {
-    _showExperiments(await _filesPost('/api/settings/small_stream', { on: input.checked }));
+    const s = await _filesPost(`/api/settings/${path}`, { on: input.checked });
+    _showExperiment(x, s);
+    x.done?.(s);
   } catch (e) {
     toast(e instanceof TypeError ? 'Could not save the setting' : e.message, 'error');  // TypeError: no answer at all
     input.checked = !input.checked;
@@ -1139,6 +1148,7 @@ const SettingsNav = (() => {
     ['Browsers signed in from outside', 'outside', '#outside-browsers', 'sign out sessions devices remove log out old unused inactive clean up'],
     ['Invite a device', 'outside', '#outside-invite', 'invitation code qr scan phone tablet without google account'],
     ['The address for outside, and Google', 'outside', '#outside-setup', 'sign in client id secret name domain login'],
+    ['Podcasts', 'experimental', '#settings-podcasts', 'podcast episode feed rss show radio tab experiment'],
     ['Compressed music away from home', 'experimental', '#settings-small-stream', 'data mobile smaller compress mp3 stream lossless bandwidth slow experiment'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
     ['App', 'updates', '#updates-version', 'version update release about running number'],

@@ -246,6 +246,11 @@ async function loadDrawerAlbum(force = false) {
       ${playerState?.external ? 'The device plays from another source.' : 'Nothing playing. The album of the track playing shows here.'}</div>`;
     return;
   }
+  if (isEpisode(t)) {
+    if (force || _drawerAlbumId !== `episode:${t.id}`) Podcasts.inDrawer(el, t);
+    _drawerAlbumId = `episode:${t.id}`;
+    return;
+  }
   if (!force && _drawerAlbumId === t.album_id) {
     _markCurrentTrack();
     return;

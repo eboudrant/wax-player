@@ -12,7 +12,7 @@ import test_outward
 import test_signin
 from test_podcastfeed import feed, item
 
-from server import config, database, door, outward, podcastrelay, podcasts, profiles, signin
+from server import config, database, door, outward, podcastrelay, podcasts, profiles, renderers, signin
 
 URL = "https://files.example/walk1.mp3"
 SIZE = 3_000_000
@@ -26,7 +26,8 @@ class Publisher(test_outward.Internet, test_door.Doors):
         super().setUp()
         self.sound, self.mark, self.cuts, self.drip = SOUND, '"one"', [], None
         self.server.answers["/walk1.mp3"] = self.publisher
-        for obj, name, value in ((podcastrelay, "_known", {}), (podcastrelay, "_missed", {}), (config, "METADATA_ONLINE", True)):
+        for obj, name, value in ((podcastrelay, "_known", {}), (podcastrelay, "_missed", {}), (config, "METADATA_ONLINE", True),
+                                 (renderers, "SETTINGS_FILE", self.root / "settings.json")):  # fmt: skip
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -34,6 +35,7 @@ class Publisher(test_outward.Internet, test_door.Doors):
         p.start()
         self.addCleanup(p.stop)
         self.addCleanup(self.all_places_are_free)
+        renderers.save_settings(podcasts=True)
         with mock.patch.object(podcasts, "_read", lambda address, known=None: (mock.Mock(at=address, status=200, headers={}), feed(item(1)))):
             podcasts.add(podcasts.look("https://files.example/feed")["found"])
         self.number = podcasts.get(1)["items"][0]["id"]
@@ -144,8 +146,9 @@ class Relay(Publisher):
                 self.assertEqual((got, body), (status, b""), name)
 
     def test_offline_nothing_is_asked(self):
+        """Also with the switch on: podcasts are not there then."""
         with mock.patch.object(config, "METADATA_ONLINE", False):
-            self.assertEqual(self.get()[0], 502)
+            self.assertEqual(self.get()[0], 404)
         self.assertEqual(self.server.asked, [])
 
     def test_one_that_cannot_be_had_is_not_asked_again_at_once(self):

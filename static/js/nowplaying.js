@@ -30,7 +30,8 @@ const NowPlaying = (() => {
   let raf = 0;
   let wakeLock = null;
   let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged
-  let stage = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
+  let wanted = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
+  let stage = wanted;          // what it shows now: an episode has no meters, so its cover
   let side = localStorage.getItem(SIDE_KEY) === 'details' ? 'details' : 'cover';
   let returnHash = '';         // where Close goes back to when the screen was opened from a link
 
@@ -458,7 +459,7 @@ const NowPlaying = (() => {
     $('npf-fill').style.width = `${pct}%`;
     $('npf-thumb').style.left = `${pct}%`;
     const p = dur ? fmtDuration(pos) : '';
-    const d = dur ? fmtDuration(dur) : '';
+    const d = !dur ? '' : isEpisode(playerState?.track) ? `\u2212${fmtDuration(Math.max(0, dur - pos))}` : fmtDuration(dur);  // an episode: what is left
     if ($('npf-pos').textContent !== p) $('npf-pos').textContent = p;
     if ($('npf-dur').textContent !== d) $('npf-dur').textContent = d;
     const seek = $('npf-seek');  // every frame: the attributes only when they change
@@ -516,7 +517,13 @@ const NowPlaying = (() => {
     _showTheme();
     const t = s?.track;
     const now = !t && s?.external ? s.now : null;
-    if (t && levels?.trackId !== t.id) {
+    const episode = isEpisode(t);
+    if (stage !== (episode ? 'cover' : wanted)) {
+      stage = episode ? 'cover' : wanted;
+      _placeMeters();
+    }
+    if (episode) levels = null;
+    if (t && !episode && levels?.trackId !== t.id) {
       levels = null;
       _loadLevels(t.id);
     }
@@ -531,17 +538,20 @@ const NowPlaying = (() => {
     const idle = !t && !now;
     const title = t ? t.title : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
     const artist = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
-    const albumName = t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
+    const albumName = episode ? episodeDay : t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
     // beside the cover one line each (the whole of them on the details side, and as a tooltip)
     Marquee.text($('npf-title'), title);
     if (open) Marquee.playing($('npf-title'));
     $('npf-title').title = title;
-    const artistHtml = idle ? esc(artist) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
+    const artistHtml = idle ? esc(artist) : episode ? Podcasts.link(t) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
     drawLinks($('npf-artist'), artistHtml);
     const album = $('npf-album');
     album.textContent = albumName;
     album.disabled = !t;
     album.onclick = t ? () => openDrawer('album') : null;
+    const aboutIt = episode ? 'About this episode' : "The album's details";
+    $('npf-details-btn').title = $('npf-cover').title = aboutIt;
+    $('npf-details-btn').setAttribute('aria-label', aboutIt);
     $('npf-d-title').textContent = title;
     drawLinks($('npf-d-artist'), artistHtml);
     $('npf-d-album').textContent = albumName;
@@ -559,10 +569,10 @@ const NowPlaying = (() => {
     $('npf-seek').classList.toggle('no-track', !t?.duration);
 
     const heart = $('npf-heart');
-    const key = t ? `${t.id}:${t.liked}` : '';
+    const key = t && !episode ? `${t.id}:${t.liked}` : '';
     if (heart.dataset.key !== key) {
       heart.dataset.key = key;
-      heart.innerHTML = t ? heartButton('track', t.id, t.liked, 'text-2xl') : '';
+      heart.innerHTML = key ? heartButton('track', t.id, t.liked, 'text-2xl') : '';
     }
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
@@ -600,6 +610,7 @@ const NowPlaying = (() => {
   let factsKey;                // what the details show: an album id, or another source and its format
   let detailsAlbum = null;     // the playing album once it is in
   async function _showFacts(t, now) {
+    if (isEpisode(t)) return _showEpisode(t);
     const id = t?.album_id ?? null;
     const key = id ?? `other:${now?.encoding || ''}`;
     if (factsKey === key) { _showTrackLine(t); return; }  // the same: nothing to build again (the scroll stays)
@@ -622,6 +633,31 @@ const NowPlaying = (() => {
     _showFactsLine(playerState);
     _showTrackLine(playerState?.track);
     $('npf-d-about').innerHTML = _albumInfoHtml(a, true);
+    _showMore();
+  }
+
+  /** An episode: when it came out, under its podcast's name, and its notes on the details side. */
+  let episodeDay = '';
+  async function _showEpisode(t) {
+    const key = `episode:${t.id}:${playerState?.profile || ''}`;  // its notes are for whoever follows it
+    if (factsKey === key) return;
+    factsKey = key;
+    factsFor = detailsAlbum = null;
+    factsHtml = '';
+    _showFactsLine(null);
+    _showTrackLine(t);
+    $('npf-d-about').innerHTML = '';
+    $('npf-details').scrollTop = 0;
+    const say = day => { $('npf-album').textContent = $('npf-d-album').textContent = episodeDay = day; };
+    say('');
+    let e;
+    try { e = await Podcasts.withNotes(t.id); } catch (err) {
+      if (err.status !== 404 && factsKey === key) factsKey = undefined;  // again at the next update
+      return;  // 404: somebody else's podcast, its name is enough
+    }
+    if (factsKey !== key) return;
+    say(Podcasts.day(e.published));
+    $('npf-d-about').innerHTML = Podcasts.notesHtml(e);
     _showMore();
   }
 
@@ -669,7 +705,7 @@ const NowPlaying = (() => {
     const btn = $('npf-details-btn');
     btn.disabled = none;
     btn.setAttribute('aria-pressed', String(shown));
-    btn.title = shown ? 'Show the cover' : "The album's details";
+    btn.title = shown ? 'Show the cover' : isEpisode(playerState?.track) ? 'About this episode' : "The album's details";
     btn.setAttribute('aria-label', btn.title);
     const icon = `bi ${shown ? 'bi-info-circle-fill' : 'bi-info-circle'}`;
     if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
@@ -714,8 +750,8 @@ const NowPlaying = (() => {
   function showDetails() {
     if ($('npf-cover').disabled) return;
     if (stage === 'meters') {
-      stage = 'cover';
-      localStorage.setItem(STAGE_KEY, stage);
+      stage = wanted = 'cover';
+      localStorage.setItem(STAGE_KEY, wanted);
       side = 'details';
       localStorage.setItem(SIDE_KEY, side);
       _placeMeters();
@@ -775,9 +811,11 @@ const NowPlaying = (() => {
         transport: full.querySelector('.npf-transport').offsetHeight,
         actions: $('npf-actions').offsetHeight,
         mg: parseFloat(meters.columnGap) || 0,
+        none: isEpisode(playerState?.track),
         note: note.classList.contains('hidden') ? 0 : note.offsetHeight + (parseFloat(meters.rowGap) || 0),
         infoAt: width => {
           info.style.width = `${Math.max(0, width)}px`;
+          _cutTitle();
           const h = info.offsetHeight;
           info.style.width = '';
           return h;
@@ -799,13 +837,22 @@ const NowPlaying = (() => {
     set('--npf-big', r.big);
     set('--npf-panel-h', r.panelH);
     set('--npf-pad', r.pad);
+    _cutTitle();
     _showMore();
     _kick();
   }
 
+  /** An episode's title has two lines, as its end tells one from another. One that needs more has one, and slides (longtitles.js). */
+  function _cutTitle() {
+    const title = $('npf-title');
+    if (title.classList.contains('sliding')) return;
+    title.classList.remove('one-line');
+    if (isEpisode(playerState?.track)) title.classList.toggle('one-line', title.scrollHeight > title.clientHeight + parseFloat(getComputedStyle(title).fontSize) / 2);
+  }
+
   /** The text beside the cover (one line each, an empty one none) or the big meters (a title on two lines) changed: lay out again. */
   function _fitIfChanged() {
-    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden');
+    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden') + isEpisode(playerState?.track);
     if (key !== fitKey) { fitKey = key; _fitSoon(); }
   }
 
@@ -830,8 +877,8 @@ const NowPlaying = (() => {
   }
 
   function toggleStage() {
-    stage = stage === 'meters' ? 'cover' : 'meters';
-    localStorage.setItem(STAGE_KEY, stage);
+    stage = wanted = stage === 'meters' ? 'cover' : 'meters';
+    localStorage.setItem(STAGE_KEY, wanted);
     _placeMeters();
     _kick();
   }

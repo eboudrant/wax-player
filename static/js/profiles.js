@@ -127,6 +127,7 @@ const Profiles = (() => {
     for (const heart of ['np-heart', 'npf-heart']) delete $(heart).dataset.key;  // drawn anew also when the next one has not liked it either
     if (currentView !== 'album') { $('detail-body').innerHTML = ''; _currentAlbum = null; }  // gone back to, it would show the hearts of the one before
     _queueVersion = -1;
+    Podcasts.again();  // first: the drawer below shows an episode's notes
     _hist.items = [];
     _hist.next = null;
     _hist.key = '';
