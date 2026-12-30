@@ -249,16 +249,20 @@ def prune(dest_dir: Path, keep: int, prefix: str = PREFIX, spare: tuple[Path, ..
     return len(old)
 
 
+def _local_files() -> dict[str, Path]:
+    """The backups by name: of the chosen folder, and of wax-player's own, where those are from before another one was chosen."""
+    out = {}
+    for d in (config.BACKUP_DIR, local_dir()):
+        with contextlib.suppress(OSError):  # a share that is away: the others are wanted all the more
+            out.update({p.name: p for p in sorted(d.iterdir()) if NAME.match(p.name) and p.is_file()} if d.is_dir() else {})
+    return out
+
+
 def list_local() -> list[dict]:
-    d = local_dir()
-    if not d.is_dir():
-        return []
     out = []
-    for p in sorted(d.glob("wax-player-*.zip"), reverse=True):
-        if not NAME.match(p.name):
-            continue
+    for name, p in sorted(_local_files().items(), reverse=True):
         st = p.stat()
-        out.append({"name": p.name, "size": st.st_size, "created": st.st_mtime, "where": "local", "safety": not p.name.startswith(PREFIX)})
+        out.append({"name": name, "size": st.st_size, "created": st.st_mtime, "where": "local", "safety": not name.startswith(PREFIX)})
     return out
 
 
@@ -354,10 +358,8 @@ def restore_drive(file_id: str, exit_after: float | None = 1.5) -> dict:
 
 
 def local_file(name: str) -> Path:
-    if not NAME.match(name or ""):
-        raise BackupError("no such backup", 404)
-    p = local_dir() / name
-    if not p.is_file():
+    p = _local_files().get(name or "")
+    if p is None:
         raise BackupError("no such backup", 404)
     return p
 
