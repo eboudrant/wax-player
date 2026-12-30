@@ -7468,6 +7468,28 @@ test.describe('playlists', () => {
 // ── what is kept right on the library's pages when answers come late, or not at all ──
 
 test.describe('library: late answers and lost ones', () => {
+  test('a heart tapped twice, then another person is chosen before it is sent: it stays with the one who tapped', async ({ page }) => {
+    await openLibrary(page, { live: 'people' });
+    const kim = await page.evaluate(async () => {
+      const p = await apiPost('/api/profiles', { name: 'Kim', color: 'sky' });
+      return p.profiles.find(x => x.name === 'Kim').id;
+    });
+    await page.evaluate(() => { WaxProfile.set('main'); return pollStatus(); });
+    await page.goto('/#album/2');
+    const heart = page.locator('#detail-body [data-like="album:2"]');
+    await expect(heart).toBeVisible();
+    const sent = [];
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/like', async route => { sent.push(route.request().headers()['x-wax-profile']); await held; return answer(route, { ok: true }); });
+    await heart.click();
+    await expect.poll(() => sent.length).toBe(1);
+    await heart.click();
+    await page.evaluate(id => Profiles.choose(id), kim);
+    go();
+    await expect.poll(() => sent).toEqual(['main', 'main']);
+  });
+
   test('Liked, a search, the album and the history in the drawer: no answer is not "nothing", and a tap asks again', async ({ page }) => {
     await openLibrary(page);
     let away = true;

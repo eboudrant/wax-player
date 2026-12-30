@@ -86,10 +86,10 @@ function ownWords(e) {
   return e instanceof TypeError ? UNREACHABLE : e.message;
 }
 
-async function apiPost(path, body = {}, patience = 0) {
+async function apiPost(path, body = {}, patience = 0, extra = {}) {
   const r = await fetch(path, {
     method: 'POST',
-    headers: waxHeaders({ 'Content-Type': 'application/json' }),
+    headers: waxHeaders({ 'Content-Type': 'application/json', ...extra }),
     body: JSON.stringify(body),
     signal: patience ? AbortSignal.timeout?.(patience) : undefined,
   });
