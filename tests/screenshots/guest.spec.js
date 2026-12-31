@@ -95,8 +95,8 @@ test('a guest of a jam searches, adds a song and takes it back; names and titles
   await page.goto('/jam');
   await expect(page.locator('#next button'), "another's song has no cross").toHaveCount(0);
   await expect(page.locator('#found'), 'nothing is suggested').toBeHidden();
-  await page.getByLabel('Search the music here').fill('h');
-  await page.getByLabel('Search the music here').fill('hush');
+  await page.getByLabel('Search for a song to add').fill('h');
+  await page.getByLabel('Search for a song to add').fill('hush');
   await expect(page.locator('#found .title')).toHaveText(['<b>Hush</b>']);
   s.slow = 700;
   await plus(page).focus();
@@ -114,9 +114,9 @@ test('a guest of a jam searches, adds a song and takes it back; names and titles
   await expect(plus(page)).not.toHaveAttribute('aria-disabled');
   await expect(page.locator('#next h2'), 'the row is gone').toBeFocused();
   expect(s.asked).toEqual([['search', '?q=hush'], ['add', { song: 'w1' }], ['take', { item: 9 }]]);
-  await page.getByLabel('Search the music here').fill('none');
+  await page.getByLabel('Search for a song to add').fill('none');
   await expect(page.locator('#found .none')).toHaveText('Nothing found');
-  await page.getByLabel('Search the music here').fill('');
+  await page.getByLabel('Search for a song to add').fill('');
   await expect(page.locator('#found')).toBeHidden();
   await expect(page.locator('#says')).toHaveText('');
   await expect(page.locator('#heard')).toHaveText('<b>Hush</b> is added');

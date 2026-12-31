@@ -154,7 +154,7 @@
       } else li.append(el('span', 'round no'));  // the letters stay in one column
       return li;
     }));
-    $('next').querySelector('.none').textContent = s.next.length ? '' : 'Nothing waits. Add something.';
+    $('next').querySelector('.none').textContent = s.next.length ? '' : 'Nothing yet. Add the first song.';
     const mine = s.next.filter(it => it.by === s.you).length;
     $('mine').replaceChildren(...(mine ? [el('bdi', '', me.name), `, ${mine === 1 ? 'one of your songs is' : `${mine} of your songs are`} waiting`] : []));
     drawFound();
