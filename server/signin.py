@@ -148,7 +148,7 @@ def opened(d: dict) -> str:
 def is_on(d: dict | None = None) -> bool:
     """The port for outside may be open: an admin turned it on, there is an admin PIN, and the project's file does not forbid it. Otherwise nobody
     is signed in there, whatever they were a moment ago. `d`: the settings, when they were read already."""
-    return is_switched_on(d) and configured(d) and admins.locked() and not config.OUTSIDE_NEVER
+    return is_switched_on(d) and configured(d) and admins.locked() and admins.CAN and not config.OUTSIDE_NEVER
 
 
 def is_switched_on(d: dict | None = None) -> bool:

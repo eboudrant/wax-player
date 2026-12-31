@@ -479,8 +479,23 @@ class ByOtherMeans(Fetching):
             return ours
 
         self.make_dial = self.dial
+        self.by(make)
+
+    def by(self, make):
+        for name, put in (("ssl", None), ("_make", None)):
+            p = mock.patch.object(outward, name, put)
+            p.start()
+            self.addCleanup(p.stop)
         outward.lines_by(make)
-        self.addCleanup(outward.lines_by, None)
+
+    def test_there_is_only_ever_one_way(self):
+        with self.assertRaises(RuntimeError):  # once
+            outward.lines_by(lambda *_: None)
+        with mock.patch.multiple(outward, _make=None):  # none: nothing is called at all
+            self.refused("https://pod.example/feed", "nothing")
+        with mock.patch.multiple(outward, ssl=ssl, _make=None), self.assertRaises(RuntimeError):  # Python's own is there
+            outward.lines_by(lambda *_: None)
+        self.assertEqual((self.made, self.dialled), ([], []))
 
     def test_to_the_address_that_was_looked_at(self):
         self.answers("/feed", 302, Location="//files.example/new")
@@ -506,14 +521,14 @@ class ByOtherMeans(Fetching):
             self.addCleanup(theirs.close)
             return ours
 
-        outward.lines_by(silent)
+        self.by(silent)
         self.refused("https://pod.example/feed", "slow", outward.dataclasses.replace(FEED, seconds=0.4))
 
     def test_one_that_cannot_be_made(self):
         def none(ip, name, seconds):
-            raise OSError("https://pod.example is not reached")
+            raise ValueError("https://pod.example is not reached")
 
-        outward.lines_by(none)
+        self.by(none)
         self.refused("https://pod.example/feed", "nothing")
 
 

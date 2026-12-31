@@ -12,12 +12,13 @@ also start where Python has no `ssl`, and the one way out to the internet should
 - Inside another program nothing waits for a folder in a loop, and a restore does not start that program again: it is applied at its next start.
 - Without `ssl` all modules load. What needs it says so: a PIN cannot be kept (it needs OpenSSL), the outside address cannot be checked.
 - `outward.lines_by(make)`: another program makes the secured line, and only that. Which addresses may be called, the lookup, redirects, limits and
-  time stay in `outward.py`. The line goes to the very address that was looked at, with the certificate checked against the name. Nothing in the
-  server uses it, and a test holds that.
+  time stay in `outward.py`. The line goes to the very address that was looked at, with the certificate checked against the name. It can be
+  said once, and only where Python has no `ssl`: there is never a second way. Nothing in the server uses it, and a test holds that.
+- Inside another program the port for outside never opens, and a PIN that came with the data keeps shut what is an admin's.
 
 ## Changes
 - New `server/start.py`; `server.py` uses it.
-- `outward.py`, `outsidecheck.py`, `admins.py`, `backup.py`: as above.
+- `outward.py`, `outsidecheck.py`, `admins.py`, `signin.py`, `backup.py`: as above.
 
 ## Verification
 - `tests/test_start.py`: the server in a program without `ssl`, `resource`, `fcntl` and OpenSSL answers requests without a port, and starts no
@@ -26,5 +27,5 @@ also start where Python has no `ssl`, and the one way out to the internet should
 - The tests of the start, the stop, backups, the PIN and the data folder.
 
 ## Files modified
-`server.py`, `server/start.py`, `server/outward.py`, `server/outsidecheck.py`, `server/admins.py`, `server/backup.py`, `CLAUDE.md`,
+`server.py`, `server/start.py`, `server/outward.py`, `server/outsidecheck.py`, `server/admins.py`, `server/backup.py`, `server/signin.py`, `CLAUDE.md`,
 `tests/test_start.py`, `tests/test_outward.py`, `tests/test_datafolder.py`, `tests/test_appearance.py`

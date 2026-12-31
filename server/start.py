@@ -54,6 +54,7 @@ def _open(own: bool) -> None:
 def data(own: bool = True) -> None:
     """`own`: this process is the server's, so it may wait for its folder, and start again after a restore."""
     backup.may_restart = own
+    config.OUTSIDE_NEVER = config.OUTSIDE_NEVER or not own  # the port for outside is a server's: never inside another program
     backup.at_start()  # a restore asked for before the restart: its files in place before anything opens them
     backup.before_new_version()  # the data as the last version left it, before this one opens it
     appearance.at_start()  # before the databases are made: is there data already?

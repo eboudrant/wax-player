@@ -23,7 +23,7 @@ class Without:
             raise ImportError(name)
 
 sys.meta_path.insert(0, Without())
-os.environ.update(DATA_DIR=sys.argv[1], MUSIC_DIR="", METADATA_ONLINE="0", OUTSIDE="0", BONJOUR="0")
+os.environ.update(DATA_DIR=sys.argv[1], MUSIC_DIR="", METADATA_ONLINE="0", BONJOUR="0")
 did = []
 
 def told(event, args):
@@ -34,7 +34,7 @@ sys.addaudithook(told)
 import http.client, pkgutil, server
 for m in pkgutil.walk_packages(server.__path__, "server."):
     __import__(m.name)
-from server import admins, backup, outsidecheck, outward, start
+from server import admins, backup, config, outsidecheck, outward, signin, start
 
 start.data(own=False)
 start.begin(["podcasts"])
@@ -62,6 +62,10 @@ try:
     outsidecheck.look("wax.example")
 except outsidecheck.Busy as e:
     said["check"] = str(e)
+(config.DATA_DIR / "admin.json").write_text(json.dumps({"salt": "00", "pin": "00", "devices": {admins._token_hash("t"): 1}}))
+said["kept"] = [ask("POST", "/api/admin/unlock", {"pin": "2846"})[0], ask("POST", "/api/renderers/settings", {"x": 1})[0]]
+said["kept"] += [admins.may({"Cookie": admins.cookie("t")}), admins.locked()]
+said["outside"] = [config.OUTSIDE_NEVER, signin.is_on({"on": True, "by": signin.BY[True]})]
 for line in lines:
     line.join(5)
 said |= {"over": not any(line.is_alive() for line in lines), "did": did, "may_restart": backup.may_restart, "ssl": "ssl" in sys.modules}
@@ -80,6 +84,8 @@ class Inside(unittest.TestCase):
         self.assertEqual((said["hello"][0], said["hello"][1]["app"], said["status"]), (200, "wax-player", 200))
         self.assertEqual(said["pin"][0], 409, said["pin"])  # said, and no error of ours
         self.assertIn("OpenSSL", said["pin"][1]["error"])
+        self.assertEqual(said["kept"], [409, 403, False, True])  # a PIN that came with the data: what is an admin's stays shut
+        self.assertEqual(said["outside"], [True, False])
         self.assertEqual(said["feed"], "nothing")
         self.assertIn("no https", said["check"])
         self.assertEqual((said["did"], said["ssl"], said["may_restart"], said["over"]), ([], False, False, True))

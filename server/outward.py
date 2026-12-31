@@ -180,11 +180,14 @@ if ssl:
 _make: Callable[[str, str, float], socket.socket] | None = None
 
 
-def lines_by(make: Callable[[str, str, float], socket.socket] | None) -> None:
-    """From now on `make(ip, name, seconds)` makes each line, not Python's ssl; None: as before. It calls port 443 of that very `ip`, by TLS,
-    with the certificate checked against `name` as a browser does, through no proxy, and raises an OSError when any of it fails, in time.
-    It gives one end of a socket pair, or the like: what is written there goes to the other side, and what comes is read there."""
+def lines_by(make: Callable[[str, str, float], socket.socket]) -> None:
+    """`make(ip, name, seconds)` makes each line, where Python has no ssl, and only there: there is never a second way. Said once, before anything
+    is answered. It calls port 443 of that very `ip`, by TLS, with the certificate checked against `name` as a browser does, through no proxy,
+    and raises an error when any of it fails, in time; its words are repeated nowhere. It gives one end of a socket pair: what is written there
+    goes to the other side, what comes is read there, and the line ends when this end is closed."""
     global _make
+    if ssl or _make:
+        raise RuntimeError("there is a way already")
     _make = make
 
 
@@ -198,8 +201,11 @@ def _tls() -> ssl.SSLContext:
 def _given(ip: str, host: str, until: float) -> _Given:
     if _is_our_own(ip):
         raise Refused("nothing")
-    made = _make(ip, host, min(SILENCE, _left(until)))
-    line = _Given(fileno=made.detach())
+    seconds = min(SILENCE, _left(until))
+    try:
+        line = _Given(fileno=_make(ip, host, seconds).detach())
+    except Exception:  # another program's: whatever it is
+        raise OSError("no line") from None
     line.until = until
     line.settimeout(SILENCE)
     return line
@@ -209,10 +215,10 @@ def _connect(host: str, until: float) -> _InTime:
     for ip in _public(host, until):
         sock = None
         try:
-            if _make:
-                return _given(ip, host, until)
             if not ssl:
-                break
+                if not _make:
+                    break
+                return _given(ip, host, until)
             sock = _dial(ip, min(SILENCE, _left(until)))
             if _is_ourselves(sock):
                 raise Refused("nothing")
