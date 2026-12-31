@@ -2,7 +2,6 @@
 
 import contextlib
 import errno
-import importlib.util
 import io
 import os
 import re
@@ -15,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import datafolder
+from server import datafolder, start
 
 ROOT = Path(__file__).parent.parent
 ROOT_USER = hasattr(os, "geteuid") and os.geteuid() == 0
@@ -161,18 +160,23 @@ class DataFolder(unittest.TestCase):
         self.assertNotIn("Shared Folder", said)
 
     def test_databases_that_do_not_open_for_want_of_room_are_opened_again(self):
-        spec = importlib.util.spec_from_file_location("wax_program", ROOT / "server.py")
-        program = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(program)
-        database = mock.Mock()
-        database.connect.side_effect = [sqlite3.OperationalError("database or disk is full"), None]
-        with mock.patch.object(datafolder, "refused", return_value=OSError(errno.ENOSPC, "full")), mock.patch.object(datafolder, "wait") as wait:
-            program._open(database, self.data)
-        wait.assert_called_once_with(self.data, opened=False)
-        self.assertEqual(database.connect.call_count, 2)
-        database.connect.side_effect = sqlite3.OperationalError("something else")
-        with self.assertRaises(sqlite3.OperationalError):
-            program._open(database, self.data)
+        connect = mock.Mock(side_effect=[sqlite3.OperationalError("database or disk is full"), None])
+        with (
+            mock.patch.object(start.config, "DATA_DIR", self.data),
+            mock.patch.object(start.database, "connect", connect),
+            mock.patch.object(datafolder, "refused", return_value=OSError(errno.ENOSPC, "full")),
+            mock.patch.object(datafolder, "wait") as wait,
+        ):
+            start._open(own=True)
+            wait.assert_called_once_with(self.data, opened=False)
+            self.assertEqual(connect.call_count, 2)
+            connect.side_effect = sqlite3.OperationalError("database or disk is full")
+            with self.assertRaises(sqlite3.OperationalError):  # inside another program: that one is told, and not held up
+                start._open(own=False)
+            wait.assert_called_once()
+        connect.side_effect = sqlite3.OperationalError("something else")
+        with mock.patch.object(start.database, "connect", connect), self.assertRaises(sqlite3.OperationalError):
+            start._open(own=True)
 
     def test_every_name_in_the_data_folder_is_known_here(self):
         names = {n for f in (ROOT / "server").glob("*.py") for n in re.findall(r'DATA_DIR / "([^"]+)"', f.read_text())}

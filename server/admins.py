@@ -111,6 +111,10 @@ def _save(d: dict) -> None:
     os.replace(tmp, f)
 
 
+CAN = hasattr(hashlib, "scrypt")  # a Python without OpenSSL has none: no PIN can be kept or looked at there
+NO_WAY = "a PIN cannot be used here: this Python has no OpenSSL"
+
+
 def _hash(pin: str, salt: bytes) -> bytes:
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
 
@@ -162,7 +166,7 @@ def cookie(token: str) -> str:
 def known_device(headers) -> bool:
     """The PIN was typed on this device."""
     token = token_of(headers)
-    return bool(token) and _token_hash(token) in _load().get("devices", {})
+    return CAN and bool(token) and _token_hash(token) in _load().get("devices", {})
 
 
 def may(headers) -> bool:
@@ -209,6 +213,8 @@ def _check(pin, outside: bool = False) -> dict:
         raise AdminError("the PIN cannot be read: delete admin.json in Wax Player's data folder, then set a new one", 409)
     if not d:
         raise AdminError("there is no PIN", 409)
+    if not CAN:
+        raise AdminError(NO_WAY, 409)
     wait = int(_until[outside] - time.monotonic()) + 1
     if _until[outside] and wait > 0:
         raise AdminError(f"too many wrong PINs: try again in {_words(wait)}", 429, wait)
@@ -248,6 +254,8 @@ def set_pin(pin, current=None) -> str:
     """The first PIN, or another one: every other device is asked for it again. The token of the device that set it."""
     if not isinstance(pin, str) or not PIN_RE.fullmatch(pin):
         raise AdminError("a PIN is 4 to 12 digits")
+    if not CAN:
+        raise AdminError(NO_WAY, 409)
     if _easy(pin):  # before the one now is looked at: this is no try of it
         raise AdminError("That one is easy to guess. Choose another.")
     if not profiles.is_admin(profiles.current()):

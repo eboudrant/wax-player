@@ -15,11 +15,15 @@ import http.client
 import ipaddress
 import secrets
 import socket
-import ssl
 import threading
 import time
 
 from server import config
+
+try:
+    import ssl
+except ImportError:  # a Python without it: nothing is checked then
+    ssl = None
 
 HTTPS, HTTP = 443, 80
 SECONDS = 6  # for one address to answer
@@ -46,6 +50,8 @@ def look(host: str) -> dict:
     home: it came to home's port, by `port`; outside: to the right one, by every way; partly: by one, but another could not be looked at, or
     somebody is there at `port`; inside: to the right one, but the name leads straight into the house here; other: somebody else answered, with
     `status`; no_name: nobody knows this name; nothing: nobody answered. `trusted`: no browser will mind the certificate, as far as it was seen."""
+    if not ssl:
+        raise Busy("it cannot be checked here: this Python has no https")
     if not _one.acquire(blocking=False):
         raise Busy("it is being checked already")
     try:
