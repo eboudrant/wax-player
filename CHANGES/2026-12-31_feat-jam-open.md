@@ -19,8 +19,9 @@ The last part. With it the switch **A jam with friends** is in Settings > Experi
 - `server/jam.py` `BUILT` is True.
 
 ## Verification
-- `tests/test_jam.py` (off on a new server and on an updated one), `tests/test_jam_guests.py`, `tests/demo.test.js`.
-- Not tried yet with a real player.
+- `tests/test_jam.py` (off on a new server and on an updated one), `tests/test_backup.py` (and after a backup from before), `tests/test_jam_guests.py`, `tests/demo.test.js`.
+- Tried in a whole with a pretend player that refuses the next song, answers late (2 and 14 seconds) or takes a change after the song has begun: the right order, Pause and Stop at home
+  stay the last word, nothing hangs. The last kind plays about a second of the wrong song first. Not tried yet with a real player.
 
 ## Files modified
-- `server/jam.py`, `server/door.py`, `demo/fake-api.js`, `shared/examples/`, `docs/jam.md`, `docs/listen-from-outside.md`, `docs/using.md`, `docs/queues.md`, `docs/README.md`, `tests/test_jam.py`, `tests/test_jam_guests.py`, `tests/demo.test.js`, `CLAUDE.md`
+- `server/jam.py`, `server/door.py`, `demo/fake-api.js`, `shared/examples/`, `docs/jam.md`, `docs/listen-from-outside.md`, `docs/using.md`, `docs/queues.md`, `docs/README.md`, `tests/test_jam.py`, `tests/test_jam_guests.py`, `tests/test_backup.py`, `tests/demo.test.js`, `CLAUDE.md`

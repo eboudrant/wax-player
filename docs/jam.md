@@ -36,4 +36,6 @@ What they add counts in nobody's history or statistics.
 - When everything has played, a song that a guest adds in the next 5 minutes starts the music again. After Stop or Pause only you do.
 - **End the jam** in the window ends it at once, for everybody at home to press. It also ends after 6 hours, after 30 minutes without music, when the music goes on in a browser, when its player is gone, and when Wax Player restarts or the switch or Wax Everywhere is turned off. The songs that wait stay in your queue. The names, the code and the list of guests are gone.
 - Can a friend not open the page? Look whether their phone has internet: on some home networks your address for outside does not open from inside. Mobile data helps.
+- It is new. Tried with pretend players so far, also with some that answer late or refuse the next song. A player that takes a changed next song too late may play the wrong one for
+  about a second before the right one begins. Does yours do more than that? [Tell us](https://github.com/eboudrant/wax-player/issues).
 - A jam is for you and your friends in private. Music in a public place needs a licence there.
