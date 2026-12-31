@@ -13,9 +13,8 @@ const Waveform = (() => {
   // played part ends (--wx-wave-pointer: its colour)
   const SPLIT = 0.68;  // the bars above the base line; the reflection below takes the rest
   const RISES = 300, SETTLES = 400;  // ms: a part that has just come, and the last step, when all of it is there
-  const ASKS = 2000;    // ms between two looks at one that grows
   let wave = null;      // { trackId, points, until }: one shape, drawn in every seek bar. until: it goes so far, in seconds; none: it is whole
-  let asked = 0;        // when a part was asked for last
+  let asked = '';       // the part that was asked for last: which episode, and how far it had come
   let plain = null;     // the episode that was seen without any: its first part rises, one that was there before simply stands
   let loadingId = null;
   let room = false;     // an episode plays: its waveform can come while it does, so its place is kept free
@@ -59,18 +58,19 @@ const Waveform = (() => {
     loadingId = null;
     wave = data && Array.isArray(data.points) && data.points.length ? { trackId, points: data.points } : null;
     if (!wave && there) none = trackId;
+    asked = '';  // a part that comes now is asked for anew
     _mode();
   }
 
   /** The part so far of one that is being made. */
-  async function _part(trackId) {
-    if (loadingId || !Object.values(TARGETS).some(t => t.dur) || performance.now() - asked < ASKS) return;
-    asked = performance.now();
+  async function _part(trackId, step) {
+    if (loadingId || !Object.values(TARGETS).some(t => t.dur) || asked === `${trackId} ${step}`) return;
+    asked = `${trackId} ${step}`;
     let data = null;
     try {
       const r = await fetch(`/api/tracks/${trackId}/waveform?part=1`);
       if (r.ok) data = await r.json();
-    } catch (e) { /* at the next look */ }
+    } catch (e) { /* with the next part */ }
     if (comes !== trackId || loadingId || !data?.points?.length || (wave && !(data.until > wave.until))) return;  // meanwhile another, or all of it
     const first = !wave;
     wave = { trackId, points: data.points, until: data.until };
@@ -96,18 +96,21 @@ const Waveform = (() => {
     const t = s?.track;
     const had = room;
     room = !!t && !s.external && isEpisode(t);
-    comes = room && !t.waveform && t.waveform_coming ? t.id : null;
+    comes = room && !t.waveform && t.waveform_part ? t.id : null;
     if (comes) {
       loadingId = null;
       if (none === comes) none = null;  // there was none, and now there will be
       const other = wave && (wave.trackId !== comes || !wave.until);  // of another track, or of the file that played before
       if (other) wave = null;
+      if (other) asked = '';
       if (waits || room !== had || other) _mode();
-      _part(comes);
+      else if (wave && !_held() && Object.values(TARGETS).some(x => x.cache && x.cache.wave !== wave)) draw();  // what came under a finger
+      _part(comes, t.waveform_part);
       return;
     }
     if (!t || s.external || (isEpisode(t) && !t.waveform)) {  // an episode has one a while after it was played first
       plain = room ? t.id : null;
+      asked = '';
       loadingId = null;
       if (wave?.until && wave.trackId === t?.id && _held()) return;  // the part was dropped: at the next look after the finger let go
       wave = null;

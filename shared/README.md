@@ -46,10 +46,10 @@ queue, the music stops after it, and repeat does not apply. In `/api/player` and
 playlist. `short_title`, also in the podcast's list, is what to show: without what nearly all titles of a podcast begin with, often its name (so show that
 beside it, but not on its own page). `title` is the publisher's own, for its details and for searching. `"waveform"` in `/api/player` is true once
 `/api/tracks/<number>/waveform` has one: some minutes after an episode was first played at home, so it can come while it plays. Asked before that, it answers 404 and starts
-nothing. `"waveform_coming"` is true while it is being made and a part of it is there: `/api/tracks/<number>/waveform?part=1` then answers `{"until": 1200.5, "points": [...]}`, the points
-of the seconds up to `until`, evenly, 1000 at most, on nearly the scale of the whole. Ask again every two seconds or so; once it is whole the same address gives all of it, with `duration` in
-place of `until`. Only for the profile that plays it, at home and not in private
-listening. Do not keep a part, or a device's copy of it. Both false: there is none, or the part was dropped again. The same with `"meters"` and `/api/tracks/<number>/meters`, which come a little later from the same file. `"meters_coming"` is true while they are being made or are to
+nothing. `"waveform_part"` is more than 0 while it is being made and a part of it is there, and another number, 40 of them at most, each time there is more:
+`/api/tracks/<number>/waveform?part=1` then answers `{"until": 1200.5, "points": [...]}`, the points of the seconds up to `until`, evenly, 1000 at most, on nearly the scale of the whole. Ask
+when the number changes, never on a timer: `/api/events` tells of it. Only for the profile that plays it, at home and not in private listening. Do not keep a part. 0 with `"waveform"` false:
+there is none, or the part was dropped again. The same with `"meters"` and `/api/tracks/<number>/meters`, which come a little later from the same file. `"meters_coming"` is true while they are being made or are to
 be, as long as it plays: a place for them can be kept free. Both false, or missing: there will be none, for whatever reason. None for an episode of more than six hours. From
 outside `"meters_coming"` is always false. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
 `cases/podcasts.json`. 404: not one of this profile's.

@@ -208,8 +208,10 @@ class Outlines(test_podcastrelay.Publisher):
             self.assertEqual(self.get(f"/api/tracks/{self.number}/waveform")[0], 404)
             self.assertTrue(self.grows())
             self.assertIn("no-store", self.get(f"/api/tracks/{self.number}/waveform?part=1")[1].get_all("Cache-Control"))
+            self.assertEqual((self.grows(duration=40.0), self.grows(duration=0.0)), (1 + int(part["until"]), episodewave.STEPS))
             gate.set()
             self.over()
+            self.assertEqual(self.grows(), 0)
             self.assertIsNone(episodewave.part(self.number, "main"))
             got = episodewave.get(self.number, mine=False)
             self.assertAlmostEqual(got["duration"], 40, delta=0.6)
@@ -692,7 +694,7 @@ class Outlines(test_podcastrelay.Publisher):
         return episodewave.words(self.number, who, duration, outside, quiet)
 
     def grows(self, **how):
-        return self.words(**how)["waveform_coming"]
+        return self.words(**how)["waveform_part"]
 
     def says(self, **how):
         """(there are levels, they are to come)"""

@@ -61,6 +61,7 @@ LINES = 400  # bytes of ffmpeg's words for a frame of the levels, about twice wh
 ENDED = (255, -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL)  # how ffmpeg ends when somebody else ends it: the system at a stop, or for want of memory
 SEEN = 5.0  # seconds that a page's look is good for
 FORMATS = {"audio/mpeg": "mp3", "audio/aac": "aac", "audio/mp4": "mov", "audio/flac": "flac", "audio/wav": "wav", "audio/aiff": "aiff"}
+STEPS = 40  # so often a page is told that there is more of one that comes
 SHORT = 600.0  # seconds: read as it comes, a file is said to be up to a SLICE longer (what its encoder added at the end). There it counts
 COMING = ("mp3", "aac")  # what can be read from its beginning on, before the end is here
 LOUD = -14.0  # dB: the loudest place of one that is not all here yet, at least. Few talk louder, and the part then keeps its heights
@@ -165,6 +166,14 @@ def coming(number: int, who: str) -> bool:
     return bool(mine and (not plays or plays.size == job.size) and config.WAVEFORM and podcasts.ready() and podcasts.follows(number, who))
 
 
+def step(number: int, who: str, duration: float) -> int:
+    """How far the part has come, from 1 to STEPS, 0 when there is none: with the state of what plays, so that nobody asks before there is more."""
+    if not coming(number, who):
+        return 0
+    until = len(_job.part) * SLICE if _job else 0.0
+    return min(STEPS, 1 + int(STEPS * until / max(duration, until, 1.0)))
+
+
 def part(number: int, who: str) -> dict | None:
     """What there is of an outline that is being made: `points` for the seconds up to `until`, evenly. For home only."""
     job = _job
@@ -196,7 +205,8 @@ def words(number: int, who: str, duration: float, outside: bool, quiet: bool) ->
         return said
     if len(_seen) > 100:
         _seen.clear()
-    said = {"waveform_coming": not outside and not quiet and asked[-2] and coming(number, who), "meters": False, "meters_coming": False}
+    grows = not outside and not quiet and asked[-2]
+    said = {"waveform_part": step(number, who, duration) if grows else 0, "meters": False, "meters_coming": False}
     if config.WAVEFORM and podcasts.ready() and (mine := podcasts.follows(number, who) or not outside):
         key = _key(number)
         points, _, due, fits = _row(number, key)

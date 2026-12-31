@@ -2877,11 +2877,11 @@ test.describe('Player', () => {
   });
 
   test('an episode: its waveform grows while the server fetches it, and is dropped when that breaks off', async ({ page }) => {
-    let has = { waveform: false, waveform_coming: false }, until = 0, asked = 0;
+    let has = { waveform: false, waveform_part: 0 }, until = 0, asked = 0;
     await mockApi(page, { live: 'podcasts' });
     await page.addInitScript(() => {
       const real = window.fetch;
-      window.__has = { waveform: false, waveform_coming: false };
+      window.__has = { waveform: false, waveform_part: 0 };
       window.fetch = async (...a) => {
         const r = await real(...a);
         if (!/\/api\/player(\/play)?(\?|$)/.test(String(a[0]?.url || a[0])) || !r.ok) return r;  // also what Play answers
@@ -2928,7 +2928,7 @@ test.describe('Player', () => {
     });
     const steps = () => page.evaluate(() => window.__steps.size);
     await watch();
-    await say({ waveform_coming: true }, 9060 * 0.4);
+    await say({ waveform_part: 16 }, 9060 * 0.4);
     await expect(page.locator('#np-seek')).toHaveClass(/wave/);
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
     expect((await tall()).slice(5), 'what is to come is flat').toEqual(Array(5).fill(false));
@@ -2937,28 +2937,31 @@ test.describe('Player', () => {
     await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.25, box.y + box.height / 2);
-    until = 9060 * 0.8;
-    await page.waitForTimeout(3500);
+    const before = asked;
+    await page.waitForTimeout(3000);
+    expect(asked, 'nothing is asked for on a timer').toBe(before);
+    await say({ waveform_part: 32 }, 9060 * 0.8);
+    await page.waitForTimeout(1500);
     expect((await tall()).slice(5), 'nothing moves under a finger').toEqual(Array(5).fill(false));
     await page.mouse.up();
     await page.mouse.move(0, 0);
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(6);
     expect((await tall())[9]).toBe(false);
-    await say({ waveform: true, waveform_coming: false });
+    await say({ waveform: true, waveform_part: 0 });
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
-    await say({ waveform: false, waveform_coming: true }, 9060 * 0.3);  // played again, and it is another file now
+    await say({ waveform: false, waveform_part: 12 }, 9060 * 0.3);  // played again, and it is another file now
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeLessThan(5);
-    await say({ waveform: true, waveform_coming: false });
+    await say({ waveform: true, waveform_part: 0 });
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
     await page.waitForTimeout(1200);
     const then = asked;
     await page.waitForTimeout(2500);
     expect(asked, 'it is asked for once when it is whole').toBe(then);
-    await say({ waveform: false, waveform_coming: false });  // another file plays by now
+    await say({ waveform: false, waveform_part: 0 });  // another file plays by now
     await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await watch();
-    await say({ waveform_coming: true }, 9060 * 0.4);
+    await say({ waveform_part: 16 }, 9060 * 0.4);
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
     expect(await steps(), 'or are there at once').toBeLessThan(4);
   });
