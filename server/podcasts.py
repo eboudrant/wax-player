@@ -113,7 +113,9 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
 
 
 def setup(c) -> None:
-    c.executescript(PODCASTS_SCHEMA)
+    from server import podcastmarks
+
+    c.executescript(PODCASTS_SCHEMA + podcastmarks.MARKS_SCHEMA)
     has = {r["name"] for r in c.execute("PRAGMA u.table_info(podcast_episodes)")}
     for column, what in FILE_COLUMNS:
         if column not in has:
@@ -171,6 +173,10 @@ def turn_on(on: bool) -> None:
     renderers.save_settings(**{SETTING: on})
     if on:
         _wake.set()
+
+
+class Off(Exception):
+    """Podcasts are switched off."""
 
 
 class NotHere(KeyError):
@@ -363,6 +369,7 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
         left = (
             "podcast = ? AND gone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)"
             " AND NOT EXISTS (SELECT 1 FROM u.podcast_likes l /* every profile */ WHERE l.episode = podcast_episodes.id AND l.liked)"
+            " AND NOT EXISTS (SELECT 1 FROM u.podcast_marks m /* every profile */ WHERE m.episode = podcast_episodes.id)"
         )
         c.execute(f"UPDATE u.podcast_episodes SET notes = '', links = '' WHERE {left} AND notes || links != ''", (podcast,))  # nosec B608 - constants
         c.execute(
@@ -489,14 +496,17 @@ def check() -> dict:
 
 
 def tidy(c) -> None:
-    """At the start and now and then: what nobody has followed for KEEP_DAYS goes, with the places and the likes in it.
+    """At the start and now and then: what nobody has followed for KEEP_DAYS goes, with the places, the likes and the marks in it.
     By the profile: whoever else follows it."""
+    from server import podcastmarks
+
     c.execute("DELETE FROM u.podcast_follows /* every profile */ WHERE ended < ?", (time.time() - KEEP_DAYS * 86400,))
     for table in ("podcast_places", "podcast_likes"):
         c.execute(
             f"DELETE FROM u.{table} /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_episodes e"  # nosec B608 - constants
             f" JOIN u.podcast_follows f ON f.podcast = e.podcast WHERE e.id = {table}.episode AND f.profile = {table}.profile)"
         )
+    podcastmarks.tidy(c)
     c.execute(
         "DELETE FROM u.podcast_heard /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_follows f"
         " WHERE f.podcast = podcast_heard.podcast AND f.profile = podcast_heard.profile)"
@@ -524,8 +534,9 @@ _FROM = (
     " LEFT JOIN u.podcast_places s ON s.episode = e.id AND s.profile = wax_profile()"
     " LEFT JOIN u.podcast_likes l ON l.episode = e.id AND l.profile = wax_profile() AND l.liked"
 )
-_SHOWN = " AND (e.gone IS NULL OR s.episode IS NOT NULL OR l.episode IS NOT NULL)"  # one that left the feed: for who has a place in it, or likes it
-_WORDS = f"SELECT e.*, COALESCE(s.position, 0) AS position, COALESCE(s.played, 0) AS played, l.episode IS NOT NULL AS liked, {_NEW} AS new"  # nosec B608
+_MARKS = "(SELECT COUNT(*) FROM u.podcast_marks m WHERE m.profile = wax_profile() AND m.episode = e.id)"
+_SHOWN = f" AND (e.gone IS NULL OR s.episode IS NOT NULL OR l.episode IS NOT NULL OR {_MARKS})"  # one that left: for who has something in it
+_WORDS = f"SELECT e.*, {_MARKS} AS marks, COALESCE(s.position, 0) AS position, COALESCE(s.played, 0) AS played, l.episode IS NOT NULL AS liked, {_NEW} AS new"  # nosec B608
 _EPISODE = _WORDS + _FROM
 
 
@@ -598,6 +609,7 @@ def _episode(row) -> dict:
         "new": bool(row["new"]),
         "gone": row["gone"] is not None,
         "liked": bool(row["liked"]),
+        "bookmarks": row["marks"],
         **_quality(row),
     }
 
@@ -685,7 +697,7 @@ def likes(asked: int) -> bool:
     return bool(database.query(f"SELECT 1{_FROM} WHERE e.id = ? AND l.liked", (asked - NUMBERS,)))  # nosec B608 - constants
 
 
-def _of_mine(asked):
+def of_mine(asked):
     """The row of an episode this profile may see."""
     with database.lock():
         row = database.conn().execute(_EPISODE + f" WHERE e.id = ?{_SHOWN}", (_row(asked),)).fetchone()
@@ -696,9 +708,11 @@ def _of_mine(asked):
 
 def episode(asked) -> dict:
     """One with its notes, and where its links really lead."""
-    row = _of_mine(asked)
+    from server import podcastmarks
+
+    row = of_mine(asked)
     links = [{"url": u, "host": podcastfeed.host(u)} for u in row["links"].split("\n") if u]
-    return {**_episode(row), "notes": row["notes"], "links": links}
+    return {**_episode(row), "notes": row["notes"], "links": links, "marks": podcastmarks.of(row["id"])}
 
 
 # ── playing (server/player.py) ────────────────────────────
@@ -880,7 +894,7 @@ def address(asked, mine: bool) -> str:
         raise NotHere
     with database.lock():
         if mine:
-            _of_mine(asked)
+            of_mine(asked)
         found = database.conn().execute("SELECT url FROM u.podcast_episodes WHERE id = ?", (row,)).fetchone()
     if not found:
         raise NotHere
@@ -892,7 +906,7 @@ def mark(asked, played) -> dict:
     if type(played) is not bool:
         raise PodcastError("played is true or false")
     with database.lock():
-        _of_mine(asked)
+        of_mine(asked)
         c = database.conn()
         c.execute(
             "INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES (wax_profile(), ?, 0, ?, ?)"
@@ -905,7 +919,7 @@ def mark(asked, played) -> dict:
 
 def like(asked, on: bool) -> None:
     with database.lock():
-        _of_mine(asked)
+        of_mine(asked)
         c = database.conn()
         like_at(c, profiles.chosen(profiles.current()), _row(asked), on, time.time())
         c.commit()

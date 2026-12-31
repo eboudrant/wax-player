@@ -75,7 +75,7 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
         "GET",
         re.compile(r"/api/podcasts(?:/(?:liked|(?:episodes/)?\d{1,15}))?"),
     ),  # those this person follows. `look`, `add` and `check` make the server fetch: home only
-    ("POST", re.compile(r"/api/podcasts/(?:\d{1,15}/(?:remove|restore)|episodes/\d{1,15})")),
+    ("POST", re.compile(r"/api/podcasts/(?:\d{1,15}/(?:remove|restore)|episodes/\d{1,15}|bookmark)")),
 )
 
 # what a visitor may say here in a header of ours. Not who listens, that they are an admin, or that they are another server of the house

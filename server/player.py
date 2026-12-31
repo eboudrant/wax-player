@@ -774,15 +774,17 @@ class Player:
                     e.by = profile
                 self.version += 1
 
-    def play_episode(self, episode: int, from_start: bool = False) -> dict:
-        """An episode of a podcast that the request's profile follows (else podcasts.NotHere), from its place: alone in the queue."""
+    def play_episode(self, episode: int, from_start: bool = False, at: float | None = None) -> dict:
+        """An episode of a podcast that the request's profile follows (else podcasts.NotHere), from its place, or from `at`: alone in the queue."""
         address = podcasts.address(episode, mine=True)
+        if at and (long := (podcasts.as_track(episode) or {}).get("duration")):
+            at = min(at, max(0.0, long - podcasts.END_MARGIN))
         number = self._new_command()  # before its publisher is asked: a Pause pressed meanwhile is the later word
         try:
             podcastrelay.file(episode, address)  # no lock held: it may take seconds. What it is, and whether it is there at all
         except podcastrelay.Failed as e:
             raise UpnpError("too many episodes play at once" if e.status == 503 else "this episode cannot be had from its publisher now") from None
-        return self.play_tracks([episode], at=0.0 if from_start else None, number=self._chooses(number))
+        return self.play_tracks([episode], at=0.0 if from_start else at, number=self._chooses(number))
 
     def play_tracks(self, track_ids: list[int], start: int | None = 0, shuffle: bool = False, at: float | None = None, number: int = 0) -> dict:
         """`shuffle`: switched on with it; as it was, otherwise. `start` None: from any of them when shuffled, else from the first.

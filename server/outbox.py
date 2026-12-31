@@ -9,7 +9,8 @@ too: a line whose time cannot be right is put next to the others of its request)
 lines are for, `now` the client's clock as it sends them (seconds since 1970, as every time here). Refused whole: 400, not this shape; 413, too
 large; 409, for another server. The answer: {"now", "again", "lines": [{"id", "is", "why"?, "now_at"?}]}.
 
-A line is a listen, a like, a tag or a place in an episode. It names tracks and albums by path and album key, never by number (an episode has nothing else):
+A line is a listen, a like, a tag, a place in an episode or a mark in one. It names tracks and albums by path and album key, never by number
+(an episode has nothing else):
   {"id", "what": "listen", "at", "profile", "track", "album"?, "from"?, "ended", "position", "heard", "outcome", "device"?, "title"?, "artist"?,
    "album_title"?, "duration"?}: `at`, when the sound began, at the second `from`; `ended`, when it stopped, at `position`; `heard`: seconds of sound.
    The texts are for a track that is no longer in the library. Only for music of the client's own queue: what plays through
@@ -22,8 +23,11 @@ A line is a listen, a like, a tag or a place in an episode. It names tracks and 
    what they said of it by hand (played; or not played, position 0), at the second `at`. An episode has no name but its number, and a server that went back
    to a backup may give that one to another: its podcast, and its title or its date, have to be as the server said them. Not for what was
    heard in private. Only for a server whose /api/hello can "episode_lines": while podcasts are switched off, the client keeps them
+  {"id", "what": "bookmark", "at", "profile", "mark", "podcast", "episode", "title", "published", "position", "color"?, "comment"?}, or with "mark"
+   and "gone": true and nothing else about it: a mark in an episode (server/podcastmarks.py), `mark` its id. Each names the whole place: they may come in any
+   order. Only for a server whose /api/hello can "bookmarks"
 The answer says for each line, in the same order: taken, known (this id was here already), older (something later was said about it:
-nothing to change), or refused with `why`: profile (it is gone: never given to another), full (the album has all the tags it can have),
+nothing to change), or refused with `why`: profile (it is gone: never given to another), full (all the tags or marks there can be),
 unknown (a newer client's line), episode (it is not there, or this profile does not follow its podcast), off (podcasts are switched off: keep it),
 line (it makes no sense). A refused line leaves no trace. "now_at": the name it goes by now;
 an album that is a disc of a set now goes by the set's.
@@ -39,7 +43,7 @@ import re
 import time
 from functools import partial
 
-from server import albumsets, database, history, podcasts, profiles, spelling, userdata
+from server import albumsets, database, history, podcastmarks, podcasts, profiles, spelling, userdata
 
 OUTBOX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.outbox_seen (
@@ -165,7 +169,9 @@ class _Batch:
             return {"id": line_id, "is": "known"}
         try:
             # everything that can be wrong with a line is found before its first write
-            how = {"listen": self._listen, "like": self._like, "tag": self._tag, "episode": self._episode}.get(str(line.get("what")))
+            how = {"listen": self._listen, "like": self._like, "tag": self._tag, "episode": self._episode, "bookmark": self._bookmark}.get(
+                str(line.get("what"))
+            )
             if not how:
                 raise _Refused("unknown" if isinstance(line.get("what"), str) else "line")
             who = line.get("profile")
@@ -182,7 +188,7 @@ class _Batch:
             answer["now_at"] = names[0]
         return answer
 
-    # ── the four kinds: (changed something, the name given, the names it goes by now) ──
+    # ── the five kinds: (changed something, the name given, the names it goes by now) ──
 
     def _like(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         _need_number(line.get("at"))
@@ -217,6 +223,19 @@ class _Batch:
         if taken:
             self.said.append((who, "episode", str(line["episode"]), on))
         return taken, "", []
+
+    def _bookmark(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
+        _need_number(line.get("at"))
+        try:
+            return podcastmarks.said_later(c, who, line, at), "", []
+        except podcasts.Off:
+            raise _Refused("off") from None
+        except podcasts.NotHere:
+            raise _Refused("episode") from None
+        except podcastmarks.Full:
+            raise _Refused("full") from None
+        except ValueError:
+            raise _Refused("line") from None
 
     def _tag(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         _need_number(line.get("at"))

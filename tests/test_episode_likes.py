@@ -11,7 +11,7 @@ from server import database, hello, outbox, player, podcastfeed, podcasts, profi
 TITLE, WHEN = "Harbour lights", 1_795_000_000
 
 
-class EpisodeLikesTest(test_podcastrelay.Publisher):
+class LikesBase(test_podcastrelay.Publisher):
     def setUp(self):
         super().setUp()
         self.n = 0
@@ -66,6 +66,8 @@ class EpisodeLikesTest(test_podcastrelay.Publisher):
         got = outbox.take({"server": database.server_id(), "now": time.time(), "before": None, "lines": list(lines)}, only)
         return [a["is"] + (":" + a["why"] if "why" in a else "") for a in got["lines"]]
 
+
+class EpisodeLikesTest(LikesBase):
     # ── by hand ──
 
     def test_everywhere_it_is_shown(self):

@@ -47,6 +47,7 @@ CAN: tuple[str, ...] = (
 # podcasts: only while turned on (Settings > Experimental): /api/podcasts, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
 # episode_lines: with podcasts, /api/outbox takes how far one got in an episode without the server (server/outbox.py)
 # episode_likes: with podcasts, an episode can be liked: "kind": "episode" in /api/like and in a line of /api/outbox, /api/podcasts/liked (server/podcasts.py)
+# bookmarks: with podcasts, marks in an episode: /api/podcasts/bookmark, the line "bookmark" of /api/outbox, "at" in /api/player/play (server/podcastmarks.py)
 # small_stream: only while it is turned on (Settings > Experimental): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
@@ -56,7 +57,11 @@ def answer() -> dict:
         "app": "wax-player",
         "api": API,
         "version": config.VERSION,
-        "can": [*CAN, *(["podcasts", "episode_lines", "episode_likes"] if podcasts.ready() else []), *(["small_stream"] if streamed.ready() else [])],
+        "can": [
+            *CAN,
+            *(["podcasts", "episode_lines", "episode_likes", "bookmarks"] if podcasts.ready() else []),
+            *(["small_stream"] if streamed.ready() else []),
+        ],
         "library": database.library_id(),
         "server": database.server_id(),
     }
