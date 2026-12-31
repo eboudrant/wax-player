@@ -164,11 +164,16 @@ def _reserve_entry_ids(used: list[int]) -> None:
         _last_entry = max([*used, _last_entry])
 
 
-def _track(number: int) -> dict | None:
+def _sent(entry: Entry) -> podcastrelay.File | None:
+    """The file of an episode that this player was sent. Not of one that it never played: somebody else may have, in private."""
+    return podcastrelay.known(entry.track) if entry.kind else None
+
+
+def _track(number: int, plays: podcastrelay.File | None = None) -> dict | None:
     """What an entry of a queue is: a track of the library, or an episode (server/podcasts.py)."""
     if not podcasts.is_one(number):
         return database.get_track(number)
-    episode = podcasts.as_track(number)
+    episode = podcasts.as_track(number, plays)
     return episode and episode | {"waveform": episodewave.there(number)}  # it can come while the episode plays
 
 
@@ -1117,7 +1122,7 @@ class Player:
             entries = list(self.queue)
             index, version = self.index, self.version
         tracks = database.get_tracks([e.track for e in entries])
-        tracks.update({e.track: t for e in entries if podcasts.is_one(e.track) and (t := podcasts.as_track(e.track))})
+        tracks.update({e.track: t for e in entries if podcasts.is_one(e.track) and (t := podcasts.as_track(e.track, _sent(e)))})
         items = []
         for pos, e in enumerate(entries):
             t = tracks.get(e.track)
@@ -2247,6 +2252,7 @@ class Player:
                 if self._listened != entry.entry:
                     self._listened = entry.entry
                     podcasts.heard_now(entry.track, who)
+                    episodewave.saw(entry.track)
                     if not self.outside:
                         episodeahead.played(entry.track)
                 if not self.outside:
@@ -2467,7 +2473,7 @@ class Player:
             if elsewhere and not elsewhere.ours:
                 track = {**elsewhere.track, "liked": False}
             elif elsewhere or (0 <= self.index < len(self.queue) and not self.external):
-                t = _track(elsewhere.track["id"] if elsewhere else self.queue[self.index].track)
+                t = _track(elsewhere.track["id"]) if elsewhere else _track(self.queue[self.index].track, _sent(self.queue[self.index]))
                 if t and t.get("kind"):
                     color = covercolors.known(t["art_hash"])
                     if color is None:

@@ -23,7 +23,7 @@ import re
 import threading
 import time
 
-from server import config, outward
+from server import config, episodeformat, outward
 
 LET_GO = 30.0  # seconds a player takes nothing
 WAITS = 15.0  # seconds after which it can lose its place to another one: longer than a piece of slow speech lasts
@@ -60,6 +60,7 @@ class File:
     mark: str  # the publisher's own version, for the publisher only; "" when it gives none that can be relied on
     kind: str
     version: str  # ours
+    sound: episodeformat.Sound = episodeformat.Sound()  # as far as its first bytes say
 
 
 _lock = threading.Lock()
@@ -137,7 +138,7 @@ def _look(number: int, address: str, before: File | None, gently: bool = False) 
         if before and before.address == address and before.size == size and before.mark != mark:
             mark = ""  # another one at each request, perhaps: the bytes tell (Reader._tail)
         version = hashlib.sha256(f"{number}\n{address}\n{mark}\n{size}\n".encode() + head).hexdigest()[:32]
-        return File(address, answer.at, size, mark, what, version)
+        return File(address, answer.at, size, mark, what, version, episodeformat.of(head, what))
 
 
 def file(number: int, address: str, anew: bool = False, gently: bool = False) -> File:

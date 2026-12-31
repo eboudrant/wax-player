@@ -288,7 +288,11 @@ class EpisodeTest(test_podcastrelay.Publisher):
                 profiles.keep("incognito", private, "main")
                 self.pl = self.a_player()
                 self.pl.outside = outside
-                with mock.patch.object(player.episodewave, "want"), mock.patch.object(player.episodeahead, "played") as played:
+                with (
+                    mock.patch.object(player.episodewave, "want"),
+                    mock.patch.object(player.episodeahead, "played") as played,
+                    mock.patch.object(player.episodewave, "saw") as saw,
+                ):
                     self.pl.play_episode(self.number)
                     self.poll("PLAYING", 1)
                     self.assertEqual(self.heard(), [])
@@ -300,6 +304,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
                         self.poll("PLAYING", at)
                     self.assertEqual(self.heard(), [{"profile": "main", "podcast": 1, "day": podcasts.day(time.time())}] * heard)
                     self.assertEqual(played.call_args_list, [mock.call(self.number)] * again, "once")
+                    self.assertEqual(saw.call_args_list, [mock.call(self.number)] * heard, "what its file is, for all who follow it")
 
     def heard(self):
         return database.query("SELECT * FROM u.podcast_heard /* every profile */")

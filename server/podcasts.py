@@ -27,7 +27,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, episodelevels, outward, podcastfeed, podcastpictures, podcasttitles, profiles, renderers
+from server import config, database, episodeformat, episodelevels, outward, podcastfeed, podcastpictures, podcastrelay, podcasttitles, profiles, renderers
 
 log = logging.getLogger("wax-player")
 
@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS u.podcast_episodes (
     seen      REAL NOT NULL,                  -- first
     place     INTEGER NOT NULL,               -- in the feed, 0 the newest
     gone      REAL,                           -- since when it is no longer in the feed
+    size      INTEGER NOT NULL DEFAULT 0,     -- of its file, in bytes, once it was seen; what follows is of the file of that size (episodeformat.py)
+    codec     TEXT NOT NULL DEFAULT '',
+    sample_rate INTEGER NOT NULL DEFAULT 0,
+    bits      INTEGER NOT NULL DEFAULT 0,
+    lead      INTEGER NOT NULL DEFAULT 0,     -- bytes in front of its sound
+    length    REAL NOT NULL DEFAULT 0,        -- seconds, once they were measured
     UNIQUE (podcast, key)
 );
 CREATE TABLE IF NOT EXISTS u.podcast_follows (
@@ -79,6 +85,14 @@ CREATE TABLE IF NOT EXISTS u.podcast_places (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS u.podcast_places_episode ON podcast_places(episode);
 """
+FILE_COLUMNS = (  # not in the first version
+    ("size", "INTEGER NOT NULL DEFAULT 0"),
+    ("codec", "TEXT NOT NULL DEFAULT ''"),
+    ("sample_rate", "INTEGER NOT NULL DEFAULT 0"),
+    ("bits", "INTEGER NOT NULL DEFAULT 0"),
+    ("lead", "INTEGER NOT NULL DEFAULT 0"),
+    ("length", "REAL NOT NULL DEFAULT 0"),
+)
 HEARD_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened to it, and nothing more: for server/episodeahead.py only, in no answer
     profile   TEXT NOT NULL,
@@ -91,6 +105,10 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
 
 def setup(c) -> None:
     c.executescript(PODCASTS_SCHEMA)
+    has = {r["name"] for r in c.execute("PRAGMA u.table_info(podcast_episodes)")}
+    for column, what in FILE_COLUMNS:
+        if column not in has:
+            c.execute(f"ALTER TABLE u.podcast_episodes ADD COLUMN {column} {what}")
     if c.execute("SELECT 1 FROM u.sqlite_master WHERE name = 'podcast_heard'").fetchone():
         return
     c.commit()
@@ -562,7 +580,41 @@ def _episode(row) -> dict:
         "played": bool(row["played"]),
         "new": bool(row["new"]),
         "gone": row["gone"] is not None,
+        **_quality(row),
     }
+
+
+def _quality(row) -> dict:
+    return quality(row["size"], episodeformat.Sound(row["codec"], row["sample_rate"], row["bits"], row["lead"]), row["length"] or row["duration"])
+
+
+def quality(size: int, sound: episodeformat.Sound, seconds: float) -> dict:
+    """What is told of a file."""
+    kbps = episodeformat.bitrate(sound.codec, size - sound.lead, seconds)
+    return {"codec": sound.codec, "bitrate": kbps, "sample_rate": sound.sample_rate, "bits": sound.bits}
+
+
+def saw_file(asked: int, size: int, sound: episodeformat.Sound, length: float = 0.0, whole: bool = False) -> None:
+    """The file of an episode was looked at: remembered, until one of another size comes. For all who follow its podcast, so never for a play in
+    private. `length`: seconds, when they were measured. `whole`: all of the file was here, else only its first bytes, which may know less."""
+    with database.lock():
+        c = database.conn()
+        try:
+            row = c.execute("SELECT size, codec, sample_rate, bits, lead, length FROM u.podcast_episodes WHERE id = ?", (asked - NUMBERS,)).fetchone()
+            if row:
+                before = tuple(row)
+                now = (size, *sound, length)
+                if before[0] == size:
+                    now = (*(now if whole or not before[1] else before)[:-1], length or before[-1])
+                if now != before:
+                    c.execute(
+                        "UPDATE u.podcast_episodes SET size = ?, codec = ?, sample_rate = ?, bits = ?, lead = ?, length = ? WHERE id = ?",
+                        (*now, asked - NUMBERS),
+                    )
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
 
 
 def listing() -> dict:
@@ -629,11 +681,13 @@ def goes_on_at(position: float, played: bool) -> float:
     return 0.0 if played else max(0.0, position - EARLIER)
 
 
-def as_track(asked: int) -> dict | None:
+def as_track(asked: int, plays: podcastrelay.File | None = None) -> dict | None:
     """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
-    track's number asks here (database.get_track knows no episode), so no program ever gets one."""
+    track's number asks here (database.get_track knows no episode), so no program ever gets one. `plays`: the file
+    that this player was sent, for who hears it: it may be another one than what is remembered, or none is."""
     rows = database.query(
-        "SELECT e.title, e.duration, e.podcast, p.title AS name, p.picture FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
+        "SELECT e.title, e.duration, e.podcast, e.codec, e.sample_rate, e.bits, e.size, e.lead, e.length, p.title AS name, p.picture"
+        " FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
         (asked - NUMBERS,),
     )
     if not rows:
@@ -652,6 +706,7 @@ def as_track(asked: int) -> dict | None:
         "disc_name": "",
         "art_hash": podcastpictures.known(e["picture"]),
         "duration": e["duration"],
+        **(quality(plays.size, plays.sound, e["duration"]) if plays and plays.size != e["size"] else _quality(e)),
     }
 
 

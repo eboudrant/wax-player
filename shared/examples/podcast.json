@@ -21,7 +21,11 @@
    "position": 0,
    "played": false,
    "new": true,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001064,
@@ -33,7 +37,11 @@
    "position": 4740,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001063,
@@ -45,7 +53,11 @@
    "position": 0,
    "played": true,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001062,
@@ -57,7 +69,11 @@
    "position": 0,
    "played": true,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001061,
@@ -69,7 +85,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001060,
@@ -81,7 +101,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001059,
@@ -93,7 +117,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001058,
@@ -105,7 +133,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001057,
@@ -117,7 +149,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001056,
@@ -129,7 +165,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001055,
@@ -141,7 +181,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001054,
@@ -153,7 +197,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001053,
@@ -165,7 +213,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001052,
@@ -177,7 +229,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001051,
@@ -189,7 +245,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001050,
@@ -201,7 +261,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001049,
@@ -213,7 +277,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001048,
@@ -225,7 +293,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001047,
@@ -237,7 +309,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001046,
@@ -249,7 +325,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001045,
@@ -261,7 +341,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001044,
@@ -273,7 +357,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001043,
@@ -285,7 +373,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001042,
@@ -297,7 +389,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001041,
@@ -309,7 +405,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001040,
@@ -321,7 +421,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001039,
@@ -333,7 +437,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001038,
@@ -345,7 +453,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001037,
@@ -357,7 +469,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001036,
@@ -369,7 +485,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001035,
@@ -381,7 +501,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001034,
@@ -393,7 +517,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001033,
@@ -405,7 +533,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001032,
@@ -417,7 +549,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001031,
@@ -429,7 +565,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001030,
@@ -441,7 +581,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001029,
@@ -453,7 +597,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001028,
@@ -465,7 +613,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001027,
@@ -477,7 +629,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001026,
@@ -489,7 +645,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001025,
@@ -501,7 +661,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001024,
@@ -513,7 +677,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001023,
@@ -525,7 +693,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001022,
@@ -537,7 +709,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001021,
@@ -549,7 +725,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001020,
@@ -561,7 +741,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001019,
@@ -573,7 +757,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001018,
@@ -585,7 +773,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001017,
@@ -597,7 +789,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   },
   {
    "id": 100000001016,
@@ -609,7 +805,11 @@
    "position": 0,
    "played": false,
    "new": false,
-   "gone": false
+   "gone": false,
+   "codec": "mp3",
+   "bitrate": 128,
+   "sample_rate": 44100,
+   "bits": 0
   }
  ],
  "more": true
