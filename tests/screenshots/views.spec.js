@@ -7315,6 +7315,21 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('#updates-settings')).toHaveScreenshot('settings-updates-by-hand.png', WHATS_NEW);
   });
 
+  test('Settings > Updates: the end of the server log, and all of it as a file', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/updates');
+    const box = page.locator('#updates-log');
+    await expect(box.locator('pre')).toContainText('09:41:17  an episode gets no waveform or meters: the disk is too full');
+    await expect(box.getByRole('link', { name: 'Save the log' })).toHaveAttribute('href', /^\/api\/log\/file\?profile=/);
+    await bare(page);
+    await page.waitForLoadState('networkidle');
+    await expect(box).toHaveScreenshot('settings-updates-log.png');
+    await page.route('**/api/log', r => r.fulfill({ status: 403, json: { error: 'only an admin', admin: true } }));
+    await page.reload();
+    await expect(page.locator('#updates-version')).toBeVisible();
+    await expect(box).toBeEmpty();  // nothing for who may not read it
+  });
+
   test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('wp.updateDismissed', '1.3.0'));
     await mockApi(page, { update: { ...NEWER, ...SELF } });

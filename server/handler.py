@@ -90,6 +90,7 @@ POST /api/outside/reserve {invitation, key, device}: anybody's who has an invita
      with {code}, the digits that a person typed, `invitation` is the hash of a secret of its own, and wrong ones are counted
 POST /api/outside/prove {device, random, at}: a device that came in outside asks at home whether this is its server: {proof}
 GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
+GET  /api/log                what the server said, its newest lines; GET /api/log/file: seven days of it as text (server/serverlog.py; an admin, LAN only)
 GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
 POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
      /api/update and /api/update/back {"version", "confirm": the version} (LAN only)
@@ -144,6 +145,7 @@ import re
 import select
 import socket
 import threading
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -202,6 +204,7 @@ from server import (
     renderers,
     scanner,
     seektime,
+    serverlog,
     settingslist,
     setup,
     signin,
@@ -434,6 +437,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _only_at_home(self, what: str = "the music folders"):
         self.send_json({"error": f"{what} can only be changed from the local network"}, 403)
+
+    def _server_log(self, p: str):
+        """What the server said (server/serverlog.py): for an admin (ADMIN_READS), at home."""
+        if self._outside():
+            return self.send_json({"error": "the log can only be read from the local network"}, 403)
+        if p == "/api/log":
+            return self.send_json(serverlog.last())
+        data = serverlog.everything()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="wax-player-log-{time.strftime("%Y-%m-%d")}.txt"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+        return None
 
     def _only_an_admin(self):
         self.send_json({"error": admins.REFUSED, "admin": True}, 403)
@@ -674,6 +694,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(self._update_state())
         if p == "/api/update/notes":
             return self.send_json(updates.notes())
+        if p in ("/api/log", "/api/log/file"):
+            return self._server_log(p)
         if p == "/api/backup":
             return self.send_json(self._backup_state())
         if p.startswith("/api/backup/download/"):

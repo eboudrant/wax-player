@@ -201,6 +201,28 @@ const Updates = (() => {
       <div id="updates-part">${_updatePart()}</div>
       ${_resultPart()}
       ${ReleaseNotes.list(s.releases)}`;
+    _renderLog();
+  }
+
+  /** The end of what the server said, and a button that keeps all of it (server/serverlog.py). For an admin, at home: nothing for anybody else. */
+  async function _renderLog() {
+    const box = $('updates-log');
+    if (!box) return;
+    let log;
+    try {
+      log = await apiGet('/api/log');
+    } catch {
+      box.innerHTML = '';
+      return;
+    }
+    const at = l => `<span class="text-on-surface-v">${esc(l.at.slice(11))}</span>  ${esc(l.text)}`;
+    box.innerHTML = `<p class="settings-sub">Server log</p>
+      <div class="bg-surface-low rounded-lg px-4 py-3">
+        <p class="text-sm text-on-surface">What the server did in the last ${log.days} days, to find out what went wrong.</p>
+        ${log.lines.length ? `<pre class="font-mono text-xs text-outline whitespace-pre-wrap break-words mt-3">${log.lines.map(at).join('\n')}</pre>` : ''}
+        <a class="btn-primary-new mt-3" href="/api/log/file?profile=${encodeURIComponent(WaxProfile.get())}" download><i class="bi bi-download"></i> Save the log</a>
+        <p class="text-xs text-outline mt-3">It can name your devices with their addresses, and a file, folder or album that made trouble. It says when music started or paused, not which. No searches and no passwords.</p>
+      </div>`;
   }
 
   /** What is new in the latest release: here when its notes can be read here, else on GitHub. */

@@ -155,6 +155,8 @@ repository: run it in each version's PR; it says what to expect, never what to o
 `tests/test_sleep.py`,
 `server/datafolder.py` (asked by `server.py` before `config.py` is read: may it write in the data folder? If not it says so once, with the folder, the user and what to press on a Synology, and waits, never a loop; it changes
 no permission; a new name in the data folder goes in `OTHERS`), `tests/test_datafolder.py`,
+`server/serverlog.py` (what the server prints, kept for 7 days in `data/log/`, no request's line; Settings > Updates > Server log: `/api/log`, `/api/log/file`, an admin at home, the web page only; so a new
+`print` holds no title that was played, no search, no secret), `tests/test_serverlog.py`,
 `server/outward.py` (the one way out to an address that a person typed or a feed named, for podcasts: https to a public address only, each redirect looked at anew, limits; nothing
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
 `server/podcasts.py` (podcasts, off until an admin turns them on in Settings > Experimental: `ready()` is the one question, asked before anything is answered, fetched or played,

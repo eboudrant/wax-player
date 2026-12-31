@@ -21,7 +21,7 @@ SETTINGS = ".env"  # to be read, never written
 DATABASES = ("library.db", "user.db")  # without these there is no start
 LIBRARY, OWNERS = (tuple(name + end for end in ("", "-wal", "-shm")) for name in DATABASES)
 # without one of these it starts, and something of it does not work: tests/test_datafolder.py finds a name that is missing here
-OTHERS = ("art", "backups", "calibration", "devicetest", "episode", "episode-meters", "meters", "queues", "smaller", "waveform")
+OTHERS = ("art", "backups", "calibration", "devicetest", "episode", "episode-meters", "log", "meters", "queues", "smaller", "waveform")
 OTHERS += (
     *LIBRARY,
     "settings.json",

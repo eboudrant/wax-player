@@ -1,0 +1,164 @@
+"""What the server says is kept for an admin to save (server/serverlog.py): for some days, without what anybody searched, and never in the way."""
+
+import io
+import json
+import logging
+import os
+import stat
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from server import admins, config, serverlog
+from server.handler import Handler, Server
+
+
+class LogTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+        self.out = io.StringIO()
+        for name in ("stdout", "stderr"):
+            p = mock.patch.object(sys, name, self.out)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(serverlog.stop)  # before the streams are put back
+        serverlog.start(self.data)
+
+    def kept(self) -> list[str]:
+        return [line[21:] for line in serverlog.everything().decode().splitlines()]
+
+    def test_what_is_said_goes_on_and_is_kept_with_its_time(self):
+        print("\n  Wax Player 1.2.3 is running")
+        print("    library: /music")
+        print("a trouble", file=sys.stderr)
+        self.assertEqual(self.out.getvalue(), "\n  Wax Player 1.2.3 is running\n    library: /music\na trouble\n")
+        self.assertEqual(self.kept(), ["Wax Player 1.2.3 is running", "  library: /music", "a trouble"])
+        self.assertRegex(serverlog.everything().decode(), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  Wax Player")
+        log = logging.Logger("one")
+        log.addHandler(logging.StreamHandler(sys.stdout))
+        log.warning("an episode gets no waveform")
+        self.assertEqual(self.kept()[-1], "an episode gets no waveform")
+
+    def test_no_request_and_nothing_searched(self):
+        for line in (
+            "  09:12:13  GET    /api/search?q=secret  ->  200",
+            "  09:12:13  GET    /api/search?q=secret  ->  500",
+            "  09:12:13  outside GET    /api/secret  ->  404",
+            '  "GET /api/search?q=secret words HTTP/1.1" 400 -',
+            "  code 400, message Bad request syntax ('GET /api/search?q=secret words HTTP/1.1')",
+        ):
+            print(line)
+        self.assertEqual(self.kept(), [])
+        print("  error on GET /api/search?q=secret: ValueError('x')")
+        print("  error on GET /api/tags/secret/more: ValueError('x')")
+        self.assertEqual(self.kept(), ["error on GET /api/search ValueError('x')", "error on GET /api/tags ValueError('x')"])
+
+    def test_the_real_lines_of_a_request_are_left_out(self):
+        h = Handler.__new__(Handler)
+        h.command, h.path = "GET", "/api/search?q=secret"
+        h.log_message('"%s" %s %s', "GET /api/search?q=secret HTTP/1.1", "200", "-")
+        self.assertIn("secret", self.out.getvalue())
+        self.assertEqual(self.kept(), [])
+
+    def test_one_line_stays_one_line(self):
+        print("a name\x1b[2J\r\u202eevil " + "x" * 5000)
+        self.assertEqual(len(self.kept()), 1)
+        self.assertTrue(self.kept()[0].startswith("a name?[2J??evil xxx"))
+        self.assertEqual(len(self.kept()[0]), serverlog.LONGEST)
+
+    def test_lines_of_two_threads_are_not_mixed(self):
+        def say(word):
+            for _ in range(200):
+                print(word * 20)
+
+        both = [threading.Thread(target=say, args=(w,)) for w in "ab"]
+        [t.start() for t in both]
+        [t.join() for t in both]
+        self.assertEqual(sorted(self.kept()), ["a" * 20] * 200 + ["b" * 20] * 200)
+
+    def test_old_days_go_and_a_day_has_an_end(self):
+        def day(ago):
+            return time.strftime("%Y-%m-%d", time.localtime(time.time() - ago * 86_400))
+
+        serverlog.stop()
+        (self.data / "log").mkdir()
+        for ago in (1, serverlog.DAYS - 1, serverlog.DAYS + 1):
+            (self.data / "log" / f"{day(ago)}.log").write_text(f"{day(ago)} 10:00:00  {ago} days ago\n")
+        (self.data / "log" / "mine.txt").write_text("not ours")
+        serverlog.start(self.data)
+        with mock.patch.object(serverlog, "MOST", 300):
+            for n in range(50):
+                print("line", n)
+        kept = self.kept()
+        self.assertEqual(kept[:3], [f"{serverlog.DAYS - 1} days ago", "1 days ago", "line 0"])
+        self.assertEqual(kept[-1], serverlog.FULL)
+        self.assertLess(len(kept), 15)
+        self.assertTrue((self.data / "log" / "mine.txt").exists())
+        self.assertEqual([x["text"] for x in serverlog.last(2)["lines"]], kept[-2:])
+        self.assertEqual(len(serverlog.last(1000)["lines"]), len(kept))
+
+    @unittest.skipIf(os.name == "nt", "no modes there")
+    def test_for_the_servers_user_alone(self):
+        print("x")
+        f = next((self.data / "log").iterdir())
+        self.assertEqual((stat.S_IMODE(f.stat().st_mode), stat.S_IMODE(f.parent.stat().st_mode)), (0o600, 0o700))
+
+    def test_a_disk_that_takes_nothing_stops_nobody(self):
+        print("before")
+        with mock.patch.object(serverlog, "_write", side_effect=OSError(28, "full")):
+            print("meanwhile")
+        print("after")
+        self.assertIn("meanwhile", self.out.getvalue())
+        self.assertEqual(self.kept(), ["before", "after"])
+
+
+class AnswerTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for p in (mock.patch.object(config, "DATA_DIR", Path(tmp.name)), mock.patch.object(Handler, "log_request", lambda *a: None)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(serverlog.stop)
+        serverlog.start(Path(tmp.name))
+        serverlog.keep("  something went wrong")
+        self.server = Server(("127.0.0.1", 0), Handler)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def ask(self, path, **headers):
+        request = urllib.request.Request(f"http://127.0.0.1:{self.server.server_port}{path}", headers=headers)
+        try:
+            with urllib.request.urlopen(request) as a:
+                return a.status, a.read(), a.headers
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read(), e.headers
+
+    def test_the_page_and_the_file(self):
+        status, said, _ = self.ask("/api/log")
+        self.assertEqual((status, [x["text"] for x in json.loads(said)["lines"]]), (200, ["something went wrong"]))
+        status, said, headers = self.ask("/api/log/file")
+        self.assertEqual((status, said), (200, serverlog.everything()))
+        self.assertTrue(headers["Content-Type"].startswith("text/plain"))
+        self.assertRegex(headers["Content-Disposition"], r'^attachment; filename="wax-player-log-\d{4}-\d\d-\d\d\.txt"$')
+
+    def test_at_home_and_for_an_admin_only(self):
+        for path in ("/api/log", "/api/log/file"):
+            self.assertEqual(self.ask(path, **{"Cf-Ray": "x"})[0], 403)
+            with mock.patch.object(admins, "may", return_value=False):
+                self.assertEqual(self.ask(path)[0], 403)
+        self.assertEqual(self.ask("/api/log/other")[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
