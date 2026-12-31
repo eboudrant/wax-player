@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from server import backup, config, database, gdrive, renderers
+from server import backup, config, database, gdrive, jam, renderers, signin
 from server.handler import Handler
 
 
@@ -156,6 +156,22 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(backup.apply_pending(), "once")
         self.c = database.connect(self.data / "library.db", self.data / "user.db")
         self.assertEqual(len(self.c.execute("SELECT * FROM u.likes").fetchall()), 1)
+
+    def test_a_backup_from_before_the_jam_leaves_its_switch_off(self):
+        saved = backup.make_zip(config.BACKUP_DIR)
+        with zipfile.ZipFile(saved) as z:
+            self.assertNotIn("jam", json.loads(z.read("settings.json")))
+        for before in (False, True):
+            with self.subTest(on_before_the_restore=before), mock.patch.object(signin, "is_on", lambda *a: True):
+                renderers.save_settings(jam=before)
+                self.assertEqual(jam.ready(), before)
+                backup.restore(saved, exit_after=None)
+                self.c.close()
+                database._conn = None
+                self.assertTrue(backup.apply_pending())
+                self.assertFalse(jam.ready())
+                self.assertEqual(jam.public()["on"], False)
+                self.c = database.connect(self.data / "library.db", self.data / "user.db")
 
     def test_the_restored_env_file_counts_at_once(self):
         """The real server.py twice: with a restore that brings another data/.env, then without."""
