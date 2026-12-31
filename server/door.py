@@ -29,7 +29,9 @@ import socket
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
+from pathlib import Path
 
 from server import (
     access,
@@ -169,9 +171,10 @@ class _Headers:
 
 
 class _Lines:
-    """The log's lines about strangers: so many a minute, then how many more there were."""
+    """Lines in the log of one kind: so many a minute, then how many more there were."""
 
-    def __init__(self):
+    def __init__(self, more: str):
+        self.more = more
         self.minute, self.n, self._lock = 0, 0, threading.Lock()
 
     def one_more(self) -> bool:
@@ -179,13 +182,14 @@ class _Lines:
             now = int(time.monotonic() // 60)
             if now != self.minute:
                 if self.n > MOST_LINES:
-                    print(f"  outside: {self.n - MOST_LINES} more requests of people who are not signed in")
+                    print(f"  outside: {self.n - MOST_LINES} more {self.more}")
                 self.minute, self.n = now, 0
             self.n += 1
             return self.n <= MOST_LINES
 
 
-_strangers = _Lines()
+_strangers = _Lines("requests of people who are not signed in")
+_errors = _Lines("errors")
 _joining = access.Share(4)  # devices that come with an invitation, at once
 
 
@@ -210,6 +214,14 @@ def _colors() -> str:
         return " ".join(out)
 
     return f"html {{ color-scheme: dark; {of('black-hifi')} }}\n@media (prefers-color-scheme: light) {{ html {{ color-scheme: light; {of('silver-hifi')} }} }}"
+
+
+def _what(error: BaseException) -> str:
+    """An error's kind and where it happened, and of the one that it came from."""
+    where = " < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(traceback.extract_tb(error.__traceback__, limit=-DEPTH)))
+    before = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    last = traceback.extract_tb(before.__traceback__, limit=-1) if before else []
+    return f"{type(error).__name__} at {where}" + (f", after {type(before).__name__} at {Path(last[0].filename).name}:{last[0].lineno}" if last else "")
 
 
 def _named(asked: tuple, method: str, path: str) -> bool:
@@ -237,6 +249,7 @@ class Each:
 
 
 _answers, _files, _listening, _heavy, _drawing = (Each(n) for n in (MOST_EACH, MOST_FILES, MOST_LISTENING, MOST_HEAVY, MOST_DRAWN))
+DEPTH = 8  # places in the code that a line about an error names, the last ones
 _reading = threading.Semaphore(1)  # one heavy answer at a time for all of outside: they and home read the library through one door
 
 
@@ -282,8 +295,10 @@ class DoorServer(Server):
         super().shutdown_request(request)
 
     def handle_error(self, request, client_address):
-        if not isinstance(sys.exception(), OSError):  # somebody who left is no line in the log
-            super().handle_error(request, client_address)
+        """What nobody foresaw: its kind and where it happened. Not who asked, nor the error's own words, which may repeat what was sent."""
+        error = sys.exception()
+        if not isinstance(error, OSError) and _errors.one_more():  # somebody who left is no line in the log
+            print(f"  outside: an error, {_what(error)}")
 
     def service_actions(self):
         """Twice a second (serve_forever)."""
@@ -515,7 +530,7 @@ class DoorHandler(Handler):
         except OSError:
             return None  # they left
         except Exception as e:  # noqa: BLE001 - a file edited by hand, say: they are told, and the log says which
-            print(f"  error on {self.command} {self._said_path()}: {e!r}")
+            print(f"  error on {self.command} {self._said_path()}: {self._said_error(e)}")
             if self._began:
                 return None
             return self._say_no(invitation.Refused("trouble")) if self._device or self.path_only() == "/auth/join" else self._go("/auth/?why=trouble")
@@ -886,6 +901,9 @@ class DoorHandler(Handler):
 
     def _corrected_start(self, f, track_id: int, start: int, duration: float) -> int:
         return start  # that is for a device at home, which may be playing the same track
+
+    def _said_error(self, e: Exception) -> str:
+        return _what(e)
 
     def _said_path(self) -> str:
         """For the log: without what comes after the path, which may be somebody's key."""
