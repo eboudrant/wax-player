@@ -223,7 +223,7 @@ from server.upnp.device import UpnpError
 mimetypes.add_type("font/woff2", ".woff2")  # the page's fonts and icons (static/vendor/): not every system knows it
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the Home Screen app's manifest (static/)
 
-AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
+AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff", ".m4a": "audio/mp4"}
 _NPT = re.compile(r"npt\s*=\s*([\d:.]+)\s*-\s*([\d:.]*)", re.IGNORECASE)
 
 

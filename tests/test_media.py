@@ -1,8 +1,10 @@
 """The one place that looks inside files of music and pictures (server/media.py): what it answers when it cannot, and that nobody else does it."""
 
+import base64
 import math
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -45,10 +47,137 @@ class Media(unittest.TestCase):
         self.assertEqual(list(media.levels_in(said[:3])), [(-20.0, -20.0, -1.0, -1.0)], "one channel: both sides")
         self.assertEqual(list(media.levels_in(["lavfi.astats.1.RMS_level=-20"])), [])
 
+    def test_nothing_in_the_server_gives_a_decoder(self):
+        for f in [SERVER.parent / "server.py", *SERVER.rglob("*.py")]:
+            self.assertIsNone(re.search(r"media\.by\(", f.read_text()), f.name)
+
     def test_nobody_else_does_it(self):
         starts = re.compile(r"\bsubprocess\b|config\.(FFMPEG|FFPROBE)")
         found = {f.stem for f in SERVER.rglob("*.py") if starts.search(f.read_text())}
         self.assertEqual(found - TALK_WITH_IT, {"media", "start"}, "start only asks whether it is there")
+
+
+class Pretend:
+    """The decoder of another program, that tells what it was asked."""
+
+    kinds = frozenset({"aac"})
+
+    def __init__(self):
+        self.asked = []
+
+    def seconds(self, path):
+        self.asked.append("seconds")
+        return 9.5
+
+    def sound(self, path, seconds, parts):
+        self.asked.append(("sound", Path(path).name, seconds, parts))
+        return media.Sound([-20.0] * (parts // 2) + [-14.0] * (parts // 2), [(-20.0, -21.0, -10.0, -11.0)] * int(seconds * media.FRAMES), -15.5)
+
+    def picture(self, data, size, most):
+        self.asked.append(("picture", data, size, most))
+        return b"\xff\xd8small"
+
+    def pixels(self, data, side):
+        self.asked.append(("pixels", side))
+        return bytes(side * side * 3)
+
+
+def flac(seconds=10, picture=b"") -> bytes:
+    about = bytes(10) + (44100 << 44 | 1 << 41 | 15 << 36 | 44100 * seconds).to_bytes(8) + bytes(16)
+    art = b"".join(x.to_bytes(4) for x in (3, 0, 0, 1, 1, 24, 0, len(picture))) + picture
+    return b"fLaC\0" + len(about).to_bytes(3) + about + b"\x86" + len(art).to_bytes(3) + art
+
+
+class ByAnother(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.own = Pretend()
+        for name, value in (("_own", None), ("_sounds", {})):
+            p = mock.patch.object(media, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(media.subprocess, "run", side_effect=AssertionError("a program was started"))
+        p.start()
+        self.addCleanup(p.stop)
+        media.by(self.own)
+        self.song = self.dir / "a.flac"
+        self.song.write_bytes(flac(picture=b"\x89PNGwhat a file holds"))
+
+    def test_once(self):
+        with self.assertRaises(RuntimeError):
+            media.by(self.own)
+        self.assertTrue(media.reads_tags())
+
+    def test_one_pass_for_all_three(self):
+        self.assertEqual(media.about(self.song)["format"]["duration"], 10)
+        self.assertEqual(waveform.compute(self.song, 10.0)["points"], [212] * 500 + [255] * 500)
+        levels = meters.compute(self.song, 10.0)
+        self.assertEqual((levels["frames"], base64.b64decode(levels["levels"])[:4]), (200, bytes((160, 156, 200, 196))))
+        self.assertEqual(loudness.measure_track(self.song), -15.5)
+        self.assertEqual(self.own.asked, [("sound", "a.flac", 10.0, waveform.POINTS)])
+        for n in range(media.KEPT):
+            other = self.dir / f"{n}.flac"
+            other.write_bytes(flac())
+            media.loudness(other)
+        media.loudness(self.song)
+        self.assertEqual(len(self.own.asked), media.KEPT + 2, "few are remembered")
+
+    def test_a_length_that_is_a_guess(self):
+        piece = b"\xff\xfb\x90\x00" + bytes(413)
+        song = self.dir / "a.mp3"
+        song.write_bytes(piece * 100)
+        self.assertEqual(media.about(song)["format"]["duration"], 9.5)
+        with mock.patch.object(self.own, "seconds", side_effect=ValueError):
+            self.assertAlmostEqual(media.about(song)["format"]["duration"], 2.6, delta=0.1)
+        media.about(self.song)
+        self.assertEqual(self.own.asked, ["seconds"], "not where the file says it")
+
+    def test_pictures(self):
+        self.assertEqual(media.jpeg(self.song, 300), b"\xff\xd8small")
+        cover = self.dir / "cover.PNG"
+        cover.write_bytes(b"\x89PNG")
+        media.jpeg(cover, 90)
+        upload = self.dir / "tmpabc"
+        upload.write_bytes(b"\x89PNGup")
+        media.jpeg(upload, 90, "png_pipe", 1234)
+        self.assertEqual(
+            self.own.asked,
+            [
+                ("picture", b"\x89PNGwhat a file holds", 300, media.MOST_PIXELS),
+                ("picture", b"\x89PNG", 90, media.MOST_PIXELS),
+                ("picture", b"\x89PNGup", 90, 1234),
+            ],
+        )
+        self.assertEqual(media.pixels(cover, 8), bytes(192))
+        with mock.patch.object(media, "LARGEST", 3):
+            self.assertIsNone(media.jpeg(cover, 90))
+        self.assertIsNone(media.jpeg(self.dir / "gone.png", 90))
+        self.assertEqual(media.pixels(self.dir / "gone.png", 8), b"")
+
+    def test_whatever_it_raises_or_says_there_is_nothing(self):
+        for wrong in ({"side_effect": ValueError("https://pod.example")}, {"return_value": None}):
+            for name in ("sound", "picture", "pixels"):
+                media._sounds.clear()
+                with mock.patch.object(self.own, name, **wrong):
+                    said = (
+                        media.jpeg(self.song, 9),
+                        media.pixels(self.song, 9),
+                        media.outline(self.song, 10, 1000),
+                        list(media.levels(self.song)),
+                        media.loudness(self.song),
+                    )
+                    nothing = {"picture": {0}, "pixels": {1}, "sound": {2, 3, 4}}[name]
+                    self.assertEqual({i for i, x in enumerate(said) if not x}, nothing)
+        with mock.patch.object(self.own, "picture", return_value=b"no JPEG"), mock.patch.object(self.own, "pixels", return_value=b"few"):
+            self.assertEqual((media.jpeg(self.song, 9), media.pixels(self.song, 9)), (None, b""))
+
+    def test_a_kind_it_does_not_play(self):
+        for codec, wanted in (("aac", True), ("alac", False), ("mp3", True)):
+            said = {"format": {"duration": 3, "tags": {}}, "streams": [{"codec_type": "audio", "codec_name": codec}]}
+            with mock.patch.object(media.tagread, "read", return_value=(said, b"")):
+                self.assertEqual(media.about(self.song) is not None, wanted, codec)
 
 
 if __name__ == "__main__":
