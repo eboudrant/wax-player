@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import access, admins, config, database, door, events, handler, otherserver, player, signin
+from server import access, admins, config, database, door, events, handler, otherserver, player, serverlog, signin
 from server.handler import Handler, Server
 
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "ANYTHING")
@@ -320,7 +320,7 @@ class HomeTest(Doors):
             except ValueError as e:
                 raise KeyError("whisper") from e
         except KeyError as e:
-            said = door._what(e)
+            said = serverlog.what(e)
         self.assertRegex(said, r"\AKeyError at test_door\.py:\d+ \w+, after ValueError at test_door\.py:\d+\Z")
 
     def test_what_a_page_asked_for_and_failed_repeats_nothing(self):

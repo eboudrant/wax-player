@@ -48,7 +48,7 @@ _ANYONE = re.compile(
     r"|admin/(?:pin|unlock|lock)|outside/(?:reserve|prove)"  # who has an invitation is no admin
     r")"
 )
-ADMIN_READS = re.compile(r"/api/(?:fs|discogs|outside|backup(?:/.*)?)")
+ADMIN_READS = re.compile(r"/api/(?:fs|discogs|outside|log(?:/.*)?|backup(?:/.*)?)")
 
 
 class AdminError(ValueError):

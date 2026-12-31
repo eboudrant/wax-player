@@ -92,6 +92,7 @@ Never use **Clean** or **Delete** for this. Your data is in `wax-player-data`, a
 
 | What you see | What to do |
 |---|---|
+| Something else goes wrong | Settings > Updates > Server log > **Save the log**: what the server did in the last 7 days, as a text file |
 | No player shows up | The player and the NAS must be on the same network, not a guest one. If the NAS's firewall is on (Control Panel > Security), allow TCP `8780` and UDP `1900` from your local network |
 | A Cambridge player still does not | Add `- RENDERER_HOSTS=192.168.1.50`, with its address, to the file's `environment` list |
 | No albums, or `cannot read the music folder` in the log | Your user has no permission of its own on the music share (step 1). Tick it, then Settings > Folders and scans > Rescan now. Or the location before `:/music` is wrong |

@@ -102,11 +102,12 @@ def main(argv=None):
     _right_python()
     args = parse_args(argv)
     apply_args(args)
-    from server import datafolder
+    from server import datafolder, serverlog
 
     if not args.version:
         signal.signal(signal.SIGTERM, _stop)  # a container's first process is not ended by it otherwise
         datafolder.wait()  # config, the first of these, makes folders there
+        serverlog.start(datafolder.place())  # what is said from here on can be saved from the page
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
     from server import (

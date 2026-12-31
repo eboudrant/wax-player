@@ -287,7 +287,7 @@ def _work(job: Job, lane: bool) -> None:
         why = _make(job)
         ok = not why
     except OSError as e:  # a full disk, say: another time it may go
-        log.warning("music made smaller while it plays: %s", e)
+        log.warning("music made smaller while it plays: %s", e.strerror or type(e).__name__)  # not the file's name
     finally:
         with _turn:
             job.done, job.failed = ok, not ok
@@ -357,7 +357,7 @@ def _make(job: Job) -> str:
                 return "stopped"
             if status or came != copy.body:
                 listener.join(1)
-                return b" ".join(said).decode(errors="replace").strip()[-300:] or f"{came} bytes, not {copy.body}"
+                return files.unnamed(b" ".join(said), copy.source) or f"{came} bytes, not {copy.body}"
             if files.version(now.st_size, now.st_mtime) != copy.of:
                 return "the file changed"
             _write(job, out, held + copy.tail)

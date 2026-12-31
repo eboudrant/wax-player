@@ -5,6 +5,15 @@ a file is never put together with a piece of another one.
 seek may be answered from another place there (server/seektime.py), which would damage a file that is kept."""
 
 import re
+from pathlib import Path
+
+
+def unnamed(said: bytes, source: Path) -> str:
+    """The end of what ffmpeg said about a file, for the log: without its name, which would tell what was played."""
+    words = said.decode(errors="replace")
+    for name in (str(source), source.name):
+        words = words.replace(name, "the file")
+    return words.strip()[-300:]
 
 
 def version(size: int, mtime: float) -> str:
