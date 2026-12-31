@@ -387,6 +387,41 @@ class Podcasts(unittest.TestCase):
         for table in ("podcasts", "podcast_episodes"):
             self.assertEqual(database.query(f"SELECT 1 FROM u.{table}"), [])  # noqa: S608
 
+    def test_after_30_days_it_goes_also_while_podcasts_are_off(self):
+        for on, online in ((True, True), (False, True), (True, False), (False, False)):
+            with self.subTest(on=on, online=online):
+                renderers.save_settings(podcasts=True)
+                self.follow(item(1))
+                number = podcasts.listing()["podcasts"][0]["id"]
+                podcasts.mark(podcasts.get(number)["items"][0]["id"], True)
+                with profiles.use(self.sam):
+                    self.follow(item(1))
+                    podcasts.mark(podcasts.get(number)["items"][0]["id"], True)
+                    podcasts.remove(number)
+                database.conn().execute("UPDATE u.podcast_follows SET ended = ended - 31 * 86400 /* every profile */")
+                database.conn().commit()
+                renderers.save_settings(podcasts=on)
+                clock, passes = [0.0], []
+
+                def wait(_, clock=clock, passes=passes):
+                    passes.append(len(database.query("SELECT 1 FROM u.podcast_places /* every profile */")))
+                    clock[0] += podcasts.TIDY_SECONDS * 0.6
+                    if len(passes) == 3:
+                        raise SystemExit
+
+                with (
+                    mock.patch.object(config, "METADATA_ONLINE", online),
+                    mock.patch.object(podcasts, "due_step", lambda: False),
+                    mock.patch.object(podcasts, "picture_step", lambda: False),
+                    mock.patch.object(podcasts, "_wake", mock.Mock(wait=wait)),
+                    mock.patch.object(podcasts, "time", mock.Mock(wraps=time, monotonic=lambda clock=clock: clock[0])),
+                    mock.patch.object(podcasts.threading, "Thread") as thread,
+                ):
+                    podcasts.start_background()
+                    self.assertTrue(thread.called)
+                    self.assertRaises(SystemExit, thread.call_args.kwargs["target"])
+                self.assertEqual(passes, [2, 2, 1], "after six hours, and only of who left")
+
     def test_a_profile_with_a_podcast_stays(self):
         with profiles.use(self.sam):
             self.follow(item(1))

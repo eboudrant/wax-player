@@ -142,6 +142,7 @@ KEEP_DAYS = 30  # one that is no longer followed
 WORD_SECONDS, WORDS = 600, 5  # how long what was found can be added, and how many of a profile wait
 PAGE = 50  # episodes in one answer
 HOUR = 3600.0
+TIDY_SECONDS = 6 * HOUR
 CHECK_SECONDS = 60.0  # one podcast is looked at by hand no more often than this
 
 
@@ -463,21 +464,31 @@ def start_background() -> None:
         while True:
             _wake.wait(20)
             _wake.clear()
-            if not ready():
-                continue
             try:
-                if due_step() | (ready() and picture_step()):
+                if config.METADATA_ONLINE and ready() and (due_step() | (ready() and picture_step())):
                     _wake.set()  # perhaps there is another one
-                if time.monotonic() - tidied > 6 * HOUR:
-                    tidied = time.monotonic()
-                    with database.lock():
-                        tidy(database.conn())
-                        database.conn().commit()
             except Exception as e:  # noqa: BLE001 - one bad feed must not end the others
                 log.warning("podcasts: %s", e.__class__.__name__)  # not its words, which may hold an address
+            if time.monotonic() - tidied > TIDY_SECONDS:
+                tidied = time.monotonic()
+                _tidy_now()
 
-    if config.METADATA_ONLINE:
-        threading.Thread(target=loop, daemon=True, name="podcasts").start()
+    threading.Thread(target=loop, daemon=True, name="podcasts").start()
+
+
+def _tidy_now() -> None:
+    """Also while podcasts are off, or nothing is asked outside: what somebody left goes after KEEP_DAYS all the same."""
+    try:
+        with database.lock():
+            c = database.conn()
+            try:
+                tidy(c)
+                c.commit()
+            except BaseException:
+                c.rollback()
+                raise
+    except Exception as e:  # noqa: BLE001 - the next time, then
+        log.warning("podcasts: %s", e.__class__.__name__)
 
 
 def check() -> dict:
