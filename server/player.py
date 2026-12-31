@@ -21,6 +21,7 @@ import sqlite3
 import threading
 import time
 import urllib.parse
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -290,6 +291,9 @@ class Player:
         self._file_on = False  # a wax-player's file is what is heard, or was when it was paused
         self.other: otherserver.Music | None = None  # it is the music of another wax-player of the house: still external, but shown in full
         self.user_stopped = True
+        self._halted_at = 0.0  # when we last told it to stop: what it says just after may be from before
+        self._anew: int | None = None  # entry id of the track after the sleep timer's last one: Play begins it, whatever was heard of it once
+        self._given: deque[int] = deque(maxlen=50)  # entry ids sent with SetNextAVTransportURI: a device can keep them after they left our queue
         self._untold: int | None = None  # entry id of a track that was started and has not been seen playing yet
         self._silent_start: float | None = None  # since when the device has stopped on it
         self._unplayable: list[str] = []  # titles of the tracks in a row that it did not play
@@ -715,6 +719,11 @@ class Player:
         track, entry = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
         return next((i for i, e in enumerate(self.queue) if e.entry == entry and e.track == track), None) if m else None
 
+    def _was_given(self, uri: str) -> bool:
+        """One of our tracks that this device was given as its next, and that has left the queue since."""
+        m = re.search(r"/media/\d+\.\w+\?e=(\d+)", uri or "") if self._is_our_host(uri) else None
+        return bool(m) and int(m.group(1)) in self._given
+
     def _queue_pos(self, uri: str) -> int | None:
         """Queue position of the entry a media URL points to, or None if it is not (or no longer) in the queue."""
         m = re.search(r"/media/(\d+)\.\w+\?e=(\d+)", uri or "")
@@ -837,7 +846,7 @@ class Player:
         self.listen_entry = None  # a new start of the same entry counts again
         self._slept, self._ready, self.sleep.missed = None, None, 0.0
         self._started += 1
-        self._untold, self._silent_start = self.queue[pos].entry, None
+        self._untold, self._silent_start, self._anew = self.queue[pos].entry, None, None
         self.was_playing = False  # what played before it says nothing about this one
         self.user_stopped, self.external, self.error, self.ended = False, False, "", False
         self._leads_to = 0.0
@@ -909,15 +918,19 @@ class Player:
             return None
         if self.repeat == "one" and not podcasts.is_one(self.queue[self.index].track):
             return self.index
-        if self.index + 1 < len(self.queue):
-            return self.index + 1
+        if (after := self._first_there(self.index + 1)) is not None:
+            return after
         return self._over_again()
+
+    def _first_there(self, start: int) -> int | None:
+        """(lock held) The first place in the queue, from this one on, whose track is still in the library: the others are passed over."""
+        return next((i for i in range(start, len(self.queue)) if _track(self.queue[i].track)), None)
 
     def _over_again(self) -> int | None:
         """(lock held) Where the queue begins again when it repeats. Episodes do not: after one that is the last, the music stops."""
         if self.repeat == "off" or not self.queue or podcasts.is_one(self.queue[-1].track):
             return None
-        return next(i for i, e in enumerate(self.queue) if not podcasts.is_one(e.track))
+        return next((i for i, e in enumerate(self.queue) if not podcasts.is_one(e.track) and _track(e.track)), None)
 
     def _queue_next(self):
         """Send the following entry with SetNextAVTransportURI, again whenever the queue edit changed it. The same track
@@ -943,6 +956,7 @@ class Player:
                 # some renderers (the Evo) add a next track to their own queue instead of replacing the one they have:
                 # never send the one they already have next (after a restart, a second Play), or it plays twice
                 if self._renderer_next(dev) != url:
+                    self._given.append(wanted)
                     dev.call(AVT, "SetNextAVTransportURI", InstanceID=0, NextURI=url, NextURIMetaData=meta)
         except UpnpError as e:
             if wanted is not None:
@@ -1401,10 +1415,10 @@ class Player:
                 if self.ended:
                     return self._play_on(self._next_pos() or 0)
                 e, at, fresh = self.queue[self.index], self._slept[1], self._fresh and self._is_ready()
-                was, elsewhere = profiles.chosen(e.by), self._elsewhere()
+                was, elsewhere, anew = profiles.chosen(e.by), self._elsewhere(), self._begins_anew(e)
                 state = self._play_on(self.index, 0.0 if fresh else None)
                 if not fresh and (elsewhere or not at):
-                    at = _resume_point(e.track, was)
+                    at = 0.0 if anew else _resume_point(e.track, was)
                 if at and at >= 5:
                     self._seek_once_playing(at)
                 return state
@@ -1416,9 +1430,9 @@ class Player:
                     return self._play_on(self._next_pos() or 0)
                 pos = min(max(self.index, 0), len(self.queue) - 1)
                 e = self.queue[pos]
-                was = profiles.chosen(e.by)  # who it played for, also when another person goes on with it
+                was, begins = profiles.chosen(e.by), self._begins_anew(e)  # who it played for, also when another person goes on with it
                 state = self._play_on(pos)
-                at = _resume_point(e.track, was)  # where this track last stopped, if part way
+                at = 0.0 if begins else _resume_point(e.track, was)  # where this track last stopped, if part way
                 if at:
                     self._seek_once_playing(at)
                 return state
@@ -1443,6 +1457,10 @@ class Player:
         if self._command("play", tell, self._file_state, number) is not None:
             self.user_stopped = False
         return self._refresh()
+
+    def _begins_anew(self, e: Entry) -> bool:
+        """(lock held) The music stopped before this track, by the sleep timer. An episode goes on at its place all the same."""
+        return e.entry == self._anew and not podcasts.is_one(e.track)
 
     def _play_on(self, pos: int, at: float | None = None) -> dict:
         """(lock held) Somebody plays the queue from `pos`: it may now be theirs (`_theirs`). `at`: `_play_at`."""
@@ -1478,10 +1496,12 @@ class Player:
     def _end_of_queue(self):
         """(lock held) The last track is over, or the last one before the sleep timer: then Play goes on with what follows."""
         self.user_stopped = self.ended = True
+        self._halted_at = time.time()
         if self.sleep.ends_here():
             self.sleep.reached = True
             nxt = self._next_pos(sleep=False)
             if nxt is not None:
+                self._anew = self.queue[nxt].entry
                 self.index, self.ended, self.position, self.duration = nxt, False, 0.0, 0.0
         self.version += 1  # saved with the queue
 
@@ -1491,6 +1511,8 @@ class Player:
         with self.lock:
             self.user_stopped = True
         self._tell(self._dev(), "Stop")
+        with self.lock:
+            self.user_stopped, self._halted_at = True, time.time()  # a look meanwhile may have seen it playing still
         return self._refresh()
 
     def next(self, skipped: bool = False) -> dict:
@@ -1510,8 +1532,8 @@ class Player:
             if waited and number < self._chosen:
                 return self.state()
             play = self._play_at if skipped or getattr(self.device, "error", "") else self._play_on  # a client tells the error first
-            if self.index + 1 < len(self.queue):
-                return play(self.index + 1)
+            if (after := self._first_there(self.index + 1)) is not None:
+                return play(after)
             if (again := self._over_again()) is not None:
                 return play(again)  # repeat: past the end is the start again
             raise UpnpError("end of the queue")
@@ -1535,8 +1557,8 @@ class Player:
                 return self.state()  # another source plays and the device cannot be driven: leave it alone
             if self.position > 3 and 0 <= self.index < len(self.queue):
                 return self._play_on(self.index) if self._is_ready() else self.seek(0)  # the device does not have it yet
-            if self.index > 0:
-                return self._play_on(self.index - 1)
+            if (before := next((i for i in range(self.index - 1, -1, -1) if _track(self.queue[i].track)), None)) is not None:
+                return self._play_on(before)
             # the start of the queue: go on into the history, one listen further back on each press
             current = self.queue[self.index].track if 0 <= self.index < len(self.queue) else None
             before = self.history_cursor or self.listen_id
@@ -1945,16 +1967,20 @@ class Player:
                 self.external = False  # back on our track (also stopped): no other source any more
             elif self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
                 self.external = not ours and bool(pos.get("TrackURI"))
+            elif other is None:
+                self.external = False  # what it had is over
             if ours and not taken_over:
                 self.now = None
             if self._ready is not None and self.external and self.sounds() and time.time() - self._hushed >= SETTLES:
                 self._ready = None  # somebody put another source on since: Play is for that one
-            if ours and qpos != self.index:
+            follows = self.index  # which of ours plays, unless the device moved on
+            removed = qpos is None and self.was_playing and self.transport in ("PLAYING", "TRANSITIONING") and self._was_given(uri)
+            if (ours or removed) and qpos != self.index:
                 finished = 0 <= self.index < len(self.queue) and (self.duration <= 0 or self.last_playing_position >= self.duration - END_MARGIN)
-                if finished and qpos != self._next_pos() and not self.user_stopped and self.transport != "PAUSED_PLAYBACK":
+                if finished and (removed or qpos != self._next_pos()) and not self.user_stopped and self.transport != "PAUSED_PLAYBACK":
                     # the track ended and the renderer went on with a leftover of its own queue (the Evo keeps every
                     # track it was given next): our queue decides, the next of ours or, at its end, the music stops
-                    nxt = self._next_pos()
+                    nxt, self.external = self._next_pos(), False
                     try:
                         if nxt is not None:
                             self._play_at(nxt)
@@ -1966,7 +1992,8 @@ class Player:
                 # a stopped renderer plays nothing to follow: at the end of its queue the Evo points at its first track
                 # nor does one in standby, or just out of it, which says "paused" with the track it had before (a CXN100)
                 asleep = standby or (self._slept is not None and self.transport == "PAUSED_PLAYBACK")
-                if self.transport not in ("STOPPED", "NO_MEDIA_PRESENT") and not asleep:
+                if qpos is not None and self.transport not in ("STOPPED", "NO_MEDIA_PRESENT") and not asleep:
+                    self._untold, self._silent_start = self.queue[qpos].entry, None  # one that it cannot play is passed over, as when we start it
                     self.index = qpos  # the renderer moved on by itself (gapless SetNext, its own Next button)
                     self.version += 1
             if ours and qpos == self.index:
@@ -1995,6 +2022,8 @@ class Player:
                 self._group = (g.speakers, time.time()) if g and len(g.rooms) > 1 else None
                 self.error, self.ended, self._slept = "", False, None
                 self._untold, self._unplayable = None, []
+                if time.time() - self._halted_at > SETTLES:
+                    self.user_stopped = False  # it plays: after a restart of the server, or by its own remote
                 self._queue_next()
             # fallback: the renderer stopped at the end of a track without chaining. Only at the end: a Stop from
             # the device itself (its remote, the StreamMagic app) mid-track must not start the next track. Nor does one put to sleep near its end.
@@ -2014,7 +2043,8 @@ class Player:
             if playing:
                 self.last_playing_position = self.position
                 self._schedule_levelling()
-            self.was_playing = playing
+            # between the end of a track and its stop a look may see it change over
+            self.was_playing = playing or (self.was_playing and ours and self.transport == "TRANSITIONING" and self.index == follows)
             lev_album = self._album_of(self.index) if ours and not self.sleep.reached else None
             lev_position, lev_entry = self.position, self.queue[self.index].entry if lev_album else None
             self._went_quiet = self._went_quiet or self.transport not in ("PLAYING", "TRANSITIONING")
@@ -2526,7 +2556,7 @@ class Player:
                 "index": self.index,
                 "queue_length": len(self.queue),
                 "queue_version": self.version,
-                "has_next": bool(now) or (not self.external and (self.index + 1 < len(self.queue) or self._over_again() is not None)),
+                "has_next": bool(now) or (not self.external and (self._first_there(self.index + 1) is not None or self._over_again() is not None)),
                 "repeat": self.repeat,  # off, all, one
                 "shuffle": self.shuffle,
                 # Back also goes past the start of the queue, into the history
@@ -2725,6 +2755,7 @@ def keep_places() -> None:
         if pl.lock.acquire(timeout=GLANCE_SECONDS):
             try:
                 pl._keep_spot()
+                pl._save_queue()  # changed just now
             finally:
                 pl.lock.release()
 
@@ -2909,7 +2940,7 @@ def play_in(pl: Player, dev: Device) -> dict:
 def transfer(src: Player, dst: Player, everything: bool) -> bool:
     """Move the queue from one device to another. `everything` ("shared" mode): the queue always goes, playing,
     paused or not. Otherwise only music that plays goes along, and only to a device that is not playing already."""
-    if dst.device and (not dst.looked or (src is not dst and not everything)):
+    if dst.device and (not dst.looked or (src is not dst and (not everything or src._playing_ours()))):
         dst.poll_once()  # is it playing, or asleep? (its player may not have polled it yet)
     if src is dst:
         return False
@@ -2919,11 +2950,15 @@ def transfer(src: Player, dst: Player, everything: bool) -> bool:
                 return False
     if src._playing_ours():
         dst.wake()  # the music goes there: awake first, and if it does not wake the music stays where it is
+        if not dst.connected and not browser.is_browser(dst.device):
+            raise UpnpError(f"{dst.device.name} does not answer: the music stays where it is")
     with src.lock:
         if not (src._playing_ours() if not everything else src.queue):
             return False
         moved = src._hand_over()
     with dst.lock:
+        if not moved["mode"] and moved["index"] >= 0 and dst.transport == "PAUSED_PLAYBACK" and not dst.external:
+            moved["mode"] = "pause"  # it holds a track of the queue it had: Play is for this one
         dst._take_over(moved)
     src._wake.set()
     dst._wake.set()
