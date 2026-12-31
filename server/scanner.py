@@ -302,7 +302,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         pending: list[tuple] = []
         lost: set[str] = set()  # new or changed files that could not be read, though the fault is not in them
         moved.note(changed)
-        moved.begin(waited, _queued_ids() if waited else frozenset())
+        moved.begin(again=waited)
 
         def flush():
             with database.lock():
@@ -376,7 +376,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             try:
                 if changed or removed or ready:
                     rebuild_albums(announce=False)
-                came = moved.follow(waiting) if changed or removed or ready else set()
+                came = moved.follow(waiting, _queued_ids()) if changed or removed or ready else set()
                 if came:
                     rebuild_albums(announce=False)
                     folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
@@ -406,7 +406,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 grouped, albums = True, rebuild_albums(announce=False)
                 database.rebuild_search_index()
             if changed or removed or ready or empty:
-                if came := moved.follow(waiting):
+                if came := moved.follow(waiting, _queued_ids()):
                     albums = rebuild_albums(announce=False)
                 if came or moved.renumbered:
                     database.rebuild_search_index()

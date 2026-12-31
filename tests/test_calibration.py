@@ -175,7 +175,7 @@ class RunTest(unittest.TestCase):
             with mock.patch.dict(run.saved, mode="play", entry=self.pl.queue[0].entry):
                 run.done.set()
                 self.assertTrue(run.ended.wait(10))
-        self.assertFalse(self.pl.calibrating)
+        self.assertEqual((self.pl.calibrating, run.state, run.error), (False, "error", "no"))
 
 
 if __name__ == "__main__":

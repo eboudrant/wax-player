@@ -121,7 +121,8 @@ def save_settings(**changes) -> dict:
         clean["dir"] = d
     with renderers._lock:
         all_settings = renderers.load_settings()
-        renderers.save_settings(backup={**all_settings.get("backup", {}), **clean})
+        before = all_settings.get("backup")
+        renderers.save_settings(backup={**(before if isinstance(before, dict) else {}), **clean})
     _wake.set()  # another time: the scheduler looks again
     return settings()
 

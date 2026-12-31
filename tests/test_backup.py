@@ -595,7 +595,8 @@ class BackupTest(unittest.TestCase):
             self.assertGreaterEqual(backup._tried, now)
 
     def test_a_wrong_value_does_not_end_the_daily_backup(self):
-        renderers.save_settings(backup_status={"last_try": "yesterday"})
+        renderers.save_settings(backup_status={"last_try": "yesterday"}, backup="often")
+        self.assertEqual(backup.save_settings(keep=5)["keep"], 5)
         died, looked = [], threading.Event()
         real, real_due = backup.status, backup._due
         seen = lambda: looked.set() or real()  # noqa: E731

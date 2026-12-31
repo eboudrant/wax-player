@@ -2760,7 +2760,7 @@ def anything_plays() -> bool:
 
 
 def queued_ids() -> set[int]:
-    """The tracks in every queue. No lock is taken: a scan asks."""
+    """The tracks in every queue. No player's lock is taken: a scan asks."""
     with _zones_lock:
         players = {*_zones.values(), *([player] if player else [])}
     return {e.track for pl in players for e in list(pl.queue)}

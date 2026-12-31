@@ -286,11 +286,11 @@ class MovedTest(unittest.TestCase):
         (self.music / "Ada - Orbits").rename(self.music / "2001 Orbits")
         real, told = moved.follow, scanner.grouping_count()
 
-        def follow(waiting):
+        def follow(waiting, *queued):
             p.version += 1  # the next song began
             p._save_queue()
             self.assertEqual(scanner.grouping_count(), told, "no page reads the list yet: the tracks have other ids for a moment")
-            return real(waiting)
+            return real(waiting, *queued)
 
         with mock.patch.object(moved, "follow", follow):
             self.scan()

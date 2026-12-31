@@ -94,7 +94,10 @@ class SettingsFileTest(unittest.TestCase):
         with mock.patch.object(renderers.os, "fsync", side_effect=OSError(28, "No space left on device")):
             for _ in range(20):
                 self.assertEqual(renderers.max_volume("uuid:a"), 40)
-            self.assertEqual(sum("yet" in str(c) for c in print.call_args_list), 1, "said once, not at each look")
+            with self.assertRaises(OSError):
+                renderers.save_settings(theme="wax")  # not over the damaged one
+            self.assertEqual(self.file.read_text(), "{ broken")
+            self.assertEqual(sum("yet" in str(c) for c in print.call_args_list), 2, "said once and at the save, not at each look")
         self.assertEqual(self.aside(), [])
         self.restart()
         renderers.save_settings(theme="pixel")  # there is room again

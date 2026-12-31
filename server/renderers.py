@@ -10,6 +10,7 @@ The selected renderer is remembered in data/settings.json.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import math
@@ -105,14 +106,15 @@ def _put_right(error: ValueError) -> dict:
         # written before the damaged one goes: a full disk would leave no file at all, which means no settings
         new = _written_beside(SETTINGS_FILE, json.dumps(good, indent=2)) if good is not None else None
         if new:
-            shutil.copy2(SETTINGS_FILE, aside)
+            shutil.copyfile(SETTINGS_FILE, aside)
             new.replace(SETTINGS_FILE)  # at once: there is a file at every moment
         else:
             SETTINGS_FILE.replace(aside)
         print(f"  {SETTINGS_FILE.name} is damaged ({error}): kept as {aside.name}, {then}", flush=True)
     except OSError as e:
-        aside.unlink(missing_ok=True)
         _later = time.monotonic() + 60
+        with contextlib.suppress(OSError):
+            aside.unlink(missing_ok=True)
         print(f"  {SETTINGS_FILE.name} is damaged ({error}) and could not be put right yet: {e}", flush=True)
     return good or {}
 
@@ -149,6 +151,8 @@ def save_settings(**changes) -> dict:
     with _lock:
         _later = 0.0  # a damaged file is set aside first
         s = _load()
+        if _later:
+            raise OSError(f"{SETTINGS_FILE.name} is damaged and could not be put right yet: nothing is written over it")
         s.update(changes)
         text = json.dumps(s, indent=2)
         _write(SETTINGS_FILE, text)
