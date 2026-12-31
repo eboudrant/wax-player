@@ -11,6 +11,8 @@ Prompts summary: "I'd like a button, user tap it, we save the bookmark, then if 
 - Taken away is for good, for that id: only the id is remembered, for a year, so that a line told late does not bring it back. "Undo" makes a new one.
 - Each profile's own. They go 30 days after that profile stopped following the podcast, as likes do. Taking one away always works.
 - The text (200 characters) is in no log, no list of episodes and no search.
+- A change that waits its turn is never sent, nor shown, as the next person's; no list from before a change is shown after it.
+- The flags are one Tab stop, the arrows go on from there. The place to tap of a flag never lies over the big buttons.
 - 200 in an episode and 5,000 for each profile at most.
 
 ## Changes
@@ -19,7 +21,7 @@ Prompts summary: "I'd like a button, user tap it, we save the bookmark, then if 
 - The demo and `shared/` have them too.
 
 ## Verification
-- `tests/test_podcastmarks.py`; a page test for phone and desktop; the demo's tests.
+- `tests/test_podcastmarks.py`; page tests for phone and desktop (one tap, a slow line, the keyboard); the demo's tests.
 - Not tried: a real device.
 
 ## Files modified
