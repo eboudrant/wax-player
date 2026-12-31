@@ -2137,6 +2137,7 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .jam-dialog { max-width: 780px; container-type: inline-size; }
 @container (max-width: 639px) { .jam-halves { max-width: 380px; margin: 0 auto; } }
 @container (min-width: 640px) { .jam-halves { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; } .jam-in { margin-top: 20px; } }  /* the code, and who is there with the end */
+#jam-code .invite-square { border: 0; background: rgb(var(--wx-surface-high)); }  /* the closed door: as an empty cover */
 .jam-badge { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); font-size: 11px; font-weight: 700;
   line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 #np-queue, #npf-queue { position: relative; }
