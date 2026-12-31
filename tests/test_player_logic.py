@@ -299,6 +299,14 @@ class PlayerLogicTest(unittest.TestCase):
                 self.later(seconds, "NO_MEDIA_PRESENT" if asleep else "STOPPED", 0)
             self.assertEqual((self.pl.index, self.dev.transport), (1, "NO_MEDIA_PRESENT" if asleep else "STOPPED"))
 
+    def test_a_track_it_cannot_play_started_while_the_device_was_paused(self):
+        self.poll("PAUSED_PLAYBACK", 50)
+        self.pl.jump(1)
+        self.poll("PAUSED_PLAYBACK", 50)  # from before
+        for seconds in (2, 9):
+            s = self.later(seconds, "STOPPED", 0)
+        self.assertEqual((s["index"], self.dev.transport), (2, "PLAYING"))
+
     def test_next_and_stop_on_the_remote_while_the_track_loads(self):
         self.poll("PLAYING", 50)
         self.dev.uri = self.pl._item(1)[0]

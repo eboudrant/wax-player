@@ -2058,7 +2058,7 @@ class Player:
                     self._end_of_queue()
             if self.transport == "STOPPED" and self.was_playing and not near_end:
                 self.user_stopped = True  # stopped on the device: stay stopped
-            if standby or self.transport == "PAUSED_PLAYBACK" or (self.external and began - self._started_at >= SETTLES):
+            if began - self._started_at >= SETTLES and (standby or self.external or self.transport == "PAUSED_PLAYBACK"):  # sooner it may be from before
                 self._untold = None  # somebody wanted something else since: that it stops one day says nothing of the file
             self._not_played(began)
             if playing:

@@ -10,7 +10,7 @@ Prompts summary: a review of the whole code of the server and the page, first on
 Nothing in the API or on disk changes. `user_stopped` was believed after a restart although the device played; what a device is seen doing now counts, but for a few seconds after a stop or a pause of ours, and not once the sleep timer's hour is over. Only a track that began at the end of the one before, or that we started, and that nobody paused, counts as one the device cannot play.
 
 ## Changes
-- The server starts again while music plays: it goes on starting the next track itself where a device does not (repeat one, an episode before or after music, a device without gapless), and the sleep timer's end holds. The same after Stop and Play on the device's own remote, and for a device that was away for a while.
+- The server starts again while music plays: it goes on starting the next track itself where a device does not (repeat one, an episode before or after music, a device without gapless), and the sleep timer's end holds. The same after Stop and Play on the device's own remote (but once the timer's hour has passed while the server was away), and for a device that was away for a while.
 - A device that does not answer does not take the music: it goes on where it plays, and that is said.
 - A track that has left the library is passed over, by itself and with Next and Back.
 - A next track that was taken out of the queue does not play on a device that keeps a queue of its own.
