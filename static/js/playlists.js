@@ -587,8 +587,7 @@ const Playlists = (() => {
 
   /** A line that says what was done, with one thing to do about it. One at a time: an Undo is about the last thing. */
   function _told(text, button, run) {
-    Toasts.close('playlist');
-    Toasts.show({ text, kind: 'done', key: 'playlist', actions: [[button, '', run]] });
+    Toasts.show({ text, kind: 'done', key: 'playlist', action: [button, run] });
   }
 
   /** What has gone since the page showed it is not in it: that is said. `ids`: what was asked for. */

@@ -150,7 +150,7 @@ QUESTION_MAY = PAGE_MAY.replace("form-action 'none'", f"form-action 'self' {leti
 # no-transform forbids that and any other change; <!--email_off--> round an address is Cloudflare's own word for it
 AS_IT_IS = "no-store, no-transform"
 NOBODY = {"pin": True, "device": False, "may": False}  # there is nothing for an admin here
-GUESTS_COLORS = ("surface", "surface-top", "on-primary", "on-person", *(f"person-{c}" for c in jam.COLORS))
+GUESTS_COLORS = ("surface", "surface-top", "danger", "on-primary", "on-person", *(f"person-{c}" for c in jam.COLORS))
 JAM_FILES = {"/jam": ("page.html", "text/html"), "/jam/page.js": ("page.js", "text/javascript"), "/jam/page.css": ("page.css", "text/css")}
 # its own script by the whole address: no other file of ours runs there, as whoever is signed in on that phone has the same origin
 JAM_MAY = (

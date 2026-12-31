@@ -56,9 +56,9 @@ function artUrl(album, size = 300) {
   return album.art_hash ? `/art/${album.art_hash}-${size}.jpg` : '';
 }
 
-/** A notification toast: a cover, a label, two lines and buttons ([label, icon, fn]); 30 s, swiped away (toasts.js). */
-function actionToast({ cover = '', label = '', text, sub = '', actions = [], key = '', stacked = false, onDismiss = null }) {
-  return Toasts.show({ cover, label, text, sub, actions, key, stacked, onDismiss, kind: 'notify' });
+/** A notice: a cover (else a sign), its words, a small line of `label` and `sub`, one button (`action`: [name, fn]); 30 s, or 8 with `kind` done (toasts.js). */
+function actionToast({ kind = 'notify', ...what }) {
+  return Toasts.show({ ...what, kind });
 }
 
 /** A line of feedback: info and success 4 s, an error 8 s (toasts.js). */

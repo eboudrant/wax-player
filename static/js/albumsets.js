@@ -431,14 +431,16 @@ const AlbumSets = (() => {
     const made = sent.merged && !(sent.was && JSON.parse(sent.was).merged);
     if (!made) toast(sent.set ? 'Set saved' : `Grouped into “${title}”`, 'success');
     await finish(sent, r.album, then);
-    if (made) actionToast({ label: `Made one disc of ${plural(sent.tracks.length, 'track')}`, text: title, key: `one:${r.album}`, actions: undo(sent, r) });
+    if (made) actionToast({ kind: 'done', cover: pictureOf(r.album), label: `Made one disc of ${plural(sent.tracks.length, 'track')}`, text: title, key: `one:${r.album}`, action: undo(sent, r) });
   }
+
+  const pictureOf = id => artUrl(albums.find(a => a.id === id) || {});
 
   /** Back from one disc: a new album is taken apart, a set has its discs again (when none was taken out of it). */
   function undo(sent, r) {
     const was = sent.was ? JSON.parse(sent.was) : null;
-    if (was && was.discs.some(d => !sent.discs.some(x => x.ref === d.ref))) return [];
-    return [['Undo', 'bi-arrow-counterclockwise', async () => {
+    if (was && was.discs.some(d => !sent.discs.some(x => x.ref === d.ref))) return null;
+    return ['Undo', async () => {
       try {
         const set = sent.set || (await apiGet(`/api/albums/${r.album}`)).set_id;
         const back = await post(was ? `/api/sets/${set}` : `/api/sets/${set}/ungroup`, was || {});
@@ -447,7 +449,7 @@ const AlbumSets = (() => {
       } catch (e) {
         toast(e.message, 'error');
       }
-    }]];
+    }];
   }
 
   /** The album's page; from another album's page, in its place (that album may be a disc of the set now). */
@@ -474,7 +476,7 @@ const AlbumSets = (() => {
       return refused(sent, e);
     }
     await finish(sent, r.albums[0]);
-    actionToast({ label: 'Ungrouped', text: title, sub: `${sent.alone ? plural(sent.discs[0].disc_count, 'disc') : plural(r.albums.length, 'album')} again`, key: `set:${set}`, actions: [['Undo', 'bi-arrow-counterclockwise', () => restore(set)]] });
+    actionToast({ kind: 'done', cover: pictureOf(r.albums[0]), label: 'Ungrouped', text: title, sub: `${sent.alone ? plural(sent.discs[0].disc_count, 'disc') : plural(r.albums.length, 'album')} again`, key: `set:${set}`, action: ['Undo', () => restore(set)] });
   }
 
   async function restore(set) {
@@ -516,11 +518,11 @@ const AlbumSets = (() => {
     }
     el.remove();
     renderSummary();
-    actionToast({ label: 'Not a set', text: 'It is not suggested again', key: 'set-refused', actions: [['Undo', 'bi-arrow-counterclockwise', async () => {
+    actionToast({ kind: 'done', text: 'It is not suggested again', key: 'set-refused', action: ['Undo', async () => {
       await post('/api/sets/allow', { place }).catch(e => toast(e.message, 'error'));
       renderSummary();
       if (currentView === 'album' && _currentAlbum) openAlbumPage(_currentAlbum.id);
-    }]] });
+    }] });
   }
 
   // ── Settings > Tidy up: the likely sets ──
