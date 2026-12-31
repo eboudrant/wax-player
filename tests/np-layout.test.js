@@ -122,3 +122,14 @@ test('an episode has no small meters, whatever the room: the columns stay level'
     if (r.wide) assert.ok(rightColumn(r, m) <= r.panelH + 1);
   }
 });
+
+test("an episode's meters: there, on their way, or never", () => {
+  const says = (t, chosen, kept = false) => Object.values(L.episode(t, chosen, kept)).join(' ');
+  assert.equal(says({ meters: true, meters_coming: false }, 'cover'), 'cover there there');
+  assert.equal(says({ meters: true }, 'meters'), 'meters there there');
+  assert.equal(says({ meters: false, meters_coming: true }, 'cover'), 'cover kept kept');
+  assert.equal(says({ meters: false, meters_coming: true }, 'meters'), 'cover none kept');
+  assert.equal(says({ meters: false, meters_coming: false }, 'cover'), 'cover none none');
+  assert.equal(says({}, 'meters'), 'cover none none', 'an older server');
+  assert.equal(says({ meters: false, meters_coming: false }, 'cover', true), 'cover kept kept', 'they do not come after all: nothing moves');
+});

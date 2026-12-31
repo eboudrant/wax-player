@@ -201,6 +201,7 @@ class Relay(Publisher):
                 (f"/api/files/{self.number}.mp3?stream=1", 410),
                 (f"/api/tracks/{self.number}/waveform", 404),
                 (f"/api/tracks/{self.number}/meters", 404),
+                (f"/api/tracks/{self.number}/meters", 404),
             ):
                 self.assertEqual(self.get(path)[0], status, path)
             self.assertEqual(self.get(Range="bytes=0-99999")[0], 206)

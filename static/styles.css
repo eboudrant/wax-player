@@ -1598,6 +1598,12 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-meters-slot { display: none; justify-content: center; }  /* small meters: where np-layout.js finds the room */
 .np-full.npf-small-meters:not(.stage-meters) .npf-meters-slot { display: flex; }
 .npf-meters-slot .npf-meters { width: var(--npf-meters, 100%); }
+/* an episode's levels come while it plays: their place is kept, and they fade in; or it never has any (nowplaying.js) */
+.np-full.meters-kept .npf-meters, .np-full.meters-kept #npf-stage-btn { visibility: hidden; opacity: 0; }
+.np-full.meters-none #npf-stage-btn { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  body.plays-episode .npf-meters, body.plays-episode #npf-stage-btn { transition: opacity 0.3s; }
+}
 .npf-panel { display: flex; flex-direction: column; gap: var(--npf-gap, 24px); width: var(--npf-panel, 100%); max-width: 100%; min-width: 0; flex-shrink: 0; }
 .npf-title {  /* one line (the whole title on the details side): the right column keeps its height */
   font-family: var(--wx-font-headline); font-weight: 700; color: rgb(var(--wx-on-surface)); line-height: 1.1;

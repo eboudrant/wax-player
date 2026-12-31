@@ -2465,7 +2465,10 @@ class Player:
                     color = covercolors.known(t["art_hash"])
                     if color is None:
                         covercolors.soon(t["art_hash"])
-                    track = {**t, "cover_color": color, "duration": self.duration or t["duration"], "liked": False}
+                    length = self.duration or t["duration"]
+                    who = "" if elsewhere else profiles.chosen(self.queue[self.index].by)  # another server makes them for what it plays
+                    quiet = not who or _incognito(who) or self._quiet_entry == self.queue[self.index].entry
+                    track = {**t, "cover_color": color, "duration": length, "liked": False} | episodewave.words(t["id"], who, length, self.outside, quiet)
                 elif t:
                     album = database.album_head(t["album_id"])  # at every poll of every page: not the whole album
                     if album and album["cover_color"] is None:

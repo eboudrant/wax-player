@@ -27,7 +27,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, outward, podcastfeed, podcastpictures, podcasttitles, profiles, renderers
+from server import config, database, episodelevels, outward, podcastfeed, podcastpictures, podcasttitles, profiles, renderers
 
 log = logging.getLogger("wax-player")
 
@@ -443,6 +443,7 @@ def tidy(c) -> None:
     named = {outline_key(r["feed"], r["key"]) for r in c.execute("SELECT p.feed, e.key FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast")}
     gone = [(r["key"],) for r in c.execute("SELECT key FROM podcast_outlines").fetchall() if r["key"] not in named]
     c.executemany("DELETE FROM podcast_outlines WHERE key = ?", gone)
+    episodelevels.tidy(named)
 
 
 def outline_key(feed: str, key: str) -> str:

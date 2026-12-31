@@ -7716,7 +7716,7 @@ test.describe('podcasts', () => {
     await page.evaluate(() => openNowPlaying());
     await expect(page.locator('#npf-dur')).toHaveText(/^\u22121:1\d:\d\d$/);
     await expect(page.locator('#npf-artist')).toHaveText('Night Drive');
-    for (const id of ['#npf-stage-btn', '#npf-meters', '#npf-heart button']) await expect(page.locator(id)).toBeHidden();
+    await expect(page.locator('#npf-heart button')).toBeHidden();
     await expect(page.locator('#npf-d-about')).toContainText('Wet streets');
     await expect(page.locator('#np-full')).toHaveScreenshot('now-episode.png');
     await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
@@ -7764,6 +7764,71 @@ test.describe('podcasts', () => {
     await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
     await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
   });
+
+  for (const chosen of ['cover', 'meters']) {
+    test(`an episode gets its meters while it plays, ${chosen} chosen`, async ({ page }) => {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await page.addInitScript(mode => {
+        localStorage.setItem('wp.npStage', mode);
+        window.levels = 'coming';  // the server is at it
+        const json = Response.prototype.json;
+        Response.prototype.json = async function () {
+          const o = await json.call(this);
+          if (o?.track?.kind === 'episode') Object.assign(o.track, { meters: window.levels === 'there', meters_coming: window.levels === 'coming' });
+          return o;
+        };
+      }, chosen);
+      const asked = [];
+      page.on('request', r => { if (/\/1\d{11}\/meters$/.test(r.url())) asked.push(r.url()); });  // an episode's number
+      const news = () => page.evaluate(() => playerCommand('jump', { seconds: 30 }));
+      await openOne(page);
+      await page.locator('.pod-line').nth(1).click();
+      await expect(page.locator('body')).toHaveClass(/plays-episode/);
+      await page.evaluate(() => openNowPlaying());
+      await expect(page.locator('#npf-cover')).toBeVisible();
+      await page.waitForTimeout(500);
+      const places = () => page.evaluate(() => ['npf-cover', 'npf-title', 'npf-seek', 'npf-play', 'npf-fullscreen', 'npf-queue', 'npf-meters'].map(id => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return [id, Math.round(r.left), Math.round(r.top), Math.round(r.height)];
+      }));
+      const before = await places();
+      for (const id of ['#npf-meters', '#npf-stage-btn']) await expect(page.locator(id)).toBeHidden();
+      expect(before.at(-1)[3] > 0).toBe(chosen === 'cover');  // a place is kept for the small ones only
+      expect(asked).toEqual([]);
+
+      await page.mouse.move(5, 812);  // the ground: a press that does nothing
+      await page.mouse.down();
+      await page.evaluate(() => { window.levels = 'there'; });
+      await news();
+      await expect.poll(() => asked.length).toBe(1);
+      await page.waitForTimeout(300);
+      await expect(page.locator('#npf-meters')).toBeHidden();  // not while the button is down
+      await page.mouse.up();
+      await expect(page.locator('#npf-meters')).toBeVisible();
+      await expect(page.locator('#npf-stage-btn')).toBeVisible();
+      await page.waitForTimeout(500);
+      if (chosen === 'cover') {
+        expect(await places()).toEqual(before);  // nothing moves when they come
+        await page.locator('#npf-stage-btn').click();
+      }
+      await expect(page.locator('#np-full')).toHaveClass(/stage-meters/);
+      await expect(page.locator('#npf-cover')).toBeHidden();
+      expect(asked.length).toBe(1);
+
+      await page.evaluate(() => { window.levels = 'never'; });  // the next one has none
+      await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
+      await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
+      await expect(page.locator('#np-full')).toHaveClass(/stage-meters/);
+      await page.evaluate(() => { closeNowPlaying(); });
+      await page.goto('/#podcast/1');
+      await page.locator('.pod-line').nth(2).click();
+      await expect(page.locator('body')).toHaveClass(/plays-episode/);
+      await page.evaluate(() => openNowPlaying());
+      await expect(page.locator('#npf-cover')).toBeVisible();
+      for (const id of ['#npf-meters', '#npf-stage-btn']) await expect(page.locator(id)).toBeHidden();
+      expect((await places()).at(-1)[3]).toBe(0);
+    });
+  }
 
   test('titles without what they all begin with, the whole one on its details', async ({ page }) => {
     await openOne(page, 3);

@@ -163,7 +163,19 @@ const NpLayout = (() => {
     return best;
   }
 
-  return { solve, gap, METER, MIN_METERS, MIN_PANEL };
+  /**
+   * The meters of an episode: its levels come while it plays, or never. `t`: the track that plays, `chosen`: 'meters' or
+   * 'cover', `kept`: there was a place for them already while this one played.
+   * Gives `stage`, what the big area shows, and `small`: 'there', 'kept' (their place is free, as large as they will be) or 'none'.
+   * `button`: 'there', 'kept' or 'none' too. When they do not come after all, a place that was kept stays: nothing moves while somebody looks.
+   */
+  function episode(t, chosen, kept) {
+    if (t.meters) return { stage: chosen, small: 'there', button: 'there' };
+    const wait = !!t.meters_coming || kept;
+    return { stage: 'cover', small: wait && chosen === 'cover' ? 'kept' : 'none', button: wait ? 'kept' : 'none' };
+  }
+
+  return { solve, episode, gap, METER, MIN_METERS, MIN_PANEL };
 })();
 
 if (typeof module !== 'undefined') module.exports = NpLayout;

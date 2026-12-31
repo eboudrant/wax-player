@@ -31,7 +31,10 @@ const NowPlaying = (() => {
   let wakeLock = null;
   let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged
   let wanted = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
-  let stage = wanted;          // what it shows now: an episode has no meters, so its cover
+  let stage = wanted;          // what it shows now: an episode without meters, its cover
+  let episodeHas = null;       // { id, stage, small, button }: the meters of the episode that plays (np-layout.js); null: not one
+  const pressed = new Set();   // the fingers, or the mouse, that are down: nothing changes place meanwhile
+  let waits = false;           // what is to change place when it lets go
   let side = localStorage.getItem(SIDE_KEY) === 'details' ? 'details' : 'cover';
   let returnHash = '';         // where Close goes back to when the screen was opened from a link
 
@@ -512,18 +515,31 @@ const NowPlaying = (() => {
 
   // ── state from the player ───────────────────────────────
 
+  /** The cover or the big meters. An episode's meters come while it plays: never under a finger, then right after it. */
+  function _showStage(t) {
+    const same = episodeHas && t && episodeHas.id === t.id;
+    let has = isEpisode(t) ? { id: t.id, ...NpLayout.episode(t, wanted, same && episodeHas.button !== 'none') } : null;
+    waits = !!same && !!(pressed.size || seekDrag) && has.button !== episodeHas.button;
+    if (waits) has = episodeHas;
+    if (has?.small !== episodeHas?.small || has?.button !== episodeHas?.button) _fitSoon();
+    episodeHas = has;
+    const full = $('np-full');
+    full.classList.toggle('meters-kept', has?.button === 'kept');
+    full.classList.toggle('meters-none', has?.button === 'none');
+    if (stage === (has ? has.stage : wanted)) return;
+    stage = has ? has.stage : wanted;
+    _placeMeters();
+  }
+
   function update(s) {
     if (!open) return;
     _showTheme();
     const t = s?.track;
     const now = !t && s?.external ? s.now : null;
     const episode = isEpisode(t);
-    if (stage !== (episode ? 'cover' : wanted)) {
-      stage = episode ? 'cover' : wanted;
-      _placeMeters();
-    }
-    if (episode) levels = null;
-    if (t && !episode && levels?.trackId !== t.id) {
+    _showStage(t);
+    if (episode && !t.meters) levels = null;  // asked for once they are there
+    if (t && (!episode || t.meters) && levels?.trackId !== t.id) {
       levels = null;
       _loadLevels(t.id);
     }
@@ -752,6 +768,7 @@ const NowPlaying = (() => {
     if (stage === 'meters') {
       stage = wanted = 'cover';
       localStorage.setItem(STAGE_KEY, wanted);
+      if (episodeHas) episodeHas = { ...episodeHas, stage };
       side = 'details';
       localStorage.setItem(SIDE_KEY, side);
       _placeMeters();
@@ -811,7 +828,7 @@ const NowPlaying = (() => {
         transport: full.querySelector('.npf-transport').offsetHeight,
         actions: $('npf-actions').offsetHeight,
         mg: parseFloat(meters.columnGap) || 0,
-        none: isEpisode(playerState?.track),
+        none: episodeHas?.small === 'none',
         note: note.classList.contains('hidden') ? 0 : note.offsetHeight + (parseFloat(meters.rowGap) || 0),
         infoAt: width => {
           info.style.width = `${Math.max(0, width)}px`;
@@ -877,8 +894,10 @@ const NowPlaying = (() => {
   }
 
   function toggleStage() {
+    if (episodeHas && episodeHas.button !== 'there') return;
     stage = wanted = stage === 'meters' ? 'cover' : 'meters';
     localStorage.setItem(STAGE_KEY, wanted);
+    if (episodeHas) episodeHas = { ...episodeHas, stage };
     _placeMeters();
     _kick();
   }
@@ -988,6 +1007,13 @@ const NowPlaying = (() => {
 
   function init() {
     _initSeek();
+    document.addEventListener('pointerdown', e => { pressed.add(e.pointerId); }, true);
+    for (const up of ['pointerup', 'pointercancel']) {
+      document.addEventListener(up, e => {
+        pressed.delete(e.pointerId);
+        if (waits) setTimeout(() => update(playerState), 0);  // what it does comes first
+      }, true);
+    }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { _keepAwake(); _kick(); } });
     // Escape: a dialog or the drawer closes first (their own handlers), then this screen
     document.addEventListener('keydown', e => {
