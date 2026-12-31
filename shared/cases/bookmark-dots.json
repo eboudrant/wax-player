@@ -1,0 +1,26 @@
+{
+ "about": [
+  "The bookmarks of an episode are dots on its timeline. `dots` are their places on it, from its beginning, in points (iOS), dp (Android) or CSS pixels, in order.",
+  "groups: a dot nearer than 16 to the FIRST dot of a group belongs to it. A group is one place for a finger; `at` is the middle between its first and its last dot. [number of the first dot, how many, at].",
+  "drag: the finger's places one after another -> the number of the group that holds it, -1 for none. It catches within 8 of the group (0 between its first and last dot) and lets go when it is further than 12; then another one within 8 catches at once, the nearest. While one holds, the timeline shows its `at`.",
+  "lifted while one dot holds: it plays from that bookmark. While a group of several holds: the music does not move, the zoomed piece stays open until one is chosen.",
+  "tap (the finger did not move): the group within 22, the nearest, -1 for none. One dot: its bookmark opens, the music does not move. Several: the zoomed piece. None: it plays from exactly there, nothing snaps."
+ ],
+ "groups": [
+  {"what": "none", "dots": [], "groups": []},
+  {"what": "far apart: each its own", "dots": [40, 100, 116], "groups": [[0, 1, 40], [1, 1, 100], [2, 1, 116]]},
+  {"what": "two nearer than 16 are one place, in their middle", "dots": [40, 100, 110], "groups": [[0, 1, 40], [1, 2, 105]]},
+  {"what": "a row of them is no long place: measured from the first one", "dots": [100, 110, 120, 130, 140], "groups": [[0, 2, 105], [2, 2, 125], [4, 1, 140]]}
+ ],
+ "drag": [
+  {"what": "caught at 8, held until 12, and caught again only at 8", "dots": [100], "x": [80, 91.5, 92, 100, 111, 112, 112.5, 109, 108], "held": [-1, -1, 0, 0, 0, 0, -1, -1, 0]},
+  {"what": "a quick finger passes without being held", "dots": [100], "x": [60, 85, 115, 140], "held": [-1, -1, -1, -1]},
+  {"what": "from one to the next: the first holds as long as it may", "dots": [100, 116], "x": [100, 109, 112, 113, 105, 103], "held": [0, 0, 0, 1, 1, 0]},
+  {"what": "a group is held from 8 before its first dot to 12 after its last", "dots": [100, 110], "x": [91, 92, 105, 122, 123], "held": [-1, 0, 0, 0, -1]}
+ ],
+ "tap": [
+  {"what": "within 22 it is meant for the dot", "dots": [100], "x": [77, 78, 100, 122, 123], "hit": [-1, 0, 0, 0, -1]},
+  {"what": "the nearer one", "dots": [100, 130], "x": [114, 116], "hit": [0, 1]},
+  {"what": "two very close: the group", "dots": [60, 100, 110], "x": [70, 95, 105, 131], "hit": [0, 1, 1, 1]}
+ ]
+}
