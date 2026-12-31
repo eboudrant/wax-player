@@ -1114,6 +1114,8 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 @container (min-width: 48rem) { .pod-about { display: block; } }  /* else in its menu: the episodes come first */
 .pod-trouble { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
 .pod-which { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.pod-which-tab { margin-bottom: 1.5rem; }
+.pod-count { margin-left: 0.4rem; font-size: var(--wx-text-sm); font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
 .pod-which .filter-chip { padding: 7px 14px; }
 .pod-which .filter-chip:not(.active) { border-color: transparent; background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface)); }
 .pod-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 64px; padding: 0.7rem 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3); cursor: pointer; }
@@ -1124,11 +1126,15 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-line.played .pod-title { font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
 .pod-says { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); font-variant-numeric: tabular-nums; }
 .pod-line .pod-more { display: inline-flex; opacity: 1; }
+.pod-end { display: inline-flex; align-items: center; gap: 0.25rem; }
+.pod-end .heart-btn { min-width: 40px; min-height: 40px; }
+.pod-liked { grid-template-columns: 56px minmax(0, 1fr) auto; }
+.pod-line-cover { width: 56px; height: 56px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-xl); }
 .pod-found { display: flex; align-items: center; gap: 0.9rem; min-height: 72px; margin-top: 1rem; }
 .pod-found-cover { flex: none; width: 72px; height: 72px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-2xl); }
 .about-text .pod-notes { white-space: pre-line; overflow-wrap: anywhere; }
 .pod-links { font-size: var(--wx-text-sm); line-height: 2; overflow-wrap: anywhere; }
-/* what an episode has in place of what a track has: 30 seconds back and forward, no shuffle, repeat or heart */
+/* what an episode has in place of what a track has: 30 seconds back and forward, no shuffle and no repeat */
 body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: none; }
 .jump-30 { position: relative; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35em; line-height: 1; }
 .np-btn .jump-30 { font-size: 26px; }  /* in the small bar: the number must be read */

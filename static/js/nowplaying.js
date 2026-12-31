@@ -587,10 +587,10 @@ const NowPlaying = (() => {
     $('npf-seek').classList.toggle('no-track', !t?.duration);
 
     const heart = $('npf-heart');
-    const key = t && !episode ? `${t.id}:${t.liked}` : '';
+    const key = t && (!episode || Podcasts.follows(t.podcast)) ? `${t.id}:${t.liked}` : '';
     if (heart.dataset.key !== key) {
       heart.dataset.key = key;
-      heart.innerHTML = key ? heartButton('track', t.id, t.liked, 'text-2xl') : '';
+      heart.innerHTML = key ? heartButton(episode ? 'episode' : 'track', t.id, t.liked, 'text-2xl') : '';
     }
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
@@ -658,10 +658,10 @@ const NowPlaying = (() => {
   let episodeDay = '';
   async function _showEpisode(t) {
     const key = `episode:${t.id}:${playerState?.profile || ''}`;  // its notes are for whoever follows it
+    factsHtml = esc(fmtSound(t));  // it may be known only once it plays
     if (factsKey === key) return;
     factsKey = key;
     factsFor = detailsAlbum = null;
-    factsHtml = '';
     _showFactsLine(null);
     _showTrackLine(t);
     $('npf-d-about').innerHTML = '';

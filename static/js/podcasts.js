@@ -16,6 +16,12 @@ function fmtHours(sec) {
   return !h ? `${min} min` : min % 60 ? `${h} h ${String(min % 60).padStart(2, '0')}` : `${h} h`;
 }
 
+/** "MP3 128 kbit/s": what an episode's file is, as far as the server knows it (server/episodeformat.py); '' until then. */
+function fmtSound(t) {
+  const name = { mp3: 'MP3', aac: 'AAC', flac: 'FLAC', alac: 'ALAC', opus: 'Opus', vorbis: 'Ogg Vorbis' }[t?.codec] || (t?.codec || '').toUpperCase();
+  return name && t.bitrate ? `${name} ${t.bitrate} kbit/s` : name;
+}
+
 const Podcasts = (() => {
   const $ = id => document.getElementById(id);
   const AGAIN_AFTER = 2000;  // ms: the tab drawn again sooner (somebody types in the search) does not ask the server
@@ -48,6 +54,9 @@ const Podcasts = (() => {
   let begunAt = 0;      // when that changed
   let replayAsked = 0;
   let later = null;
+  let likedOn = false;  // the tab shows the liked episodes only
+  let liked = null;     // those: { total, items }; null: not asked yet, false: they could not be had
+  let likedAsked = 0;
   const notes = new Map();  // an episode's number -> its notes, asked once
 
   const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
@@ -88,22 +97,24 @@ const Podcasts = (() => {
   const leftText = e => (e.duration ? `${fmtHours(left(e))} left` : 'Begun');
   const bar = e => `<span class="pod-bar" aria-hidden="true"><span style="width:${e.duration ? Math.min(100, (e.position / e.duration) * 100).toFixed(1) : 0}%"></span></span>`;
 
-  function _lineHtml(e) {
+  /** A row. Among the liked ones (`from`: the name of its podcast) it has its podcast's cover too, and always a heart. */
+  function _lineHtml(e, from = '') {
     const long = e.duration ? fmtHours(e.duration) : '';
-    const says = e.played ? ['Played', long] : begun(e) ? [leftText(e)] : [day(e.published), long];
+    const says = from ? [from, begun(e) ? leftText(e) : long] : e.played ? ['Played', long] : begun(e) ? [leftText(e)] : [day(e.published), long];
     return `
-      <div class="pod-line${e.played ? ' played' : ''}${isOn(e.id) ? ' current' : ''}" data-episode="${e.id}">
-        <div class="min-w-0">
+      <div class="pod-line${from ? ' pod-liked' : ''}${e.played ? ' played' : ''}${isOn(e.id) ? ' current' : ''}" data-episode="${e.id}">
+        ${from ? `<span class="pod-cover pod-line-cover" aria-hidden="true">${cover(e)}</span>` : ''}<div class="min-w-0">
           <p class="pod-title-row">${e.new ? '<span class="pod-dot" role="img" aria-label="New"></span>' : ''}<span ${rowKey(`${shownTitle(e)}${e.new ? ', new' : ''}`)} data-slide class="pod-title">${esc(shownTitle(e))}</span></p>
           <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${esc(says.filter(Boolean).join(' · '))}</p>
           ${begun(e) ? bar(e) : ''}
         </div>
-        <button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
+        <span class="pod-end">${e.liked || from ? heartButton('episode', e.id, e.liked, 'text-lg') : ''}<button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></span>
       </div>`;
   }
 
   function _menu(el, e) {
     PopMenu.toggle(el, `episode:${e.id}`, () => [
+      { name: e.liked ? 'Liked' : 'Like', icon: e.liked ? 'bi-heart-fill' : 'bi-heart', run: () => _like(e) },
       ...(begun(e) || e.played ? [{ name: 'Play from the start', icon: 'bi-skip-backward', run: () => play(e.id, true) }] : []),
       { name: e.played ? 'Mark as not played' : 'Mark as played', icon: e.played ? 'bi-circle' : 'bi-check-lg', run: () => mark(e, !e.played) },
       { name: 'About this episode', icon: 'bi-info-circle', run: () => about(e) },
@@ -122,6 +133,24 @@ const Podcasts = (() => {
     Object.assign(e, { played: now.played, position: now.position, new: now.new });
     _redraw();
     _readAgain();
+  }
+
+  /** From the menu: as a tap on a heart, which the row may not have yet. */
+  function _like(e) {
+    const heart = document.createElement('button');
+    heart.classList.toggle('liked', !!e.liked);
+    return toggleLike('episode', e.id, heart);
+  }
+
+  /** Every place that holds an episode: its page, the liked ones, the one to go on with. */
+  const _known = id => [...(page?.items || []), ...(liked?.items || []), mine?.go_on].filter(e => e?.id === id);
+
+  /** An episode was liked, or no longer, here or elsewhere (album.js showLike). A row gets its heart; one that is taken back stays, empty, until the list is drawn anew. */
+  function showLiked(id, on) {
+    const here = _known(id);
+    for (const e of here) e.liked = on;
+    drawn = '';
+    if (on && here.length && !document.querySelector(`.pod-line [data-like="episode:${id}"]`)) _redraw();
   }
 
   /** From where the device is: quick presses add up on the server. */
@@ -180,14 +209,53 @@ const Podcasts = (() => {
       return;
     }
     const q = foldText(_filterText());
+    if (likedOn) return _likedTab(box, q);
     const list = mine.podcasts.filter(p => !q || foldText(`${p.title} ${p.author}`).includes(q));
-    box.innerHTML = `${mine.go_on && !q ? `<section class="mb-10 max-w-2xl" aria-label="Go on"><h3 class="pod-heading">Go on</h3>${_goOnHtml(mine.go_on)}</section>` : ''}
+    box.innerHTML = `${_chipHtml()}${mine.go_on && !q ? `<section class="mb-10 max-w-2xl" aria-label="Go on"><h3 class="pod-heading">Go on</h3>${_goOnHtml(mine.go_on)}</section>` : ''}
       <div class="flex items-center justify-between gap-3 mb-5"><h3 class="pod-heading !mb-0">Your podcasts</h3>${adding('btn-ghost-new md:!hidden', 'Add')}</div>
       ${list.length ? `<div class="${_CARD_GRID}">${list.map(_cardHtml).join('')}</div>` : '<p class="text-sm text-outline">Nothing matches.</p>'}`;
   }
 
+  const _chipHtml = () => `<div class="pod-which pod-which-tab"><button class="filter-chip ${likedOn ? 'active' : ''}" aria-pressed="${likedOn}" data-on-click="Podcasts.toggleLiked()"><i class="bi ${likedOn ? 'bi-heart-fill' : 'bi-heart'}" aria-hidden="true"></i>Liked</button></div>`;
+
+  /** The liked episodes of all podcasts, the last liked first, in place of what else the tab shows. */
+  function _likedTab(box, q) {
+    const list = (liked?.items || []).filter(e => !q || foldText(`${e.title} ${e.podcast_title}`).includes(q));
+    const rows = liked === null ? '<div class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>'
+      : !liked ? moreFailedHtml('Podcasts.loadLiked()', 'The liked episodes')
+      : list.length ? `<div data-rows>${list.map(e => _lineHtml(e, e.podcast_title)).join('')}</div>`
+      : `<p class="text-sm text-outline">${liked.items.length ? 'Nothing matches.' : 'No liked episode yet: use the heart while one plays, or its three dots.'}</p>`;
+    box.innerHTML = `${_chipHtml()}<h3 class="pod-heading">Liked episodes${liked?.total ? ` <span class="pod-count">${liked.total.toLocaleString()}</span>` : ''}</h3>${rows}`;
+  }
+
+  function toggleLiked() {
+    likedOn = !likedOn;
+    if (likedOn) loadLiked();
+    draw();
+  }
+
+  async function loadLiked() {
+    const my = ++likedAsked;
+    let now = null;
+    try {
+      do {
+        const next = await apiGet(`/api/podcasts/liked?start=${now ? now.items.length : 0}`);
+        now = { ...next, items: [...(now?.items || []), ...next.items] };
+      } while (now.more && my === likedAsked);
+    } catch (e) { now = null; }
+    if (my !== likedAsked) return;
+    liked = now || liked || false;
+    if (_onTab() && likedOn) draw();
+  }
+
+  /** A like was saved, here or elsewhere (library.js onLikesChanged): the list, when it is open. */
+  function likesChanged() {
+    if (_onTab() && likedOn) loadLiked();
+  }
+
   async function load() {
     askedAt = Date.now();
+    if (likedOn && _onTab()) loadLiked();
     const my = asking = ++seq;
     const now = await apiGet('/api/podcasts').catch(() => null);
     if (my !== seq) return;
@@ -331,7 +399,7 @@ const Podcasts = (() => {
             <button class="filter-chip ${onlyNew ? '' : 'active'}" aria-pressed="${!onlyNew}" data-on-click="Podcasts.filter(false)">All</button>
             <button class="filter-chip ${onlyNew ? 'active' : ''}" aria-pressed="${onlyNew}" data-on-click="Podcasts.filter(true)">New${p.new ? ` ${p.new.toLocaleString()}` : ''}</button>
           </div>
-          <div id="podcast-lines" data-rows>${p.items.map(_lineHtml).join('') || `<p class="text-sm text-outline py-6">${onlyNew ? 'Nothing new.' : 'No episodes.'}</p>`}</div>
+          <div id="podcast-lines" data-rows>${p.items.map(e => _lineHtml(e)).join('') || `<p class="text-sm text-outline py-6">${onlyNew ? 'Nothing new.' : 'No episodes.'}</p>`}</div>
           <div id="podcast-more" class="min-h-12"></div>
         </div>
       </div>`;
@@ -363,7 +431,7 @@ const Podcasts = (() => {
     drawn = '';
     p.items.push(...new_);
     p.more = next.more;
-    $('podcast-lines').insertAdjacentHTML('beforeend', new_.map(_lineHtml).join(''));
+    $('podcast-lines').insertAdjacentHTML('beforeend', new_.map(e => _lineHtml(e)).join(''));
     _watchEnd();
   }
 
@@ -492,7 +560,7 @@ const Podcasts = (() => {
 
   async function about(e) {
     $('episode-title').textContent = e.title;
-    $('episode-sub').textContent = [day(e.published), e.duration ? fmtHours(e.duration) : ''].filter(Boolean).join(' · ');
+    $('episode-sub').innerHTML = [[day(e.published), e.duration ? fmtHours(e.duration) : ''].filter(Boolean).join(' · '), fmtSound(e)].filter(Boolean).map(esc).join('<br>');
     $('episode-body').innerHTML = '';
     AppModal.show('episode-about');
     let html;
@@ -518,7 +586,7 @@ const Podcasts = (() => {
     el.innerHTML = html('');
     let e;
     try { e = await withNotes(t.id); } catch (err) { return; }  // somebody else's podcast: its name is enough
-    if (playerState?.track?.id === t.id) el.innerHTML = html(`<div class="flex flex-wrap gap-1.5 pb-3">${[day(e.published), e.duration ? fmtHours(e.duration) : ''].filter(Boolean).map(_chip).join('')}</div>${notesHtml(e)}`);
+    if (playerState?.track?.id === t.id) el.innerHTML = html(`<div class="flex flex-wrap gap-1.5 pb-3">${[day(e.published), e.duration ? fmtHours(e.duration) : '', fmtSound(playerState.track)].filter(Boolean).map(_chip).join('')}</div>${notesHtml(e)}`);
   }
 
   // ── while it plays ───────────────────────────────────────
@@ -544,7 +612,7 @@ const Podcasts = (() => {
 
   /** The place on the page that shows it, without asking the server each second. */
   function _moveOn(t, position) {
-    const e = currentView === 'podcast' ? page?.items.find(x => x.id === t.id) : _onTab() && mine?.go_on?.id === t.id ? mine.go_on : null;
+    const e = currentView === 'podcast' ? page?.items.find(x => x.id === t.id) : _onTab() && likedOn ? liked?.items?.find(x => x.id === t.id) : _onTab() && mine?.go_on?.id === t.id ? mine.go_on : null;
     if (!e || !position) return;
     const since = Date.now() - begunAt;
     if (e.played) {  // heard once more, or said to be played: the server knows, half a minute after it began
@@ -568,7 +636,7 @@ const Podcasts = (() => {
     if (currentView !== 'podcast' || !page) return;
     drawn = '';
     const list = $('podcast-lines');
-    Keys.keep(list, () => { list.innerHTML = page.items.map(_lineHtml).join('') || list.innerHTML; });
+    Keys.keep(list, () => { list.innerHTML = page.items.map(e => _lineHtml(e)).join('') || list.innerHTML; });
     _drawPlay();
   }
 
@@ -578,7 +646,9 @@ const Podcasts = (() => {
     seq++;
     opened++;
     looks++;
-    mine = null;
+    mine = liked = null;
+    likedOn = false;
+    likedAsked++;
     finding = null;
     askedAt = checkedAt = asking = 0;
     notes.clear();
@@ -613,9 +683,9 @@ const Podcasts = (() => {
   }
 
   function _listen() {
-    $('podcast-body').addEventListener('click', e => {
-      const id = Number(e.target.closest('.pod-line')?.dataset.episode), one = page?.items.find(x => x.id === id);
-      if (!one) return;
+    for (const [box, items] of [['podcast-body', () => page?.items], ['browse-body', () => _onTab() && liked?.items]]) $(box).addEventListener('click', e => {
+      const id = Number(e.target.closest('.pod-line')?.dataset.episode), one = id && (items() || []).find(x => x.id === id);
+      if (!one || e.target.closest('.heart-btn')) return;
       const button = e.target.closest('.pod-more');
       if (button) _menu(button, one);
       else play(id);
@@ -627,10 +697,10 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day,
+    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked,
     lineHtml: _lineHtml, goOnHtml: _goOnHtml,
-    nameOf: id => shownTitle([...(page?.items || []), mine?.go_on].find(e => e?.id === id)),
+    nameOf: id => shownTitle(_known(id)[0]),
   };
 })();
 
-Acts.of('Podcasts', Podcasts, 'add close filter jump load menu open play rest typed yes');
+Acts.of('Podcasts', Podcasts, 'add close filter jump load loadLiked menu open play rest toggleLiked typed yes');

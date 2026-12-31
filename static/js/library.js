@@ -124,6 +124,7 @@ const likedAgain = () => loadLikedTracks().then(renderLibrary);
 
 function onLikesChanged() {
   if (likedOnly) loadLikedTracks().then(renderLibrary);
+  Podcasts.likesChanged();
 }
 
 /** Liked tracks above the wall, when the Liked chip is on and no search is typed. */
