@@ -1,6 +1,7 @@
 # How the queues work
 
-The queue is the list of tracks that play one after another. Every device has a queue of its own, and your page shows the queue of the device that is chosen in it.
+The queue is the list of tracks that play one after another. As a rule every device has a queue of its own, and your page shows the queue of the device
+that is chosen in it. One of the settings below changes that.
 
 Two kinds of devices can play:
 
@@ -26,14 +27,14 @@ flowchart LR
 ### Automatic
 
 The same as above, with one thing more: a page that you open shows a device at home that plays now. It only shows it. Nothing starts, stops or moves.
-A phone, tablet or browser that plays music itself, or did in the last 15 minutes, stays on its own.
+A phone, tablet or browser that plays music itself, or did in the last 15 minutes, stays where it was.
 
 ```mermaid
 flowchart TD
   A["A page is opened"] --> Q{"Does it play music itself,<br>or did it just now?"}
-  Q -- yes --> S["It stays on its own queue"]
+  Q -- yes --> S["It stays where it was"]
   Q -- no --> H{"Does a device at home play?"}
-  H -- yes --> L["It shows a device that plays<br>and its queue"]
+  H -- yes --> L["It shows a device that plays,<br>its own one if that plays"]
   H -- no --> W["It stays where it was"]
 ```
 
@@ -52,7 +53,7 @@ flowchart LR
 
 ## Choosing another device while music plays
 
-The music goes along, and the first device goes quiet. Music that is paused stays where it is. The new device plays on at the same place. If the new device plays already, it keeps its own music and nothing is moved:
+The music goes along: the first device goes quiet, and the new one plays on at the same place. The queue takes the place of the one that device had. Music that is paused stays where it is. If the new device plays already, it keeps its own music and nothing is moved:
 your page then shows that device.
 
 ```mermaid
@@ -66,9 +67,10 @@ flowchart TD
 
 With **One queue for every device** there are two differences:
 
-- Between devices at home the whole queue always moves, playing or paused.
+- Between devices at home the whole queue always moves, playing or paused. What the new device plays is replaced.
 - When you choose your own phone, tablet or browser, nothing goes along: the queue of the home stays where it is, for the others. When you go back to a device at home, music that plays
-  on your phone goes along, unless the queue of the home plays or that device plays already.
+  on your phone goes along and becomes the queue of the home. If the queue of the home plays, or that device plays already, your phone's music stays behind, and the queue of the home goes to
+  the device you choose.
 
 ## Where a track lands
 
@@ -92,11 +94,12 @@ With more than one profile (**Settings > Profiles**), a track counts in the hist
 each keeps their own tracks. Two things change that:
 
 - **The music is over.** Who presses Play on a queue that ended, was stopped, or has been paused for more than half an hour takes it over from that track on.
+  So it is when the device went to sleep, or played something else meanwhile.
 - **Somebody picks another track** in a queue that one person made. From that track on it counts for who picked it.
 
 ## After a restart, and after time away
 
-- **The server starts again:** every queue is kept, with its place, and with who added what. Nothing begins to play because of it.
+- **The server starts again:** every queue is kept, with its place, and with who added what. No device at home begins to play because of it.
 - **A device at home that played on meanwhile** plays on, and the page finds its place again.
 - **A phone, tablet or browser that played on meanwhile** goes on in its track.
 - **One that fell silent because it could not reach the server** goes on by itself when that lasted ten minutes at most. After that, its queue is still there and waits for Play.

@@ -3,7 +3,7 @@
 ## Playing music
 
 Pick a player with the speaker button at the top, or **This browser**, then press **Play** on an album or tap a track.
-Choosing another player takes the music along, unless that one is already playing. [How the queues work](queues.md), with drawings.
+Choosing another player takes the music along, unless that one is already playing. With **One queue for every device** it always moves. [How the queues work](queues.md), with drawings.
 
 The same list has the **sleep timer**: after 15 to 90 minutes, or at the end of the track or album. Cambridge players also
 have a **power button** there; it needs their network standby setting on.
