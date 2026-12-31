@@ -74,8 +74,8 @@ document.addEventListener('click', e => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;  // a new tab or window: this page stays as it is
   if (queueIsOpen() && !window.matchMedia('(min-width: 1024px)').matches) closeQueue();
   if (document.getElementById('filter-input').value) clearFilter();
-  const { album, trackIn, podcast, episodeIn } = link.dataset;  // these pages open with the track or the episode in sight
-  const go = album ? () => showAlbum(Number(album), Number(trackIn) || null) : podcast ? () => Podcasts.open(Number(podcast), Number(episodeIn)) : null;
+  const { album, trackIn, ofPodcast, episodeIn } = link.dataset;  // these pages open with the track or the episode in sight
+  const go = album ? () => showAlbum(Number(album), Number(trackIn) || null) : ofPodcast ? () => Podcasts.open(Number(ofPodcast), Number(episodeIn)) : null;
   if (!AppModal.top()) {
     if (go) { e.preventDefault(); go(); }
     return;

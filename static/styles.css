@@ -1697,7 +1697,7 @@ body:not(.plays-episode) .np-full.stage-meters .npf-title, body.plays-episode .n
 body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sliding) { -webkit-line-clamp: 3; }  /* the narrow column beside the big meters */
 .npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-scale)); margin-top: 0.3em; --wx-link-above: 8px; --wx-link-below: 8px; }
 .npf-album {
-  display: block; max-width: 100%; margin-top: 0.6em; --wx-link-above: 8px; --wx-link-below: 8px; text-align: left; color: rgb(var(--wx-npf-album));
+  display: flow-root; max-width: 100%; margin-top: 0.6em; --wx-link-above: 8px; --wx-link-below: 8px; text-align: left; color: rgb(var(--wx-npf-album));
   font-family: var(--wx-font-body); font-size: var(--wx-text-xs); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
 }
 .npf-sound { letter-spacing: 0.04em; text-transform: none; }

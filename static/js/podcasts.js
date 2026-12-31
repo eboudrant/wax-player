@@ -636,7 +636,7 @@ const Podcasts = (() => {
 
   /** The name of an episode's podcast: a link for whoever follows it. */
   function link(t, sure = follows(t.podcast), line = false) {
-    return sure ? `<a class="wx-link${line ? ' by-mouse' : ''}" href="${place(t.podcast)}" data-podcast="${t.podcast}" data-episode-in="${t.id}" title="All episodes of ${esc(t.album)}">${esc(t.album)}</a>` : esc(t.album);
+    return sure ? `<a class="wx-link${line ? ' by-mouse' : ''}" href="${place(t.podcast)}" data-of-podcast="${t.podcast}" data-episode-in="${t.id}" title="All episodes of ${esc(t.album)}">${esc(t.album)}</a>` : esc(t.album);
   }
 
   /** The drawer's Album tab while an episode plays. */
