@@ -54,12 +54,13 @@ def file_key(path: Path, salt: str) -> str | None:
 RANGE_DB = 36.0  # loudness shown, below the loudest slice of the track
 
 
-def levels(rms_db: list[float], points: int = POINTS) -> list[int]:
-    """RMS levels in dB -> 0..255 bars, relative to the loudest slice (36 dB range), padded to `points`."""
+def levels(rms_db: list[float], points: int = POINTS, least: float = -math.inf) -> list[int]:
+    """RMS levels in dB -> 0..255 bars, relative to the loudest slice (36 dB range), padded to `points`. `least`: the loudest counts as this at least."""
     rms_db = (rms_db + [-math.inf] * points)[:points]
     top = max(rms_db)
     if top == -math.inf:
         return [0] * points
+    top = max(top, least)
     return [max(0, min(255, round((v - (top - RANGE_DB)) / RANGE_DB * 255))) if v != -math.inf else 0 for v in rms_db]
 
 

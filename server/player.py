@@ -214,7 +214,7 @@ def _track(number: int, plays: podcastrelay.File | None = None) -> dict | None:
     if not podcasts.is_one(number):
         return database.get_track(number)
     episode = podcasts.as_track(number, plays)
-    return episode and episode | {"waveform": episodewave.there(number)}  # it can come while the episode plays
+    return episode and episode | {"waveform": episodewave.there(number), "waveform_coming": episodewave.coming(number)}  # it can come while the episode plays
 
 
 def _resume_point(number: int, who: str) -> float:
