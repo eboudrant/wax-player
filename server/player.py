@@ -2849,6 +2849,8 @@ def choose(client: str, current: Player, udn: str) -> dict:
         alone = current.zone_udn().startswith("browser:")  # it played on its own: that music goes along, as in the other modes, but over none that plays
         if sounds or not alone or not transfer(current, target, everything=False):
             transfer(everybodys, target, everything=True)
+        if alone and current._playing_ours():
+            current.pause()  # its music stayed behind: who went back to the queue of all does not hear both, and finds it at its place
     if not own:
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
     target._wake.set()
