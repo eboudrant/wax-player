@@ -88,7 +88,7 @@ GUESTS_PAGE: tuple[tuple[str, re.Pattern], ...] = (  # the same whether a jam ru
     ("POST", re.compile(r"/jam/(?:look|join)")),
 )
 GUEST: tuple[tuple[str, re.Pattern], ...] = (
-    ("GET", re.compile(r"/jam/(?:now|some|search|cover/[\w-]{16})")),
+    ("GET", re.compile(r"/jam/(?:now|search|cover/[\w-]{16})")),
     ("POST", re.compile(r"/jam/(?:add|take|skip|leave)")),
 )
 FONTS = {
@@ -494,11 +494,10 @@ class DoorHandler(Handler):
             return self.send_file(config.STATIC_DIR / "vendor" / "fonts" / f"{name}.woff2", cache="public, max-age=604800")
         if p == "/jam/now":
             return self.send_json(guests.now(self._guest))
-        if p in ("/jam/search", "/jam/some"):
+        if p == "/jam/search":
             j = guests.may_search(self._guest)
-            but = guests.named(j, self._guest) if p == "/jam/some" else set()  # it may wait for the player, so not in a turn
             with profiles.use(""):
-                return self._in_turn(lambda: self.send_json(guests.some(j, self._guest, but) if p == "/jam/some" else guests.search(j, self._query("q"))))
+                return self._in_turn(lambda: self.send_json(guests.search(j, self._query("q"))))
         f = guests.cover(self._guest, p.removeprefix("/jam/cover/"))
         return self.send_file(f, cache="private, max-age=21600") if f else self._not_so(jam.Refused("song"))
 

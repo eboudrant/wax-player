@@ -22,7 +22,7 @@ const refused = (status, why, error) => ({ status, json: { why, error } });
 /** The jam behind the page. `asked`: what the page asked for, in order. */
 async function jam(page, { inside = false } = {}) {
   const s = {
-    inside, over: false, away: false, slow: 0, some: [{ song: 'w5', title: 'Gravel Season', artist: 'Copperwick', cover: '' }], line: true, asked: [], playing: true, may_skip: false, now: line(1, 0, 'Pylon Garden'), next: [line(2, 0, 'Static for Two')],
+    inside, over: false, away: false, slow: 0, line: true, asked: [], playing: true, may_skip: false, now: line(1, 0, 'Pylon Garden'), next: [line(2, 0, 'Static for Two')],
     people: [{ number: 0, name: 'Sam', letter: 'S', color: 'host' }, { number: 1, name: '<i>Lea</i>', letter: 'L', color: 'sky' }],
   };
   const answer = (what, body, url) => {
@@ -32,7 +32,6 @@ async function jam(page, { inside = false } = {}) {
     if (!s.inside || s.over) return refused(401, 'out', 'You are not in a jam here.');
     if (what === 'now') return { json: { host: 'Sam', you: 1, people: s.people, now: s.now, next: s.next, playing: s.playing, may_skip: s.may_skip, ends_in: 900 } };
     if (what === 'search') return { json: { songs: url.searchParams.get('q') === 'none' ? [] : [{ song: 'w1', title: '<b>Hush</b>', artist: 'Tin Aquarium', cover: '' }] } };
-    if (what === 'some') return { json: { songs: s.some } };
     if (what === 'add') { s.next.push(line(9, 1, '<b>Hush</b>', 'Tin Aquarium')); return { json: { ok: true, item: 9 } }; }
     if (what === 'take') s.next = s.next.filter(x => x.item !== body.item);
     if (what === 'leave') s.inside = false;
@@ -45,7 +44,7 @@ async function jam(page, { inside = false } = {}) {
     if (what.startsWith('font/')) return r.abort();
     if (!s.line) return r.abort();
     const body = r.request().postDataJSON();
-    if (!['now', 'some'].includes(what)) s.asked.push([what, body || url.search]);
+    if (what !== 'now') s.asked.push([what, body || url.search]);
     const said = answer(what, body, url);
     if (what === 'now' && s.slow) await new Promise(done => setTimeout(done, s.slow));
     return r.fulfill(said);
@@ -95,7 +94,7 @@ test('a guest of a jam searches, adds a song and takes it back; names and titles
   const s = await jam(page, { inside: true });
   await page.goto('/jam');
   await expect(page.locator('#next button'), "another's song has no cross").toHaveCount(0);
-  await expect(page.locator('#found .title'), 'something to begin with').toHaveText(['Gravel Season']);
+  await expect(page.locator('#found'), 'nothing is suggested').toBeHidden();
   await page.getByLabel('Search the music here').fill('h');
   await page.getByLabel('Search the music here').fill('hush');
   await expect(page.locator('#found .title')).toHaveText(['<b>Hush</b>']);
@@ -118,18 +117,19 @@ test('a guest of a jam searches, adds a song and takes it back; names and titles
   await page.getByLabel('Search the music here').fill('none');
   await expect(page.locator('#found .none')).toHaveText('Nothing found');
   await page.getByLabel('Search the music here').fill('');
-  await expect(page.locator('#found .title')).toHaveText(['Gravel Season']);
+  await expect(page.locator('#found')).toBeHidden();
   await expect(page.locator('#says')).toHaveText('');
   await expect(page.locator('#heard')).toHaveText('<b>Hush</b> is added');
 });
 
-test('a guest of a jam with nothing to suggest sees no empty list', async ({ page }) => {
+test('a guest of a jam is shown no song before a search', async ({ page }) => {
   const s = await jam(page, { inside: true });
-  s.some = [];
   await page.goto('/jam');
   await expect(page.locator('#next .title')).toHaveText(['Static for Two']);
-  await page.waitForTimeout(300);
+  await page.locator('#search').fill('  ');
+  await page.waitForTimeout(500);
   await expect(page.locator('#found')).toBeHidden();
+  expect(s.asked).toEqual([]);
   await page.locator('#search').fill('hush');
   await expect(page.locator('#found .title')).toHaveText(['<b>Hush</b>']);
 });
@@ -158,6 +158,8 @@ test('the end of a jam, a lost connection, and leaving', async ({ page }) => {
   await expect(page.locator('#jam')).toBeVisible();
   s.line = true;
   await expect(page.locator('#says')).toHaveText('', { timeout: 8000 });
+  await page.locator('#search').fill('hush');
+  await expect(page.locator('#found .add')).toBeVisible();
   s.over = true;
   await page.locator('#found .add').click();
   await expect(page.locator('#closed h1')).toHaveText('This jam is over', { timeout: 8000 });

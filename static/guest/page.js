@@ -14,7 +14,6 @@
   let timer = null, searching = null, saying = null;
   let looks = 0, searches = 0;  // an answer that is late is not for what was asked since
   let found = [];
-  let some = null;   // songs by chance, shown until something is typed; null: not asked yet
   const added = new Map();  // song -> its line in the queue, for the tick
   const adding = new Map(); // song -> the look after which its plus can be pressed again: no song goes in twice
 
@@ -161,16 +160,6 @@
     drawFound();
   }
 
-  /** Four songs by chance, once for each time the page is opened. */
-  async function bring() {
-    if (some) return;
-    some = [];
-    try {
-      some = (await ask('some')).songs;
-      if ($('search').value.trim().length < 2) { found = some; drawFound(); }
-    } catch { some = null; }  // with the next look
-  }
-
   function drawFound() {
     $('found').hidden = !found.length && !$('found').querySelector('.none').textContent;
     const waits = new Set([...(seen?.next || []), seen?.now].filter(Boolean).map(it => it.item));
@@ -224,7 +213,7 @@
     const none = $('found').querySelector('.none');
     if (text.length < 2) {
       none.textContent = '';
-      found = some || [];
+      found = [];
       drawFound();
       return;
     }
@@ -252,7 +241,6 @@
       seen = said;
       for (const [s, after] of adding) if (mine > after) adding.delete(s);
       drawJam();
-      bring();
     } catch (e) {
       if (mine !== looks) return;
       if (e.why === 'away' && !code) return over(e.why);

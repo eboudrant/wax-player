@@ -21,7 +21,7 @@ The pencil in the window changes the name that they see. The code lets people in
 ## What guests can do
 
 - See what plays, what comes next, and who added it.
-- Search your music by title, artist and album. Before they type, the page suggests four songs of your library by chance.
+- Search your music by title, artist and album. Before they type, they see no song but what plays and what comes next.
 - Add up to 10 songs that wait at a time, and take back their own.
 - Skip, but only when you turn on **Guests may skip**.
 

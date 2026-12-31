@@ -134,7 +134,6 @@ class Guest:
     color: str = COLORS[0]
     added: int = 0
     searches: Rate = field(default_factory=lambda: Rate(MOST_OF_ONE))
-    some: tuple[float, list] | None = None  # songs by chance, and when they were drawn (guests.py)
     once: str = ""  # the hash of the word that their page made up to join
     adds: Rate = field(default_factory=lambda: Rate(MOST_ADDS))
 
@@ -153,7 +152,7 @@ class Jam:
     may_skip: bool = False
     sent_away: set[str] = field(default_factory=set)  # hashes of their passes, to tell them so and nobody else
     words: Words = field(default_factory=lambda: Words())  # what guests are told in place of our own numbers
-    view: tuple[float, int, dict, set[int]] | None = None  # when it was made, after how many `changes`, what plays and waits, which songs (guests.py)
+    view: tuple[float, int, dict] | None = None  # when it was made, after how many `changes`, what plays and waits (guests.py)
     changes: int = 0  # by guests: the view from before one is old, and shown only while there is no other
     skipped: float = -math.inf  # when a guest last skipped
     searches: Rate = field(default_factory=lambda: Rate(MOST_SEARCHES))  # of all of them together

@@ -248,51 +248,27 @@ class WhatTheyAreTold(Guests):
             self.assertEqual(set(s), {"song", "title", "artist", "cover"})
             self.assertRegex(s["song"], r"\A[\w-]{16}\Z")
         self.assertLessEqual(len(found), guests.MOST_FOUND)
-        for text in ("", "a", "%20a%20", "*", "%00"):
-            self.assertEqual(self.found(lea, text), [])
+        for text in ("", "a", "%20", "%20%20%20", "%20a%20", "%09%0A", "%C2%A0%C2%A0%C2%A0", "*", "**", "%25%25", "--", "%22%22", "%00", "%00%00"):
+            self.assertEqual(self.found(lea, text), [], text)
         with mock.patch.object(database, "search_tracks", return_value=[]) as asked:
             self.found(lea, "x" * 5000)
         self.assertEqual((asked.call_args.args, asked.call_args.kwargs), (("x" * 100, 30), {}))
 
-    def test_the_songs_by_chance_leave_out_what_they_see_already(self):
+    def test_no_song_is_told_that_was_not_searched_for(self):
         jam.start(self.pl, "Sam")
         lea = self.lea()
-        with mock.patch.object(guests, "SOME", 1000):
-
-            def offered():
-                self.later(guests.SOME_STAY + 1)
-                return {jam._jam.words.of("song", s["song"]) for s in self.ask("GET", "/jam/some", secret=lea)[1]["songs"]}
-
-            every = {t["id"] for t in database.some_tracks(1000)}
-            queued = {e.track for e in self.pl.queue}
-            self.assertTrue(queued and every - queued)
-            self.assertEqual(offered(), every - queued)
-            self.assertEqual(self.ask("POST", "/jam/add", {"song": self.words()[4]}, lea)[0], 200)
-            self.assertNotIn(self.songs[4], {jam._jam.words.of("song", s["song"]) for s in self.ask("GET", "/jam/some", secret=lea)[1]["songs"]})
-            with mock.patch.object(self.pl, "private_for", return_value=True):
-                self.assertEqual(offered(), every - {self.songs[4]}, "what they are not told is not told by its absence either")
-            with mock.patch.object(database, "some_tracks", return_value=[]):
-                self.assertEqual(offered(), set())
-
-    def test_the_songs_by_chance_keep_nobody_waiting_for_the_player(self):
-        jam.start(self.pl, "Sam")
-        lea, waits = self.lea(), threading.Event()
-        real = guests._view
-
-        def view(j, pl):
-            waits.set()
-            return real(j, pl)
-
-        with mock.patch.object(guests, "_view", view), mock.patch.object(guests, "PATIENCE", 5.0):
-            with self.pl.lock:  # busy with its device
-                asks = threading.Thread(target=self.ask, args=("GET", "/jam/some", None, lea))
-                asks.start()
-                self.assertTrue(waits.wait(5))
-                self.assertTrue(door._reading.acquire(timeout=1), "the library is free for the house meanwhile")
-                door._reading.release()
-                self.assertTrue(asks.is_alive(), "it waits indeed")
-            asks.join(5)
-        self.assertFalse(asks.is_alive())
+        self.later()
+        for path in ("/jam/some", "/jam/some?q=artist", "/jam/songs"):
+            status, said = self.ask("GET", path, secret=lea)
+            self.assertNotEqual(status, 200, path)
+            self.assertNotIn("songs", said or {}, path)
+        with mock.patch.object(database, "search_tracks") as asked:
+            for path in ("/jam/search", "/jam/search?q=", "/jam/search?q=%20", "/jam/search?p=artist"):
+                self.later()
+                self.assertEqual(self.ask("GET", path, secret=lea)[:2], (200, {"songs": []}), path)
+        asked.assert_not_called()
+        self.later()
+        self.assertNotIn("songs", self.ask("GET", "/jam/now", secret=lea)[1])
 
     def test_whoever_comes_again_and_again_has_an_end(self):
         jam.start(self.pl, "Sam")
@@ -322,21 +298,6 @@ class WhatTheyAreTold(Guests):
         jam.guest(them[0]).adds.left = 2.0
         self.assertEqual(self.ask("POST", "/jam/take", {"item": "x"}, them[0])[1]["why"], "later")
 
-    def test_some_songs_by_chance(self):
-        jam.start(self.pl, "Sam")
-        lea, tom = self.lea(), self.lea("Tom")
-        self.later()
-        first = self.ask("GET", "/jam/some", secret=lea)[1]["songs"]
-        self.assertEqual((len(first), {frozenset(s) for s in first}), (guests.SOME, {frozenset(("song", "title", "artist", "cover"))}))
-        with mock.patch.object(database, "some_tracks", return_value=[]) as drawn:
-            self.later(guests.SOME_STAY - 2)
-            self.assertEqual(self.ask("GET", "/jam/some", secret=lea)[1]["songs"], first, "nobody goes through the library with it")
-            self.assertEqual((drawn.call_count, self.ask("GET", "/jam/some", secret=tom)[1]["songs"]), (0, []))
-            self.later(3)
-            self.assertEqual(self.ask("GET", "/jam/some", secret=lea)[1]["songs"], [])
-        self.assertEqual([self.ask("GET", "/jam/some", secret=lea)[0] for _ in range(3)][-1], 429, "as a search")
-        self.assertEqual(self.ask("GET", "/jam/some")[0], 401)
-
     def test_what_home_is_told_of_the_jam_is_not_told_here(self):
         kim = profiles.add("Kimberley", None, False)
         self.addCleanup(profiles.remove, kim)
@@ -345,7 +306,7 @@ class WhatTheyAreTold(Guests):
         lea = self.lea()
         home = jam.state()
         self.assertLessEqual({"by", "address", "code_seconds", "player"}, set(home))
-        said = [self.ask("GET", path, secret=lea)[1] for path in ("/jam/now", "/jam/some", "/jam/search?q=artist")]
+        said = [self.ask("GET", path, secret=lea)[1] for path in ("/jam/now", "/jam/search?q=artist")]
         said.append(self.ask("POST", "/jam/look", {"code": self.code()})[1])
         self.assertFalse(any({"by", "address", "code_seconds", "player"} & set(s) for s in said))
         text = json.dumps(said)
