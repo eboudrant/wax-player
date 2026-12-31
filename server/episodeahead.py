@@ -233,7 +233,7 @@ def played(number: int) -> None:
         return
     if not episodewave.fits(number, key):
         _write("UPDATE podcast_ahead SET was = 'unfit' WHERE episode = ? AND was = 'ready'", (key,))
-    _write("UPDATE podcast_ahead SET was = 'played' WHERE podcast = ? AND was NOT IN ('ready', 'unfit') AND id != ?", (podcast, _open))
+    _write("UPDATE podcast_ahead SET was = 'played' WHERE podcast = ? AND was IN ('failed', '') AND id != ?", (podcast, _open))
 
 
 # ── the thread ────────────────────────────────────────────
