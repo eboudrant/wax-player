@@ -557,6 +557,15 @@ def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False
     return _liked(rows)
 
 
+def some_tracks(n: int) -> list[dict]:
+    """Tracks by chance."""
+    return query(
+        f"SELECT t.id, t.title, {ARTIST} AS artist, a.art_hash FROM tracks t JOIN albums a ON a.id = t.album_id"  # nosec B608 - constants
+        " WHERE t.id IN (SELECT id FROM tracks WHERE title != '' ORDER BY random() LIMIT ?)",
+        (n,),
+    )
+
+
 # Sort orders for the track list: column expression, then ties broken by album and track order
 TRACK_SORTS = {
     "title": "name_order(t.title)",  # NULL for tracks without the tag, which come last, either way

@@ -285,6 +285,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
         print(f"  {ts}  {self.command:6s} {self._said_path()}  ->  {status}")
 
+    def _tell(self, e: Exception) -> None:
+        """What went wrong, in the log."""
+        print(f"  error on {self.command} {self._said_path()}: {self._said_error(e)}")
+
     def _said_error(self, e: Exception) -> str:
         """For the log."""
         return repr(e)
@@ -507,7 +511,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
             if self._began and isinstance(e, TimeoutError) and e.errno is None:
                 return  # nobody took it for STANDS_STILL: gone
-            print(f"  error on {self.command} {self._said_path()}: {self._said_error(e)}")
+            self._tell(e)
             if self._began:  # part of the answer is out (a share that went away while a track was sent): a message now would be
                 return  # played as music. Cut short, as a lost connection
             try:

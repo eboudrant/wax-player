@@ -68,6 +68,7 @@ ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic stat
 REPEAT_MODES = ("off", "all", "one")
 NAMED = 10.0  # seconds after our track paused in which its name in the device's own API says that it is our music
 HALTED = 8.0  # seconds after a stop of ours in which a device that still says "playing" is late, not played again
+STARTS_AGAIN = 5 * 60  # seconds after the end of a queue in which a guest's song starts the music again
 NEXT_STAYS = 20.0  # seconds before the end of a song in which nobody's turn changes the next one
 SETTLES = 3.0  # seconds after a Pause or a Play of ours in which the device's two APIs may disagree
 LOOK_AGAIN = (0.0, 0.3, 0.7)  # seconds before each look at a device that refused a command, and no more looks after LOOK_SECONDS
@@ -391,6 +392,8 @@ class Player:
         self.turns_of: object = None  # what they take turns in (server/jam.py): a player with an old one is behind
         self.handed = 0  # how often its queue went to another device
         self._left: set[int] = set()  # those of them who left: their number is never given again
+        self._ran_out = 0.0  # time.monotonic when the queue came to its end by itself, 0.0: it did not, or something else came since
+        self._silenced = 0.0  # since when Pause or Stop is the last word (time.time), 0.0: it is not. No guest of a jam starts music then
         self._modes = ("off", False)  # repeat and shuffle, as they were before that
         self._kept_at = 0.0  # when the queue was last saved before this start
         self._load_queue()
@@ -594,7 +597,7 @@ class Player:
         False: nothing is sent, the music has gone there by itself), what was heard stays in the history, and this player
         is left empty. Returns what goes on elsewhere."""
         pausing = self._pausing == self._commands
-        self._new_command()  # a Play still being tried again was for this device
+        self._new_command(quiet=True)  # a Play still being tried again was for this device
         ours = not self.external and 0 <= self.index < len(self.queue)
         mode = ""
         if ours and self.transport in ("PLAYING", "TRANSITIONING"):
@@ -616,6 +619,8 @@ class Player:
             "shuffle": self.shuffle,
             "original": self._original,
             "ended": self.ended,
+            "ran_out": self._ran_out,
+            "quiet": self._silenced,
             "sleep": self.sleep.saved(),
             "turns": (self.turns, self._left, self._modes, self.turns_of),
         }
@@ -651,6 +656,7 @@ class Player:
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
         self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
         self.ended = moved.get("ended", False)
+        self._ran_out, self._silenced = moved.get("ran_out", 0.0), moved.get("quiet", 0.0)
         self.turns, self._left, self._modes, self.turns_of = moved.get("turns", (None, set(), ("off", False), None))
         if staying:
             self._in_turn()
@@ -1115,6 +1121,7 @@ class Player:
                 self._play_at(nxt)
             else:
                 self._end_of_queue()
+                self._ran_out = 0.0
                 self.ended = False  # it was not heard: Play tries it again
         except UpnpError as e:
             self.error = str(e)
@@ -1251,7 +1258,7 @@ class Player:
         """From now on the songs that wait play in turns. Repeat and shuffle rest meanwhile; the order that is there stays the house's own."""
         with self.lock:
             if self.turns is None:
-                self.turns_of = of
+                self.turns_of, self._ran_out = of, 0.0
                 self.turns, self._left, self._modes = [turns.HOUSE], set(), (self.repeat, self.shuffle)
                 self.repeat, self.shuffle, self._original = "off", False, None
                 self._edited()
@@ -1297,8 +1304,9 @@ class Player:
                 self.leaves(guest)
 
     def guest_adds(self, track_id: int, guest: int, by: str, most: int) -> int | None:
-        """The entry of a song that somebody added, None when `most` of theirs wait already. It starts no music. `by`: the profile of whoever
-        asked them in, which is not theirs and is told to none of them."""
+        """The entry of a song that somebody added, None when `most` of theirs wait already. `by`: the profile of whoever asked them in, which
+        is not theirs and is told to none of them. It starts no music, but for one case: the queue came to its end by itself a moment ago (STARTS_AGAIN),
+        in this jam, and nobody pressed Pause or Stop since."""
         if podcasts.is_one(track_id) or not database.get_track(track_id):
             raise UpnpError("this song is not in the library")
         with self.lock:
@@ -1309,7 +1317,30 @@ class Player:
             e = Entry(_new_entry_id(), track_id, by, guest=guest, uncounted=True)
             self.queue.append(e)
             self._edited()
+            quiet = self._silenced or self.external or self.standby or self._slept
+            if self.ended and not quiet and self._ran_out and time.monotonic() - self._ran_out < STARTS_AGAIN:
+                if (nxt := self._next_pos()) is not None:
+                    try:
+                        self._play_at(nxt)
+                    except UpnpError as why:  # it waits for Play, as any other
+                        self.error = str(why)
+                        self._halt()
             return e.entry
+
+    def guest_skips(self, entry: int) -> bool:
+        """The song that plays, if it is still this one: the next one comes. It picks nothing: the queue stays with who it was."""
+        with self.lock:
+            e = self._current()
+            if self.turns is None or self.external or self.transport != "PLAYING" or e is None or e.entry != entry:
+                return False
+            if (nxt := self._after(self.index)) is None:
+                return False
+            with self._numbers:
+                if self._silenced:
+                    return False  # Pause or Stop was pressed, and the device may not have taken it yet
+                self._numbered()
+            self._play_at(nxt)
+            return True
 
     def guest_takes_back(self, entry: int, guest: int) -> bool:
         """Only their own song, and only while it waits."""
@@ -1601,8 +1632,11 @@ class Player:
     def _other_state(self) -> str:
         return (streammagic.now_playing(self._dev()) or {}).get("state", "")
 
-    def _new_command(self) -> int:
+    def _new_command(self, quiet: bool = False) -> int:
+        """`quiet`: it asks for no music, so a Pause or a Stop before it is still the last word on that."""
         with self._numbers:
+            if not quiet:
+                self._silenced = 0.0
             return self._numbered()
 
     def _numbered(self) -> int:
@@ -1643,6 +1677,7 @@ class Player:
         """Pause or Stop: what waits for the device to wake up does not start. The number for telling the device, 0 when there is nothing
         to tell: it plays nothing yet, or something else was asked for meanwhile."""
         with self._numbers:
+            self._silenced = time.time()
             self._held = last = self._commands
             if not self._waiting:
                 return self._numbered()
@@ -1874,6 +1909,10 @@ class Player:
         turned off, on any device; kept across restarts."""
         return _incognito(profiles.current())
 
+    def private_for(self, profile: str) -> bool:
+        """Private listening is on for this profile, or for whoever queued what plays."""
+        return _incognito(profile) or any(_incognito(profiles.chosen(by)) for by in {e.by for e in self.queue[max(self.index, 0) :] if not e.guest})
+
     def set_incognito(self, on: bool) -> dict:
         """Incognito on: the profile's current listen ends where it is (what was heard before stays), and nothing more of theirs is
         recorded. The track playing when it is turned off is not recorded either; the next one is."""
@@ -1898,7 +1937,9 @@ class Player:
         """(lock held) The last track is over, or the last one before the sleep timer: then Play goes on with what follows."""
         self.ended, self._missing = True, 0
         self._halt()
+        self._ran_out = time.monotonic()
         if self.sleep.ends_here():
+            self._ran_out = 0.0
             self.sleep.reached = True
             nxt = self._next_pos(sleep=False)
             if nxt is not None:
@@ -2212,7 +2253,7 @@ class Player:
     def go_to_sleep(self) -> dict:
         """Our music pauses, its place kept, and the device goes to its standby if it has one."""
         self._hold()  # nor one that waits for the device to wake up
-        self._new_command()  # a Play that is still being tried again does not start the music after it
+        self._new_command(quiet=True)  # a Play that is still being tried again does not start the music after it
         dev = self._dev()
         with self.lock:
             self._unasked()
@@ -2393,6 +2434,8 @@ class Player:
                 self.now = None
             if self._ready is not None and self.external and self.sounds() and time.time() - self._hushed >= SETTLES:
                 self._ready = None  # somebody put another source on since: Play is for that one
+            if self.external or standby:
+                self._ran_out = 0.0  # what was put on since is not to be followed by a guest's song
             follows = self.index  # which of ours plays, unless the device moved on
             removed = qpos is None and self.was_playing and self.transport in ("PLAYING", "TRANSITIONING") and self._was_given(uri)
             if (ours or removed) and qpos != self.index:
@@ -2447,6 +2490,8 @@ class Player:
                 self._missing = 0
                 if time.time() - self._halted_at > HALTED and not self.sleep.missed:  # the sleep timer's hour passed while the server was away: no more
                     self.user_stopped = False  # it plays: after a restart of the server, or by its own remote
+                if time.time() - self._silenced > HALTED and self._pausing < 0:
+                    self._silenced = 0.0
                 self._queue_next()
             # fallback: the renderer stopped at the end of a track without chaining. Only at the end: a Stop from
             # the device itself (its remote, the StreamMagic app) mid-track must not start the next track. Nor does one put to sleep near its end.

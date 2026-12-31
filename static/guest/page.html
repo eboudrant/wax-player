@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- A guest's page of a jam (server/guests.py), at the port for outside: a page of its own, which loads nothing of the app. It is the same whether a jam runs or not. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<title>Add songs</title>
+<link rel="stylesheet" href="/jam/page.css">
+<script src="/jam/page.js" defer></script>
+</head>
+<body>
+<main id="wait" class="middle"><p>One moment</p><noscript><p>This page needs JavaScript.</p></noscript></main>
+
+<main id="closed" class="middle" hidden>
+  <h1 tabindex="-1"></h1>
+  <p></p>
+  <button id="again" class="main" type="button" hidden>Try again</button>
+</main>
+
+<main id="join" class="middle" hidden>
+  <h1 tabindex="-1"></h1>
+  <p>Add songs to what plays here</p>
+  <form>
+    <input id="name" type="text" maxlength="20" autocomplete="given-name" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Your name" aria-label="Your name">
+    <button class="main">Join</button>
+  </form>
+  <p id="join-says" class="says" role="status"></p>
+  <div class="small">
+    <p>Type a first name, or any name you like. Everybody in this jam sees it, with the songs you add. The names and the list are deleted when the jam ends, after 6 hours at the latest.</p>
+    <p>This page belongs to the person whose music it is, not to the maker of Wax Player.</p>
+  </div>
+</main>
+
+<main id="jam" hidden>
+  <header><h1 tabindex="-1"></h1><button id="me" type="button" class="letter"></button></header>
+  <section id="now" class="row" aria-label="Now playing"></section>
+  <input id="search" type="search" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Search the music here" aria-label="Search the music here">
+  <section id="found"><h2 tabindex="-1">Add something</h2><ul></ul><p class="none" role="status"></p></section>
+  <section id="next"><h2 tabindex="-1">Next</h2><ul></ul><p class="none"></p></section>
+  <p id="mine" class="small"></p>
+  <button id="leave" type="button">Leave the jam</button>
+</main>
+<p id="says" class="toast" role="status"></p>
+<p id="heard" class="unseen" role="status"></p>
+
+<template id="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></template>
+<template id="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></template>
+<template id="cross"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></template>
+<template id="skip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 5 9 7-9 7zM18 5v14"/></svg></template>
+</body>
+</html>

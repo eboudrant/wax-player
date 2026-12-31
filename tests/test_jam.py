@@ -191,9 +191,9 @@ class JamTest(Jams):
             (jam.rename, ("Kim",)),
             (jam.let_skip, (True,)),
             (jam.send_away, (n,)),
-            (jam.join, ("x", "y")),
         ):
             self.refuses("none", asked, *args)
+        self.refuses("code", jam.join, "x", "y")  # a stranger hears no more than for a wrong one
         jam.end()
         jam.start(self.pl, "Kim")
         self.assertIsNone(jam.guest(secret))
