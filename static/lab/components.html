@@ -247,21 +247,22 @@
       · <b>Tokens</b> surface-low, surface, surface-high, outline-v, outline, primary, primary-dim, danger</div>
   </div>
 
-  <h2>Toasts</h2>
+  <h2>Short messages</h2>
   <div class="lab-component">
-    <div class="lab-stage lab-inline" style="flex-direction:column; align-items:stretch; max-width:420px">
-      <div class="app-toast"><span class="toast-text">Volume limited to 50</span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
-      <div class="app-toast success"><span class="toast-text">Backup saved</span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
-      <div class="app-toast done"><span class="toast-text">Added to Sunday morning</span><button class="toast-do">Undo</button><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
-      <div class="app-toast error"><span class="toast-text">Could not change the theme</span><button class="toast-close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+    <div class="lab-stage lab-inline" style="flex-direction:column; max-width:504px">
+      <div class="app-toast info"><div class="toast-in"><span class="toast-sign info"><svg viewBox="0 0 24 24"><path d="M12 11v6.6M12 6.9v.1"/></svg></span><div class="toast-words"><p class="toast-text">Volume limited to 50</p></div></div></div>
+      <div class="app-toast success"><div class="toast-in"><span class="toast-sign done"><svg viewBox="0 0 24 24"><path pathLength="1" d="m6.8 12.4 3.6 3.6 6.8-7.6"/></svg></span><div class="toast-words"><p class="toast-text">Backup saved</p></div></div></div>
+      <div class="app-toast done"><div class="toast-in"><span class="toast-sign done"><svg viewBox="0 0 24 24"><path pathLength="1" d="m6.8 12.4 3.6 3.6 6.8-7.6"/></svg></span><div class="toast-words"><p class="toast-text">Added to Sunday morning</p></div><button class="toast-do">Undo</button></div></div>
+      <div class="app-toast error"><div class="toast-in"><span class="toast-sign error"><svg viewBox="0 0 24 24"><path d="M12 6.2v7M12 17.2v.1"/></svg></span><div class="toast-words"><p class="toast-text">Could not change the theme</p></div></div></div>
     </div>
     <div class="lab-stage" style="border-top:1px solid rgb(var(--wx-outline-v) / 0.2)">
-      <button class="btn-ghost-new" onclick="toast('A toast from toasts.js: swipe it away')">Show a real one</button>
+      <button class="btn-ghost-new" onclick="toast('Swipe it away, down or sideways')">Show a real one</button>
       <button class="btn-ghost-new" onclick="toast('Saved', 'success')">Success</button>
       <button class="btn-ghost-new" onclick="toast('Something failed', 'error')">Error</button>
+      <button class="btn-ghost-new" onclick="actionToast({ text: albums[0].title, label: 'New album', sub: albums[0].artist, cover: artUrl(albums[0]), action: ['Show', () => {}] })">A new album</button>
     </div>
     <div class="lab-meta"><b>From</b> <code>toast()</code> (helpers.js, toasts.js) · <b>Classes</b> <code>app-toast</code> <code>.success</code> <code>.error</code>
-      <code>action-toast</code> · <b>Tokens</b> surface, outline-v, on-surface, success, danger, elevation-3, radius-panel</div>
+      <code>toast-sign</code> <code>toast-do</code> · <b>Tokens</b> surface-top, on-surface, danger, elevation-3, radius-full</div>
   </div>
 
   <h2>Dialog</h2>

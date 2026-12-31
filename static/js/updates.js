@@ -65,35 +65,36 @@ const Updates = (() => {
     if (!s.newer || s.skipped || s.step || localStorage.getItem(DISMISSED) === s.latest) return false;
     if (Date.now() - Number(localStorage.getItem(SHOWN) || 0) < 20 * 3600 * 1000) return false;
     localStorage.setItem(SHOWN, String(Date.now()));
-    const actions = [_whatsNew(ReleaseNotes.waiting(), s.url)];
-    actions.push(s.can_update && s.local ? ['Update', 'bi-download', confirmUpdate] : ['How to update', 'bi-info-circle', () => { location.hash = '#settings/updates'; }]);
+    const notes = ReleaseNotes.waiting();  // their window has the button to update
     actionToast({
-      key: 'update', label: 'New version', text: `${app(s.latest)} is available`, sub: [s.large_change && 'A large change', ReleaseNotes.headline(ReleaseNotes.waiting()), `You have ${name(s.current)}`].filter(Boolean).join('. '),
-      actions, stacked: true, onDismiss: () => localStorage.setItem(DISMISSED, s.latest),
+      key: 'update', text: `${app(s.latest)} is available`, sub: [s.large_change && 'A large change', ReleaseNotes.headline(notes), `You have ${name(s.current)}`].filter(Boolean).join('. '),
+      action: notes.length ? _whatsNew(notes) : _here(s) ? ['Update', confirmUpdate] : HOW, onDismiss: () => localStorage.setItem(DISMISSED, s.latest),
     });
     return true;
   }
+
+  const _here = s => s.can_update && s.local;  // it can be done with a button, in this page
+  const HOW = ['How to update', () => { location.hash = '#settings/updates'; }];
 
   /** A fix of the Docker image (docs/version-names.md): told once for each. */
   function _fixCard() {
     const fix = state.base_fix;
     if (!fix || state.step || localStorage.getItem(FIX_SHOWN) === fix) return;
     localStorage.setItem(FIX_SHOWN, fix);
-    actionToast({ key: 'update-base', label: 'Base', text: `${fix} is out`, sub: 'Fixes for what Wax Player runs in', stacked: true,
-      actions: [['How to update', 'bi-info-circle', () => { location.hash = '#settings/updates'; }]] });
+    actionToast({ key: 'update-base', label: 'Base', text: `${fix} is out`, sub: 'Fixes for what Wax Player runs in', action: HOW });
   }
 
   /** The "What's new" button of a card: the notes in the app, or the release's page on GitHub when there are none to read here. */
-  const _whatsNew = (notes, url) => (notes.length ? ["What's new", 'bi-stars', () => openNotes(notes)]
-    : ["What's new", 'bi-box-arrow-up-right', () => window.open(url, '_blank', 'noopener')]);
+  const _whatsNew = (notes, url) => (notes.length ? ["What's new", () => openNotes(notes)]
+    : ["What's new", () => window.open(url, '_blank', 'noopener')]);
 
-  /** The notes of some releases, newest first. Those of a version not installed yet come with its Update button. */
+  /** The notes of some releases, newest first. Those of a version not installed yet come with its Update button, or lead to how it is done. */
   function openNotes(notes) {
     const s = state, waits = notes.length && !notes[0].installed;
-    const update = waits && s.can_update && s.local && notes[0].version === s.latest;
+    const newest = waits && notes[0].version === s.latest, how = location.hash !== '#settings/updates';
     ReleaseNotes.open(notes, {
       github: `${s.releases}/tag/v${notes[0].version}`,
-      button: update ? ['<i class="bi bi-download"></i> Update', () => { if (AppModal.top() !== 'update-modal') confirmUpdate(); }] : null,
+      button: newest && _here(s) ? ['<i class="bi bi-download"></i> Update', () => { if (AppModal.top() !== 'update-modal') confirmUpdate(); }] : newest && how ? HOW : null,
     });
   }
 
@@ -109,8 +110,7 @@ const Updates = (() => {
     if (!s.release || !localStorage.getItem(VERSION_SEEN) || localStorage.getItem(VERSION_SEEN) === s.current) return false;
     const notes = _unread();
     if (!notes.length) return false;
-    actionToast({ label: 'New version', text: `${app(s.current)} is running`, sub: ReleaseNotes.headline(notes), key: 'update-done',
-      stacked: true, actions: [_whatsNew(notes, '')] });
+    actionToast({ label: 'New version', text: `${app(s.current)} is running`, sub: ReleaseNotes.headline(notes), key: 'update-done', action: _whatsNew(notes) });
     return true;
   }
 
@@ -124,12 +124,12 @@ const Updates = (() => {
     const notes = r.outcome === 'updated' ? _unread(r.from) : [];
     const byItself = state.auto.last ? `Installed by itself ${when(r.at)}` : '';
     const updated = [byItself, ReleaseNotes.headline(notes)].filter(Boolean).join('. ') || 'Your data was backed up first';
-    const details = ['Details', 'bi-info-circle', () => { location.hash = '#settings/updates'; }];
+    const details = ['Details', () => { location.hash = '#settings/updates'; }];
     const [label, text, sub] = r.outcome === 'updated' ? ['Updated', `${app(r.to)} is running`, updated]
       : r.outcome === 'went_back' ? ['Back', `${app(r.to)} is running again`, 'Your data stays as it was']
       : ['Update', _resultTitle(r), `${name(state.current)} is running. Nothing was lost.`];
-    actionToast({ label, text, sub, key: 'update-done', stacked: true,
-      actions: [r.outcome === 'updated' ? _whatsNew(notes, `${state.releases}/tag/v${r.to}`) : details] });
+    actionToast({ label, text, sub, key: 'update-done',
+      action: r.outcome === 'updated' ? _whatsNew(notes, `${state.releases}/tag/v${r.to}`) : details });
     return true;
   }
 

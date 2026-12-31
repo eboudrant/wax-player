@@ -342,103 +342,227 @@ test.describe('Library', () => {
     expect(await page.evaluate(() => albums.length)).toBe(newer.length);
   });
 
-  test('a new album pops up a toast: Go to opens it, Play plays it; a batch is one toast', async ({ page }) => {
+  test('a new album is told once: Show opens it; several at once are one message', async ({ page }) => {
     let list = FAKE.ALBUMS;
-    let played = null;
     await openLibrary(page);
     await page.route('**/api/albums', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list) }));
-    await page.route('**/api/player/play', route => {
-      played = route.request().postDataJSON();
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE.player()) });
-    });
-    const reload = () => page.evaluate(() => { loadAlbums(); });  // as the status poll does; the toasts are awaited below
-    const toasts = page.locator('#toast-container .action-toast:not(.closing)');
+    const reload = () => page.evaluate(() => { loadAlbums(); });  // as the status poll does; the messages are awaited below
+    const told = page.locator('#toast-container .action-toast:not(.closing)');
     const fresh = (id, extra = {}) => ({ ...FAKE.ALBUMS[1], id, folder: `Fake Music/New ${id}`, title: `New Album ${id}`, ...extra });
 
     list = [...FAKE.ALBUMS, { ...FAKE.ALBUMS[2], id: 900, title: 'Regrouped' }];  // another id, the same folder: not new
     await reload();
     await expect(page.locator('#library-grid')).toContainText('Regrouped');
-    await expect(toasts).toHaveCount(0);
+    await expect(told).toHaveCount(0);
 
     list = [...list, fresh(901, { arriving: true })];
     await reload();
-    await expect(toasts).toHaveCount(1);
-    await expect(toasts).toContainText('New Album 901');
-    await expect(toasts.locator('.action-toast-label')).toHaveText('New album, arriving');
-    await expect(toasts.locator('.action-toast-sub')).toHaveText(FAKE.ALBUMS[1].artist);
+    await expect(told.locator('.toast-text')).toHaveText('New Album 901');
+    await expect(told.locator('.toast-small')).toHaveText(`New album, arriving \u00b7 ${FAKE.ALBUMS[1].artist}`);
+    await expect(told.locator('.toast-cover')).toBeVisible();
     await page.mouse.move(0, 0);
-    await expect(toasts).toHaveScreenshot('toast-new-album.png');
-    await toasts.locator('button', { hasText: 'Play' }).click();
-    await expect.poll(() => played).toEqual({ album_id: 901, index: 0 });
-    await expect(toasts).toHaveCount(0);
+    await expect(told).toHaveScreenshot('toast-new-album.png');
+    await told.getByRole('button').click();
+    await expect(page).toHaveURL(/#album\/901$/);
+    await expect(told).toHaveCount(0);
 
-    list = [...list, fresh(902)];
+    list = [...list, fresh(902), fresh(903)];
     await reload();
-    await toasts.locator('button', { hasText: 'Go to' }).click();
-    await expect(page).toHaveURL(/#album\/902$/);
-
-    list = [...list, ...[903, 904, 905, 906].map(id => fresh(id))];
-    await reload();
-    await expect(toasts).toHaveCount(1);
-    await expect(toasts).toContainText('4 new albums');
-    await toasts.locator('button', { hasText: 'Show' }).click();
+    await expect(told).toHaveCount(1);
+    await expect(told).toContainText('2 new albums');
+    await told.getByRole('button', { name: 'Show' }).click();
     await expect(page).toHaveURL(/#library$/);
     await expect(page.locator('#sort-select')).toHaveValue('added');
   });
 
-  test('toasts pile up: three shown, the rest folded, spread open, cleared', async ({ page }) => {
+  const message = page => page.locator('#toast-container .app-toast:not(.closing)');
+  const stopped = async page => {
+    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });  // nothing leaves by itself meanwhile
     await openLibrary(page);
-    await page.evaluate(() => { for (let i = 1; i <= 5; i++) actionToast({ text: `Album ${i}`, label: 'New album', sub: 'Artist', actions: [['Play', 'bi-play-fill', () => {}]] }); });
-    const shown = page.locator('#toast-container .app-toast:not(.closing):visible');
-    await expect(shown).toHaveCount(3);
-    await expect(shown.last()).toContainText('Album 5');  // the newest at the bottom
-    await expect(page.locator('.toast-more-btn')).toHaveText('+2 more');
-    await page.locator('.toast-more-btn').click();
-    await expect(shown).toHaveCount(5);
-    await page.locator('.toast-clear').click();
-    await expect(page.locator('#toast-container .app-toast:not(.closing)')).toHaveCount(0);
+  };
+
+  test('short messages: one at a time, each kind with its sign; an error is not pushed away in its first 4 seconds', async ({ page }) => {
+    await stopped(page);
+    const sign = kind => expect(message(page).locator('.toast-sign')).toHaveClass(`toast-sign ${kind}`);
+    await page.evaluate(() => { toast('Volume limited to 50'); toast('Saved', 'success'); });
+    await expect(message(page)).toHaveText('Saved');
+    await sign('done');
+    await page.evaluate(() => toast('It did not work', 'error'));
+    await expect(message(page)).toHaveText('It did not work');
+    await expect(message(page)).toHaveAttribute('role', 'alert');
+    await sign('error');
+    await page.evaluate(() => { toast('Copied'); toast('Folder path copied'); });
+    await page.clock.fastForward(2500);
+    await expect(message(page)).toHaveText('It did not work');
+    await page.clock.fastForward(1600);
+    await expect(message(page)).toHaveText('Folder path copied');  // the last word, once
+    await sign('info');
+    await page.clock.fastForward(4700);
+    await expect(message(page)).toHaveCount(0);
+    await page.evaluate(() => { toast('One', 'error'); toast('Another', 'error'); });  // two errors: the newer one at once
+    await expect(message(page)).toHaveText('Another');
+    await page.clock.fastForward(8100);
+    await expect(message(page)).toHaveCount(0);
   });
 
-  test('a toast is swiped away; a short drag springs back; the same toast twice is one', async ({ page }) => {
-    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });  // no toast leaves on its own meanwhile
-    await openLibrary(page);
-    await page.evaluate(() => { toast('Saved'); toast('Saved'); actionToast({ text: 'Swipe me', key: 'k' }); });
-    const live = page.locator('#toast-container .app-toast:not(.closing)');
-    await expect(live).toHaveCount(2);
-    const drag = async (part, px = 0) => {
-      const box = await live.last().boundingBox();  // measured each time: the stack may have moved
-      const dx = px || box.width * part;
-      await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  test('a short message goes with a swipe down or sideways, or Esc; a short drag springs back; twice the same is one', async ({ page }) => {
+    await stopped(page);
+    const drag = async (dx, dy) => {
+      await message(page).evaluate(e => Promise.all(e.getAnimations({ subtree: true }).map(x => x.finished.catch(() => {}))));  // it is in its place
+      const box = await message(page).boundingBox();
+      const [x, y] = [box.x + 30, box.y + 20];
+      await page.mouse.move(x, y);
       await page.mouse.down();
-      await page.mouse.move(box.x + 20 + dx / 2, box.y + box.height / 2, { steps: 4 });
-      await page.mouse.move(box.x + 20 + dx, box.y + box.height / 2, { steps: 4 });
+      await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+      await page.mouse.move(x + dx, y + dy, { steps: 4 });
       await page.mouse.up();
     };
-    await drag(0, 40);
-    await expect(live).toHaveCount(2);  // not far enough: back in place
-    await expect(live.last()).toHaveCSS('transform', 'none');
-    await drag(0.6);
-    await expect(live).toHaveCount(1);
-    await expect(live).toContainText('Saved');
+    const say = () => page.evaluate(() => { toast('Saved for this browser'); toast('Saved for this browser'); });
+    await say();
+    await drag(8, 0);
+    await expect(message(page)).toHaveCount(1);
+    await expect(message(page)).toHaveCSS('transform', 'none');
+    await drag(0, -60);  // up is no way out
+    await expect(message(page)).toHaveCount(1);
+    for (const way of [[150, 0], [-150, 0], [0, 40]]) {
+      await drag(...way);
+      await expect(message(page)).toHaveCount(0);
+      await say();
+      await expect(message(page)).toHaveCount(1);
+    }
+    await page.keyboard.press('Escape');
+    await expect(message(page)).toHaveCount(0);
   });
 
-  test('a notification stays 30 s, feedback 4 s; the clock stops under the pointer', async ({ page }) => {
-    await page.clock.install({ time: new Date(FAKE.NOW * 1000) });
-    await openLibrary(page);
-    const live = page.locator('#toast-container .app-toast:not(.closing)');
-    await page.evaluate(() => { toast('Re-syncing the library'); actionToast({ text: 'New Album', key: 'n' }); });
-    await expect(live).toHaveCount(2);
-    await page.clock.fastForward(5000);
-    await expect(live).toHaveCount(1);
-    await expect(live).toContainText('New Album');
-    await page.locator('#toast-container .action-toast').hover();
+  test('a notice stays 30 s, comes back after a line of feedback, and waits under the pointer; Esc closes it only from its button', async ({ page }) => {
+    await stopped(page);
+    await page.evaluate(() => {
+      window.gone = 0;
+      window.notice = (text, key) => actionToast({ text, key, action: ['Show', () => {}], onDismiss: () => { window.gone++; } });
+      notice('New Album', 'n');
+    });
+    await page.clock.fastForward(10000);
+    await page.evaluate(() => toast('Saved'));
+    await expect(message(page)).toHaveText('Saved');
+    await page.clock.fastForward(4700);
+    await expect(message(page)).toContainText('New Album');  // 20 s left
+    await message(page).hover();
     await page.clock.fastForward(60000);
-    await expect(live).toHaveCount(1);  // paused while the pointer is on it
+    await expect(message(page)).toContainText('New Album');
     await page.mouse.move(0, 0);
-    await page.clock.fastForward(24000);
-    await expect(live).toHaveCount(1);
-    await page.clock.fastForward(2000);
-    await expect(live).toHaveCount(0);  // 30 s in all
+    await page.clock.fastForward(19000);
+    await expect(message(page)).toHaveCount(1);
+    await page.clock.fastForward(1500);
+    await expect(message(page)).toHaveCount(0);
+
+    await page.evaluate(() => { notice('New Album', 'n'); toast('Saved'); });
+    await page.clock.pauseAt(new Date(FAKE.NOW * 1000 + 3600e3));
+    await page.evaluate(() => { Toasts.clear(); notice('New Album', 'n'); toast('Saved'); });
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(260);
+    await expect(page.locator('.app-toast')).toHaveCount(0);  // the one is gone before the other comes
+    await page.clock.runFor(200);
+    await expect(page.locator('.app-toast')).toHaveCount(0);
+    await page.clock.runFor(100);
+    await expect(message(page)).toContainText('New Album');
+    await page.evaluate(() => Toasts.clear());
+    await page.clock.runFor(1000);
+    await page.clock.resume();
+
+    await page.evaluate(() => notice('Old', 'o'));
+    await page.clock.fastForward(29000);
+    await page.evaluate(() => toast('Saved'));
+    await page.clock.fastForward(4700);
+    await page.clock.fastForward(2500);
+    await expect(message(page)).toContainText('Old');  // 4 s at least, not the one second that was left
+    await page.evaluate(() => toast('Saved'));
+    await expect(message(page)).toHaveText('Saved');
+    await page.clock.fastForward(4700);
+    await expect(message(page)).toHaveCount(0);  // it came back once already
+
+    await page.evaluate(() => { notice('First', 'a'); toast('Saved'); notice('Second', 'b'); });
+    await expect(message(page)).toHaveText('Saved');  // a notice does not push feedback away
+    await page.evaluate(() => Toasts.close('a'));     // one that no longer applies does not come
+    await page.clock.fastForward(4700);
+    await expect(message(page)).toContainText('Second');
+    await page.keyboard.press('Escape');
+    await expect(message(page)).toHaveCount(1);
+    expect(await page.evaluate(() => window.gone)).toBe(0);
+    await message(page).getByRole('button').press('Escape');
+    await expect(message(page)).toHaveCount(0);
+    expect(await page.evaluate(() => window.gone)).toBe(1);
+  });
+
+  test('a short message under a finger or the mouse: replaced, or let go outside, it still leaves; one at its end stays in its place', async ({ page }) => {
+    await stopped(page);
+    const still = () => message(page).evaluate(e => Promise.all(e.getAnimations({ subtree: true }).map(x => x.finished.catch(() => {}))));
+    const middle = async () => {
+      await still();
+      const box = await message(page).boundingBox();
+      return [box.x + 20, box.y + 20, box];
+    };
+    await page.evaluate(() => actionToast({ text: 'New Album', key: 'n', action: ['Show', () => {}] }));
+    const [x, y] = await middle();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.evaluate(() => toast('Saved'));
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(4100);
+    await page.clock.fastForward(600);
+    await expect(message(page)).toContainText('New Album');
+    await page.clock.fastForward(31000);
+    await expect(message(page)).toHaveCount(0);
+
+    await page.evaluate(() => toast('Let go outside'));
+    const [x2, , box] = await middle();
+    await page.mouse.move(x2, box.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(x2, box.y - 3);
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(4100);
+    await expect(message(page)).toHaveCount(0);
+
+    await page.evaluate(() => toast('It leaves'));
+    await still();
+    const jump = await page.evaluate(() => {
+      const e = document.querySelector('.app-toast'), was = e.getBoundingClientRect().bottom;
+      Toasts.clear();
+      return Math.abs(e.getBoundingClientRect().bottom - was);
+    });
+    expect(jump).toBeLessThan(5);
+
+    await page.evaluate(() => { window.times = 0; Toasts.show({ text: 'Removed', kind: 'done', action: ['Undo', () => { window.times++; }] }); });
+    await page.evaluate(() => { const b = document.querySelector('.app-toast:not(.closing) .toast-do'); b.click(); b.click(); });
+    expect(await page.evaluate(() => window.times)).toBe(1);
+
+    await page.evaluate(() => toast('No answer', 'error'));  // said again: it is new again
+    await page.clock.fastForward(5000);
+    await page.evaluate(() => { toast('No answer', 'error'); toast('Copied'); });
+    await expect(message(page)).toHaveText('No answer');
+    await page.clock.fastForward(4100);
+    await expect(message(page)).toHaveText('Copied');
+  });
+
+  test('the look of short messages, and a long one: two lines, all of it after a tap', async ({ page }) => {
+    await stopped(page);
+    const shot = async name => {
+      await page.clock.fastForward(1000);
+      await expect(message(page)).toHaveScreenshot(name);
+    };
+    await page.evaluate(() => toast('Added to the queue', 'success'));
+    await shot('message-done.png');
+    await page.evaluate(() => Toasts.show({ text: 'Added to Sunday morning', kind: 'done', action: ['Undo', () => {}] }));
+    await shot('message-undo.png');
+    await page.evaluate(() => toast('The album details were not saved: Wax Player could not be reached. Look at your connection, then open the window and press Save again', 'error'));
+    await shot('message-long-error.png');
+    const cut = () => message(page).locator('.toast-text').evaluate(p => p.scrollHeight > p.clientHeight + 1);
+    const wide = await message(page).evaluate(e => [e.getBoundingClientRect().left >= 12, e.offsetWidth <= 480]);
+    expect(wide).toEqual([true, true]);
+    expect(await cut()).toBe(true);
+    await message(page).locator('.toast-text').click();
+    expect(await cut()).toBe(false);
   });
 
   test('an album still being copied is marked arriving, on its tile and its page', async ({ page }) => {
@@ -954,7 +1078,7 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('#settings-profiles')).toContainText('Listening here');
     expect(await chosen(page), 'who made the other one is not asked').toBe('main');
     await expect(page.locator('.app-toast')).toContainText('Sam can now be chosen');
-    await page.locator('.app-toast .toast-close').click();
+    await page.evaluate(() => Toasts.clear());
     await expect(page.locator('.app-toast')).toHaveCount(0);
     await page.evaluate(() => document.activeElement.blur());
     await expect(page).toHaveScreenshot('settings-profiles.png');
@@ -1075,7 +1199,7 @@ test.describe('Profiles: who is listening', () => {
     await expect(pin.locator('button')).toHaveCount(0);
     await page.evaluate(() => Profiles.choose('main'));
     await expect(pin.locator('button')).toHaveCount(1);
-    await page.evaluate(() => document.querySelectorAll('.app-toast .toast-close').forEach(b => b.click()));
+    await page.evaluate(() => Toasts.clear());
     await expect(page.locator('.app-toast')).toHaveCount(0);
     await pin.getByText('Set a PIN').click();
     await expect(page.locator('#pin-field')).toBeFocused();
@@ -1086,9 +1210,10 @@ test.describe('Profiles: who is listening', () => {
     await type(page, '4821', '4821');
     await expect(page.locator('#pin-modal')).toBeHidden();
     await expect(pin).toContainText('Only an admin can change the settings');
-    await page.locator('.app-toast .toast-close').click();
+    await page.evaluate(() => Toasts.clear());
     await expect(page.locator('.app-toast')).toHaveCount(0);
     await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('settings-pin.png');
 
     // Sam is no admin
@@ -1098,7 +1223,7 @@ test.describe('Profiles: who is listening', () => {
     await page.evaluate(() => { location.hash = '#settings'; });
     await expect(page.locator('.settings-cat:visible')).toHaveCount(1);
     await expect(page.locator('#settings-admin')).toContainText('Listen as Me');
-    await page.locator('.app-toast .toast-close').click();
+    await page.evaluate(() => Toasts.clear());
     await expect(page.locator('.app-toast')).toHaveCount(0);
     await expect(page).toHaveScreenshot('settings-own.png');
     await page.locator('#settings-find').fill('backup');
@@ -1805,10 +1930,10 @@ test.describe('Album', () => {
     await openAlbum(page, 1);
     await page.evaluate(() => {
       window.undone = [];
-      for (const what of ['first', 'second']) actionToast({ label: 'Not a set', text: 'It is not suggested again', key: 'same', actions: [['Undo', '', () => { window.undone.push(what); }]] });
+      for (const what of ['first', 'second']) actionToast({ label: 'Not a set', text: 'It is not suggested again', key: 'same', action: ['Undo', () => { window.undone.push(what); }] });
     });
     await expect(page.locator('.app-toast')).toHaveCount(1);
-    await page.locator('.app-toast .action-toast-btn').click();
+    await page.locator('.app-toast .toast-do').click();
     expect(await page.evaluate(() => window.undone)).toEqual(['second']);
   });
 
@@ -6140,6 +6265,7 @@ test.describe('Pages', () => {
       first();
       if (status === 200) { await expect.poll(() => !!go).toBe(true); go(); }
       await expect(page.locator('#toast-container')).toContainText(status === 503 ? 'Not all of Long 503 is saved' : 'Saved as Long 200');
+      await expect(page.locator('.app-toast:not(.closing) .toast-sign').first()).toHaveClass(`toast-sign ${status === 503 ? 'error' : 'done'}`);
       await expect(page.locator('#playlist-name')).toBeVisible();
       await expect(page.locator('#playlist-name-field')).toHaveValue('Another');
       await expect(page.locator('#playlist-name-save')).toBeEnabled();
@@ -6775,7 +6901,7 @@ test.describe('Sets: albums grouped into one', () => {
     await expect(page.locator('#detail-body .disc-heading')).toHaveCount(2);
     await expect(page.locator('#detail-body .disc-heading').nth(1)).toContainText('Slow');
     await expect(page.locator('#nav-badge')).toHaveText('11 albums');
-    await page.locator('#toast-container .toast-close').first().click();
+    await page.evaluate(() => Toasts.clear());
     await expect(page.locator('#toast-container .app-toast:not(.closing)')).toHaveCount(0);
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('set-album.png');
@@ -7298,7 +7424,7 @@ test.describe('new versions (updates.js)', () => {
     const card = page.locator('#toast-container .action-toast');
     await expect(card).toContainText('Wax Player 1.3.0 is available');
     await expect(card).toContainText('You have 1.2.3');
-    await expect(card.locator('.action-toast-btn')).toHaveText([/What's new/, /Update/]);
+    await expect(card.locator('.toast-do')).toHaveText('Update');
     await expect(page.locator('[data-settings-badge="updates"]')).toHaveText('1.3.0');
     await page.waitForLoadState('networkidle');
     await expect(card).toHaveScreenshot('update-card.png', WHATS_NEW);
@@ -7307,7 +7433,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(card).toHaveCount(0);  // shown today already
     await page.evaluate(() => localStorage.removeItem('wp.updateShown'));
     await page.reload();
-    await card.locator('.action-toast-close').click();
+    await card.locator('.toast-do').press('Escape');
     expect(await page.evaluate(() => localStorage.getItem('wp.updateDismissed'))).toBe('1.3.0');
   });
 
@@ -7315,8 +7441,8 @@ test.describe('new versions (updates.js)', () => {
     await mockApi(page, { update: NEWER });
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
-    await expect(card.locator('.action-toast-btn')).toHaveText([/What's new/, /How to update/]);
-    await card.locator('.action-toast-btn', { hasText: 'How to update' }).click();
+    await expect(card.locator('.toast-do')).toHaveText('How to update');
+    await card.locator('.toast-do', { hasText: 'How to update' }).click();
     await expect(page).toHaveURL(/#settings\/updates$/);
     await expect(page.locator('#updates-update')).toContainText('YAML Configurations');
     await expect(page.locator('#updates-update')).toContainText('after wax-player: write 1.3.0');
@@ -7478,7 +7604,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(card).toContainText('base-2026.1.1 is out');
     await page.waitForLoadState('networkidle');
     await expect(card).toHaveScreenshot('update-base-fix-card.png');
-    await card.locator('.action-toast-btn', { hasText: 'How to update' }).click();
+    await card.locator('.toast-do', { hasText: 'How to update' }).click();
     await expect(page).toHaveURL(/#settings\/updates$/);
     await expect(page.locator('#updates-base-fix')).toBeVisible();
     await page.reload();
@@ -7487,7 +7613,7 @@ test.describe('new versions (updates.js)', () => {
     await page.route('**/api/update', r => r.fulfill({ json: updateState({ ...FIX, can_update: false, base_fix: 'base-2026.1.2' }) }));
     await page.reload();
     await expect(card).toContainText('base-2026.1.2 is out');
-    await card.locator('.action-toast-close').click();
+    await card.locator('.toast-do').press('Escape');
     await page.reload();
     await expect(page.locator('#updates-base-fix')).toContainText('base-2026.1.2');
     await expect(card).toHaveCount(0);
@@ -7510,7 +7636,7 @@ test.describe('new versions (updates.js)', () => {
     await mockApi(page, { update: { ...NEWER, ...SELF, names, current: '26.2.0', latest: '26.3.0', image: '0.10.0', previous: '0.11.0' } });
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
-    await expect(card.locator('.action-toast-title')).toHaveText('app-2026.3 is available');  // and "Wax Player 0.11.0" for an older number
+    await expect(card.locator('.toast-text')).toHaveText('app-2026.3 is available');  // and "Wax Player 0.11.0" for an older number
     await expect(card).toContainText('You have app-2026.2');
     await page.goto('/#settings/updates');
     await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('app-2026.2 · app-2026.3 available');
@@ -7677,7 +7803,7 @@ test.describe('new versions (updates.js)', () => {
     await page.goto('/#library');
     const card = page.locator('#toast-container .action-toast');
     await expect(card).toContainText('Quieter needles, and 1 more. You have 1.2.3');
-    await card.locator('.action-toast-btn', { hasText: "What's new" }).click();
+    await card.locator('.toast-do', { hasText: "What's new" }).click();
     await expect(win(page)).toHaveClass(/active/);
     await expect(page.locator('#notes-title')).toHaveText("What's new in 1.3.0");
     await expect(page.locator('#notes-body')).toContainText('<b>Each device</b>');  // plain text, whatever it holds
@@ -7781,7 +7907,7 @@ test.describe('new versions (updates.js)', () => {
     await expect(card).toContainText(/Installed by itself .*Bigger covers, and 3 more/);
     await page.waitForLoadState('networkidle');
     await expect(card).toHaveScreenshot('notes-card.png', WHATS_NEW);
-    await card.locator('.action-toast-btn', { hasText: "What's new" }).click();
+    await card.locator('.toast-do', { hasText: "What's new" }).click();
     await expect(page.locator('#notes-date')).toHaveText('and in the release before it');
     await expect(page.locator('.notes-version')).toHaveText([/^1\.2\.3/, /^1\.2\.2/]);  // not the one it had
     await bare(page);
@@ -7796,6 +7922,18 @@ test.describe('new versions (updates.js)', () => {
     await expect(page.locator('[data-settings-sum="updates"]')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
     await expect(card).toHaveCount(0);
+  });
+
+  test('the notes of a new version lead to how it is done where this server cannot do it itself', async ({ page }) => {
+    await mockApi(page, { update: NEWER, notes: NOTES });
+    await page.goto('/#library');
+    await page.locator('#toast-container .toast-do', { hasText: "What's new" }).click();
+    await win(page).getByRole('button', { name: 'How to update' }).click();
+    await expect(win(page)).not.toHaveClass(/active/);
+    await expect(page).toHaveURL(/#settings\/updates$/);
+    await page.locator('#updates-settings').getByText("What's new").first().click();
+    await expect(win(page)).toHaveClass(/active/);
+    await expect(win(page).getByRole('button', { name: 'How to update' })).toHaveCount(0);  // it is on this page already
   });
 
   test('a new version that came another way is told too; a first visit is told nothing', async ({ page }) => {
@@ -8602,7 +8740,7 @@ test.describe('podcasts', () => {
     await expect(left).toContainText('You no longer follow its podcast');
     await expect(page.locator('.pl-gone')).toHaveCount(0);  // it may come back: "Remove them" is for files that are gone
     expect(new Set(await lines.evaluateAll(ls => ls.slice(0, -1).map(l => l.offsetHeight))).size).toBe(1);  // a dragged line counts on it
-    await page.locator('#toast-container .app-toast [aria-label="Close"]').click().catch(() => {});
+    await page.evaluate(() => Toasts.clear());
     await page.mouse.move(0, 0);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expect(page).toHaveScreenshot('playlist-episodes.png');

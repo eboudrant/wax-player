@@ -38,9 +38,7 @@ async function loadAlbums() {
   loadTags();
 }
 
-// ── new albums: a toast when music copied to the music folder shows up (server/scanner.py finds it) ──
-
-const NEW_ALBUMS_ONE_BY_ONE = 3;  // more at once (a whole folder of music): one toast for all of them
+// ── new albums: a notice when music copied to the music folder shows up (server/scanner.py finds it) ──
 
 /** Albums in a folder the library did not have before (not a regrouping: discs merged, a box set found). */
 function _announceNewAlbums(before, after) {
@@ -50,20 +48,15 @@ function _announceNewAlbums(before, after) {
   const folders = new Set(before.map(a => a.folder));
   const fresh = after.filter(a => !ids.has(a.id) && !folders.has(a.folder));
   if (!fresh.length) return;
-  if (fresh.length > NEW_ALBUMS_ONE_BY_ONE) {
-    actionToast({ label: 'New music', text: `${fresh.length} new albums`, sub: 'In the library, newest first', actions: [['Show', 'bi-sort-down', showRecentAlbums]] });
+  if (fresh.length > 1) {
+    actionToast({ text: `${fresh.length} new albums`, sub: 'In the library, newest first', key: 'albums', action: ['Show', showRecentAlbums] });
     return;
   }
-  for (const a of fresh) {
-    actionToast({
-      cover: artUrl(a, 300),
-      label: a.arriving ? 'New album, arriving' : 'New album',
-      text: a.title,
-      sub: a.artist,
-      key: `album:${a.id}`,
-      actions: [['Go to', 'bi-arrow-right', () => showAlbum(a.id)], ['Play', 'bi-play-fill', () => playAlbum(a.id, 0)]],
-    });
-  }
+  const a = fresh[0];
+  actionToast({
+    cover: artUrl(a, 300), label: a.arriving ? 'New album, arriving' : 'New album', text: a.title, sub: a.artist, key: `album:${a.id}`,
+    action: ['Show', () => showAlbum(a.id)],
+  });
 }
 
 /** The library, newest first: where new albums are. */

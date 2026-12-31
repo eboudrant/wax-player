@@ -483,92 +483,37 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
   .two-answers { flex-flow: row-reverse wrap; justify-content: flex-start; }
 }
 
-/* ── TOAST (toasts.js): a stack, newest at the bottom, three shown, swiped away ──────── */
-#toast-container {
-  position: fixed;
-  bottom: 90px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 9999;
-  width: min(380px, calc(100vw - 32px));
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-#toast-container.expanded .toast-list { max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
-.toast-list { display: flex; flex-direction: column; gap: 8px; }
-.toast-more { display: flex; justify-content: space-between; gap: 8px; pointer-events: auto; }
-.toast-more.hidden, .toast-more-btn.hidden { display: none; }
-.toast-more-btn, .toast-clear {
-  padding: 4px 12px; border-radius: var(--wx-radius-full); font-family: var(--wx-font-body); font-size: calc(0.72rem * var(--wx-scale)); font-weight: 700;
-  color: rgb(var(--wx-on-surface-v)); background: rgb(var(--wx-surface) / 0.92); border: 1px solid rgb(var(--wx-outline-v) / 0.6); box-shadow: var(--wx-elevation-2);
-}
-.toast-more-btn { box-shadow: 0 4px 12px rgb(var(--wx-scrim) / 0.4), 0 -3px 0 -1px rgb(var(--wx-surface-high) / 0.9), 0 -6px 0 -2px rgb(var(--wx-surface-high) / 0.6); }  /* the cards folded behind */
-.toast-clear { margin-left: auto; }
-.toast-more-btn:hover, .toast-clear:hover { color: rgb(var(--wx-primary)); border-color: rgb(var(--wx-outline)); }
+/* ── SHORT MESSAGES (toasts.js): one, as wide as its words, over the player bar; it opens out of its sign ──────── */
+/* it stands on the player bar and shows nothing below its own edge: a message comes and goes behind the bar */
+#toast-container { position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%); z-index: 9999; width: min(480px, calc(100vw - 24px)); padding: 48px 0 12px; overflow-y: clip; pointer-events: none; }
+.toast-list { display: flex; justify-content: center; align-items: flex-end; }  /* at the bottom also while it leaves */
 .app-toast {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: rgb(var(--wx-surface));
-  border: 1px solid rgb(var(--wx-outline-v));
-  color: rgb(var(--wx-on-surface));
-  padding: 10px 10px 10px 16px;
-  border-radius: var(--wx-radius-panel);
-  font-size: calc(0.85rem * var(--wx-scale));
-  box-shadow: var(--wx-elevation-3);
-  pointer-events: auto;
-  touch-action: pan-y;  /* a sideways drag is the toast's: it is swiped away */
-  user-select: none;
-  transition: transform 0.25s ease, opacity 0.25s ease;
+  position: relative; overflow: hidden; min-width: 48px; max-width: 100%; border-radius: min(var(--wx-radius-full), 24px);
+  background: rgb(var(--wx-surface-top) / 0.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  color: rgb(var(--wx-on-surface)); box-shadow: var(--wx-elevation-3);
+  pointer-events: auto; touch-action: none;  /* a drag is the message's: it is swiped away */
+  user-select: none; -webkit-user-select: none; transition: transform 0.25s ease, opacity 0.25s ease;
 }
-.app-toast.fresh { animation: fadeInUp 0.22s ease; }
-.app-toast.folded { display: none; }
 .app-toast.dragging { transition: none; cursor: grabbing; }
-.app-toast.closing { pointer-events: none; }
-.toast-text { flex: 1; min-width: 0; }
-.toast-close { width: 24px; height: 24px; flex-shrink: 0; border-radius: var(--wx-radius-full); color: rgb(var(--wx-outline)); font-size: calc(0.65rem * var(--wx-scale)); }
-.toast-do { flex-shrink: 0; padding: 0.15rem 0.5rem; font-weight: 600; color: rgb(var(--wx-primary)); }
-.toast-do:hover { color: rgb(var(--wx-on-surface)); }
-.toast-close:hover { color: rgb(var(--wx-on-surface)); background: rgb(var(--wx-surface-top)); }
-.app-toast.success { border-color: rgb(var(--wx-success)); }
-.app-toast.error   { border-color: rgb(var(--wx-danger)); }
-/* a notification (helpers.js actionToast): a cover, a label, two lines, Go to and Play */
-.action-toast { gap: 12px; padding: 10px; text-align: left; }
-.action-toast-cover { width: 40px; height: 40px; border-radius: var(--wx-radius-md); object-fit: cover; flex-shrink: 0; background: rgb(var(--wx-surface-high)); pointer-events: none; }
-.action-toast-icon { display: inline-flex; align-items: center; justify-content: center; font-size: calc(1.4rem * var(--wx-scale)); color: rgb(var(--wx-outline)); }
-.action-toast-text { flex: 1; min-width: 0; }
-.action-toast-label { font-size: calc(0.6rem * var(--wx-scale)); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: rgb(var(--wx-primary-dim)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.action-toast-title { font-weight: 700; color: rgb(var(--wx-on-surface)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.action-toast-sub { font-size: var(--wx-text-xs); color: rgb(var(--wx-outline)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.action-toast-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.action-toast-btn { display: inline-flex; align-items: center; gap: 3px; padding: 5px 8px; border-radius: var(--wx-radius-full); font-size: var(--wx-text-xs); font-weight: 600; color: rgb(var(--wx-on-surface-v)); }
-.action-toast-btn:hover { background: rgb(var(--wx-surface-top)); color: rgb(var(--wx-primary)); }
-.action-toast-btn.primary { background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
-.action-toast-btn.primary:hover { filter: brightness(1.08); }
-.action-toast-close { width: 26px; height: 26px; border-radius: var(--wx-radius-full); color: rgb(var(--wx-outline)); font-size: calc(0.7rem * var(--wx-scale)); }
-.action-toast-close:hover { color: rgb(var(--wx-on-surface)); background: rgb(var(--wx-surface-top)); }
-/* the buttons on a line of their own (a new version: its title read whole), the x at the top right */
-.action-toast-stacked { flex-wrap: wrap; row-gap: 4px; }
-.action-toast-stacked > .action-toast-close { align-self: flex-start; flex-shrink: 0; }
-.action-toast-stacked > .action-toast-actions { width: 100%; justify-content: flex-end; }
-.action-toast-stacked .action-toast-title, .action-toast-stacked .action-toast-sub { white-space: normal; }
-/* a notification's time left: a thin line along the bottom, stopped while the pointer is on the stack */
-.toast-life { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: rgb(var(--wx-primary) / 0.55); transform-origin: left; animation: toast-life var(--life, 30s) linear forwards; }
-#toast-container.paused .toast-life, .app-toast.dragging .toast-life { animation-play-state: paused; }
-@keyframes toast-life { to { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) {
-  .app-toast, .app-toast.fresh { animation: none; transition: opacity 0.2s; }
-  .toast-life { display: none; }
-}
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
+.app-toast.closing { position: absolute; pointer-events: none; }  /* the next one has its place already */
+.toast-in { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 18px 6px 12px; }
+.toast-in.covered { padding-left: 7px; }
+.toast-in:has(.toast-do) { padding-right: 7px; }
+.toast-was { position: absolute; inset: 0 auto auto 0; pointer-events: none; }
+.toast-sign { width: 24px; height: 24px; flex: none; border-radius: 50%; background: rgb(var(--wx-on-surface)); color: rgb(var(--wx-surface)); }
+.toast-sign.error { background: rgb(var(--wx-danger)); }
+.toast-sign svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.toast-sign.done path { stroke-dasharray: 1; }
+.toast-cover { width: 34px; height: 34px; flex: none; border-radius: var(--wx-radius-md); object-fit: cover; pointer-events: none; }
+.toast-words { flex: 0 1 auto; min-width: 0; }
+.toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: calc(0.9375rem * var(--wx-scale)); font-weight: 500; line-height: 1.3; }
+.toast-text:has(+ .toast-small) { -webkit-line-clamp: 1; }
+.toast-small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; font-size: var(--wx-text-xs); line-height: 1.35; color: rgb(var(--wx-on-surface-v)); }
+.app-toast.whole .toast-text, .app-toast.whole .toast-small { -webkit-line-clamp: none; }
+.toast-do { flex: none; min-height: 34px; padding: 0 14px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-on-surface) / 0.14); font-size: var(--wx-text-sm); font-weight: 600; }
+.toast-do:hover { background: rgb(var(--wx-on-surface) / 0.22); }
+@media (prefers-reduced-transparency: reduce) { .app-toast { background: rgb(var(--wx-surface-top)); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-reduced-motion: reduce) { .app-toast { transition: opacity 0.2s; } }
 /* ── WALL VIEW (cover grid with 3D flip) ──────────────── */
 .wall-card {
   perspective: 800px;
@@ -1912,7 +1857,7 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 
 .set-footer { padding-bottom: 16px; }
 @media (max-width: 639px) {  /* a full-screen dialog: its buttons stay above the player bar */
-  body.has-now-playing .set-footer { padding-bottom: calc(var(--np-height, 110px) + 16px); }
+  body.has-now-playing :is(.set-footer, #notes-foot) { padding-bottom: calc(var(--np-height, 110px) + 16px); }
 }
 /* the forms plugin's own blue, wherever a field says nothing else */
 body :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="time"], select, textarea):focus {

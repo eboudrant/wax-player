@@ -47,7 +47,7 @@ Goal: one place to change the design of wax-player (and later More'Wax), themes 
 - **Drift since the copy**:
   - identical: tokens, fonts (Noto Serif + Manrope), Bootstrap Icons, nav, buttons (`btn-primary-new`,
     `btn-ghost-new`), detail overlay buttons, the cover wall (`wall-card`, identical CSS), scrollbar;
-  - wax-player moved on: toasts (a stack with swipe, action toasts), modal stacking in `modal.js` (a modal over
+  - wax-player moved on: short messages (one at a time, `toasts.js`), modal stacking in `modal.js` (a modal over
     a modal), `router.js`, `helpers.js`, `api.js` (all diverged);
   - only in More'Wax: method cards, badges (`record-price-badge`), scanner, detail carousel, i18n (`locales/`);
   - only in wax-player: player bar, Now Playing, queue drawer, browse, stats charts, chips, tags.

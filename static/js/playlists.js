@@ -586,9 +586,8 @@ const Playlists = (() => {
   }
 
   /** A line that says what was done, with one thing to do about it. One at a time: an Undo is about the last thing. */
-  function _told(text, button, run) {
-    Toasts.close('playlist');
-    Toasts.show({ text, kind: 'done', key: 'playlist', actions: [[button, '', run]] });
+  function _told(text, button, run, kind = 'done') {
+    Toasts.show({ text, kind, key: 'playlist', action: [button, run] });
   }
 
   /** What has gone since the page showed it is not in it: that is said. `ids`: what was asked for. */
@@ -610,7 +609,7 @@ const Playlists = (() => {
         if (!more) {
           const there = naming === save && $('playlist-name').classList.contains('app-modal-visible');
           _changed();
-          _told(there ? 'Not all of it is saved yet: press Save again' : `Not all of ${p.name} is saved`, 'Open', () => { if (there) AppModal.hide('playlist-name'); open(id); });
+          _told(there ? 'Not all of it is saved yet: press Save again' : `Not all of ${p.name} is saved`, 'Open', () => { if (there) AppModal.hide('playlist-name'); open(id); }, 'error');
           return false;
         }
         p = { ...more, missing: Math.max(0, ids.length - more.tracks) };  // counted at the end: a part that was there already does not say what it lacked
