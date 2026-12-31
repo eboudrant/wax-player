@@ -169,6 +169,16 @@ class Ahead(test_podcastrelay.Publisher):
         self.assertEqual(self.rows(), ["played", "played", ""], "not the one that is under way")
         self.assertTrue(episodeahead.step())
 
+    def test_a_play_does_not_take_the_tries_of_one_that_waits(self):
+        with mock.patch.object(outward, "open", side_effect=outward.Refused("busy")):
+            for _ in range(3):
+                self.assertTrue(episodeahead.step())
+                self.forget_the_times()
+        episodeahead.played(podcasts.number(1))
+        self.assertEqual(self.rows(), ["later"] * 3)
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows()[-1], "ready")
+
     def test_no_room_today_is_room_tomorrow(self):
         self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES ('e', 'p', ?, ?, 'ready')", time.time(), episodeahead.DAY - 100)
         for _ in range(5):
