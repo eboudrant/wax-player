@@ -1,5 +1,6 @@
 """The outline of an episode (server/episodewave.py): fetched once whole from a pretend publisher, read by the real ffmpeg, an invented podcast."""
 
+import base64
 import functools
 import io
 import json
@@ -13,13 +14,14 @@ import tempfile
 import threading
 import time
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
 import test_old_python
 import test_podcastrelay
 
-from server import config, database, episodewave, outward, player, podcastrelay, podcasts, profiles, renderers
+from server import config, database, episodelevels, episodewave, outward, player, podcastrelay, podcasts, profiles, renderers
 
 PLAYLIST = b"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttps://files.example/part.ts\n#EXT-X-ENDLIST\n"
 PACE = episodewave.PACE
@@ -84,6 +86,8 @@ class Outlines(test_podcastrelay.Publisher):
     def again(self):
         """As if nothing was tried yet."""
         episodewave._done.clear()
+        episodewave._seen.clear()
+        shutil.rmtree(episodelevels.folder(), ignore_errors=True)
         with database.lock():
             database.conn().execute("DELETE FROM podcast_outlines")
             database.conn().commit()
@@ -109,7 +113,7 @@ class Outlines(test_podcastrelay.Publisher):
         self.assertEqual(self.wants(), got)
         episodewave._done.clear()  # the server started anew
         self.wants()
-        self.assertEqual((self.fetched(), len(self.ran)), (1, 1), "once and for all")
+        self.assertEqual((self.fetched(), len(self.ran)), (1, 2), "once and for all: the outline and the levels")
 
     def test_every_kind_that_plays(self):
         for kind, how in (
@@ -286,7 +290,7 @@ class Outlines(test_podcastrelay.Publisher):
             self.assertIsNotNone(self.wants())
             self.again()
             self.assertIsNone(self.wants())
-        self.assertEqual(len(self.ran), 1)
+        self.assertEqual(len(self.ran), 2, "the outline and the levels, once")
 
     def test_a_full_disk(self):
         with mock.patch.object(episodewave.shutil, "disk_usage", lambda where: mock.Mock(free=len(self.sound))):
@@ -451,8 +455,204 @@ class Outlines(test_podcastrelay.Publisher):
             self.wants()
         lines = said.getvalue().splitlines()
         self.assertEqual(lines[1], "  an episode has its waveform")
-        self.assertEqual(lines[3], "  an episode gets no waveform: it is no sound that is known")
+        self.assertEqual(lines[2], "  an episode has its meters")
+        self.assertEqual(lines[4], "  an episode gets no waveform or meters: it is no sound that is known")
         self.assertNotIn("http", said.getvalue())
+
+    # ── the levels, for the VU meters ──
+
+    def bytes_of(self, got):
+        return base64.b64decode(got["levels"])
+
+    def says(self, who="main", duration=8.0, outside=False, quiet=False):
+        episodewave._seen.clear()
+        return tuple(episodewave.words(self.number, who, duration, outside, quiet).values())
+
+    def no_levels(self):
+        """As an older version left it."""
+        shutil.rmtree(episodelevels.folder())
+        episodewave.clean()
+        episodewave._done.clear()
+
+    def breaks(self, script):
+        """Something else in place of ffmpeg's levels."""
+        return mock.patch.object(episodewave, "_levels_command", lambda path, kind: [shutil.which("python3"), "-c", script])
+
+    def test_levels_of_both_channels(self):
+        left = "aevalsrc='0.5*sin(1900*t)|0.05*sin(1900*t)':d=8:s=44100"
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "a.wav"
+            subprocess.run([config.FFMPEG, "-v", "error", "-f", "lavfi", "-i", left, str(out)], check=True)
+            self.sound = out.read_bytes()
+        self.wants()
+        got = episodewave.levels(self.number, mine=False)
+        self.assertEqual((got["rate"], got["frames"], got["duration"]), (20, 160, 8.0))
+        rms_l, rms_r, peak_l, peak_r = self.bytes_of(got)[400:404]
+        self.assertAlmostEqual(rms_l / 4 - 60, -9, delta=0.6)
+        self.assertAlmostEqual(rms_r / 4 - 60, -29, delta=0.6)
+        self.assertAlmostEqual(peak_l / 4 - 60, -6, delta=0.6)
+        self.assertAlmostEqual(peak_r / 4 - 60, -26, delta=0.6)
+        (kept,) = episodelevels._files()
+        self.assertEqual((oct(kept.stat().st_mode)[-3:], oct(kept.parent.stat().st_mode)[-3:]), ("600", "700"))
+        command = self.ran[1][0]
+        self.assertEqual(command[command.index("-t") + 1], "21600")
+        self.assertEqual(command[command.index("-codec_whitelist") + 1], episodewave.CODECS)
+
+    def test_what_is_said_of_them(self):
+        robin = profiles.add("Robin")
+        self.assertEqual(self.says(), (False, True), "to come")
+        self.assertEqual(self.says(quiet=True), (False, False))
+        self.assertEqual(self.says(who=robin), (False, False))
+        self.assertEqual(self.says(outside=True), (False, False))
+        self.assertEqual(self.says(duration=6 * 3600 + 1), (False, False))
+        gate = threading.Event()
+        whole = self.sound
+        self.server.answers["/walk1.mp3"] = lambda h: (gate.wait(5), h.say(200, whole))
+        self.plays()
+        episodewave.want(self.number, "main")
+        self.assertEqual(self.says(), (False, True), "being made")
+        gate.set()
+        self.over()
+        self.assertEqual(self.says(), (True, False))
+        self.assertEqual(self.says(quiet=True), (True, False), "they are here")
+        self.assertEqual(self.says(outside=True), (True, False))
+        self.assertEqual(self.says(who=robin, outside=True), (False, False))
+        with mock.patch.object(config, "WAVEFORM", False):
+            self.assertEqual(self.says(), (False, False))
+
+    def test_nothing_is_said_of_a_failure(self):
+        self.sound = SVG
+        self.wants()
+        self.assertEqual(self.says(), (False, False))
+        episodewave._done.clear()  # the server started anew
+        self.assertEqual(self.says(), (False, False))
+
+    def test_a_page_that_asks_each_second_reads_no_database(self):
+        first = episodewave.words(self.number, "main", 8.0, False, False)
+        with mock.patch.object(database, "query", side_effect=AssertionError):
+            self.assertEqual(episodewave.words(self.number, "main", 8.0, False, False), first)
+
+    def test_an_outline_from_before_gets_its_levels(self):
+        before = self.wants()
+        self.no_levels()
+        self.assertIsNone(episodewave.levels(self.number, mine=False))
+        self.assertEqual(self.says(), (False, True))
+        self.assertEqual(self.wants(), before)
+        self.assertEqual((self.fetched(), self.says()), (2, (True, False)))
+        episodewave._done.clear()
+        episodewave.clean()  # the next start
+        self.wants()
+        self.assertEqual(self.fetched(), 2)
+
+    def test_an_outline_outlives_what_goes_wrong_with_the_levels(self):
+        before = self.wants()
+        self.no_levels()
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404, b"")
+        self.assertEqual(self.wants(), before)
+        self.assertGreater(self.due(), 80_000)
+        self.assertEqual(self.says(), (False, False))
+        self.no_levels()
+        self.server.answers["/walk1.mp3"] = self.publisher
+        with self.breaks("import time\nprint('frame:0', flush=True)\ntime.sleep(60)"):
+            self.plays()
+            runs = len(self.ran)
+            episodewave.want(self.number, "main")
+            end = time.monotonic() + 5
+            while len(self.ran) == runs and time.monotonic() < end:
+                time.sleep(0.01)
+            time.sleep(0.1)
+            episodewave.stop()
+            self.over()
+        self.assertEqual(episodewave.get(self.number, mine=False), before)
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
+        self.assertEqual(self.says(), (False, False))
+
+    def test_a_server_that_dies_in_the_levels_does_not_fetch_at_each_start(self):
+        episodewave.clean()  # the start
+        with mock.patch.object(episodewave, "_levels", side_effect=MemoryError):  # nothing is written down after it
+            self.wants()
+        self.assertIsNotNone(episodewave.get(self.number, mine=False), "the outline was kept before")
+        episodewave._done.clear()
+        episodewave.clean()
+        self.wants()
+        self.assertEqual(self.fetched(), 1)
+
+    def test_a_stop_between_the_two(self):
+        real = episodewave._measure
+
+        def measured(job, *a):
+            said = real(job, *a)
+            episodewave.stop()
+            return said
+
+        with mock.patch.object(episodewave, "_measure", measured):
+            self.wants()
+        self.assertEqual(len(self.ran), 1, "no second ffmpeg")
+        self.assertIsNotNone(episodewave.get(self.number, mine=False))
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
+
+    def test_a_file_that_is_to_blame_is_not_fetched_again(self):
+        flood = "import sys\nfor i in range(9):\n  print('frame:1')\n  print('lavfi.astats.1.RMS_level=-3')\n  print('x' * 5000)"
+        for script in ("raise SystemExit(1)", "print('frame:0')\nraise SystemExit(1)", "pass", flood):
+            self.again()
+            episodewave.clean()
+            before = self.fetched()
+            with self.breaks(script), mock.patch.object(episodelevels, "MOST", 80):
+                self.assertIsNotNone(self.wants(), script)
+                self.assertEqual([f.stat().st_size for f in episodelevels._files()], [0], script)
+                self.assertIsNone(episodewave.levels(self.number, mine=False))
+                self.assertEqual(self.says(), (False, False))
+                episodewave._done.clear()
+                with mock.patch.object(time, "time", return_value=time.time() + 90_000):
+                    self.wants()
+            self.assertEqual(self.fetched(), before + 1, script)
+
+    def test_numbers_that_are_none(self):
+        lines = [
+            "frame:0",
+            *(f"lavfi.astats.{n}.{w}_level={v}" for n, w, v in ((1, "RMS", "inf"), (2, "RMS", "nan"), (1, "Peak", "-inf"), (2, "Peak", "1e999"))),
+        ]
+        lines += ["frame:1", "lavfi.astats.1.RMS_level=-20", "y" * 3000 + "lavfi.astats.1.RMS_level=-1", "title=lavfi.astats.1.RMS_level=0"]
+        with self.breaks(f"print({chr(10).join(lines)!r})"):
+            self.wants()
+        self.assertEqual(self.bytes_of(episodewave.levels(self.number, mine=False)), bytes([0, 0, 0, 0, 160, 160, 0, 0]))
+
+    def test_a_long_one_has_none(self):
+        with mock.patch.object(episodelevels, "LONGEST", 5):
+            self.assertIsNotNone(self.wants())
+            self.assertEqual((len(self.ran), episodelevels._files()), (1, []))
+            self.assertEqual(self.says(), (False, False))
+            later = time.time() + 90_000
+            episodewave._done.clear()
+            with mock.patch.object(time, "time", lambda: later):
+                self.wants()
+        self.assertEqual(self.fetched(), 1)
+
+    def test_levels_only_for_who_follows_from_outside(self):
+        robin = profiles.add("Robin")
+        self.wants()
+        self.assertIsNotNone(episodewave.levels(self.number, mine=True))
+        with profiles.use(robin):
+            self.assertIsNone(episodewave.levels(self.number, mine=True))
+            self.assertIsNotNone(episodewave.levels(self.number, mine=False))
+        self.assertIsNone(episodewave.levels(self.number + 999, mine=False))
+
+    def test_room_for_so_many(self):
+        for n in range(6):
+            episodelevels.keep(f"{n}" * 64, 1, b"\1\2\3\4" if n % 2 else b"")
+            os.utime(episodelevels._path(f"{n}" * 64, 1), (n, n))
+        self.assertIsNotNone(episodelevels.get("1" * 64, 1, 1.0))  # used now
+        episodelevels.prune(5 * 4096)
+        self.assertEqual({f.name[0] for f in episodelevels._files()}, {"1", "3", "4", "5"}, "an empty one counts too")
+        episodelevels.keep("5" * 64, 2, b"\1\2\3\4")
+        self.assertEqual([f.name[64:] for f in episodelevels._files() if f.name[0] == "5"], ["-2"], "another file: the one before goes")
+        episodelevels.tidy({"5" * 64})
+        self.assertEqual([f.name[0] for f in episodelevels._files()], ["5"])
+        (episodelevels.folder() / ".half").write_bytes(b"x")
+        episodelevels.clean()
+        self.assertEqual(len(list(episodelevels.folder().iterdir())), 1)
+        episodelevels._path("5" * 64, 2).write_bytes(zlib.compress(b"\1" * (episodelevels.MOST + 40)))
+        self.assertIsNone(episodelevels.get("5" * 64, 2, 1.0), "more than there can be")
 
     # ── what is kept ──
 
@@ -480,6 +680,48 @@ class Outlines(test_podcastrelay.Publisher):
             podcasts.tidy(c)
             c.commit()
         self.assertEqual(database.query("SELECT * FROM podcast_outlines"), [])
+
+    def test_the_server_starts_whatever_goes_wrong(self):
+        self.wants()
+        shutil.rmtree(episodelevels.folder())
+        with mock.patch.object(Path, "mkdir", side_effect=OSError(28, "no space")), self.assertLogs("wax-player", "WARNING"):
+            episodewave.clean()
+        episodelevels.folder().write_bytes(b"a file in its place")
+        with self.assertLogs("wax-player", "WARNING"):
+            episodewave.clean()
+        episodelevels.folder().unlink()
+        with mock.patch.object(database, "conn", side_effect=sqlite3.OperationalError("full")), self.assertLogs("wax-player", "WARNING"):
+            episodewave.clean()
+        self.assertFalse(episodelevels.folder().exists(), "the next start looks at the outlines again")
+        episodewave.clean()
+        self.assertTrue(episodelevels.folder().is_dir())
+        self.assertLess(self.due(), 0)
+
+    def test_ffmpeg_ended_by_the_system_says_nothing_of_the_file(self):
+        for ends, says in (("exit 255", None), ("kill -TERM $$", None), ("kill -KILL $$", None), ("exit 1", False), ("kill -SEGV $$", False)):
+            with self.subTest(ends), mock.patch.object(episodewave, "_levels_command", return_value=["/bin/sh", "-c", ends]):
+                self.again()
+                self.assertIsNotNone(self.wants(), "the outline stays")
+                known = episodelevels.known(episodewave._key(self.number), len(self.sound))
+                self.assertIs(known, says, "kept as one that has none only when the file is to blame")
+                self.assertAlmostEqual(self.due(), episodewave.AGAIN, delta=60)
+
+    def test_a_stop_just_before_the_outline_is_written(self):
+        real = episodewave._measure
+        seen = []
+
+        def measure(*a):
+            got = real(*a)
+            episodewave.stop()
+            return got
+
+        def levels(job, *_):  # the server is gone before it gets here
+            seen.append(self.due())
+            raise episodewave._No("stopped", episodewave.SOON)
+
+        with mock.patch.object(episodewave, "_measure", measure), mock.patch.object(episodewave, "_levels", levels):
+            self.assertIsNotNone(self.wants())
+        self.assertAlmostEqual(seen[0], episodewave.SOON, delta=60)
 
     def test_what_a_stop_has_left(self):
         episodewave.clean()

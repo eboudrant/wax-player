@@ -43,10 +43,12 @@ a client last saw. Several quick presses add up. Where one leads, for a client t
 
 **An episode of a podcast** plays with `POST /api/player/play` `{"episode": <its number>}`, from where this profile stopped, or `{"from_start": true}` with it. It is alone in the
 queue, the music stops after it, and repeat does not apply. In `/api/player` and the queue it has the shape of a track, with `"kind": "episode"`, `"podcast"` and `album_id` 0: no heart, no
-playlist, no levels. `short_title`, also in the podcast's list, is what to show: without what nearly all titles of a podcast begin with, often its name (so show that
+playlist. `short_title`, also in the podcast's list, is what to show: without what nearly all titles of a podcast begin with, often its name (so show that
 beside it, but not on its own page). `title` is the publisher's own, for its details and for searching. `"waveform"` in `/api/player` is true once
 `/api/tracks/<number>/waveform` has one: some minutes after an episode was first played at home, so it can come while it plays. Asked before that, it answers 404 and starts
-nothing. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
+nothing. The same with `"meters"` and `/api/tracks/<number>/meters`, which come a little later from the same file. `"meters_coming"` is true while they are being made or are to
+be, as long as it plays: a place for them can be kept free. Both false, or missing: there will be none, for whatever reason. None for an episode of more than six hours. From
+outside `"meters_coming"` is always false. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
 `cases/podcasts.json`. 404: not one of this profile's.
 
 **The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the

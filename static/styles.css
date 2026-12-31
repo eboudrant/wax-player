@@ -1598,13 +1598,20 @@ body.np-full-open #now-playing { visibility: hidden; }
 .npf-meters-slot { display: none; justify-content: center; }  /* small meters: where np-layout.js finds the room */
 .np-full.npf-small-meters:not(.stage-meters) .npf-meters-slot { display: flex; }
 .npf-meters-slot .npf-meters { width: var(--npf-meters, 100%); }
+/* an episode's levels come while it plays: their place is kept, and they fade in; or it never has any (nowplaying.js) */
+.np-full.meters-kept .npf-meters, .np-full.meters-kept #npf-stage-btn { visibility: hidden; opacity: 0; }
+.np-full.meters-none #npf-stage-btn { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  body.plays-episode .npf-meters, body.plays-episode #npf-stage-btn { transition: opacity 0.3s; }
+}
 .npf-panel { display: flex; flex-direction: column; gap: var(--npf-gap, 24px); width: var(--npf-panel, 100%); max-width: 100%; min-width: 0; flex-shrink: 0; }
 .npf-title {  /* one line (the whole title on the details side): the right column keeps its height */
   font-family: var(--wx-font-headline); font-weight: 700; color: rgb(var(--wx-on-surface)); line-height: 1.1;
   font-size: calc(clamp(1.5rem, 3.4cqw, 3.2rem) * var(--wx-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* the big meters view has no cover to turn over: the title there takes two lines, as long as the column holds them */
-.np-full.stage-meters .npf-title, body.plays-episode .npf-title:not(.one-line, .sliding) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+body:not(.plays-episode) .np-full.stage-meters .npf-title, body.plays-episode .npf-title:not(.one-line, .sliding) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sliding) { -webkit-line-clamp: 3; }  /* the narrow column beside the big meters */
 .npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-scale)); margin-top: 0.3em; --wx-link-above: 8px; --wx-link-below: 8px; }
 .npf-album {
   display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

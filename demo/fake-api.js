@@ -953,7 +953,7 @@
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: mine().likedTracks.includes(t.id),
-          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, waveform: true } : {}) },
+          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, waveform: true, meters: true, meters_coming: false } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
@@ -1641,7 +1641,7 @@
           return t ? ok(D.waveformJson(t.duration, t.id)) : err(404, 'not found');
         }
         if ((m = path.match(/^\/api\/tracks\/(\d+)\/meters$/))) {
-          const t = trackById.get(Number(m[1]));
+          const t = playable(Number(m[1]));
           return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
         }
         if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: [], library: 'demo', server: 'demo' });

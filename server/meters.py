@@ -17,6 +17,7 @@ import math
 import os
 import re
 import subprocess
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from server import config, waveform
@@ -34,7 +35,7 @@ def cache_dir() -> Path:
 
 def encode_db(db: float) -> int:
     """dBFS -> one byte: a quarter of a dB per step, from -60 dBFS (0) up to +3.75 (255)."""
-    if db == -math.inf or db != db:  # silence, or NaN
+    if not math.isfinite(db):  # silence, or what a broken file says
         return 0
     return max(0, min(255, round((db - FLOOR_DB) * 4)))
 
@@ -42,26 +43,30 @@ def encode_db(db: float) -> int:
 _LINE = re.compile(r"lavfi\.astats\.([12])\.(RMS|Peak)_level=(\S+)")
 
 
+def graph() -> str:
+    """What ffmpeg measures, and prints for `frames`."""
+    return (
+        f"aformat=sample_rates={SAMPLE_RATE}:channel_layouts=stereo,asetnsamples=n={SAMPLE_RATE // RATE}:p=0,"
+        "astats=metadata=1:reset=1:measure_overall=none:measure_perchannel=RMS_level+Peak_level,ametadata=print:file=-"
+    )
+
+
 def parse(text: str) -> bytes:
-    """ffmpeg's ametadata output -> 4 bytes per frame (RMS L, RMS R, peak L, peak R)."""
-    out = bytearray()
+    return b"".join(frames(text.splitlines()))
+
+
+def frames(lines: Iterable[str]) -> Iterator[bytes]:
+    """The lines of ffmpeg's ametadata -> 4 bytes for each frame (RMS L, RMS R, peak L, peak R)."""
     frame: dict[str, float] | None = None
 
-    def flush():
-        if frame is not None:
-            left_rms, left_peak = frame.get("1RMS", -math.inf), frame.get("1Peak", -math.inf)
-            out.extend(
-                (
-                    encode_db(left_rms),
-                    encode_db(frame.get("2RMS", left_rms)),
-                    encode_db(left_peak),
-                    encode_db(frame.get("2Peak", left_peak)),
-                )
-            )
+    def four() -> bytes:
+        left_rms, left_peak = frame.get("1RMS", -math.inf), frame.get("1Peak", -math.inf)
+        return bytes((encode_db(left_rms), encode_db(frame.get("2RMS", left_rms)), encode_db(left_peak), encode_db(frame.get("2Peak", left_peak))))
 
-    for line in text.splitlines():
+    for line in lines:
         if line.startswith("frame:"):
-            flush()
+            if frame is not None:
+                yield four()
             frame = {}
             continue
         m = _LINE.match(line)
@@ -70,21 +75,17 @@ def parse(text: str) -> bytes:
                 frame[m.group(1) + m.group(2)] = float(m.group(3))
             except ValueError:
                 frame[m.group(1) + m.group(2)] = -math.inf
-    flush()
-    return bytes(out)
+    if frame is not None:
+        yield four()
 
 
 def compute(path: Path, duration: float) -> dict | None:
     """Run ffmpeg (astats per channel on windows of 1/RATE second) and return the levels, or None if it fails."""
     if duration <= 0:
         return None
-    graph = (
-        f"aformat=sample_rates={SAMPLE_RATE}:channel_layouts=stereo,asetnsamples=n={SAMPLE_RATE // RATE}:p=0,"
-        "astats=metadata=1:reset=1:measure_overall=none:measure_perchannel=RMS_level+Peak_level,ametadata=print:file=-"
-    )
     try:
         out = subprocess.run(
-            [config.FFMPEG, "-v", "error", "-i", str(path), "-af", graph, "-f", "null", "-"],
+            [config.FFMPEG, "-v", "error", "-i", str(path), "-af", graph(), "-f", "null", "-"],
             capture_output=True,
             timeout=600,
             check=False,

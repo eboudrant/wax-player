@@ -276,7 +276,8 @@ class EpisodeTest(test_podcastrelay.Publisher):
                 want.side_effect = sqlite3.OperationalError("disk")  # and the music goes on
                 self.poll("PLAYING", 32)
                 self.assertEqual(want.call_args_list, [mock.call(self.number, "main")] if wanted else [])
-        self.assertIs(self.pl.state()["track"]["waveform"], False)
+            track = self.pl.state()["track"]
+            self.assertEqual((track["waveform"], track["meters"], track["meters_coming"]), (False, False, wanted))
 
     # ── heard elsewhere meanwhile ──
 

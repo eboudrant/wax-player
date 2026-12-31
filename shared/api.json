@@ -3,7 +3,7 @@
     "Admin": { "four_digits": "boolean" },
     "AlbumPage": { "merged": "boolean" },
     "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] },
-    "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string", "waveform": "boolean" },
+    "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string", "waveform": "boolean", "meters": "boolean", "meters_coming": "boolean" },
     "QueueItem": { "kind": "string", "podcast": "number", "short_title": "string" }
   },
   "types": {

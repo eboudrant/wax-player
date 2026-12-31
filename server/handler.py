@@ -550,6 +550,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = waveform.get(f, track["duration"], self._outside()) if f else None
             return self.send_json(data) if data else self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/meters", p)
+        if m and podcasts.is_one(int(m.group(1))):  # as its outline: what is here
+            data = episodewave.levels(int(m.group(1)), mine=self._outside())
+            return self.send_json(data) if data else self._404()
         if m:
             track = database.get_track(int(m.group(1)))
             f = libraries.resolve(track["path"]) if track else None
