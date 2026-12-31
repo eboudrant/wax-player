@@ -8034,7 +8034,7 @@ test.describe('podcasts', () => {
 
   test('the tab: going on, the podcasts, the search', async ({ page }) => {
     await openTab(page);
-    await expect(page.locator('.pod-go-on')).toContainText('1 h 12 left');
+    await expect(page.locator('.pod-go-on')).toContainText(/Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left/);
     await expect(page.locator('[data-podcast] h3')).toHaveText(['Night Drive', 'Small Rooms', 'The Harbour Hour', 'Two Turntables, One Kitchen']);
     await expect(page.locator('.pod-news').first()).toHaveText('1 new');
     await page.mouse.move(0, 0);
@@ -8071,7 +8071,7 @@ test.describe('podcasts', () => {
 
   test('its page: new, begun and played, by hand and by the page', async ({ page }) => {
     await openOne(page);
-    expect(await says(page)).toEqual([expect.stringMatching(/2 h 40$/), '1 h 12 left', 'Played · 2 h 37']);
+    expect(await says(page)).toEqual([expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 2 h 40$/), expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left$/), expect.stringMatching(/^Played, [A-Z][a-z]+ \d+(, \d{4})? · 2 h 37$/)]);
     await expect(page.locator('#podcast-play')).toHaveText('Go on · 1 h 12 left');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('podcast.png');
@@ -8247,7 +8247,7 @@ test.describe('podcasts', () => {
     await expect(page.locator('#browse-body .pod-heading')).toHaveText('Liked episodes 2');
     await expect(page.locator('#browse-body [data-podcast]')).toHaveCount(0);
     await expect(page.locator('.pod-go-on')).toHaveCount(0);
-    expect((await page.locator('#browse-body .pod-says').allTextContents()).map(t => t.trim())).toEqual([expect.stringMatching(/^Night Drive · 1 h 1\d left$/), 'Night Drive · 2 h 37']);
+    expect((await page.locator('#browse-body .pod-says').allTextContents()).map(t => t.trim())).toEqual([expect.stringMatching(/^Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 1 h 1\d left$/), expect.stringMatching(/^(Played, )?Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 2 h 37$/)]);
     await page.mouse.move(0, 0);
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('podcasts-liked.png');
@@ -8728,7 +8728,11 @@ test.describe('podcasts', () => {
     await expect(page.locator('#playlist-facts')).toContainText('4 tracks, 3 episodes');
     await expect(begun.locator('.pl-title')).toHaveText('Rain on the tunnel roof');
     await expect(left.locator('.pl-title')).toHaveText('The last pilot boat');
-    await expect(begun).toContainText('Night Drive · 1 h 12 left');
+    await expect(begun).toContainText(/Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left/);
+    // on a phone the line below says how far it is, and the podcast's name has the place
+    const narrow = page.viewportSize().width < 640;
+    expect(await begun.locator('.pod-left').evaluate(e => e.offsetWidth)).toBeLessThan(narrow ? 2 : 200);
+    if (narrow) expect(await begun.locator('.pod-from').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     await expect(begun.locator('.wx-link')).toHaveAttribute('href', '#podcast/1');
     await expect(begun).toContainText('2 h 31');
     await expect(begun.locator('.pod-bar')).toBeVisible();
@@ -8752,7 +8756,7 @@ test.describe('podcasts', () => {
     await expect(begun).not.toHaveClass(/current/);
     await page.evaluate(() => openQueue());
     const row = page.locator('#queue-list .queue-row').filter({ hasText: 'Rain on the tunnel roof' });
-    await expect(row).toContainText(/Night Drive · 1 h \d\d left/);
+    await expect(row).toContainText(/Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 1 h \d\d left/);
     await expect(row).toContainText('2 h 31');
     await expect(row.locator('.pod-bar')).toBeVisible();
     await expect(page.locator('#queue-list .queue-row')).toHaveCount(6);  // the one that was left is not among them
@@ -8787,6 +8791,27 @@ test.describe('podcasts', () => {
     await expect(lines.filter({ hasText: 'Podcasts are turned off' })).toHaveCount(3);
     await page.evaluate(() => Podcasts.here(true));  // the same answer, for another reason
     await expect(lines.filter({ hasText: 'You no longer follow its podcast' })).toHaveCount(3);
+  });
+
+  test('a long name of a podcast gives way, the date and the time stay', async ({ page }) => {
+    await openTab(page);
+    const seen = await page.evaluate(() => {
+      const box = document.body.appendChild(document.createElement('div'));
+      box.style.width = '358px';
+      const e = { id: 1, title: 'A walk', published: 1700000000, duration: 7200, position: 3600, played: false };
+      box.innerHTML = Podcasts.lineHtml(e, 'A podcast with a name that is far too long for a phone');
+      const at = s => box.querySelector(s), row = at('.pod-says').getBoundingClientRect(), name = at('.pod-from');
+      const inside = () => at('.pod-when').getBoundingClientRect().right <= at('.pod-says').getBoundingClientRect().right + 1;
+      const said = { inside: inside(), cut: name.scrollWidth > name.clientWidth, words: at('.pod-when').textContent, lines: row.height < 30 };
+      box.innerHTML = Podcasts.lineHtml({ ...e, published: 0 }, 'Short');
+      said.undated = at('.pod-says').textContent.trim();
+      box.style.width = '272px';
+      box.innerHTML = Podcasts.lineHtml(e, 'A podcast');
+      said.narrow = inside();
+      box.remove();
+      return said;
+    });
+    expect(seen).toEqual({ inside: true, cut: true, words: ' · Nov 14, 2023 · 1 h left', lines: true, undated: 'Short · 1 h left', narrow: true });
   });
 
   test('no longer followed, and back', async ({ page }) => {
