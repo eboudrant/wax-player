@@ -175,7 +175,7 @@ async function playFromHistory(id, resume) {
     toast(resume ? 'Resuming' : 'Playing now, then the queue goes on', 'success');
     setTimeout(() => loadHistory(true), 1500);
   } catch (e) {
-    toast(e.message, 'error');
+    toast(ownWords(e), 'error');
   }
 }
 

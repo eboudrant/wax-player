@@ -12,7 +12,7 @@ const A = '/media/1.flac?e=1';
 
 function page() {
   const made = [];
-  const p = { noted: 0, up: true, status: 206, sent: [], toasts: [], said: null, takes: true, refuses: 502, length: 200, lost: false, zone: 'browser:client-0123456789' };
+  const p = { screen: { metadata: null, setActionHandler() {} }, noted: 0, up: true, status: 206, sent: [], toasts: [], said: null, takes: true, refuses: 502, length: 200, lost: false, zone: 'browser:client-0123456789' };
   let due = null;
   let gate = null;  // an answer that is still on its way
   let answer = { active: true, cmd: 1, uri: A, load: 1, position: 0, next_uri: '/media/2.flac?e=2', want: 'PLAYING', seek: { seq: 0, to: 0 }, volume: null };
@@ -29,12 +29,14 @@ function page() {
   const listen = { addEventListener() {} };
   const box = {
     Audio, PcmPlayer: class { static unlock() {} }, Rooms: { playedHere: () => { p.noted += 1; } }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => p.zone }, waxHeaders: h => h,
-    localStorage: store, sessionStorage: store, navigator: { userAgent: 'Chrome/1 Linux', maxTouchPoints: 0 }, crypto, AbortController, Uint8Array, Number, Math, JSON,
+    localStorage: store, sessionStorage: store, navigator: { userAgent: 'Chrome/1 Linux', maxTouchPoints: 0, mediaSession: p.screen }, crypto, AbortController, Uint8Array, Number, Math, JSON,
+    AbortSignal: { timeout: () => 'a limit' }, MediaMetadata: class { constructor(m) { Object.assign(this, m); } }, shownTitle: t => t.title, isEpisode: () => false,
     Date, MediaError: { MEDIA_ERR_NETWORK: NETWORK, MEDIA_ERR_SRC_NOT_SUPPORTED: UNSUPPORTED }, window: listen, document: { ...listen, hidden: false },
     toast: text => p.toasts.push(text), playerState: { has_next: true }, playerCommand: cmd => p.sent.push(cmd),
     clearTimeout() {}, setTimeout: (fn, ms) => { if (ms < 5000) due = fn; return 1; },  // not the time limits of the requests
     fetch: async (url, how) => {
       if (!p.up) throw new TypeError('Failed to fetch');
+      if (url === A && p.hangs) { if (how.signal) throw new DOMException('too long', 'TimeoutError'); return new Promise(() => {}); }
       if (url === '/api/browser/sync') p.said = JSON.parse(how.body).report;
       if (url.startsWith('/api/player/')) {
         p.sent.push(url.slice(12));
@@ -507,4 +509,27 @@ test('compressed: the server goes away and comes back, and it goes on compressed
   await p.sync();
   await p.sync();
   assert.deepEqual([p.heard(), p.element(SMALL).currentTime, p.sent], [SMALL, 73, []]);
+});
+
+test('a track breaks off, and whether the server is there is never answered: it counts as lost, and goes on', async () => {
+  const p = page();
+  await p.sync();
+  p.hangs = true;
+  await p.breaks(NETWORK, 73);
+  p.hangs = false;
+  await p.sync();
+  assert.deepEqual([p.heard(), p.track().currentTime], [A, 73]);
+});
+
+test('the music leaves and comes back within a track: the lock screen has its title again', async () => {
+  const p = page();
+  await p.sync();
+  const state = { zone: p.zone, track: { id: 1, title: 'one', artist: '', album: '', art_hash: '' }, playing: true };
+  p.here.onState(state);
+  assert.equal(p.screen.metadata.title, 'one');
+  await p.sync({ active: false });
+  assert.equal(p.screen.metadata, null);
+  await p.sync({ active: true });
+  p.here.onState(state);
+  assert.equal(p.screen.metadata?.title, 'one');
 });

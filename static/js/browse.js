@@ -433,6 +433,7 @@ function renderTrackList() {
     _loadTrackPage();
   } else {
     _drawTrackList();
+    if (!_tl.loaded && !_tl.loading && !_tl.failed) _loadTrackPage();  // its answer came while something else was typed
   }
 }
 

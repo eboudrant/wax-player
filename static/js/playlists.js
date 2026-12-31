@@ -490,7 +490,9 @@ const Playlists = (() => {
       if (!row || e.target.closest('.pl-handle, .heart-btn')) return;
       const item = Number(row.dataset.entry), line = page.items.find(i => i.item === item);
       if (!line) return;
-      if (e.target.closest('.pl-out')) _takeOut([item], `Removed ${line.title}`);
+      if (e.target.closest('.pl-out')) {
+        if (e.detail < 2) _takeOut([item], `Removed ${line.title}`);  // the second press of a double click falls on the line after it
+      }
       else if (line.id !== null) play({ item });
     });
     box.addEventListener('keydown', e => {
@@ -736,7 +738,7 @@ const Playlists = (() => {
   if ($('playlist-body')) _listen();  // the lab has the buttons of a track, not the page
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addTo, addToNew, save,
-    nameOf: id => (page?.id === id ? page : lists?.find(p => p.id === id))?.name || '',
+    nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
     trackButtons, trackMenu, forAdding, mark, liked, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();
