@@ -1096,6 +1096,19 @@ class MovedTest(unittest.TestCase):
             self.scan()
         self.assertEqual(ids(), before)
 
+    def test_what_was_queued_from_the_new_folder_meanwhile_stays_too(self):
+        for a in range(30):
+            self.album(f"Top/A{a}", f"A{a}", pad=a * 40)
+        self.scan()
+        (self.music / "Top").rename(self.music / "New")
+        self.addCleanup(setattr, scanner, "_doubt", {})
+        self.scan()
+        queued = {r["id"] for r in database.query("SELECT id FROM tracks WHERE folder = 'New/A3'")}
+        now = time.time()
+        with mock.patch.object(scanner.time, "time", lambda: now + 61), mock.patch.object(player, "queued_ids", lambda: queued):
+            self.scan()
+        self.assertEqual({r["id"] for r in database.query("SELECT id FROM tracks WHERE folder = 'New/A3'")}, queued)
+
     def test_an_album_left_without_tracks_goes_with_the_next_scan(self):
         self.album("A", "A")
         self.album("B", "B", pad=50)
@@ -1105,6 +1118,20 @@ class MovedTest(unittest.TestCase):
             self.scan()
         self.scan()
         self.assertEqual([r["title"] for r in database.query("SELECT title FROM albums")], ["A"])
+
+    def test_what_the_owner_added_follows_also_after_a_scan_that_was_cut_off(self):
+        self.album("A", "A")
+        self.scan()
+        old = self.key("A")
+        self.give("A")
+        shutil.copytree(self.music / "A", self.music / "B")
+        self.scan()
+        shutil.rmtree(self.music / "A")
+        with mock.patch.object(scanner, "rebuild_albums", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.scan()
+        self.scan()
+        likes = [r["key"] for r in database.query("SELECT key FROM u.likes /* every profile */ WHERE kind = 'album'")]
+        self.assertEqual((likes, old == self.key("B")), ([self.key("B")], False))
 
 
 if __name__ == "__main__":

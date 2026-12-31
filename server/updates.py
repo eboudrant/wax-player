@@ -212,7 +212,7 @@ def check_now() -> dict:
     global _last_force
     if not enabled():
         raise UpdateError("the check is off" if config.METADATA_ONLINE else "offline mode: Wax Player does not go online")
-    if time.time() - _last_force < CHECK_NOW_GAP:
+    if 0 <= time.time() - _last_force < CHECK_NOW_GAP:
         return _cache()
     _last_force = time.time()
     return check(force=True)

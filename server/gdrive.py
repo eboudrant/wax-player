@@ -190,6 +190,7 @@ def _poll() -> None:
 
 def poll_once() -> bool:
     """One token request of the device flow; True once connected (or given up: see state()['pending']['error'])."""
+    global changes
     d = _load()
     with _lock:
         p = dict(_pending)
@@ -211,6 +212,7 @@ def poll_once() -> bool:
             )
             _save(d)
             _pending.clear()
+            changes += 1
         return True
     err = r.get("error", "")
     if err == "authorization_pending":
@@ -226,8 +228,12 @@ def poll_once() -> bool:
     return True
 
 
+changes = 0  # how often it was connected or disconnected: what was asked before is of another connection
+
+
 def disconnect() -> None:
     """Forget the tokens (and tell Google to revoke them; the backups stay on the Drive)."""
+    global changes
     with _lock:
         d = _load()
         token = d.get("refresh_token")
@@ -235,6 +241,7 @@ def disconnect() -> None:
             d.pop(k, None)
         _save(d)
         _pending.clear()
+        changes += 1
     if token:
         try:
             _form(f"{OAUTH}/revoke", {"token": token})
@@ -277,7 +284,7 @@ def _api(method: str, url: str, data: bytes | None = None, headers: dict | None 
     return body, h
 
 
-def _folder(check: bool = False) -> str:
+def _folder(check: bool = False, wait: float = 300) -> str:
     """The id of the "wax-player backups" folder, made the first time (drive.file: only a folder wax-player made is found).
     check: the one known is still there and not in the Drive's trash, where what goes in is deleted with it."""
     fid = _load().get("folder_id")
@@ -288,12 +295,12 @@ def _folder(check: bool = False) -> str:
     if fid:
         return fid
     q = urllib.parse.urlencode({"q": f"name = '{FOLDER_NAME}' and mimeType = '{FOLDER_MIME}' and trashed = false", "fields": "files(id)"})
-    found = json.loads(_api("GET", f"{DRIVE}/files?{q}")[0]).get("files", [])
+    found = json.loads(_api("GET", f"{DRIVE}/files?{q}", wait=wait)[0]).get("files", [])
     if found:
         fid = found[0]["id"]
     else:
         body = json.dumps({"name": FOLDER_NAME, "mimeType": FOLDER_MIME}).encode()
-        fid = json.loads(_api("POST", f"{DRIVE}/files?fields=id", body, {"Content-Type": "application/json"})[0])["id"]
+        fid = json.loads(_api("POST", f"{DRIVE}/files?fields=id", body, {"Content-Type": "application/json"}, wait=wait)[0])["id"]
     with _lock:
         d = _load()
         d["folder_id"] = fid
@@ -320,7 +327,7 @@ def upload(path: Path) -> dict:
 def list_backups(wait: float = 300) -> list[dict]:
     q = urllib.parse.urlencode(
         {
-            "q": f"'{_folder()}' in parents and trashed = false and name contains 'wax-player-'",
+            "q": f"'{_folder(wait=wait)}' in parents and trashed = false and name contains 'wax-player-'",
             "fields": "files(id,name,size,createdTime)",
             "orderBy": "name desc",
             "pageSize": 1000,

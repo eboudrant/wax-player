@@ -597,19 +597,23 @@ class BackupTest(unittest.TestCase):
     def test_a_wrong_value_does_not_end_the_daily_backup(self):
         renderers.save_settings(backup_status={"last_try": "yesterday"})
         died, looked = [], threading.Event()
-        real = backup.status
+        real, real_due = backup.status, backup._due
         seen = lambda: looked.set() or real()  # noqa: E731
         with mock.patch.object(threading, "excepthook", lambda a: died.append(a.exc_value)), mock.patch.object(threading, "Thread") as made:
             backup.start_background()
             loop = made.call_args.kwargs["target"]
-        waits = iter([None, None])
+        waits = iter([None])
         with (
             mock.patch.object(backup, "_wake", mock.Mock(wait=lambda timeout: next(waits))),
+            mock.patch.object(backup, "run") as run,
+            mock.patch.object(backup, "_due", lambda now, at, *tries: real_due(now, "00:00", *tries)),
+            mock.patch.object(backup, "_tried", 0.0),
             mock.patch.object(backup, "status", seen),
         ):
-            with self.assertRaises(StopIteration):  # it looked twice, and would look again
+            with self.assertRaises(StopIteration):  # it would look again
                 loop()
         self.assertTrue(looked.is_set())
+        run.assert_called_once_with("daily")
 
     def test_what_a_killed_backup_left_goes_after_a_day(self):
         d = backup.local_dir()
@@ -633,6 +637,12 @@ class BackupTest(unittest.TestCase):
         ):
             self.assertEqual([backup.list_drive(), backup.list_drive()], [([], "not reached")] * 2)
         asked.assert_called_once_with(wait=10)
+        listed = [{"id": "x", "name": "wax-player-backup-20260101-000000.zip"}]
+        with mock.patch.object(gdrive, "list_backups", lambda wait=0: listed), mock.patch.object(gdrive, "connected", lambda: True):
+            with mock.patch.object(backup, "settings", lambda: on):
+                self.assertEqual(backup.list_drive()[1], "not reached")
+                with mock.patch.object(gdrive, "changes", gdrive.changes + 1):
+                    self.assertEqual((len(backup.list_drive()[0]), backup.list_drive()[1]), (1, ""), "connected anew")
 
 
 if __name__ == "__main__":

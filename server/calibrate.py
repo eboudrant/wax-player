@@ -297,6 +297,9 @@ def _restore(run: Run | Restore):
                     pl.transport, pl.user_stopped = "STOPPED", True
             except UpnpError as e:
                 pl.error = str(e)
+        except Exception as e:
+            run.state, run.error = "error", str(e)
+            raise
         finally:  # whatever fails, the device takes commands again
             pl.calibrating = False
             if run.state != "error":

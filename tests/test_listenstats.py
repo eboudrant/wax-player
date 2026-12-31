@@ -111,6 +111,24 @@ class ListenStatsTest(unittest.TestCase):
         rows = [row(1, ts(2026, 1, 1), genre="Folk"), row(2, ts(2026, 1, 2), genre="Folk, Chamber pop"), row(3, ts(2026, 1, 3), genre="Folk/Jazz")]
         self.assertEqual([g["label"] for g in listenstats.compute(rows, LIB, now=ts(2026, 1, 4))["genres"]], ["Folk"])
 
+    def test_a_clock_that_was_ahead_does_not_move_the_days_after(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = database.connect(Path(tmp) / "library.db", Path(tmp) / "user.db")
+            try:
+                c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'k', 'Mixes', 'Ada', '.')")
+                c.execute("INSERT INTO tracks (path, folder, mtime, size, title, duration, album_id, home_key) VALUES ('a.flac', '.', 0, 1, 'A', 200, 1, 'k')")
+                track = c.execute("SELECT id FROM tracks").fetchone()[0]
+                for at in (ts(2027, 12, 1), ts(2026, 12, 1), ts(2026, 12, 2), ts(2026, 12, 3)):
+                    with mock.patch("server.history.time.time", lambda at=at: at):
+                        listen = history.open_listen(track, 0.0, "x")
+                    with mock.patch("server.history.time.time", lambda at=at: at + 200):
+                        history.update_listen(listen, 200.0, 200.0, True, "finished")
+                s = listenstats.listening_stats(now=ts(2026, 12, 3, 1))
+            finally:
+                c.close()
+                database._conn = None
+        self.assertEqual([d["day"] for d in s["per_day"]], ["2026-12-01", "2026-12-02", "2026-12-03", "2027-12-01"])
+
     def test_a_long_track_that_goes_on_counts_from_when_its_sound_began(self):
         with tempfile.TemporaryDirectory() as tmp:
             c = database.connect(Path(tmp) / "library.db", Path(tmp) / "user.db")

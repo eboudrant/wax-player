@@ -161,30 +161,39 @@ def explain(albums: list[dict]) -> dict:
     }
 
 
+def _year_said(title: str) -> str:
+    m = _YEAR_SUFFIX.search(title)
+    return m[0].strip(" ()[]") if m else ""
+
+
 def _same_songs(groups: list[list[dict]]) -> list[list[dict]]:
-    """Each group, parted where albums only share their name ("Name (1994)" and "Name (2001)"): copies have at least half of the smaller one's songs
-    in common, as in `explain`. An album without a title to compare stays."""
-    ids = [a["id"] for g in groups for a in g]
+    """Each group, parted where the titles say different years, "Name (1994)" and "Name (2001)", and less than half of the smaller album's songs are
+    the same: two albums, not two copies. Without two years nothing is told by the songs, whose titles differ between copies too (no tags, a remaster)."""
+    ids = [a["id"] for g in groups if len({_year_said(a["title"]) for a in g} - {""}) > 1 for a in g]
     songs: dict[int, set[str]] = defaultdict(set)
     for n in range(0, len(ids), 500):
         some = ids[n : n + 500]
         for r in database.query(f"SELECT album_id, title FROM tracks WHERE album_id IN ({','.join('?' * len(some))})", tuple(some)):  # nosec B608 - placeholders only
-            if t := title_key(r["title"]):
-                songs[r["album_id"]].add(t)
+            songs[r["album_id"]].add(title_key(r["title"]))
 
-    def alike(a: dict, b: dict) -> bool:
+    def shared(a: dict, b: dict) -> float:
         x, y = songs[a["id"]], songs[b["id"]]
-        return not x or not y or len(x & y) * 2 >= min(len(x), len(y))
+        return len(x & y) / max(1, min(len(x), len(y)))
+
+    def apart(a: dict, b: dict) -> bool:
+        x, y = _year_said(a["title"]), _year_said(b["title"])
+        return bool(x and y and x != y) and shared(a, b) < 0.5
 
     out: list[list[dict]] = []
     for g in groups:
         parts: list[list[dict]] = []
-        for a in sorted(g, key=_rank):
-            part = next((p for p in parts if alike(p[0], a)), None)
-            if part is None:
-                parts.append([a])
+        # those that say a year first: one without goes to the one it has the most songs in common with
+        for a in sorted(g, key=lambda a: (not _year_said(a["title"]), _rank(a))):
+            fits = [p for p in parts if not apart(p[0], a)]
+            if fits:
+                max(fits, key=lambda p: shared(p[0], a)).append(a)
             else:
-                part.append(a)
+                parts.append([a])
         out += parts
     return out
 

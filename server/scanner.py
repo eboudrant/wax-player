@@ -302,7 +302,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         pending: list[tuple] = []
         lost: set[str] = set()  # new or changed files that could not be read, though the fault is not in them
         moved.note(changed)
-        moved.begin(again=waited)
+        moved.begin(waited, _queued_ids() if waited else frozenset())
 
         def flush():
             with database.lock():
@@ -395,9 +395,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         _set(phase="grouping albums")
         boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
         ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
-        grouped = False
+        grouped, empty = False, _empty_albums()
         try:
-            if changed or removed or ready or boxes or _empty_albums() or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+            if changed or removed or ready or boxes or empty or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
                 grouped, albums = True, rebuild_albums(announce=False)
                 database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
             else:
@@ -405,7 +405,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             if spelling.follow_albums():
                 grouped, albums = True, rebuild_albums(announce=False)
                 database.rebuild_search_index()
-            if changed or removed or ready:
+            if changed or removed or ready or empty:
                 if came := moved.follow(waiting):
                     albums = rebuild_albums(announce=False)
                 if came or moved.renumbered:
@@ -1081,10 +1081,16 @@ def _holds_something(root: Path) -> bool:
         return False
 
 
+def _queued_ids() -> set[int]:
+    from server import player
+
+    return player.queued_ids()
+
+
 def _folder_there(folder: str, libs: list) -> bool:
     """It can be looked into now: a share that is away says nothing about what is in it."""
-    root, place = _root_of(folder, libs), libraries.real(folder, libs)
-    return bool(root and place and place.is_dir() and _holds_something(root.path))
+    place = libraries.real(folder, libs)
+    return place is not None and _holds_something(place)
 
 
 MANY_TRACKS, MANY_SHARE = 50, 0.1  # more tracks than this, and than this part of the library, gone at once: not believed at once

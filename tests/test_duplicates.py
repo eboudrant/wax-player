@@ -60,6 +60,12 @@ class FindTest(unittest.TestCase):
         self.assertEqual([[a["id"] for a in g["albums"]] for g in groups], [[second, copy]])
         self.assertNotIn(first, [a["id"] for a in groups[0]["albums"]])
 
+    def test_copies_stay_copies_when_their_songs_are_named_in_another_way(self):
+        ids = [self.album("Orbits (2011)", "Ada", "A/1"), self.album("Orbits", "Ada", "A/2"), self.album("Orbits", "Ada", "A/3", codec="mp3")]
+        self.c.execute("UPDATE tracks SET title = '01-' || title WHERE album_id = ?", (ids[1],))
+        self.c.execute("UPDATE tracks SET title = title || ' - 2011 Remaster' WHERE album_id = ?", (ids[2],))
+        self.assertEqual([len(g["albums"]) for g in duplicates.find()["groups"]], [3])
+
     def test_nothing_to_report(self):
         self.album("Blue Maqams", "Anouar Brahem", "A/Blue Maqams")
         self.album("Other", "Anouar Brahem", "A/Other")
