@@ -326,7 +326,9 @@ def likes_said(who: str) -> list[dict]:
 
 
 def say(c, who: str, kind: str, key: str, liked: bool) -> None:
-    """A like that came by its key, for the open pages, if it is in the library. With the database's lock held."""
+    """A like that came by its key, for the open pages, if it is in the library; an episode's by its number. With the database's lock held."""
+    if kind == "episode":
+        return _say(who, kind, int(key), liked)
     sql = "SELECT id FROM albums WHERE key = ?" if kind == "album" else "SELECT id FROM tracks WHERE path = ?"
     r = c.execute(sql, (key,)).fetchone()
     if r:
@@ -353,6 +355,13 @@ def like_at(c, who: str, kind: str, key: str, liked: bool, at: float) -> bool:
 
 
 def set_like(kind: str, item_id: int, liked: bool) -> bool:
+    if kind == "episode":
+        from server import podcasts
+
+        with database.lock():
+            podcasts.like(item_id, liked)
+            _say(profiles.chosen(profiles.current()), kind, item_id, liked)
+        return liked
     if kind == "album":
         key = album_key(item_id)
     elif kind == "track":
@@ -361,7 +370,7 @@ def set_like(kind: str, item_id: int, liked: bool) -> bool:
             raise KeyError("track not found")
         key = rows[0]["path"]
     else:
-        raise ValueError("kind must be album or track")
+        raise ValueError("kind must be album, track or episode")
     now = time.time()
     with database.lock():
         c = database.conn()

@@ -483,12 +483,20 @@ class OutsideTest(test_door.Doors):
         one = self.out("kim", "GET", "/api/podcasts/1")[1]
         self.assertNotIn("secret", json.dumps(one))
         n = one["items"][0]["id"]
-        asked = (("GET", "/api/podcasts/1", None), ("GET", f"/api/podcasts/episodes/{n}", None), ("POST", f"/api/podcasts/episodes/{n}", {"played": True}))
+        asked = (
+            ("GET", "/api/podcasts/liked", None),
+            ("GET", "/api/podcasts/1", None),
+            ("GET", f"/api/podcasts/episodes/{n}", None),
+            ("POST", f"/api/podcasts/episodes/{n}", {"played": True}),
+        )
         asked += (("POST", "/api/podcasts/1/remove", {}), ("POST", "/api/podcasts/1/restore", {}))
         for method, path, body in asked:
             self.assertEqual(self.out("sam", method, path, body), (404, {"error": "not found"}), path)
             self.assertEqual(self.out("kim", method, path, body)[0], 200, path)
         self.assertEqual(self.out("sam", "GET", "/api/podcasts")[1], {"podcasts": [], "go_on": None})
+        for who, status, likes in (("sam", 404, []), ("kim", 200, [n])):
+            self.assertEqual(self.out(who, "POST", "/api/like", {"kind": "episode", "id": n, "liked": True})[0], status)
+            self.assertEqual([e["id"] for e in self.out(who, "GET", "/api/podcasts/liked")[1]["items"]], likes)
         self.assertEqual(self.out("kim", "POST", f"/api/podcasts/episodes/{n}", {"played": "yes"})[0], 400)
 
     def test_playlists_of_ones_own(self):

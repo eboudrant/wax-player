@@ -71,7 +71,10 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("POST", re.compile(r"/api/player/queue/(?:add|remove|move|jump|clear)")),
     ("GET", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern})?")),  # of their own profile, as every way to one (playlists._mine)
     ("POST", re.compile(rf"/api/playlists(?:/{playlists.ID_RE.pattern}/(?:add|remove|put_back|move|rename|delete|restore|purge))?")),
-    ("GET", re.compile(r"/api/podcasts(?:/(?:episodes/)?\d{1,15})?")),  # those this person follows. `look`, `add` and `check` make the server fetch: home only
+    (
+        "GET",
+        re.compile(r"/api/podcasts(?:/(?:liked|(?:episodes/)?\d{1,15}))?"),
+    ),  # those this person follows. `look`, `add` and `check` make the server fetch: home only
     ("POST", re.compile(r"/api/podcasts/(?:\d{1,15}/(?:remove|restore)|episodes/\d{1,15})")),
 )
 

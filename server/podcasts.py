@@ -84,6 +84,15 @@ CREATE TABLE IF NOT EXISTS u.podcast_places (
     PRIMARY KEY (profile, episode)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS u.podcast_places_episode ON podcast_places(episode);
+CREATE TABLE IF NOT EXISTS u.podcast_likes (  -- goes with the following, as the places do: its number stays the episode's as long as the like is here
+    profile   TEXT NOT NULL,
+    episode   INTEGER NOT NULL,
+    liked     INTEGER NOT NULL,               -- 0: taken back, which is a word too, for what is told later
+    since     REAL NOT NULL,                  -- when it was liked: the order of the list
+    changed   REAL NOT NULL,                  -- the last word about it
+    PRIMARY KEY (profile, episode)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS u.podcast_likes_episode ON podcast_likes(episode);
 """
 FILE_COLUMNS = (  # not in the first version
     ("size", "INTEGER NOT NULL DEFAULT 0"),
@@ -351,7 +360,10 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
         )
         # Those that left stay for a while, without their notes: a feed that is short for a day brings them back as they were. Not without end:
         # some publishers give every episode another name each time
-        left = "podcast = ? AND gone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)"
+        left = (
+            "podcast = ? AND gone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)"
+            " AND NOT EXISTS (SELECT 1 FROM u.podcast_likes l /* every profile */ WHERE l.episode = podcast_episodes.id AND l.liked)"
+        )
         c.execute(f"UPDATE u.podcast_episodes SET notes = '', links = '' WHERE {left} AND notes || links != ''", (podcast,))  # nosec B608 - constants
         c.execute(
             f"DELETE FROM u.podcast_episodes WHERE {left} AND (gone < ? OR id NOT IN"  # nosec B608 - constants
@@ -477,12 +489,14 @@ def check() -> dict:
 
 
 def tidy(c) -> None:
-    """At the start and now and then: what nobody has followed for KEEP_DAYS goes, with the places in it."""
+    """At the start and now and then: what nobody has followed for KEEP_DAYS goes, with the places and the likes in it.
+    By the profile: whoever else follows it."""
     c.execute("DELETE FROM u.podcast_follows /* every profile */ WHERE ended < ?", (time.time() - KEEP_DAYS * 86400,))
-    c.execute(
-        "DELETE FROM u.podcast_places /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_episodes e"
-        " JOIN u.podcast_follows f ON f.podcast = e.podcast WHERE e.id = podcast_places.episode AND f.profile = podcast_places.profile)"
-    )
+    for table in ("podcast_places", "podcast_likes"):
+        c.execute(
+            f"DELETE FROM u.{table} /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_episodes e"  # nosec B608 - constants
+            f" JOIN u.podcast_follows f ON f.podcast = e.podcast WHERE e.id = {table}.episode AND f.profile = {table}.profile)"
+        )
     c.execute(
         "DELETE FROM u.podcast_heard /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_follows f"
         " WHERE f.podcast = podcast_heard.podcast AND f.profile = podcast_heard.profile)"
@@ -508,9 +522,11 @@ _NEW = "(e.gone IS NULL AND s.episode IS NULL AND (e.id = f.first OR (e.seen > f
 _FROM = (
     " FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast AND f.profile = wax_profile() AND f.ended IS NULL"
     " LEFT JOIN u.podcast_places s ON s.episode = e.id AND s.profile = wax_profile()"
+    " LEFT JOIN u.podcast_likes l ON l.episode = e.id AND l.profile = wax_profile() AND l.liked"
 )
-_SHOWN = " AND (e.gone IS NULL OR s.episode IS NOT NULL)"  # one that left the feed: for who has a place in it
-_EPISODE = f"SELECT e.*, COALESCE(s.position, 0) AS position, COALESCE(s.played, 0) AS played, {_NEW} AS new{_FROM}"  # nosec B608 - constants
+_SHOWN = " AND (e.gone IS NULL OR s.episode IS NOT NULL OR l.episode IS NOT NULL)"  # one that left the feed: for who has a place in it, or likes it
+_WORDS = f"SELECT e.*, COALESCE(s.position, 0) AS position, COALESCE(s.played, 0) AS played, l.episode IS NOT NULL AS liked, {_NEW} AS new"  # nosec B608
+_EPISODE = _WORDS + _FROM
 
 
 def _mine(c, podcast) -> dict:
@@ -581,6 +597,7 @@ def _episode(row) -> dict:
         "played": bool(row["played"]),
         "new": bool(row["new"]),
         "gone": row["gone"] is not None,
+        "liked": bool(row["liked"]),
         **_quality(row),
     }
 
@@ -646,6 +663,26 @@ def get(podcast: int, start: int = 0, only_new: bool = False, outside: bool = Fa
         brief = _brief(c, p)
     where = {"host": podcastfeed.host(p["feed"])} | ({} if outside else {"feed": p["feed"]})
     return {**brief, "about": p["about"], **where, "items": [_episode(r) for r in rows[:PAGE]], "more": len(rows) > PAGE}
+
+
+def liked(start: int = 0) -> dict:
+    """The episodes this profile likes, from all its podcasts, the last liked first."""
+    with database.lock():
+        c = database.conn()
+        total = c.execute(f"SELECT COUNT(*){_FROM} WHERE l.liked").fetchone()[0]  # nosec B608 - constants
+        rows = c.execute(
+            f"{_WORDS}, p.title AS podcast_title, p.picture{_FROM} JOIN u.podcasts p ON p.id = e.podcast WHERE l.liked"  # nosec B608 - constants
+            " ORDER BY l.since DESC, e.id DESC LIMIT ? OFFSET ?",
+            (PAGE + 1, max(0, min(start, 1_000_000))),
+        ).fetchall()
+        pictures = [podcastpictures.known(r["picture"]) for r in rows]
+    items = [{**_episode(r), "podcast_title": r["podcast_title"], "art_hash": a} for r, a in zip(rows, pictures, strict=True)]
+    return {"total": total, "items": items[:PAGE], "more": len(rows) > PAGE}
+
+
+def likes(asked: int) -> bool:
+    """Whether the request's profile likes it, and follows its podcast."""
+    return bool(database.query(f"SELECT 1{_FROM} WHERE e.id = ? AND l.liked", (asked - NUMBERS,)))  # nosec B608 - constants
 
 
 def _of_mine(asked):
@@ -864,6 +901,27 @@ def mark(asked, played) -> dict:
         )
         c.commit()
     return episode(asked)
+
+
+def like(asked, on: bool) -> None:
+    with database.lock():
+        _of_mine(asked)
+        c = database.conn()
+        like_at(c, profiles.chosen(profiles.current()), _row(asked), on, time.time())
+        c.commit()
+
+
+def like_at(c, who: str, row: int, on: bool, at: float) -> bool:
+    """Liked, or no longer, at that time. The last word wins, by time: True when this was it. Who follows it was looked at by the caller."""
+    return (
+        c.execute(
+            "INSERT INTO u.podcast_likes (profile, episode, liked, since, changed) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(profile, episode) DO UPDATE SET since = CASE WHEN liked AND excluded.liked THEN since ELSE excluded.since END,"
+            " liked = excluded.liked, changed = excluded.changed WHERE excluded.changed > changed",
+            (who, row, on, at, at),
+        ).rowcount
+        > 0
+    )
 
 
 def remove(podcast) -> dict:

@@ -194,7 +194,7 @@ def _has_data(profile: str) -> bool:
 
     return any(
         database.query(f"SELECT 1 FROM u.{table} WHERE profile = ? LIMIT 1", (profile,))  # nosec B608 - a constant table name
-        for table in ("likes", "plays", "listens", "playlists", "podcast_follows", "podcast_places")
+        for table in ("likes", "plays", "listens", "playlists", "podcast_follows", "podcast_places", "podcast_likes")
     )
 
 

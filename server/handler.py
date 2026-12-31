@@ -24,13 +24,14 @@ POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/re
 POST /api/albums/<id>/cover/upload  a picture of the owner's (the body, Content-Type image/jpeg, image/png or image/webp)
 GET  /api/albums/<id>/details  what the edit form shows: per field the value, the files' and MusicBrainz's (?names=1 asks for its names)
 POST /api/albums/<id>/details  {"title", "artist", "year", "genre"}: corrects the album, null goes back to the files (server/albumedits.py)
-POST /api/like              {"kind": "album"|"track", "id": n, "liked": true|false}
+POST /api/like              {"kind": "album"|"track"|"episode", "id": n, "liked": true|false}
 POST /api/outbox            {"server", "now", "before", "lines": [...]}: what a client tells later, each line once (server/outbox.py)
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
 GET  /api/liked/tracks      liked tracks, most recent first
 GET  /api/playlists, /api/playlists/<id>; POST /api/playlists, /api/playlists/<id>/<change>  this profile's playlists (server/playlists.py)
-GET  /api/podcasts, /api/podcasts/<id>?start=&new=1, /api/podcasts/episodes/<number>; POST /api/podcasts/look {"link"}, /add {"found"}, /check,
-     /<id>/remove, /<id>/restore, /episodes/<number> {"played"}  the podcasts this profile follows (server/podcasts.py)
+GET  /api/podcasts, /api/podcasts/<id>?start=&new=1, /api/podcasts/episodes/<number>, /api/podcasts/liked?start=
+POST /api/podcasts/look {"link"}, /add {"found"}, /check, /<id>/remove, /<id>/restore, /episodes/<number> {"played"}
+                            the podcasts this profile follows (server/podcasts.py)
 GET  /api/stats?days=n      listening statistics (all time without days)
 GET  /api/stats/listening?days=n&zone=name&tz=minutes  history statistics: over time, when, what, skips
 GET  /api/stats/library     library statistics: size, formats, quality, decades, genres, folders
@@ -830,6 +831,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json(database.get_album(int(m.group(1))))
         if p == "/api/like":
+            if body.get("kind") == "episode" and not podcasts.ready():
+                return self._no_podcasts()
             try:
                 liked = userdata.set_like(str(body.get("kind")), int(body.get("id", 0)), bool(body.get("liked")))
             except KeyError:
@@ -1142,21 +1145,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.send_json({"error": "Podcasts are turned off (Settings > Experimental)"}, 404)
 
     def _podcasts_get(self, p: str):
-        m = re.fullmatch(r"/api/podcasts(?:/(episodes/)?([0-9]{1,15}))?", p)
+        m = re.fullmatch(r"/api/podcasts(?:/(?:(liked)|(episodes/)?([0-9]{1,15})))?", p)
         if not m:
             return self._404()
         if not podcasts.ready():
             return self._no_podcasts()
+        asked = self._query("start")
+        start = int(asked) if re.fullmatch(r"[0-9]{1,6}", asked) else 0
         try:
-            if not m.group(2):
+            liked, one, n = m.groups()
+            if liked:
+                return self.send_json(podcasts.liked(start), tagged=True)
+            if not n:
                 return self.send_json(podcasts.listing(), tagged=True)
-            n = int(m.group(2))
-            if m.group(1):
-                return self.send_json(podcasts.episode(n), tagged=True)
-            start = self._query("start")
-            return self.send_json(
-                podcasts.get(n, int(start) if re.fullmatch(r"[0-9]{1,6}", start) else 0, self._query("new") == "1", self.at_door), tagged=True
-            )
+            if one:
+                return self.send_json(podcasts.episode(int(n)), tagged=True)
+            return self.send_json(podcasts.get(int(n), start, self._query("new") == "1", self.at_door), tagged=True)
         except podcasts.NotHere:
             return self._404()
 

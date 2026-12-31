@@ -152,7 +152,7 @@ class SharedTest(unittest.TestCase):
                 "app": "wax-player",
                 "api": hello.API,
                 "version": config.VERSION,
-                "can": [*hello.CAN, "podcasts", "episode_lines"],
+                "can": [*hello.CAN, "podcasts", "episode_lines", "episode_likes"],
                 "library": database.library_id(),
                 "server": database.server_id(),
             },
