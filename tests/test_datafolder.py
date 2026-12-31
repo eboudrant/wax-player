@@ -157,7 +157,7 @@ class DataFolder(unittest.TestCase):
     def test_the_images_own_user_is_told_to_name_one(self):
         with mock.patch.object(datafolder, "_in_a_container", return_value=True), mock.patch.object(os, "getuid", return_value=999, create=True):
             said = "\n".join(datafolder._what_to_do(self.data))
-        self.assertIn("PUID=1026", said)
+        self.assertLess(said.index("id <name>"), said.index("PUID=<uid>"))
         self.assertNotIn("Shared Folder", said)
 
     def test_databases_that_do_not_open_for_want_of_room_are_opened_again(self):

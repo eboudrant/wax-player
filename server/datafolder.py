@@ -81,10 +81,11 @@ def _what_to_do(folder: Path) -> list[str]:
         return [f"Give that user the right to read and write in {folder} and in all that is in it."]
     if hasattr(os, "getuid") and os.getuid() == IMAGE_USER:
         return [
-            f"{IMAGE_USER} is none of your users. Write the numbers of your own user in the environment list of the project's file:",
-            "  - PUID=1026",
-            "  - PGID=100",
-            "These are often the right ones on a Synology; `id <name>` over SSH says yours. Then build and start the project again.",
+            f"{IMAGE_USER} is none of your users. Find the numbers of your own user: `id <name>` over SSH says them (uid and gid).",
+            "Then write them in the environment list of the project's file, and build and start the project again:",
+            "  - PUID=<uid>",
+            "  - PGID=<gid>",
+            "On a Synology they are often 1026 and 100, but another person's NAS user can have them: the data folder is given to that user.",
         ]
     return [
         f'The folder on your NAS or computer is the one before ":{folder}" in the file of the project. On a Synology:',
