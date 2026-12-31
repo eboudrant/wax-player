@@ -12,6 +12,7 @@ import logging
 import os
 import shutil
 import signal
+import sqlite3
 import sys
 
 NEEDS = (3, 12)  # as pyproject.toml says. This file itself is to be read by an older one too, or nobody is told
@@ -62,6 +63,18 @@ def _stop(signum, frame):
     raise KeyboardInterrupt
 
 
+def _open(database, folder) -> None:
+    from server import datafolder
+
+    try:
+        database.connect()
+    except sqlite3.OperationalError:
+        if not datafolder.refused(folder, datafolder.ROOM_ANEW):
+            raise
+        datafolder.wait(folder, opened=False)  # the disk is so full that not even what is there opens
+        database.connect()
+
+
 def _more_files() -> None:
     """macOS lets a program that it starts by itself have 256 files and connections open: a wall of covers can need more."""
     try:
@@ -89,6 +102,12 @@ def main(argv=None):
     _right_python()
     args = parse_args(argv)
     apply_args(args)
+    from server import datafolder
+
+    if not args.version:
+        signal.signal(signal.SIGTERM, _stop)  # a container's first process is not ended by it otherwise
+        datafolder.wait()  # config, the first of these, makes folders there
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
     from server import (
         appearance,
@@ -135,7 +154,7 @@ def main(argv=None):
     backup.at_start()  # a restore asked for before the restart: its files in place before anything opens them
     backup.before_new_version()  # the data as the last version left it, before this one opens it
     appearance.at_start()  # before the databases are made: is there data already?
-    database.connect()
+    _open(database, config.DATA_DIR)
     setup.apply_saved()
     backup.start_background()
     streamed.tidy_up()  # what the last run left
