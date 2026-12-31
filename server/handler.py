@@ -114,6 +114,8 @@ GET  /api/player            playback state for the UI (with "now": what the devi
 GET  /api/events            the same state, sent each time it changes over a connection that stays open (server/events.py), ?every= seconds at most
 GET  /api/player/art        cover of that other source, fetched by the server
 POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i} or {"episode": number, "from_start": true or "at": seconds}
+                            (episodes may stand among track_ids: one that this profile does not follow, or that is gone, is left out,
+                            and "missing" in the answer counts them)
                             or {"playlist": id, "item"?: from this line on, "shuffle"?: true}: a playlist of one's own (server/playlists.py)
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v};
                            jump {"seconds": s}: from where the device is now, back when it is below 0; several quick ones add up;
@@ -259,6 +261,11 @@ def last_answers(seconds: float) -> bool:
     """At the end: who asked for something is answered first. "Go back" is what ends the server, before its own answer is out."""
     with _asked:
         return _asked.wait_for(lambda: not _answering, seconds)
+
+
+def _with_missing(state: dict, missing: int | None) -> dict:
+    """`missing`: episodes that were left out; None: only music was asked for, whose answer stays as it is."""
+    return state if missing is None else {**state, "missing": missing}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -1499,8 +1506,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _player_command(self, pl: player.Player, cmd: str, body: dict) -> dict:
         if pl.testing:
             raise UpnpError("a device test is running: finish or stop it first")
-        if cmd in ("play", "queue/add") and any(podcasts.is_one(int(t)) for t in body.get("track_ids", [])):
-            raise ValueError("track_ids")  # an episode is played as one, by who follows it
         if cmd == "play" and "episode" in body:
             at = body.get("at")
             if at is not None and not podcastmarks.is_place(at):
@@ -1515,7 +1520,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if "album_id" in body:
                 track_id = int(body["track_id"]) if "track_id" in body else None
                 return pl.play_album(int(body["album_id"]), index, track_id)
-            return pl.play_tracks([int(t) for t in body.get("track_ids", [])], index)
+            ids, index, missing = podcasts.to_queue(body.get("track_ids", []), index)
+            return _with_missing(pl.play_tracks(ids, index), missing)
         simple = {"pause": pl.pause, "resume": pl.resume, "stop": pl.stop, "next": pl.next, "previous": pl.previous}
         if cmd == "next" and body.get("skipped"):
             return pl.next(skipped=True)
@@ -1541,7 +1547,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return pl.add(self._from_playlist(body)[0], where)
             if "album_id" in body:
                 return pl.add_album(int(body["album_id"]), where)
-            return pl.add([int(t) for t in body.get("track_ids", [])], where)
+            ids, _, missing = podcasts.to_queue(body.get("track_ids", []))
+            return _with_missing(pl.add(ids, where), missing)
         if cmd == "queue/remove":
             return pl.remove(int(body.get("pos", -1)), int(body.get("entry") or 0))
         if cmd == "queue/move":

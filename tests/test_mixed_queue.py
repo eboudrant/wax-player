@@ -1,5 +1,6 @@
 """Music and episodes of podcasts in one queue: what plays, from where, and for whom (server/player.py)."""
 
+import json
 import threading
 import time
 from unittest import mock
@@ -7,7 +8,7 @@ from unittest import mock
 import test_podcast_play
 from test_podcast_play import LENGTH
 
-from server import calibrate, database, player, podcastrelay, podcasts, profiles
+from server import calibrate, database, player, podcastrelay, podcasts, profiles, renderers
 
 AT = 1800
 BEGINS = AT - podcasts.EARLIER
@@ -662,3 +663,72 @@ class MixedTest(test_podcast_play.EpisodeTest):
             self.pl.pause()
             play.join(3)
         self.assertEqual((self.now(), self.pl.state()["playing"], self.pl.state()["error"]), ("E", False, ""))
+
+    # ── asked for by a page or another client ──
+
+    def says(self, what, who="main", **body):
+        with mock.patch.object(player, "zone_for", lambda *a, **k: self.pl):
+            status, _, answer = self.ask(
+                self.home, "POST", f"/api/player/{what}", json.dumps(body), X_Wax_Client="c1", X_Wax_Profile=who, Content_Type="application/json"
+            )
+        return status, json.loads(answer) if answer.startswith((b"{", "{")[isinstance(answer, str)]) else {}
+
+    def tracks(self):
+        return ["E" if e.track == self.number else e.track for e in self.pl.queue]
+
+    def test_the_request_to_play(self):
+        n, gone = self.number, self.number + 500
+        for ids, index, queue, on, missing in (
+            ([1, n, 2], 0, [1, "E", 2], 1, 0),
+            ([1, n, 2], 1, [1, "E", 2], "E", 0),
+            ([gone, 1, n], 0, [1, "E"], 1, 1),
+            ([1, gone, n], 1, [1, "E"], "E", 1),
+            ([1, n, gone], 2, [1, "E"], "E", 1),
+            ([gone, 2, gone], 9, [2], 2, 2),
+        ):
+            with self.subTest(ids=ids, index=index):
+                status, state = self.says("play", track_ids=ids, index=index)
+                self.assertEqual((status, self.tracks(), self.now(), state["missing"]), (200, queue, on, missing))
+
+    def test_music_alone_is_answered_as_before(self):
+        for ids in ([1, 2], ["1", 2.0]):
+            status, state = self.says("play", track_ids=ids)
+            self.assertEqual((status, self.tracks(), "missing" in state), (200, [1, 2], False))
+        self.assertNotIn("missing", self.says("queue/add", track_ids=[1])[1])
+
+    def test_numbers_are_whole_when_an_episode_is_among_them(self):
+        self.queue(1)
+        for ids in ([1, str(self.number)], [1, float(self.number)], ["1", self.number], [True, self.number], [1.5, self.number]):
+            for what in ("play", "queue/add"):
+                with self.subTest(what, ids=ids):
+                    self.assertEqual(self.says(what, track_ids=ids)[0], 400)
+        self.assertEqual(self.tracks(), [1])
+
+    def test_the_request_to_add(self):
+        with mock.patch.object(podcastrelay, "file", side_effect=AssertionError("no publisher is asked")):
+            self.queue(1, 2)
+            self.assertEqual(self.says("queue/add", track_ids=[self.number, self.number + 500], where="next")[1]["missing"], 1)
+            self.assertEqual(self.tracks(), [1, "E", 2])
+            self.assertEqual(self.says("queue/add", track_ids=[self.number])[1]["missing"], 0)
+            self.assertEqual(self.tracks(), [1, "E", 2, "E"])
+
+    def test_only_who_follows_it_puts_it_in(self):
+        other = profiles.add("Bo", None)
+        self.queue(1)
+        self.assertEqual(self.says("queue/add", other, track_ids=[self.number])[0], 404)
+        self.assertEqual(self.says("queue/add", other, track_ids=[self.number, 2])[1]["missing"], 1)
+        self.assertEqual(self.tracks(), [1, 2])
+        podcasts.remove(1)
+        self.assertEqual(self.says("play", track_ids=[self.number])[0], 404)
+        podcasts.restore(1)
+        renderers.save_settings(podcasts=False)
+        self.assertEqual(self.says("play", track_ids=[self.number])[0], 404)
+        self.assertEqual(self.says("play", track_ids=[self.number, 2])[1]["missing"], 1)
+
+    def test_a_place_is_told_only_to_whose_it_is(self):
+        other = profiles.add("Bo", None)
+        self.put(AT)
+        self.queue(1, "E")
+        for who, place in (("main", AT), (other, None)):
+            with profiles.use(who):
+                self.assertEqual(self.pl.queue_view()["items"][1].get("position"), place)

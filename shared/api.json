@@ -4,7 +4,7 @@
     "AlbumPage": { "merged": "boolean" },
     "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] },
     "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string", "waveform": "boolean", "meters": "boolean", "meters_coming": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" },
-    "QueueItem": { "kind": "string", "podcast": "number", "short_title": "string", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" }
+    "QueueItem": { "kind": "string", "podcast": "number", "short_title": "string", "position": "number", "played": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" }
   },
   "types": {
     "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
