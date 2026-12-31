@@ -102,8 +102,9 @@ def get(path: Path, duration: float, outside: bool = False) -> dict | None:
     return cached(cache_dir(), _key(path), lambda: compute(path, duration), prune, outside)
 
 
-def cached(folder: Path, key: str | None, make, after=None, outside: bool = False) -> dict | None:
-    """The JSON cached under `key` in `folder`, or make() it, store it and run after() (the pruning). Shared with meters."""
+def cached(folder: Path, key: str | None, make, after=None, outside: bool = False, turn=None) -> dict | None:
+    """The JSON cached under `key` in `folder`, or make() it, store it and run after() (the pruning). Shared with meters, whose `turn` is
+    waited for before one of the two places is taken."""
     if not key:
         return None
     dest = folder / f"{key}.json"
@@ -118,7 +119,7 @@ def cached(folder: Path, key: str | None, make, after=None, outside: bool = Fals
                 return data
             except (OSError, ValueError):
                 pass
-            with _compute:
+            with turn or contextlib.nullcontext(), _compute:
                 data = make()
             if data is None:
                 return None

@@ -308,15 +308,17 @@ const Playlists = (() => {
     return `
       <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="Play from here"`}>
         <button class="pl-handle" title="Move" aria-label="Move ${esc(title)}: arrow keys, up or down"><i class="bi bi-grip-vertical"></i></button>
-        ${art}
+        <span class="line-art">${art}</span>
         <div class="pl-text min-w-0">
           <p ${gone ? 'data-act="row" tabindex="0"' : rowKey([title, i.artist].filter(Boolean).join(', '))} data-slide class="pl-title text-sm text-on-surface truncate">${esc(title)}</p>
           <p class="text-xs text-on-surface-v truncate">${sub}</p>
           ${goesOn ? Podcasts.bar(i) : ''}
         </div>
-        ${gone ? '<span></span><span></span>' : `<span data-on-click="event.stopPropagation()">${heartButton(episode ? 'episode' : 'track', i.id, i.liked)}</span>
-        <span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
-        <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(title)}"><i class="bi bi-x-lg"></i></button>
+        <span class="track-end">
+          ${gone ? '' : `<span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
+          <span class="track-buttons">${gone ? '' : heartButton(episode ? 'episode' : 'track', i.id, i.liked)}
+            <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(title)}"><i class="bi bi-x-lg"></i></button></span>
+        </span>
       </div>`;
   }
 
@@ -356,6 +358,9 @@ const Playlists = (() => {
     document.querySelectorAll('.pl-line[data-track-id]').forEach(row => {
       const on = Number(row.dataset.trackId) === id, title = row.querySelector('[data-act="row"]');
       row.classList.toggle('current', on);
+      const art = row.querySelector('.line-art'), icon = art.querySelector('.playing-icon');
+      if (on && !icon) art.insertAdjacentHTML('beforeend', PlayingIcon.html());
+      else if (!on) icon?.remove();
       if (on) title.setAttribute('aria-current', 'true');
       else title.removeAttribute('aria-current');
     });
@@ -717,18 +722,26 @@ const Playlists = (() => {
 
   // ── the buttons of a track, in any list ──────────────────
 
-  /** Play next, Add to queue, Add to a playlist; on a phone and in the drawer one button with these three. */
-  function trackButtons(id) {
-    return `<button class="track-action track-wide" data-on-click="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
+  const _three = id => `<button class="track-action track-wide" data-on-click="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
       <button class="track-action track-wide" data-on-click="queueTracks([${id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
-      <button class="track-action track-wide" data-on-click="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
-      <button class="track-action track-menu" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>`;
-  }
+      <button class="track-action track-wide" data-on-click="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>`;
+  const _dots = (id, cls, icon, says = '') => `<button class="track-action ${cls}" data-says="${esc(says)}" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi ${icon}"></i></button>`;
+
+  /** Play next, Add to queue, Add to a playlist; on a phone one button with these three. */
+  const trackButtons = id => `${_three(id)}
+      ${_dots(id, 'track-menu', 'bi-three-dots')}`;
+
+  /** The same in an album's list: the dots for a finger and in the drawer. `says`: a line under the title in their menu. */
+  const lineButtons = (id, says) => `${_three(id)}
+      ${_dots(id, 'track-dots', 'bi-three-dots-vertical', says)}`;
 
   const forAdding = run => [{ name: 'Add to a playlist', icon: ICON, run }];
 
+  /** The whole title is at its top: a line shows two lines of it at most, and some are a tracklist. */
   function trackMenu(el, id) {
+    const title = el.closest('[data-track-id]')?.querySelector('[data-act="row"]')?.textContent;
     PopMenu.toggle(el, `track:${id}`, () => [
+      ...(title ? [{ head: title, says: el.dataset.says }] : []),
       { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueTracks([id], 'next') },
       { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueTracks([id], 'end') },
       ...forAdding(() => addTrack(id, el)),
@@ -763,7 +776,7 @@ const Playlists = (() => {
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
     nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
-    trackButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
+    trackButtons, lineButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();
 
