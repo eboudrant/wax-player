@@ -9,6 +9,7 @@ const Bookmarks = (() => {
   const NEAR = 5;        // seconds: no second one so close to another
   const SAVED = 2000;    // ms: how long the button shows that it did
   const STAYS = 3000;    // ms: what a bookmark says, once the finger that snapped to it is gone
+  const AGAIN = 5000;    // ms after a read that failed
   const SIDE = 34;       // px: from the zoomed piece's edge to its first dot, room for half of a time
   const COLORS = [['', 'No color'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['pink', 'Pink']];
   const $ = id => document.getElementById(id);
@@ -65,12 +66,15 @@ const Bookmarks = (() => {
     const e = await apiGet(`/api/podcasts/episodes/${id}`).catch(() => null);
     if (my !== turn) return;
     reading = 0;
-    if (e) {
-      marks = e.marks || [];
-      whole = true;
-      Podcasts.marksChanged(id, marks.length);
+    if (!e) {  // the next state reads again, but not each of them
+      setTimeout(() => { if (of?.id === id && my === turn) of.turn = undefined; }, AGAIN);
+      return;
     }
-    _draw();
+    const same = whole && JSON.stringify(e.marks || []) === JSON.stringify(marks);
+    marks = e.marks || [];
+    whole = true;
+    Podcasts.marksChanged(id, marks.length);
+    if (!same) _draw();
   }
 
   /** The server's answer to a change; null when it did not take it (Podcasts.post said why): then the marks are read again. undefined: another

@@ -72,7 +72,7 @@ def turn(row: int) -> int:
     plays (player.state), so that a client reads them again when somebody marked a place on another device. It says nothing of the marks."""
     said = database.query(
         "SELECT COUNT(*) AS n, TOTAL(changed) AS made, TOTAL(color_at) AS color, TOTAL(comment_at) AS comment FROM u.podcast_marks"
-        " WHERE profile = wax_profile() AND episode = ?",
+        " WHERE +profile = wax_profile() AND episode = ?",  # +: by the index of the episode, not through all marks of the profile
         (row,),
     )[0]
     return zlib.crc32(repr([said[k] for k in ("n", "made", "color", "comment")]).encode()) or 1 if said["n"] else 0

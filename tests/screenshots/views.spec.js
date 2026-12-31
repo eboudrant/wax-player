@@ -8340,6 +8340,22 @@ test.describe('podcasts', () => {
     expect(asked.length, 'each change is read once').toBe(3);
     await page.waitForTimeout(2500);
     expect(asked.length, 'and nothing without one').toBe(3);
+
+    // the list is open, and the keyboard is in it: it stays on its bookmark when one comes before it
+    await there({ id: '2'.repeat(32), position: 3000 });
+    await expect(flags).toHaveCount(1);
+    await page.evaluate(() => Bookmarks.toggle());
+    const row = page.locator(`.mark-row[data-mark="${'2'.repeat(32)}"] .mark-time`);
+    await row.focus();
+    await there({ id: '3'.repeat(32), position: 100 });
+    await expect(page.locator('.mark-row')).toHaveCount(2);
+    await expect(row).toBeFocused();
+
+    // a read that fails is made up for
+    let fails = 1;
+    await page.route(/\/api\/podcasts\/episodes\/\d+$/, r => (fails-- > 0 ? r.fulfill({ status: 500, json: { error: 'x' } }) : r.fallback()));
+    await there({ id: '4'.repeat(32), position: 6000 });
+    await expect(page.locator('.mark-row')).toHaveCount(3, { timeout: 12000 });
   });
 
   test('bookmarks on the timeline: a drag snaps to one and says what it is, two very close open a zoomed piece', async ({ page }) => {
