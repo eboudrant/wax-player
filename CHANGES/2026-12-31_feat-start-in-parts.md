@@ -13,7 +13,7 @@ also start where Python has no `ssl`, and the one way out to the internet should
 - Without `ssl` all modules load. What needs it says so: a PIN cannot be kept (it needs OpenSSL), the outside address cannot be checked.
 - `outward.lines_by(make)`: another program makes the secured line, and only that. Which addresses may be called, the lookup, redirects, limits and
   time stay in `outward.py`. The line goes to the very address that was looked at, with the certificate checked against the name. It can be
-  said once, and only where Python has no `ssl`: there is never a second way. Nothing in the server uses it, and a test holds that.
+  said once. Nothing in the server uses it, and a test holds that.
 - Inside another program the port for outside never opens, and a PIN that came with the data keeps shut what is an admin's.
 
 ## Changes

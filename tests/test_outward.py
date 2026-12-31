@@ -482,19 +482,16 @@ class ByOtherMeans(Fetching):
         self.by(make)
 
     def by(self, make):
-        for name, put in (("ssl", None), ("_make", None)):
-            p = mock.patch.object(outward, name, put)
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch.object(outward, "_make", None)
+        p.start()
+        self.addCleanup(p.stop)
         outward.lines_by(make)
 
     def test_there_is_only_ever_one_way(self):
         with self.assertRaises(RuntimeError):  # once
             outward.lines_by(lambda *_: None)
-        with mock.patch.multiple(outward, _make=None):  # none: nothing is called at all
+        with mock.patch.multiple(outward, ssl=None, _make=None):  # none: nothing is called at all
             self.refused("https://pod.example/feed", "nothing")
-        with mock.patch.multiple(outward, ssl=ssl, _make=None), self.assertRaises(RuntimeError):  # Python's own is there
-            outward.lines_by(lambda *_: None)
         self.assertEqual((self.made, self.dialled), ([], []))
 
     def test_to_the_address_that_was_looked_at(self):

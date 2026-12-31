@@ -181,12 +181,12 @@ _make: Callable[[str, str, float], socket.socket] | None = None
 
 
 def lines_by(make: Callable[[str, str, float], socket.socket]) -> None:
-    """`make(ip, name, seconds)` makes each line, where Python has no ssl, and only there: there is never a second way. Said once, before anything
-    is answered. It calls port 443 of that very `ip`, by TLS, with the certificate checked against `name` as a browser does, through no proxy,
+    """`make(ip, name, seconds)` makes each line from now on, not Python's ssl. Said once, before anything is answered. It calls
+    port 443 of that very `ip`, by TLS, with the certificate checked against `name` as a browser does, through no proxy,
     and raises an error when any of it fails, in time; its words are repeated nowhere. It gives one end of a socket pair: what is written there
     goes to the other side, what comes is read there, and the line ends when this end is closed."""
     global _make
-    if ssl or _make:
+    if _make:
         raise RuntimeError("there is a way already")
     _make = make
 
@@ -215,10 +215,10 @@ def _connect(host: str, until: float) -> _InTime:
     for ip in _public(host, until):
         sock = None
         try:
-            if not ssl:
-                if not _make:
-                    break
+            if _make:
                 return _given(ip, host, until)
+            if not ssl:
+                break
             sock = _dial(ip, min(SILENCE, _left(until)))
             if _is_ourselves(sock):
                 raise Refused("nothing")
