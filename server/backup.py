@@ -444,6 +444,8 @@ def _restart() -> None:
 def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
     """Back the current data up, unpack and check the backup into data/restore-pending, and start again, which applies
     it (exit_after None: no restart, for tests)."""
+    if not may_restart:  # applied days later, it would take what was liked and played until then
+        raise BackupError("a backup cannot be restored here: Wax Player runs inside another program", 409)
     with _lock:
         try:
             safety = make_zip(local_dir(), SAFETY_PREFIX, include_library=False)
@@ -464,11 +466,10 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
         except BaseException:
             shutil.rmtree(unpacked, ignore_errors=True)
             raise
-    restarting = may_restart and exit_after is not None
-    if restarting:
+    if exit_after is not None:
         print(f"  restore of {zip_path.name}: Wax Player starts again with it", flush=True)
         threading.Timer(exit_after, _restart).start()  # the answer goes out first
-    return {"restored": zip_path.name, "created": manifest.get("created"), "safety": safety.name, "restarting": restarting}
+    return {"restored": zip_path.name, "created": manifest.get("created"), "safety": safety.name, "restarting": exit_after is not None}
 
 
 def apply_pending() -> bool:

@@ -521,6 +521,25 @@ class ByOtherMeans(Fetching):
         self.by(silent)
         self.refused("https://pod.example/feed", "slow", outward.dataclasses.replace(FEED, seconds=0.4))
 
+    def test_the_next_address_is_tried(self):
+        self.names["pod.example"] = ["93.184.216.99", PUBLIC]
+        self.answers("/feed", body=b"x")
+        make = outward._make
+
+        def second(ip, name, seconds):
+            if ip != PUBLIC:
+                raise OSError("not there")
+            return make(ip, name, seconds)
+
+        self.by(second)
+        self.assertEqual(outward.fetch("https://pod.example/feed", FEED)[2], b"x")
+
+    def test_a_secured_socket_is_not_taken_bare(self):
+        made = self.trusts.wrap_socket(socket.socket(), server_hostname="pod.example", do_handshake_on_connect=False)
+        self.by(lambda *_: made)
+        self.refused("https://pod.example/feed", "nothing")
+        self.assertEqual(made.fileno(), -1)
+
     def test_one_that_cannot_be_made(self):
         def none(ip, name, seconds):
             raise ValueError("https://pod.example is not reached")

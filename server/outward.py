@@ -203,11 +203,15 @@ def _given(ip: str, host: str, until: float) -> _Given:
         raise Refused("nothing")
     seconds = min(SILENCE, _left(until))
     try:
-        line = _Given(fileno=_make(ip, host, seconds).detach())
+        made = _make(ip, host, seconds)
+        if ssl and isinstance(made, ssl.SSLSocket):  # bare, it would carry everything unsecured
+            made.close()
+            raise TypeError
+        line = _Given(fileno=made.detach())
     except Exception:  # another program's: whatever it is
         raise OSError("no line") from None
     line.until = until
-    line.settimeout(SILENCE)
+    line.settimeout(seconds)
     return line
 
 

@@ -9,7 +9,8 @@ also start where Python has no `ssl`, and the one way out to the internet should
 - `server/start.py` holds the parts. `data()` opens the databases, `begin()` starts what runs by itself (all, or the named ones), `answer(line)`
   answers one request on a given socket, `end()` keeps the places. `server.py` keeps what a program of its own needs: options, signals, the look
   for ffmpeg, the ports.
-- Inside another program nothing waits for a folder in a loop, and a restore does not start that program again: it is applied at its next start.
+- Inside another program nothing waits for a folder in a loop, and no backup is restored, as that would start the program again. Without ffmpeg
+  no waveforms are made, and nothing is fetched for them.
 - Without `ssl` all modules load. What needs it says so: a PIN cannot be kept (it needs OpenSSL), the outside address cannot be checked.
 - `outward.lines_by(make)`: another program makes the secured line, and only that. Which addresses may be called, the lookup, redirects, limits and
   time stay in `outward.py`. The line goes to the very address that was looked at, with the certificate checked against the name. It can be
@@ -27,5 +28,5 @@ also start where Python has no `ssl`, and the one way out to the internet should
 - The tests of the start, the stop, backups, the PIN and the data folder.
 
 ## Files modified
-`server.py`, `server/start.py`, `server/outward.py`, `server/outsidecheck.py`, `server/admins.py`, `server/backup.py`, `server/signin.py`, `CLAUDE.md`,
-`tests/test_start.py`, `tests/test_outward.py`, `tests/test_datafolder.py`, `tests/test_appearance.py`
+`server.py`, `server/start.py`, `server/outward.py`, `server/outsidecheck.py`, `server/admins.py`, `server/backup.py`, `server/signin.py`, `server/invitation.py`, `CLAUDE.md`,
+`tests/test_start.py`, `tests/test_outward.py`, `tests/test_datafolder.py`, `tests/test_appearance.py`, `tests/docker-update-smoke.sh`

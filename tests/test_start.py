@@ -1,6 +1,7 @@
 """The server inside another Python program (server/start.py): without ssl, without OpenSSL's sums, without a port, and where no program can be started."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,7 +24,7 @@ class Without:
             raise ImportError(name)
 
 sys.meta_path.insert(0, Without())
-os.environ.update(DATA_DIR=sys.argv[1], MUSIC_DIR="", METADATA_ONLINE="0", BONJOUR="0")
+os.environ.update(DATA_DIR=sys.argv[1], MUSIC_DIR="", METADATA_ONLINE="0", BONJOUR="0", FFMPEG="/nowhere/ffmpeg", FFPROBE="/nowhere/ffprobe")
 did = []
 
 def told(event, args):
@@ -65,6 +66,12 @@ except outsidecheck.Busy as e:
 (config.DATA_DIR / "admin.json").write_text(json.dumps({"salt": "00", "pin": "00", "devices": {admins._token_hash("t"): 1}}))
 said["kept"] = [ask("POST", "/api/admin/unlock", {"pin": "2846"})[0], ask("POST", "/api/renderers/settings", {"x": 1})[0]]
 said["kept"] += [admins.may({"Cookie": admins.cookie("t")}), admins.locked()]
+said["prove"] = ask("POST", "/api/outside/prove", {"device": "d", "random": "A" * 43, "at": "192.168.1.5:8780"})[0]
+said["waveform"] = config.WAVEFORM
+try:
+    backup.restore(config.DATA_DIR / "wax.zip")
+except backup.BackupError as e:
+    said["restore"] = e.status
 said["outside"] = [config.OUTSIDE_NEVER, signin.is_on({"on": True, "by": signin.BY[True]})]
 for line in lines:
     line.join(5)
@@ -86,6 +93,8 @@ class Inside(unittest.TestCase):
         self.assertIn("OpenSSL", said["pin"][1]["error"])
         self.assertEqual(said["kept"], [409, 403, False, True])  # a PIN that came with the data: what is an admin's stays shut
         self.assertEqual(said["outside"], [True, False])
+        self.assertLess(said["prove"], 500)  # a socket pair has no address
+        self.assertEqual((said["waveform"], said["restore"]), (False, 409))
         self.assertEqual(said["feed"], "nothing")
         self.assertIn("no https", said["check"])
         self.assertEqual((said["did"], said["ssl"], said["may_restart"], said["over"]), ([], False, False, True))
@@ -97,6 +106,8 @@ class Parts(unittest.TestCase):
         with mock.patch.dict(start.PARTS, {name: (lambda name=name: ran.append(name)) for name in start.PARTS}):
             start.begin()
             self.assertEqual(ran, list(start.PARTS))
+            order = "backup copies page smaller metadata labels discogs loudness scanner updates autoupdate podcasts devices player episodeahead"
+            self.assertEqual(ran, order.split())
             ran.clear()
             start.begin(["player", "backup"])
             self.assertEqual(ran, ["backup", "player"])
@@ -104,6 +115,24 @@ class Parts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 start.begin(["player", "plaier"])
             self.assertEqual(ran, [])
+
+    def test_only_a_server_of_its_own_starts_again(self):
+        with mock.patch.multiple(start.backup, apply_pending=lambda: True, _env_file=lambda: os.urandom(4), _restart=mock.DEFAULT) as put:
+            with mock.patch.object(start.backup, "may_restart", False):
+                start.backup.at_start()
+            put["_restart"].assert_not_called()
+            start.backup.at_start()
+            put["_restart"].assert_called_once()
+
+    def test_at_the_end_places_are_kept(self):
+        did = mock.Mock()
+        with (
+            mock.patch.object(start, "last_answers", did.answers),
+            mock.patch.object(start.player, "keep_places", did.places),
+            mock.patch.object(start.episodeahead, "stop", did.ahead),
+        ):
+            start.end()
+        self.assertEqual([c[0] for c in did.mock_calls], ["answers", "places", "ahead"])
 
     def test_whatever_begins_by_itself_is_a_part(self):
         text = (ROOT / "server" / "start.py").read_text()
