@@ -65,6 +65,7 @@ JUMP_MOST = 600  # seconds of one jump
 ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic states where another source is on
 REPEAT_MODES = ("off", "all", "one")
 NAMED = 10.0  # seconds after our track paused in which its name in the device's own API says that it is our music
+HALTED = 8.0  # seconds after a stop of ours in which a device that still says "playing" is late, not played again
 SETTLES = 3.0  # seconds after a Pause or a Play of ours in which the device's two APIs may disagree
 LOOK_AGAIN = (0.0, 0.3, 0.7)  # seconds before each look at a device that refused a command, and no more looks after LOOK_SECONDS
 LOOK_SECONDS = 2.0
@@ -291,7 +292,7 @@ class Player:
         self._file_on = False  # a wax-player's file is what is heard, or was when it was paused
         self.other: otherserver.Music | None = None  # it is the music of another wax-player of the house: still external, but shown in full
         self.user_stopped = True
-        self._halted_at = 0.0  # when we last told it to stop: what it says just after may be from before
+        self._halted_at = 0.0  # when the music was last stopped by us (_halt)
         self._anew: int | None = None  # entry id of the track after the sleep timer's last one: Play begins it, whatever was heard of it once
         self._given: deque[int] = deque(maxlen=50)  # entry ids sent with SetNextAVTransportURI: a device can keep them after they left our queue
         self._untold: int | None = None  # entry id of a track that was started and has not been seen playing yet
@@ -598,7 +599,8 @@ class Player:
                 url, meta = self._item(self.index)
                 self._dev().call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
                 self._started += 1
-                self.transport, self.user_stopped = "STOPPED", True
+                self.transport = "STOPPED"
+                self._halt()
         except UpnpError as e:
             self.error = str(e)
 
@@ -882,7 +884,8 @@ class Player:
         self._hushed = time.time()
         self.listen_entry = None
         self._started += 1  # a poll still in flight describes what was before
-        self.was_playing, self.user_stopped, self.error, self.ended = False, True, "", False
+        self.was_playing, self.error, self.ended = False, "", False
+        self._halt()
         self._wake.set()
 
     def _stays(self, number: int) -> dict:
@@ -924,13 +927,24 @@ class Player:
 
     def _first_there(self, start: int) -> int | None:
         """(lock held) The first place in the queue, from this one on, whose track is still in the library: the others are passed over."""
-        return next((i for i in range(start, len(self.queue)) if _track(self.queue[i].track)), None)
+        if start < len(self.queue) and _track(self.queue[start].track):
+            return start
+        for n in range(start, len(self.queue), 500):  # not one by one: a whole folder may have gone
+            some = self.queue[n : n + 500]
+            there = database.track_paths([e.track for e in some if not podcasts.is_one(e.track)])
+            for i, e in enumerate(some, n):
+                if e.track in there or (podcasts.is_one(e.track) and _track(e.track)):
+                    return i
+        return None
 
     def _over_again(self) -> int | None:
         """(lock held) Where the queue begins again when it repeats. Episodes do not: after one that is the last, the music stops."""
         if self.repeat == "off" or not self.queue or podcasts.is_one(self.queue[-1].track):
             return None
-        return next((i for i, e in enumerate(self.queue) if not podcasts.is_one(e.track) and _track(e.track)), None)
+        first = self._first_there(0)
+        while first is not None and podcasts.is_one(self.queue[first].track):
+            first = self._first_there(first + 1)
+        return first
 
     def _queue_next(self):
         """Send the following entry with SetNextAVTransportURI, again whenever the queue edit changed it. The same track
@@ -1384,7 +1398,7 @@ class Player:
                 self._pausing = -1
         with self.lock:
             if so == "STOPPED" and self._started == started:  # between two tracks: the next one does not start, somebody said pause
-                self.user_stopped = True
+                self._halt()
             if so == "" and number == self._commands and self.transport == "PLAYING" and not self.external and self._started == started:
                 # said at once: a poll asks the device up to six things, one after the other, and a button that changes seconds late
                 # is pressed again. The poll comes right after: it saves the listen, and puts this right when the device says otherwise
@@ -1495,8 +1509,8 @@ class Player:
 
     def _end_of_queue(self):
         """(lock held) The last track is over, or the last one before the sleep timer: then Play goes on with what follows."""
-        self.user_stopped = self.ended = True
-        self._halted_at = time.time()
+        self.ended = True
+        self._halt()
         if self.sleep.ends_here():
             self.sleep.reached = True
             nxt = self._next_pos(sleep=False)
@@ -1509,11 +1523,15 @@ class Player:
         if not self._hold():
             return self.state()
         with self.lock:
-            self.user_stopped = True
+            self._halt()
         self._tell(self._dev(), "Stop")
         with self.lock:
-            self.user_stopped, self._halted_at = True, time.time()  # a look meanwhile may have seen it playing still
+            self._halt()  # from now on: the device may have taken long
         return self._refresh()
+
+    def _halt(self) -> None:
+        """(lock held) The music is to stay quiet: no next track starts by itself, also not when the device still says for a while that it plays."""
+        self.user_stopped, self._halted_at = True, time.time()
 
     def next(self, skipped: bool = False) -> dict:
         """`skipped`: by the page itself, a track it cannot play. Nobody picked the next one: it stays with who queued it."""
@@ -1967,7 +1985,7 @@ class Player:
                 self.external = False  # back on our track (also stopped): no other source any more
             elif self.transport in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"):
                 self.external = not ours and bool(pos.get("TrackURI"))
-            elif other is None:
+            elif other is None and not streammagic.known(dev):  # one that has the other API did not answer it just now
                 self.external = False  # what it had is over
             if ours and not taken_over:
                 self.now = None
@@ -1993,7 +2011,8 @@ class Player:
                 # nor does one in standby, or just out of it, which says "paused" with the track it had before (a CXN100)
                 asleep = standby or (self._slept is not None and self.transport == "PAUSED_PLAYBACK")
                 if qpos is not None and self.transport not in ("STOPPED", "NO_MEDIA_PRESENT") and not asleep:
-                    self._untold, self._silent_start = self.queue[qpos].entry, None  # one that it cannot play is passed over, as when we start it
+                    if finished and self.transport == "TRANSITIONING":  # one that it cannot play is passed over, as when we start it
+                        self._untold, self._silent_start = self.queue[qpos].entry, None
                     self.index = qpos  # the renderer moved on by itself (gapless SetNext, its own Next button)
                     self.version += 1
             if ours and qpos == self.index:
@@ -2022,7 +2041,7 @@ class Player:
                 self._group = (g.speakers, time.time()) if g and len(g.rooms) > 1 else None
                 self.error, self.ended, self._slept = "", False, None
                 self._untold, self._unplayable = None, []
-                if time.time() - self._halted_at > SETTLES:
+                if time.time() - self._halted_at > HALTED and not self.sleep.missed:  # the sleep timer's hour passed while the server was away: no more
                     self.user_stopped = False  # it plays: after a restart of the server, or by its own remote
                 self._queue_next()
             # fallback: the renderer stopped at the end of a track without chaining. Only at the end: a Stop from
@@ -2039,6 +2058,8 @@ class Player:
                     self._end_of_queue()
             if self.transport == "STOPPED" and self.was_playing and not near_end:
                 self.user_stopped = True  # stopped on the device: stay stopped
+            if standby or self.transport == "PAUSED_PLAYBACK" or (self.external and began - self._started_at >= SETTLES):
+                self._untold = None  # somebody wanted something else since: that it stops one day says nothing of the file
             self._not_played(began)
             if playing:
                 self.last_playing_position = self.position
@@ -2949,7 +2970,8 @@ def transfer(src: Player, dst: Player, everything: bool) -> bool:
             if dst._busy():
                 return False
     if src._playing_ours():
-        dst.wake()  # the music goes there: awake first, and if it does not wake the music stays where it is
+        if dst.wake() and not dst.connected:  # the music goes there: awake first, and if it does not wake the music stays where it is
+            dst.poll_once()  # asleep it did not answer
         if not dst.connected and not browser.is_browser(dst.device):
             raise UpnpError(f"{dst.device.name} does not answer: the music stays where it is")
     with src.lock:
