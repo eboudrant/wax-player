@@ -371,7 +371,6 @@ body { overscroll-behavior: none; }
 .wall-card:has(:focus-visible) .wall-card-inner { transform: rotateY(180deg); }
 body.selecting .wall-card:has(:focus-visible) .wall-card-inner { transform: none; }
 [data-album-id]:has(:focus-visible) .album-play { opacity: 1; }
-.track-row:has(:focus-visible) .track-actions { visibility: visible; }
 .tl-track:has(:focus-visible) .track-actions { display: inline-flex; }
 
 /* ── ALBUM PAGE ─────────────────────────────────────────── */
@@ -662,6 +661,8 @@ body.selecting .album-play { display: none; }
 .pop-name { flex: 1; white-space: nowrap; }
 .pop-says { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb(var(--wx-outline)); font-size: var(--wx-text-xs); }
 .pop-menu button .pop-more { color: rgb(var(--wx-outline)); font-size: var(--wx-text-xs); }
+.pop-head { max-width: 20rem; padding: 0.6rem 0.75rem 0.5rem; margin-bottom: 4px; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.6); color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.pop-head-says { margin-top: 2px; color: rgb(var(--wx-on-surface-v)); font-size: var(--wx-text-xs); font-weight: 400; }
 .pop-no-icon { width: 1em; }
 .pop-line { height: 1px; margin: 4px 8px; background: rgb(var(--wx-outline-v) / 0.6); }
 /* a phone's top bars have no room for it: it is in the shortcuts menu (shortcuts.js FULL_SCREEN_BUTTON) */
@@ -674,30 +675,34 @@ body.selecting .album-play { display: none; }
 
 
 /* ── wax-player additions ───────────────────────────────── */
+/* an album's list: every line as high as two lines of title. The gaps are between what is seen: title, 16, time, 16, heart, 16, dots, 20 to
+   the edge; the heart and the dots can be tapped over the whole height, 40 px wide, the heart's area over the end of the time */
 .track-row {
   display: grid;
-  grid-template-columns: 2rem 1fr auto;
-  align-items: baseline;
-  gap: 0.75rem;
-  padding: 0.6rem 0.25rem;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+  height: max(56px, calc(2 * var(--wx-leading-sm) + 16px));
+  padding-left: 0.75rem;
   border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.15);
 }
 .track-row:last-child { border-bottom: none; }
-.track-row:hover { background: rgb(var(--wx-surface-high) / 0.5); }
-/* long titles (longtitles.js): two lines, then "Show all"; a title that is several pieces ("A / B / C") has a line for each once it is open */
+@media (hover: hover) { .track-row:hover { background: rgb(var(--wx-surface-high) / 0.5); } }  /* a finger leaves no ground behind */
 .tracklist { container-type: inline-size; }
+.tracklist .disc-heading { padding-inline: 0.75rem; }
+.track-place { display: flex; justify-content: center; }
 .track-name { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.track-more { display: none; padding: 0.3rem 0.75rem 0.3rem 0; font-size: var(--wx-text-xs); color: rgb(var(--wx-primary)); }
-.track-more:hover { text-decoration: underline; }
-.track-row.long .track-more, .track-row.whole .track-more { display: inline-block; }
-.track-row.whole .track-name { display: block; }
-.track-row.whole .track-piece { display: block; padding: 0.1rem 0; }
-.track-row.whole .track-cut { display: none; }
-@container (max-width: 480px) {  /* a phone, the drawer: the whole title over the row's width, its buttons under it */
-  .track-row.whole > :nth-child(2), .track-row.whole > :nth-child(3) { grid-column: 2 / -1; }
-  .track-row.whole > :nth-child(3) { justify-self: end; }
+.track-name.truncate { display: block; }
+.track-end, .track-buttons { display: flex; align-items: center; height: 100%; }
+.track-plays { margin-right: 1rem; }
+.track-buttons :is(.heart-btn, .track-dots) { display: flex; align-items: center; width: 40px; height: 100%; padding: 0; font-size: 16px; }
+.track-buttons .heart-btn { justify-content: flex-end; margin-left: -8px; }  /* 24 px over the 16 beside it: the heart is 16 wide */
+.track-buttons .track-dots { padding-left: 9.5px; margin-right: -1px; border-radius: 0; justify-content: flex-start; }  /* the dots are 3 px wide, in the middle of 16 */
+.track-buttons .track-dots:hover { background: none; }
+@container (max-width: 480px) {
+  .track-plays { display: none; }  /* they are in the menu */
+  [data-theme="pixel"] .track-length { font-size: var(--wx-text-xs); }  /* its wide letters would cut the titles */
 }
-@container (max-width: 480px) { [data-theme="pixel"] .track-length { font-size: var(--wx-text-xs); } }  /* its wide letters would cut the titles */
 /* one title at a time slides to its end, where there is room for one line only */
 .sliding { text-overflow: clip; }
 .slide-line { display: inline-block; white-space: nowrap; will-change: transform; }
@@ -893,23 +898,24 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
 .track-play { display: none; color: rgb(var(--wx-primary)); }
 .track-playable:hover .track-no { display: none; }
 .track-playable:hover .track-play { display: inline; }
-/* the playing track: a quiet filled row, and a speaker in place of its number. The colour of its title alone is not enough: in some themes it is nearly the text's */
-.track-row.track-current { background: rgb(var(--wx-surface-high)); border-radius: var(--wx-radius-md); border-bottom-color: transparent; }
-.track-row:has(+ .track-current) { border-bottom-color: transparent; }
-.track-current p:first-child { color: rgb(var(--wx-primary)); }
+/* the playing track: a speaker in place of its number, whose waves come and go with the music (sound-levels.js), and a bold title. Its colour
+   alone is not enough: in some themes it is nearly the text's */
+:is(.track-current .track-name, .pl-line.current .pl-title, .queue-row.current .queue-title) { color: rgb(var(--wx-primary)); font-weight: 600; }
+.playing-icon { width: 16px; height: 16px; color: rgb(var(--wx-primary)); }
+.line-art { position: relative; display: block; width: 40px; height: 40px; }
+.line-art .playing-icon { position: absolute; inset: 0; width: 40px; height: 40px; padding: 11px; border-radius: var(--wx-radius); background: rgb(var(--wx-scrim) / 0.6); color: rgb(var(--wx-on-scrim)); }
 .track-now { display: none; color: rgb(var(--wx-primary)); }
-.track-current .track-now { display: inline; }
+.track-current .track-now { display: block; }
 .track-current .track-no, .track-playable:hover .track-now { display: none; }
 @media (hover: none) {  /* a finger: the hover stays on the row that was tapped, which is the one that plays */
-  .track-current:hover .track-now { display: inline; }
+  .track-current:hover .track-now { display: block; }
   .track-current:hover .track-play { display: none; }
 }
 
 /* ── queue ──────────────────────────────────────────────── */
 .track-actions { display: none; gap: 2px; }
-.track-row .track-actions { display: inline-flex; visibility: hidden; margin-block: -4px; }  /* their room is kept: a title does not wrap again under the mouse */
-.track-row:hover .track-actions { visibility: visible; }
-@media (hover: none) { .track-actions, .track-row .track-actions { display: inline-flex; visibility: visible; margin-block: 0; } }  /* touch screens: always visible */
+@media (hover: hover) { .track-row:not(:hover, :has(:focus-visible)) .track-dots:not([aria-expanded="true"]) { opacity: 0; } }  /* its room is kept: a title does not wrap again under the mouse */
+@media (hover: none) { .track-actions { display: inline-flex; } }  /* touch screens: always visible */
 .track-action {
   width: 28px;
   height: 28px;
@@ -978,7 +984,7 @@ body.has-now-playing.np-tall-seek .queue-drawer [role="tabpanel"] { padding-bott
   border-radius: var(--wx-radius-lg);
   cursor: pointer;
 }
-.queue-row:hover { background: rgb(var(--wx-surface-high) / 0.6); }
+@media (hover: hover) { .queue-row:hover { background: rgb(var(--wx-surface-high) / 0.6); } }
 .queue-row.played { opacity: 0.45; }
 /* the three titles and the close button on one line: as large as the text size says, smaller where there is no room (a narrow phone, very
    large text). --tabs-em: how wide "History Album Up next" is in the theme's face, in em; 84px: the gaps and the button */
@@ -994,9 +1000,7 @@ body.has-now-playing.np-tall-seek .queue-drawer [role="tabpanel"] { padding-bott
 .history-outcome.playing { color: rgb(var(--wx-primary)); }
 .history-resume { font-size: var(--wx-text-2xs); color: rgb(var(--wx-primary)); border: 1px solid rgb(var(--wx-primary) / .35); border-radius: var(--wx-radius-full); padding: 2px 8px; white-space: nowrap; }
 .history-resume:hover { background: rgb(var(--wx-primary) / .1); }
-.queue-row.current { background: rgb(var(--wx-primary) / 0.08); }
 .queue-row .queue-episode { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }  /* its end tells one from another */
-.queue-row.current .queue-title { color: rgb(var(--wx-primary)); }
 .queue-section {
   padding: 1rem 0.5rem 0.25rem;
   font-size: var(--wx-text-3xs);
@@ -1020,8 +1024,6 @@ body.has-now-playing.np-tall-seek .queue-drawer [role="tabpanel"] { padding-bott
 
 /* a track's three buttons; one with a menu of them where there is little room: a phone, the drawer */
 .track-menu { display: none; }
-.drawer-tracks .track-wide { display: none; }
-.drawer-tracks .track-menu { display: inline-flex; }
 @media (max-width: 639px) {
   .track-wide { display: none; }
   .track-menu { display: inline-flex; }
@@ -1085,9 +1087,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
   cursor: pointer;
 }
 .pl-line:last-child { border-bottom: none; }
-.pl-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }
-.pl-line.current { background: rgb(var(--wx-surface-high)); border-radius: var(--wx-radius-md); }
-.pl-line.current .pl-title { color: rgb(var(--wx-primary)); }
+@media (hover: hover) { .pl-line:hover { background: rgb(var(--wx-surface-high) / 0.5); } }
 .pl-text { position: relative; }
 .pl-text .pod-bar { position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; margin: 0; }  /* not taller for it: a dragged line counts on equal ones */
 .pl-line.gone { cursor: default; }

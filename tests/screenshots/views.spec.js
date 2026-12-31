@@ -1898,37 +1898,77 @@ test.describe('Album', () => {
     await expect(list).toHaveScreenshot('album-box-set.png');
   });
 
-  test('long titles: two lines, "Show all" for the rest, and nothing moves', async ({ page }) => {
+  test('an album\'s lines: all of one height, two lines of title at most, the whole one in the menu', async ({ page }) => {
     await openLongTitles(page);
     const list = page.locator('#detail-body .tracklist');
     const row = n => list.locator('.track-row').nth(n);
     await list.scrollIntoViewIfNeeded();
     await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
-    await expect(row(0).locator('.track-more')).toHaveText('Show all');
-    await expect(row(5).locator('.track-more')).toBeHidden();  // a short one
-    await expect(row(0).locator('.track-name')).toHaveText(LONG_TITLES[0]);
     const lines = n => row(n).locator('.track-name').evaluate(p => Math.round(p.clientHeight / parseFloat(getComputedStyle(p).lineHeight)));
     expect([await lines(0), await lines(5)]).toEqual([2, 1]);
+    expect(await list.locator('.track-row').evaluateAll(rows => [...new Set(rows.map(r => r.offsetHeight))])).toEqual([56]);
     await expect(list).toHaveScreenshot('album-long-titles.png');
+
+    // between what is seen: time, 16, heart, 16, dots, 20 to the edge; what a finger can tap is as high as the line and 40 wide
+    await row(0).hover();
+    const [time, heart, dots, edge] = await row(0).evaluate(r => {
+      const box = el => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
+      return [box(r.querySelector('.track-length')), r.querySelector('.heart-btn i').getBoundingClientRect(), r.querySelector('.track-dots i').getBoundingClientRect(), r.getBoundingClientRect()]
+        .map(b => ({ left: b.left, right: b.right }));
+    });
+    const seen = { left: dots.left + 6.5, right: dots.right - 6.5 };  // the dots in the middle of their 16
+    for (const [gap, wanted] of [[heart.left - time.right, 16], [seen.left - heart.right, 16], [edge.right - seen.right, 20]]) expect(Math.abs(gap - wanted)).toBeLessThan(1.3);  // a letter's own room
+    for (const b of await row(0).locator('.heart-btn, .track-dots').evaluateAll(all => all.map(e => [e.offsetWidth, e.offsetHeight]))) {
+      expect(b[0]).toBe(40);
+      expect(b[1]).toBeGreaterThan(53);
+    }
 
     const plays = [];
     page.on('request', r => { if (r.method() === 'POST') plays.push(r.url()); });
-    await row(0).locator('.track-more').click();
-    await expect(row(0).locator('.track-more')).toHaveAttribute('aria-expanded', 'true');
-    await expect(row(0).locator('.track-piece')).toHaveCount(5);
-    await expect(list).toHaveScreenshot('album-long-title-open.png');
-    await page.evaluate(() => _renderAlbumBody(_currentAlbum));  // drawn again after an edit: still open
-    await expect(row(0).locator('.track-more')).toHaveText('Show less');
-    await row(0).locator('.track-more').click();
-    expect(await lines(0)).toBe(2);
-    expect(plays, 'Show all plays nothing').toEqual([]);
-
-    const height = await row(1).evaluate(r => r.offsetHeight);
-    await row(1).hover();
-    expect(await row(1).evaluate(r => r.offsetHeight), 'the row keeps its height under the mouse').toBe(height);
-    await page.waitForTimeout(900);
-    await expect(page.locator('.sliding')).toHaveCount(0);
+    await row(0).locator('.track-dots').click();
+    const menu = page.locator('.pop-menu');
+    await expect(menu.locator('.pop-head p').first()).toHaveText(LONG_TITLES[0]);
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await expect(page).toHaveScreenshot('album-track-menu.png');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    expect(plays, 'the menu plays nothing').toEqual([]);
   });
+
+  const waves = page => page.locator('#detail-body .track-current .playing-icon .wave').evaluateAll(all => all.map(w => w.style.opacity).join(' '));
+
+  test('the playing line: its waves follow the music, and one answer is asked for a track', async ({ page }) => {
+    let asked = 0;
+    await openLongTitles(page);
+    await page.route('**/api/tracks/*/meters', r => { asked += 1; return r.fallback(); });
+    const now = page.locator('#detail-body .track-current');
+    await expect(now.locator('.playing-icon')).toHaveCount(1);
+    expect(await now.evaluate(e => getComputedStyle(e).backgroundColor), 'no ground').toBe('rgba(0, 0, 0, 0)');
+    await now.scrollIntoViewIfNeeded();
+    expect([asked, await waves(page)], 'not at once: who goes through an album asks for none').toEqual([0, '  ']);
+    await expect.poll(() => waves(page), { timeout: 8000 }).not.toBe('  ');
+    const one = await waves(page);
+    let ms = FAKE.NOW * 1000;
+    await expect.poll(async () => { await page.clock.setFixedTime(new Date(ms += 400)); return waves(page); }).not.toBe(one);  // the tests' clock stands still by itself
+    expect(asked).toBe(1);
+  });
+
+  for (const [why, before] of [
+    ['less movement is asked for', page => page.emulateMedia({ reducedMotion: 'reduce' })],
+    ['the music is paused', page => page.evaluate(() => { playerState.playing = false; const f = _applyState; window._applyState = (s, z) => f({ ...s, playing: false }, z); PlayingIcon.look(); })],
+    ['the line is not on the screen', page => page.evaluate(() => { document.querySelector('#detail-body .tracklist').style.marginTop = '4000px'; })],
+    ['the page is not looked at', page => page.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true }); })],
+    ['the Now Playing screen lies over it', page => page.evaluate(() => document.body.classList.add('np-full-open'))],
+  ]) {
+    test(`the playing line stays still, and asks for no levels: ${why}`, async ({ page }) => {
+      let asked = 0;
+      await openLongTitles(page);
+      await before(page);
+      await page.route('**/api/tracks/*/meters', r => { asked += 1; return r.fallback(); });
+      await page.waitForTimeout(5500);
+      expect([asked, await waves(page)]).toEqual([0, '  ']);
+    });
+  }
 
   test('a cut title slides under the mouse, one at a time; the polls do not stop it', async ({ page }) => {
     test.skip(!isDesktop(page));

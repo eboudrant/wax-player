@@ -127,32 +127,13 @@
   <h2>Track row</h2>
   <div class="lab-component">
     <div class="lab-stage" style="display:block">
-      <div class="track-row track-playable" style="max-width:640px">
-        <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">3</span><i class="bi bi-play-fill track-play"></i></span>
-        <div class="min-w-0"><p class="text-sm text-on-surface truncate">Harbour Lights</p></div>
-        <span class="flex items-center gap-2">
-          <span class="track-actions"><button class="track-action" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
-            <button class="track-action" title="Add to queue"><i class="bi bi-plus-lg"></i></button></span>
-          <span class="font-label text-xs text-outline tabular-nums">12<span class="hidden md:inline"> plays</span></span>
-          <span id="heart-row"></span>
-          <span class="font-label text-sm text-on-surface-v tabular-nums">4:05</span>
-        </span>
-      </div>
+      <div id="lab-tracks" style="max-width:640px"></div>
     </div>
-    <div class="lab-stage" style="display:block; border-top:1px solid rgb(var(--wx-outline-v) / 0.2)">
-      <div class="track-row track-playable track-current" style="max-width:640px">
-        <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">4</span><i class="bi bi-volume-up-fill track-now" role="img" aria-label="Playing"></i><i class="bi bi-play-fill track-play"></i></span>
-        <div class="min-w-0"><p class="text-sm text-on-surface truncate">The Long Way Round</p></div>
-        <span class="font-label text-sm text-on-surface-v tabular-nums">3:41</span>
-      </div>
-    </div>
-    <div class="lab-stage" style="display:block; border-top:1px solid rgb(var(--wx-outline-v) / 0.2)">
-      <div id="lab-long-titles" style="max-width:640px"></div>
-    </div>
-    <div class="lab-meta"><b>Long titles</b> (longtitles.js): two lines, then "Show all"; nothing moves in a list of tracks. Where there is one line only, a
-      cut title slides under the mouse (the album cards above) <code>data-slide</code></div>
-    <div class="lab-meta"><b>Classes</b> <code>track-row</code> <code>track-playable</code> <code>track-actions</code> <code>track-action</code> <code>track-current</code> (the playing one) ·
-      <b>Tokens</b> on-surface, outline, surface-high, primary, radius-md</div>
+    <div class="lab-meta"><b>From</b> <code>_tracklistHtml()</code> (album.js) <code>PlayingIcon</code> (sound-levels.js) <code>Playlists.trackDots()</code> · Every line as high as two lines of
+      title; a longer one is cut, and whole at the top of the menu. The playing one: a speaker whose waves follow the music, a bold title. Where there is one
+      line only, a cut title slides under the mouse (the album cards above) <code>data-slide</code></div>
+    <div class="lab-meta"><b>Classes</b> <code>track-row</code> <code>track-playable</code> <code>track-end</code> <code>track-dots</code> <code>playing-icon</code> <code>track-current</code> (the playing one) ·
+      <b>Tokens</b> on-surface, outline, surface-high, primary, leading-sm</div>
   </div>
 
   <h2>Edit a field</h2>
@@ -350,6 +331,7 @@
 <script src="../js/albumedit.js"></script>
 <script src="../js/numberboxes.js"></script>
 <script src="../js/meter-scale.js"></script>
+<script src="../js/sound-levels.js"></script>
 <script src="../js/meter-faces.js"></script>
 <script src="lab.js"></script>
 <script>
@@ -387,12 +369,11 @@
   document.getElementById('pod-go-on').innerHTML = Podcasts.goOnHtml({ ...episode, id: 2, title: 'Night Drive 31: After rain', position: 4740 }, { title: 'Night Drive', art_hash: '' });
   document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl');
   document.getElementById('heart-on').innerHTML = heartButton('album', 2, true, 'text-xl');
-  document.getElementById('heart-row').innerHTML = heartButton('track', 3, true);
-  const mix = document.getElementById('lab-long-titles');
+  const mix = document.getElementById('lab-tracks');
   mix.innerHTML = `<div class="tracklist">${_tracklistHtml({ id: 1, title: 'Harbour Mix', artist: 'Nell Arbor', tracks: [
     { id: 1, track_no: 1, duration: 653, title: '01 Nell Arbor. Lantern Street / 02 The Lowlands with Tomas Reyes. Not Another Winter - Night Ferry Mix / 03 Quill. Copper Wire - The Long Dub / 04 Birch. It Only Just Started' },
-    { id: 2, track_no: 2, duration: 412, title: 'Last Tram Home' }] })}</div>`;
-  TrackTitles.watch(mix);
+    { id: 2, track_no: 2, duration: 412, title: 'Last Tram Home', liked: true, plays: 12 }] })}</div>`;
+  mix.querySelector('.track-row').classList.add('track-current');
   // the meter faces of meter-faces.js, still: the needle at -10 dB, a peak lit on the right
   const faces = document.getElementById('faces');
   faces.innerHTML = MeterFaces.names.map(f => `<div class="lab-state"><small>${f}</small>${[0, 1].map(ch =>

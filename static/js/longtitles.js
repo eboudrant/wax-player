@@ -1,57 +1,9 @@
 // ─────────────────────────────────────────────────────────────────
 //  LONG TITLES
-//  TrackTitles: an album's list of tracks. A title takes two lines, "Show all" opens the rest of a longer one (some files of a mix have
-//  their whole tracklist as a title: one line for each piece then). Nothing moves there.
 //  Marquee: where there is room for one line only. A cut title slides to its end, never two at the same time: the one under the mouse, and
 //  on a touch screen, where nothing is under a mouse, only the title that plays, once for each track. Nothing slides where the device asks
 //  for less movement: the whole title is a tooltip then.
 // ─────────────────────────────────────────────────────────────────
-
-const TrackTitles = (() => {
-  const open = new Set();  // ids of the tracks shown whole: an album is drawn again after an edit
-  let sizes = null;
-
-  /** The title, a longer one in pieces that take a line each once it is open: "A / B / C". */
-  function html(t) {
-    const parts = String(t.title ?? '').split(/(\s+\/\s+)/);
-    const text = parts.length < 3 ? esc(t.title)
-      : parts.map((p, i) => `<span class="${i % 2 ? 'track-cut' : 'track-piece'}">${esc(p)}</span>`).join('');
-    return `<p ${rowKey()} class="track-name text-sm text-on-surface">${text}</p>
-          <button class="track-more" aria-expanded="${open.has(t.id)}" data-on-click="event.stopPropagation();TrackTitles.toggle(this, ${t.id})">${open.has(t.id) ? 'Show less' : 'Show all'}</button>`;
-  }
-
-  function toggle(btn, id) {
-    const on = !open.has(id);
-    if (on) open.add(id); else open.delete(id);
-    btn.closest('.track-row').classList.toggle('whole', on);
-    btn.setAttribute('aria-expanded', String(on));
-    btn.textContent = on ? 'Show less' : 'Show all';
-  }
-
-  /** "Show all" only under a title that two lines do not hold. All read first, then written: an album can have hundreds. */
-  function _measure(list) {
-    const rows = [...list.querySelectorAll('.track-row:not(.whole)')].map(row => {
-      const p = row.querySelector('.track-name');
-      return [row, p.scrollHeight > p.clientHeight + 2];
-    });
-    for (const [row, long] of rows) row.classList.toggle('long', long);
-  }
-
-  /** After a list is drawn: measured now, and again when its width or the fonts change. */
-  function watch(root) {
-    const list = root?.querySelector('.tracklist');
-    if (!list) return;
-    _measure(list);
-    if (!window.ResizeObserver) return;
-    if (!sizes) {
-      sizes = new ResizeObserver(entries => entries.forEach(e => _measure(e.target)));
-      document.fonts?.addEventListener?.('loadingdone', () => document.querySelectorAll('.tracklist').forEach(_measure));
-    }
-    root.querySelectorAll('.tracklist').forEach(el => sizes.observe(el));
-  }
-
-  return { html, toggle, watch, isOpen: id => open.has(id) };
-})();
 
 const Marquee = (() => {
   const AREAS = '.queue-row, .tl-track, .pod-line, .pod-go-on, [data-album-id], .np-words, .npf-info';  // what the mouse is over; its [data-slide] is the title that slides
@@ -125,4 +77,3 @@ const Marquee = (() => {
   return { text, playing, stop };
 })();
 
-Acts.of('TrackTitles', TrackTitles, 'toggle');

@@ -809,6 +809,7 @@ function _markCurrentTrack() {
     else title?.removeAttribute('aria-current');
   });
   Playlists.mark();
+  PlayingIcon.look();
 }
 
 // ── the server's clock: the VU meters place the precise position (state.clock) on this page's time ──
@@ -915,7 +916,7 @@ function _queueRowHtml(it, total, current = -1) {
   const episode = isEpisode(it), goesOn = episode && !it.current && Podcasts.begun(it);  // `played` of an episode: this person has heard it, not that its turn is over
   const cls = it.current ? 'current' : (it.played && !episode ? 'played' : '');
   const steps = Jam.steps(it);  // a jam: a song moves among the host's own only
-  const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
+  const buttons = it.current ? '' : `
 ${steps && !steps.some(Boolean) ? '' : `
       <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${steps ? (steps[0] ? '' : 'disabled') : it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
       <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${steps ? (steps[1] ? '' : 'disabled') : it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>`}
@@ -923,7 +924,7 @@ ${steps && !steps.some(Boolean) ? '' : `
   const title = episode ? titleBeside(it) : it.title;
   return `
     <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" data-on-click="queueJump(${key})" title="Play this ${episode ? 'episode' : 'track'}">
-      ${art}
+      <span class="line-art">${art}${it.current ? PlayingIcon.html() : ''}</span>
       <div class="min-w-0">
         <p ${rowKey([title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate${episode ? ' queue-episode' : ''}">${esc(title)}</p>
         <p class="text-xs text-on-surface-v truncate">${episode ? esc([it.album, goesOn && Podcasts.leftText(it)].filter(Boolean).join(' · ')) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
@@ -971,6 +972,7 @@ async function _loadQueue(force = false, opened = false) {
     html += _queueRowHtml(it, total, q.index);  // nothing moves above the current track: that is the past
   });
   const held = holdPlace(list, () => Keys.keep(list, () => { list.innerHTML = html; }));
+  PlayingIcon.look();
   if (opened || !held) list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
   return true;
 }

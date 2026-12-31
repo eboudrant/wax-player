@@ -61,20 +61,16 @@ function _tracklistHtml(album, only = null) {
       header = _discHeadingHtml(album, t);
     }
     return `${header}
-      <div class="track-row track-playable${TrackTitles.isOpen(t.id) ? ' whole' : ''}" data-track-id="${t.id}" data-on-click="playAlbum(${album.id}, ${i})" title="Play from here">
-        <span class="font-label text-xs text-outline text-right tabular-nums"><span class="track-no">${t.track_no || ''}</span><i class="bi bi-volume-up-fill track-now" role="img" aria-label="Playing"></i><i class="bi bi-play-fill track-play"></i></span>
+      <div class="track-row track-playable" data-track-id="${t.id}" data-on-click="playAlbum(${album.id}, ${i})" title="Play from here">
+        <span class="track-place font-label text-xs text-outline tabular-nums"><span class="track-no">${t.track_no || ''}</span>${PlayingIcon.html('track-now')}<i class="bi bi-play-fill track-play"></i></span>
         <div class="min-w-0">
-          ${TrackTitles.html(t)}
+          <p ${rowKey()} class="track-name text-sm text-on-surface${various && t.artist ? ' truncate' : ''}">${esc(t.title)}</p>
           ${various && t.artist ? `<p class="text-xs text-on-surface-v truncate">${esc(t.artist)}</p>` : ''}
         </div>
-        <span class="flex items-center gap-2">
-          <span class="track-actions" data-on-click="event.stopPropagation()">
-            ${Playlists.trackButtons(t.id)}
-          </span>
-          ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">
-            ${t.plays}<span class="hidden md:inline"> play${t.plays === 1 ? '' : 's'}</span><span class="md:hidden">×</span></span>` : ''}
-          <span data-on-click="event.stopPropagation()">${heartButton('track', t.id, t.liked)}</span>
+        <span class="track-end">
+          ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">${t.plays} play${t.plays === 1 ? '' : 's'}</span>` : ''}
           <span class="track-length font-label text-sm text-on-surface-v tabular-nums">${fmtDuration(t.duration)}</span>
+          <span class="track-buttons" data-on-click="event.stopPropagation()">${heartButton('track', t.id, t.liked)}${Playlists.trackDots(t.id, t.plays || t.listened >= 60 ? _playsTitle(t) : '')}</span>
         </span>
       </div>`;
   }).join('');
@@ -157,7 +153,6 @@ ${_pathsHtml(album)}
   if (field) field.value = typed;
   if (field && typing) field.focus({ preventScroll: true });
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
-  TrackTitles.watch(document.getElementById('detail-body'));
 }
 
 // ── about this album (MusicBrainz + Wikipedia, fetched by the server after scans) ──
@@ -293,10 +288,9 @@ async function loadDrawerAlbum(force = false) {
           ${Labels.chips(album.labels)}
       ${discogsChip(album)}
     </div>
-    <div data-rows class="bg-surface-low rounded-lg px-2 py-1 tracklist drawer-tracks">${_tracklistHtml(album)}</div>
+    <div data-rows class="bg-surface-low rounded-lg py-1 tracklist">${_tracklistHtml(album)}</div>
     <div id="drawer-album-info" class="pt-4">${_albumInfoHtml(album)}</div>`;
   _markCurrentTrack();
-  TrackTitles.watch(el);
   el.querySelector('.track-current')?.scrollIntoView({ block: 'nearest' });
 }
 

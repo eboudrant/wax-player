@@ -308,7 +308,7 @@ const Playlists = (() => {
     return `
       <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="Play from here"`}>
         <button class="pl-handle" title="Move" aria-label="Move ${esc(title)}: arrow keys, up or down"><i class="bi bi-grip-vertical"></i></button>
-        ${art}
+        <span class="line-art">${art}</span>
         <div class="pl-text min-w-0">
           <p ${gone ? 'data-act="row" tabindex="0"' : rowKey([title, i.artist].filter(Boolean).join(', '))} data-slide class="pl-title text-sm text-on-surface truncate">${esc(title)}</p>
           <p class="text-xs text-on-surface-v truncate">${sub}</p>
@@ -356,6 +356,9 @@ const Playlists = (() => {
     document.querySelectorAll('.pl-line[data-track-id]').forEach(row => {
       const on = Number(row.dataset.trackId) === id, title = row.querySelector('[data-act="row"]');
       row.classList.toggle('current', on);
+      const art = row.querySelector('.line-art'), icon = art.querySelector('.playing-icon');
+      if (on && !icon) art.insertAdjacentHTML('beforeend', PlayingIcon.html());
+      else if (!on) icon?.remove();
       if (on) title.setAttribute('aria-current', 'true');
       else title.removeAttribute('aria-current');
     });
@@ -725,10 +728,18 @@ const Playlists = (() => {
       <button class="track-action track-menu" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>`;
   }
 
+  /** One button with the three, in an album's list. `says`: a line under the title in its menu. */
+  function trackDots(id, says = '') {
+    return `<button class="track-action track-dots" data-says="${esc(says)}" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots-vertical"></i></button>`;
+  }
+
   const forAdding = run => [{ name: 'Add to a playlist', icon: ICON, run }];
 
+  /** The whole title is at its top: a line shows two lines of it at most, and some are a tracklist. */
   function trackMenu(el, id) {
+    const title = el.closest('[data-track-id]')?.querySelector('[data-act="row"]')?.textContent;
     PopMenu.toggle(el, `track:${id}`, () => [
+      ...(title ? [{ head: title, says: el.dataset.says }] : []),
       { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueTracks([id], 'next') },
       { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueTracks([id], 'end') },
       ...forAdding(() => addTrack(id, el)),
@@ -763,7 +774,7 @@ const Playlists = (() => {
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
     nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
-    trackButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
+    trackButtons, trackDots, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();
 
