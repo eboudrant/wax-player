@@ -27,7 +27,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, episodeformat, episodelevels, outward, podcastfeed, podcastpictures, podcasttitles, profiles, renderers
+from server import config, database, episodeformat, episodelevels, outward, podcastfeed, podcastpictures, podcastrelay, podcasttitles, profiles, renderers
 
 log = logging.getLogger("wax-player")
 
@@ -594,9 +594,9 @@ def quality(size: int, sound: episodeformat.Sound, seconds: float) -> dict:
     return {"codec": sound.codec, "bitrate": kbps, "sample_rate": sound.sample_rate, "bits": sound.bits}
 
 
-def saw_file(asked: int, size: int, sound: episodeformat.Sound, length: float = 0.0) -> None:
+def saw_file(asked: int, size: int, sound: episodeformat.Sound, length: float = 0.0, whole: bool = False) -> None:
     """The file of an episode was looked at: remembered, until one of another size comes. For all who follow its podcast, so never for a play in
-    private. `length`: seconds, when they were measured."""
+    private. `length`: seconds, when they were measured. `whole`: all of the file was here, else only its first bytes, which may know less."""
     with database.lock():
         c = database.conn()
         try:
@@ -604,11 +604,8 @@ def saw_file(asked: int, size: int, sound: episodeformat.Sound, length: float = 
             if row:
                 before = tuple(row)
                 now = (size, *sound, length)
-                if before[0] == size:  # the first bytes say less than the whole file did; "mp3" without a rate is only a guess, by a tag
-                    if before[1] and sound.codec == "mp3" and not sound.sample_rate:
-                        now = (size, before[1], *now[2:])
-                    if not before[1] or now[1] in ("", before[1]):
-                        now = tuple(n or b for n, b in zip(now, before, strict=True))
+                if before[0] == size:
+                    now = (*(now if whole or not before[1] else before)[:-1], length or before[-1])
                 if now != before:
                     c.execute(
                         "UPDATE u.podcast_episodes SET size = ?, codec = ?, sample_rate = ?, bits = ?, lead = ?, length = ? WHERE id = ?",
@@ -684,9 +681,10 @@ def goes_on_at(position: float, played: bool) -> float:
     return 0.0 if played else max(0.0, position - EARLIER)
 
 
-def as_track(asked: int) -> dict | None:
+def as_track(asked: int, plays: podcastrelay.File | None = None) -> dict | None:
     """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
-    track's number asks here (database.get_track knows no episode), so no program ever gets one."""
+    track's number asks here (database.get_track knows no episode), so no program ever gets one. `plays`: the file
+    that this player was sent, for who hears it: it may be another one than what is remembered, or none is."""
     rows = database.query(
         "SELECT e.title, e.duration, e.podcast, e.codec, e.sample_rate, e.bits, e.size, e.lead, e.length, p.title AS name, p.picture"
         " FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
@@ -708,7 +706,7 @@ def as_track(asked: int) -> dict | None:
         "disc_name": "",
         "art_hash": podcastpictures.known(e["picture"]),
         "duration": e["duration"],
-        **_quality(e),
+        **(quality(plays.size, plays.sound, e["duration"]) if plays and plays.size != e["size"] else _quality(e)),
     }
 
 

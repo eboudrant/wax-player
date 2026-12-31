@@ -8,6 +8,7 @@ program is started.
 
 from __future__ import annotations
 
+import io
 from typing import BinaryIO, NamedTuple
 
 
@@ -15,7 +16,7 @@ class Sound(NamedTuple):
     codec: str = ""
     sample_rate: int = 0
     bits: int = 0
-    lead: int = 0  # bytes in front of the sound: a tag, often with a picture
+    lead: int = 0  # bytes that are no sound: a tag, often with a picture
 
 
 MUCH = 4096
@@ -48,7 +49,8 @@ def of(head: bytes, kind: str) -> Sound:
 def of_file(f: BinaryIO, kind: str) -> Sound:
     """The same of a file that is here whole: a picture may be longer than what the relay looks at, and an MP4 may say what it is at its end."""
     if kind == "audio/mp4":
-        return _checked(_of(_movie(f), kind), 0)
+        movie, lead = _movie(f)
+        return _checked(_of(movie, kind), lead)
     at, head = 0, f.read(MUCH)
     for _ in range(3):
         if kind != "audio/mpeg" or not (n := _tag(head)):
@@ -64,24 +66,31 @@ def _checked(found: tuple[str, int, int], lead: int) -> Sound:
     return Sound(codec, rate if codec and 0 < rate <= MOST_RATE else 0, bits if codec and 0 < bits <= 32 else 0, lead)
 
 
-def _movie(f: BinaryIO) -> bytes:
-    """The description of an MP4, wherever it stands."""
-    at = 0
+def _movie(f: BinaryIO) -> tuple[bytes, int]:
+    """The description of an MP4, wherever it stands, and how many of its bytes are no sound."""
+    whole = f.seek(0, io.SEEK_END)
+    at, movie, sound = 0, b"", 0
     for _ in range(50):
         f.seek(at)
         box = f.read(16)
         size = int.from_bytes(box[:4], "big")
         if size == 1:
             size = int.from_bytes(box[8:16], "big")
+        elif size == 0:
+            size = whole - at  # to the end
         if len(box) < 8 or size < 8:
-            return b""
-        if box[4:8] == b"moov":
+            break
+        if box[4:8] == b"moov" and not movie:
             f.seek(at)
-            return f.read(min(size, MOVIE))
+            movie = f.read(min(size, MOVIE))
+        if box[4:8] == b"mdat":
+            sound += min(size, whole - at)
         at += size
-        if at >= 2**40:
-            return b""
-    return b""
+        if at >= whole:
+            break
+    else:
+        sound = 0  # in more pieces than are counted here
+    return movie, whole - sound if sound else 0
 
 
 def _of(head: bytes, kind: str) -> tuple[str, int, int]:

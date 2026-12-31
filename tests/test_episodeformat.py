@@ -44,12 +44,21 @@ class Formats(unittest.TestCase):
             with self.subTest(how):
                 sound = test_episodewave.sound(*how, seconds=1)
                 self.assertEqual(podcastrelay.kind(sound), kind)
-                self.assertEqual(self.both(sound, kind), (Sound(*wanted), Sound(*wanted)))
+                self.assertEqual([s[:3] for s in self.both(sound, kind)], [wanted, wanted])
 
     def test_an_mp4_that_says_it_at_its_end(self):
         for codec in ("aac", "alac"):
             sound = test_episodewave.sound("-c:a", codec, "-f", "ipod")
-            self.assertEqual(self.both(sound, "audio/mp4"), (Sound(), Sound(codec, 44100)))
+            first, whole = self.both(sound, "audio/mp4")
+            self.assertEqual((first, whole[:3]), (Sound(), (codec, 44100, 0)))
+            self.assertTrue(0 < whole.lead < len(sound) / 2)
+            cover = sound + struct.pack(">I4s", 100_008, b"free") + bytes(100_000)
+            self.assertEqual(episodeformat.of_file(io.BytesIO(cover), "audio/mp4").lead, whole.lead + 100_008)
+
+    def test_an_mp4_in_many_pieces(self):
+        sound = test_episodewave.sound("-movflags", "frag_keyframe+empty_moov", "-frag_duration", "100000", "-f", "ipod")
+        self.assertGreater(sound.count(b"mdat"), 50)
+        self.assertEqual(episodeformat.of_file(io.BytesIO(sound), "audio/mp4"), Sound("aac", 44100))
 
     def test_a_picture_in_front_of_the_sound(self):
         sound = tagged(test_episodewave.sound("-c:a", "libmp3lame", "-id3v2_version", "0", "-f", "mp3", seconds=1), 90_000)
@@ -121,8 +130,33 @@ class Remembered(test_podcastrelay.Publisher):
         self.assertEqual(self.server.asked, [], "nobody is asked for it")
         self.look()
         self.assertEqual(self.told(), UNKNOWN)
-        track = player._track(self.number)
-        self.assertEqual({k: track[k] for k in UNKNOWN}, {"codec": "mp3", "bitrate": 64, "sample_rate": 0, "bits": 0})
+        for entry, wanted in ((player.Entry(1, self.number, kind="audio/mpeg"), "mp3"), (player.Entry(2, self.number), "")):
+            self.assertEqual(player._track(self.number, player._sent(entry))["codec"], wanted, "nor to who has it in a queue")
+
+    def test_what_plays_is_told_and_not_the_file_of_before(self):
+        self.look()
+        episodewave.saw(self.number)
+        self.sound = tagged(self.plain + self.plain, 5000)
+        self.look()
+        track = player._track(self.number, podcastrelay.known(self.number))
+        self.assertEqual((track["bitrate"], self.told()["bitrate"]), (128, 64))
+
+    def test_two_tags(self):
+        self.sound = tagged(tagged(self.plain, 20_000), 5000)
+        self.look()
+        self.fetched()
+        known = self.told()
+        self.assertEqual(known["bitrate"], 64)
+        episodewave.saw(self.number)
+        self.assertEqual(self.told(), known)
+
+    def test_the_whole_file_is_no_mp3(self):
+        self.sound = tagged(test_episodewave.sound("-c:a", "mp2", "-f", "mp2"), 5000)
+        self.look()
+        episodewave.saw(self.number)
+        self.assertEqual(self.told()["codec"], "mp3")
+        self.fetched()
+        self.assertEqual(self.told(), UNKNOWN)
 
     def test_listened_to(self):
         self.look()

@@ -7,7 +7,7 @@ Prompts summary: "could we have the audio quality", "on podcast". A track says "
 - The API, additions only: `codec`, `bitrate` (the average, in kbit/s), `sample_rate` and `bits` for an episode, wherever one is answered. `""` and 0 while they are not known.
 - The publisher is never asked for this. It comes from the first bytes and the size, which the server sees before an episode plays, and from the whole file when that is here for the waveform.
 - Told to everybody who follows the podcast once somebody listened to it for half a minute, or once its waveform was made. A play in private listening is remembered nowhere: only who plays it sees it, while it plays.
-- The average leaves out the tag in front of the sound, often with a picture. For MP3 and AAC the usual number is told when the average is within 3 % of it. By the feed's length at first, by the real one after the waveform.
+- The average leaves out the tag in front of the sound, often with a picture, and what is no sound in an MP4 (once the whole file was here). For MP3 and AAC the usual number is told when the average is within 3 % of it. By the feed's length at first, by the real one after the waveform.
 - Rather nothing than something that is not so: an MP4 is AAC or ALAC only where it says so.
 - Kept with the episode, and replaced when the publisher sends a file of another size.
 - The page does not show it yet.

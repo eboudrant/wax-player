@@ -255,7 +255,7 @@ def _saw(number: int, size: int, sound: episodeformat.Sound, seconds: float = 0.
     """The whole file was here."""
     with contextlib.suppress(sqlite3.Error):
         if (plays := podcastrelay.known(number)) is None or plays.size == size:  # else another one plays by now
-            podcasts.saw_file(number, size, sound, seconds)
+            podcasts.saw_file(number, size, sound, seconds, whole=True)
 
 
 def saw(number: int) -> None:
