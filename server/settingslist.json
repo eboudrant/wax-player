@@ -4,7 +4,7 @@
       {"id": "queue_mode", "name": "Queue", "kind": "choice", "words": "automatic zones shared", "path": "/api/settings/queue_mode", "field": "mode", "choices": [
         {"value": "auto", "name": "Automatic", "help": "Shows what plays at home. A phone, tablet or browser that plays music itself stays on its own."},
         {"value": "device", "name": "A queue per device", "help": "Each phone, tablet and browser chooses the device it plays on, and each device has its own queue."},
-        {"value": "shared", "name": "One queue for every device", "help": "One queue and one current device for everybody. Choosing another device moves the queue there."}]}]},
+        {"value": "shared", "name": "One queue for every device", "help": "One queue and one current device at home for everybody. Choosing another one moves the queue there. A phone, tablet or browser is seen only by itself: who plays there has a queue of their own."}]}]},
     {"each": "device", "settings": [
       {"id": "max_volume", "name": "Max volume", "help": "The device's own knob and app can still go higher.", "words": "loud louder limit", "kind": "range", "min": 5, "max": 100, "step": 5,
        "says": {"100": "No limit"}, "home": true, "path": "/api/renderers/max_volume", "field": "max_volume"},

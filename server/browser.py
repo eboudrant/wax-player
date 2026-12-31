@@ -40,7 +40,7 @@ from server.upnp.device import AVT, MEDIA_RENDERER, RC, Device, Service, UpnpErr
 STALE = 120.0  # seconds without a sync: the page is gone. Long: a hidden tab syncs as little as once a minute
 # (Chrome slows down timers of background tabs); a page that closes says so at once (POST /api/browser/bye)
 AWAY_SHORT = 600.0  # seconds without the server after which a browser that has gone quiet does not start to sound again by itself
-FORGET = 3600.0  # a browser that has not synced for an hour leaves the registry (unless selected)
+FORGET = 3600.0  # a browser that has not synced for an hour leaves the registry
 COUNT_MOST = 1_000_000_000  # of the numbers a page says back: far from where a client's own numbers end
 STATES = {"PLAYING", "PAUSED_PLAYBACK", "STOPPED", "TRANSITIONING"}
 KINDS = {"phone": ("Phone", "on that phone"), "tablet": ("Tablet", "on that tablet")}  # what a client plays on; else a browser
@@ -281,10 +281,9 @@ def register(client: str, name: str, kind: str = "", whose: str = "") -> Browser
 
 
 def _forget_old(keep: str):
-    selected = renderers.load_settings().get("renderer_udn", "")
     now = time.time()
     with renderers._lock:
         for udn, d in list(renderers._devices.items()):
-            if isinstance(d, BrowserDevice) and udn not in (keep, selected) and now - d.seen > FORGET:
+            if isinstance(d, BrowserDevice) and udn != keep and now - d.seen > FORGET:
                 renderers._devices.pop(udn, None)
                 renderers._seen_at.pop(udn, None)

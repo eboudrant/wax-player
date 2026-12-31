@@ -1,0 +1,102 @@
+{
+ "about": "A phone, a tablet or a browser is a device for itself only, however the queues are kept (server/player.py). Two clients, `mac` and `phone`, and two devices of the house, `speaker` and `kitchen`. Each case holds in every setting of its `settings`. `sees`: what /api/renderers and /api/player say to that client: `listed` the devices, in any order, `on` the one it plays on (\"\": none chosen), `queue` the ids of its tracks, `playing`. `on`, `queue` and `playing` are told only where they matter. `chooses` with `refused`: the server says no, and nothing changes. `asks`: a client that names a device, right or wrong, with its request (X-Wax-Zone); \"\" is one that names none. A client that hears of a device that is somebody else's phone, tablet or browser, from an older server, does not list it either.",
+ "cases": [
+  {
+   "name": "Each is listed for itself only",
+   "settings": ["auto", "device", "shared"],
+   "steps": [
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3]},
+    {"who": "phone", "sees": {"listed": ["speaker", "kitchen", "phone"], "on": "phone", "queue": [3], "playing": true}},
+    {"who": "mac", "sees": {"listed": ["speaker", "kitchen", "mac"]}}
+   ]
+  },
+  {
+   "name": "Nobody else can choose it, or play on it by its name",
+   "settings": ["auto", "device", "shared"],
+   "steps": [
+    {"who": "mac", "chooses": "speaker"},
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3]},
+    {"who": "mac", "chooses": "phone", "refused": true},
+    {"who": "mac", "asks": "phone", "plays": [1, 2]},
+    {"who": "mac", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}},
+    {"who": "phone", "sees": {"on": "phone", "queue": [3], "playing": true}}
+   ]
+  },
+  {
+   "name": "Who chooses nothing is never on somebody's phone",
+   "settings": ["auto", "device", "shared"],
+   "steps": [
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3]},
+    {"who": "mac", "asks": "", "sees": {"on": "", "queue": []}}
+   ]
+  },
+  {
+   "name": "One queue for all stays as it is when somebody plays on their own phone",
+   "settings": ["shared"],
+   "steps": [
+    {"who": "mac", "chooses": "speaker"},
+    {"who": "mac", "plays": [1, 2]},
+    {"who": "phone", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}},
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "sees": {"on": "phone", "queue": [], "playing": false}},
+    {"who": "phone", "plays": [3]},
+    {"who": "mac", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}},
+    {"who": "mac", "chooses": "kitchen"},
+    {"who": "mac", "sees": {"on": "kitchen", "queue": [1, 2], "playing": true}},
+    {"who": "phone", "sees": {"on": "phone", "queue": [3], "playing": true}}
+   ]
+  },
+  {
+   "name": "Back from the phone to the queue of all: a device that plays keeps its music",
+   "settings": ["shared"],
+   "steps": [
+    {"who": "mac", "chooses": "speaker"},
+    {"who": "mac", "plays": [1, 2]},
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3]},
+    {"who": "phone", "chooses": "speaker"},
+    {"who": "phone", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}},
+    {"who": "mac", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}}
+   ]
+  },
+  {
+   "name": "Music that plays on the phone goes along to a device that is quiet",
+   "settings": ["auto", "device", "shared"],
+   "steps": [
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3, 1]},
+    {"who": "phone", "chooses": "speaker"},
+    {"who": "phone", "sees": {"on": "speaker", "queue": [3, 1], "playing": true}},
+    {"who": "mac", "asks": "", "sees": {"on": "speaker", "queue": [3, 1], "playing": true}}
+   ]
+  },
+  {
+   "name": "The setting is changed by somebody who plays on their phone",
+   "settings": ["auto", "device"],
+   "steps": [
+    {"who": "mac", "chooses": "speaker"},
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3]},
+    {"who": "phone", "sets": "shared"},
+    {"who": "mac", "sees": {"listed": ["speaker", "kitchen", "mac"], "on": "speaker", "queue": []}},
+    {"who": "phone", "sees": {"on": "phone", "queue": [3], "playing": true}}
+   ]
+  },
+  {
+   "name": "After a restart each is where it was",
+   "settings": ["auto", "device", "shared"],
+   "steps": [
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3]},
+    {"who": "mac", "chooses": "speaker"},
+    {"who": "mac", "plays": [1, 2]},
+    {"restart": true},
+    {"who": "mac", "sees": {"on": "speaker", "queue": [1, 2]}},
+    {"who": "phone", "sees": {"on": "phone", "queue": [3]}}
+   ]
+  }
+ ]
+}

@@ -421,7 +421,7 @@ document.addEventListener('wx-themechange', () => {
 const _QUEUE_MODE_HELP = {
   auto: 'Shows what plays at home. A phone, tablet or browser that plays music itself stays on its own.',
   device: 'Each device has its own queue, and each browser chooses the device it plays on. A browser playing for itself is seen only there. Choosing another device while music plays takes the music along, unless that device is already playing.',
-  shared: 'Like Spotify: one queue and one current device for every browser. Choosing another device moves the queue there, playing or paused.',
+  shared: 'Like Spotify: one queue and one current device at home for everybody. Choosing another one moves the queue there, playing or paused. A phone, tablet or browser is seen only by itself: who plays there has a queue of their own.',
 };
 
 function _showQueueMode(mode) {

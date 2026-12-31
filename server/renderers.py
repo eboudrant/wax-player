@@ -393,7 +393,7 @@ def plays_for(udn: str) -> str:
 
 def status(selected: str | None = None, own: str = "", queue_mode: str = "device", queue_auto: bool = False) -> dict:
     """Devices for a page. `selected`: the device that page plays on; `own`: that browser's own device. A browser is
-    listed only on its own page ("This browser"), and in "shared" mode also on the others while it is the current device."""
+    listed only on its own page ("This browser"), in every mode."""
     refresh_groups()
     if selected is None:
         selected = load_settings().get("renderer_udn", "")
@@ -402,7 +402,7 @@ def status(selected: str | None = None, own: str = "", queue_mode: str = "device
     def listed(d: Device) -> bool:
         if plays_for(d.udn) != d.udn or sonos.unseen(d.udn):
             return False  # it plays with its group, which has a line
-        return not d.udn.startswith("browser:") or d.udn == own or (queue_mode == "shared" and d.udn == selected)
+        return not d.udn.startswith("browser:") or d.udn == own
 
     with _lock:
         return {

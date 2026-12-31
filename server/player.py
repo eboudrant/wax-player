@@ -610,8 +610,6 @@ class Player:
         state = report.get("state")
         if not dev.untouched or not browser.counters(report) or state not in ("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK", "ENDED"):
             return False
-        if not self.whose and queue_mode() == "shared" and default_udn() != dev.udn:
-            return False  # one queue for all, and it is on another device
         with self.lock:
             pos = self._entry_pos(str(report.get("uri") or ""))
             if pos is None:
@@ -2334,10 +2332,8 @@ class Player:
         return self._silent_since or time.time()
 
     def _page_left(self) -> bool:
-        """This is the player of a browser whose page has been gone for long. The device of a shared queue stays."""
-        if not (self.udn or "").startswith("browser:") or time.time() - self.silent_from() < browser.FORGET:
-            return False
-        return renderers.load_settings().get("renderer_udn") != self.udn
+        """This is the player of a browser whose page has been gone for long."""
+        return (self.udn or "").startswith("browser:") and time.time() - self.silent_from() >= browser.FORGET
 
     def end(self) -> None:
         """Nothing follows this device any more (end_browser)."""
@@ -2570,10 +2566,12 @@ def _actions(dev: Device) -> set[str]:
 
 # ── zones: one player per device ──────────────────────────
 # Each device has its own player (queue, what plays, the listen being recorded). How pages use them is a setting:
-#   "device": each browser chooses its device and sees that device's queue; a browser playing for itself
-#            is seen only by itself. Choosing another device while music plays takes the music along, unless that
-#            device is already playing.
-#   "shared" (like Spotify): one current device for every browser; choosing another one moves the queue there.
+# A browser, a phone or a tablet is a device for itself only, in every one of them: nobody else sees it, chooses it or plays on it
+# (shared/cases/own-device.json).
+#   "device": each browser chooses its device and sees that device's queue. Choosing another device while music plays takes the
+#            music along, unless that device is already playing.
+#   "shared" (like Spotify): one current device of the house for every browser; choosing another one moves the queue there. Who plays on
+#           the very phone or browser they hold has a queue of their own there, and the one for all stays as it is.
 #           So does pressing Play on another device that still has a track of that queue (`_played_by_hand`), when the current one is quiet.
 #   "auto": the same as "device" for the server. A page or another client that is opened then shows what plays at home, unless it plays
 #           itself (static/js/rooms.js): `now_playing` is what it asks. `queue_mode` never says "auto", for the clients that do not know it.
@@ -2618,11 +2616,11 @@ def now_playing() -> dict:
 
 
 def set_queue_mode(mode: str, current: str = "") -> str:
-    """`current`: the device of the page that changes it; going to "shared", it becomes the device of every page."""
+    """`current`: the device of the page that changes it; going to "shared", it becomes the device of every page, unless it is that page itself."""
     if mode not in QUEUE_MODES:
         raise ValueError(f"queue mode must be one of {', '.join(QUEUE_MODES)}")
     dev = renderers.get(current) if current else None
-    if mode == "shared" and dev:
+    if mode == "shared" and dev and not browser.is_browser(dev):
         renderers.save_settings(queue_mode=mode, renderer_udn=dev.udn, renderer_location=dev.location)
     else:
         renderers.save_settings(queue_mode=mode)
@@ -2679,8 +2677,7 @@ def browser_zone(udn: str, outside: bool = False, whose: str = "") -> Player | N
             elif full := outside and len(theirs) >= MAX_BROWSERS // 2:
                 others = theirs
             if full or len(others) >= MAX_BROWSERS:
-                kept = renderers.load_settings().get("renderer_udn")
-                silent = [pl for pl in others if pl.udn != kept and not _syncs(pl.udn)]
+                silent = [pl for pl in others if not _syncs(pl.udn)]
                 if not silent:
                     return None
                 gone = _zones.pop(min(silent, key=lambda pl: pl.silent_from()).udn)
@@ -2790,11 +2787,10 @@ def powers(devices: list[Device]) -> dict[str, str]:
 
 
 def default_udn(client: str = "") -> str:
-    """The device of a page that has not chosen one: the last network device chosen (in "shared" mode, the current one,
-    a browser included)."""
+    """The device of a page that has not chosen one: the last network device chosen (in "shared" mode, the current one)."""
     udn = str(renderers.load_settings().get("renderer_udn") or "")
-    if queue_mode() == "device" and udn.startswith("browser:") and udn != browser.udn_of(client):
-        return ""  # another browser: it plays for itself only
+    if udn.startswith("browser:") and udn != browser.udn_of(client):
+        return ""  # another browser: it plays for itself only. Saved by an older version, which let one be the device of all
     return _plays_for(udn)
 
 
@@ -2811,7 +2807,7 @@ def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
     """The player a request is about: the device its page chose (X-Wax-Zone), if it may use it."""
     if player is not None and not wanted:
         return player
-    if queue_mode() == "shared" or not wanted:
+    if not wanted or (queue_mode() == "shared" and not wanted.startswith("browser:")):
         return zone(default_udn(client))
     if wanted.startswith("browser:"):
         mine = bool(client) and wanted == browser.udn_of(client)  # a browser plays only for itself
@@ -2831,19 +2827,25 @@ def choose(client: str, current: Player, udn: str) -> dict:
     if not dev or browser.is_outside(udn):
         raise UpnpError("renderer not found, search again")
     _moved_to.pop(udn, None)
-    shared = queue_mode() == "shared"
-    if not shared and browser.is_browser(dev) and udn != browser.udn_of(client):
+    own, shared = browser.is_browser(dev), queue_mode() == "shared"
+    if own and udn != browser.udn_of(client):
         raise UpnpError("a browser plays only for itself")
-    if shared:
-        current = zone(default_udn(client))
+    everybodys = zone(default_udn()) if shared else current
     target = zone(udn)
-    if target.testing or current.testing:
+    if target.testing or current.testing or everybodys.testing:
         raise UpnpError("a device test is running: finish or stop it first")
     with target.lock:
         if target.device is not dev:
             target.device, target.connected = dev, False  # until the first poll of the device answers
-    transfer(current, target, everything=shared)
-    if shared or not browser.is_browser(dev):
+    if not shared:
+        transfer(current, target, everything=False)
+    elif own:
+        transfer(target, target, everything=False)  # only a look at it: the queue of all stays where it is
+    else:
+        transfer(everybodys, target, everything=True)
+        if current.zone_udn().startswith("browser:"):  # it played on its own: that music goes along, as in the other modes
+            transfer(current, target, everything=False)
+    if not own:
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
     target._wake.set()
     return target.state()
