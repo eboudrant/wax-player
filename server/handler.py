@@ -901,6 +901,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if p in ("/api/browser/sync", "/api/browser/select"):
                 return self.send_json(self._browser(p.endswith("/select"), body))
+            if p in ("/api/renderers/max_volume", "/api/renderers/power", "/api/renderers/idle_sleep", "/api/renderers/levelling", "/api/renderers/meters"):
+                udn = str(body["udn"])
+                if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
+                    return self.send_json({"error": "a browser's settings are its own"}, 403)
             if p == "/api/renderers/max_volume":
                 if self._outside():
                     return self._only_at_home("a device's highest volume")
@@ -929,9 +933,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 renderers.set_idle_sleep(str(body["udn"]), body["minutes"])
                 return self.send_json(self._renderers())
             if p == "/api/renderers/levelling":
-                udn, on = str(body["udn"]), bool(body.get("on"))
-                if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
-                    return self.send_json({"error": "a browser's settings are its own"}, 403)
+                on = bool(body.get("on"))
                 levelling.set_enabled(udn, on)
                 pl = player.existing_zone(udn)
                 if pl and not on:
@@ -940,9 +942,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     loudness.wake()  # measure the library in the background
                 return self.send_json(self._renderers())
             if p == "/api/renderers/meters":
-                udn = str(body["udn"])
-                if udn.startswith("browser:") and udn != browser.udn_of(self._client() or "-"):
-                    return self.send_json({"error": "a browser's settings are its own"}, 403)
                 changes = {k: body[k] for k in ("delay_ms", "power_w", "sensitivity") if k in body}
                 renderers.set_meter_settings(udn, **changes)
                 return self.send_json(self._renderers())

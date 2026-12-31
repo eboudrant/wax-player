@@ -167,7 +167,7 @@ class BrowserTest(unittest.TestCase):
         self.assertEqual(udns, [mine], "its own browser only")
         self.assertEqual(renderers.status(mine, browser.udn_of("other-browser-1"))["renderers"][0]["udn"], browser.udn_of("other-browser-1"))
         self.assertEqual(len(renderers.status(mine, "")["renderers"]), 0, "a browser is not listed on other pages")
-        self.assertEqual(len(renderers.status(mine, "", "shared")["renderers"]), 1, "shared queue: the current device, a browser too")
+        self.assertEqual(len(renderers.status(mine, "", "shared")["renderers"]), 0, "nor with one queue for all")
         renderers._devices.pop(browser.udn_of("other-browser-1"), None)
         with self.assertRaises(ValueError):
             browser.register("bad id!", "x")

@@ -269,12 +269,13 @@ class GoesOnTest(unittest.TestCase):
             pl._hand_over(stop=False)
         self.assertEqual((self.sync(c)["uri"], c.state), ("", "STOPPED"))
 
-    def test_one_queue_for_all_that_is_on_another_device_by_now(self):
+    def test_one_queue_for_all_is_on_another_device(self):  # and this one has its own
         c = Client()
         self.plays(c)
         self.restart()
         renderers.save_settings(renderer_udn="uuid:speaker", queue_mode="shared")
-        self.assertEqual(self.sync(c)["uri"], "")
+        self.sync(c)
+        self.assertEqual((c.breaks, c.state), (0, "PLAYING"))
 
     # ── tabs ──
 

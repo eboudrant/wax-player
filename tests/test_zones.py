@@ -1,5 +1,5 @@
 """One player per device (zones): each page chooses its device, a browser plays only for itself, music that plays
-goes along to the device chosen next, and the "shared" mode keeps one queue for every page (like before zones)."""
+goes along to the device chosen next, and the "shared" mode keeps one queue for every page, on a device of the house."""
 
 import http.server
 import json
@@ -19,7 +19,7 @@ from server.handler import Handler
 MAC, PHONE = "mac-browser-0001", "phone-browser-0002"
 
 
-class ZonesTest(unittest.TestCase):
+class Zones(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
@@ -54,6 +54,18 @@ class ZonesTest(unittest.TestCase):
         dev.sync("tab", {}, claim=True)
         return dev
 
+    def _room(self, udn, name):
+        dev = ScriptedRenderer(udn=udn, host="10.0.0.21")
+        dev.name = name
+        streammagic._known[udn] = False
+        player._action_cache[udn] = {"SetAVTransportURI", "Play"}
+        with renderers._lock:
+            renderers._devices[udn] = dev
+        self.addCleanup(renderers._devices.pop, udn, None)
+        return dev
+
+
+class ZonesTest(Zones):
     def test_each_browser_plays_for_itself(self):
         mac = player.zone_for(MAC, browser.udn_of(MAC))
         player.choose(MAC, mac, browser.udn_of(MAC))
@@ -108,26 +120,24 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(mac.state()["queue_length"], 1)
 
     def test_shared_mode_is_one_queue_for_every_page(self):
+        kitchen = self._room("uuid:kitchen", "Kitchen")
         player.set_queue_mode("shared")
-        first = player.zone_for(PHONE, "")
-        player.choose(PHONE, first, self.evo.udn)
-        evo = player.zone_for(PHONE, browser.udn_of(PHONE))
-        self.assertIs(evo, player.zone(self.evo.udn), "the page's own choice does not count")
+        player.choose(PHONE, player.zone_for(PHONE, ""), self.evo.udn)
+        evo = player.zone_for(PHONE, "uuid:kitchen")
+        self.assertIs(evo, player.zone(self.evo.udn), "the page's own choice among the devices of the house does not count")
         evo.play_tracks([1, 2], 0)
         self.evo.transport = "PAUSED_PLAYBACK"
         evo._poll()
-        s = player.choose(MAC, player.zone_for(MAC, ""), browser.udn_of(MAC))
-        self.assertEqual((s["zone"], s["queue_length"], s["transport"]), (browser.udn_of(MAC), 2, "STOPPED"), "paused, moved")
-        self.assertIs(player.zone_for(PHONE, ""), player.zone(browser.udn_of(MAC)), "every page follows")
-        listed = [r["udn"] for r in renderers.status(browser.udn_of(MAC), browser.udn_of(PHONE), "shared")["renderers"]]
-        self.assertIn(browser.udn_of(MAC), listed, "the current device is seen by all")
+        s = player.choose(MAC, player.zone_for(MAC, ""), kitchen.udn)
+        self.assertEqual((s["zone"], s["queue_length"], s["transport"]), (kitchen.udn, 2, "STOPPED"), "paused, moved")
+        self.assertIs(player.zone_for(PHONE, ""), player.zone(kitchen.udn), "every page follows")
         with self.assertRaises(ValueError):
             player.set_queue_mode("other")
 
     # one queue for all, and a device that has given it away plays on by its own remote with what it still had
 
-    def _given_away(self, to=PHONE):
-        """The queue was on the network device, 0:42 into its first track, and went to a browser, where it waits."""
+    def _given_away(self):
+        """The queue was on the network device, 0:42 into its first track, and went to another one, where it waits."""
         player.set_queue_mode("shared")
         player.choose(PHONE, player.zone_for(PHONE, ""), self.evo.udn)
         evo = player.zone(self.evo.udn)
@@ -135,10 +145,11 @@ class ZonesTest(unittest.TestCase):
         self.had = [evo._item(i)[0] for i in range(3)]
         self.evo.rel, self.evo.transport = 42, "PAUSED_PLAYBACK"
         evo._poll()
-        player.choose(to, player.zone_for(to, ""), browser.udn_of(to))
+        self.kitchen = self._room("uuid:kitchen", "Kitchen")
+        player.choose(PHONE, player.zone_for(PHONE, ""), self.kitchen.udn)
         evo._poll()
         self.evo.calls.clear()
-        return evo, player.zone(browser.udn_of(to))
+        return evo, player.zone(self.kitchen.udn)
 
     def _remote(self, evo, url, rel, polls=3):
         self.evo.transport, self.evo.uri, self.evo.rel = "PLAYING", url, rel
@@ -149,55 +160,55 @@ class ZonesTest(unittest.TestCase):
         return [c for c in self.evo.calls if not c.startswith("Get")]
 
     def test_the_queue_goes_to_the_device_that_plays_it(self):
-        evo, phone = self._given_away()
-        self.assertEqual(player.zone_for(MAC, "").state()["zone"], browser.udn_of(PHONE))
+        evo, kitchen = self._given_away()
+        self.assertEqual(player.zone_for(MAC, "").state()["zone"], self.kitchen.udn)
         with mock.patch.object(player, "BY_HAND", 0):
             self._remote(evo, self.had[0], 43)
         s = player.zone_for(MAC, "").state()
         self.assertEqual((s["zone"], s["transport"], s["queue_length"], s["index"], s["position"]), (self.evo.udn, "PLAYING", 3, 0, 43))
-        self.assertEqual((s["external"], s["track"]["title"], phone.state()["queue_length"]), (False, "Song 1", 0))
+        self.assertEqual((s["external"], s["track"]["title"], kitchen.state()["queue_length"]), (False, "Song 1", 0))
         self.assertEqual(self._changes(), [], "nothing is played anew")
         self._remote(evo, self.had[1], 3)
         self.assertEqual(player.zone_for(MAC, "").state()["track"]["title"], "Song 2")
 
-    def test_it_goes_there_at_the_track_that_plays_and_from_a_browser_that_is_gone(self):
-        evo, phone = self._given_away()
-        phone.device = None
+    def test_it_goes_there_at_the_track_that_plays_and_from_a_device_that_is_gone(self):
+        evo, kitchen = self._given_away()
+        kitchen.device = None
         with mock.patch.object(player, "BY_HAND", 0):
             self._remote(evo, self.had[2], 5)
         self.assertEqual(player.zone_for(MAC, "").state()["track"]["title"], "Song 3")
 
     def test_the_queue_stays_where_it_plays(self):
-        evo, phone = self._given_away()
+        evo, kitchen = self._given_away()
         with mock.patch.object(player, "BY_HAND", 0):
-            phone.transport, phone.connected = "PLAYING", True
+            kitchen.transport, kitchen.connected = "PLAYING", True
             self._remote(evo, self.had[0], 43)
-            self.assertEqual(len(phone.queue), 3)
-            phone.transport = "PAUSED_PLAYBACK"
+            self.assertEqual(len(kitchen.queue), 3)
+            kitchen.transport = "PAUSED_PLAYBACK"
             self._remote(evo, self.had[0], 44)
-            self.assertEqual(len(phone.queue), 3, "a pause on the phone is no wish to hear the other room")
+            self.assertEqual(len(kitchen.queue), 3, "a pause in the kitchen is no wish to hear the other room")
             self.evo.transport = "PAUSED_PLAYBACK"
             evo._poll()
             self._remote(evo, self.had[0], 44)
-            self.assertEqual((len(phone.queue), self.phone.want), (0, "STOPPED"), "Play was pressed there")
+            self.assertEqual((len(kitchen.queue), self.kitchen.transport), (0, "STOPPED"), "Play was pressed there")
 
-    def test_a_phone_that_vanished_while_it_played_is_waited_for(self):
-        evo, phone = self._given_away()
-        phone.transport = "PLAYING"
+    def test_a_device_that_vanished_while_it_played_is_waited_for(self):
+        evo, kitchen = self._given_away()
+        kitchen.transport = "PLAYING"
         with mock.patch.object(player, "BY_HAND", 0):
-            for connected in (True, False):  # its page is not missed at once
-                phone.connected = connected
+            for connected in (True, False):  # it is not missed at once
+                kitchen.connected = connected
                 self._remote(evo, self.had[0], 43)
-                self.assertEqual(len(phone.queue), 3)
-            with phone.lock:
-                phone._gone()
+                self.assertEqual(len(kitchen.queue), 3)
+            with kitchen.lock:
+                kitchen._gone()
             self._remote(evo, self.had[0], 160)
         self.assertEqual(len(evo.queue), 3)
 
     def test_a_device_not_asked_yet_after_a_start_may_play(self):
         evo, _ = self._given_away()
-        other = player.zone(self._room("uuid:kitchen", "Kitchen").udn)
-        player.choose(PHONE, player.zone_for(PHONE, ""), "uuid:kitchen")
+        other = player.zone(self._room("uuid:bath", "Bath").udn)
+        player.choose(PHONE, player.zone_for(PHONE, ""), "uuid:bath")
         other.looked = False
         with mock.patch.object(player, "BY_HAND", 0), mock.patch.object(player, "_began", time.monotonic()):
             self._remote(evo, self.had[0], 43)
@@ -207,23 +218,23 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(len(evo.queue), 3)
 
     def test_a_button_for_the_chosen_one_counts(self):
-        evo, phone = self._given_away()
+        evo, kitchen = self._given_away()
         self._remote(evo, self.had[0], 43)
         time.sleep(0.15)
-        phone._new_command()
+        kitchen._new_command()
         with mock.patch.object(player, "BY_HAND", 0.1):
             evo._poll()
-            self.assertEqual(len(phone.queue), 3, "counted anew")
+            self.assertEqual(len(kitchen.queue), 3, "counted anew")
             time.sleep(0.15)
             evo._poll()
         self.assertEqual(len(evo.queue), 3)
 
     def test_a_full_disk_loses_no_queue(self):
-        evo, phone = self._given_away()
+        evo, kitchen = self._given_away()
         full = mock.patch.object(renderers, "save_settings", side_effect=OSError(28, "No space left on device"))
         with mock.patch.object(player, "BY_HAND", 0), full, mock.patch("builtins.print") as said:
             self._remote(evo, self.had[0], 43)
-        self.assertEqual((len(phone.queue), len(evo.queue)), (0, 3))
+        self.assertEqual((len(kitchen.queue), len(evo.queue)), (0, 3))
         self.assertIn("No space left", str(said.call_args_list))
 
     def test_a_speaker_that_once_left_its_group(self):
@@ -235,31 +246,31 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(player.zone_for(MAC, "").state()["queue_length"], 3)
 
     def test_what_is_not_of_this_queue_does_not_take_it(self):
-        evo, phone = self._given_away()
+        evo, kitchen = self._given_away()
         with mock.patch.object(player, "BY_HAND", 0):
             for url in (self.had[0].replace("127.0.0.1", "10.0.0.77"), "http://radio.test/stream", self.had[0].split("?")[0] + "?e=999999"):
                 self._remote(evo, url, 43)
-                self.assertEqual(len(phone.queue), 3, url)
+                self.assertEqual(len(kitchen.queue), 3, url)
             player.renderers.save_settings(queue_mode="device")
             self._remote(evo, self.had[0], 43)
-            self.assertEqual(len(phone.queue), 3, "a queue for each device: each keeps its own")
+            self.assertEqual(len(kitchen.queue), 3, "a queue for each device: each keeps its own")
 
     def test_a_moment_between_two_tracks_moves_nothing(self):
-        evo, phone = self._given_away()
+        evo, kitchen = self._given_away()
         self._remote(evo, self.had[0], 43)
-        self.assertEqual(len(phone.queue), 3, "not at once")
-        phone.transport, phone.connected = "PLAYING", False
+        self.assertEqual(len(kitchen.queue), 3, "not at once")
+        kitchen.transport, kitchen.connected = "PLAYING", False
         evo._poll()
-        phone.transport = "STOPPED"
+        kitchen.transport = "STOPPED"
         with mock.patch.object(player, "BY_HAND", 0.1):
             evo._poll()
-            self.assertEqual(len(phone.queue), 3, "counted anew")
+            self.assertEqual(len(kitchen.queue), 3, "counted anew")
             time.sleep(0.15)
             evo._poll()
-        self.assertEqual(len(phone.queue), 0)
+        self.assertEqual(len(kitchen.queue), 0)
 
     def test_a_device_that_has_not_stopped_yet_does_not_take_it_back(self):
-        """The queue goes to a phone, and the device has not heard, or not done, the Stop."""
+        """The queue goes to another device, and the first has not heard, or not done, the Stop."""
         player.set_queue_mode("shared")
         player.choose(PHONE, player.zone_for(PHONE, ""), self.evo.udn)
         evo = player.zone(self.evo.udn)
@@ -267,22 +278,12 @@ class ZonesTest(unittest.TestCase):
         evo._poll()
         real = self.evo.call
         with mock.patch.object(self.evo, "call", lambda s, a, **k: {} if a == "Stop" else real(s, a, **k)), mock.patch.object(player, "BY_HAND", 0):
-            player.choose(PHONE, player.zone_for(PHONE, ""), browser.udn_of(PHONE))
-            phone = player.zone(browser.udn_of(PHONE))
-            phone.transport = "STOPPED"
+            player.choose(PHONE, player.zone_for(PHONE, ""), self._room("uuid:kitchen", "Kitchen").udn)
+            kitchen = player.zone("uuid:kitchen")
+            kitchen.transport = "STOPPED"
             for _ in range(3):
                 evo._poll()
-            self.assertEqual(len(phone.queue), 2)
-
-    def _room(self, udn, name):
-        dev = ScriptedRenderer(udn=udn, host="10.0.0.21")
-        dev.name = name
-        streammagic._known[udn] = False
-        player._action_cache[udn] = {"SetAVTransportURI", "Play"}
-        with renderers._lock:
-            renderers._devices[udn] = dev
-        self.addCleanup(renderers._devices.pop, udn, None)
-        return dev
+            self.assertEqual(len(kitchen.queue), 2)
 
     def test_automatic_is_a_queue_per_device_for_the_server(self):
         player.set_queue_mode("auto")
@@ -413,12 +414,9 @@ class ZonesTest(unittest.TestCase):
         self.mac = self._browser(MAC, "Chrome on Mac")
         self.assertEqual(player.browser_zone(udn).state()["queue_length"], 2, "the page is back: so is its queue")
 
-    def test_the_browser_of_a_shared_queue_stays(self):
-        renderers.save_settings(renderer_udn=self.mac.udn)
+    def test_a_browser_that_is_gone_is_not_followed(self):
         pl = player.zone(self.mac.udn)
         pl._made = 0
-        self.assertFalse(pl._page_left())
-        renderers.save_settings(renderer_udn=self.evo.udn)
         self.assertTrue(pl._page_left())
         network = player.zone(self.evo.udn)
         network._made = 0
@@ -479,7 +477,7 @@ class ZonesTest(unittest.TestCase):
             self.assertEqual(call("/api/settings/queue_mode", MAC, mac, {"mode": "shared"})["queue_mode"], "shared")
             self.assertFalse(call("/api/renderers", PHONE, "")["queue_auto"])
             self.assertEqual(call("/api/renderers", PHONE, "")["queue_mode"], "shared")
-            self.assertEqual(call("/api/player", PHONE, "")["zone"], mac, "the page that switched keeps its device, for all")
+            self.assertEqual([call("/api/player", c, mac)["zone"] for c in (MAC, PHONE)], [mac, ""], "the page that switched plays on, for itself only")
         finally:
             httpd.shutdown()
             httpd.server_close()
