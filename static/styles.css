@@ -1120,8 +1120,8 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-which .filter-chip:not(.active) { border-color: transparent; background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface)); }
 .pod-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 64px; padding: 0.7rem 0; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.3); cursor: pointer; }
 .pod-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }
-.pod-title-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
-.pod-title { min-width: 0; font-weight: 600; color: rgb(var(--wx-on-surface)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-title-row { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+.pod-title { min-width: 0; font-weight: 600; line-height: 1.35; color: rgb(var(--wx-on-surface)); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }  /* two lines: its end tells one from another */
 .pod-line.current .pod-title { color: rgb(var(--wx-primary)); }
 .pod-line.played .pod-title { font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
 .pod-says { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); font-variant-numeric: tabular-nums; }
@@ -1623,6 +1623,7 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
   display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--wx-font-body); font-size: var(--wx-text-xs); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
 }
+.npf-sound { letter-spacing: 0.04em; text-transform: none; }
 .npf-album:hover:not(:disabled) { color: rgb(var(--wx-npf-album-hover)); text-decoration: underline; }
 .npf-album:disabled { cursor: default; }
 .npf-facts { font-family: var(--wx-font-body); font-size: calc(13px * var(--wx-scale)); color: rgb(var(--wx-outline)); }
