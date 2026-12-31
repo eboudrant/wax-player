@@ -10,7 +10,8 @@ Nobody has pressed Play here, so there are more rules:
   work ends at once, and begins anew another time. If it is the very episode, played at home and not in private, it goes on, as that play's.
 - How much: DAY bytes in a day and MONTH in thirty, of the DAY that episodewave.py allows, so that a play has the rest. Each one that was *begun* counts,
   whatever became of it, and is written down before the publisher is asked: a feed whose files always fail, or that gives its episodes new keys all
-  the time, comes to an end, and so does a server that dies in the middle. A podcast gets A_DAY of them in 24 hours, an episode TRIES in all. IN_A_ROW that
+  the time, comes to an end, and so does a server that dies in the middle. A podcast gets A_DAY of them in 24 hours, an episode TRIES in all, not counting
+  those that had to wait. IN_A_ROW that
   gave nothing: no more for that podcast, until somebody plays it at home. UNFIT that were of another file than the one that then played (another
   one for each request, with other advertising): no more either.
 - It takes no place at a publisher from anybody (`gently`), and only the kinds of file that nearly all podcasts are.
@@ -19,7 +20,6 @@ Nobody has pressed Play here, so there are more rules:
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import os
 import sqlite3
@@ -46,7 +46,7 @@ REMEMBERED = 40 * 86_400.0  # seconds that one begun is known: longer than a mon
 TICK = 5.0
 LOOKS = 60.0
 
-_started = time.time()  # of this server
+_open = 0  # the row of the one that is under way
 _played_at = 0.0  # time.monotonic() of the last time that something played
 
 
@@ -87,7 +87,9 @@ def _spent(begun: list, now: float) -> tuple[int, int]:
 
 def _may(begun: list, episode: str, podcast: str, now: float) -> bool:
     before = [r for r in begun if r["episode"] == episode]
-    if len(before) >= TRIES or any(now - r["begun"] < (LATER if r["was"] in ("cut", "later") else episodewave.AGAIN) for r in before):
+    if sum(r["was"] != "later" for r in before) >= TRIES or any(
+        now - r["begun"] < (LATER if r["was"] in ("cut", "later") else episodewave.AGAIN) for r in before
+    ):
         return False
     its = [r for r in begun if r["podcast"] == podcast]
     if sum(r["begun"] > now - 86_400 for r in its) >= A_DAY:
@@ -161,9 +163,10 @@ def step() -> bool:
 
 
 def _begin(number: int, key: str, podcast: str, room: int) -> None:
+    global _open
     _write("DELETE FROM podcast_ahead WHERE begun NOT BETWEEN ? AND ?", (time.time() - REMEMBERED, time.time()))  # or a clock was wrong
     row = _write("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES (?, ?, ?, 0, '')", (key, podcast, time.time()))
-    was, size = "failed", 0
+    was, size, _open = "failed", 0, row
     try:
         file = podcastrelay.file(number, podcasts.address(number, mine=False), gently=True)
         if file.kind not in episodewave.AHEAD_KINDS or file.size > outward.SOUND.most:
@@ -186,6 +189,7 @@ def _begin(number: int, key: str, podcast: str, room: int) -> None:
     finally:
         episodewave.give_way()  # nothing to do, unless something went wrong here
         _write("UPDATE podcast_ahead SET was = ?, size = ? WHERE id = ?", (was, size, row))
+        _open = 0
 
 
 def _mind(job, number: int) -> None:
@@ -193,9 +197,10 @@ def _mind(job, number: int) -> None:
     from server import player
 
     while not job.over.wait(1.0):
-        if not job.ahead:  # taken over by a play
+        used = _in_use()  # asked also when a play has taken it over: the quiet begins after that play
+        if not job.ahead:
             continue
-        if _in_use():
+        if used:
             if not (player.heard_openly(number) and episodewave.take_over(number)):
                 episodewave.give_way()
         elif not _on() or not podcasts.anybody_follows(number):
@@ -203,10 +208,15 @@ def _mind(job, number: int) -> None:
 
 
 def stop() -> None:
-    """The server is asked to stop: what is under way did not kill it."""
+    """The server is asked to stop: what is under way did not kill it. Docker does not wait for long, so neither does this."""
     episodewave.give_way()
-    with contextlib.suppress(sqlite3.Error):
-        _write("UPDATE podcast_ahead SET was = 'cut' WHERE was = '' AND begun > ?", (_started,))
+    if (row := _open) and database._lock.acquire(timeout=2):
+        try:
+            _write("UPDATE podcast_ahead SET was = 'cut' WHERE id = ? AND was = ''", (row,))
+        except sqlite3.Error:
+            pass  # it counts as one that did
+        finally:
+            database._lock.release()
 
 
 # ── what a play says ──────────────────────────────────────
@@ -223,7 +233,7 @@ def played(number: int) -> None:
         return
     if not episodewave.fits(number, key):
         _write("UPDATE podcast_ahead SET was = 'unfit' WHERE episode = ? AND was = 'ready'", (key,))
-    _write("UPDATE podcast_ahead SET was = 'played' WHERE podcast = ? AND was NOT IN ('ready', 'unfit', '')", (podcast,))
+    _write("UPDATE podcast_ahead SET was = 'played' WHERE podcast = ? AND was NOT IN ('ready', 'unfit') AND id != ?", (podcast, _open))
 
 
 # ── the thread ────────────────────────────────────────────

@@ -293,6 +293,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
                     self.poll("PLAYING", 1)
                     self.assertEqual(self.heard(), [])
                     with mock.patch.object(player, "_zones", {self.dev.udn: self.pl}):
+                        self.assertTrue(player.in_use())
                         self.assertEqual(player.heard_openly(self.number), not outside and not private)
                     for at in (32, 33, 34):
                         self.long_ago()

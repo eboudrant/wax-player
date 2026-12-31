@@ -76,6 +76,7 @@ class _Job:
     def __init__(self, number: int, key: str = "", ahead: bool = False):
         self.number, self.key, self.stopped, self.process = number, key, False, None
         self.ahead = ahead  # nobody plays it
+        self.ends = False  # its work is done, or went wrong: only words are written now
         self.over = threading.Event()
         self.was, self.got = "", 0  # what became of it (episodeahead.py), and the bytes that came
 
@@ -231,7 +232,7 @@ def ahead(number: int, key: str) -> _Job | None:
 def take_over(number: int) -> bool:
     """Somebody plays the one that is being made ahead of time: it goes on, for them."""
     with _turn:
-        if _job and _job.ahead and _job.number == number and not _job.stopped:
+        if _job and _job.ahead and _job.number == number and not _job.stopped and not _job.ends:
             _job.ahead, key = False, _job.key
         else:
             return False
@@ -272,12 +273,16 @@ def _make(job: _Job, key: str) -> None:
             if not plays:
                 raise _No("nobody knows its file", SOON)
             log.info("an episode is fetched for its waveform%s (%d MB)", " ahead of time" if job.ahead else "", round(plays.size / 1e6))
-            _outline(job, plays, key)
-            _done[job.number] = time.monotonic() + SOON
+            try:
+                _outline(job, plays, key)
+            finally:
+                with _turn:
+                    job.ends = True
+            _done[job.number] = time.monotonic() + job.wait(SOON)
             job.was = "ready"
         except _No as e:
             again = e.again
-            job.was = "cut" if job.stopped else "failed"
+            job.was = "cut" if job.stopped else "later" if e.again < AGAIN else "failed"  # later: it was us who had no room
             log.info("an episode gets no waveform or meters: %s", e)
         if job.was != "ready" and (again < AGAIN or began_ahead):
             _later(key, job.wait(again))

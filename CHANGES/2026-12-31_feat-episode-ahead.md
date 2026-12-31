@@ -7,7 +7,7 @@ Prompts summary: "as soon as a podcast is available, compute the waveform on ser
 - For an episode that is new in the feed, of a podcast that one of its followers listened to in the last 40 days: half a minute of an episode, or more. Private listening does not count and leaves no trace.
 - Never the episodes from before somebody followed it, three of a podcast at most, and none that every such listener has played.
 - Only while nothing plays and the server has nothing else to do. A play ends it at once; if it is that very episode, the work goes on for it.
-- At most 1 GB a day and 10 GB in 30 days, three episodes of a podcast a day, three tries for each. What was begun counts, whatever became of it. Three failures in a row end it for that podcast until somebody plays it at home.
+- At most 1 GB a day and 10 GB in 30 days, three episodes of a podcast a day, three tries for each. What was begun counts, whatever became of it. One that failed waits a day, one that was cut off or had to wait an hour. Three failures in a row end it for that podcast until somebody plays it at home.
 - The publisher's counters see one download for each such episode. Settings > Experimental says so.
 - Kept for this: the last day that each profile listened to each podcast. No answer of the API has it.
 

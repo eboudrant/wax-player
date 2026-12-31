@@ -93,13 +93,16 @@ def setup(c) -> None:
     c.executescript(PODCASTS_SCHEMA)
     if c.execute("SELECT 1 FROM u.sqlite_master WHERE name = 'podcast_heard'").fetchone():
         return
-    c.executescript(HEARD_SCHEMA)  # its days so far: from the places, once
+    c.commit()
+    c.execute("BEGIN")  # both or nothing: a table that is there is never filled again
+    c.execute(HEARD_SCHEMA)  # its days so far: from the places, once
     c.execute(
         "INSERT OR IGNORE INTO u.podcast_heard (profile, podcast, day) SELECT s.profile, e.podcast, CAST(MAX(s.changed) / 86400 AS INTEGER)"
         " FROM u.podcast_places s JOIN u.podcast_episodes e ON e.id = s.episode"
         " WHERE (s.played OR s.position >= ?) AND s.changed <= ? GROUP BY s.profile, e.podcast",
         (HEARD, time.time()),
     )
+    c.commit()
 
 
 NUMBERS = 100_000_000_000  # an episode's number for the player: above every track, below those of another server (otherserver.FOREIGN)

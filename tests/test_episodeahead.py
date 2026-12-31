@@ -1,6 +1,7 @@
 """The waveform of a new episode before its first play (server/episodeahead.py): a pretend publisher, the real ffmpeg, an invented podcast."""
 
 import shutil
+import threading
 import time
 import unittest
 from unittest import mock
@@ -9,9 +10,10 @@ import test_episodewave
 import test_podcastrelay
 from test_podcastfeed import feed, item
 
-from server import backup, config, database, episodeahead, episodewave, outward, player, podcastrelay, podcasts
+from server import backup, config, database, episodeahead, episodewave, loudness, outward, player, podcastrelay, podcasts, scanner
 
 DAYS = 86_400.0
+IDLE, OTHERS_WORK = episodeahead._idle, episodeahead._others_work
 
 
 @unittest.skipUnless(shutil.which(config.FFMPEG), "needs ffmpeg")
@@ -157,6 +159,35 @@ class Ahead(test_podcastrelay.Publisher):
             episodeahead.played(podcasts.number(1))
         self.assertEqual(len(self.rows()), episodeahead.TRIES)
 
+    def test_three_that_the_server_did_not_survive_end_it_until_a_play(self):
+        podcast = podcasts.outline_key(database.query("SELECT feed FROM u.podcasts")[0]["feed"], "")
+        for n in range(3):
+            self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES (?, ?, ?, 9, '')", f"e{n}", podcast, time.time() - 2 * DAYS)
+        self.assertFalse(episodeahead.step())
+        with mock.patch.object(episodeahead, "_open", 3):
+            episodeahead.played(self.newest)
+        self.assertEqual(self.rows(), ["played", "played", ""], "not the one that is under way")
+        self.assertTrue(episodeahead.step())
+
+    def test_no_room_today_is_room_tomorrow(self):
+        self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES ('e', 'p', ?, ?, 'ready')", time.time(), episodeahead.DAY - 100)
+        for _ in range(5):
+            episodeahead.step()
+            self.sql("UPDATE podcast_ahead SET begun = begun - 3700 WHERE was = 'later'")
+        self.assertEqual(self.rows(), ["ready"] + ["later"] * episodeahead.A_DAY, "and the publisher is not asked all the time")
+        self.forget_the_times()
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows()[-1], "ready")
+
+    def test_our_own_troubles_are_not_the_publishers(self):
+        with mock.patch.object(episodewave, "_fetched", [(time.monotonic(), episodewave.DAY - 5000)]):
+            self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows(), ["later"])
+
+    def test_a_play_that_gets_another_file_need_not_wait(self):
+        self.assertTrue(episodeahead.step())
+        self.assertLessEqual(episodewave._done.get(self.newest, 0), time.monotonic())
+
     def test_a_line_that_is_broken_for_some_minutes(self):
         """What failed waits a day, else three minutes without the internet end it for the podcast."""
         with mock.patch.object(outward, "open", side_effect=outward.Refused("nothing")):
@@ -191,10 +222,39 @@ class Ahead(test_podcastrelay.Publisher):
         self.assertFalse(episodeahead.step())
 
     def test_a_server_that_is_asked_to_stop(self):
-        self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES ('before', 'p', ?, 9, ''), ('now', 'p', ?, 9, '')",
-                 episodeahead._started - 100, time.time())  # fmt: skip
+        self.sql("INSERT INTO podcast_ahead (id, episode, podcast, begun, size, was) VALUES (1, 'before', 'p', ?, 9, ''), (2, 'now', 'p', ?, 9, '')",
+                 time.time() - 100, time.time())  # fmt: skip
         episodeahead.stop()
+        self.assertEqual(self.rows(), ["", ""], "nothing is under way")
+        with mock.patch.object(episodeahead, "_open", 2):
+            episodeahead.stop()
         self.assertEqual((self.rows(), self.rows("size")), (["", "cut"], [9, 9]))
+
+    def test_a_stop_does_not_wait_for_the_database(self):
+        held, enough = threading.Event(), threading.Event()
+
+        def scan():
+            with database.lock():
+                held.set()
+                enough.wait(20)
+
+        t = threading.Thread(target=scan)
+        t.start()
+        held.wait(5)
+        try:
+            for row, most in ((0, 0.5), (2, 4)):
+                began = time.monotonic()
+                with mock.patch.object(episodeahead, "_open", row):
+                    episodeahead.stop()
+                self.assertLess(time.monotonic() - began, most)
+        finally:
+            enough.set()
+            t.join()
+
+    def test_a_stop_while_it_is_fetched(self):
+        self.slowly(episodeahead.stop)
+        self.assertTrue(episodeahead.step())
+        self.assertEqual((self.rows(), episodeahead._open), (["cut"], 0))
 
     def test_a_server_that_dies_in_the_middle(self):
         class Dies(BaseException):
@@ -260,12 +320,15 @@ class Ahead(test_podcastrelay.Publisher):
         self.assertEqual((self.server.asked, self.rows()), ([], []))
 
     def test_the_real_signs_of_work_can_be_asked(self):
-        mock.patch.stopall()
-        self.assertIsInstance(bool(backup.status()["running"]), bool)
+        self.assertFalse(OTHERS_WORK())
+        for module, name in ((scanner, "state"), (loudness, "state"), (backup, "status")):
+            with self.subTest(module.__name__), mock.patch.object(module, name, lambda: {"running": True}):
+                self.assertTrue(OTHERS_WORK())
+        self.assertIn("running", scanner.state())
         with mock.patch.object(episodeahead.os, "getloadavg", return_value=(0, 1000, 0), create=True):
-            self.assertFalse(episodeahead._idle())
+            self.assertFalse(IDLE())
         with mock.patch.object(episodeahead.os, "getloadavg", side_effect=AttributeError, create=True):
-            self.assertTrue(episodeahead._idle())
+            self.assertTrue(IDLE())
 
     def slowly(self, meanwhile):
         """`meanwhile` happens once the first bytes are here; the rest comes for some seconds."""
@@ -301,6 +364,39 @@ class Ahead(test_podcastrelay.Publisher):
         until = time.monotonic() + 20
         while episodewave._job and time.monotonic() < until:
             time.sleep(0.02)
+
+    def test_a_play_that_is_seen_first_takes_it_over(self):
+        """`want`, before the thread here looks. From then on it is as if a play had begun it: written down for a server that dies now."""
+        seen = []
+
+        def begins():
+            episodewave.want(self.newest, "main")
+            seen.extend([episodewave._job.ahead, database.query("SELECT due FROM podcast_outlines")[0]["due"] > time.time() + 80_000])
+
+        self.slowly(begins)
+        self.assertTrue(episodeahead.step())
+        self.assertEqual((seen, self.rows()), ([False, True], ["ready"]))
+
+    def test_a_play_of_another_one_ends_it(self):
+        self.slowly(lambda: episodewave.want(podcasts.number(1), "main"))
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows(), ["cut"])
+
+    def test_one_that_ends_is_not_taken_over(self):
+        job = episodewave._Job(self.newest, "k", ahead=True)
+        with mock.patch.object(episodewave, "_job", job):
+            job.ends = True
+            self.assertFalse(episodewave.take_over(self.newest))
+            job.ends = False
+            self.assertTrue(episodewave.take_over(self.newest))
+
+    def test_the_quiet_begins_after_the_play_that_took_it_over(self):
+        def begins():
+            self.uses, self.opens = True, [self.newest]
+
+        self.slowly(begins)
+        episodeahead.step()
+        self.assertLess(time.monotonic() - episodeahead._played_at, 1.5)
 
     def test_the_very_one_goes_on_for_its_play(self):
         def begins():
@@ -348,6 +444,11 @@ class Ahead(test_podcastrelay.Publisher):
             for _ in taken:
                 outward.EPISODE.room.release()
         self.assertEqual((self.rows(), podcastrelay._missed), (["later"], {}))
+
+    def test_a_play_is_not_told_that_it_was_gone(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404, b"")
+        self.assertTrue(episodeahead.step())
+        self.assertEqual((self.rows(), podcastrelay._missed), (["failed"], {}))
 
     def test_only_kinds_that_podcasts_are(self):
         self.sound = test_episodewave.sound("-f", "flac")
