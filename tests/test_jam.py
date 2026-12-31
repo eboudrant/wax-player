@@ -1,7 +1,9 @@
 """A jam with friends (server/jam.py): when there can be one, its code, its guests and its end, and what whoever is at home asks of it."""
 
 import json
+import random
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -9,9 +11,11 @@ from unittest import mock
 
 import test_queue_cases as cases
 
-from server import access, admins, door, handler, hello, jam, player, profiles, renderers, signin
+from server import access, admins, door, handler, hello, jam, player, profiles, renderers, signin, streammagic
+from server.upnp.device import UpnpError
 
 NAME = "music.example.com"
+IN_TURNS, WATCH = player.in_turns, jam._watch  # the real ones
 
 
 class Jams(unittest.TestCase):
@@ -32,11 +36,12 @@ class Jams(unittest.TestCase):
             mock.patch.object(jam.time, "monotonic", lambda: self.now),
             mock.patch.object(signin, "is_on", lambda *a: self.outside),
             mock.patch.object(signin, "host", lambda: NAME),
+            mock.patch.object(signin, "opened", lambda d: self.opened),
             mock.patch.object(player, "in_turns", lambda: [self.pl] if self.pl.turns is not None else []),
         ):
             p.start()
             self.addCleanup(p.stop)
-        self.outside = True
+        self.outside, self.opened = True, "once"
         renderers.save_settings(jam=False)
         jam.turn_on(True)
         self.pl.play_tracks(self.songs[:4])
@@ -44,6 +49,12 @@ class Jams(unittest.TestCase):
 
     def code(self) -> str:
         return jam.state()["address"].partition("#")[2]
+
+    def comes(self, what):
+        until = time.perf_counter() + 3
+        while not what():
+            self.assertLess(time.perf_counter(), until, "it does not come")
+            time.sleep(0.005)
 
     def refuses(self, why: str, what, *args):
         with self.assertRaises(jam.Refused) as e:
@@ -101,9 +112,11 @@ class JamTest(Jams):
         jam.start(self.pl, "Sam")
         secret, n = jam.join(self.code(), " Lea ")
         self.assertEqual((n, jam.guest(secret).name, self.pl.turns), (1, "Lea", [0, 1]))
-        for code in ("", "x", None, 5, self.code()[:-1], self.code() + "A", "é" * 43, "x" * 5000):
+        for code in ("", "x", None, 5, self.code()[:-1], self.code() + "A", "é" * 43, "\ud800", "x" * 5000):
             self.refuses("code", jam.join, code, "Tom")
-        for wrong in ("", None, 7, "x", secret + "x", "x" * 5000):
+        other, m = jam.join(self.code(), "Tom")
+        self.assertEqual((jam.guest(secret).name, jam.guest(other).name, m), ("Lea", "Tom", 2))
+        for wrong in ("\ud800", "", None, 7, "x", secret + "x", "x" * 5000):
             self.assertIsNone(jam.guest(wrong))
         self.assertNotIn(secret, repr(jam._jam), "only its hash is kept")
 
@@ -213,16 +226,241 @@ class JamTest(Jams):
             self.now += jam.QUIET - 1
             jam.look()
         self.assertTrue(jam.runs())
+        self.now += jam.QUIET
+        self.assertFalse(jam.runs())
+        jam.look()
+        self.assertFalse(jam.runs(), "what was over does not come back with the next song")
+        jam.start(self.pl, "Sam")
         self.pl.external = True
         self.now += jam.QUIET
         jam.look()
         self.assertFalse(jam.runs(), "another source is not its music")
+
+    def test_the_way_in_was_shut_for_a_moment(self):
+        jam.start(self.pl, "Sam")
+        secret, _ = jam.join(self.code(), "Lea")
+        self.opened = "twice"
+        self.assertEqual((jam.guest(secret), jam.runs()), (None, False))
+
+    def test_the_switch_ends_it_also_with_a_full_disk(self):
+        jam.start(self.pl, "Sam")
+        with mock.patch.object(renderers, "save_settings", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+            jam.turn_on(False)
+        self.assertEqual((jam._jam, self.pl.turns), (None, None))
+
+    def test_not_while_the_device_is_tested(self):
+        for what in ("testing", "calibrating"):
+            with mock.patch.object(self.pl, what, True):
+                self.refuses("busy", jam.start, self.pl)
+        self.assertIsNone(self.pl.turns)
+
+    def test_a_start_that_fails_leaves_nothing(self):
+        with mock.patch.object(self.pl, "_edited", side_effect=[ValueError("x"), None]), self.assertRaises(ValueError):
+            jam.start(self.pl)
+        self.assertEqual((jam._jam, self.pl.turns), (None, None))
+        jam.start(self.pl)
+
+    def test_it_is_watched_until_nothing_is_left(self):
+        looks, fails, real = [], [ValueError("one bad look")], jam.look
+
+        def look():
+            looks.append(1)
+            if fails:
+                raise fails.pop()
+            real()
+
+        with mock.patch.object(jam, "LOOK", 0.005), mock.patch.object(jam, "look", look), mock.patch.object(jam, "_watch", WATCH), mock.patch("builtins.print"):
+            jam.start(self.pl)
+            first = next(t for t in threading.enumerate() if t.name == "jam")
+            self.comes(lambda: len(looks) >= 5)
+            jam.end()
+            self.pl.begin_turns("a queue that came late")
+            self.comes(lambda: self.pl.turns is None)
+            self.assertTrue(first.is_alive())
+            jam.start(self.pl)
+            first.join(2)
+            self.assertFalse(first.is_alive(), "one watcher for one jam")
+            jam.end()
+            self.now += 0.001
+            time.sleep(0.05)
+            self.now += jam.LOST
+            for t in [t for t in threading.enumerate() if t.name == "jam"]:
+                t.join(2)
+                self.assertFalse(t.is_alive())
 
     def test_a_switch_that_was_shut_can_be_turned_off(self):
         self.outside = False
         self.assertEqual(jam.turn_on(False), {"on": False, "off": "Needs Wax Everywhere"})
         self.outside = True
         self.assertFalse(jam.public()["on"])
+
+
+class MovesTest(Jams):
+    """The queue goes to another device, which takes a moment, and just then somebody does something."""
+
+    def setUp(self):
+        super().setUp()
+        self.d2 = cases.Renderer()
+        self.d2.udn, self.d2.name = "uuid:two", "Two"
+        self.pl.udn = self.dev.udn
+        for p in (
+            mock.patch.object(player, "in_turns", IN_TURNS),
+            mock.patch.object(player, "POLL_ZONES", False),
+            mock.patch.dict(player._zones, {self.dev.udn: self.pl}, clear=True),
+            mock.patch.dict(player._moved_to, clear=True),
+            mock.patch.dict(streammagic._known, {"uuid:two": False}),
+            mock.patch.dict(renderers._devices, {"uuid:two": self.d2}),
+            mock.patch.dict(player._action_cache, {"uuid:two": {"SetAVTransportURI", "Play", "SetNextAVTransportURI"}}),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.there = player.zone("uuid:two")
+        self.there.device = self.d2
+        self.there.poll_once()
+
+    def while_it_moves(self, what, *args):
+        """`what`, asked while the first device still stops."""
+        real, stopping, go = self.dev.call, threading.Event(), threading.Event()
+
+        def call(service, action, **said):
+            if action == "Stop":
+                stopping.set()
+                go.wait(3)
+            return real(service, action, **said)
+
+        got = []
+
+        def ask():
+            try:
+                got.append(what(*args))
+            except jam.Refused as e:
+                got.append(e.why)
+
+        with mock.patch.object(self.dev, "call", call):
+            moves = threading.Thread(target=player.transfer, args=(self.pl, self.there, False))
+            moves.start()
+            self.assertTrue(stopping.wait(3))
+            asks = threading.Thread(target=ask)
+            asks.start()
+            asks.join(0.1)
+            go.set()
+            moves.join(3)
+            asks.join(3)
+        self.there.poll_once()
+        return got[0]
+
+    def test_it_goes_along(self):
+        jam.start(self.pl, "Sam")
+        _, n = jam.join(self.code(), "Lea")
+        self.assertTrue(player.transfer(self.pl, self.there, False))
+        self.assertEqual(jam.state()["player"], {"udn": "uuid:two", "name": "Two"})
+        self.assertTrue(self.there.guest_adds(self.songs[5], n, profiles.MAIN, 10))
+        self.assertEqual(jam.state()["guests"][0]["waiting"], 1)
+
+    def test_the_end(self):
+        jam.start(self.pl, "Sam")
+        _, n = jam.join(self.code(), "Lea")
+        self.pl.guest_adds(self.songs[5], n, profiles.MAIN, 10)
+        self.while_it_moves(jam.end)
+        jam.look()
+        self.assertEqual((self.pl.turns, self.there.turns, {e.guest for e in self.there.queue}), (None, None, {0}))
+
+    def test_somebody_comes(self):
+        jam.start(self.pl, "Sam")
+        secret, n = self.while_it_moves(jam.join, self.code(), "Lea")
+        jam.look()
+        self.assertTrue(jam.guest(secret))
+        self.assertTrue(self.there.guest_adds(self.songs[5], n, profiles.MAIN, 10))
+
+    def test_somebody_is_sent_away(self):
+        jam.start(self.pl, "Sam")
+        _, n = jam.join(self.code(), "Lea")
+        self.pl.guest_adds(self.songs[5], n, profiles.MAIN, 10)
+        self.while_it_moves(jam.send_away, n)
+        jam.look()
+        self.assertEqual(self.there.waiting_for(), {})
+        with self.assertRaises(UpnpError):
+            self.there.guest_adds(self.songs[5], n, profiles.MAIN, 10)
+
+    def test_the_start(self):
+        self.assertEqual(self.while_it_moves(jam.start, self.pl), "moving")
+        self.assertEqual((jam._jam, self.pl.turns, self.there.turns), (None, None, None))
+
+    def test_the_turns_of_an_older_jam_end(self):
+        jam.start(self.pl, "Sam")
+        self.there.begin_turns("an older one")
+        self.assertEqual(jam.state()["player"]["udn"], self.dev.udn)
+        jam.look()
+        self.assertEqual((self.pl.turns, self.there.turns), ([0], None))
+
+    def test_other_music_comes_to_its_device(self):
+        jam.start(self.pl, "Sam")
+        _, n = jam.join(self.code(), "Lea")
+        self.pl.guest_adds(self.songs[5], n, profiles.MAIN, 10)
+        self.dev.transport = "PAUSED_PLAYBACK"
+        self.pl.poll_once()
+        self.there.play_tracks(self.songs[4:7])
+        self.there.set_repeat("all")
+        self.there.poll_once()
+        self.assertTrue(player.transfer(self.there, self.pl, False))
+        self.assertEqual([e.guest for e in self.pl.queue], [0, n, 0, 0])
+        self.assertEqual(jam.state()["guests"][0]["waiting"], 1)
+        jam.end()
+        self.assertEqual(self.pl.repeat, "all")
+
+    def test_it_ends_in_a_browser(self):
+        jam.start(self.pl, "Sam")
+        player.transfer(self.pl, self.there, False)
+        with mock.patch.object(jam.browser, "is_browser", lambda d: d is self.d2):
+            jam.look()
+        self.assertEqual((jam._jam, self.there.turns), (None, None))
+
+    def test_it_ends_when_its_player_is_gone(self):
+        jam.start(self.pl, "Sam")
+        with mock.patch.dict(player._zones, clear=True):
+            jam.look()
+            self.now += jam.LOST - 1
+            jam.look()
+            self.assertTrue(jam.runs())
+            self.now += 1
+            jam.look()
+            self.assertFalse(jam.runs())
+
+    def test_an_empty_queue_goes_along_too(self):
+        self.pl.queue, self.pl.index = [], -1
+        jam.start(self.pl, "Sam")
+        self.assertTrue(player.transfer(self.pl, self.there, True))
+        self.assertEqual((self.pl.turns, self.there.turns), (None, [0]))
+
+    def test_all_at_once(self):
+        until, wrong, two = time.perf_counter() + 1.5, [], (self.pl, self.there)
+
+        def one(seed):
+            r = random.Random(seed)
+            does = (
+                lambda: jam.start(r.choice(two)),
+                jam.end,
+                lambda: jam.join(jam.state().get("address", "").partition("#")[2], "Lea"),
+                lambda: jam.send_away(jam._numbers),
+                jam.look,
+                lambda: player.transfer(*r.sample(two, 2), True),
+            )
+            while time.perf_counter() < until:
+                try:
+                    r.choice(does)()
+                except (jam.Refused, UpnpError):
+                    pass
+                except Exception as e:  # noqa: BLE001
+                    wrong.append(repr(e))
+
+        threads = [threading.Thread(target=one, args=(i,), daemon=True) for i in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        self.assertEqual(([t for t in threads if t.is_alive()], wrong), ([], []))
+        jam.end()
+        self.assertEqual([pl.turns for pl in two], [None, None])
 
 
 class NameTest(unittest.TestCase):
@@ -241,7 +479,7 @@ class NameTest(unittest.TestCase):
             ("x" * 20, "x" * 20),
         ):
             self.assertEqual(jam.clean_name(said), shown)
-        for bad in ("", "   ", "\u200b", "x" * 21, "x" * 10000, None, 5, ["Lea"], {"a": 1}):
+        for bad in (*jam.BLANK, "", "   ", "\u200b", "x" * 21, "x" * 10000, None, 5, ["Lea"], {"a": 1}):
             with self.assertRaises(jam.Refused):
                 jam.clean_name(bad)
 
@@ -306,6 +544,12 @@ class AskedTest(Jams):
                     status, said = self.ask(path, body, **away)
                     self.assertGreaterEqual(status, 400, (away, path))
                     self.assertNotIn("address", said)
+
+    def test_hello_says_it_at_home_only(self):
+        self.assertIn("jam", self.ask("/api/hello")[1]["can"])
+        with mock.patch.object(access, "own_door", False):
+            self.assertNotIn("jam", self.ask("/api/hello", X_Forwarded_For="8.8.8.8")[1]["can"])
+            self.assertEqual(self.ask("/api/settings/jam", X_Forwarded_For="8.8.8.8")[0], 403)
 
     def test_switched_off(self):
         self.assertEqual(self.ask("/api/settings/jam", {"on": False}), (200, {"on": False, "off": ""}))

@@ -53,7 +53,8 @@ CAN: tuple[str, ...] = (
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
 
-def answer() -> dict:
+def answer(home: bool = True) -> dict:
+    """`home`: False through the port for outside, where whoever is signed in has nothing of a jam."""
     return {
         "app": "wax-player",
         "api": API,
@@ -61,7 +62,7 @@ def answer() -> dict:
         "can": [
             *CAN,
             *(["podcasts", "episode_lines", "episode_likes", "bookmarks", "episodes_in_lists"] if podcasts.ready() else []),
-            *(["jam"] if jam.ready() else []),
+            *(["jam"] if home and jam.ready() else []),
             *(["small_stream"] if streamed.ready() else []),
         ],
         "library": database.library_id(),

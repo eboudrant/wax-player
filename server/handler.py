@@ -718,14 +718,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/settings/podcasts":
             return self.send_json(podcasts.public())
         if p == "/api/settings/jam":
-            return self.send_json(jam.public())
+            return self._only_at_home("a jam") if self._outside() else self.send_json(jam.public())
         if p == "/api/jam":
             return self._jam(p, None)
         if p == "/api/settings/small_stream":
             return self.send_json(streamed.public())
         if p == "/api/hello":
             hello.met(self.headers, self.path)
-            return self.send_json(hello.answer())
+            return self.send_json(hello.answer(not self._outside()))
         if p == "/api/status":
             return self.send_json(self._status())
         if p.startswith("/media/"):
@@ -901,6 +901,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p.startswith("/api/jam/"):
             return self._jam(p, body)
         if p == "/api/settings/jam":
+            if self._outside():
+                return self._only_at_home("a jam")
             if not isinstance(body.get("on"), bool):
                 return self.send_json({"error": "on: true or false"}, 400)
             try:

@@ -388,6 +388,8 @@ class Player:
         self.shuffle = False
         self._original: list[int] | None = None
         self.turns: list[int] | None = None  # who takes turns with their songs, in the order they joined; None: nobody does (server/turns.py)
+        self.turns_of: object = None  # what they take turns in (server/jam.py): a player with an old one is behind
+        self.handed = 0  # how often its queue went to another device
         self._left: set[int] = set()  # those of them who left: their number is never given again
         self._modes = ("off", False)  # repeat and shuffle, as they were before that
         self._kept_at = 0.0  # when the queue was last saved before this start
@@ -615,10 +617,11 @@ class Player:
             "original": self._original,
             "ended": self.ended,
             "sleep": self.sleep.saved(),
-            "turns": (self.turns, self._left, self._modes),
+            "turns": (self.turns, self._left, self._modes, self.turns_of),
         }
         if self.turns is not None:  # they go along
             self.turns, self._left, (self.repeat, self.shuffle) = None, set(), self._modes
+        self.handed += 1
         self._close_listen("stopped")  # Play resumes from it
         self._leads_to, self._asking = 0.0, None
         self.listen_entry = None
@@ -640,10 +643,17 @@ class Player:
         self.listen_entry, self._asking, self._unasked_at = None, None, 0.0
         if not podcasts.ready():  # turned off while the queue was on its way
             moved = _without_episodes(moved)
+        staying = None
+        if self.turns is not None and moved.get("turns", (None,))[0] is None:  # they go on here, with what comes
+            staying = [e for e in self.queue[self.index + 1 :] if e.guest]
+            here = (self.turns, self._left, (moved.get("repeat", "off"), moved.get("shuffle", False)), self.turns_of)
+            moved = {**moved, "queue": moved["queue"] + staying, "repeat": "off", "shuffle": False, "original": None, "turns": here}
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
         self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
         self.ended = moved.get("ended", False)
-        self.turns, self._left, self._modes = moved.get("turns", (None, set(), ("off", False)))
+        self.turns, self._left, self._modes, self.turns_of = moved.get("turns", (None, set(), ("off", False), None))
+        if staying:
+            self._in_turn()
         if moved.get("sleep"):
             self.sleep.restore(moved["sleep"])
         self._slept = self._ready = None
@@ -1237,10 +1247,11 @@ class Player:
 
     # ── taking turns (server/turns.py) ────────────────────
 
-    def begin_turns(self) -> None:
+    def begin_turns(self, of: object = None) -> None:
         """From now on the songs that wait play in turns. Repeat and shuffle rest meanwhile; the order that is there stays the house's own."""
         with self.lock:
             if self.turns is None:
+                self.turns_of = of
                 self.turns, self._left, self._modes = [turns.HOUSE], set(), (self.repeat, self.shuffle)
                 self.repeat, self.shuffle, self._original = "off", False, None
                 self._edited()
@@ -1273,6 +1284,17 @@ class Player:
             here = self.index + 1
             self.queue[here:] = [e for e in self.queue[here:] if e.guest != guest]
             self._edited()
+
+    def takes_turns_with(self, guests: set[int]) -> None:
+        """These and nobody else: for one who came or went while the queue was on its way to another device."""
+        with self.lock:
+            if self.turns is None:
+                return
+            for guest in sorted(guests):
+                self.joins(guest)
+            for guest in {*self.turns, *(e.guest for e in self.queue[self.index + 1 :])} - guests - self._left - {turns.HOUSE}:
+                self.joins(guest)  # else it could not leave
+                self.leaves(guest)
 
     def guest_adds(self, track_id: int, guest: int, by: str, most: int) -> int | None:
         """The entry of a song that somebody added, None when `most` of theirs wait already. It starts no music. `by`: the profile of whoever
@@ -1454,7 +1476,7 @@ class Player:
                 self._edited()
                 return
             left = self._hand_over(stop=not self._slept)  # a device that sleeps is left alone
-            self.turns, self._left, self._modes = left["turns"]
+            self.turns, self._left, self._modes, self.turns_of = left["turns"]
             if music or self.turns is not None:
                 self.repeat, self.shuffle, self._original = left["repeat"], left["shuffle"], left["original"]
             if music:  # it waits where the episode was
@@ -3179,7 +3201,8 @@ def names_changed() -> None:
 
 
 def in_turns() -> list[Player]:
-    """Where several people's songs take turns (server/jam.py): one player at most, none for the moment in which its queue changes the device."""
+    """Where several people's songs take turns (server/jam.py): one player. None while its queue goes to another device, which takes as
+    long as the old one needs to stop: whoever changes something then looks again later (`jam.look`)."""
     with _zones_lock:
         players = {*_zones.values(), *([player] if player else [])}
     return [pl for pl in players if pl.turns is not None]
@@ -3376,7 +3399,7 @@ def transfer(src: Player, dst: Player, everything: bool) -> bool:
         if not dst.connected and not browser.is_browser(dst.device):
             raise UpnpError(f"{dst.device.name} does not answer: the music stays where it is")
     with src.lock:
-        if not (src._playing_ours() if not everything else src.queue):
+        if not (src._playing_ours() if not everything else src.queue or (src.turns is not None and not dst.queue)):
             return False
         moved = src._hand_over()
     with dst.lock:

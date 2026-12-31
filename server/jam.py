@@ -5,8 +5,11 @@ Whoever is at home starts it, for the device that plays. It has a code to scan, 
 
 - `BUILT` is False until all of it is there: then no request and no saved setting can turn it on (`ready`, the one question).
 - It is there only while the port for outside may be open (server/signin.py), as guests come in that way.
-- It is in memory only and ends with the server. It also ends by `end`, after LASTS, when nothing has played for QUIET, and with whatever `ready`
-  asks for. `end` is the one way: names, code and passes are gone with it. The songs that wait stay, and are the house's then.
+- It is in memory only and ends with the server. It also ends by `end`, after LASTS, when nothing has played for QUIET, when its queue goes to a
+  browser, when its player is gone for LOST, and with whatever `ready` asks for, also when that is back a moment later. Names, code and passes are gone
+  at once. The songs that wait stay, and are the house's then.
+- The jam says who takes part, and the player follows (`look`, each LOOK seconds): while its queue goes from one device to another, nobody has it, and
+  what is asked then arrives a moment later.
 - The code: 32 random bytes behind the "#" of an https address, which a browser sends to nobody. Good for GOOD seconds, for as many as come; whoever is
   in stays in. A new one ends the old one, and so does sending a guest away, who would be back with it at once.
 - A guest is a number that is never given again, a name, and the hash of a pass. No profile, no device, no account.
@@ -34,13 +37,17 @@ MOST_GUESTS = 10
 MOST_WAITING = 10  # songs of one guest
 LONGEST_NAME = 20
 MOST_MARKS = 2  # on one letter: more of them would stand over the lines around it
-LOOK = 5.0  # seconds between two looks whether it is over
+LOOK = 5.0  # seconds between two looks
+LOST = 60  # seconds that a queue may take to another device
+BLANK = "\u115f\u1160\u2800\u3164\uffa0"  # letters and signs that show nothing
 
 WORDS = {
     "off": ("A jam is not turned on here.", 404),
     "none": ("There is no jam now.", 409),
     "runs": ("A jam is on already.", 409),
     "browser": ("Choose a player at home first: a jam is not for the music in a browser.", 409),
+    "busy": ("The device is being tested or timed. Try again when that is over.", 409),
+    "moving": ("The music is on its way to another device. Try again.", 409),
     "private": ("Private listening is on: turn it off first.", 409),
     "name": ("A name has 1 to 20 letters.", 400),
     "code": ("This code is over. Ask for a new one.", 403),
@@ -71,14 +78,16 @@ class Jam:
     by: str  # the profile that started it: told to no guest
     began: float  # time.monotonic, as all times here
     heard: float  # when music was last seen playing
+    opened: str  # signin.opened: another one, and it is over
     guests: dict[int, Guest]
+    lost: float = 0.0  # since when no player has it, 0: one has
     code: str = ""
     code_ends: float = 0.0
     may_skip: bool = False
 
 
 _lock = threading.RLock()  # the jam itself. The player is never asked with it held: it may be busy with its device for seconds
-_changing = threading.Lock()  # one start, end or guest sent away after the other. Taken before _lock and the player's own
+_changing = threading.Lock()  # one start, end, guest who comes or is sent away, or look after the other. Taken before _lock and the player's own
 _jam: Jam | None = None
 _numbers = turns.HOUSE  # the last one that a guest was given, in whichever jam: above the house's
 
@@ -110,9 +119,9 @@ def public() -> dict:
 def turn_on(on: bool) -> dict:
     if on and (off := why_not()):
         raise ValueError(off)
-    renderers.save_settings(**{SETTING: on})
-    if not on:
+    if not on:  # first: it ends also when that cannot be saved
         end()
+    renderers.save_settings(**{SETTING: on})
     return public()
 
 
@@ -128,7 +137,7 @@ def clean_name(said) -> str:
         kind = unicodedata.category(c)
         if kind[0] == "Z" or c in "\t\n\r":
             c, marks = " ", 0
-        elif kind[0] == "C":
+        elif kind[0] == "C" or c in BLANK:
             continue
         elif kind[0] == "M":
             marks += 1
@@ -164,8 +173,12 @@ def _the_one() -> Jam:
     return _jam
 
 
+def _opened() -> str:
+    return signin.opened(signin._settings())
+
+
 def _over(j: Jam, now: float) -> bool:
-    return now - j.began >= LASTS or now - j.heard >= QUIET
+    return now - j.began >= LASTS or now - j.heard >= QUIET or j.opened != _opened()
 
 
 def start(pl: player.Player, name: str = "") -> dict:
@@ -179,15 +192,27 @@ def start(pl: player.Player, name: str = "") -> dict:
     if pl.incognito:
         raise Refused("private")
     host = clean_name(name) if name else _own_name(by)
+    handed = pl.handed
     with _changing:
         _end_if_over()
-        with _lock:
-            if _jam is not None:
-                raise Refused("runs")
-            now = time.monotonic()
-            _jam = j = Jam(host, by, now, now, {})
+        if _jam is not None:
+            raise Refused("runs")
+        _forget_others(None)
+        now = time.monotonic()
+        j = Jam(host, by, now, now, _opened(), {})
+        with pl.lock:
+            if pl.testing or pl.calibrating:
+                raise Refused("busy")
+            if pl.handed != handed:
+                raise Refused("moving")
+            try:
+                pl.begin_turns(j)
+            except Exception:
+                pl.end_turns()
+                raise
+        with _lock:  # only now: whoever comes in finds the turns
             _new_code(j)
-        pl.begin_turns()
+            _jam = j
     threading.Thread(target=_watch, args=(j,), name="jam", daemon=True).start()
     return state()
 
@@ -211,8 +236,18 @@ def _end() -> None:
     global _jam
     with _lock:
         _jam = None
+    _forget_others(None)
+
+
+def _players(j: Jam) -> list[player.Player]:
+    return [pl for pl in player.in_turns() if pl.turns_of is j]
+
+
+def _forget_others(j: Jam | None) -> None:
+    """(_changing held) No turns but those of `j`: a queue that was on its way when its jam ended comes with them."""
     for pl in player.in_turns():
-        pl.end_turns()
+        if j is None or pl.turns_of is not j:
+            pl.end_turns()
 
 
 def _end_if_over() -> None:
@@ -224,19 +259,38 @@ def _end_if_over() -> None:
 
 
 def _watch(j: Jam) -> None:
-    while _jam is j:
-        look()
+    """Until another jam has its own, or for LOST after the end: a queue may still be on its way."""
+    ended = 0.0
+    while True:
+        try:
+            look()
+        except Exception as e:  # the device or the disk: the next look may find them again
+            print(f"  jam: a look failed ({type(e).__name__})")
+        if _jam is not j:
+            ended = ended or time.monotonic()
+            if _jam is not None or time.monotonic() - ended >= LOST:
+                return
         time.sleep(LOOK)
 
 
 def look() -> None:
-    """Is it over, and does its music play?"""
-    playing = any(pl.sounds() and not pl.external for pl in player.in_turns())
-    with _lock:
-        if _jam is not None and playing:
-            _jam.heard = time.monotonic()
+    """Is it over? Does its music play, and does its player know who takes part?"""
     with _changing:
         _end_if_over()
+        j, now = _jam, time.monotonic()
+        _forget_others(j)
+        if j is None:
+            return
+        players = _players(j)
+        if any(pl.device is not None and browser.is_browser(pl.device) for pl in players):
+            return _end()
+        for pl in players:
+            pl.takes_turns_with(set(j.guests))
+        j.lost = 0.0 if players else j.lost or now
+        if j.lost and now - j.lost >= LOST:
+            return _end()
+        if any(pl.sounds() and not pl.external for pl in players):
+            j.heard = now
 
 
 # ── what the host does ──
@@ -280,7 +334,7 @@ def send_away(number: int) -> dict:
             if j.guests.pop(number, None) is None:
                 raise Refused("guest")
             j.code = ""
-        for pl in player.in_turns():
+        for pl in _players(j):
             pl.leaves(number)
     return state()
 
@@ -293,8 +347,8 @@ def runs() -> bool:
 def state() -> dict:
     """For home only: the code is in it."""
     waiting: dict[int, int] = {}
-    device = None
-    for pl in player.in_turns():
+    device, j = None, _jam
+    for pl in _players(j) if j else ():
         waiting, device = pl.waiting_for(), pl.device
     with _lock:
         if not runs():
@@ -321,11 +375,11 @@ def state() -> dict:
 
 def _is_code(j: Jam, code) -> bool:
     good = j.code if time.monotonic() < j.code_ends else ""
-    return isinstance(code, str) and len(code) < 100 and bool(good) and hmac.compare_digest(good.encode(), code.encode())
+    return isinstance(code, str) and len(code) < 100 and code.isascii() and bool(good) and hmac.compare_digest(good.encode(), code.encode())
 
 
 def _whose(j: Jam, secret) -> Guest | None:
-    if not isinstance(secret, str) or not 0 < len(secret) < 100:
+    if not isinstance(secret, str) or not 0 < len(secret) < 100 or not secret.isascii():
         return None
     mark, found = _hash(secret), None
     for g in j.guests.values():  # all of them: how long it takes says nothing
@@ -338,20 +392,21 @@ def join(code, name, secret="") -> tuple[str, int]:
     """The pass and the number of somebody who comes in. With a pass that is good (`secret`) it is the same guest, under this name from now on."""
     global _numbers
     name = clean_name(name)
-    with _lock:
-        j = _the_one()
-        if g := _whose(j, secret):
-            g.name = name
-            return secret, g.number
-        if not _is_code(j, code):
-            raise Refused("code")
-        if len(j.guests) >= MOST_GUESTS:
-            raise Refused("full")
-        _numbers += 1
-        number, secret = _numbers, secrets.token_urlsafe(32)
-        j.guests[number] = Guest(number, name, _hash(secret))
-    for pl in player.in_turns():
-        pl.joins(number)
+    with _changing:
+        with _lock:
+            j = _the_one()
+            if g := _whose(j, secret):
+                g.name, number = name, g.number
+            else:
+                if not _is_code(j, code):
+                    raise Refused("code")
+                if len(j.guests) >= MOST_GUESTS:
+                    raise Refused("full")
+                _numbers += 1
+                number, secret = _numbers, secrets.token_urlsafe(32)
+                j.guests[number] = Guest(number, name, _hash(secret))
+        for pl in _players(j):
+            pl.joins(number)
     return secret, number
 
 
