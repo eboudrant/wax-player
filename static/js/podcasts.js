@@ -541,11 +541,10 @@ const Podcasts = (() => {
       fromApp = false;
       location.replace('#library/podcasts');  // Back does not lead to a page that is gone
     } else _readAgain();
-    Toasts.close('podcast');
-    Toasts.show({ text: `${p.title} is no longer followed`, kind: 'done', key: 'podcast', actions: [['Undo', '', async () => {
+    Toasts.show({ text: `${p.title} is no longer followed`, kind: 'done', key: 'podcast', action: ['Undo', async () => {
       await _post(`${p.id}/restore`);
       _readAgain();
-    }]] });
+    }] });
   }
 
   // ── add one ──────────────────────────────────────────────

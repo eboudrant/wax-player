@@ -420,12 +420,13 @@ test('Now Playing\'s sizes: the cases, on the page\'s own code', () => {
 
 test('new albums: the cases, on the page\'s own code', () => {
   const said = [];
-  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null }, artUrl: () => '', actionToast: t => said.push(t.key) });
+  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null }, artUrl: () => '', actionToast: t => said.push([t.key, t.text]) });
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/library.js'), 'utf8'), page);
   for (const c of json('cases/new-albums.json').cases) {
     said.length = 0;
     page._announceNewAlbums(c.before, c.after);
-    assert.deepEqual(said, c.fresh.map(id => `album:${id}`), c.name);
+    const one = c.after.find(a => a.id === c.fresh[0]);  // more than one at once: one message for all of them
+    assert.deepEqual(said, c.fresh.length > 1 ? [['albums', `${c.fresh.length} new albums`]] : c.fresh.map(id => [`album:${id}`, one.title]), c.name);
   }
 });
 
