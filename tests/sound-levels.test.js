@@ -37,3 +37,11 @@ test('up fast, down slowly, and as far in many small steps as in one', () => {
   for (let i = 0; i < 10; i++) x = S.follow(x, 1, 0.01);
   assert.ok(Math.abs(x - S.follow(0, 1, 0.1)) < 1e-9);
 });
+
+test('the case that every client follows: shared/cases/playing-icon.json', () => {
+  const near = (a, b, what) => assert.ok(a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 0.0006), `${what}: ${a} is not ${b}`);
+  const { tracks, waves, follow } = require('../shared/cases/playing-icon.json');
+  for (const { what, frames, full } of tracks) near([...S.fullness(Uint8Array.from(frames.flatMap(([l, r]) => [l, r, 255, 255])))], full, what);
+  for (const { full, are } of waves) near(S.waves(full), are, `full ${full}`);
+  for (const { from, to, ms, is } of follow) near([S.follow(from, to, ms / 1000)], [is], `${from} to ${to} in ${ms} ms`);
+});

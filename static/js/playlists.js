@@ -720,18 +720,18 @@ const Playlists = (() => {
 
   // ── the buttons of a track, in any list ──────────────────
 
-  /** Play next, Add to queue, Add to a playlist; on a phone and in the drawer one button with these three. */
-  function trackButtons(id) {
-    return `<button class="track-action track-wide" data-on-click="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
+  const _three = id => `<button class="track-action track-wide" data-on-click="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
       <button class="track-action track-wide" data-on-click="queueTracks([${id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
-      <button class="track-action track-wide" data-on-click="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>
-      <button class="track-action track-menu" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>`;
-  }
+      <button class="track-action track-wide" data-on-click="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>`;
+  const _dots = (id, cls, icon, says = '') => `<button class="track-action ${cls}" data-says="${esc(says)}" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi ${icon}"></i></button>`;
 
-  /** One button with the three, in an album's list. `says`: a line under the title in its menu. */
-  function trackDots(id, says = '') {
-    return `<button class="track-action track-dots" data-says="${esc(says)}" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots-vertical"></i></button>`;
-  }
+  /** Play next, Add to queue, Add to a playlist; on a phone one button with these three. */
+  const trackButtons = id => `${_three(id)}
+      ${_dots(id, 'track-menu', 'bi-three-dots')}`;
+
+  /** The same in an album's list: the dots for a finger and in the drawer. `says`: a line under the title in their menu. */
+  const lineButtons = (id, says) => `${_three(id)}
+      ${_dots(id, 'track-dots', 'bi-three-dots-vertical', says)}`;
 
   const forAdding = run => [{ name: 'Add to a playlist', icon: ICON, run }];
 
@@ -774,7 +774,7 @@ const Playlists = (() => {
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
     nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
-    trackButtons, trackDots, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
+    trackButtons, lineButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();
 

@@ -1909,19 +1909,25 @@ test.describe('Album', () => {
     expect(await list.locator('.track-row').evaluateAll(rows => [...new Set(rows.map(r => r.offsetHeight))])).toEqual([56]);
     await expect(list).toHaveScreenshot('album-long-titles.png');
 
-    // between what is seen: time, 16, heart, 16, dots, 20 to the edge; what a finger can tap is as high as the line and 40 wide
+    // between what is seen: time, 16, heart, 16, dots, 20 to the edge, or with a mouse the three buttons; what can be tapped is as high as the line
+    const mouse = isDesktop(page);
     await row(0).hover();
-    const [time, heart, dots, edge] = await row(0).evaluate(r => {
-      const box = el => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
-      return [box(r.querySelector('.track-length')), r.querySelector('.heart-btn i').getBoundingClientRect(), r.querySelector('.track-dots i').getBoundingClientRect(), r.getBoundingClientRect()]
-        .map(b => ({ left: b.left, right: b.right }));
+    await expect(row(0).locator('.track-dots')).toBeVisible({ visible: !mouse });
+    await expect(row(0).locator('.track-wide:visible')).toHaveCount(mouse ? 3 : 0);
+    const gaps = await row(0).evaluate(r => {
+      const text = document.createRange();
+      text.selectNodeContents(r.querySelector('.track-length'));
+      const seen = [text, ...r.querySelectorAll('.track-buttons i')].map(e => e.getBoundingClientRect()).filter(b => b.width).map(b => [b.left, b.right]);
+      if (r.querySelector('.track-dots').offsetWidth) seen[seen.length - 1] = [seen.at(-1)[0] + 6.5, seen.at(-1)[1] - 6.5];  // the dots, in the middle of their 16
+      return [...seen.slice(1).map((b, n) => b[0] - seen[n][1]), r.getBoundingClientRect().right - seen.at(-1)[1]];
     });
-    const seen = { left: dots.left + 6.5, right: dots.right - 6.5 };  // the dots in the middle of their 16
-    for (const [gap, wanted] of [[heart.left - time.right, 16], [seen.left - heart.right, 16], [edge.right - seen.right, 20]]) expect(Math.abs(gap - wanted)).toBeLessThan(1.3);  // a letter's own room
-    for (const b of await row(0).locator('.heart-btn, .track-dots').evaluateAll(all => all.map(e => [e.offsetWidth, e.offsetHeight]))) {
-      expect(b[0]).toBe(40);
-      expect(b[1]).toBeGreaterThan(53);
+    gaps.forEach((gap, n) => expect(Math.abs(gap - (n === gaps.length - 1 ? 20 : 16)), `gap ${n}: ${gap}`).toBeLessThan(1.3));  // a letter's own room
+    for (const [width, height] of await row(0).locator('.track-buttons button:visible').evaluateAll(all => all.map(e => [e.offsetWidth, e.offsetHeight]))) {
+      expect(width).toBeGreaterThanOrEqual(mouse ? 32 : 40);
+      expect(height).toBeGreaterThan(53);
     }
+    await expect(row(0).locator('.track-name'), 'the whole title is the mouse\'s hint').toHaveAttribute('title', LONG_TITLES[0]);
+    if (mouse) return void await expect(list).toHaveScreenshot('album-line-buttons.png');
 
     const plays = [];
     page.on('request', r => { if (r.method() === 'POST') plays.push(r.url()); });

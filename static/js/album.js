@@ -64,13 +64,13 @@ function _tracklistHtml(album, only = null) {
       <div class="track-row track-playable" data-track-id="${t.id}" data-on-click="playAlbum(${album.id}, ${i})" title="Play from here">
         <span class="track-place font-label text-xs text-outline tabular-nums"><span class="track-no">${t.track_no || ''}</span>${PlayingIcon.html('track-now')}<i class="bi bi-play-fill track-play"></i></span>
         <div class="min-w-0">
-          <p ${rowKey()} class="track-name text-sm text-on-surface${various && t.artist ? ' truncate' : ''}">${esc(t.title)}</p>
+          <p ${rowKey()} title="${esc(t.title)}" class="track-name text-sm text-on-surface${various && t.artist ? ' truncate' : ''}">${esc(t.title)}</p>
           ${various && t.artist ? `<p class="text-xs text-on-surface-v truncate">${esc(t.artist)}</p>` : ''}
         </div>
         <span class="track-end">
           ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">${t.plays} play${t.plays === 1 ? '' : 's'}</span>` : ''}
           <span class="track-length font-label text-sm text-on-surface-v tabular-nums">${fmtDuration(t.duration)}</span>
-          <span class="track-buttons" data-on-click="event.stopPropagation()">${heartButton('track', t.id, t.liked)}${Playlists.trackDots(t.id, t.plays || t.listened >= 60 ? _playsTitle(t) : '')}</span>
+          <span class="track-buttons" data-on-click="event.stopPropagation()">${heartButton('track', t.id, t.liked)}${Playlists.lineButtons(t.id, t.plays || t.listened >= 60 ? _playsTitle(t) : '')}</span>
         </span>
       </div>`;
   }).join('');

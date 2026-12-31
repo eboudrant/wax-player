@@ -695,11 +695,18 @@ body.selecting .album-play { display: none; }
 .track-name.truncate { display: block; }
 .track-end, .track-buttons { display: flex; align-items: center; height: 100%; }
 .track-plays { margin-right: 1rem; }
+.track-buttons .track-wide { display: inline-flex; width: 32px; height: 100%; border-radius: 0; font-size: 16px; }
+.track-buttons .track-wide:hover { background: none; }
+.track-buttons .heart-btn + .track-wide { margin-left: 8px; }
+.track-buttons .track-wide:nth-of-type(4) { margin-right: 12px; }
 .track-buttons :is(.heart-btn, .track-dots) { display: flex; align-items: center; width: 40px; height: 100%; padding: 0; font-size: 16px; }
 .track-buttons .heart-btn { justify-content: flex-end; margin-left: -8px; }  /* 24 px over the 16 beside it: the heart is 16 wide */
 .track-buttons .track-dots { padding-left: 9.5px; margin-right: -1px; border-radius: 0; justify-content: flex-start; }  /* the dots are 3 px wide, in the middle of 16 */
 .track-buttons .track-dots:hover { background: none; }
+@media (hover: hover) { @container (min-width: 480.02px) { .track-buttons .track-dots { display: none; } } }  /* a mouse: the three buttons themselves */
+@media (hover: none) { .track-buttons .track-wide { display: none; } }
 @container (max-width: 480px) {
+  .track-buttons .track-wide { display: none; }
   .track-plays { display: none; }  /* they are in the menu */
   [data-theme="pixel"] .track-length { font-size: var(--wx-text-xs); }  /* its wide letters would cut the titles */
 }
@@ -914,7 +921,7 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
 
 /* ── queue ──────────────────────────────────────────────── */
 .track-actions { display: none; gap: 2px; }
-@media (hover: hover) { .track-row:not(:hover, :has(:focus-visible)) .track-dots:not([aria-expanded="true"]) { opacity: 0; } }  /* its room is kept: a title does not wrap again under the mouse */
+@media (hover: hover) { .track-row:not(:hover, :has(:focus-visible)) :is(.track-wide, .track-dots:not([aria-expanded="true"])) { opacity: 0; } }  /* its room is kept: a title does not wrap again under the mouse */
 @media (hover: none) { .track-actions { display: inline-flex; } }  /* touch screens: always visible */
 .track-action {
   width: 28px;

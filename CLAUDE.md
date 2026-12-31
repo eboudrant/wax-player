@@ -194,8 +194,8 @@ titles, which are copies. `Selection` is the Select mode of the wall, started fr
 `static/js/discs.js` (an album of 4 discs or more: one disc at a time with a selector that stays at the top, or "All"; which disc is shown first is a rule of every
 client, `first` in `shared/cases/album.json`; the drawer's Album tab keeps its one list),
 `static/js/sound-levels.js` (`SoundLevels`: the levels of the track that plays, one answer for the VU meters and for `PlayingIcon`, the speaker of the playing line, whose waves follow
-the music; it asks for them only while its line is seen and the music has played for three seconds; its sums: `tests/sound-levels.test.js`),
-an album's lines (`_tracklistHtml`, `.track-row`): all as high as two lines of title, the gaps between what is seen, the whole title in the menu (`Playlists.trackDots`),
+the music; it asks for them only while its line is seen and the music has played for three seconds; its sums are rules of every client, `shared/cases/playing-icon.json`, `tests/sound-levels.test.js`),
+an album's lines (`_tracklistHtml`, `.track-row`): all as high as two lines of title, the gaps between what is seen, three buttons with a mouse, for a finger one with a menu that has the whole title at its top (`Playlists.lineButtons`),
 `static/js/longtitles.js` (`Marquee`: a cut title marked
 `data-slide` slides under the mouse, one at a time, and on a touch screen only the one that plays, once a track; write a title that polls draw again with `Marquee.text`),
 `static/js/shortcuts.js` (the ... menu of the top bar and of Now Playing: what the page shows can do first, then what is wanted anywhere;
