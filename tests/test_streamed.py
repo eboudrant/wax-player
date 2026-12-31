@@ -343,6 +343,37 @@ class TurnsTest(unittest.TestCase):
             until(self, lambda: self.made == ["next", "picked"], 3)
         self.assertEqual(set(streamed._jobs), {"picked"})
 
+    def test_another_track_that_is_tapped_begins_at_once(self):
+        with mock.patch.object(streamed, "LEFT", 60):
+            playing = self.ask("playing")
+            until(self, lambda: self.made == ["playing"])
+            playing.__exit__()
+            first = self.ask("tapped")
+            until(self, lambda: self.made == ["playing", "tapped"], 0.5)
+            self.ask("again")  # a client that opens the new one before it closes the old one
+            first.__exit__()
+            until(self, lambda: self.made == ["playing", "tapped", "again"], 0.5)
+
+    def test_a_jump_in_what_plays_does_not_end_it_while_the_next_one_waits(self):
+        playing = self.ask("playing")
+        until(self, lambda: self.made == ["playing"])
+        self.ask("next")
+        streamed._jobs["next"].asked -= 20  # fetched ahead a while ago
+        playing.__exit__()
+        time.sleep(0.3)
+        self.ask("playing")
+        time.sleep(streamed.LEFT)
+        self.assertEqual((self.made, set(streamed._jobs)), (["playing"], {"playing", "next"}))
+
+    def test_somebody_elses_track_is_not_ended_by_it(self):
+        both = self.ask("playing")
+        self.ask("playing", "sam").__exit__()
+        until(self, lambda: self.made == ["playing"])
+        both.__exit__()
+        self.ask("tapped")
+        time.sleep(0.2)
+        self.assertEqual(self.made, ["playing"], "sam may only have jumped in it")
+
     def test_the_one_they_listen_to_goes_first(self):
         self.ask("sams", "sam")
         until(self, lambda: self.made == ["sams"])
