@@ -110,6 +110,16 @@ class SeekHold:
 
 
 @dataclass
+class Sought:
+    """The last seek the device took: from when it may be silent for a moment, and that is no stop (`_silent_after_a_seek`)."""
+
+    at: float
+    target: float
+    started: int  # the counts of tracks started and of commands at that moment: another one since, and it is over
+    told: int
+
+
+@dataclass
 class Entry:
     entry: int  # stable id, carried in the media URL
     track: int  # library track id
@@ -358,6 +368,7 @@ class Player:
         self._told = 0  # bumped after each command to the device (pause, play, stop): the same
         self.clock = PositionClock()  # the precise position, for the VU meters
         self._seek_hold: SeekHold | None = None  # a seek the device has not reported yet
+        self._sought: Sought | None = None
         self._goes_on: list | None = None  # [when it was started, where it is to go on] for a track that does not play yet
         self._spot: Spot | None = None  # of the episode that plays
         self._spot_kept = 0.0  # when it was last kept, or the episode began; 0: it was moved since
@@ -1145,6 +1156,38 @@ class Player:
             return False
         self._stand_ready(self.index, self._asking.at)
         self.transport, self._unasked_at = "STOPPED", time.time()
+        return True
+
+    def _silent_after_a_seek(self, transport: str, qpos: int | None, other: dict | None) -> bool:
+        """(lock held) The device was just told to seek, and now says that it stopped, or that it has nothing: it opens the file anew (an episode:
+        at its publisher), which takes a moment. No news: it is on its way, and the next jump counts from where this one leads. At the end of
+        the track, or after a while, it is believed."""
+        s = self._sought
+        if not s:
+            return False
+        now = time.time()
+        if (
+            not 0 <= now - s.at < self.SILENT
+            or (s.started, s.told) != (self._started, self._told)
+            or self.external
+            or self.user_stopped
+            or not 0 <= self.index < len(self.queue)
+            or 0 < self.duration <= s.target + now - s.at + END_MARGIN
+        ):
+            self._sought = None
+            return False
+        if transport not in ("STOPPED", "NO_MEDIA_PRESENT", "TRANSITIONING") or qpos not in (None, self.index):
+            return False
+        if transport == "TRANSITIONING" and qpos is not None:
+            return False  # it says so itself
+        if other and other["state"] == "play" and not self._names(other, _track(self.queue[self.index].track)):
+            return False  # another source is on
+        if self.transport == "PLAYING":
+            self.transport = "TRANSITIONING"
+        if self._seek_hold:
+            self._seek_hold.at = self._seek_hold.seen = now
+        else:  # it had reported its new place already
+            self._hold_seek(s.target, self.index, now)
         return True
 
     def _still_the_one_before(self, transport: str, qpos: int | None) -> bool:
@@ -2069,6 +2112,7 @@ class Player:
         threading.Thread(target=run, name="resume-seek", daemon=True).start()
 
     SEEK_HOLD = 6.0  # seconds a seek's target is shown while the device still reports where it was
+    SILENT = 10.0  # seconds after a seek in which a device that says it stopped is still opening the file
 
     def seek(self, position: float) -> dict:
         self._seek_to(position)
@@ -2143,6 +2187,7 @@ class Player:
         with self.lock:
             self.lev.cancel()  # the album no longer ends when it was going to: timed again once the position is known
             self._hold_seek(float(position), index, sent)
+            self._sought = Sought(time.time(), float(position), self._started, self._told)
             self._led_at = time.time()
             if not by_itself:
                 self._leads_to = 0.0  # wanted there: this is its place
@@ -2378,6 +2423,8 @@ class Player:
                     self.standby = True  # sent to sleep meanwhile, by its remote or its app
                 return
             if not standby and self._still_the_one_before(info.get("CurrentTransportState", ""), self._queue_pos(uri)):
+                return
+            if not standby and self._silent_after_a_seek(info.get("CurrentTransportState", ""), self._queue_pos(uri), other):
                 return
             self.transport = info.get("CurrentTransportState", "")
             if standby:
