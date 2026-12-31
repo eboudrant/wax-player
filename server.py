@@ -8,6 +8,7 @@ On first launch, the web UI opens a setup wizard (music folder, device, online a
 
 import argparse
 import contextlib
+import logging
 import os
 import shutil
 import signal
@@ -73,6 +74,17 @@ def _more_files() -> None:
         pass  # as it was
 
 
+def _say_in_the_log() -> None:
+    """What the parts of the server tell: Python shows nothing below a warning by itself."""
+    log = logging.getLogger("wax-player")
+    if not log.handlers:
+        to = logging.StreamHandler(sys.stdout)
+        to.setFormatter(logging.Formatter("  %(message)s"))
+        log.addHandler(to)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+
+
 def main(argv=None):
     _right_python()
     args = parse_args(argv)
@@ -118,6 +130,7 @@ def main(argv=None):
         sys.exit(1)
 
     _more_files()
+    _say_in_the_log()
     backup.at_start()  # a restore asked for before the restart: its files in place before anything opens them
     backup.before_new_version()  # the data as the last version left it, before this one opens it
     appearance.at_start()  # before the databases are made: is there data already?
