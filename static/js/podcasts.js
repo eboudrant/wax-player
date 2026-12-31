@@ -108,7 +108,7 @@ const Podcasts = (() => {
       <div class="pod-line${from ? ' pod-liked' : ''}${e.played ? ' played' : ''}${isOn(e.id) ? ' current' : ''}" data-episode="${e.id}">
         ${from ? `<span class="pod-cover pod-line-cover" aria-hidden="true">${cover(e)}</span>` : ''}<div class="min-w-0">
           <p class="pod-title-row">${e.new ? '<span class="pod-dot" role="img" aria-label="New"></span>' : ''}<span ${rowKey(`${shownTitle(e)}${e.new ? ', new' : ''}`)} class="pod-title" title="${esc(e.title)}">${esc(shownTitle(e))}</span></p>
-          <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${esc(says.filter(Boolean).join(' · '))}</p>
+          <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${esc(says.filter(Boolean).join(' · '))}${e.bookmarks ? `<span class="pod-marks" role="img" aria-label="${plural(e.bookmarks, 'bookmark')}"><i class="bi bi-bookmark-fill"></i>${e.bookmarks.toLocaleString()}</span>` : ''}</p>
           ${begun(e) ? bar(e) : ''}
         </div>
         <span class="pod-end">${e.liked || from ? heartButton('episode', e.id, e.liked, 'text-lg') : ''}<button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></span>
@@ -155,6 +155,13 @@ const Podcasts = (() => {
     for (const e of here) e.liked = on;
     drawn = '';
     if (on && here.length && !$(currentView === 'podcast' ? 'podcast-body' : 'browse-body').querySelector(`.pod-line [data-like="episode:${id}"]`)) _redraw();
+  }
+
+  /** An episode has so many bookmarks now (bookmarks.js). */
+  function marksChanged(id, n) {
+    const here = _known(id).filter(e => e.bookmarks !== n);
+    for (const e of here) e.bookmarks = n;
+    if (here.length) _redraw();
   }
 
   /** What was asked for at `at` may be from before a like. */
@@ -675,6 +682,7 @@ const Podcasts = (() => {
     askedAt = checkedAt = asking = 0;
     notes.clear();
     clearTimeout(later);
+    Bookmarks.again();
     Toasts.close('podcast');  // its Undo is about somebody else's
     for (const id of ['podcast-add', 'episode-about']) AppModal.hide(id);
     if (currentView === 'podcast') {
@@ -719,7 +727,8 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked,
+    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
+    post: _post,
     lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => shownTitle(_known(id)[0]),
   };

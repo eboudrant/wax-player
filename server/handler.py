@@ -31,6 +31,7 @@ GET  /api/liked/tracks      liked tracks, most recent first
 GET  /api/playlists, /api/playlists/<id>; POST /api/playlists, /api/playlists/<id>/<change>  this profile's playlists (server/playlists.py)
 GET  /api/podcasts, /api/podcasts/<id>?start=&new=1, /api/podcasts/episodes/<number>, /api/podcasts/liked?start=
 POST /api/podcasts/look {"link"}, /add {"found"}, /check, /<id>/remove, /<id>/restore, /episodes/<number> {"played"}
+POST /api/podcasts/bookmark {"id", "episode", "position", "color", "comment"}, or {"id", "gone": true}: a mark in an episode (server/podcastmarks.py)
                             the podcasts this profile follows (server/podcasts.py)
 GET  /api/stats?days=n      listening statistics (all time without days)
 GET  /api/stats/listening?days=n&zone=name&tz=minutes  history statistics: over time, when, what, skips
@@ -112,7 +113,7 @@ device), or ?client=&zone= (images). Without them: the last network device chose
 GET  /api/player            playback state for the UI (with "now": what the device plays from another source)
 GET  /api/events            the same state, sent each time it changes over a connection that stays open (server/events.py), ?every= seconds at most
 GET  /api/player/art        cover of that other source, fetched by the server
-POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i} or {"episode": number, "from_start": true}
+POST /api/player/play       {"album_id": n, "index": i} or {"track_ids": [...], "index": i} or {"episode": number, "from_start": true or "at": seconds}
                             or {"playlist": id, "item"?: from this line on, "shuffle"?: true}: a playlist of one's own (server/playlists.py)
 POST /api/player/<cmd>      pause, resume, stop, next, previous; seek {"position": s}; volume {"volume": v};
                            jump {"seconds": s}: from where the device is now, back when it is below 0; several quick ones add up;
@@ -188,6 +189,7 @@ from server import (
     pagefiles,
     player,
     playlists,
+    podcastmarks,
     podcastrelay,
     podcasts,
     profiles,
@@ -1165,6 +1167,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._404()
 
     def _podcasts_post(self, p: str, body: dict):
+        if p == "/api/podcasts/bookmark":
+            return self._bookmark(body)
         m = re.fullmatch(r"/api/podcasts/(?:(look|add|check)|([0-9]{1,15})/(remove|restore)|episodes/([0-9]{1,15}))", p)
         if not m:
             return self._404()
@@ -1179,6 +1183,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if change:
                 return self.send_json(podcasts.remove(int(n)) if change == "remove" else podcasts.restore(int(n)))
             return self.send_json(podcasts.mark(int(episode), body.get("played")))
+        except podcasts.NotHere:
+            return self._404()
+        except podcasts.PodcastError as e:
+            return self.send_json({"error": str(e)}, e.status)
+
+    def _bookmark(self, body: dict):
+        try:
+            if body.get("gone") is True:  # always works, also when podcasts are switched off
+                return self.send_json(podcastmarks.take_away(body.get("id")))
+            if not podcasts.ready():
+                return self._no_podcasts()
+            return self.send_json(podcastmarks.change(body))
         except podcasts.NotHere:
             return self._404()
         except podcasts.PodcastError as e:
@@ -1486,7 +1502,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if cmd in ("play", "queue/add") and any(podcasts.is_one(int(t)) for t in body.get("track_ids", [])):
             raise ValueError("track_ids")  # an episode is played as one, by who follows it
         if cmd == "play" and "episode" in body:
-            return pl.play_episode(body["episode"], body.get("from_start") is True)
+            at = body.get("at")
+            if at is not None and not podcastmarks.is_place(at):
+                raise ValueError("at")
+            return pl.play_episode(body["episode"], body.get("from_start") is True, at)
         if cmd == "play":
             index = int(body.get("index", 0))
             if "playlist" in body:

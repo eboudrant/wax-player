@@ -35,7 +35,7 @@ OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser
 /api/albums/3/cover/upload /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
 /api/renderers/volume_again /api/settings/theme /api/admin/unlock /api/admin/lock /api/admin/pin /api/outside/reserve /api/outside/prove
 /api/playlists /api/playlists/0123456789abcdef/add /api/podcasts/look /api/podcasts/add /api/podcasts/check /api/podcasts/1/remove
-/api/podcasts/1/restore /api/podcasts/episodes/100000000001""".split()
+/api/podcasts/1/restore /api/podcasts/episodes/100000000001 /api/podcasts/bookmark""".split()
 
 
 class ListTest(unittest.TestCase):

@@ -7777,6 +7777,114 @@ test.describe('podcasts', () => {
     await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
   });
 
+  test('bookmarks: one tap, a color and a text, the list at the side, removed and back', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    const button = page.locator('#npf-bookmark'), flags = page.locator('.npf-flag'), pill = page.locator('#npf-marks-open'), dialog = page.locator('#bookmark-edit');
+    await expect(button).toBeVisible();
+    await expect(pill).toBeHidden();
+    await button.click();
+    await expect(flags).toHaveCount(1);
+    await expect(button.locator('i')).toHaveClass(/bi-bookmark-fill/);
+    await expect(page.locator('#npf-mark-say')).toHaveText(/^Bookmark at 1:\d\d:\d\d saved$/);
+    await expect(dialog).toBeHidden();
+    await button.click();
+    await expect(flags).toHaveCount(1);  // so close to the first: none
+    await expect(button.locator('i')).not.toHaveClass(/bi-bookmark-fill/);
+    await page.evaluate(() => { for (const [n, position, more] of [[1, 1360, {}], [2, 7471, { color: 'yellow' }]]) apiPost('/api/podcasts/bookmark', { id: String(n).repeat(32), episode: playerState.track.id, position, ...more }); });
+    await page.evaluate(() => Bookmarks.read());
+    await expect(flags).toHaveCount(3);
+    await expect(pill).toHaveText('3');
+    // the flag's place is above the waveform
+    const box = await flags.nth(1).boundingBox(), wave = await page.locator('#npf-seek').boundingBox();
+    expect(box.width).toBe(48);
+    expect(box.y + box.height).toBeLessThanOrEqual(wave.y);
+    await flags.nth(1).click();
+    await expect(dialog).toContainText(/Bookmark at 1:\d\d:\d\d/);
+    await expect(dialog).toContainText('Anyone at home who opens your profile can read it.');
+    await dialog.locator('textarea').fill('Long middle part with the two pianos');
+    await dialog.getByRole('radio', { name: 'Blue' }).check({ force: true });
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('bookmark-edit.png');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(flags.nth(1)).toHaveAttribute('data-color', 'blue');
+    await pill.click();
+    const rows = page.locator('#marks-list .mark-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1)).toContainText('Long middle part with the two pianos');
+    await expect(page.locator('#queue-drawer')).toHaveCSS('visibility', 'visible');
+    await page.waitForTimeout(400);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('bookmarks.png');
+    await rows.nth(2).locator('.mark-play').click();
+    await expect(page.locator('#npf-pos')).toHaveText(/^2:04:3\d$/);
+    await rows.nth(1).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#bookmark-who')).toBeHidden();
+    await dialog.getByRole('button', { name: 'Remove' }).click();
+    await expect(flags).toHaveCount(2);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(flags).toHaveCount(3);
+    await expect(flags.nth(1)).toHaveAttribute('data-color', 'blue');
+    await expect(flags.nth(1)).toHaveAttribute('title', /two pianos/);
+    await page.goto('/#podcast/1');
+    await expect(page.locator('#podcast-body .pod-line').nth(1).locator('.pod-marks')).toHaveText('3');
+    await expect(page.locator('.pod-marks')).toHaveCount(1);
+    await page.evaluate(() => { closeQueue(); openQueue(); });
+    await expect(page.locator('.drawer-tab.active')).toBeVisible();  // the timeline again
+  });
+
+  test('bookmarks on a slow line: nothing goes to the next person, and no list from before', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    const flags = page.locator('.npf-flag'), sent = [];
+    const tap = position => page.evaluate(p => { window._expected = () => p; Bookmarks.add(); }, position);
+    const slow = ms => page.route('**/api/podcasts/bookmark', async r => { sent.push(r.request().postDataJSON()); await new Promise(done => setTimeout(done, ms)); await r.fallback(); });
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    await page.evaluate(() => { for (const [n, position] of [[1, 1360], [2, 7471]]) apiPost('/api/podcasts/bookmark', { id: String(n).repeat(32), episode: playerState.track.id, position }); });
+    // a tap while they are read: all are there afterwards
+    await page.route('**/api/podcasts/episodes/*', async r => { await new Promise(done => setTimeout(done, 400)); await r.fallback(); });
+    await page.evaluate(() => { Bookmarks.read(); });
+    await tap(3000);
+    await expect(flags).toHaveCount(3);
+    // a read that begins while a change is on its way
+    await slow(700);
+    await tap(4000);
+    await page.evaluate(() => { Bookmarks.read(); });
+    await expect(flags).toHaveCount(4);
+    await page.waitForTimeout(1600);
+    await expect(flags).toHaveCount(4);
+    // two taps, and another person before the second went out
+    sent.length = 0;
+    await tap(5000);
+    await tap(6000);
+    await page.waitForTimeout(100);
+    await page.evaluate(() => Podcasts.again());
+    await page.waitForTimeout(1800);
+    expect(sent.map(b => b.position)).toEqual([5000]);
+  });
+
+  test('bookmarks from the keyboard: one stop, the arrows go on', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    await page.evaluate(async () => { for (const [n, position] of [[1, 1360], [2, 3485], [3, 7471]]) await apiPost('/api/podcasts/bookmark', { id: String(n).repeat(32), episode: playerState.track.id, position }); await Bookmarks.read(); });
+    const flags = page.locator('.npf-flag');
+    await expect(page.locator('.npf-flag[tabindex="0"]')).toHaveCount(1);
+    await flags.first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(flags.nth(1)).toBeFocused();
+    await expect(page.locator('.npf-flag[tabindex="0"]')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#bookmark-edit')).toContainText('Bookmark at 58:05');
+  });
+
   test('likes of episodes on a slow line: asked once, and no late answer takes a heart away', async ({ page }) => {
     await openTab(page);
     await page.evaluate(() => apiPost('/api/like', { kind: 'episode', id: 100000001062, liked: true }));

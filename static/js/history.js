@@ -8,9 +8,10 @@ let drawerTab = DRAWER_TABS.includes(localStorage.getItem('wp.drawerTab')) ? loc
 const _hist = { items: [], next: null, loading: false, failed: false, key: '' };
 let _histObserver = null;
 
+/** 'marks': the bookmarks of the episode that plays (bookmarks.js), in place of the timeline until the drawer closes. */
 function setDrawerTab(tab) {
-  drawerTab = DRAWER_TABS.includes(tab) ? tab : 'queue';
-  localStorage.setItem('wp.drawerTab', drawerTab);
+  drawerTab = tab === 'marks' || DRAWER_TABS.includes(tab) ? tab : 'queue';
+  if (tab !== 'marks') localStorage.setItem('wp.drawerTab', drawerTab);
   _applyDrawerTab();
   loadDrawerTab();
 }
@@ -19,11 +20,15 @@ function setDrawerTab(tab) {
 function loadDrawerTab() {
   if (drawerTab === 'history') loadHistory(true, true);
   else if (drawerTab === 'album') loadDrawerAlbum(true);
+  else if (drawerTab === 'marks') Bookmarks.fill();
   else _loadQueue(true, true);
 }
 
 function _applyDrawerTab() {
   const panels = { history: 'history-list', album: 'album-panel', queue: 'queue-list' };
+  document.getElementById('queue-drawer').classList.toggle('shows-marks', drawerTab === 'marks');
+  document.getElementById('marks-list').classList.toggle('hidden', drawerTab !== 'marks');
+  litDrawer();
   for (const tab of DRAWER_TABS) {
     const on = tab === drawerTab;
     const btn = document.getElementById(`drawer-tab-${tab}`);

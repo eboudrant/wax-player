@@ -58,6 +58,11 @@
   --wx-ghost-border: 1px solid rgb(var(--wx-outline-v) / 0.3);  /* the outline of the other buttons */
   --wx-chip-border: initial;                  /* the outline of chips and the device's name: initial, the usual one */
   --wx-card-edge: 0px solid transparent;      /* the line under an album's cover */
+  --wx-mark-yellow: var(--wx-yellow-400);     /* bookmarks.js: the colours of a bookmark, and a dark edge around them on a light theme */
+  --wx-mark-green: var(--wx-mint-400);
+  --wx-mark-blue: var(--wx-azure-400);
+  --wx-mark-pink: var(--wx-orchid-300);
+  --wx-mark-edge: 0px;
   --wx-cast: 1;                               /* how much covers and meters throw a shadow */
   --wx-icon-size: 1em;                        /* icons keep their size in a theme with smaller text */
   --wx-round: 50%;                            /* the round buttons and thumbs of the player */
@@ -102,6 +107,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-status-band: var(--wx-walnut-800);
 }
 [data-theme="silver-hifi"], [data-theme="silver-hifi"] [data-wx-part] {
+  --wx-mark-edge: 1px;
   --wx-chart-finished: var(--wx-ochre-600);   /* deeper on a light page */
   --wx-chart-skipped: var(--wx-cobalt-600);
   --wx-chart-stopped: var(--wx-cerise-600);
@@ -1132,6 +1138,44 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-line-cover { width: 56px; height: 56px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-xl); }
 .pod-found { display: flex; align-items: center; gap: 0.9rem; min-height: 72px; margin-top: 1rem; }
 .pod-found-cover { flex: none; width: 72px; height: 72px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-2xl); }
+.pod-marks { display: inline-flex; align-items: center; gap: 0.2rem; margin-left: 0.4rem; font-size: var(--wx-text-xs); color: rgb(var(--wx-on-surface)); }
+/* bookmarks in an episode (bookmarks.js): a flag above the waveform, the list at the side, one in its dialog */
+[data-color] { --mark: var(--wx-on-surface); }
+[data-color="yellow"] { --mark: var(--wx-mark-yellow); }
+[data-color="green"] { --mark: var(--wx-mark-green); }
+[data-color="blue"] { --mark: var(--wx-mark-blue); }
+[data-color="pink"] { --mark: var(--wx-mark-pink); }
+.npf-flag .bi, .mark-sign { color: rgb(var(--mark)); -webkit-text-stroke: var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7); }
+.npf-marks { display: none; position: relative; height: 22px; z-index: 1; }
+.plays-episode .npf-marks { display: block; }  /* at once, also before anything is known of them: nothing moves later */
+.plays-episode .npf-transport { position: relative; z-index: 2; }  /* over a flag's place to tap */
+.npf-flag { position: absolute; bottom: 0; width: 48px; height: 46px; margin-left: -24px; display: flex; align-items: flex-end; justify-content: center; font-size: 17px; line-height: 1; }  /* its place to tap goes upwards, never into the waveform */
+.npf-flag .bi::before { vertical-align: bottom; }
+.npf-flag::after { content: ''; position: absolute; top: calc(100% - 3px); left: 50%; width: 2px; height: calc(var(--seek-h) + 5px); margin-left: -1px; background: rgb(var(--mark)); pointer-events: none; }
+.npf-flag:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+.npf-marks-open { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 40px; height: 32px; padding: 0 8px; margin: 0 -7px; flex-shrink: 0; border-radius: var(--wx-radius-full); background: rgb(var(--wx-surface-high) / 0.65); color: rgb(var(--wx-npf-btn-ink)); font-size: var(--wx-text-sm); font-variant-numeric: tabular-nums; }
+.npf-marks-open:hover { background: rgb(var(--wx-surface-top)); }
+.npf-marks-open[aria-expanded="true"] { background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
+.hidden-place { visibility: hidden; }
+body:not(.has-bookmarks) #npf-bookmark { visibility: hidden; }
+.queue-drawer:not(.shows-marks) .for-marks, .queue-drawer.shows-marks nav { display: none; }
+.mark-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 40px; gap: 0.75rem; align-items: start; padding: 0.6rem 0.5rem; border-radius: var(--wx-radius); cursor: pointer; }
+.mark-row:hover { background: rgb(var(--wx-surface-high) / 0.5); }
+.mark-sign { padding-top: 0.55rem; font-size: 20px; line-height: 1; }
+.mark-time { padding-top: 0.5rem; font-weight: 600; color: rgb(var(--wx-on-surface)); font-variant-numeric: tabular-nums; }
+.mark-text { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); white-space: pre-line; overflow-wrap: anywhere; }
+.mark-play { width: 40px; height: 40px; background: rgb(var(--wx-surface-high)); font-size: var(--wx-text-xl); }
+.mark-field { display: block; width: 100%; margin-top: 1rem; padding: 0.75rem 0.9rem; border: 1px solid rgb(var(--wx-outline)); border-radius: var(--wx-radius-md); background: transparent; color: rgb(var(--wx-on-surface)); font-family: var(--wx-font-body); font-size: max(16px, var(--wx-text-base)); line-height: 1.45; resize: none; }
+.mark-field:focus { outline: none; border-color: rgb(var(--wx-primary)); }
+.mark-colors { display: flex; gap: 0.6rem; margin: 1rem 0 1.4rem -4px; }
+.mark-color { position: relative; width: 44px; height: 44px; cursor: pointer; border-radius: 50%; border: 2px solid transparent; }
+.mark-color:has(:checked) { border-color: rgb(var(--wx-on-surface)); }
+.mark-color:has(:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
+.mark-color input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mark-color::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: rgb(var(--mark)); box-shadow: 0 0 0 var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7); }
+.mark-color[data-color=""]::before { background: linear-gradient(135deg, transparent 47%, rgb(var(--wx-outline)) 47% 53%, transparent 53%); box-shadow: inset 0 0 0 2px rgb(var(--wx-outline)); }
+.mark-do { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.mark-remove { color: rgb(var(--wx-danger)); }
 .about-text .pod-notes { white-space: pre-line; overflow-wrap: anywhere; }
 .pod-links { font-size: var(--wx-text-sm); line-height: 2; overflow-wrap: anywhere; }
 /* what an episode has in place of what a track has: 30 seconds back and forward, no shuffle and no repeat */
@@ -1753,10 +1797,12 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 
 /* the Now Playing seek bar as a waveform (waveform.js), when the track has one: the line and thumb give way to it */
 .npf-wave { display: none; }
+.npf-scrub { --seek-h: 32px; }
+.npf-scrub:has(.tall) { --seek-h: 56px; }
 .npf-seek.tall { height: 56px; }
 .npf-seek.wave .seek-tip { bottom: calc(100% + 4px); }
-@container npfull (max-width: 600px) { .npf-seek.tall { height: 44px; } }
-@container npfull (max-height: 520px) { .npf-seek.tall { height: 32px; } }
+@container npfull (max-width: 600px) { .npf-seek.tall { height: 44px; } .npf-scrub:has(.tall) { --seek-h: 44px; } }
+@container npfull (max-height: 520px) { .npf-seek.tall { height: 32px; } .npf-scrub:has(.tall) { --seek-h: 32px; } }
 
 /* ── sets: albums grouped into one (albumsets.js) ───────── */
 .disc-heading { display: flex; align-items: center; gap: 10px; padding: 12px 0 2px; scroll-margin-top: 80px; }

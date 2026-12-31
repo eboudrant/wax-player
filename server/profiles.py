@@ -195,7 +195,7 @@ def _has_data(profile: str) -> bool:
     return any(
         database.query(f"SELECT 1 FROM u.{table} WHERE profile = ? LIMIT 1", (profile,))  # nosec B608 - a constant table name
         for table in ("likes", "plays", "listens", "playlists", "podcast_follows", "podcast_places", "podcast_likes")
-    )
+    ) or bool(database.query("SELECT 1 FROM u.podcast_marks WHERE profile = ? AND episode > 0 LIMIT 1", (profile,)))
 
 
 def remove(profile: str) -> None:
@@ -214,6 +214,7 @@ def remove(profile: str) -> None:
             c = database.conn()
             c.execute("DELETE FROM u.profiles WHERE id = ?", (profile,))
             c.execute("DELETE FROM u.last_changes WHERE profile = ?", (profile,))  # of likes it took back
+            c.execute("DELETE FROM u.podcast_marks WHERE profile = ?", (profile,))  # what it took away
             c.commit()
             _admins.discard(profile)
             _known.discard(profile)  # from here what its pages and its queue play is the first profile's (`chosen`)
