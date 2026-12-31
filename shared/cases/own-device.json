@@ -74,6 +74,19 @@
    ]
   },
   {
+   "name": "One queue for all: it plays, and the phone chooses another device",
+   "settings": ["shared"],
+   "steps": [
+    {"who": "mac", "chooses": "speaker"},
+    {"who": "mac", "plays": [1, 2]},
+    {"who": "phone", "chooses": "phone"},
+    {"who": "phone", "plays": [3]},
+    {"who": "phone", "chooses": "kitchen"},
+    {"who": "phone", "sees": {"on": "kitchen", "queue": [1, 2], "playing": true}},
+    {"who": "mac", "sees": {"on": "kitchen", "queue": [1, 2], "playing": true}}
+   ]
+  },
+  {
    "name": "The setting is changed by somebody who plays on their phone",
    "settings": ["auto", "device"],
    "steps": [

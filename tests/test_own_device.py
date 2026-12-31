@@ -1,14 +1,20 @@
 """A phone, a tablet or a browser is a device for itself only, in every setting of the queues: shared/cases/own-device.json, on the server's own players."""
 
+import http.server
 import json
 import os
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import test_zones
 from test_zones import MAC, PHONE
 
 from server import browser, player, renderers
+from server.handler import Handler
 
 CASES = json.loads((Path(__file__).parents[1] / "shared" / "cases" / "own-device.json").read_text(encoding="utf-8"))["cases"]
 CLIENTS = {"mac": MAC, "phone": PHONE}
@@ -81,6 +87,74 @@ class OwnDeviceTest(test_zones.Zones):
                 for n, s in enumerate(case["steps"], 1):
                     with self.subTest(case=case["name"], setting=mode, step=n, what=json.dumps(s)):
                         self.step(s)
+
+    def _one_for_all_and_one_on_the_phone(self):
+        player.set_queue_mode("shared")
+        for s in ({"who": "mac", "chooses": "speaker"}, {"who": "mac", "plays": [1, 2]}, {"who": "phone", "chooses": "phone"}, {"who": "phone", "plays": [3]}):
+            self.step(s)
+        return [player.zone(self.names[n]) for n in ("speaker", "kitchen", "phone")]
+
+    def _queues(self, *players):
+        return [[e.track for e in pl.queue] for pl in players]
+
+    def test_a_device_that_is_slow_to_say_that_it_plays_keeps_the_queue_of_all(self):
+        speaker, kitchen, phone = self._one_for_all_and_one_on_the_phone()
+        dev, real = kitchen.device or renderers.get(self.names["kitchen"]), type(self.evo).call
+
+        def slow(service, action, **kw):
+            said = real(dev, service, action, **kw)
+            return {**said, "CurrentTransportState": "STOPPED"} if action == "GetTransportInfo" else said
+
+        with mock.patch.object(dev, "call", slow):
+            player.choose(PHONE, phone, self.names["kitchen"])
+        self.assertEqual(self._queues(speaker, kitchen, phone), [[], [1, 2], [3]])
+
+    def test_a_device_that_does_not_wake_up_costs_nobody_a_queue(self):
+        for playing in (True, False):
+            with self.subTest(playing=playing):
+                if not playing:
+                    self.doCleanups()
+                    self.tearDown()
+                    self.setUp()
+                speaker, kitchen, phone = self._one_for_all_and_one_on_the_phone()
+                if not playing:
+                    self.evo.transport = "PAUSED_PLAYBACK"
+                    speaker._poll()
+                with mock.patch.object(kitchen, "wake", side_effect=player.UpnpError("asleep")), self.assertRaises(player.UpnpError):
+                    player.choose(PHONE, phone, self.names["kitchen"])
+                self.assertEqual(self._queues(speaker, kitchen, phone), [[1, 2], [], [3]])
+                self.assertEqual(renderers.load_settings()["renderer_udn"], self.names["speaker"])
+
+    def test_the_settings_of_a_phone_are_its_own(self):
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            for what, body in (
+                ("max_volume", {"max_volume": 10}),
+                ("power", {"on": False}),
+                ("idle_sleep", {"minutes": 10}),
+                ("levelling", {"on": True}),
+                ("meters", {}),
+            ):
+                req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/api/renderers/{what}",
+                                             data=json.dumps({"udn": self.names["phone"], **body}).encode(),
+                                             headers={"X-Wax-Client": MAC, "Content-Type": "application/json"})  # fmt: skip
+                with self.subTest(what), self.assertRaises(urllib.error.HTTPError) as refused:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(refused.exception.code, 403)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_a_full_disk_after_the_update_stops_no_server(self):
+        renderers.save_settings(renderer_udn=self.names["phone"])
+        with mock.patch.object(renderers, "save_settings", side_effect=OSError(28, "No space left on device")), mock.patch("builtins.print"):
+            player.start()
+
+    def test_a_test_of_the_device_of_all_is_nothing_to_the_phone(self):
+        speaker, _, _ = self._one_for_all_and_one_on_the_phone()
+        with mock.patch.object(speaker, "testing", True):
+            self.assertEqual(player.choose(PHONE, speaker, self.names["phone"])["zone"], self.names["phone"])
 
     def test_a_phone_that_was_the_device_of_all_before(self):
         """Saved by an older version: nobody else is on it any more, and its queue stays with it."""

@@ -495,23 +495,36 @@ def _on_notify(location: str, nt: str) -> None:
         add_location(location)
 
 
-def _saved_missing() -> str:
-    """The description URL of the device chosen last, while it has not been found since the start ("" otherwise)."""
+def _saved_missing() -> str | None:
+    """The description URL of the device chosen last, while it has not been found since the start: "" when only its number is known
+    (server/player.py start). None: there is none, or it is here."""
     s = load_settings()
     udn = str(s.get("renderer_udn") or "")
-    return "" if not udn or udn.startswith("browser:") or get(udn) else str(s.get("renderer_location") or "")
+    return None if not udn or udn.startswith("browser:") or get(udn) else str(s.get("renderer_location") or "")
+
+
+def _keep_location() -> None:
+    """The device chosen last is here and its place was not known: from the next start on it is asked there."""
+    s = load_settings()
+    dev = get(str(s.get("renderer_udn") or ""))
+    if dev and not dev.udn.startswith("browser:") and not s.get("renderer_location"):
+        try:
+            save_settings(renderer_location=dev.location)
+        except OSError as e:
+            print(f"  the place of {dev.name} is not kept: {e}", flush=True)
 
 
 def keep_looking(sleep=time.sleep) -> None:
     """Ask for the saved device until it answers (blocking). One search at the start is not enough: after a reboot the
     server can be up before the network is, and the device can be off or asleep at that moment."""
     waited, search_every = 0.0, RETRY_SEARCH
-    while location := _saved_missing():
+    while (location := _saved_missing()) is not None:
         sleep(RETRY_SECONDS)
         waited += RETRY_SECONDS
-        if add_location(location) is None and waited >= search_every:
+        if (add_location(location) if location else None) is None and waited >= search_every:
             waited, search_every = 0.0, min(search_every * 2, RETRY_SEARCH_MAX)
             search(sweep=True)
+    _keep_location()
 
 
 def start() -> None:

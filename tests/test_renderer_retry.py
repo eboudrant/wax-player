@@ -82,6 +82,21 @@ class RendererRetryTest(unittest.TestCase):
             renderers.search()
         self.assertEqual(renderers.get(UDN).location, "http://10.0.0.99:8050/uuid%3Asaved/description.xml")
 
+    def test_only_its_number_is_known(self):
+        """After an update from a browser as the device of everybody: found by a search, and its place is kept for the next start."""
+        renderers.save_settings(renderer_location="")
+        searched = []
+
+        def search(sweep):
+            searched.append(sweep)
+            if len(searched) == 2:
+                renderers._devices[UDN] = _device()
+
+        with mock.patch.object(renderers, "search", search), mock.patch.object(renderers, "load") as load:
+            renderers.keep_looking(self.sleep)
+        load.assert_not_called()
+        self.assertEqual((searched, renderers.load_settings()["renderer_location"]), ([True, True], LOCATION))
+
     def test_nothing_to_look_for(self):
         with mock.patch.object(renderers, "load") as load:
             renderers._devices[UDN] = _device()

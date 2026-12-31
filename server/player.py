@@ -2830,9 +2830,9 @@ def choose(client: str, current: Player, udn: str) -> dict:
     own, shared = browser.is_browser(dev), queue_mode() == "shared"
     if own and udn != browser.udn_of(client):
         raise UpnpError("a browser plays only for itself")
-    everybodys = zone(default_udn()) if shared else current
     target = zone(udn)
-    if target.testing or current.testing or everybodys.testing:
+    everybodys = zone(default_udn()) if shared and not own else current
+    if target.testing or (not (shared and own) and (current.testing or everybodys.testing)):
         raise UpnpError("a device test is running: finish or stop it first")
     with target.lock:
         if target.device is not dev:
@@ -2841,10 +2841,12 @@ def choose(client: str, current: Player, udn: str) -> dict:
         transfer(current, target, everything=False)
     elif own:
         transfer(target, target, everything=False)  # only a look at it: the queue of all stays where it is
-    else:
-        transfer(everybodys, target, everything=True)
-        if current.zone_udn().startswith("browser:"):  # it played on its own: that music goes along, as in the other modes
-            transfer(current, target, everything=False)
+    else:  # one queue moves, never two after each other: a device that has just been told to play may not say so yet, and would lose its music
+        with everybodys.lock:
+            sounds = everybodys._playing_ours()
+        alone = current.zone_udn().startswith("browser:")  # it played on its own: that music goes along, as in the other modes, but over none that plays
+        if sounds or not alone or not transfer(current, target, everything=False):
+            transfer(everybodys, target, everything=True)
     if not own:
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
     target._wake.set()
@@ -2971,7 +2973,10 @@ def start() -> Player:
                 last, last_at = udn, at
     if str(renderers.load_settings().get("renderer_udn") or "").startswith("browser:"):
         # up to 26.39 a browser could be the device of everybody: it keeps its queue, and they are on a device of the house again. Nothing is played there
-        renderers.save_settings(renderer_udn=last, renderer_location="")
+        try:
+            renderers.save_settings(renderer_udn=last, renderer_location="")
+        except OSError as e:  # a full disk stops no server
+            print(f"  the device of everybody is not saved: {e}", flush=True)
     return get()
 
 
